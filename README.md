@@ -18,9 +18,11 @@ one level up and are deliberately not part of this repository:
 
 Pre-alpha, Stage 0. The Rune overlay proof is implemented: one full-display
 transparent overlay on the primary display, a closed pill and an open panel,
-with headless snapshots. The live Windows gate - transparency over a real
-desktop, click-through, no-activate, DPI, idle frames and working set - is
-**NOT RUN**. ADR-0001 stays Proposed until it passes.
+with headless snapshots. The live probe confirms the overlay styles, a
+`1920x1080` full-display rect at 125% DPI, 72.7 MB working set and 0 ms CPU over
+60 s. Click-through, focus/Alt-Tab, the other DPI scales, Windows 10 and capture
+exclusion are still manual rows in `../docs/compat-matrix.md`; ADR-0001 stays
+Proposed until they clear.
 
 The macroquad prototype is archived at `../research/prototype/`; it is a
 behaviour oracle and a PNG reference, not the foundation.
