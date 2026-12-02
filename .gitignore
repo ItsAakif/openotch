@@ -1,0 +1,25 @@
+# Build output
+/target/
+**/*.rs.bk
+
+# Windows build artefacts
+*.pdb
+*.ilk
+*.obj
+*.exp
+*.lib
+*.exe
+*.dll
+
+# Code-repo rule: documentation lives outside this repository.
+# Only the top-level README is tracked.
+*.md
+!README.md
+
+# Local tooling and machine state
+/.idea/
+/.vscode/
+/.env
+*.local
+.DS_Store
+Thumbs.db
