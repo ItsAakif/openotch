@@ -1,0 +1,12 @@
+[package]
+name = "openotch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+openotch-shell = { path = "../../crates/shell" }
+openotch-ui = { path = "../../crates/ui" }
+
+[lints]
+workspace = true

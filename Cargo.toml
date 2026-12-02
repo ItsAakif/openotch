@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/ui", "crates/shell", "apps/openotch"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+# Cargo does not inherit patches from a git dependency, so the app repeats Rune's
+# patch table at the same revision. See the install section of Rune's crate README.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }

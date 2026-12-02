@@ -16,47 +16,52 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha. The macroquad prototype is archived at `../research/prototype/`; it
-is a behaviour oracle and a PNG reference, not the foundation. The production
-workspace is created after ADR-0001 (UI stack) is accepted and the Stage 0
-overlay spike passes. No production code is committed before that gate on
-purpose.
+Pre-alpha, Stage 0. The Rune overlay proof is implemented: one full-display
+transparent overlay on the primary display, a closed pill and an open panel,
+with headless snapshots. The live Windows gate - transparency over a real
+desktop, click-through, no-activate, DPI, idle frames and working set - is
+**NOT RUN**. ADR-0001 stays Proposed until it passes.
 
-## Target shape: vertical slices
+The macroquad prototype is archived at `../research/prototype/`; it is a
+behaviour oracle and a PNG reference, not the foundation.
 
-Every feature is an end-to-end slice that owns its state, settings, view,
-platform port and tests. Shared code exists only where sharing is proven.
+## Implemented workspace
 
 ```text
 app/
 ├─ crates/
-│  ├─ kernel/       ids, geometry, time, events, config IO, errors
-│  ├─ platform/     Win32/WinRT adapters + fake platform for tests
-│  ├─ ui/           Rune facade, tokens, primitives, motion, fonts, icons
-│  └─ shell/        stage host, phase machine, router, tab registry, settings window
-├─ slices/
-│  ├─ clock/  media/  timer/  clipboard/  shelf/  notes/  controls/
+│  ├─ ui/           Rune facade (only crate naming rune) + design tokens
+│  └─ shell/        NotchState, metrics, view, app_spec, unit tests
 ├─ apps/
-│  └─ openotch/     composition root + --snap/--tree/--self-test/--measure
-└─ design/
-   └─ tokens.toml   single source of truth for colour, type, space, radius, motion
+│  └─ openotch/     composition root: one primary-display overlay
+├─ shots/           headless evidence (collapsed, open)
+├─ Cargo.toml       workspace, pinned Rune, patch table, lints
+└─ Cargo.lock
 ```
 
-Dependency direction is one-way: `app -> shell/slices -> ui/platform -> kernel`.
-A slice never imports another slice; cross-slice traffic is a typed event in
-`kernel`. See `../docs/architecture.md` for the contract.
+Planned next: `kernel`, `platform`, and feature slices under `slices/`
+(`clock`, `media`, `timer`, `clipboard`, `shelf`, `notes`, `controls`). The
+dependency direction stays one-way: `app -> shell/slices -> ui/platform ->
+kernel`; a slice never imports another slice.
 
-## Build and check (after scaffold)
+## Build and check
 
 ```powershell
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p openotch -- --snap shots/collapsed.png --state collapsed
-cargo run -p openotch -- --self-test shots/self-test.json
+
+# Live window (primary display, full-display overlay)
+cargo run -p openotch
+
+# Headless evidence
+cargo run -p openotch -- --snap shots/stage0-collapsed.png --scene collapsed
+cargo run -p openotch -- --snap shots/stage0-open.png --scene open
 ```
 
-The toolchain is pinned to `1.99.1` in `rust-toolchain.toml`.
+The toolchain is pinned to `1.99.1` in `rust-toolchain.toml`. Rune is pinned to
+`d4cf8549d68d77c4284bbb34b0301ebc350f2984`; the workspace repeats Rune's
+`[patch.crates-io]` table at the same revision.
 
 ## Licence
 
