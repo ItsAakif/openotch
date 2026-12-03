@@ -393,36 +393,36 @@ mod tests {
         assert_eq!(
             metrics(Shape::Notch, Visibility::Collapsed),
             NotchMetrics {
-                width: 290.0,
-                height: 45.0,
-                radius: 22.0,
+                width: 220.0,
+                height: 28.0,
+                radius: 14.0,
                 top_gap: 0.0,
             }
         );
         assert_eq!(
             metrics(Shape::Notch, Visibility::Open),
             NotchMetrics {
-                width: 680.0,
-                height: 360.0,
-                radius: 26.0,
+                width: 500.0,
+                height: 250.0,
+                radius: 22.0,
                 top_gap: 0.0,
             }
         );
         assert_eq!(
             metrics(Shape::Island, Visibility::Collapsed),
             NotchMetrics {
-                width: 168.0,
-                height: 40.0,
-                radius: 20.0,
+                width: 132.0,
+                height: 30.0,
+                radius: 15.0,
                 top_gap: 6.0,
             }
         );
         assert_eq!(
             metrics(Shape::Island, Visibility::Open),
             NotchMetrics {
-                width: 680.0,
-                height: 360.0,
-                radius: 26.0,
+                width: 500.0,
+                height: 250.0,
+                radius: 22.0,
                 top_gap: 6.0,
             }
         );

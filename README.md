@@ -20,7 +20,7 @@ Pre-alpha, Stage 2. Both silhouettes work, and the collapsed bar now carries the
 
 - **Notch**: 290 x 45 collapsed, flush with the top edge, square top corners,
   22 pt bottom corners; opens to 680 x 360.
-- **Island**: 168 x 40 rounded pill 6 pt below the edge; opens to 680 x 360.
+- **Island**: 132 x 30 rounded pill 6 pt below the edge; opens to 500 x 250.
 
 Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
 panel. Only the shape is an input region; every click outside it passes through

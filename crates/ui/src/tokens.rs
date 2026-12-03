@@ -54,25 +54,25 @@ pub const RIM: Color = Color {
 };
 
 /// Width of the collapsed Island in points.
-pub const PILL_WIDTH: f32 = 168.0;
+pub const PILL_WIDTH: f32 = 132.0;
 /// Height of the collapsed Island in points.
-pub const PILL_HEIGHT: f32 = 40.0;
+pub const PILL_HEIGHT: f32 = 30.0;
 /// Corner radius of the collapsed Island in points.
-pub const PILL_RADIUS: f32 = 20.0;
+pub const PILL_RADIUS: f32 = 15.0;
 
 /// Width of the collapsed Notch bar in points.
-pub const NOTCH_COLLAPSED_WIDTH: f32 = 290.0;
+pub const NOTCH_COLLAPSED_WIDTH: f32 = 220.0;
 /// Height of the collapsed Notch bar in points.
-pub const NOTCH_COLLAPSED_HEIGHT: f32 = 45.0;
+pub const NOTCH_COLLAPSED_HEIGHT: f32 = 28.0;
 /// Bottom corner radius of the collapsed Notch bar in points.
-pub const NOTCH_COLLAPSED_RADIUS: f32 = 22.0;
+pub const NOTCH_COLLAPSED_RADIUS: f32 = 14.0;
 
 /// Width of the open panel in points.
-pub const PANEL_WIDTH: f32 = 680.0;
+pub const PANEL_WIDTH: f32 = 500.0;
 /// Height of the open panel in points.
-pub const PANEL_HEIGHT: f32 = 360.0;
+pub const PANEL_HEIGHT: f32 = 250.0;
 /// Corner radius of the open panel in points.
-pub const PANEL_RADIUS: f32 = 26.0;
+pub const PANEL_RADIUS: f32 = 22.0;
 
 /// Top gap for the Notch, which sits flush with the display edge, in points.
 pub const NOTCH_TOP_GAP: f32 = 0.0;
