@@ -94,3 +94,9 @@ pub const CONTROL_RADIUS: f32 = 8.0;
 pub const CONTROL_PADDING: f32 = 8.0;
 /// Minimum height of an inline control in points: the design floor for a hit target.
 pub const CONTROL_HEIGHT: f32 = 32.0;
+
+/// Opaque white for the notification-area tray glyph, as straight RGBA bytes.
+///
+/// The tray icon is a monochrome system glyph, not a surface colour, so it is
+/// kept here beside the other raw design values instead of in app code.
+pub const TRAY_ICON_RGBA: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];

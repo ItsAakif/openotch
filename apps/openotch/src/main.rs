@@ -11,6 +11,8 @@
 
 #![forbid(unsafe_code)]
 
+mod shell_integration;
+
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::store;
@@ -135,6 +137,10 @@ fn live_window(display: &Display, settings: Settings) -> AnyWindowSpec {
         state,
     );
     overlay.show();
+
+    // Live-only shell integration: the tray icon and the global show/hide
+    // shortcut. Headless runs never reach `live_window`, so they create neither.
+    shell_integration::install(overlay.clone(), app.handle());
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

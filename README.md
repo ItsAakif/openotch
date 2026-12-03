@@ -16,7 +16,7 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha, Stage 3. Both silhouettes work, and the collapsed bar now carries the real local 12-hour clock on a minute-aligned timer. The clock is read through `openotch-platform` and stays deterministic in headless snapshots.
+Pre-alpha, Stage 4. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
 
 - **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,
   14 pt bottom corners; opens to 500 x 250.
@@ -24,7 +24,7 @@ Pre-alpha, Stage 3. Both silhouettes work, and the collapsed bar now carries the
 
 Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
 panel. Only the shape is an input region; every click outside it passes through
-to the desktop. The live probe confirms the full-display overlay styles, no
+to the desktop. Tray and hotkey are live-proven; the full-display overlay has no
 taskbar entry and no focus steal. Visual hover/click gestures, Windows 10 and
 the remaining DPI scales are still manual rows in `../docs/compat-matrix.md`.
 
