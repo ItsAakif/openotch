@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use openotch_platform::clock;
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{AppSpec, Cx, El, Tx, col, el, is_headless, row, text};
+use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless, row, text};
 use openotch_ui::tokens;
 use serde::{Deserialize, Serialize};
 
@@ -64,7 +64,7 @@ pub enum NotchEvent {
 }
 
 /// Current notch state.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct NotchState {
     /// Which silhouette is drawn.
     pub shape: Shape,
@@ -79,6 +79,8 @@ pub struct NotchState {
     pub clock_hhmm: u16,
     /// Forwards shape changes to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
+    /// The separate settings window, when this is a live run; `None` headless.
+    pub settings_window: Option<WindowHandle>,
 }
 
 impl Default for NotchState {
@@ -90,6 +92,7 @@ impl Default for NotchState {
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
             settings_tx: None,
+            settings_window: None,
         }
     }
 }
@@ -242,41 +245,73 @@ fn shape_button(label: &str, shape: Shape, selected: bool) -> El {
     .child(text(label).font(type_::LABEL).color(color))
 }
 
+/// A button that opens the separate settings window.
+///
+/// Only mounted when a live settings window exists; headless scenes never show it.
+fn open_settings_button() -> El {
+    el().key("open-settings")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press(|s: &mut NotchState| {
+            if let Some(window) = &s.settings_window {
+                window.show();
+                window.focus();
+            }
+        })
+        .child(
+            text("Open settings")
+                .font(type_::LABEL)
+                .color(tokens::TEXT_PRIMARY),
+        )
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
-        Visibility::Open => col()
-            .gap(tokens::CONTENT_GAP)
-            .child(
-                text("Openotch")
-                    .font(type_::TITLE)
-                    .color(tokens::TEXT_PRIMARY),
-            )
-            .child(
-                text("Settings")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_SECONDARY),
-            )
-            .child(
-                text("Shape")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_SECONDARY),
-            )
-            .child(
-                row()
-                    .gap(tokens::CONTENT_GAP)
-                    .child(shape_button(
-                        "Notch",
-                        Shape::Notch,
-                        state.shape == Shape::Notch,
-                    ))
-                    .child(shape_button(
-                        "Island",
-                        Shape::Island,
-                        state.shape == Shape::Island,
-                    )),
-            ),
+        Visibility::Open => {
+            let content = col()
+                .gap(tokens::CONTENT_GAP)
+                .child(
+                    text("Openotch")
+                        .font(type_::TITLE)
+                        .color(tokens::TEXT_PRIMARY),
+                )
+                .child(
+                    text("Settings")
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    text("Shape")
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    row()
+                        .gap(tokens::CONTENT_GAP)
+                        .child(shape_button(
+                            "Notch",
+                            Shape::Notch,
+                            state.shape == Shape::Notch,
+                        ))
+                        .child(shape_button(
+                            "Island",
+                            Shape::Island,
+                            state.shape == Shape::Island,
+                        )),
+                );
+            // The pane only gets an entry point when a settings window was
+            // actually created, so headless snapshots keep the same tree.
+            if state.settings_window.is_some() {
+                content.child(open_settings_button())
+            } else {
+                content
+            }
+        }
         Visibility::Collapsed => col().child(
             text(state.clock_label.clone())
                 .key("clock")
@@ -596,6 +631,10 @@ mod tests {
                 .iter()
                 .any(|element| element.text.as_deref() == Some("Openotch")),
             "open scene must contain the panel title"
+        );
+        assert!(
+            rt.find("open-settings").is_none(),
+            "headless runs have no settings window, so no Open settings button"
         );
     }
 

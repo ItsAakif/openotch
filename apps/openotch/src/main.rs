@@ -16,7 +16,9 @@ mod shell_integration;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::store;
-use openotch_shell::{NotchState, Settings, Shape, app_spec, view};
+use openotch_shell::{
+    NotchState, Settings, SettingsWindowState, Shape, app_spec, settings_window, view,
+};
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
     OverlayPlacement, OverlaySpec, RunOptions, WindowOptions, WindowSpec, WindowsWindowOptions,
@@ -26,11 +28,14 @@ use openotch_ui::tokens;
 
 /// Start the live app as the floating Island instead of the configured shape.
 const ISLAND_FLAG: &str = "--island";
+/// Show the separate settings window at launch (live verification only).
+const SETTINGS_FLAG: &str = "--settings";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
 
 fn main() {
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
+    let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
     let headless = is_headless();
     // Read persisted settings once, before the event loop starts. Headless runs
     // use deterministic defaults; only live runs touch the store.
@@ -50,7 +55,7 @@ fn main() {
         if headless {
             vec![headless_window(display, settings)]
         } else {
-            vec![live_window(display, settings)]
+            vec![live_window(display, settings, settings_at_launch)]
         }
     });
 }
@@ -113,12 +118,13 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 }
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
-fn live_window(display: &Display, settings: Settings) -> AnyWindowSpec {
+fn live_window(display: &Display, settings: Settings, open_settings: bool) -> AnyWindowSpec {
     let state = NotchState {
         shape: settings.shape,
         settings_tx: Some(spawn_settings_writer()),
         ..NotchState::default()
     };
+    let settings_tx = state.settings_tx.clone();
     let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
         OverlaySpec::new(
@@ -138,9 +144,39 @@ fn live_window(display: &Display, settings: Settings) -> AnyWindowSpec {
     );
     overlay.show();
 
-    // Live-only shell integration: the tray icon and the global show/hide
-    // shortcut. Headless runs never reach `live_window`, so they create neither.
-    shell_integration::install(overlay.clone(), app.handle());
+    // A second, ordinary window for settings. It is hidden at launch and opens
+    // from the tray, the panel button, or the live-only `--settings` flag. It
+    // keeps OS chrome and focus: it is not an overlay and never click-through.
+    let (_, settings_handle) = app.window(
+        WindowSpec::new("settings", settings_window::app_spec())
+            .state(SettingsWindowState {
+                shape: settings.shape,
+                settings_tx,
+                overlay: Some(overlay.clone()),
+            })
+            .options(WindowOptions {
+                visible: false,
+                borderless: false,
+                resizable: false,
+                min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+                max_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+                ..Default::default()
+            }),
+    );
+
+    // The open panel mounts its Settings entry point only when this handle is
+    // present. Assign the field directly instead of calling `set_shape`.
+    let notch_window = settings_handle.clone();
+    overlay.update(move |state, _| state.settings_window = Some(notch_window));
+
+    if open_settings {
+        settings_handle.show();
+        settings_handle.focus();
+    }
+
+    // Live-only shell integration: the tray icon, its Settings item and the
+    // global show/hide shortcut. Headless runs never reach `live_window`.
+    shell_integration::install(overlay.clone(), app.handle(), Some(settings_handle));
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

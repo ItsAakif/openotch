@@ -16,13 +16,13 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha, Stage 4. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
+Pre-alpha, Stage 5. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
 
 - **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,
   14 pt bottom corners; opens to 500 x 250.
 - **Island**: 132 x 30 rounded pill 6 pt below the edge; opens to 500 x 250.
 
-Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
+A separate 520 x 420 settings window opens from the tray or the open panel. Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
 panel. Only the shape is an input region; every click outside it passes through
 to the desktop. Tray and hotkey are live-proven; the full-display overlay has no
 taskbar entry and no focus steal. Visual hover/click gestures, Windows 10 and

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use openotch_shell::NotchState;
 use openotch_ui::rune::{
-    AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec,
+    AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
 };
 use openotch_ui::tokens;
 
@@ -24,6 +24,8 @@ const TRAY_TOOLTIP_VISIBLE: &str = "Openotch - click to hide";
 const TRAY_TOOLTIP_HIDDEN: &str = "Openotch - click to show";
 /// Menu id of the show/hide action.
 const MENU_TOGGLE: &str = "toggle";
+/// Menu id of the settings-window action.
+const MENU_SETTINGS: &str = "settings";
 /// Menu id of the quit action.
 const MENU_QUIT: &str = "quit";
 /// The global show/hide accelerator.
@@ -33,25 +35,32 @@ const TRAY_ICON_SIZE: u32 = 16;
 
 /// Install the tray icon and the global show/hide shortcut for a live app.
 ///
-/// `overlay` must already be shown: the tracked visibility starts visible. The
-/// shortcut is registered on the app thread after the window host starts,
-/// because Rune's shortcut host attaches when the window starts running, after
-/// the window factory returns.
-pub fn install(overlay: OverlayHandle<NotchState>, app: AppHandle<NotchState>) {
+/// `overlay` must already be shown: the tracked visibility starts visible.
+/// `settings` is the separate settings window, when one was created; the tray
+/// gains a Settings item that shows and focuses it. The shortcut is registered
+/// on the app thread after the window host starts, because Rune's shortcut host
+/// attaches when the window starts running, after the window factory returns.
+pub fn install(
+    overlay: OverlayHandle<NotchState>,
+    app: AppHandle<NotchState>,
+    settings: Option<WindowHandle>,
+) {
     let visible = Arc::new(AtomicBool::new(true));
+    let has_settings = settings.is_some();
     // The tray callback captures `tray_slot`, which holds the tray that owns
     // that callback: a self-cycle on purpose, keeping the icon for the whole
     // process instead of dropping it when `install` returns.
     let tray_slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
 
-    install_tray(&overlay, &app, &visible, &tray_slot);
-    install_shortcut(&overlay, &app, &visible, &tray_slot);
+    install_tray(&overlay, &app, settings, &visible, &tray_slot);
+    install_shortcut(&overlay, &app, &visible, &tray_slot, has_settings);
 }
 
 /// Create the tray icon and wire its primary click and menu to `overlay`.
 fn install_tray(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
+    settings: Option<WindowHandle>,
     visible: &Arc<AtomicBool>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
 ) {
@@ -59,14 +68,21 @@ fn install_tray(
     let app = app.clone();
     let visible = Arc::clone(visible);
     let slot_for_callback = Arc::clone(tray_slot);
+    let has_settings = settings.is_some();
     let spec = TraySpec::new(TRAY_ID, TRAY_ID, tray_icon())
         .tooltip(TRAY_TOOLTIP_VISIBLE)
-        .menu(tray_menu(true));
+        .menu(tray_menu(true, has_settings));
 
     let created = Tray::new(spec, move |event| match event {
-        TrayEvent::Activate { .. } => toggle(&overlay, &visible, &slot_for_callback),
+        TrayEvent::Activate { .. } => toggle(&overlay, &visible, &slot_for_callback, has_settings),
         TrayEvent::Menu(id) => match id.as_str() {
-            MENU_TOGGLE => toggle(&overlay, &visible, &slot_for_callback),
+            MENU_SETTINGS => {
+                if let Some(window) = &settings {
+                    window.show();
+                    window.focus();
+                }
+            }
+            MENU_TOGGLE => toggle(&overlay, &visible, &slot_for_callback, has_settings),
             MENU_QUIT => app.quit(),
             _ => {}
         },
@@ -88,6 +104,7 @@ fn install_shortcut(
     app: &AppHandle<NotchState>,
     visible: &Arc<AtomicBool>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
+    has_settings: bool,
 ) {
     let shortcut: Shortcut = match TOGGLE_SHORTCUT.parse() {
         Ok(shortcut) => shortcut,
@@ -104,7 +121,7 @@ fn install_shortcut(
     // guard, so this is the earliest point a runtime registration can succeed.
     app.update(move |_, _| {
         let registered = app_for_registration.register_shortcut(shortcut, move |_, _| {
-            toggle(&overlay, &visible, &tray_slot);
+            toggle(&overlay, &visible, &tray_slot, has_settings);
         });
         if let Err(error) = registered {
             eprintln!("openotch: could not register {TOGGLE_SHORTCUT}: {error}");
@@ -117,6 +134,7 @@ fn toggle(
     overlay: &OverlayHandle<NotchState>,
     visible: &AtomicBool,
     tray_slot: &Mutex<Option<Tray>>,
+    has_settings: bool,
 ) {
     // `fetch_xor` returns the previous value, so this flips exactly once.
     let now_visible = !visible.fetch_xor(true, Ordering::Relaxed);
@@ -125,11 +143,11 @@ fn toggle(
     } else {
         overlay.hide();
     }
-    update_tray(tray_slot, now_visible);
+    update_tray(tray_slot, now_visible, has_settings);
 }
 
 /// Update the menu label and tooltip to match the new visibility, when the tray exists.
-fn update_tray(tray_slot: &Mutex<Option<Tray>>, visible: bool) {
+fn update_tray(tray_slot: &Mutex<Option<Tray>>, visible: bool, has_settings: bool) {
     let slot = match tray_slot.lock() {
         Ok(slot) => slot,
         Err(_) => {
@@ -140,7 +158,7 @@ fn update_tray(tray_slot: &Mutex<Option<Tray>>, visible: bool) {
     let Some(tray) = slot.as_ref() else {
         return;
     };
-    tray.set_menu(tray_menu(visible));
+    tray.set_menu(tray_menu(visible, has_settings));
     tray.set_tooltip(if visible {
         TRAY_TOOLTIP_VISIBLE
     } else {
@@ -148,13 +166,20 @@ fn update_tray(tray_slot: &Mutex<Option<Tray>>, visible: bool) {
     });
 }
 
-/// The tray menu: a show/hide action plus quit.
-fn tray_menu(visible: bool) -> Vec<TrayItem> {
-    vec![
-        TrayItem::action(MENU_TOGGLE, if visible { "Hide" } else { "Show" }),
-        TrayItem::Separator,
-        TrayItem::action(MENU_QUIT, "Quit"),
-    ]
+/// The tray menu: settings when available, show/hide, and quit.
+fn tray_menu(visible: bool, has_settings: bool) -> Vec<TrayItem> {
+    let mut items = Vec::new();
+    if has_settings {
+        items.push(TrayItem::action(MENU_SETTINGS, "Settings"));
+        items.push(TrayItem::Separator);
+    }
+    items.push(TrayItem::action(
+        MENU_TOGGLE,
+        if visible { "Hide" } else { "Show" },
+    ));
+    items.push(TrayItem::Separator);
+    items.push(TrayItem::action(MENU_QUIT, "Quit"));
+    items
 }
 
 /// A 16x16 straight-RGBA tray icon: the white notch bar, no asset file.

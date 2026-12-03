@@ -45,6 +45,14 @@ pub const TEXT_SECONDARY: Color = Color {
     a: 1.0,
 };
 
+/// Faint text for disabled labels and units: `#7A7874` in sRGB.
+pub const TEXT_FAINT: Color = Color {
+    r: 0.194_617_8,
+    g: 0.187_820_8,
+    b: 0.174_647_4,
+    a: 1.0,
+};
+
 /// Hairline rim: `#EFEDE8` at 18% alpha.
 pub const RIM: Color = Color {
     r: 0.863_157_2,
@@ -73,6 +81,15 @@ pub const PANEL_WIDTH: f32 = 500.0;
 pub const PANEL_HEIGHT: f32 = 250.0;
 /// Corner radius of the open panel in points.
 pub const PANEL_RADIUS: f32 = 22.0;
+
+/// Width of the separate settings window in points.
+pub const SETTINGS_WIDTH: f32 = 520.0;
+/// Height of the separate settings window in points.
+pub const SETTINGS_HEIGHT: f32 = 420.0;
+/// Outer padding of the settings window in points.
+pub const SETTINGS_PADDING: f32 = 24.0;
+/// Vertical gap between settings sections in points.
+pub const SETTINGS_SECTION_GAP: f32 = 24.0;
 
 /// Top gap for the Notch, which sits flush with the display edge, in points.
 pub const NOTCH_TOP_GAP: f32 = 0.0;
