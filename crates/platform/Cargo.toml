@@ -1,0 +1,13 @@
+[package]
+name = "openotch-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Local wall-clock reads for the collapsed bar. `clock` + `std` is the
+# smallest set that provides `Local::now`; no formatting or serde features.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[lints]
+workspace = true

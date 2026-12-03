@@ -16,7 +16,7 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha, Stage 1. Both silhouettes work:
+Pre-alpha, Stage 2. Both silhouettes work, and the collapsed bar now carries the real local 12-hour clock on a minute-aligned timer. The clock is read through `openotch-platform` and stays deterministic in headless snapshots.
 
 - **Notch**: 290 x 45 collapsed, flush with the top edge, square top corners,
   22 pt bottom corners; opens to 680 x 360.
@@ -32,18 +32,19 @@ the remaining DPI scales are still manual rows in `../docs/compat-matrix.md`.
 
 ```text
 app/
-├─ crates/
-│  ├─ ui/           Rune facade (only crate naming rune) + design tokens
-│  └─ shell/        shapes, visibility, metrics, pure step, view, tests
-├─ apps/
-│  └─ openotch/     composition root: live overlay + headless export path
-├─ shots/           headless evidence for all four shape/visibility states
-├─ Cargo.toml       workspace, pinned Rune, patch table, lints
-└─ Cargo.lock
+  crates/
+    ui/           Rune facade (only crate naming rune) + design tokens
+    platform/     local clock; settings/store ports next
+    shell/        shapes, visibility, metrics, pure step, clock poll, view, tests
+  apps/
+    openotch/     composition root: live overlay + headless export path
+  shots/          headless evidence for all four shape/visibility states
+  Cargo.toml      workspace, pinned Rune, patch table, lints
+  Cargo.lock
 ```
 
-Planned next: `platform` for Win32 ports, then the clock, settings window and
-persistence, then content slices. Dependency direction stays one-way:
+Planned next: settings persistence and the settings window, then tray, hotkeys
+and fullscreen hardening. Dependency direction stays one-way:
 `app -> shell/slices -> ui/platform -> kernel`.
 
 ## Build and check

@@ -8,8 +8,9 @@
 
 use std::time::Duration;
 
+use openotch_platform::clock;
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{AppSpec, Cx, El, col, el, text};
+use openotch_ui::rune::{AppSpec, Cx, El, Tx, col, el, is_headless, text};
 use openotch_ui::tokens;
 
 /// Which silhouette the surface uses.
@@ -42,7 +43,7 @@ pub enum NotchEvent {
 }
 
 /// Current notch state.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotchState {
     /// Which silhouette is drawn.
     pub shape: Shape,
@@ -50,6 +51,23 @@ pub struct NotchState {
     pub visibility: Visibility,
     /// Whether a click pinned the surface open.
     pub pinned: bool,
+    /// The 12-hour clock text shown in the collapsed bar.
+    pub clock_label: String,
+    /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
+    /// first live poll to take a reading.
+    pub clock_hhmm: u16,
+}
+
+impl Default for NotchState {
+    fn default() -> Self {
+        Self {
+            shape: Shape::default(),
+            visibility: Visibility::default(),
+            pinned: false,
+            clock_label: "9:41".to_string(),
+            clock_hhmm: u16::MAX,
+        }
+    }
 }
 
 /// Size, bottom radius and top gap of the shape in points.
@@ -86,6 +104,41 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
         }
     }
     state.visibility != before
+}
+
+/// Point the collapsed clock at `hour:minute` (24-hour) and report whether the
+/// visible text changed.
+///
+/// The label is rebuilt only when the packed pair changes, so a per-frame call
+/// with the same minute allocates nothing. A pair change that formats the same
+/// (for example `1:08` to `13:08`) is not a visible change.
+pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
+    let packed = (u16::from(hour) << 8) | u16::from(minute);
+    if state.clock_hhmm == packed {
+        return false;
+    }
+    let label = clock::format_hhmm(hour, minute);
+    let changed = label != state.clock_label;
+    state.clock_label = label;
+    state.clock_hhmm = packed;
+    changed
+}
+
+/// Read the local clock, update the label, and re-arm for the next minute.
+///
+/// Headless runs render fixed snapshots, so they stay on the deterministic
+/// `9:41` and schedule nothing. Live runs wake at the next whole minute;
+/// seconds `0` waits a full 60 seconds rather than spinning on the boundary.
+pub fn poll(state: &mut NotchState, _t: f64, tx: &mut Tx) -> bool {
+    if is_headless() {
+        return false;
+    }
+    let (hour, minute, second) = clock::now_hms();
+    let changed = set_clock(state, hour, minute);
+    let seconds = u64::from(second);
+    let wait_seconds = if seconds == 0 { 60 } else { 60 - seconds };
+    tx.wake_after(Duration::from_secs(wait_seconds));
+    changed
 }
 
 /// Size, radius and top gap for `shape` showing `visibility`, in points.
@@ -135,7 +188,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                     .color(tokens::TEXT_SECONDARY),
             ),
         Visibility::Collapsed => col().child(
-            text("9:41")
+            text(state.clock_label.clone())
                 .key("clock")
                 .font(type_::BODY)
                 .color(tokens::TEXT_PRIMARY),
@@ -190,34 +243,47 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
             ("notch-open", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
             ("island-collapsed", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
             ("island-open", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
             ("open", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
             }),
         ],
+        poll: Some(poll),
         ..AppSpec::new(
             "Openotch",
             (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
@@ -306,6 +372,35 @@ mod tests {
     }
 
     #[test]
+    fn set_clock_formats_and_only_reports_visible_changes() {
+        let mut state = NotchState::default();
+        assert_eq!(state.clock_label, "9:41");
+        assert_eq!(state.clock_hhmm, u16::MAX);
+
+        // The first reading replaces the placeholder pair and text.
+        assert!(set_clock(&mut state, 13, 7));
+        assert_eq!(state.clock_label, "1:07");
+        assert_eq!(state.clock_hhmm, (13u16 << 8) | 7);
+
+        // The same minute is a no-op: no relabel, not visible.
+        assert!(!set_clock(&mut state, 13, 7));
+        assert_eq!(state.clock_label, "1:07");
+
+        // A new minute is visible.
+        assert!(set_clock(&mut state, 13, 8));
+        assert_eq!(state.clock_label, "1:08");
+
+        // A different pair that formats the same is not a visible change.
+        assert!(!set_clock(&mut state, 1, 8));
+        assert_eq!(state.clock_label, "1:08");
+        assert_eq!(state.clock_hhmm, (1u16 << 8) | 8);
+
+        // Midnight renders as 12 and counts as a visible change.
+        assert!(set_clock(&mut state, 0, 5));
+        assert_eq!(state.clock_label, "12:05");
+    }
+
+    #[test]
     fn collapsed_scenes_show_the_clock_and_open_scene_shows_the_panel_title() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         for shape in [Shape::Notch, Shape::Island] {
@@ -322,6 +417,13 @@ mod tests {
             assert!(
                 rt.find("clock").is_some(),
                 "{shape:?} collapsed must contain the clock"
+            );
+            assert!(
+                rt.elements().iter().any(|element| {
+                    element.key.as_deref() == Some("clock")
+                        && element.text.as_deref() == Some("9:41")
+                }),
+                "{shape:?} collapsed must show the deterministic 9:41 clock"
             );
         }
 

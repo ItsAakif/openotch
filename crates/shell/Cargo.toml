@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+openotch-platform = { path = "../platform" }
 openotch-ui = { path = "../ui" }
 
 [lints]

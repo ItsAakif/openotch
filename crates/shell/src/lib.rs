@@ -7,5 +7,6 @@
 pub mod notch;
 
 pub use notch::{
-    NotchEvent, NotchMetrics, NotchState, Shape, Visibility, app_spec, metrics, step, view,
+    NotchEvent, NotchMetrics, NotchState, Shape, Visibility, app_spec, metrics, poll, set_clock,
+    step, view,
 };
