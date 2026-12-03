@@ -13,6 +13,22 @@ pub const SURFACE_BASE: Color = Color {
     a: 1.0,
 };
 
+/// Raised surface (rows, drawers, unselected controls): `#1C1C1D` in sRGB.
+pub const SURFACE_RAISED: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_286_5,
+    a: 1.0,
+};
+
+/// Hover and selected control fill: `#222223` in sRGB.
+pub const SURFACE_HOVER: Color = Color {
+    r: 0.015_996_3,
+    g: 0.015_996_3,
+    b: 0.016_807_4,
+    a: 1.0,
+};
+
 /// Primary text: `#EFEDE8` in sRGB.
 pub const TEXT_PRIMARY: Color = Color {
     r: 0.863_157_2,
@@ -71,3 +87,10 @@ pub const HOVER_LEAVE_DELAY_MS: u64 = 250;
 pub const RIM_WIDTH: f32 = 1.0;
 /// Vertical gap between the open notch's text lines in points.
 pub const CONTENT_GAP: f32 = 8.0;
+
+/// Corner radius of inline controls (buttons) in points.
+pub const CONTROL_RADIUS: f32 = 8.0;
+/// Padding inside inline controls in points.
+pub const CONTROL_PADDING: f32 = 8.0;
+/// Minimum height of an inline control in points: the design floor for a hit target.
+pub const CONTROL_HEIGHT: f32 = 32.0;

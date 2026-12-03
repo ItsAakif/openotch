@@ -7,6 +7,8 @@ rust-version.workspace = true
 [dependencies]
 openotch-platform = { path = "../platform" }
 openotch-ui = { path = "../ui" }
+# Settings derive their JSON shape here; the store in platform is generic.
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

@@ -11,7 +11,10 @@
 
 #![forbid(unsafe_code)]
 
-use openotch_shell::{NotchState, Shape, app_spec, view};
+use std::sync::mpsc::{self, Sender};
+
+use openotch_platform::store;
+use openotch_shell::{NotchState, Settings, Shape, app_spec, view};
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
     OverlayPlacement, OverlaySpec, RunOptions, WindowOptions, WindowSpec, WindowsWindowOptions,
@@ -19,11 +22,21 @@ use openotch_ui::rune::{
 };
 use openotch_ui::tokens;
 
-/// Start the live app as the floating Island instead of the default Notch.
+/// Start the live app as the floating Island instead of the configured shape.
 const ISLAND_FLAG: &str = "--island";
+/// File name of the persisted shell settings in the app data directory.
+const SETTINGS_FILE: &str = "settings.json";
 
 fn main() {
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
+    let headless = is_headless();
+    // Read persisted settings once, before the event loop starts. Headless runs
+    // use deterministic defaults; only live runs touch the store.
+    let settings = if headless {
+        headless_settings(island)
+    } else {
+        live_settings(island)
+    };
     run_windows_with(RunOptions { accessory: true }, move |displays| {
         let Some(display) = displays
             .iter()
@@ -32,39 +45,79 @@ fn main() {
         else {
             return Vec::new();
         };
-        if is_headless() {
-            vec![headless_window(display, island)]
+        if headless {
+            vec![headless_window(display, settings)]
         } else {
-            vec![live_window(display, island)]
+            vec![live_window(display, settings)]
         }
     });
 }
 
-fn initial_state(island: bool) -> NotchState {
+/// Headless runs stay deterministic: fixed defaults, no persisted file, no writer.
+fn headless_settings(island: bool) -> Settings {
     if island {
-        NotchState {
+        Settings {
             shape: Shape::Island,
-            ..NotchState::default()
+            ..Settings::default()
         }
     } else {
-        NotchState::default()
+        Settings::default()
     }
 }
 
-fn app(island: bool) -> App<NotchState> {
-    App::new(app_spec()).init(move || initial_state(island))
+/// Live runs start from the saved settings; `--island` overrides the shape.
+fn live_settings(island: bool) -> Settings {
+    // A missing, unreadable, or malformed file falls back to defaults; the next
+    // shape change writes a clean file.
+    let mut settings = store::load::<Settings>(SETTINGS_FILE)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if island {
+        settings.shape = Shape::Island;
+    }
+    settings
+}
+
+/// Receive shape changes on a background thread and persist each one.
+///
+/// The unbounded channel is non-blocking for the UI. A failed save is reported
+/// on stderr only; it never interrupts the frame loop.
+fn spawn_settings_writer() -> Sender<Settings> {
+    let (tx, rx) = mpsc::channel::<Settings>();
+    std::thread::spawn(move || {
+        for settings in rx {
+            if let Err(error) = store::save(SETTINGS_FILE, &settings) {
+                eprintln!("openotch: could not save settings: {error}");
+            }
+        }
+    });
+    tx
+}
+
+fn app(state: NotchState) -> App<NotchState> {
+    App::new(app_spec()).init(move || state.clone())
 }
 
 /// Headless export path: a full-display transparent window carrying the same view.
-fn headless_window(display: &Display, island: bool) -> AnyWindowSpec {
-    WindowSpec::from_app("notch", app(island))
+fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
+    let state = NotchState {
+        shape: settings.shape,
+        ..NotchState::default()
+    };
+    WindowSpec::from_app("notch", app(state))
         .configured_options(WindowOptions::overlay(display).into())
         .into()
 }
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
-fn live_window(display: &Display, island: bool) -> AnyWindowSpec {
-    let mut app = app(island).windowless();
+fn live_window(display: &Display, settings: Settings) -> AnyWindowSpec {
+    let state = NotchState {
+        shape: settings.shape,
+        settings_tx: Some(spawn_settings_writer()),
+        ..NotchState::default()
+    };
+    let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
         OverlaySpec::new(
             "Openotch",
@@ -79,7 +132,7 @@ fn live_window(display: &Display, island: bool) -> AnyWindowSpec {
             prewarm: true,
             ..Default::default()
         }),
-        initial_state(island),
+        state,
     );
     overlay.show();
 

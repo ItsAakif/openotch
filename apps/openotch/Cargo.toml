@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+openotch-platform = { path = "../../crates/platform" }
 openotch-shell = { path = "../../crates/shell" }
 openotch-ui = { path = "../../crates/ui" }
 

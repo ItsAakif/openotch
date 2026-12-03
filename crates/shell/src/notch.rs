@@ -6,15 +6,18 @@
 //! click pins the panel open. The view is pure: it reads state and returns an
 //! element tree, with no I/O and no direct platform access.
 
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use openotch_platform::clock;
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{AppSpec, Cx, El, Tx, col, el, is_headless, text};
+use openotch_ui::rune::{AppSpec, Cx, El, Tx, col, el, is_headless, row, text};
 use openotch_ui::tokens;
+use serde::{Deserialize, Serialize};
 
 /// Which silhouette the surface uses.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Shape {
     /// Flush with the top edge: square top corners, rounded bottom corners.
     #[default]
@@ -33,6 +36,24 @@ pub enum Visibility {
     Open,
 }
 
+/// The persisted shell settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// Schema version for future migrations.
+    pub schema: u32,
+    /// Which silhouette the surface uses.
+    pub shape: Shape,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            shape: Shape::Notch,
+        }
+    }
+}
+
 /// What the shape reacts to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotchEvent {
@@ -43,7 +64,7 @@ pub enum NotchEvent {
 }
 
 /// Current notch state.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct NotchState {
     /// Which silhouette is drawn.
     pub shape: Shape,
@@ -56,6 +77,8 @@ pub struct NotchState {
     /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
     /// first live poll to take a reading.
     pub clock_hhmm: u16,
+    /// Forwards shape changes to the persistence worker; `None` in headless runs.
+    pub settings_tx: Option<Sender<Settings>>,
 }
 
 impl Default for NotchState {
@@ -66,7 +89,28 @@ impl Default for NotchState {
             pinned: false,
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
+            settings_tx: None,
         }
+    }
+}
+
+impl NotchState {
+    /// Choose a silhouette and report whether it changed.
+    ///
+    /// A change is forwarded to the persistence worker when one is connected.
+    /// The send is non-blocking on an unbounded channel, and a disconnected
+    /// receiver is ignored: persistence is best-effort and never affects the
+    /// visible choice.
+    pub fn set_shape(&mut self, shape: Shape) -> bool {
+        if self.shape == shape {
+            return false;
+        }
+        self.shape = shape;
+        if let Some(tx) = &self.settings_tx {
+            // The worker may have exited; the in-memory choice still stands.
+            let _ = tx.send(Settings { schema: 1, shape });
+        }
+        true
     }
 }
 
@@ -171,6 +215,33 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
+/// A compact selector button for one silhouette. Colour and geometry are tokens.
+fn shape_button(label: &str, shape: Shape, selected: bool) -> El {
+    let fill = if selected {
+        tokens::SURFACE_HOVER
+    } else {
+        tokens::SURFACE_RAISED
+    };
+    let color = if selected {
+        tokens::TEXT_PRIMARY
+    } else {
+        tokens::TEXT_SECONDARY
+    };
+    el().key(match shape {
+        Shape::Notch => "shape-notch",
+        Shape::Island => "shape-island",
+    })
+    .padding(tokens::CONTROL_PADDING)
+    .min_h(tokens::CONTROL_HEIGHT)
+    .radius(tokens::CONTROL_RADIUS)
+    .fill(fill)
+    .center()
+    .on_press(move |s: &mut NotchState| {
+        s.set_shape(shape);
+    })
+    .child(text(label).font(type_::LABEL).color(color))
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
@@ -183,9 +254,28 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                     .color(tokens::TEXT_PRIMARY),
             )
             .child(
-                text("Stage 1")
+                text("Settings")
                     .font(type_::BODY)
                     .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                text("Shape")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                row()
+                    .gap(tokens::CONTENT_GAP)
+                    .child(shape_button(
+                        "Notch",
+                        Shape::Notch,
+                        state.shape == Shape::Notch,
+                    ))
+                    .child(shape_button(
+                        "Island",
+                        Shape::Island,
+                        state.shape == Shape::Island,
+                    )),
             ),
         Visibility::Collapsed => col().child(
             text(state.clock_label.clone())
@@ -369,6 +459,70 @@ mod tests {
         step(&mut state, NotchEvent::Press);
         assert!(!state.pinned);
         assert_eq!(state.visibility, Visibility::Open);
+    }
+
+    #[test]
+    fn set_shape_changes_state_and_sends_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut state = NotchState {
+            settings_tx: Some(tx),
+            ..Default::default()
+        };
+
+        assert!(state.set_shape(Shape::Island));
+        assert_eq!(state.shape, Shape::Island);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Island,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        // Choosing the shape already in use is a no-op and does not persist.
+        assert!(!state.set_shape(Shape::Island));
+        assert!(rx.try_recv().is_err(), "no message for a no-op");
+    }
+
+    #[test]
+    fn pressing_the_island_button_switches_shape_and_notifies() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                settings_tx: Some(tx),
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt
+            .find("shape-island")
+            .expect("the open panel has an Island selector");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+
+        assert_eq!(rt.state.shape, Shape::Island);
+        // Rune dispatches a press to the innermost handler, so the button's
+        // press must not also reach the outer shape's pin handler.
+        assert!(
+            !rt.state.pinned,
+            "the selector must not pin the outer shape"
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Island,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
     }
 
     #[test]

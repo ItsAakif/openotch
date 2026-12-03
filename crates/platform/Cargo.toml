@@ -8,6 +8,9 @@ rust-version.workspace = true
 # Local wall-clock reads for the collapsed bar. `clock` + `std` is the
 # smallest set that provides `Local::now`; no formatting or serde features.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Typed settings: serde traits for the generic store, serde_json for the file.
+serde = "1"
+serde_json = "1"
 
 [lints]
 workspace = true
