@@ -18,7 +18,8 @@ one level up and are deliberately not part of this repository:
 
 Pre-alpha, Stage 3. Both silhouettes work, and the collapsed bar now carries the real local 12-hour clock on a minute-aligned timer. The clock is read through `openotch-platform` and stays deterministic in headless snapshots.
 
-- **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,`n  14 pt bottom corners; opens to 500 x 250.
+- **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,
+  14 pt bottom corners; opens to 500 x 250.
 - **Island**: 132 x 30 rounded pill 6 pt below the edge; opens to 500 x 250.
 
 Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
