@@ -1,15 +1,20 @@
-//! System shell integration: the tray icon and the global toggle hotkey.
+//! System shell integration: the tray icon, the global toggle hotkey and the
+//! fullscreen foreground watcher.
 //!
 //! Live runs only. Headless snapshot runs create neither a tray icon nor a
-//! shortcut, so they never touch the desktop or the notification area.
+//! shortcut and never start the watcher, so they never touch the desktop, the
+//! notification area or the foreground window.
 //!
 //! Installation is best-effort: a tray failure is logged and the hotkey is
-//! still registered; a hotkey failure is logged and the tray keeps working.
-//! Neither path panics or takes the overlay down with it.
+//! still registered; a hotkey failure is logged and the tray keeps working; a
+//! watcher failure is logged and the notch simply never hides for fullscreen
+//! apps. No path panics or takes the overlay down with it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
+use openotch_platform::foreground;
 use openotch_shell::NotchState;
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
@@ -33,7 +38,49 @@ const TOGGLE_SHORTCUT: &str = "ctrl+alt+n";
 /// Tray icon edge length in physical pixels.
 const TRAY_ICON_SIZE: u32 = 16;
 
-/// Install the tray icon and the global show/hide shortcut for a live app.
+/// The two independent inputs to whether the notch should be on screen.
+///
+/// `user_visible` is the tray/hotkey intent; `fullscreen` is the foreground
+/// policy. The overlay shows only when both allow it, so a fullscreen exit
+/// restores a user-visible notch and never overrides an explicit hide.
+struct Visibility {
+    user_visible: AtomicBool,
+    fullscreen: AtomicBool,
+}
+
+impl Visibility {
+    /// Both states start at their visible value.
+    fn new() -> Self {
+        Self {
+            user_visible: AtomicBool::new(true),
+            fullscreen: AtomicBool::new(false),
+        }
+    }
+
+    /// Flip the tray/hotkey intent and return the new user-visible value.
+    fn toggle_user(&self) -> bool {
+        // `fetch_xor` returns the previous value, so this flips exactly once.
+        !self.user_visible.fetch_xor(true, Ordering::Relaxed)
+    }
+
+    /// Record the foreground fullscreen state.
+    fn set_fullscreen(&self, fullscreen: bool) {
+        self.fullscreen.store(fullscreen, Ordering::Relaxed);
+    }
+
+    /// The user's intent, ignoring fullscreen policy.
+    fn user_visible(&self) -> bool {
+        self.user_visible.load(Ordering::Relaxed)
+    }
+
+    /// Whether the overlay should currently be on screen.
+    fn effective(&self) -> bool {
+        self.user_visible() && !self.fullscreen.load(Ordering::Relaxed)
+    }
+}
+
+/// Install the tray icon, the global show/hide shortcut and the fullscreen
+/// watcher for a live app.
 ///
 /// `overlay` must already be shown: the tracked visibility starts visible.
 /// `settings` is the separate settings window, when one was created; the tray
@@ -45,15 +92,16 @@ pub fn install(
     app: AppHandle<NotchState>,
     settings: Option<WindowHandle>,
 ) {
-    let visible = Arc::new(AtomicBool::new(true));
+    let visibility = Arc::new(Visibility::new());
     let has_settings = settings.is_some();
     // The tray callback captures `tray_slot`, which holds the tray that owns
     // that callback: a self-cycle on purpose, keeping the icon for the whole
     // process instead of dropping it when `install` returns.
     let tray_slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
 
-    install_tray(&overlay, &app, settings, &visible, &tray_slot);
-    install_shortcut(&overlay, &app, &visible, &tray_slot, has_settings);
+    install_tray(&overlay, &app, settings, &visibility, &tray_slot);
+    install_shortcut(&overlay, &app, &visibility, &tray_slot, has_settings);
+    install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings);
 }
 
 /// Create the tray icon and wire its primary click and menu to `overlay`.
@@ -61,20 +109,22 @@ fn install_tray(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
     settings: Option<WindowHandle>,
-    visible: &Arc<AtomicBool>,
+    visibility: &Arc<Visibility>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
 ) {
     let overlay = overlay.clone();
     let app = app.clone();
-    let visible = Arc::clone(visible);
+    let visibility = Arc::clone(visibility);
     let slot_for_callback = Arc::clone(tray_slot);
     let has_settings = settings.is_some();
     let spec = TraySpec::new(TRAY_ID, TRAY_ID, tray_icon())
         .tooltip(TRAY_TOOLTIP_VISIBLE)
-        .menu(tray_menu(true, has_settings));
+        .menu(tray_menu(visibility.user_visible(), has_settings));
 
     let created = Tray::new(spec, move |event| match event {
-        TrayEvent::Activate { .. } => toggle(&overlay, &visible, &slot_for_callback, has_settings),
+        TrayEvent::Activate { .. } => {
+            toggle(&overlay, &visibility, &slot_for_callback, has_settings)
+        }
         TrayEvent::Menu(id) => match id.as_str() {
             MENU_SETTINGS => {
                 if let Some(window) = &settings {
@@ -82,7 +132,7 @@ fn install_tray(
                     window.focus();
                 }
             }
-            MENU_TOGGLE => toggle(&overlay, &visible, &slot_for_callback, has_settings),
+            MENU_TOGGLE => toggle(&overlay, &visibility, &slot_for_callback, has_settings),
             MENU_QUIT => app.quit(),
             _ => {}
         },
@@ -102,7 +152,7 @@ fn install_tray(
 fn install_shortcut(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
-    visible: &Arc<AtomicBool>,
+    visibility: &Arc<Visibility>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
     has_settings: bool,
 ) {
@@ -114,14 +164,14 @@ fn install_shortcut(
         }
     };
     let overlay = overlay.clone();
-    let visible = Arc::clone(visible);
+    let visibility = Arc::clone(visibility);
     let tray_slot = Arc::clone(tray_slot);
     let app_for_registration = app.clone();
     // Startup updates are drained once the host has attached its shortcut
     // guard, so this is the earliest point a runtime registration can succeed.
     app.update(move |_, _| {
         let registered = app_for_registration.register_shortcut(shortcut, move |_, _| {
-            toggle(&overlay, &visible, &tray_slot, has_settings);
+            toggle(&overlay, &visibility, &tray_slot, has_settings);
         });
         if let Err(error) = registered {
             eprintln!("openotch: could not register {TOGGLE_SHORTCUT}: {error}");
@@ -129,24 +179,63 @@ fn install_shortcut(
     });
 }
 
-/// Flip the tracked visibility, show or hide the overlay, and refresh the tray.
+/// Start the fullscreen watcher and pump its changes into the policy.
+///
+/// A failure leaves the tray and hotkey paths untouched: the notch just never
+/// hides for a fullscreen foreground window.
+fn install_fullscreen_watcher(
+    overlay: &OverlayHandle<NotchState>,
+    visibility: &Arc<Visibility>,
+    tray_slot: &Arc<Mutex<Option<Tray>>>,
+    has_settings: bool,
+) {
+    let (tx, rx) = mpsc::channel();
+    if let Err(error) = foreground::watch(tx) {
+        eprintln!("openotch: fullscreen watcher unavailable: {error}");
+        return;
+    }
+    let overlay = overlay.clone();
+    let visibility = Arc::clone(visibility);
+    let tray_slot = Arc::clone(tray_slot);
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-fullscreen-apply"))
+        .spawn(move || {
+            for fullscreen in rx {
+                visibility.set_fullscreen(fullscreen);
+                apply(&overlay, &visibility);
+                // The tray keeps representing the user's intent, so a
+                // fullscreen hide never flips the menu label.
+                update_tray(&tray_slot, visibility.user_visible(), has_settings);
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: fullscreen apply thread unavailable: {error}");
+    }
+}
+
+/// Flip the user's visibility intent, apply the policy, and refresh the tray.
 fn toggle(
     overlay: &OverlayHandle<NotchState>,
-    visible: &AtomicBool,
+    visibility: &Visibility,
     tray_slot: &Mutex<Option<Tray>>,
     has_settings: bool,
 ) {
-    // `fetch_xor` returns the previous value, so this flips exactly once.
-    let now_visible = !visible.fetch_xor(true, Ordering::Relaxed);
-    if now_visible {
+    let user_visible = visibility.toggle_user();
+    apply(overlay, visibility);
+    update_tray(tray_slot, user_visible, has_settings);
+}
+
+/// Show or hide the overlay from the current visibility policy.
+fn apply(overlay: &OverlayHandle<NotchState>, visibility: &Visibility) {
+    if visibility.effective() {
         overlay.show();
     } else {
         overlay.hide();
     }
-    update_tray(tray_slot, now_visible, has_settings);
 }
 
-/// Update the menu label and tooltip to match the new visibility, when the tray exists.
+/// Update the menu label and tooltip to match the user-visible intent, when the
+/// tray exists.
 fn update_tray(tray_slot: &Mutex<Option<Tray>>, visible: bool, has_settings: bool) {
     let slot = match tray_slot.lock() {
         Ok(slot) => slot,
@@ -212,6 +301,31 @@ fn tray_icon_rgba() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_effective_is_user_visible_and_not_fullscreen() {
+        let visibility = Visibility::new();
+        assert!(visibility.effective(), "starts visible");
+
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective(), "fullscreen hides the notch");
+        assert!(
+            visibility.user_visible(),
+            "fullscreen must not flip the user's intent"
+        );
+
+        assert!(!visibility.toggle_user(), "user hides the notch");
+        assert!(!visibility.effective(), "hidden while fullscreen");
+
+        visibility.set_fullscreen(false);
+        assert!(
+            !visibility.effective(),
+            "a user-hidden notch stays hidden after fullscreen exit"
+        );
+
+        assert!(visibility.toggle_user(), "user shows the notch again");
+        assert!(visibility.effective(), "visible when nothing hides it");
+    }
 
     #[test]
     fn tray_icon_has_a_full_rgba_buffer_with_opaque_pixels() {

@@ -11,6 +11,14 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # Typed settings: serde traits for the generic store, serde_json for the file.
 serde = "1"
 serde_json = "1"
+# Foreground/fullscreen watcher: WinEvent hooks plus monitor geometry. Only the
+# modules used by `foreground` are enabled.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [lints]
 workspace = true
