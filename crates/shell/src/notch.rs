@@ -15,6 +15,8 @@ use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless,
 use openotch_ui::tokens;
 use serde::{Deserialize, Serialize};
 
+use crate::timer::TimerState;
+
 /// Which silhouette the surface uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +79,8 @@ pub struct NotchState {
     /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
     /// first live poll to take a reading.
     pub clock_hhmm: u16,
+    /// The 25 minute countdown shown in the open panel.
+    pub timer: TimerState,
     /// Forwards shape changes to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -91,6 +95,7 @@ impl Default for NotchState {
             pinned: false,
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
+            timer: TimerState::default(),
             settings_tx: None,
             settings_window: None,
         }
@@ -171,17 +176,33 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
     changed
 }
 
-/// Read the local clock, update the label, and re-arm for the next minute.
+/// Read the local clock, step the timer, and re-arm the next wake.
 ///
 /// Headless runs render fixed snapshots, so they stay on the deterministic
-/// `9:41` and schedule nothing. Live runs wake at the next whole minute;
-/// seconds `0` waits a full 60 seconds rather than spinning on the boundary.
-pub fn poll(state: &mut NotchState, _t: f64, tx: &mut Tx) -> bool {
+/// `9:41` clock and a paused 25:00 timer and schedule nothing. A running timer
+/// wakes at its next whole-second boundary; a paused one arms no timer wake, so
+/// the only remaining wake is the clock's minute. Seconds `0` waits a full 60
+/// seconds rather than spinning on the boundary.
+pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
     }
     let (hour, minute, second) = clock::now_hms();
-    let changed = set_clock(state, hour, minute);
+    let mut changed = set_clock(state, hour, minute);
+    changed |= state.timer.tick(t);
+    if let Some(started_at) = state.timer.started_at
+        && state.timer.is_running()
+    {
+        // The label rounds up, so it changes when the fraction crosses an
+        // integer: wake then, not on a fixed one-second grid.
+        let remaining = (state.timer.remaining_at_start - (t - started_at)).max(0.0);
+        let seconds = if remaining > 0.0 {
+            remaining - (remaining.ceil() - 1.0)
+        } else {
+            0.0
+        };
+        tx.wake_after(Duration::from_secs_f64(seconds.max(0.001)));
+    }
     let seconds = u64::from(second);
     let wait_seconds = if seconds == 0 { 60 } else { 60 - seconds };
     tx.wake_after(Duration::from_secs(wait_seconds));
@@ -218,31 +239,37 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
-/// A compact selector button for one silhouette. Colour and geometry are tokens.
-fn shape_button(label: &str, shape: Shape, selected: bool) -> El {
-    let fill = if selected {
-        tokens::SURFACE_HOVER
-    } else {
-        tokens::SURFACE_RAISED
-    };
-    let color = if selected {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_SECONDARY
-    };
-    el().key(match shape {
-        Shape::Notch => "shape-notch",
-        Shape::Island => "shape-island",
-    })
-    .padding(tokens::CONTROL_PADDING)
-    .min_h(tokens::CONTROL_HEIGHT)
-    .radius(tokens::CONTROL_RADIUS)
-    .fill(fill)
-    .center()
-    .on_press(move |s: &mut NotchState| {
-        s.set_shape(shape);
-    })
-    .child(text(label).font(type_::LABEL).color(color))
+/// The Start/Pause control for the open panel timer.
+///
+/// Both controls are token-only and reuse the inline button tokens. A press
+/// changes the timer and asks for the next poll, which re-arms the clock.
+fn timer_toggle_button(label: &str) -> El {
+    el().key("timer-toggle")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press_tx(|s: &mut NotchState, tx| {
+            s.timer.toggle(tx.clock());
+            tx.wake_after(Duration::ZERO);
+        })
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The Reset control for the open panel timer.
+fn timer_reset_button() -> El {
+    el().key("timer-reset")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press_tx(|s: &mut NotchState, tx| {
+            s.timer.reset();
+            tx.wake_after(Duration::ZERO);
+        })
+        .child(text("Reset").font(type_::LABEL).color(tokens::TEXT_PRIMARY))
 }
 
 /// A button that opens the separate settings window.
@@ -273,6 +300,11 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
         Visibility::Open => {
+            let toggle_label = if state.timer.is_running() {
+                "Pause"
+            } else {
+                "Start"
+            };
             let content = col()
                 .gap(tokens::CONTENT_GAP)
                 .child(
@@ -281,28 +313,21 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                         .color(tokens::TEXT_PRIMARY),
                 )
                 .child(
-                    text("Settings")
+                    text("Timer")
                         .font(type_::BODY)
                         .color(tokens::TEXT_SECONDARY),
                 )
                 .child(
-                    text("Shape")
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
+                    text(state.timer.label())
+                        .key("timer-value")
+                        .font(tokens::TIMER_TEXT)
+                        .color(tokens::TEXT_PRIMARY),
                 )
                 .child(
                     row()
                         .gap(tokens::CONTENT_GAP)
-                        .child(shape_button(
-                            "Notch",
-                            Shape::Notch,
-                            state.shape == Shape::Notch,
-                        ))
-                        .child(shape_button(
-                            "Island",
-                            Shape::Island,
-                            state.shape == Shape::Island,
-                        )),
+                        .child(timer_toggle_button(toggle_label))
+                        .child(timer_reset_button()),
                 );
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
@@ -421,7 +446,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openotch_ui::rune::{Env, Runtime};
+    use openotch_ui::rune::{App, Env, Runtime};
 
     #[test]
     fn metrics_for_all_shape_and_visibility_combinations() {
@@ -520,14 +545,20 @@ mod tests {
         assert!(rx.try_recv().is_err(), "no message for a no-op");
     }
 
+    /// The text of the element keyed `timer-value`, if it is mounted.
+    fn timer_text(rt: &Runtime<NotchState>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("timer-value"))
+            .and_then(|element| element.text)
+    }
+
     #[test]
-    fn pressing_the_island_button_switches_shape_and_notifies() {
-        let (tx, rx) = std::sync::mpsc::channel();
+    fn open_panel_has_the_timer_and_no_shape_selector() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
-                settings_tx: Some(tx),
                 ..Default::default()
             },
             view,
@@ -536,28 +567,66 @@ mod tests {
         );
         rt.frame(0.0);
 
-        let (x, y) = rt
-            .find("shape-island")
-            .expect("the open panel has an Island selector");
+        for key in ["timer-value", "timer-toggle", "timer-reset"] {
+            assert!(rt.find(key).is_some(), "the open panel must contain {key}");
+        }
+        assert!(
+            rt.find("shape-notch").is_none() && rt.find("shape-island").is_none(),
+            "the shape selector now lives only in the settings window"
+        );
+        assert_eq!(timer_text(&rt).as_deref(), Some("25:00"));
+    }
+
+    /// A headless runtime attached to the real app spec, so `poll` runs each
+    /// frame as it does in the app. The state opens the panel with a fresh timer.
+    fn timer_runtime() -> Runtime<NotchState> {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        App::new(app_spec())
+            .init(|| NotchState {
+                visibility: Visibility::Open,
+                ..NotchState::default()
+            })
+            .headless_runtime(viewport, Env::new(true, 1.0))
+    }
+
+    #[test]
+    fn timer_controls_start_pause_and_reset() {
+        let mut rt = timer_runtime();
+        rt.frame(0.0);
+        assert_eq!(timer_text(&rt).as_deref(), Some("25:00"));
+
+        // Start.
+        let (x, y) = rt.find("timer-toggle").expect("toggle button");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
+        assert!(rt.state.timer.is_running());
+        assert!(!rt.state.pinned, "a timer press must not pin the shape");
 
-        assert_eq!(rt.state.shape, Shape::Island);
-        // Rune dispatches a press to the innermost handler, so the button's
-        // press must not also reach the outer shape's pin handler.
-        assert!(
-            !rt.state.pinned,
-            "the selector must not pin the outer shape"
-        );
+        // One virtual second later the countdown shows 24:59.
+        rt.frame(1.0);
         assert_eq!(
-            rx.try_recv(),
-            Ok(Settings {
-                schema: 1,
-                shape: Shape::Island,
-            })
+            timer_text(&rt).as_deref(),
+            Some("24:59"),
+            "timer state {:?}",
+            rt.state.timer
         );
-        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        // Pause.
+        let (x, y) = rt.find("timer-toggle").expect("toggle button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(!rt.state.timer.is_running());
+
+        // Reset returns to 25:00 and stays paused.
+        let (x, y) = rt.find("timer-reset").expect("reset button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(timer_text(&rt).as_deref(), Some("25:00"));
+        assert!(!rt.state.timer.is_running());
+        assert_eq!(rt.state.timer.remaining_secs(), 1500);
     }
 
     #[test]
@@ -631,6 +700,12 @@ mod tests {
                 .iter()
                 .any(|element| element.text.as_deref() == Some("Openotch")),
             "open scene must contain the panel title"
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some("Timer")),
+            "open scene must contain the Timer subtitle"
         );
         assert!(
             rt.find("open-settings").is_none(),

@@ -4,6 +4,7 @@
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
 
 use rune::Color;
+use rune::tok::TextStyle;
 
 /// Base surface behind the notch content: `#0B0B0C` in sRGB.
 pub const SURFACE_BASE: Color = Color {
@@ -104,6 +105,9 @@ pub const HOVER_LEAVE_DELAY_MS: u64 = 250;
 pub const RIM_WIDTH: f32 = 1.0;
 /// Vertical gap between the open notch's text lines in points.
 pub const CONTENT_GAP: f32 = 8.0;
+
+/// The large countdown value in the open panel: 34 pt at 600 weight.
+pub const TIMER_TEXT: TextStyle = TextStyle::new(34.0, 600.0);
 
 /// Corner radius of inline controls (buttons) in points.
 pub const CONTROL_RADIUS: f32 = 8.0;

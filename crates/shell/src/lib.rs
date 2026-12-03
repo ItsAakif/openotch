@@ -6,9 +6,11 @@
 
 pub mod notch;
 pub mod settings_window;
+pub mod timer;
 
 pub use notch::{
     NotchEvent, NotchMetrics, NotchState, Settings, Shape, Visibility, app_spec, metrics, poll,
     set_clock, step, view,
 };
 pub use settings_window::SettingsWindowState;
+pub use timer::{TimerState, format_mmss};
