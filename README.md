@@ -9,42 +9,42 @@ one level up and are deliberately not part of this repository:
 | Path | Purpose |
 |---|---|
 | `../research/` | Evidence: Fenn/NotchPixel/QNotch/NotchX analysis, pinned source checkouts, extracted strings, the archived prototype |
-| `../docs/` | Canonical product docs: features, design language, architecture, ADRs, standards |
+| `../docs/` | Canonical product docs: design language, architecture, roadmap, ADRs, standards |
 | `../Inspo/` | Reference screenshots |
 | `../AGENTS.md` | Rules every agent and contributor must follow |
 | `../.opencode/skills/` | Rust, Rune and design skills |
 
 ## Status
 
-Pre-alpha, Stage 0. The Rune overlay proof is implemented: one full-display
-transparent overlay on the primary display, a closed pill and an open panel,
-with headless snapshots. The live probe confirms the overlay styles, a
-`1920x1080` full-display rect at 125% DPI, 72.7 MB working set and 0 ms CPU over
-60 s. Click-through, focus/Alt-Tab, the other DPI scales, Windows 10 and capture
-exclusion are still manual rows in `../docs/compat-matrix.md`; ADR-0001 stays
-Proposed until they clear.
+Pre-alpha, Stage 1. Both silhouettes work:
 
-The macroquad prototype is archived at `../research/prototype/`; it is a
-behaviour oracle and a PNG reference, not the foundation.
+- **Notch**: 290 x 45 collapsed, flush with the top edge, square top corners,
+  22 pt bottom corners; opens to 680 x 360.
+- **Island**: 168 x 40 rounded pill 6 pt below the edge; opens to 680 x 360.
 
-## Implemented workspace
+Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
+panel. Only the shape is an input region; every click outside it passes through
+to the desktop. The live probe confirms the full-display overlay styles, no
+taskbar entry and no focus steal. Visual hover/click gestures, Windows 10 and
+the remaining DPI scales are still manual rows in `../docs/compat-matrix.md`.
+
+## Workspace
 
 ```text
 app/
 ├─ crates/
 │  ├─ ui/           Rune facade (only crate naming rune) + design tokens
-│  └─ shell/        NotchState, metrics, view, app_spec, unit tests
+│  └─ shell/        shapes, visibility, metrics, pure step, view, tests
 ├─ apps/
-│  └─ openotch/     composition root: one primary-display overlay
-├─ shots/           headless evidence (collapsed, open)
+│  └─ openotch/     composition root: live overlay + headless export path
+├─ shots/           headless evidence for all four shape/visibility states
 ├─ Cargo.toml       workspace, pinned Rune, patch table, lints
 └─ Cargo.lock
 ```
 
-Planned next: `kernel`, `platform`, and feature slices under `slices/`
-(`clock`, `media`, `timer`, `clipboard`, `shelf`, `notes`, `controls`). The
-dependency direction stays one-way: `app -> shell/slices -> ui/platform ->
-kernel`; a slice never imports another slice.
+Planned next: `platform` for Win32 ports, then the clock, settings window and
+persistence, then content slices. Dependency direction stays one-way:
+`app -> shell/slices -> ui/platform -> kernel`.
 
 ## Build and check
 
@@ -53,15 +53,18 @@ cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# Live window (primary display, full-display overlay)
+# Live: starts as the Notch; --island starts as the floating island
 cargo run -p openotch
+cargo run -p openotch -- --island
 
 # Headless evidence
-cargo run -p openotch -- --snap shots/stage0-collapsed.png --scene collapsed
-cargo run -p openotch -- --snap shots/stage0-open.png --scene open
+cargo run -p openotch -- --snap shots/notch-collapsed.png --scene notch-collapsed
+cargo run -p openotch -- --snap shots/notch-open.png --scene notch-open
+cargo run -p openotch -- --snap shots/island-collapsed.png --scene island-collapsed
+cargo run -p openotch -- --snap shots/island-open.png --scene island-open
 ```
 
-The toolchain is pinned to `1.99.1` in `rust-toolchain.toml`. Rune is pinned to
+The toolchain is pinned to `1.99.1`. Rune is pinned to
 `d4cf8549d68d77c4284bbb34b0301ebc350f2984`; the workspace repeats Rune's
 `[patch.crates-io]` table at the same revision.
 

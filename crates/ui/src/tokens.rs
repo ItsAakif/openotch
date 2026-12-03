@@ -1,4 +1,4 @@
-//! Design tokens for the Stage 0 overlay.
+//! Design tokens for Openotch.
 //!
 //! Rune colours are linear sRGB with straight alpha, so each colour below is the
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
@@ -37,12 +37,19 @@ pub const RIM: Color = Color {
     a: 0.18,
 };
 
-/// Width of the closed pill in points.
+/// Width of the collapsed Island in points.
 pub const PILL_WIDTH: f32 = 168.0;
-/// Height of the closed pill in points.
+/// Height of the collapsed Island in points.
 pub const PILL_HEIGHT: f32 = 40.0;
-/// Corner radius of the closed pill in points.
+/// Corner radius of the collapsed Island in points.
 pub const PILL_RADIUS: f32 = 20.0;
+
+/// Width of the collapsed Notch bar in points.
+pub const NOTCH_COLLAPSED_WIDTH: f32 = 290.0;
+/// Height of the collapsed Notch bar in points.
+pub const NOTCH_COLLAPSED_HEIGHT: f32 = 45.0;
+/// Bottom corner radius of the collapsed Notch bar in points.
+pub const NOTCH_COLLAPSED_RADIUS: f32 = 22.0;
 
 /// Width of the open panel in points.
 pub const PANEL_WIDTH: f32 = 680.0;
@@ -51,8 +58,15 @@ pub const PANEL_HEIGHT: f32 = 360.0;
 /// Corner radius of the open panel in points.
 pub const PANEL_RADIUS: f32 = 26.0;
 
-/// Gap kept between the notch and the display edge in points.
-pub const EDGE_GAP: f32 = 6.0;
+/// Top gap for the Notch, which sits flush with the display edge, in points.
+pub const NOTCH_TOP_GAP: f32 = 0.0;
+/// Top gap for the floating Island in points.
+pub const ISLAND_TOP_GAP: f32 = 6.0;
+
+/// Delay before a hover opens the shape, in milliseconds.
+pub const HOVER_OPEN_DELAY_MS: u64 = 120;
+/// Delay before a hover that left collapses the shape, in milliseconds.
+pub const HOVER_LEAVE_DELAY_MS: u64 = 250;
 /// Width of the rim hairline in points.
 pub const RIM_WIDTH: f32 = 1.0;
 /// Vertical gap between the open notch's text lines in points.
