@@ -16,7 +16,7 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha, Stage 11. Only one live instance runs; Settings has a Launch at login toggle that writes the current user Run entry. The open panel has Timer, Clipboard, Media and System tabs. System shows CPU, memory and battery; Media shows the current Windows session. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
+Pre-alpha, Stage 12. The Controls tab reads the real endpoint volume and mute state and can change both. Only one live instance runs; Settings has a Launch at login toggle that writes the current user Run entry. The open panel has Timer, Clipboard, Media and System tabs. System shows CPU, memory and battery; Media shows the current Windows session. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
 
 - **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,
   14 pt bottom corners; opens to 500 x 250.
@@ -35,7 +35,7 @@ app/
   crates/
     ui/           Rune facade (only crate naming rune) + design tokens
     platform/     local clock, JSON store, foreground/fullscreen watcher
-    shell/        shapes, timer, clipboard, media, system, visibility, clock poll, view, tests
+    shell/        shapes, timer, clipboard, media, system, controls, visibility, clock poll, view, tests
   apps/
     openotch/     composition root: live overlay + headless export path
   shots/          headless evidence for all four shape/visibility states

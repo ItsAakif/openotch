@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
+use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::{clipboard, foreground};
 use openotch_shell::NotchState;
@@ -257,6 +258,26 @@ pub fn install_media(overlay: OverlayHandle<NotchState>, snapshots: Receiver<Med
         });
     if let Err(error) = spawned {
         eprintln!("openotch: media apply thread unavailable: {error}");
+    }
+}
+
+/// Forward output mute snapshots from the audio worker into the overlay.
+///
+/// The worker owns the blocking COM calls; this thread only hands each snapshot
+/// to the overlay, so the UI thread never touches COM. `overlay.update` wakes
+/// the view, and applying a repeated snapshot changes nothing visible.
+pub fn install_audio(overlay: OverlayHandle<NotchState>, snapshots: Receiver<AudioSnapshot>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-audio-apply"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |s, _| {
+                    s.audio.apply(snapshot);
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: audio apply thread unavailable: {error}");
     }
 }
 

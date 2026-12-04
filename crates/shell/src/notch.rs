@@ -9,6 +9,7 @@
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use openotch_platform::audio::AudioCommand;
 use openotch_platform::clock;
 use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
@@ -16,6 +17,7 @@ use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless,
 use openotch_ui::tokens;
 use serde::{Deserialize, Serialize};
 
+use crate::audio::AudioState;
 use crate::clipboard::ClipboardHistory;
 use crate::media::MediaState;
 use crate::system::SystemState;
@@ -33,6 +35,8 @@ pub enum PanelTab {
     Media,
     /// CPU, memory and battery for this machine.
     System,
+    /// Output volume and mute controls.
+    Controls,
 }
 
 /// Which silhouette the surface uses.
@@ -109,12 +113,18 @@ pub struct NotchState {
     pub media: MediaState,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
+    /// The output mute state shown in the Controls tab.
+    pub audio: AudioState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
     /// Forwards media commands to the worker; `None` in headless runs.
     pub media_tx: Option<Sender<MediaCommand>>,
+    /// Forwards audio commands to the worker; `None` when it could not start.
+    pub audio_tx: Option<Sender<AudioCommand>>,
     /// Clock time of the next media refresh; `0.0` refreshes on the first poll.
     pub media_next_refresh: f64,
+    /// Clock time of the next audio refresh; `0.0` refreshes on the first poll.
+    pub audio_next_refresh: f64,
     /// Clock time of the next system sample; `0.0` samples on the first poll.
     pub system_next_sample: f64,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -133,9 +143,12 @@ impl Default for NotchState {
             clipboard: ClipboardHistory::default(),
             media: MediaState::default(),
             system: SystemState::default(),
+            audio: AudioState::default(),
             panel: PanelTab::default(),
             media_tx: None,
+            audio_tx: None,
             media_next_refresh: 0.0,
+            audio_next_refresh: 0.0,
             system_next_sample: 0.0,
             settings_window: None,
         }
@@ -208,6 +221,10 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
 /// most once per second and the next second is armed. Any other tab arms no
 /// media wake, so an idle panel still does no periodic media work.
 ///
+/// While the Controls tab is open and an audio worker is connected, the mute
+/// state is refreshed at most once per second and the next second is armed. Any
+/// other tab arms no audio wake.
+///
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. Every other tab samples
 /// nothing, and headless runs return before any OS read.
@@ -250,6 +267,18 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         tx.wake_after(Duration::from_secs_f64(
             (state.system_next_sample - t).max(0.001),
+        ));
+    }
+    if state.panel == PanelTab::Controls
+        && let Some(audio_tx) = &state.audio_tx
+    {
+        if t >= state.audio_next_refresh {
+            // The worker may have exited; the last snapshot still stands.
+            let _ = audio_tx.send(AudioCommand::Refresh);
+            state.audio_next_refresh = t + 1.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.audio_next_refresh - t).max(0.001),
         ));
     }
     let seconds = u64::from(second);
@@ -546,6 +575,93 @@ fn system_panel(state: &NotchState) -> El {
         ))
 }
 
+/// One command button for the Controls tab.
+fn audio_button(key: &'static str, label: &'static str, command: AudioCommand) -> El {
+    el().key(key)
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.audio_tx {
+                // A closed worker leaves the last snapshot on screen; the
+                // press is inert then instead of raising an error.
+                let _ = tx.send(command);
+            }
+        })
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The Controls tab: volume keys, mute readback and the deferred brightness note.
+fn controls_panel(state: &NotchState) -> El {
+    let mute_label = if state.audio.muted { "Unmute" } else { "Mute" };
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .child(
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .w_full()
+                .justify_between()
+                .child(
+                    text("Volume")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    row()
+                        .gap(tokens::CONTENT_GAP)
+                        .child(
+                            text(state.audio.volume_label())
+                                .key("audio-volume")
+                                .font(type_::LABEL)
+                                .color(tokens::TEXT_PRIMARY),
+                        )
+                        .child(audio_button(
+                            "vol-down",
+                            "Volume down",
+                            AudioCommand::VolumeDown,
+                        ))
+                        .child(audio_button("vol-up", "Volume up", AudioCommand::VolumeUp)),
+                ),
+        )
+        .child(
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .w_full()
+                .justify_between()
+                .child(
+                    text("Mute")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    row()
+                        .gap(tokens::CONTENT_GAP)
+                        .child(
+                            text(state.audio.state_label())
+                                .key("audio-state")
+                                .font(type_::LABEL)
+                                .color(tokens::TEXT_PRIMARY),
+                        )
+                        .child(audio_button(
+                            "mute-toggle",
+                            mute_label,
+                            AudioCommand::ToggleMute,
+                        )),
+                ),
+        )
+        .child(
+            row().w_full().child(
+                text("Brightness comes later")
+                    .key("brightness-note")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_FAINT),
+            ),
+        )
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
@@ -555,6 +671,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             let clipboard_selected = state.panel == PanelTab::Clipboard;
             let media_selected = state.panel == PanelTab::Media;
             let system_selected = state.panel == PanelTab::System;
+            let controls_selected = state.panel == PanelTab::Controls;
             let mut content = col()
                 .gap(tokens::CONTENT_GAP)
                 .w_full()
@@ -585,6 +702,12 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             "System",
                             PanelTab::System,
                             system_selected,
+                        ))
+                        .child(tab_button(
+                            "tab-controls",
+                            "Controls",
+                            PanelTab::Controls,
+                            controls_selected,
                         )),
                 )
                 .child(match state.panel {
@@ -592,6 +715,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                     PanelTab::Clipboard => clipboard_panel(state),
                     PanelTab::Media => media_panel(state),
                     PanelTab::System => system_panel(state),
+                    PanelTab::Controls => controls_panel(state),
                 });
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
@@ -737,6 +861,26 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.panel = PanelTab::System;
                 s.system = SystemState::default();
                 s.system_next_sample = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-controls", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-controls", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -1261,6 +1405,96 @@ mod tests {
         rt.frame(0.0);
         assert_eq!(rt.state.panel, PanelTab::Timer);
         assert!(rt.find("timer-value").is_some());
+    }
+
+    #[test]
+    fn controls_tab_shows_the_volume_mute_and_brightness_rows() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("tab-controls").expect("controls tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Controls);
+        assert!(!rt.state.pinned, "a tab press must not pin the shape");
+
+        for key in ["vol-down", "vol-up", "mute-toggle"] {
+            assert!(
+                rt.find(key).is_some(),
+                "the Controls pane must contain {key}"
+            );
+        }
+        assert!(has_text(&rt, "Brightness comes later"));
+        assert_eq!(key_text(&rt, "audio-state").as_deref(), Some("Unavailable"));
+        assert_eq!(key_text(&rt, "audio-volume").as_deref(), Some("0%"));
+        assert!(
+            has_text(&rt, "Mute"),
+            "the mute control is present even when the endpoint is unavailable"
+        );
+        assert!(
+            rt.find("timer-value").is_none(),
+            "the Timer pane is unmounted"
+        );
+    }
+
+    /// A headless runtime opened on Controls with a command channel attached.
+    fn controls_runtime_with_audio()
+    -> (Runtime<NotchState>, std::sync::mpsc::Receiver<AudioCommand>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Controls,
+                audio_tx: Some(tx),
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        (rt, rx)
+    }
+
+    #[test]
+    fn mute_toggle_sends_exactly_one_command_per_press() {
+        let (mut rt, rx) = controls_runtime_with_audio();
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("mute-toggle").expect("mute button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rx.try_recv(), Ok(AudioCommand::ToggleMute));
+        assert!(rx.try_recv().is_err(), "one press sends one command");
+    }
+
+    #[test]
+    fn volume_buttons_send_one_command_each() {
+        let (mut rt, rx) = controls_runtime_with_audio();
+        rt.frame(0.0);
+
+        for (key, command) in [
+            ("vol-down", AudioCommand::VolumeDown),
+            ("vol-up", AudioCommand::VolumeUp),
+        ] {
+            let (x, y) = rt.find(key).expect("volume button");
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            assert_eq!(rx.try_recv(), Ok(command), "{key} sends one command");
+            assert!(rx.try_recv().is_err(), "{key} sends no extra command");
+        }
     }
 
     #[test]

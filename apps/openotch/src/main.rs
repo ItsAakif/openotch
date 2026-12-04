@@ -16,7 +16,7 @@ mod shell_integration;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{media, store};
+use openotch_platform::{audio, media, store};
 use openotch_shell::{
     NotchState, Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window,
     view,
@@ -153,10 +153,20 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
             None
         }
     };
+    // Live-only output mute worker. Headless runs start nothing, so snapshots
+    // stay deterministic and no test touches the real endpoint.
+    let audio_service = match audio::AudioService::start() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: audio service unavailable: {error}");
+            None
+        }
+    };
     let settings_tx = spawn_settings_writer();
     let state = NotchState {
         shape: settings.shape,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
+        audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()
     };
     let mut app = app(state.clone()).windowless();
@@ -182,6 +192,9 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
         // The overlay state already holds its own command sender, so this local
         // handle can be dropped once the snapshot bridge owns the receiver.
         shell_integration::install_media(overlay.clone(), snapshots);
+    }
+    if let Some((_command_tx, snapshots)) = audio_service {
+        shell_integration::install_audio(overlay.clone(), snapshots);
     }
 
     // A second, ordinary window for settings. It is hidden at launch and opens

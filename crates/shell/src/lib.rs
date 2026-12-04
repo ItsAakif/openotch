@@ -4,6 +4,7 @@
 //! their hover/pin state, metrics and the Rune app specification to the
 //! composition root.
 
+pub mod audio;
 pub mod clipboard;
 pub mod media;
 pub mod notch;
@@ -11,6 +12,7 @@ pub mod settings_window;
 pub mod system;
 pub mod timer;
 
+pub use audio::AudioState;
 pub use clipboard::ClipboardHistory;
 pub use media::{MediaState, format_position};
 pub use notch::{
