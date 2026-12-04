@@ -71,5 +71,4 @@ The toolchain is pinned to `1.99.1`. Rune is pinned to
 
 ## Licence
 
-MIT. See `LICENSE`. No code, assets or strings from Fenn or NotchPixel are
-included; see `../reference/README.md` for the legal boundary.
+MIT. See `LICENSE`.
