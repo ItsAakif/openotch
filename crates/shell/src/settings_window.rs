@@ -13,7 +13,7 @@ use openotch_ui::rune::tok::type_;
 use openotch_ui::rune::{AppSpec, Cx, El, OverlayHandle, Tx, col, el, row, text};
 use openotch_ui::{fonts, tokens};
 
-use crate::notch::{NotchState, Settings, Shape};
+use crate::notch::{NotchState, Settings, Shape, Surface};
 
 /// How often the settings window checks a pending top-space worker result.
 const RESERVE_POLL_MS: u64 = 16;
@@ -63,6 +63,8 @@ pub struct ReservePending {
 pub struct SettingsWindowState {
     /// The silhouette currently selected in this window.
     pub shape: Shape,
+    /// The notch body surface selected in this window.
+    pub surface: Surface,
     /// Whether launch at login is currently on.
     pub launch_at_startup: bool,
     /// Whether a top strip is reserved below the notch.
@@ -112,6 +114,7 @@ impl SettingsWindowState {
         Settings {
             schema: 1,
             shape: self.shape,
+            surface: self.surface,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
         }
@@ -140,6 +143,26 @@ impl SettingsWindowState {
         if let Some(overlay) = &self.overlay {
             // Assign the field directly instead of forwarding another send.
             overlay.update(move |state, _| state.shape = shape);
+        }
+        true
+    }
+
+    /// Select a notch body surface, persist it once, and mirror it onto the live
+    /// notch.
+    ///
+    /// Choosing the current surface is a no-op. A real change sends at most one
+    /// [`Settings`] message and updates the overlay directly, so the notch does
+    /// not persist the same choice again. No OS call is made: the surface is
+    /// purely a fill choice.
+    pub fn set_surface(&mut self, surface: Surface) -> bool {
+        if self.surface == surface {
+            return false;
+        }
+        self.surface = surface;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            // Assign the field directly instead of forwarding another send.
+            overlay.update(move |state, _| state.surface = surface);
         }
         true
     }
@@ -261,6 +284,33 @@ fn shape_button(key: &'static str, label: &str, shape: Shape, selected: bool) ->
         .child(text(label).font(type_::LABEL).color(color))
 }
 
+/// One notch body surface choice. Colour and geometry come from tokens only.
+fn surface_button(key: &'static str, label: &'static str, surface: Surface, selected: bool) -> El {
+    let fill = if selected {
+        tokens::SURFACE_HOVER
+    } else {
+        tokens::SURFACE_RAISED
+    };
+    let color = if selected {
+        tokens::TEXT_PRIMARY
+    } else {
+        tokens::TEXT_SECONDARY
+    };
+    el().key(key)
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(fill)
+        .center()
+        .role("button")
+        .label_static(label)
+        .focusable(true)
+        .on_press(move |s: &mut SettingsWindowState| {
+            s.set_surface(surface);
+        })
+        .child(text(label).font(type_::LABEL).color(color))
+}
+
 /// The top-space control: a button labelled with the confirmed state.
 fn reserve_toggle(state: &SettingsWindowState) -> El {
     let label = if state.reserve_space { "On" } else { "Off" };
@@ -367,6 +417,40 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
         .child(
             col()
                 .gap(tokens::CONTENT_GAP)
+                .child(section_label("Appearance"))
+                .child(
+                    row()
+                        .gap(tokens::CONTENT_GAP)
+                        .min_h(tokens::CONTROL_HEIGHT)
+                        .items_center()
+                        .child(
+                            text("Surface")
+                                .font(type_::LABEL)
+                                .color(tokens::TEXT_PRIMARY),
+                        )
+                        .child(surface_button(
+                            "surface-black",
+                            "Black",
+                            Surface::Black,
+                            state.surface == Surface::Black,
+                        ))
+                        .child(surface_button(
+                            "surface-graphite",
+                            "Graphite",
+                            Surface::Graphite,
+                            state.surface == Surface::Graphite,
+                        ))
+                        .child(surface_button(
+                            "surface-glass",
+                            "Glass",
+                            Surface::Glass,
+                            state.surface == Surface::Glass,
+                        )),
+                ),
+        )
+        .child(
+            col()
+                .gap(tokens::CONTENT_GAP)
                 .child(section_label("Window"))
                 .child(
                     row()
@@ -418,6 +502,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Island,
+                surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
             }),
@@ -426,6 +511,35 @@ mod tests {
         assert!(rx.try_recv().is_err(), "exactly one settings message");
 
         assert!(!state.set_shape(Shape::Island));
+        assert!(rx.try_recv().is_err(), "no message for a no-op");
+    }
+
+    #[test]
+    fn set_surface_updates_state_and_sends_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut state = SettingsWindowState {
+            settings_tx: Some(tx),
+            shape: Shape::Island,
+            ..SettingsWindowState::default()
+        };
+
+        assert_eq!(state.surface, Surface::Black, "the surface starts Black");
+        assert!(state.set_surface(Surface::Glass));
+        assert_eq!(state.surface, Surface::Glass);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Island,
+                surface: Surface::Glass,
+                launch_at_startup: false,
+                reserve_space: false,
+            }),
+            "a surface change carries the current shape"
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        assert!(!state.set_surface(Surface::Glass));
         assert!(rx.try_recv().is_err(), "no message for a no-op");
     }
 
@@ -445,6 +559,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
             })
@@ -458,6 +573,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
             })
@@ -483,6 +599,26 @@ mod tests {
         assert!(
             rt.find("settings-shape-island").is_some(),
             "the settings window has an Island selector"
+        );
+        assert!(
+            rt.find("surface-black").is_some(),
+            "the settings window has a Black surface selector"
+        );
+        assert!(
+            rt.find("surface-graphite").is_some(),
+            "the settings window has a Graphite surface selector"
+        );
+        assert!(
+            rt.find("surface-glass").is_some(),
+            "the settings window has a Glass surface selector"
+        );
+        assert!(
+            has_text(&rt, "Appearance"),
+            "the surface controls sit in an Appearance section"
+        );
+        assert!(
+            has_text(&rt, "Surface"),
+            "the surface controls carry a Surface label"
         );
         assert!(
             rt.find("startup-toggle").is_some(),
@@ -541,12 +677,70 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
         assert!(has_text(&rt, "On"), "the control shows the new state");
+    }
+
+    #[test]
+    fn surface_button_press_updates_state_and_sends_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState {
+                settings_tx: Some(tx),
+                ..SettingsWindowState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("surface-graphite").expect("graphite button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.surface, Surface::Graphite);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Graphite,
+                launch_at_startup: false,
+                reserve_space: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+        // Re-pressing the selected surface is a no-op and sends nothing.
+        let (x, y) = rt.find("surface-graphite").expect("graphite button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(rx.try_recv().is_err(), "no message for a no-op");
+
+        let (x, y) = rt.find("surface-glass").expect("glass button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.surface, Surface::Glass);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Glass,
+                launch_at_startup: false,
+                reserve_space: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "one press sends one Settings");
     }
 
     /// Fake writer that records each requested value and reports a fixed result.
@@ -616,6 +810,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: true,
             })
@@ -631,6 +826,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
             })
@@ -689,6 +885,7 @@ mod tests {
             Ok(Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: true,
             })

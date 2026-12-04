@@ -30,6 +30,54 @@ pub const SURFACE_HOVER: Color = Color {
     a: 1.0,
 };
 
+/// Opaque Graphite body: `#1C1C1D` in sRGB (`0.011_612_2` linear).
+pub const GRAPHITE_BASE: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_286_5,
+    a: 1.0,
+};
+
+/// Opaque Graphite raised fill: `#26262C` in sRGB (`0.019_382_4` / `0.025_186_9` linear).
+pub const GRAPHITE_RAISED: Color = Color {
+    r: 0.019_382_4,
+    g: 0.019_382_4,
+    b: 0.025_186_9,
+    a: 1.0,
+};
+
+/// Opaque Graphite hover fill: `#2E2E34` in sRGB (`0.027_320_9` / `0.034_339_8` linear).
+pub const GRAPHITE_HOVER: Color = Color {
+    r: 0.027_320_9,
+    g: 0.027_320_9,
+    b: 0.034_339_8,
+    a: 1.0,
+};
+
+/// Translucent Glass body: the Black body `#0B0B0C` at 86% alpha, no blur.
+pub const GLASS_BASE: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.86,
+};
+
+/// Translucent Glass raised fill: the Black raised `#1C1C1D` at 90% alpha, no blur.
+pub const GLASS_RAISED: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_286_5,
+    a: 0.90,
+};
+
+/// Translucent Glass hover fill: the Black hover `#222223` at 92% alpha, no blur.
+pub const GLASS_HOVER: Color = Color {
+    r: 0.015_996_3,
+    g: 0.015_996_3,
+    b: 0.016_807_4,
+    a: 0.92,
+};
+
 /// Primary text: `#EFEDE8` in sRGB.
 pub const TEXT_PRIMARY: Color = Color {
     r: 0.863_157_2,

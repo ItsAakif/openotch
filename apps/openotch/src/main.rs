@@ -137,6 +137,7 @@ fn app(state: NotchState) -> App<NotchState> {
 fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
     let state = NotchState {
         shape: settings.shape,
+        surface: settings.surface,
         ..NotchState::default()
     };
     WindowSpec::from_app("notch", app(state))
@@ -175,6 +176,7 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
     let settings_tx = spawn_settings_writer();
     let state = NotchState {
         shape: settings.shape,
+        surface: settings.surface,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()
@@ -214,6 +216,7 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
         WindowSpec::new("settings", settings_window::app_spec())
             .state(SettingsWindowState {
                 shape: settings.shape,
+                surface: settings.surface,
                 launch_at_startup: settings.launch_at_startup,
                 reserve_space: settings.reserve_space,
                 settings_tx: Some(settings_tx),

@@ -14,7 +14,8 @@ use openotch_platform::clock;
 use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{
-    AppSpec, Cx, El, Icon, Orientation, Tx, WindowHandle, col, el, icon, is_headless, row, text,
+    AppSpec, Color, Cx, El, Icon, Orientation, Tx, WindowHandle, col, el, icon, is_headless, row,
+    text,
 };
 use openotch_ui::{fonts, icons, tokens};
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,51 @@ pub enum Shape {
     Island,
 }
 
+/// Which material preset the notch body uses.
+///
+/// This pass only changes the notch body fill; text, rim, tab and button fills stay
+/// on their existing tokens. Glass is pure translucency: no blur or material shader.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Surface {
+    /// The near-black `#0B0B0C` body.
+    #[default]
+    Black,
+    /// A lighter opaque graphite body.
+    Graphite,
+    /// A translucent black body at 86% alpha, with no blur.
+    Glass,
+}
+
+impl Surface {
+    /// The notch body fill for this preset.
+    pub fn base(self) -> Color {
+        match self {
+            Surface::Black => tokens::SURFACE_BASE,
+            Surface::Graphite => tokens::GRAPHITE_BASE,
+            Surface::Glass => tokens::GLASS_BASE,
+        }
+    }
+
+    /// The raised fill for this preset.
+    pub fn raised(self) -> Color {
+        match self {
+            Surface::Black => tokens::SURFACE_RAISED,
+            Surface::Graphite => tokens::GRAPHITE_RAISED,
+            Surface::Glass => tokens::GLASS_RAISED,
+        }
+    }
+
+    /// The hover and selected fill for this preset.
+    pub fn hover(self) -> Color {
+        match self {
+            Surface::Black => tokens::SURFACE_HOVER,
+            Surface::Graphite => tokens::GRAPHITE_HOVER,
+            Surface::Glass => tokens::GLASS_HOVER,
+        }
+    }
+}
+
 /// Whether the surface is resting closed or showing the open panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Visibility {
@@ -69,6 +115,9 @@ pub struct Settings {
     pub schema: u32,
     /// Which silhouette the surface uses.
     pub shape: Shape,
+    /// Which material preset the notch body uses.
+    #[serde(default)]
+    pub surface: Surface,
     /// Whether Openotch writes the current user's launch-at-login entry.
     #[serde(default)]
     pub launch_at_startup: bool,
@@ -82,6 +131,7 @@ impl Default for Settings {
         Self {
             schema: 1,
             shape: Shape::Notch,
+            surface: Surface::Black,
             launch_at_startup: false,
             reserve_space: false,
         }
@@ -102,6 +152,8 @@ pub enum NotchEvent {
 pub struct NotchState {
     /// Which silhouette is drawn.
     pub shape: Shape,
+    /// Which material preset the notch body uses.
+    pub surface: Surface,
     /// Collapsed or open.
     pub visibility: Visibility,
     /// Whether a click pinned the surface open.
@@ -141,6 +193,7 @@ impl Default for NotchState {
     fn default() -> Self {
         Self {
             shape: Shape::default(),
+            surface: Surface::default(),
             visibility: Visibility::default(),
             pinned: false,
             clock_label: "9:41".to_string(),
@@ -856,7 +909,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         // Only this element is a native input region. With OverlayInput::Regions
         // every click outside it passes through the full-display host.
         .hit()
-        .fill(tokens::SURFACE_BASE)
+        .fill(state.surface.base())
         .border(tokens::RIM_WIDTH, tokens::RIM)
         .center()
         .motion(motion::SNAPPY)
@@ -922,6 +975,46 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Open;
                 s.pinned = false;
                 s.panel = PanelTab::Timer;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-graphite", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.surface = Surface::Graphite;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-glass", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.surface = Surface::Glass;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-graphite", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.surface = Surface::Graphite;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-glass", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.surface = Surface::Glass;
                 s.clipboard.clear();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
@@ -1098,6 +1191,7 @@ mod tests {
             Settings {
                 schema: 1,
                 shape: Shape::Notch,
+                surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
             }
@@ -1106,16 +1200,69 @@ mod tests {
     }
 
     #[test]
+    fn surface_serialises_lowercase_and_defaults_to_black() {
+        assert_eq!(Surface::default(), Surface::Black);
+        assert_eq!(
+            serde_json::to_string(&Surface::Black).expect("a surface serialises"),
+            r#""black""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Surface::Graphite).expect("a surface serialises"),
+            r#""graphite""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Surface::Glass).expect("a surface serialises"),
+            r#""glass""#
+        );
+        let glass: Surface = serde_json::from_str(r#""glass""#).expect("a surface loads");
+        assert_eq!(glass, Surface::Glass);
+    }
+
+    #[test]
+    fn surface_helpers_return_the_token_colours() {
+        assert_eq!(Surface::Black.base(), tokens::SURFACE_BASE);
+        assert_eq!(Surface::Black.raised(), tokens::SURFACE_RAISED);
+        assert_eq!(Surface::Black.hover(), tokens::SURFACE_HOVER);
+
+        assert_eq!(Surface::Graphite.base(), tokens::GRAPHITE_BASE);
+        assert_eq!(Surface::Graphite.raised(), tokens::GRAPHITE_RAISED);
+        assert_eq!(Surface::Graphite.hover(), tokens::GRAPHITE_HOVER);
+
+        assert_eq!(Surface::Glass.base(), tokens::GLASS_BASE);
+        assert_eq!(Surface::Glass.raised(), tokens::GLASS_RAISED);
+        assert_eq!(Surface::Glass.hover(), tokens::GLASS_HOVER);
+
+        assert_eq!(Surface::Glass.base().a, 0.86, "Glass body is 86% opaque");
+        assert_eq!(Surface::Glass.raised().a, 0.90);
+        assert_eq!(Surface::Glass.hover().a, 0.92);
+        assert_eq!(
+            Surface::Glass.base().r,
+            Surface::Black.base().r,
+            "Glass keeps the Black body hue"
+        );
+        assert!(
+            Surface::Graphite.base().r > Surface::Black.base().r,
+            "Graphite is lighter than Black"
+        );
+    }
+
+    #[test]
     fn deserialising_an_old_settings_file_defaults_launch_and_reserve_off() {
         let settings: Settings = serde_json::from_str(r#"{"schema":1,"shape":"notch"}"#)
             .expect("an old settings file must still load");
         assert_eq!(settings.shape, Shape::Notch);
+        assert_eq!(
+            settings.surface,
+            Surface::Black,
+            "surface defaults to Black"
+        );
         assert!(!settings.launch_at_startup);
         assert!(!settings.reserve_space, "reserve_space defaults off");
 
         let island: Settings = serde_json::from_str(r#"{"schema":1,"shape":"island"}"#)
             .expect("an old island file must still load");
         assert_eq!(island.shape, Shape::Island);
+        assert_eq!(island.surface, Surface::Black);
         assert!(!island.launch_at_startup);
         assert!(!island.reserve_space);
 
@@ -1123,6 +1270,11 @@ mod tests {
             serde_json::from_str(r#"{"schema":1,"shape":"notch","reserve_space":true}"#)
                 .expect("a saved reservation must round-trip");
         assert!(reserved.reserve_space);
+
+        let glass: Settings =
+            serde_json::from_str(r#"{"schema":1,"shape":"notch","surface":"glass"}"#)
+                .expect("a saved surface must round-trip");
+        assert_eq!(glass.surface, Surface::Glass);
     }
 
     #[test]
