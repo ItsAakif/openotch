@@ -4,13 +4,15 @@
 //! their hover/pin state, metrics and the Rune app specification to the
 //! composition root.
 
+pub mod clipboard;
 pub mod notch;
 pub mod settings_window;
 pub mod timer;
 
+pub use clipboard::ClipboardHistory;
 pub use notch::{
-    NotchEvent, NotchMetrics, NotchState, Settings, Shape, Visibility, app_spec, metrics, poll,
-    set_clock, step, view,
+    NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Visibility, app_spec, metrics,
+    poll, set_clock, step, view,
 };
 pub use settings_window::SettingsWindowState;
 pub use timer::{TimerState, format_mmss};

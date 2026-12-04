@@ -15,7 +15,18 @@ use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless,
 use openotch_ui::tokens;
 use serde::{Deserialize, Serialize};
 
+use crate::clipboard::ClipboardHistory;
 use crate::timer::TimerState;
+
+/// Which open-panel tab is showing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelTab {
+    /// The 25 minute countdown.
+    #[default]
+    Timer,
+    /// Recently copied text.
+    Clipboard,
+}
 
 /// Which silhouette the surface uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +92,10 @@ pub struct NotchState {
     pub clock_hhmm: u16,
     /// The 25 minute countdown shown in the open panel.
     pub timer: TimerState,
+    /// The text clipboard history shown in the Clipboard tab.
+    pub clipboard: ClipboardHistory,
+    /// Which open-panel tab is showing.
+    pub panel: PanelTab,
     /// Forwards shape changes to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -96,6 +111,8 @@ impl Default for NotchState {
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
             timer: TimerState::default(),
+            clipboard: ClipboardHistory::default(),
+            panel: PanelTab::default(),
             settings_tx: None,
             settings_window: None,
         }
@@ -295,47 +312,136 @@ fn open_settings_button() -> El {
         )
 }
 
+/// Maximum clipboard rows shown in the panel.
+const CLIPBOARD_ROWS: usize = 4;
+
+/// One open-panel tab. Selected tabs use the hover fill; the rest stay raised.
+fn tab_button(key: &'static str, label: &str, tab: PanelTab, selected: bool) -> El {
+    let fill = if selected {
+        tokens::SURFACE_HOVER
+    } else {
+        tokens::SURFACE_RAISED
+    };
+    let color = if selected {
+        tokens::TEXT_PRIMARY
+    } else {
+        tokens::TEXT_SECONDARY
+    };
+    el().key(key)
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(fill)
+        .center()
+        .on_press(move |s: &mut NotchState| s.panel = tab)
+        .child(text(label).font(type_::LABEL).color(color))
+}
+
+/// The Timer tab: the 25:00 countdown and its controls.
+fn timer_panel(state: &NotchState) -> El {
+    let toggle_label = if state.timer.is_running() {
+        "Pause"
+    } else {
+        "Start"
+    };
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .child(
+            text(state.timer.label())
+                .key("timer-value")
+                .font(tokens::TIMER_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
+        .child(
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .child(timer_toggle_button(toggle_label))
+                .child(timer_reset_button()),
+        )
+}
+
+/// The Clear control for the Clipboard tab.
+fn clipboard_clear_button() -> El {
+    el().key("clipboard-clear")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press(|s: &mut NotchState| s.clipboard.clear())
+        .child(text("Clear").font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The Clipboard tab: newest text first, or the empty state before any copy.
+fn clipboard_panel(state: &NotchState) -> El {
+    if state.clipboard.is_empty() {
+        return col()
+            .gap(tokens::CONTENT_GAP)
+            .child(
+                text("Nothing copied yet")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                text("Copy text in any app")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_FAINT),
+            );
+    }
+
+    let mut rows = col().gap(tokens::CONTENT_GAP).w_full();
+    for (index, entry) in state.clipboard.recent(CLIPBOARD_ROWS).enumerate() {
+        rows = rows.child(
+            text(entry.to_string())
+                .key(format!("clipboard-{index}"))
+                .font(type_::BODY)
+                .color(tokens::TEXT_PRIMARY)
+                .truncate(),
+        );
+    }
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .child(rows)
+        .child(clipboard_clear_button())
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
         Visibility::Open => {
-            let toggle_label = if state.timer.is_running() {
-                "Pause"
-            } else {
-                "Start"
-            };
-            let content = col()
+            let timer_selected = state.panel == PanelTab::Timer;
+            let clipboard_selected = state.panel == PanelTab::Clipboard;
+            let mut content = col()
                 .gap(tokens::CONTENT_GAP)
-                .child(
-                    text("Openotch")
-                        .font(type_::TITLE)
-                        .color(tokens::TEXT_PRIMARY),
-                )
-                .child(
-                    text("Timer")
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
-                )
-                .child(
-                    text(state.timer.label())
-                        .key("timer-value")
-                        .font(tokens::TIMER_TEXT)
-                        .color(tokens::TEXT_PRIMARY),
-                )
+                .w_full()
+                .px(tokens::CONTENT_GAP)
                 .child(
                     row()
                         .gap(tokens::CONTENT_GAP)
-                        .child(timer_toggle_button(toggle_label))
-                        .child(timer_reset_button()),
-                );
+                        .child(tab_button(
+                            "tab-timer",
+                            "Timer",
+                            PanelTab::Timer,
+                            timer_selected,
+                        ))
+                        .child(tab_button(
+                            "tab-clipboard",
+                            "Clipboard",
+                            PanelTab::Clipboard,
+                            clipboard_selected,
+                        )),
+                )
+                .child(match state.panel {
+                    PanelTab::Timer => timer_panel(state),
+                    PanelTab::Clipboard => clipboard_panel(state),
+                });
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
             if state.settings_window.is_some() {
-                content.child(open_settings_button())
-            } else {
-                content
+                content = content.child(open_settings_button());
             }
+            content
         }
         Visibility::Collapsed => col().child(
             text(state.clock_label.clone())
@@ -400,6 +506,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.clipboard.clear();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -414,6 +522,26 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-clipboard", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Clipboard;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-clipboard", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Clipboard;
+                s.clipboard.clear();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -429,6 +557,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
+                s.panel = PanelTab::Timer;
+                s.clipboard.clear();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -696,21 +826,92 @@ mod tests {
         );
         rt.frame(0.0);
         assert!(
-            rt.elements()
-                .iter()
-                .any(|element| element.text.as_deref() == Some("Openotch")),
-            "open scene must contain the panel title"
+            rt.find("tab-timer").is_some(),
+            "open scene must contain the Timer tab"
+        );
+        assert!(
+            rt.find("tab-clipboard").is_some(),
+            "open scene must contain the Clipboard tab"
         );
         assert!(
             rt.elements()
                 .iter()
                 .any(|element| element.text.as_deref() == Some("Timer")),
-            "open scene must contain the Timer subtitle"
+            "the selected Timer tab labels the panel"
         );
         assert!(
             rt.find("open-settings").is_none(),
             "headless runs have no settings window, so no Open settings button"
         );
+    }
+
+    #[test]
+    fn panel_tab_defaults_to_timer() {
+        assert_eq!(PanelTab::default(), PanelTab::Timer);
+    }
+
+    /// Whether any element in `rt` renders exactly `wanted`.
+    fn has_text(rt: &Runtime<NotchState>, wanted: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some(wanted))
+    }
+
+    /// The text of the clipboard row keyed `clipboard-{index}`, if mounted.
+    fn clipboard_row(rt: &Runtime<NotchState>, index: usize) -> Option<String> {
+        let key = format!("clipboard-{index}");
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key.as_str()))
+            .and_then(|element| element.text)
+    }
+
+    #[test]
+    fn clipboard_tab_switches_from_empty_state_to_rows_and_clears() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("timer-value").is_some(), "Timer is the default tab");
+
+        let (x, y) = rt.find("tab-clipboard").expect("clipboard tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Clipboard);
+        assert!(!rt.state.pinned, "a tab press must not pin the shape");
+        assert!(
+            rt.find("timer-value").is_none(),
+            "the Timer pane is unmounted"
+        );
+        assert!(has_text(&rt, "Nothing copied yet"));
+        assert!(has_text(&rt, "Copy text in any app"));
+
+        rt.state.clipboard.push(String::from("hello world"));
+        rt.invalidate();
+        rt.frame(0.0);
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("hello world"));
+
+        let (x, y) = rt.find("clipboard-clear").expect("clear button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(rt.state.clipboard.is_empty());
+        assert!(has_text(&rt, "Nothing copied yet"));
+
+        let (x, y) = rt.find("tab-timer").expect("timer tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Timer);
+        assert!(rt.find("timer-value").is_some());
     }
 
     #[test]

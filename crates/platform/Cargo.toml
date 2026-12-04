@@ -11,11 +11,16 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # Typed settings: serde traits for the generic store, serde_json for the file.
 serde = "1"
 serde_json = "1"
-# Foreground/fullscreen watcher: WinEvent hooks plus monitor geometry. Only the
-# modules used by `foreground` are enabled.
+# Foreground/fullscreen watcher: WinEvent hooks plus monitor geometry. The
+# clipboard watcher adds the DataExchange clipboard calls, global-memory reads
+# and the module handle for its message-only window class. Only the modules used
+# by `foreground` and `clipboard` are enabled.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
     "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
 ] }

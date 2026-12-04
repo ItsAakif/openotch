@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::foreground;
+use openotch_platform::{clipboard, foreground};
 use openotch_shell::NotchState;
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
@@ -102,6 +102,7 @@ pub fn install(
     install_tray(&overlay, &app, settings, &visibility, &tray_slot);
     install_shortcut(&overlay, &app, &visibility, &tray_slot, has_settings);
     install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings);
+    install_clipboard_watcher(&overlay);
 }
 
 /// Create the tray icon and wire its primary click and menu to `overlay`.
@@ -210,6 +211,31 @@ fn install_fullscreen_watcher(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: fullscreen apply thread unavailable: {error}");
+    }
+}
+
+/// Start the text clipboard watcher and push each copy into the panel history.
+///
+/// The watcher thread performs the Win32 clipboard I/O; this receiver thread
+/// only hands the text to the overlay, so the UI thread never blocks on the
+/// clipboard. A failure leaves the panel's Clipboard tab empty and explains
+/// nothing on screen, so it is logged once on stderr.
+fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>) {
+    let (tx, rx) = mpsc::channel();
+    if let Err(error) = clipboard::watch(tx) {
+        eprintln!("openotch: clipboard watcher unavailable: {error}");
+        return;
+    }
+    let overlay = overlay.clone();
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-clipboard-apply"))
+        .spawn(move || {
+            for text in rx {
+                overlay.update(move |s, _| s.clipboard.push(text));
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: clipboard apply thread unavailable: {error}");
     }
 }
 
