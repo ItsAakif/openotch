@@ -5,6 +5,7 @@
 //! composition root.
 
 pub mod audio;
+pub mod calculator;
 pub mod clipboard;
 pub mod media;
 pub mod notch;
@@ -13,6 +14,7 @@ pub mod system;
 pub mod timer;
 
 pub use audio::AudioState;
+pub use calculator::{CalculatorState, Operator};
 pub use clipboard::ClipboardHistory;
 pub use media::{MediaState, format_position};
 pub use notch::{

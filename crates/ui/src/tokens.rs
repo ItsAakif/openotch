@@ -157,6 +157,17 @@ pub const CONTENT_GAP: f32 = 8.0;
 /// The large countdown value in the open panel: 34 pt at 600 weight.
 pub const TIMER_TEXT: TextStyle = TextStyle::new(34.0, 600.0);
 
+/// The large calculator value: the same hero scale as the timer, so the digits
+/// stay legible without inventing a new type size.
+pub const CALC_VALUE_TEXT: TextStyle = TIMER_TEXT;
+
+/// Width of the calculator keypad column in points. The rest of the pane is the
+/// display; the four columns then divide this width evenly.
+pub const CALC_KEYPAD_WIDTH: f32 = 220.0;
+/// Gap between calculator keys in points. A 4 pt gap keeps all five 32 pt rows
+/// inside the 178 pt pane below the tab rail.
+pub const CALC_KEY_GAP: f32 = 4.0;
+
 /// The media position/duration line: 13 pt at 600 weight, tabular-feeling.
 pub const MEDIA_TIME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
 

@@ -21,6 +21,7 @@ use openotch_ui::{fonts, icons, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
+use crate::calculator::{self, CalculatorState};
 use crate::clipboard::ClipboardHistory;
 use crate::media::MediaState;
 use crate::system::SystemState;
@@ -40,6 +41,8 @@ pub enum PanelTab {
     System,
     /// Output volume and mute controls.
     Controls,
+    /// The immediate-execution calculator.
+    Calculator,
 }
 
 /// Which silhouette the surface uses.
@@ -173,6 +176,8 @@ pub struct NotchState {
     pub system: SystemState,
     /// The output mute state shown in the Controls tab.
     pub audio: AudioState,
+    /// The keypad calculator shown in the Calculator tab.
+    pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
     /// Forwards media commands to the worker; `None` in headless runs.
@@ -203,6 +208,7 @@ impl Default for NotchState {
             media: MediaState::default(),
             system: SystemState::default(),
             audio: AudioState::default(),
+            calculator: CalculatorState::default(),
             panel: PanelTab::default(),
             media_tx: None,
             audio_tx: None,
@@ -211,6 +217,12 @@ impl Default for NotchState {
             system_next_sample: 0.0,
             settings_window: None,
         }
+    }
+}
+
+impl calculator::CalculatorHost for NotchState {
+    fn calculator_mut(&mut self) -> &mut CalculatorState {
+        &mut self.calculator
     }
 }
 
@@ -515,7 +527,7 @@ fn tab_button(
         .child(icon(glyph, tokens::ICON_SIZE).color(color))
 }
 
-/// The five-tab rail above the panel content.
+/// The six-tab rail above the panel content.
 fn tab_rail(state: &NotchState) -> El {
     row()
         .gap(tokens::TAB_GAP)
@@ -559,6 +571,13 @@ fn tab_rail(state: &NotchState) -> El {
             "Controls",
             PanelTab::Controls,
             state.panel == PanelTab::Controls,
+        ))
+        .child(tab_button(
+            "tab-calculator",
+            &icons::CALCULATOR,
+            "Calculator",
+            PanelTab::Calculator,
+            state.panel == PanelTab::Calculator,
         ))
 }
 
@@ -882,6 +901,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                     PanelTab::Media => media_panel(state),
                     PanelTab::System => system_panel(state),
                     PanelTab::Controls => controls_panel(state),
+                    PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator),
                 });
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
@@ -1092,6 +1112,24 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.panel = PanelTab::Controls;
                 s.audio = AudioState::default();
                 s.audio_next_refresh = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-calc", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Calculator;
+                s.calculator = CalculatorState::default();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-calc", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Calculator;
+                s.calculator = CalculatorState::default();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -1515,6 +1553,7 @@ mod tests {
             ("tab-media", "Media"),
             ("tab-system", "System"),
             ("tab-controls", "Controls"),
+            ("tab-calculator", "Calculator"),
         ] {
             let tab = rt
                 .elements()
@@ -1833,6 +1872,153 @@ mod tests {
             rt.frame(0.0);
             assert_eq!(rx.try_recv(), Ok(command), "{key} sends one command");
             assert!(rx.try_recv().is_err(), "{key} sends no extra command");
+        }
+    }
+
+    /// Press the element keyed `key` once and render the resulting frame.
+    fn press(rt: &mut Runtime<NotchState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    }
+
+    /// A headless runtime opened on the Calculator tab.
+    fn calculator_runtime() -> Runtime<NotchState> {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Calculator,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        )
+    }
+
+    #[test]
+    fn calculator_tab_evaluates_one_plus_two_and_clears() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        press(&mut rt, "tab-calculator");
+        assert_eq!(rt.state.panel, PanelTab::Calculator);
+        assert!(!rt.state.pinned, "a tab press must not pin the shape");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("0"));
+
+        press(&mut rt, "calc-1");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("1"));
+        press(&mut rt, "calc-add");
+        press(&mut rt, "calc-2");
+        press(&mut rt, "calc-eq");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("3"));
+
+        press(&mut rt, "calc-clear");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("0"));
+        assert!(!rt.state.pinned, "a keypad press must not pin the shape");
+    }
+
+    #[test]
+    fn calculator_division_by_zero_errors_until_clear() {
+        let mut rt = calculator_runtime();
+        rt.frame(0.0);
+
+        press(&mut rt, "calc-8");
+        press(&mut rt, "calc-div");
+        press(&mut rt, "calc-0");
+        press(&mut rt, "calc-eq");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("Error"));
+
+        // Keys other than Clear are inert while the error stands.
+        press(&mut rt, "calc-5");
+        press(&mut rt, "calc-add");
+        press(&mut rt, "calc-eq");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("Error"));
+
+        press(&mut rt, "calc-clear");
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn calculator_tab_mounts_every_key_and_the_display() {
+        let mut rt = calculator_runtime();
+        rt.frame(0.0);
+
+        for key in [
+            "calc-clear",
+            "calc-sign",
+            "calc-percent",
+            "calc-div",
+            "calc-7",
+            "calc-8",
+            "calc-9",
+            "calc-mul",
+            "calc-4",
+            "calc-5",
+            "calc-6",
+            "calc-sub",
+            "calc-1",
+            "calc-2",
+            "calc-3",
+            "calc-add",
+            "calc-0",
+            "calc-dot",
+            "calc-eq",
+        ] {
+            assert!(
+                rt.find(key).is_some(),
+                "the Calculator pane must contain {key}"
+            );
+        }
+        assert_eq!(key_text(&rt, "calc-value").as_deref(), Some("0"));
+        assert!(
+            rt.find("timer-value").is_none(),
+            "the Timer pane is unmounted"
+        );
+
+        let tab = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("tab-calculator"))
+            .expect("the tab rail must contain the Calculator tab");
+        assert_eq!(tab.role, "tab");
+        assert_eq!(tab.label.as_deref(), Some("Calculator"));
+        assert!(tab.focusable, "the Calculator tab is keyboard focusable");
+    }
+
+    #[test]
+    fn calculator_keys_meet_the_hit_target_and_fit_the_pane() {
+        let mut rt = calculator_runtime();
+        rt.frame(0.0);
+
+        let pane_bottom = tokens::PANEL_HEIGHT - tokens::PANEL_PADDING;
+        for key in ["calc-clear", "calc-7", "calc-4", "calc-1", "calc-0"] {
+            let (_, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            let element = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"));
+            assert!(
+                element.rect[3] >= tokens::CONTROL_HEIGHT,
+                "{key} must be at least {} pt tall",
+                tokens::CONTROL_HEIGHT
+            );
+            assert!(
+                y + element.rect[3] / 2.0 <= pane_bottom,
+                "{key} must stay inside the panel"
+            );
         }
     }
 

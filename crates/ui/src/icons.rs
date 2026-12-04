@@ -42,6 +42,13 @@ pub const SLIDERS: Icon = Icon {
     body: r#"<path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/>"#,
 };
 
+/// The immediate calculator tab.
+pub const CALCULATOR: Icon = Icon {
+    name: "openotch-calculator",
+    view: 24.0,
+    body: r#"<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
 /// The settings entry point.
 pub const GEAR: Icon = Icon {
     name: "openotch-gear",
