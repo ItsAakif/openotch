@@ -15,10 +15,12 @@ serde_json = "1"
 # clipboard watcher adds the DataExchange clipboard calls, global-memory reads
 # and the module handle for its message-only window class. The system sampler
 # adds CPU counters (Threading), memory geometry (SystemInformation) and the
-# battery (Power). Only the used modules are enabled.
+# battery (Power). The named-mutex guard needs Security for `CreateMutexW`'s
+# attribute pointer. Only the used modules are enabled.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
@@ -29,10 +31,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # Now playing: the WinRT System Media Transport Controls session manager and
-# transport, plus MTA initialisation for the media worker thread.
+# transport, plus MTA initialisation for the media worker thread. Launch at
+# login writes the current user's Run value through the registry module.
 windows = { version = "0.62", features = [
     "Foundation",
     "Media_Control",
+    "Win32_Foundation",
+    "Win32_System_Registry",
     "Win32_System_WinRT",
 ] }
 

@@ -17,6 +17,6 @@ pub use notch::{
     NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Visibility, app_spec, metrics,
     poll, set_clock, step, view,
 };
-pub use settings_window::SettingsWindowState;
+pub use settings_window::{SettingsWindowState, StartupWriter};
 pub use system::SystemState;
 pub use timer::{TimerState, format_mmss};

@@ -63,6 +63,9 @@ pub struct Settings {
     pub schema: u32,
     /// Which silhouette the surface uses.
     pub shape: Shape,
+    /// Whether Openotch writes the current user's launch-at-login entry.
+    #[serde(default)]
+    pub launch_at_startup: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +73,7 @@ impl Default for Settings {
         Self {
             schema: 1,
             shape: Shape::Notch,
+            launch_at_startup: false,
         }
     }
 }
@@ -113,8 +117,6 @@ pub struct NotchState {
     pub media_next_refresh: f64,
     /// Clock time of the next system sample; `0.0` samples on the first poll.
     pub system_next_sample: f64,
-    /// Forwards shape changes to the persistence worker; `None` in headless runs.
-    pub settings_tx: Option<Sender<Settings>>,
     /// The separate settings window, when this is a live run; `None` headless.
     pub settings_window: Option<WindowHandle>,
 }
@@ -135,29 +137,8 @@ impl Default for NotchState {
             media_tx: None,
             media_next_refresh: 0.0,
             system_next_sample: 0.0,
-            settings_tx: None,
             settings_window: None,
         }
-    }
-}
-
-impl NotchState {
-    /// Choose a silhouette and report whether it changed.
-    ///
-    /// A change is forwarded to the persistence worker when one is connected.
-    /// The send is non-blocking on an unbounded channel, and a disconnected
-    /// receiver is ignored: persistence is best-effort and never affects the
-    /// visible choice.
-    pub fn set_shape(&mut self, shape: Shape) -> bool {
-        if self.shape == shape {
-            return false;
-        }
-        self.shape = shape;
-        if let Some(tx) = &self.settings_tx {
-            // The worker may have exited; the in-memory choice still stands.
-            let _ = tx.send(Settings { schema: 1, shape });
-        }
-        true
     }
 }
 
@@ -833,6 +814,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_default_to_notch_with_launch_off() {
+        assert_eq!(
+            Settings::default(),
+            Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                launch_at_startup: false,
+            }
+        );
+        assert_eq!(Settings::default().schema, 1, "schema stays at 1");
+    }
+
+    #[test]
+    fn deserialising_an_old_settings_file_defaults_launch_off() {
+        let settings: Settings = serde_json::from_str(r#"{"schema":1,"shape":"notch"}"#)
+            .expect("an old settings file must still load");
+        assert_eq!(settings.shape, Shape::Notch);
+        assert!(!settings.launch_at_startup);
+
+        let island: Settings = serde_json::from_str(r#"{"schema":1,"shape":"island"}"#)
+            .expect("an old island file must still load");
+        assert_eq!(island.shape, Shape::Island);
+        assert!(!island.launch_at_startup);
+    }
+
+    #[test]
     fn hover_in_opens_and_hover_out_collapses() {
         let mut state = NotchState::default();
         assert!(step(&mut state, NotchEvent::Hover(true)));
@@ -863,30 +870,6 @@ mod tests {
         step(&mut state, NotchEvent::Press);
         assert!(!state.pinned);
         assert_eq!(state.visibility, Visibility::Open);
-    }
-
-    #[test]
-    fn set_shape_changes_state_and_sends_one_settings() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut state = NotchState {
-            settings_tx: Some(tx),
-            ..Default::default()
-        };
-
-        assert!(state.set_shape(Shape::Island));
-        assert_eq!(state.shape, Shape::Island);
-        assert_eq!(
-            rx.try_recv(),
-            Ok(Settings {
-                schema: 1,
-                shape: Shape::Island,
-            })
-        );
-        assert!(rx.try_recv().is_err(), "exactly one settings message");
-
-        // Choosing the shape already in use is a no-op and does not persist.
-        assert!(!state.set_shape(Shape::Island));
-        assert!(rx.try_recv().is_err(), "no message for a no-op");
     }
 
     /// The text of the element keyed `timer-value`, if it is mounted.

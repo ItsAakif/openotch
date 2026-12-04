@@ -10,5 +10,9 @@ openotch-ui = { path = "../ui" }
 # Settings derive their JSON shape here; the store in platform is generic.
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+# The settings default/serde tests parse typed JSON without touching a file.
+serde_json = "1"
+
 [lints]
 workspace = true

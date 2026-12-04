@@ -15,9 +15,11 @@ mod shell_integration;
 
 use std::sync::mpsc::{self, Sender};
 
+use openotch_platform::instance;
 use openotch_platform::{media, store};
 use openotch_shell::{
-    NotchState, Settings, SettingsWindowState, Shape, app_spec, settings_window, view,
+    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window,
+    view,
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
@@ -32,11 +34,34 @@ const ISLAND_FLAG: &str = "--island";
 const SETTINGS_FLAG: &str = "--settings";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
+/// Per-session named mutex that makes a second live launch exit immediately.
+const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
 
 fn main() {
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
     let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
     let headless = is_headless();
+    // Live runs claim the single-instance mutex before any window, tray or
+    // worker exists. Headless exports skip it so two renders can run at once.
+    // Holding the guard for the rest of `main` keeps the name for this process.
+    let _instance_guard = if headless {
+        None
+    } else {
+        match instance::acquire(SINGLE_INSTANCE) {
+            Ok(guard) => Some(guard),
+            Err(instance::InstanceError::AlreadyRunning) => {
+                // The first instance owns the tray and overlay; this one exits
+                // before doing anything.
+                std::process::exit(0);
+            }
+            Err(error) => {
+                // A denied mutex must not stop the app from starting; log the
+                // degradation and continue without the guard.
+                eprintln!("openotch: single-instance guard unavailable: {error}");
+                None
+            }
+        }
+    };
     // Read persisted settings once, before the event loop starts. Headless runs
     // use deterministic defaults; only live runs touch the store.
     let settings = if headless {
@@ -128,13 +153,12 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
             None
         }
     };
+    let settings_tx = spawn_settings_writer();
     let state = NotchState {
         shape: settings.shape,
-        settings_tx: Some(spawn_settings_writer()),
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()
     };
-    let settings_tx = state.settings_tx.clone();
     let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
         OverlaySpec::new(
@@ -167,8 +191,10 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
         WindowSpec::new("settings", settings_window::app_spec())
             .state(SettingsWindowState {
                 shape: settings.shape,
-                settings_tx,
+                launch_at_startup: settings.launch_at_startup,
+                settings_tx: Some(settings_tx),
                 overlay: Some(overlay.clone()),
+                startup: Some(StartupWriter),
             })
             .options(WindowOptions {
                 visible: false,

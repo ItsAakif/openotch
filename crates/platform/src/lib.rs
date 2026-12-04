@@ -7,14 +7,18 @@
 //! foreground watcher reports fullscreen foreground windows from Win32 events;
 //! the clipboard watcher reports text copied in any application; the media
 //! service reads and controls the current Windows media session; the system
-//! sampler reads CPU, memory and battery on the caller's schedule.
+//! sampler reads CPU, memory and battery on the caller's schedule; the instance
+//! guard holds a named mutex for the life of the process; the startup helper
+//! writes or removes the current user's Run entry.
 
 #![deny(unsafe_code)]
 
 pub mod clipboard;
 pub mod clock;
 pub mod foreground;
+pub mod instance;
 pub mod media;
 pub mod paths;
+pub mod startup;
 pub mod store;
 pub mod system;
