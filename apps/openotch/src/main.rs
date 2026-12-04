@@ -9,6 +9,7 @@
 //! full-display window. That keeps all four shape/visibility scenes snapshotable
 //! without changing what the live app draws.
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 mod shell_integration;

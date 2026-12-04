@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rune.workspace = true
+# `tooling` keeps Rune's headless `--snap`/`--tree` flags available in release
+# builds, so packaged builds can still export snapshots.
+rune = { workspace = true, features = ["tooling"] }
 
 [lints]
 workspace = true
