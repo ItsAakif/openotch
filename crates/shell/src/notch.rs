@@ -127,6 +127,9 @@ pub struct Settings {
     /// Whether Openotch reserves a top strip of the primary work area.
     #[serde(default)]
     pub reserve_space: bool,
+    /// Whether screen captures and recordings leave the notch out.
+    #[serde(default)]
+    pub exclude_from_capture: bool,
 }
 
 impl Default for Settings {
@@ -137,6 +140,7 @@ impl Default for Settings {
             surface: Surface::Black,
             launch_at_startup: false,
             reserve_space: false,
+            exclude_from_capture: false,
         }
     }
 }
@@ -1232,9 +1236,30 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             }
         );
         assert_eq!(Settings::default().schema, 1, "schema stays at 1");
+    }
+
+    #[test]
+    fn exclude_from_capture_defaults_off_and_round_trips() {
+        assert!(
+            !Settings::default().exclude_from_capture,
+            "capture exclusion starts off"
+        );
+
+        let old: Settings = serde_json::from_str(r#"{"schema":1,"shape":"notch"}"#)
+            .expect("an old settings file must still load");
+        assert!(
+            !old.exclude_from_capture,
+            "a file without the field defaults off"
+        );
+
+        let saved: Settings =
+            serde_json::from_str(r#"{"schema":1,"shape":"notch","exclude_from_capture":true}"#)
+                .expect("a saved capture choice must round-trip");
+        assert!(saved.exclude_from_capture);
     }
 
     #[test]

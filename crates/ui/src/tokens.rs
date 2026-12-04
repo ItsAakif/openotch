@@ -134,7 +134,10 @@ pub const PANEL_RADIUS: f32 = 22.0;
 /// Width of the separate settings window in points.
 pub const SETTINGS_WIDTH: f32 = 520.0;
 /// Height of the separate settings window in points.
-pub const SETTINGS_HEIGHT: f32 = 420.0;
+///
+/// Four rows in the Window section (launch, reserve, capture, then About) need
+/// 468: the older 420 clipped the About row once capture exclusion was added.
+pub const SETTINGS_HEIGHT: f32 = 468.0;
 /// Outer padding of the settings window in points.
 pub const SETTINGS_PADDING: f32 = 24.0;
 /// Vertical gap between settings sections in points.

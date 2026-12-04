@@ -193,6 +193,7 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
             display: DisplayTarget::Primary,
             input: OverlayInput::Regions,
             keys: KeyPolicy::None,
+            exclude_from_capture: settings.exclude_from_capture,
             prewarm: true,
             ..Default::default()
         }),
@@ -219,6 +220,7 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
                 surface: settings.surface,
                 launch_at_startup: settings.launch_at_startup,
                 reserve_space: settings.reserve_space,
+                exclude_from_capture: settings.exclude_from_capture,
                 settings_tx: Some(settings_tx),
                 overlay: Some(overlay.clone()),
                 startup: Some(StartupWriter),

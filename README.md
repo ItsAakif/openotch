@@ -22,7 +22,7 @@ Pre-alpha, Stage 17. The open panel adds a Calculator tab with an on-screen keyp
   14 pt bottom corners; opens to 500 x 250.
 - **Island**: 132 x 30 rounded pill 6 pt below the edge; opens to 500 x 250.
 
-A separate 520 x 420 settings window opens from the tray or the open panel. The notch hides while a fullscreen app or video is foreground and returns only if you had not hidden it. Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
+A separate 520 x 468 settings window opens from the tray or the open panel. The notch hides while a fullscreen app or video is foreground and returns only if you had not hidden it. Hover opens after 120 ms, leaving collapses after 250 ms, and a click pins the
 panel. Only the shape is an input region; every click outside it passes through
 to the desktop. Tray and hotkey are live-proven; the full-display overlay has no
 taskbar entry and no focus steal. Visual hover/click gestures, Windows 10 and

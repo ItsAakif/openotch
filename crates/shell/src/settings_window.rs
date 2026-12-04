@@ -1,4 +1,4 @@
-//! The separate settings window: an ordinary, focusable 520 x 420 window.
+//! The separate settings window: an ordinary, focusable 520 x 468 window.
 //!
 //! Unlike the notch overlay, this window takes focus, has OS chrome and is never
 //! click-through. It shares [`Shape`] with the notch and mirrors a shape change
@@ -69,6 +69,8 @@ pub struct SettingsWindowState {
     pub launch_at_startup: bool,
     /// Whether a top strip is reserved below the notch.
     pub reserve_space: bool,
+    /// Whether screen captures and recordings leave the notch out.
+    pub exclude_from_capture: bool,
     /// Forwards a settings change to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// Mirrors a shape change onto the live notch; `None` in headless runs.
@@ -117,6 +119,7 @@ impl SettingsWindowState {
             surface: self.surface,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
+            exclude_from_capture: self.exclude_from_capture,
         }
     }
 
@@ -176,6 +179,21 @@ impl SettingsWindowState {
         self.launch_at_startup = !self.launch_at_startup;
         self.persist();
         self.launch_at_startup
+    }
+
+    /// Flip capture exclusion, persist the full settings once, and mirror it onto
+    /// the live notch.
+    ///
+    /// Rune applies the Windows display affinity itself, so this needs no
+    /// worker. Returns the new value.
+    pub fn toggle_capture_exclusion(&mut self) -> bool {
+        let next = !self.exclude_from_capture;
+        self.exclude_from_capture = next;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.set_exclude_from_capture(next);
+        }
+        next
     }
 
     /// Start one top-space change on the writer and park its result for `poll`.
@@ -353,6 +371,50 @@ fn reserve_row(state: &SettingsWindowState) -> El {
         .child(reserve_toggle(state))
 }
 
+/// The capture-exclusion control: a button labelled with the current state.
+fn capture_toggle(state: &SettingsWindowState) -> El {
+    let label = if state.exclude_from_capture {
+        "On"
+    } else {
+        "Off"
+    };
+    el().key("capture-toggle")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press(|s: &mut SettingsWindowState| {
+            s.toggle_capture_exclusion();
+        })
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The capture row: title and description on the left, state on the right.
+fn capture_row(state: &SettingsWindowState) -> El {
+    row()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .min_h(tokens::CONTROL_HEIGHT)
+        .justify_between()
+        .items_center()
+        .child(
+            col()
+                .gap(tokens::LIST_ROW_GAP)
+                .child(
+                    text("Hide from screenshots")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_PRIMARY),
+                )
+                .child(
+                    text("Keep the notch out of screen captures and recordings")
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        )
+        .child(capture_toggle(state))
+}
+
 /// The launch-at-login control: a button labelled with the current state.
 fn startup_toggle(state: &SettingsWindowState) -> El {
     let label = if state.launch_at_startup { "On" } else { "Off" };
@@ -463,7 +525,8 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
                         )
                         .child(startup_toggle(state)),
                 )
-                .child(reserve_row(state)),
+                .child(reserve_row(state))
+                .child(capture_row(state)),
         )
         .child(
             row()
@@ -505,6 +568,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
+                exclude_from_capture: false,
             }),
             "a shape change carries the current launch flag"
         );
@@ -534,6 +598,7 @@ mod tests {
                 surface: Surface::Glass,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             }),
             "a surface change carries the current shape"
         );
@@ -562,6 +627,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -576,6 +642,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -636,6 +703,18 @@ mod tests {
             has_text(&rt, "Maximized windows start below the notch"),
             "the top-space row carries its description"
         );
+        assert!(
+            rt.find("capture-toggle").is_some(),
+            "the settings window has a capture-exclusion control"
+        );
+        assert!(
+            has_text(&rt, "Hide from screenshots"),
+            "the capture row carries its title"
+        );
+        assert!(
+            has_text(&rt, "Keep the notch out of screen captures and recordings"),
+            "the capture row carries its description"
+        );
         assert!(has_text(&rt, "Off"), "launch at login starts off");
     }
 
@@ -680,10 +759,106 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: true,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
         assert!(has_text(&rt, "On"), "the control shows the new state");
+    }
+
+    #[test]
+    fn settings_column_fits_the_fixed_window() {
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState::default(),
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        // The capture row is inside the window and fully laid out.
+        let (x, y) = rt.find("capture-toggle").expect("capture toggle lays out");
+        assert!(
+            y < tokens::SETTINGS_HEIGHT - tokens::CONTROL_HEIGHT,
+            "the capture control starts above the window bottom: y {y}"
+        );
+        assert!(x > 0.0);
+
+        // The About row keeps a full bottom inset instead of being clipped.
+        let about = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("About"))
+            .map(|element| element.rect[1] + element.rect[3])
+            .expect("the About row lays out");
+        assert!(
+            about + tokens::SETTINGS_PADDING <= tokens::SETTINGS_HEIGHT + 0.5,
+            "the About row overflows the window: {about} + inset"
+        );
+    }
+
+    #[test]
+    fn capture_toggle_flips_state_and_sends_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        // `overlay: None` keeps this test off the live overlay; the live app
+        // supplies the handle.
+        let mut rt = Runtime::new(
+            SettingsWindowState {
+                settings_tx: Some(tx),
+                ..SettingsWindowState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("capture-toggle").expect("capture toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+
+        assert!(
+            rt.state.exclude_from_capture,
+            "the press flips the local state"
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Black,
+                launch_at_startup: false,
+                reserve_space: false,
+                exclude_from_capture: true,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+        assert!(has_text(&rt, "On"), "the control shows the new state");
+
+        let (x, y) = rt.find("capture-toggle").expect("capture toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+
+        assert!(
+            !rt.state.exclude_from_capture,
+            "the second press turns it off"
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Black,
+                launch_at_startup: false,
+                reserve_space: false,
+                exclude_from_capture: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
     }
 
     #[test]
@@ -714,6 +889,7 @@ mod tests {
                 surface: Surface::Graphite,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "one press sends one Settings");
@@ -738,6 +914,7 @@ mod tests {
                 surface: Surface::Glass,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "one press sends one Settings");
@@ -813,6 +990,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: true,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -829,6 +1007,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: false,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -888,6 +1067,7 @@ mod tests {
                 surface: Surface::Black,
                 launch_at_startup: false,
                 reserve_space: true,
+                exclude_from_capture: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
