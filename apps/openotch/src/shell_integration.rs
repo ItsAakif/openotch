@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::media::MediaSnapshot;
-use openotch_platform::{clipboard, foreground};
+use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::NotchState;
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
@@ -136,7 +136,14 @@ fn install_tray(
                 }
             }
             MENU_TOGGLE => toggle(&overlay, &visibility, &slot_for_callback, has_settings),
-            MENU_QUIT => app.quit(),
+            MENU_QUIT => {
+                // Release a reserved top strip so quitting never leaves the work
+                // area shifted. A no-op when the setting was off.
+                if let Err(error) = appbar::set_enabled(false, tokens::NOTCH_COLLAPSED_HEIGHT) {
+                    eprintln!("openotch: could not release top space: {error}");
+                }
+                app.quit();
+            }
             _ => {}
         },
         _ => {}

@@ -10,10 +10,12 @@
 //! service reads the output mute state and injects the volume media keys; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
 //! instance guard holds a named mutex for the life of the process; the startup
-//! helper writes or removes the current user's Run entry.
+//! helper writes or removes the current user's Run entry; the appbar controller
+//! optionally reserves a top-edge strip of the primary monitor's work area.
 
 #![deny(unsafe_code)]
 
+pub mod appbar;
 pub mod audio;
 pub mod clipboard;
 pub mod clock;

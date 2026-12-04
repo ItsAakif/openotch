@@ -14,13 +14,14 @@
 
 mod shell_integration;
 
+use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{audio, media, store};
+use openotch_platform::{appbar, audio, media, store};
 use openotch_shell::{
-    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window,
-    view,
+    LiveAppBarWriter, NotchState, Settings, SettingsWindowState, Shape, StartupWriter, app_spec,
+    settings_window, view,
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
@@ -145,6 +146,14 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
 fn live_window(display: &Display, settings: Settings, open_settings: bool) -> AnyWindowSpec {
+    // The reservation is live-only: headless exports never touch the work area.
+    // A failure is logged and leaves the work area untouched.
+    if settings.reserve_space
+        && let Err(error) = appbar::set_enabled(true, tokens::NOTCH_COLLAPSED_HEIGHT)
+    {
+        eprintln!("openotch: could not reserve top space: {error}");
+    }
+
     // Live-only now-playing worker. Headless runs never start it, so snapshots
     // stay deterministic and the test process touches no media session.
     let media_service = match media::MediaService::start() {
@@ -206,9 +215,12 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
             .state(SettingsWindowState {
                 shape: settings.shape,
                 launch_at_startup: settings.launch_at_startup,
+                reserve_space: settings.reserve_space,
                 settings_tx: Some(settings_tx),
                 overlay: Some(overlay.clone()),
                 startup: Some(StartupWriter),
+                appbar: Some(Arc::new(LiveAppBarWriter)),
+                ..SettingsWindowState::default()
             })
             .options(WindowOptions {
                 visible: false,

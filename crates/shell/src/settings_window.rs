@@ -4,13 +4,59 @@
 //! click-through. It shares [`Shape`] with the notch and mirrors a shape change
 //! onto the live overlay without persisting it a second time.
 
-use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::Duration;
 
+use openotch_platform::appbar::AppBarError;
 use openotch_ui::rune::tok::type_;
-use openotch_ui::rune::{AppSpec, Cx, El, OverlayHandle, col, el, row, text};
+use openotch_ui::rune::{AppSpec, Cx, El, OverlayHandle, Tx, col, el, row, text};
 use openotch_ui::{fonts, tokens};
 
 use crate::notch::{NotchState, Settings, Shape};
+
+/// How often the settings window checks a pending top-space worker result.
+const RESERVE_POLL_MS: u64 = 16;
+
+/// Applies a top-space reservation change away from the UI thread.
+///
+/// The live writer starts one short worker; tests use a fake that reports a
+/// result without touching the Windows work area.
+pub trait AppBarWriter: Send + Sync {
+    /// Request `enabled` and deliver the result on `reply`.
+    fn apply(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>);
+}
+
+/// Live writer: runs [`openotch_platform::appbar::set_enabled`] on a worker.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveAppBarWriter;
+
+impl AppBarWriter for LiveAppBarWriter {
+    fn apply(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>) {
+        let worker_reply = reply.clone();
+        let spawned = std::thread::Builder::new()
+            .name(String::from("openotch-appbar-setting"))
+            .spawn(move || {
+                let result =
+                    openotch_platform::appbar::set_enabled(enabled, tokens::NOTCH_COLLAPSED_HEIGHT);
+                // The settings window may have closed; the OS result still stands.
+                let _ = worker_reply.send(result);
+            });
+        if let Err(error) = spawned {
+            // The settings window reports and logs the typed failure.
+            eprintln!("openotch: top-space worker unavailable: {error}");
+            let _ = reply.send(Err(AppBarError::Spawn));
+        }
+    }
+}
+
+/// A top-space request already handed to a worker.
+pub struct ReservePending {
+    /// The value the user asked for.
+    pub next: bool,
+    /// The worker's result, settled by [`poll`].
+    pub reply: Receiver<Result<(), AppBarError>>,
+}
 
 /// State for the separate settings window.
 #[derive(Default)]
@@ -19,12 +65,18 @@ pub struct SettingsWindowState {
     pub shape: Shape,
     /// Whether launch at login is currently on.
     pub launch_at_startup: bool,
+    /// Whether a top strip is reserved below the notch.
+    pub reserve_space: bool,
     /// Forwards a settings change to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// Mirrors a shape change onto the live notch; `None` in headless runs.
     pub overlay: Option<OverlayHandle<NotchState>>,
     /// Applies a launch-at-login change to the OS; `None` in headless runs and tests.
     pub startup: Option<StartupWriter>,
+    /// Applies a top-space change to the OS; `None` in headless runs and tests.
+    pub appbar: Option<Arc<dyn AppBarWriter>>,
+    /// A top-space request whose worker result has not arrived yet.
+    pub reserve_pending: Option<ReservePending>,
 }
 
 /// Writes launch-at-login changes on a short worker thread.
@@ -61,6 +113,7 @@ impl SettingsWindowState {
             schema: 1,
             shape: self.shape,
             launch_at_startup: self.launch_at_startup,
+            reserve_space: self.reserve_space,
         }
     }
 
@@ -101,6 +154,64 @@ impl SettingsWindowState {
         self.persist();
         self.launch_at_startup
     }
+
+    /// Start one top-space change on the writer and park its result for `poll`.
+    ///
+    /// The local setting and the persisted file change only after the worker
+    /// reports success, so a refused AppBar call leaves the toggle unchanged.
+    /// Returns whether a request was started.
+    pub fn begin_toggle_reserve(&mut self) -> bool {
+        if self.reserve_pending.is_some() {
+            return false;
+        }
+        let Some(writer) = self.appbar.as_ref() else {
+            return false;
+        };
+        let next = !self.reserve_space;
+        let (tx, rx) = mpsc::channel();
+        writer.apply(next, tx);
+        self.reserve_pending = Some(ReservePending { next, reply: rx });
+        true
+    }
+
+    /// Apply a worker result that has arrived, returning whether the setting
+    /// visibly changed. A failure is logged and leaves the setting untouched.
+    fn settle_reserve(&mut self) -> bool {
+        let Some(pending) = self.reserve_pending.as_ref() else {
+            return false;
+        };
+        let next = pending.next;
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err(AppBarError::Worker),
+        };
+        self.reserve_pending = None;
+        match result {
+            Ok(()) => {
+                self.reserve_space = next;
+                self.persist();
+                true
+            }
+            Err(error) => {
+                eprintln!("openotch: could not update top-space reservation: {error}");
+                false
+            }
+        }
+    }
+}
+
+/// Settle a pending top-space worker result and re-arm a short check while it
+/// is still running. Idle settings windows arm no wake.
+fn poll(state: &mut SettingsWindowState, _t: f64, tx: &mut Tx) -> bool {
+    if state.reserve_pending.is_none() {
+        return false;
+    }
+    let changed = state.settle_reserve();
+    if state.reserve_pending.is_some() {
+        tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
+    }
+    changed
 }
 
 /// The Rune application specification for the settings window.
@@ -109,6 +220,7 @@ pub fn app_spec() -> AppSpec<SettingsWindowState> {
         min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
         fonts: fonts::FONTS,
         families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
+        poll: Some(poll),
         ..AppSpec::new(
             "Openotch Settings",
             (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
@@ -147,6 +259,48 @@ fn shape_button(key: &'static str, label: &str, shape: Shape, selected: bool) ->
             s.set_shape(shape);
         })
         .child(text(label).font(type_::LABEL).color(color))
+}
+
+/// The top-space control: a button labelled with the confirmed state.
+fn reserve_toggle(state: &SettingsWindowState) -> El {
+    let label = if state.reserve_space { "On" } else { "Off" };
+    el().key("reserve-toggle")
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press_tx(|s: &mut SettingsWindowState, tx| {
+            if s.begin_toggle_reserve() {
+                tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
+            }
+        })
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The reserve row: title and description on the left, state on the right.
+fn reserve_row(state: &SettingsWindowState) -> El {
+    row()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .min_h(tokens::CONTROL_HEIGHT)
+        .justify_between()
+        .items_center()
+        .child(
+            col()
+                .gap(tokens::LIST_ROW_GAP)
+                .child(
+                    text("Reserve top space")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_PRIMARY),
+                )
+                .child(
+                    text("Maximized windows start below the notch")
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        )
+        .child(reserve_toggle(state))
 }
 
 /// The launch-at-login control: a button labelled with the current state.
@@ -213,7 +367,7 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
         .child(
             col()
                 .gap(tokens::CONTENT_GAP)
-                .child(section_label("Startup"))
+                .child(section_label("Window"))
                 .child(
                     row()
                         .gap(tokens::CONTENT_GAP)
@@ -224,7 +378,8 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
                                 .color(tokens::TEXT_PRIMARY),
                         )
                         .child(startup_toggle(state)),
-                ),
+                )
+                .child(reserve_row(state)),
         )
         .child(
             row()
@@ -264,6 +419,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Island,
                 launch_at_startup: true,
+                reserve_space: false,
             }),
             "a shape change carries the current launch flag"
         );
@@ -290,6 +446,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 launch_at_startup: true,
+                reserve_space: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -302,6 +459,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 launch_at_startup: false,
+                reserve_space: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -329,6 +487,18 @@ mod tests {
         assert!(
             rt.find("startup-toggle").is_some(),
             "the settings window has a real launch-at-login control"
+        );
+        assert!(
+            rt.find("reserve-toggle").is_some(),
+            "the settings window has a top-space control"
+        );
+        assert!(
+            has_text(&rt, "Reserve top space"),
+            "the top-space row carries its title"
+        );
+        assert!(
+            has_text(&rt, "Maximized windows start below the notch"),
+            "the top-space row carries its description"
         );
         assert!(has_text(&rt, "Off"), "launch at login starts off");
     }
@@ -372,9 +542,159 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 launch_at_startup: true,
+                reserve_space: false,
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
         assert!(has_text(&rt, "On"), "the control shows the new state");
+    }
+
+    /// Fake writer that records each requested value and reports a fixed result.
+    struct FakeAppBar {
+        calls: std::sync::Mutex<Vec<bool>>,
+        result: Result<(), AppBarError>,
+    }
+
+    impl FakeAppBar {
+        fn new(result: Result<(), AppBarError>) -> Arc<Self> {
+            Arc::new(Self {
+                calls: std::sync::Mutex::new(Vec::new()),
+                result,
+            })
+        }
+
+        fn calls(&self) -> Vec<bool> {
+            self.calls
+                .lock()
+                .map(|calls| calls.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    impl AppBarWriter for FakeAppBar {
+        fn apply(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>) {
+            if let Ok(mut calls) = self.calls.lock() {
+                calls.push(enabled);
+            }
+            let _ = reply.send(self.result);
+        }
+    }
+
+    #[test]
+    fn reserve_toggle_applies_on_success_and_sends_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let appbar = FakeAppBar::new(Ok(()));
+        let writer: Arc<dyn AppBarWriter> = appbar.clone();
+        let mut state = SettingsWindowState {
+            settings_tx: Some(tx),
+            appbar: Some(writer),
+            ..SettingsWindowState::default()
+        };
+
+        assert!(!state.reserve_space, "reservation starts off");
+        assert!(
+            state.begin_toggle_reserve(),
+            "the press starts exactly one request"
+        );
+        assert!(
+            !state.reserve_space,
+            "the setting changes only after the worker succeeds"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "nothing is persisted before the result"
+        );
+
+        assert!(state.settle_reserve(), "a success reply flips the setting");
+        assert!(state.reserve_space);
+        assert!(
+            state.reserve_pending.is_none(),
+            "the pending request is settled"
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                launch_at_startup: false,
+                reserve_space: true,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+        assert_eq!(appbar.calls(), vec![true]);
+
+        assert!(state.begin_toggle_reserve());
+        assert!(state.settle_reserve());
+        assert!(!state.reserve_space);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                launch_at_startup: false,
+                reserve_space: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+        assert_eq!(appbar.calls(), vec![true, false]);
+    }
+
+    #[test]
+    fn reserve_toggle_failure_keeps_the_setting_off() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let appbar = FakeAppBar::new(Err(AppBarError::SetPos));
+        let writer: Arc<dyn AppBarWriter> = appbar.clone();
+        let mut state = SettingsWindowState {
+            settings_tx: Some(tx),
+            appbar: Some(writer),
+            ..SettingsWindowState::default()
+        };
+
+        assert!(state.begin_toggle_reserve());
+        assert!(
+            !state.settle_reserve(),
+            "a refused AppBar call changes nothing visible"
+        );
+        assert!(!state.reserve_space, "the setting stays off");
+        assert!(rx.try_recv().is_err(), "a failed request persists nothing");
+        assert_eq!(appbar.calls(), vec![true]);
+    }
+
+    #[test]
+    fn reserve_toggle_press_settles_and_persists_one_settings() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let appbar = FakeAppBar::new(Ok(()));
+        let writer: Arc<dyn AppBarWriter> = appbar.clone();
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = openotch_ui::rune::App::new(app_spec())
+            .init(move || SettingsWindowState {
+                settings_tx: Some(tx),
+                appbar: Some(writer),
+                ..SettingsWindowState::default()
+            })
+            .headless_runtime(viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("reserve-toggle").expect("reserve toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+
+        assert!(
+            rt.state.reserve_space,
+            "the worker result flips the local state"
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                launch_at_startup: false,
+                reserve_space: true,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+        assert!(has_text(&rt, "On"), "the control shows the new state");
+        assert_eq!(appbar.calls(), vec![true]);
     }
 }

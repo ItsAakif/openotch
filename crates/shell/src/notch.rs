@@ -72,6 +72,9 @@ pub struct Settings {
     /// Whether Openotch writes the current user's launch-at-login entry.
     #[serde(default)]
     pub launch_at_startup: bool,
+    /// Whether Openotch reserves a top strip of the primary work area.
+    #[serde(default)]
+    pub reserve_space: bool,
 }
 
 impl Default for Settings {
@@ -80,6 +83,7 @@ impl Default for Settings {
             schema: 1,
             shape: Shape::Notch,
             launch_at_startup: false,
+            reserve_space: false,
         }
     }
 }
@@ -1095,22 +1099,30 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 launch_at_startup: false,
+                reserve_space: false,
             }
         );
         assert_eq!(Settings::default().schema, 1, "schema stays at 1");
     }
 
     #[test]
-    fn deserialising_an_old_settings_file_defaults_launch_off() {
+    fn deserialising_an_old_settings_file_defaults_launch_and_reserve_off() {
         let settings: Settings = serde_json::from_str(r#"{"schema":1,"shape":"notch"}"#)
             .expect("an old settings file must still load");
         assert_eq!(settings.shape, Shape::Notch);
         assert!(!settings.launch_at_startup);
+        assert!(!settings.reserve_space, "reserve_space defaults off");
 
         let island: Settings = serde_json::from_str(r#"{"schema":1,"shape":"island"}"#)
             .expect("an old island file must still load");
         assert_eq!(island.shape, Shape::Island);
         assert!(!island.launch_at_startup);
+        assert!(!island.reserve_space);
+
+        let reserved: Settings =
+            serde_json::from_str(r#"{"schema":1,"shape":"notch","reserve_space":true}"#)
+                .expect("a saved reservation must round-trip");
+        assert!(reserved.reserve_space);
     }
 
     #[test]
