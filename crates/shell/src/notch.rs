@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clipboard::ClipboardHistory;
 use crate::media::MediaState;
+use crate::system::SystemState;
 use crate::timer::TimerState;
 
 /// Which open-panel tab is showing.
@@ -30,6 +31,8 @@ pub enum PanelTab {
     Clipboard,
     /// The current Windows media session.
     Media,
+    /// CPU, memory and battery for this machine.
+    System,
 }
 
 /// Which silhouette the surface uses.
@@ -100,12 +103,16 @@ pub struct NotchState {
     pub clipboard: ClipboardHistory,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
+    /// The CPU, memory and battery snapshot shown in the System tab.
+    pub system: SystemState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
     /// Forwards media commands to the worker; `None` in headless runs.
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Clock time of the next media refresh; `0.0` refreshes on the first poll.
     pub media_next_refresh: f64,
+    /// Clock time of the next system sample; `0.0` samples on the first poll.
+    pub system_next_sample: f64,
     /// Forwards shape changes to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -123,9 +130,11 @@ impl Default for NotchState {
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
             media: MediaState::default(),
+            system: SystemState::default(),
             panel: PanelTab::default(),
             media_tx: None,
             media_next_refresh: 0.0,
+            system_next_sample: 0.0,
             settings_tx: None,
             settings_window: None,
         }
@@ -217,6 +226,10 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
 /// While the Media tab is open and a worker is connected, a `Refresh` is sent at
 /// most once per second and the next second is armed. Any other tab arms no
 /// media wake, so an idle panel still does no periodic media work.
+///
+/// While the System tab is open, the in-state sampler takes one reading at most
+/// once per second and the next second is armed. Every other tab samples
+/// nothing, and headless runs return before any OS read.
 pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
@@ -247,6 +260,15 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         tx.wake_after(Duration::from_secs_f64(
             (state.media_next_refresh - t).max(0.001),
+        ));
+    }
+    if state.panel == PanelTab::System {
+        if t >= state.system_next_sample {
+            changed |= state.system.sample();
+            state.system_next_sample = t + 1.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.system_next_sample - t).max(0.001),
         ));
     }
     let seconds = u64::from(second);
@@ -510,6 +532,39 @@ fn media_panel(state: &NotchState) -> El {
         )
 }
 
+/// One System row: a label on the left and the sampled value on the right.
+fn system_row(key: &'static str, label: &'static str, value: String) -> El {
+    row()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .justify_between()
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_SECONDARY))
+        .child(
+            text(value)
+                .key(key)
+                .font(type_::LABEL)
+                .color(tokens::TEXT_PRIMARY),
+        )
+}
+
+/// The System tab: CPU, memory and battery from the last in-state sample.
+fn system_panel(state: &NotchState) -> El {
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .child(system_row("system-cpu", "CPU", state.system.cpu_label()))
+        .child(system_row(
+            "system-memory",
+            "Memory",
+            state.system.memory_label(),
+        ))
+        .child(system_row(
+            "system-battery",
+            "Battery",
+            state.system.battery_label(),
+        ))
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
@@ -518,6 +573,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             let timer_selected = state.panel == PanelTab::Timer;
             let clipboard_selected = state.panel == PanelTab::Clipboard;
             let media_selected = state.panel == PanelTab::Media;
+            let system_selected = state.panel == PanelTab::System;
             let mut content = col()
                 .gap(tokens::CONTENT_GAP)
                 .w_full()
@@ -542,12 +598,19 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             "Media",
                             PanelTab::Media,
                             media_selected,
+                        ))
+                        .child(tab_button(
+                            "tab-system",
+                            "System",
+                            PanelTab::System,
+                            system_selected,
                         )),
                 )
                 .child(match state.panel {
                     PanelTab::Timer => timer_panel(state),
                     PanelTab::Clipboard => clipboard_panel(state),
                     PanelTab::Media => media_panel(state),
+                    PanelTab::System => system_panel(state),
                 });
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
@@ -673,6 +736,26 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.pinned = false;
                 s.panel = PanelTab::Media;
                 s.media = MediaState::default();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-system", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::System;
+                s.system = SystemState::default();
+                s.system_next_sample = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-system", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::System;
+                s.system = SystemState::default();
+                s.system_next_sample = 0.0;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -969,6 +1052,10 @@ mod tests {
             "open scene must contain the Media tab"
         );
         assert!(
+            rt.find("tab-system").is_some(),
+            "open scene must contain the System tab"
+        );
+        assert!(
             rt.elements()
                 .iter()
                 .any(|element| element.text.as_deref() == Some("Timer")),
@@ -1141,6 +1228,56 @@ mod tests {
             Some("Track"),
             "the track stays mounted across a playback change"
         );
+    }
+
+    #[test]
+    fn system_tab_shows_the_three_rows_without_sampling() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("tab-system").expect("system tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::System);
+        assert!(!rt.state.pinned, "a tab press must not pin the shape");
+        assert!(
+            !rt.state.system.has_sample,
+            "unit tests never touch the real sampler"
+        );
+
+        for key in ["system-cpu", "system-memory", "system-battery"] {
+            assert!(rt.find(key).is_some(), "the System pane must contain {key}");
+        }
+        assert_eq!(key_text(&rt, "system-cpu").as_deref(), Some("0%"));
+        assert_eq!(
+            key_text(&rt, "system-memory").as_deref(),
+            Some("0.0 / 0.0 GB")
+        );
+        assert_eq!(
+            key_text(&rt, "system-battery").as_deref(),
+            Some("No battery")
+        );
+        assert!(
+            rt.find("timer-value").is_none(),
+            "the Timer pane is unmounted"
+        );
+
+        let (x, y) = rt.find("tab-timer").expect("timer tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Timer);
+        assert!(rt.find("timer-value").is_some());
     }
 
     #[test]

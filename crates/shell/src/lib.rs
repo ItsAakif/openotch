@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod media;
 pub mod notch;
 pub mod settings_window;
+pub mod system;
 pub mod timer;
 
 pub use clipboard::ClipboardHistory;
@@ -17,4 +18,5 @@ pub use notch::{
     poll, set_clock, step, view,
 };
 pub use settings_window::SettingsWindowState;
+pub use system::SystemState;
 pub use timer::{TimerState, format_mmss};
