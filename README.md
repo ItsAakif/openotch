@@ -16,7 +16,7 @@ one level up and are deliberately not part of this repository:
 
 ## Status
 
-Pre-alpha, Stage 9. The open panel has Timer, Clipboard, Media and System tabs. System shows CPU, memory and battery; Media shows the current Windows session. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
+Pre-alpha, Stage 10. The open panel has Timer, Clipboard, Media and System tabs. System shows CPU, memory and battery; Media shows the current Windows session. Both silhouettes work, the collapsed bar carries the real local clock, and the shape is persisted. A tray icon and `Ctrl+Alt+N` show or hide the notch; the tray menu can quit.
 
 - **Notch**: 220 x 28 collapsed, flush with the top edge, square top corners,
   14 pt bottom corners; opens to 500 x 250.
