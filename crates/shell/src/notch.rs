@@ -13,8 +13,10 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::clock;
 use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless, row, text};
-use openotch_ui::tokens;
+use openotch_ui::rune::{
+    AppSpec, Cx, El, Icon, Orientation, Tx, WindowHandle, col, el, icon, is_headless, row, text,
+};
+use openotch_ui::{fonts, icons, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -317,37 +319,73 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
-/// The Start/Pause control for the open panel timer.
+/// A compact text button: 32 pt high, token padding, raised fill.
 ///
-/// Both controls are token-only and reuse the inline button tokens. A press
-/// changes the timer and asks for the next poll, which re-arms the clock.
-fn timer_toggle_button(label: &str) -> El {
-    el().key("timer-toggle")
-        .padding(tokens::CONTROL_PADDING)
+/// Every button carries an accessible role and a static name, so an icon-only or
+/// short visible label still has a full name for assistive technology.
+fn text_button(key: &'static str, label: &'static str) -> El {
+    el().key(key)
+        .px(tokens::CONTROL_PADDING)
         .min_h(tokens::CONTROL_HEIGHT)
         .radius(tokens::CONTROL_RADIUS)
         .fill(tokens::SURFACE_RAISED)
         .center()
-        .on_press_tx(|s: &mut NotchState, tx| {
-            s.timer.toggle(tx.clock());
-            tx.wake_after(Duration::ZERO);
-        })
+        .role("button")
+        .label_static(label)
+        .focusable(true)
         .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// A compact icon-and-text button, for controls whose icon is not self-evident.
+fn icon_text_button(key: &'static str, glyph: &'static Icon, label: &'static str) -> El {
+    el().key(key)
+        .px(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .role("button")
+        .label_static(label)
+        .focusable(true)
+        .child(
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .items_center()
+                .child(icon(glyph, tokens::ICON_SIZE).color(tokens::TEXT_PRIMARY))
+                .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY)),
+        )
+}
+
+/// A square icon-only button. The visible glyph is unnamed, so `label` is the
+/// only accessible name it has.
+fn icon_button(key: &'static str, glyph: &'static Icon, label: &'static str) -> El {
+    el().key(key)
+        .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .role("button")
+        .label_static(label)
+        .focusable(true)
+        .child(icon(glyph, tokens::ICON_SIZE).color(tokens::TEXT_PRIMARY))
+}
+
+/// The Start/Pause control for the open panel timer.
+fn timer_toggle_button(label: &'static str) -> El {
+    let button = text_button("timer-toggle", label);
+    button.on_press_tx(|s: &mut NotchState, tx| {
+        s.timer.toggle(tx.clock());
+        tx.wake_after(Duration::ZERO);
+    })
 }
 
 /// The Reset control for the open panel timer.
 fn timer_reset_button() -> El {
-    el().key("timer-reset")
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press_tx(|s: &mut NotchState, tx| {
-            s.timer.reset();
-            tx.wake_after(Duration::ZERO);
-        })
-        .child(text("Reset").font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+    let button = text_button("timer-reset", "Reset");
+    button.on_press_tx(|s: &mut NotchState, tx| {
+        s.timer.reset();
+        tx.wake_after(Duration::ZERO);
+    })
 }
 
 /// A button that opens the separate settings window.
@@ -355,11 +393,14 @@ fn timer_reset_button() -> El {
 /// Only mounted when a live settings window exists; headless scenes never show it.
 fn open_settings_button() -> El {
     el().key("open-settings")
-        .padding(tokens::CONTROL_PADDING)
+        .px(tokens::CONTROL_PADDING)
         .min_h(tokens::CONTROL_HEIGHT)
         .radius(tokens::CONTROL_RADIUS)
         .fill(tokens::SURFACE_RAISED)
         .center()
+        .role("button")
+        .label_static("Open settings")
+        .focusable(true)
         .on_press(|s: &mut NotchState| {
             if let Some(window) = &s.settings_window {
                 window.show();
@@ -367,17 +408,33 @@ fn open_settings_button() -> El {
             }
         })
         .child(
-            text("Open settings")
-                .font(type_::LABEL)
-                .color(tokens::TEXT_PRIMARY),
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .items_center()
+                .child(icon(&icons::GEAR, tokens::ICON_SIZE).color(tokens::TEXT_PRIMARY))
+                .child(
+                    text("Settings")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_PRIMARY),
+                ),
         )
 }
 
-/// Maximum clipboard rows shown in the panel.
-const CLIPBOARD_ROWS: usize = 4;
+/// Maximum clipboard rows shown in the panel. Three keep the list, its Clear
+/// footer and the live Settings button inside the 250 pt panel.
+const CLIPBOARD_ROWS: usize = 3;
 
-/// One open-panel tab. Selected tabs use the hover fill; the rest stay raised.
-fn tab_button(key: &'static str, label: &str, tab: PanelTab, selected: bool) -> El {
+/// One icon-only tab. Selected tabs use the hover fill; the rest stay raised.
+///
+/// The glyph carries no text, so the accessible name is the tab's label, and
+/// `checked` exposes the selected state as AccessKit `selected`.
+fn tab_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    tab: PanelTab,
+    selected: bool,
+) -> El {
     let fill = if selected {
         tokens::SURFACE_HOVER
     } else {
@@ -389,16 +446,66 @@ fn tab_button(key: &'static str, label: &str, tab: PanelTab, selected: bool) -> 
         tokens::TEXT_SECONDARY
     };
     el().key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
+        .size(tokens::TAB_BUTTON_WIDTH, tokens::TAB_BUTTON_HEIGHT)
         .radius(tokens::CONTROL_RADIUS)
         .fill(fill)
         .center()
+        .role("tab")
+        .label_static(label)
+        .checked(selected)
+        .focusable(true)
         .on_press(move |s: &mut NotchState| s.panel = tab)
-        .child(text(label).font(type_::LABEL).color(color))
+        .child(icon(glyph, tokens::ICON_SIZE).color(color))
 }
 
-/// The Timer tab: the 25:00 countdown and its controls.
+/// The five-tab rail above the panel content.
+fn tab_rail(state: &NotchState) -> El {
+    row()
+        .gap(tokens::TAB_GAP)
+        .w_full()
+        .justify_center()
+        .items_center()
+        .role("tablist")
+        .label_static("Panel")
+        .orientation(Orientation::Horizontal)
+        .child(tab_button(
+            "tab-timer",
+            &icons::TIMER,
+            "Timer",
+            PanelTab::Timer,
+            state.panel == PanelTab::Timer,
+        ))
+        .child(tab_button(
+            "tab-clipboard",
+            &icons::CLIPBOARD,
+            "Clipboard",
+            PanelTab::Clipboard,
+            state.panel == PanelTab::Clipboard,
+        ))
+        .child(tab_button(
+            "tab-media",
+            &icons::MUSIC,
+            "Media",
+            PanelTab::Media,
+            state.panel == PanelTab::Media,
+        ))
+        .child(tab_button(
+            "tab-system",
+            &icons::ACTIVITY,
+            "System",
+            PanelTab::System,
+            state.panel == PanelTab::System,
+        ))
+        .child(tab_button(
+            "tab-controls",
+            &icons::SLIDERS,
+            "Controls",
+            PanelTab::Controls,
+            state.panel == PanelTab::Controls,
+        ))
+}
+
+/// The Timer tab: the 25:00 countdown and its controls, centred as one moment.
 fn timer_panel(state: &NotchState) -> El {
     let toggle_label = if state.timer.is_running() {
         "Pause"
@@ -407,6 +514,10 @@ fn timer_panel(state: &NotchState) -> El {
     };
     col()
         .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .grow(1.0)
+        .items_center()
+        .justify_center()
         .child(
             text(state.timer.label())
                 .key("timer-value")
@@ -416,145 +527,180 @@ fn timer_panel(state: &NotchState) -> El {
         .child(
             row()
                 .gap(tokens::CONTENT_GAP)
+                .items_center()
                 .child(timer_toggle_button(toggle_label))
                 .child(timer_reset_button()),
         )
 }
 
-/// The Clear control for the Clipboard tab.
-fn clipboard_clear_button() -> El {
-    el().key("clipboard-clear")
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press(|s: &mut NotchState| s.clipboard.clear())
-        .child(text("Clear").font(type_::LABEL).color(tokens::TEXT_PRIMARY))
-}
-
-/// The Clipboard tab: newest text first, or the empty state before any copy.
-fn clipboard_panel(state: &NotchState) -> El {
-    if state.clipboard.is_empty() {
-        return col()
-            .gap(tokens::CONTENT_GAP)
-            .child(
-                text("Nothing copied yet")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_SECONDARY),
-            )
-            .child(
-                text("Copy text in any app")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_FAINT),
-            );
-    }
-
-    let mut rows = col().gap(tokens::CONTENT_GAP).w_full();
-    for (index, entry) in state.clipboard.recent(CLIPBOARD_ROWS).enumerate() {
-        rows = rows.child(
-            text(entry.to_string())
-                .key(format!("clipboard-{index}"))
-                .font(type_::BODY)
-                .color(tokens::TEXT_PRIMARY)
-                .truncate(),
-        );
-    }
-    col()
-        .gap(tokens::CONTENT_GAP)
-        .child(rows)
-        .child(clipboard_clear_button())
-}
-
-/// One transport control for the Media tab.
-fn media_button(key: &'static str, label: &str, command: MediaCommand) -> El {
-    el().key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press(move |s: &mut NotchState| {
-            if let Some(tx) = &s.media_tx {
-                // A closed worker leaves the last snapshot on screen; the
-                // press is inert then instead of raising an error.
-                let _ = tx.send(command);
-            }
-        })
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
-}
-
-/// The Media tab: the current track and transport, or the empty state.
-fn media_panel(state: &NotchState) -> El {
-    if !state.media.available {
-        return col()
-            .gap(tokens::CONTENT_GAP)
-            .child(
-                text("Nothing playing")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_SECONDARY),
-            )
-            .child(
-                text("Play something in any app")
-                    .font(type_::BODY)
-                    .color(tokens::TEXT_FAINT),
-            );
-    }
-
-    let toggle = if state.media.playing { "Pause" } else { "Play" };
+/// A centred two-line empty state for a panel with nothing to show yet.
+fn empty_state(title: &'static str, hint: &'static str) -> El {
     col()
         .gap(tokens::CONTENT_GAP)
         .w_full()
+        .grow(1.0)
+        .items_center()
+        .justify_center()
+        .child(text(title).font(type_::BODY).color(tokens::TEXT_SECONDARY))
+        .child(text(hint).font(type_::BODY).color(tokens::TEXT_FAINT))
+}
+
+/// The Clear control for the Clipboard tab.
+fn clipboard_clear_button() -> El {
+    let button = text_button("clipboard-clear", "Clear");
+    button.on_press(|s: &mut NotchState| s.clipboard.clear())
+}
+
+/// The Clipboard tab: newest text first in raised chips, or the empty state.
+fn clipboard_panel(state: &NotchState) -> El {
+    if state.clipboard.is_empty() {
+        return empty_state("Nothing copied yet", "Copy text in any app");
+    }
+
+    let mut rows = col().gap(tokens::LIST_ROW_GAP).w_full();
+    for (index, entry) in state.clipboard.recent(CLIPBOARD_ROWS).enumerate() {
+        rows = rows.child(
+            el().w_full()
+                .min_h(tokens::LIST_ROW_HEIGHT)
+                .px(tokens::CONTROL_PADDING)
+                .radius(tokens::CHIP_RADIUS)
+                .fill(tokens::SURFACE_RAISED)
+                .items_center()
+                .child(
+                    text(entry.to_string())
+                        .key(format!("clipboard-{index}"))
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_PRIMARY)
+                        .truncate(),
+                ),
+        );
+    }
+    col()
+        .w_full()
+        .grow(1.0)
+        .gap(tokens::CONTENT_GAP)
+        .justify_between()
+        .child(rows)
+        .child(row().w_full().justify_end().child(clipboard_clear_button()))
+}
+
+/// One icon-only transport control for the Media tab.
+fn media_command_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    command: MediaCommand,
+) -> El {
+    let button = icon_button(key, glyph, label);
+    button.on_press(move |s: &mut NotchState| {
+        if let Some(tx) = &s.media_tx {
+            // A closed worker leaves the last snapshot on screen; the
+            // press is inert then instead of raising an error.
+            let _ = tx.send(command);
+        }
+    })
+}
+
+/// The play/pause control, which keeps its visible action word beside the glyph.
+fn media_toggle_button(playing: bool) -> El {
+    let (glyph, label) = if playing {
+        (&icons::PAUSE, "Pause")
+    } else {
+        (&icons::PLAY, "Play")
+    };
+    let button = icon_text_button("media-toggle", glyph, label);
+    button.on_press(|s: &mut NotchState| {
+        if let Some(tx) = &s.media_tx {
+            // A closed worker leaves the last snapshot on screen.
+            let _ = tx.send(MediaCommand::TogglePlayPause);
+        }
+    })
+}
+
+/// The Media tab: the current track and a transport footer, or the empty state.
+fn media_panel(state: &NotchState) -> El {
+    if !state.media.available {
+        return empty_state("Nothing playing", "Play something in any app");
+    }
+
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .grow(1.0)
+        .justify_between()
         .child(
-            text(state.media.title.clone())
-                .key("media-title")
-                .font(type_::LABEL)
-                .color(tokens::TEXT_PRIMARY)
-                .truncate(),
-        )
-        .child(
-            text(state.media.artist.clone())
-                .key("media-artist")
-                .font(type_::BODY)
-                .color(tokens::TEXT_SECONDARY)
-                .truncate(),
-        )
-        .child(
-            text(state.media.position_label())
-                .key("media-position")
-                .font(tokens::MEDIA_TIME_TEXT)
-                .color(tokens::TEXT_SECONDARY),
+            col()
+                .gap(tokens::LIST_ROW_GAP)
+                .w_full()
+                .child(
+                    text(state.media.title.clone())
+                        .key("media-title")
+                        .font(type_::LABEL)
+                        .color(tokens::TEXT_PRIMARY)
+                        .truncate(),
+                )
+                .child(
+                    text(state.media.artist.clone())
+                        .key("media-artist")
+                        .font(type_::BODY)
+                        .color(tokens::TEXT_SECONDARY)
+                        .truncate(),
+                ),
         )
         .child(
             row()
                 .gap(tokens::CONTENT_GAP)
-                .child(media_button(
-                    "media-prev",
-                    "Previous",
-                    MediaCommand::Previous,
-                ))
-                .child(media_button(
-                    "media-toggle",
-                    toggle,
-                    MediaCommand::TogglePlayPause,
-                ))
-                .child(media_button("media-next", "Next", MediaCommand::Next)),
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(
+                    text(state.media.position_label())
+                        .key("media-position")
+                        .font(tokens::MEDIA_TIME_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    row()
+                        .gap(tokens::CONTENT_GAP)
+                        .items_center()
+                        .child(media_command_button(
+                            "media-prev",
+                            &icons::PREVIOUS,
+                            "Previous",
+                            MediaCommand::Previous,
+                        ))
+                        .child(media_toggle_button(state.media.playing))
+                        .child(media_command_button(
+                            "media-next",
+                            &icons::NEXT,
+                            "Next",
+                            MediaCommand::Next,
+                        )),
+                ),
         )
+}
+
+/// One label/value row: label on the left, control on the right, one height.
+fn setting_row(label: &'static str, value: El) -> El {
+    row()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .min_h(tokens::ROW_HEIGHT)
+        .justify_between()
+        .items_center()
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_SECONDARY))
+        .child(value)
 }
 
 /// One System row: a label on the left and the sampled value on the right.
 fn system_row(key: &'static str, label: &'static str, value: String) -> El {
-    row()
-        .gap(tokens::CONTENT_GAP)
-        .w_full()
-        .justify_between()
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_SECONDARY))
-        .child(
-            text(value)
-                .key(key)
-                .font(type_::LABEL)
-                .color(tokens::TEXT_PRIMARY),
-        )
+    setting_row(
+        label,
+        text(value)
+            .key(key)
+            .font(type_::LABEL)
+            .color(tokens::TEXT_PRIMARY),
+    )
 }
 
 /// The System tab: CPU, memory and battery from the last in-state sample.
@@ -562,6 +708,7 @@ fn system_panel(state: &NotchState) -> El {
     col()
         .gap(tokens::CONTENT_GAP)
         .w_full()
+        .grow(1.0)
         .child(system_row("system-cpu", "CPU", state.system.cpu_label()))
         .child(system_row(
             "system-memory",
@@ -575,83 +722,82 @@ fn system_panel(state: &NotchState) -> El {
         ))
 }
 
-/// One command button for the Controls tab.
-fn audio_button(key: &'static str, label: &'static str, command: AudioCommand) -> El {
-    el().key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press(move |s: &mut NotchState| {
-            if let Some(tx) = &s.audio_tx {
-                // A closed worker leaves the last snapshot on screen; the
-                // press is inert then instead of raising an error.
-                let _ = tx.send(command);
-            }
-        })
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+/// One icon-only command button for the Controls tab.
+fn audio_command_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    command: AudioCommand,
+) -> El {
+    let button = icon_button(key, glyph, label);
+    button.on_press(move |s: &mut NotchState| {
+        if let Some(tx) = &s.audio_tx {
+            // A closed worker leaves the last snapshot on screen; the
+            // press is inert then instead of raising an error.
+            let _ = tx.send(command);
+        }
+    })
+}
+
+/// The mute toggle, labelled by the action it performs.
+fn mute_button(muted: bool) -> El {
+    let (glyph, label) = if muted {
+        (&icons::VOLUME_UP, "Unmute")
+    } else {
+        (&icons::MUTE, "Mute")
+    };
+    let button = icon_text_button("mute-toggle", glyph, label);
+    button.on_press(|s: &mut NotchState| {
+        if let Some(tx) = &s.audio_tx {
+            // A closed worker leaves the last snapshot on screen.
+            let _ = tx.send(AudioCommand::ToggleMute);
+        }
+    })
 }
 
 /// The Controls tab: volume keys, mute readback and the deferred brightness note.
 fn controls_panel(state: &NotchState) -> El {
-    let mute_label = if state.audio.muted { "Unmute" } else { "Mute" };
     col()
         .gap(tokens::CONTENT_GAP)
         .w_full()
-        .child(
+        .grow(1.0)
+        .child(setting_row(
+            "Volume",
             row()
                 .gap(tokens::CONTENT_GAP)
-                .w_full()
-                .justify_between()
+                .items_center()
                 .child(
-                    text("Volume")
+                    text(state.audio.volume_label())
+                        .key("audio-volume")
                         .font(type_::LABEL)
-                        .color(tokens::TEXT_SECONDARY),
+                        .color(tokens::TEXT_PRIMARY),
                 )
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .child(
-                            text(state.audio.volume_label())
-                                .key("audio-volume")
-                                .font(type_::LABEL)
-                                .color(tokens::TEXT_PRIMARY),
-                        )
-                        .child(audio_button(
-                            "vol-down",
-                            "Volume down",
-                            AudioCommand::VolumeDown,
-                        ))
-                        .child(audio_button("vol-up", "Volume up", AudioCommand::VolumeUp)),
-                ),
-        )
-        .child(
+                .child(audio_command_button(
+                    "vol-down",
+                    &icons::VOLUME_DOWN,
+                    "Volume down",
+                    AudioCommand::VolumeDown,
+                ))
+                .child(audio_command_button(
+                    "vol-up",
+                    &icons::VOLUME_UP,
+                    "Volume up",
+                    AudioCommand::VolumeUp,
+                )),
+        ))
+        .child(setting_row(
+            "Mute",
             row()
                 .gap(tokens::CONTENT_GAP)
-                .w_full()
-                .justify_between()
+                .items_center()
                 .child(
-                    text("Mute")
+                    text(state.audio.state_label())
+                        .key("audio-state")
                         .font(type_::LABEL)
-                        .color(tokens::TEXT_SECONDARY),
+                        .color(tokens::TEXT_PRIMARY),
                 )
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .child(
-                            text(state.audio.state_label())
-                                .key("audio-state")
-                                .font(type_::LABEL)
-                                .color(tokens::TEXT_PRIMARY),
-                        )
-                        .child(audio_button(
-                            "mute-toggle",
-                            mute_label,
-                            AudioCommand::ToggleMute,
-                        )),
-                ),
-        )
+                .child(mute_button(state.audio.muted)),
+        ))
         .child(
             row().w_full().child(
                 text("Brightness comes later")
@@ -667,49 +813,12 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
         Visibility::Open => {
-            let timer_selected = state.panel == PanelTab::Timer;
-            let clipboard_selected = state.panel == PanelTab::Clipboard;
-            let media_selected = state.panel == PanelTab::Media;
-            let system_selected = state.panel == PanelTab::System;
-            let controls_selected = state.panel == PanelTab::Controls;
             let mut content = col()
-                .gap(tokens::CONTENT_GAP)
                 .w_full()
-                .px(tokens::CONTENT_GAP)
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .child(tab_button(
-                            "tab-timer",
-                            "Timer",
-                            PanelTab::Timer,
-                            timer_selected,
-                        ))
-                        .child(tab_button(
-                            "tab-clipboard",
-                            "Clipboard",
-                            PanelTab::Clipboard,
-                            clipboard_selected,
-                        ))
-                        .child(tab_button(
-                            "tab-media",
-                            "Media",
-                            PanelTab::Media,
-                            media_selected,
-                        ))
-                        .child(tab_button(
-                            "tab-system",
-                            "System",
-                            PanelTab::System,
-                            system_selected,
-                        ))
-                        .child(tab_button(
-                            "tab-controls",
-                            "Controls",
-                            PanelTab::Controls,
-                            controls_selected,
-                        )),
-                )
+                .h_full()
+                .padding(tokens::PANEL_PADDING)
+                .gap(tokens::CONTENT_GAP)
+                .child(tab_rail(state))
                 .child(match state.panel {
                     PanelTab::Timer => timer_panel(state),
                     PanelTab::Clipboard => clipboard_panel(state),
@@ -720,7 +829,12 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
             if state.settings_window.is_some() {
-                content = content.child(open_settings_button());
+                content = content.child(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .child(open_settings_button()),
+                );
             }
             content
         }
@@ -902,6 +1016,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_hhmm = u16::MAX;
             }),
         ],
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
         poll: Some(poll),
         ..AppSpec::new(
             "Openotch",
@@ -916,6 +1032,20 @@ pub fn app_spec() -> AppSpec<NotchState> {
 mod tests {
     use super::*;
     use openotch_ui::rune::{App, Env, Runtime};
+
+    #[test]
+    fn app_spec_registers_the_bundled_geist_families() {
+        let spec = app_spec();
+        assert_eq!(spec.fonts.len(), 2, "the sans and mono faces are bundled");
+        assert_eq!(spec.families, ("Geist", "Geist Mono"));
+        for font in spec.fonts {
+            assert_eq!(
+                &font[..4],
+                &[0, 1, 0, 0],
+                "every bundled face is a TrueType file"
+            );
+        }
+    }
 
     #[test]
     fn metrics_for_all_shape_and_visibility_combinations() {
@@ -1183,10 +1313,12 @@ mod tests {
             "open scene must contain the System tab"
         );
         assert!(
-            rt.elements()
-                .iter()
-                .any(|element| element.text.as_deref() == Some("Timer")),
-            "the selected Timer tab labels the panel"
+            rt.elements().iter().any(|element| {
+                element.key.as_deref() == Some("tab-timer")
+                    && element.role == "tab"
+                    && element.label.as_deref() == Some("Timer")
+            }),
+            "the selected Timer tab carries its accessible name and role"
         );
         assert!(
             rt.find("open-settings").is_none(),
@@ -1197,6 +1329,49 @@ mod tests {
     #[test]
     fn panel_tab_defaults_to_timer() {
         assert_eq!(PanelTab::default(), PanelTab::Timer);
+    }
+
+    #[test]
+    fn tab_rail_exposes_tab_roles_and_accessible_names() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        for (key, label) in [
+            ("tab-timer", "Timer"),
+            ("tab-clipboard", "Clipboard"),
+            ("tab-media", "Media"),
+            ("tab-system", "System"),
+            ("tab-controls", "Controls"),
+        ] {
+            let tab = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("the tab rail must contain {key}"));
+            assert_eq!(tab.role, "tab", "{key} must expose the tab role");
+            assert_eq!(
+                tab.label.as_deref(),
+                Some(label),
+                "{key} must carry its accessible name"
+            );
+            assert!(tab.focusable, "{key} must be keyboard focusable");
+        }
+
+        let rail = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.role == "tablist")
+            .expect("the tab rail must expose the tablist role");
+        assert_eq!(rail.label.as_deref(), Some("Panel"));
     }
 
     /// Whether any element in `rt` renders exactly `wanted`.

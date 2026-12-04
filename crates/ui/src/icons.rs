@@ -1,0 +1,99 @@
+//! The monochrome icon catalog used by the panel and settings entry point.
+//!
+//! Every icon is a 24-unit square SVG body drawn in the element's `.color()`.
+//! They are original line drawings: 1.8-unit strokes with round caps and joins,
+//! so they stay legible at the 18 pt size the panel uses. None of these are
+//! copied from a proprietary package.
+
+use rune::Icon;
+
+/// The 25 minute timer tab.
+pub const TIMER: Icon = Icon {
+    name: "openotch-timer",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The clipboard history tab.
+pub const CLIPBOARD: Icon = Icon {
+    name: "openotch-clipboard",
+    view: 24.0,
+    body: r#"<rect x="5" y="4" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4V2h6v2M8 10h8M8 14h8M8 18h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The now-playing media tab.
+pub const MUSIC: Icon = Icon {
+    name: "openotch-music",
+    view: 24.0,
+    body: r#"<path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>"#,
+};
+
+/// The system activity tab.
+pub const ACTIVITY: Icon = Icon {
+    name: "openotch-activity",
+    view: 24.0,
+    body: r#"<path d="M3 12h4l2.5-6 4 12 2.5-6h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The quick controls tab.
+pub const SLIDERS: Icon = Icon {
+    name: "openotch-sliders",
+    view: 24.0,
+    body: r#"<path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/>"#,
+};
+
+/// The settings entry point.
+pub const GEAR: Icon = Icon {
+    name: "openotch-gear",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Output volume down.
+pub const VOLUME_DOWN: Icon = Icon {
+    name: "openotch-volume-down",
+    view: 24.0,
+    body: r#"<path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 12h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Output volume up.
+pub const VOLUME_UP: Icon = Icon {
+    name: "openotch-volume-up",
+    view: 24.0,
+    body: r#"<path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 12h5M18.5 9.5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Output muted.
+pub const MUTE: Icon = Icon {
+    name: "openotch-mute",
+    view: 24.0,
+    body: r#"<path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// The previous transport control.
+pub const PREVIOUS: Icon = Icon {
+    name: "openotch-previous",
+    view: 24.0,
+    body: r#"<path d="M6 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 6l-9 6 9 6V6z" fill="currentColor"/>"#,
+};
+
+/// The next transport control.
+pub const NEXT: Icon = Icon {
+    name: "openotch-next",
+    view: 24.0,
+    body: r#"<path d="M18 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 6l9 6-9 6V6z" fill="currentColor"/>"#,
+};
+
+/// The play transport control.
+pub const PLAY: Icon = Icon {
+    name: "openotch-play",
+    view: 24.0,
+    body: r#"<path d="M8 5l11 7-11 7V5z" fill="currentColor"/>"#,
+};
+
+/// The pause transport control.
+pub const PAUSE: Icon = Icon {
+    name: "openotch-pause",
+    view: 24.0,
+    body: r#"<rect x="7" y="5" width="3.5" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="3.5" height="14" rx="1" fill="currentColor"/>"#,
+};

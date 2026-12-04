@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 
 use openotch_ui::rune::tok::type_;
 use openotch_ui::rune::{AppSpec, Cx, El, OverlayHandle, col, el, row, text};
-use openotch_ui::tokens;
+use openotch_ui::{fonts, tokens};
 
 use crate::notch::{NotchState, Settings, Shape};
 
@@ -107,6 +107,8 @@ impl SettingsWindowState {
 pub fn app_spec() -> AppSpec<SettingsWindowState> {
     AppSpec {
         min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
         ..AppSpec::new(
             "Openotch Settings",
             (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),

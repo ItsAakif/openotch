@@ -119,6 +119,25 @@ pub const CONTROL_PADDING: f32 = 8.0;
 /// Minimum height of an inline control in points: the design floor for a hit target.
 pub const CONTROL_HEIGHT: f32 = 32.0;
 
+/// Padding inside the open panel in points.
+pub const PANEL_PADDING: f32 = 16.0;
+/// Width of one icon-only tab button in points.
+pub const TAB_BUTTON_WIDTH: f32 = 40.0;
+/// Height of one icon-only tab button in points.
+pub const TAB_BUTTON_HEIGHT: f32 = 32.0;
+/// Horizontal gap between tab buttons in points.
+pub const TAB_GAP: f32 = 8.0;
+/// Size of an icon inside a tab or icon-only button in points.
+pub const ICON_SIZE: f32 = 18.0;
+/// Height of one label/value row in the panel in points.
+pub const ROW_HEIGHT: f32 = 36.0;
+/// Height of one clipboard list row in points.
+pub const LIST_ROW_HEIGHT: f32 = 28.0;
+/// Vertical gap between clipboard list rows in points.
+pub const LIST_ROW_GAP: f32 = 4.0;
+/// Corner radius of a clipboard list chip in points.
+pub const CHIP_RADIUS: f32 = 6.0;
+
 /// Opaque white for the notification-area tray glyph, as straight RGBA bytes.
 ///
 /// The tray icon is a monochrome system glyph, not a surface colour, so it is
