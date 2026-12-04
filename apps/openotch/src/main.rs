@@ -15,7 +15,7 @@ mod shell_integration;
 
 use std::sync::mpsc::{self, Sender};
 
-use openotch_platform::store;
+use openotch_platform::{media, store};
 use openotch_shell::{
     NotchState, Settings, SettingsWindowState, Shape, app_spec, settings_window, view,
 };
@@ -119,9 +119,19 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
 fn live_window(display: &Display, settings: Settings, open_settings: bool) -> AnyWindowSpec {
+    // Live-only now-playing worker. Headless runs never start it, so snapshots
+    // stay deterministic and the test process touches no media session.
+    let media_service = match media::MediaService::start() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: media service unavailable: {error}");
+            None
+        }
+    };
     let state = NotchState {
         shape: settings.shape,
         settings_tx: Some(spawn_settings_writer()),
+        media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()
     };
     let settings_tx = state.settings_tx.clone();
@@ -143,6 +153,12 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
         state,
     );
     overlay.show();
+
+    if let Some((_command_tx, snapshots)) = media_service {
+        // The overlay state already holds its own command sender, so this local
+        // handle can be dropped once the snapshot bridge owns the receiver.
+        shell_integration::install_media(overlay.clone(), snapshots);
+    }
 
     // A second, ordinary window for settings. It is hidden at launch and opens
     // from the tray, the panel button, or the live-only `--settings` flag. It

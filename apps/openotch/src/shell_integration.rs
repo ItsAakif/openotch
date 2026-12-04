@@ -11,9 +11,10 @@
 //! apps. No path panics or takes the overlay down with it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
+use openotch_platform::media::MediaSnapshot;
 use openotch_platform::{clipboard, foreground};
 use openotch_shell::NotchState;
 use openotch_ui::rune::{
@@ -236,6 +237,26 @@ fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>) {
         });
     if let Err(error) = spawned {
         eprintln!("openotch: clipboard apply thread unavailable: {error}");
+    }
+}
+
+/// Forward now-playing snapshots from the media worker into the overlay.
+///
+/// The worker owns the blocking WinRT calls; this thread only hands each
+/// snapshot to the overlay, so the UI thread never touches COM. `overlay.update`
+/// wakes the view, and applying a repeated snapshot changes nothing visible.
+pub fn install_media(overlay: OverlayHandle<NotchState>, snapshots: Receiver<MediaSnapshot>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-media-apply"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |s, _| {
+                    s.media.apply(snapshot);
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: media apply thread unavailable: {error}");
     }
 }
 

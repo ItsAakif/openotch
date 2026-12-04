@@ -5,12 +5,14 @@
 //! Rune. The clock reads the local wall clock and formats it for display; the
 //! store persists typed values as JSON under the user's local app data; the
 //! foreground watcher reports fullscreen foreground windows from Win32 events;
-//! the clipboard watcher reports text copied in any application.
+//! the clipboard watcher reports text copied in any application; the media
+//! service reads and controls the current Windows media session.
 
 #![deny(unsafe_code)]
 
 pub mod clipboard;
 pub mod clock;
 pub mod foreground;
+pub mod media;
 pub mod paths;
 pub mod store;

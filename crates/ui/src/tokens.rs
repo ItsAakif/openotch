@@ -109,6 +109,9 @@ pub const CONTENT_GAP: f32 = 8.0;
 /// The large countdown value in the open panel: 34 pt at 600 weight.
 pub const TIMER_TEXT: TextStyle = TextStyle::new(34.0, 600.0);
 
+/// The media position/duration line: 13 pt at 600 weight, tabular-feeling.
+pub const MEDIA_TIME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+
 /// Corner radius of inline controls (buttons) in points.
 pub const CONTROL_RADIUS: f32 = 8.0;
 /// Padding inside inline controls in points.

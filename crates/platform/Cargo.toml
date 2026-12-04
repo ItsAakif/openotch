@@ -24,6 +24,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Now playing: the WinRT System Media Transport Controls session manager and
+# transport, plus MTA initialisation for the media worker thread.
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Media_Control",
+    "Win32_System_WinRT",
+] }
 
 [lints]
 workspace = true

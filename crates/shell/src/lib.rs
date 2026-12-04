@@ -5,11 +5,13 @@
 //! composition root.
 
 pub mod clipboard;
+pub mod media;
 pub mod notch;
 pub mod settings_window;
 pub mod timer;
 
 pub use clipboard::ClipboardHistory;
+pub use media::{MediaState, format_position};
 pub use notch::{
     NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Visibility, app_spec, metrics,
     poll, set_clock, step, view,

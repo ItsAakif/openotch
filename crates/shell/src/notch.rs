@@ -10,12 +10,14 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use openotch_platform::clock;
+use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{AppSpec, Cx, El, Tx, WindowHandle, col, el, is_headless, row, text};
 use openotch_ui::tokens;
 use serde::{Deserialize, Serialize};
 
 use crate::clipboard::ClipboardHistory;
+use crate::media::MediaState;
 use crate::timer::TimerState;
 
 /// Which open-panel tab is showing.
@@ -26,6 +28,8 @@ pub enum PanelTab {
     Timer,
     /// Recently copied text.
     Clipboard,
+    /// The current Windows media session.
+    Media,
 }
 
 /// Which silhouette the surface uses.
@@ -94,8 +98,14 @@ pub struct NotchState {
     pub timer: TimerState,
     /// The text clipboard history shown in the Clipboard tab.
     pub clipboard: ClipboardHistory,
+    /// The current Windows media session shown in the Media tab.
+    pub media: MediaState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
+    /// Forwards media commands to the worker; `None` in headless runs.
+    pub media_tx: Option<Sender<MediaCommand>>,
+    /// Clock time of the next media refresh; `0.0` refreshes on the first poll.
+    pub media_next_refresh: f64,
     /// Forwards shape changes to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -112,7 +122,10 @@ impl Default for NotchState {
             clock_hhmm: u16::MAX,
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
+            media: MediaState::default(),
             panel: PanelTab::default(),
+            media_tx: None,
+            media_next_refresh: 0.0,
             settings_tx: None,
             settings_window: None,
         }
@@ -193,13 +206,17 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
     changed
 }
 
-/// Read the local clock, step the timer, and re-arm the next wake.
+/// Read the local clock, step the timer, refresh media, and re-arm the next wake.
 ///
 /// Headless runs render fixed snapshots, so they stay on the deterministic
 /// `9:41` clock and a paused 25:00 timer and schedule nothing. A running timer
 /// wakes at its next whole-second boundary; a paused one arms no timer wake, so
 /// the only remaining wake is the clock's minute. Seconds `0` waits a full 60
 /// seconds rather than spinning on the boundary.
+///
+/// While the Media tab is open and a worker is connected, a `Refresh` is sent at
+/// most once per second and the next second is armed. Any other tab arms no
+/// media wake, so an idle panel still does no periodic media work.
 pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
@@ -219,6 +236,18 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
             0.0
         };
         tx.wake_after(Duration::from_secs_f64(seconds.max(0.001)));
+    }
+    if state.panel == PanelTab::Media
+        && let Some(media_tx) = &state.media_tx
+    {
+        if t >= state.media_next_refresh {
+            // The worker may have exited; the last snapshot still stands.
+            let _ = media_tx.send(MediaCommand::Refresh);
+            state.media_next_refresh = t + 1.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.media_next_refresh - t).max(0.001),
+        ));
     }
     let seconds = u64::from(second);
     let wait_seconds = if seconds == 0 { 60 } else { 60 - seconds };
@@ -405,6 +434,82 @@ fn clipboard_panel(state: &NotchState) -> El {
         .child(clipboard_clear_button())
 }
 
+/// One transport control for the Media tab.
+fn media_button(key: &'static str, label: &str, command: MediaCommand) -> El {
+    el().key(key)
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .center()
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.media_tx {
+                // A closed worker leaves the last snapshot on screen; the
+                // press is inert then instead of raising an error.
+                let _ = tx.send(command);
+            }
+        })
+        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+}
+
+/// The Media tab: the current track and transport, or the empty state.
+fn media_panel(state: &NotchState) -> El {
+    if !state.media.available {
+        return col()
+            .gap(tokens::CONTENT_GAP)
+            .child(
+                text("Nothing playing")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                text("Play something in any app")
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_FAINT),
+            );
+    }
+
+    let toggle = if state.media.playing { "Pause" } else { "Play" };
+    col()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .child(
+            text(state.media.title.clone())
+                .key("media-title")
+                .font(type_::LABEL)
+                .color(tokens::TEXT_PRIMARY)
+                .truncate(),
+        )
+        .child(
+            text(state.media.artist.clone())
+                .key("media-artist")
+                .font(type_::BODY)
+                .color(tokens::TEXT_SECONDARY)
+                .truncate(),
+        )
+        .child(
+            text(state.media.position_label())
+                .key("media-position")
+                .font(tokens::MEDIA_TIME_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+        .child(
+            row()
+                .gap(tokens::CONTENT_GAP)
+                .child(media_button(
+                    "media-prev",
+                    "Previous",
+                    MediaCommand::Previous,
+                ))
+                .child(media_button(
+                    "media-toggle",
+                    toggle,
+                    MediaCommand::TogglePlayPause,
+                ))
+                .child(media_button("media-next", "Next", MediaCommand::Next)),
+        )
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
@@ -412,6 +517,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         Visibility::Open => {
             let timer_selected = state.panel == PanelTab::Timer;
             let clipboard_selected = state.panel == PanelTab::Clipboard;
+            let media_selected = state.panel == PanelTab::Media;
             let mut content = col()
                 .gap(tokens::CONTENT_GAP)
                 .w_full()
@@ -430,11 +536,18 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             "Clipboard",
                             PanelTab::Clipboard,
                             clipboard_selected,
+                        ))
+                        .child(tab_button(
+                            "tab-media",
+                            "Media",
+                            PanelTab::Media,
+                            media_selected,
                         )),
                 )
                 .child(match state.panel {
                     PanelTab::Timer => timer_panel(state),
                     PanelTab::Clipboard => clipboard_panel(state),
+                    PanelTab::Media => media_panel(state),
                 });
             // The pane only gets an entry point when a settings window was
             // actually created, so headless snapshots keep the same tree.
@@ -542,6 +655,24 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.pinned = false;
                 s.panel = PanelTab::Clipboard;
                 s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-media", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Media;
+                s.media = MediaState::default();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-media", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Media;
+                s.media = MediaState::default();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -834,6 +965,10 @@ mod tests {
             "open scene must contain the Clipboard tab"
         );
         assert!(
+            rt.find("tab-media").is_some(),
+            "open scene must contain the Media tab"
+        );
+        assert!(
             rt.elements()
                 .iter()
                 .any(|element| element.text.as_deref() == Some("Timer")),
@@ -912,6 +1047,100 @@ mod tests {
         rt.frame(0.0);
         assert_eq!(rt.state.panel, PanelTab::Timer);
         assert!(rt.find("timer-value").is_some());
+    }
+
+    /// The text of the element keyed `key`, if it is mounted.
+    fn key_text(rt: &Runtime<NotchState>, key: &str) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .and_then(|element| element.text)
+    }
+
+    #[test]
+    fn media_tab_shows_the_empty_state_and_switches_back() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("tab-media").expect("media tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Media);
+        assert!(!rt.state.pinned, "a tab press must not pin the shape");
+        assert!(has_text(&rt, "Nothing playing"));
+        assert!(has_text(&rt, "Play something in any app"));
+        assert!(
+            rt.find("media-toggle").is_none(),
+            "the empty state has no transport"
+        );
+
+        let (x, y) = rt.find("tab-timer").expect("timer tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.panel, PanelTab::Timer);
+        assert!(rt.find("timer-value").is_some());
+    }
+
+    #[test]
+    fn media_snapshot_renders_track_position_and_transport() {
+        use openotch_platform::media::MediaSnapshot;
+
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Media,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let snapshot = MediaSnapshot {
+            title: String::from("Track"),
+            artist: String::from("Artist"),
+            playing: false,
+            position_secs: 63,
+            duration_secs: 225,
+            available: true,
+        };
+        assert!(rt.state.media.apply(snapshot));
+        rt.invalidate();
+        rt.frame(0.0);
+
+        assert_eq!(key_text(&rt, "media-title").as_deref(), Some("Track"));
+        assert_eq!(key_text(&rt, "media-artist").as_deref(), Some("Artist"));
+        assert_eq!(
+            key_text(&rt, "media-position").as_deref(),
+            Some("1:03 / 3:45")
+        );
+        assert!(has_text(&rt, "Play"), "a paused track shows Play");
+        for key in ["media-prev", "media-toggle", "media-next"] {
+            assert!(rt.find(key).is_some(), "the Media pane must contain {key}");
+        }
+
+        rt.state.media.playing = true;
+        rt.invalidate();
+        rt.frame(0.0);
+        assert!(has_text(&rt, "Pause"), "a playing track shows Pause");
+        assert_eq!(
+            key_text(&rt, "media-title").as_deref(),
+            Some("Track"),
+            "the track stays mounted across a playback change"
+        );
     }
 
     #[test]
