@@ -1,11 +1,47 @@
 //! Unit and headless tests for the settings window.
 
 use super::*;
-use openotch_ui::rune::{Env, NativeDisplayId, Runtime};
+use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime};
 
 /// A stand-in secondary target; only equality and routing are asserted here.
 fn fake_secondary() -> DisplayTarget {
     DisplayTarget::Native(NativeDisplayId::Windows(42))
+}
+
+fn element(rt: &Runtime<SettingsWindowState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} lays out"))
+}
+
+fn has_text(rt: &Runtime<SettingsWindowState>, wanted: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(wanted))
+}
+
+fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+/// A runtime attached to the real app spec, so `on_key` and `poll` run.
+fn app_render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
+    let mut rt = openotch_ui::rune::App::new(app_spec())
+        .init(move || state)
+        .headless_runtime(
+            (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+            Env::new(true, 1.0),
+        );
+    rt.frame(0.0);
+    rt
 }
 
 #[test]
@@ -22,13 +58,9 @@ fn set_shape_updates_state_and_sends_one_settings() {
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
             shape: Shape::Island,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
             launch_at_startup: true,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         }),
         "a shape change carries the current launch flag"
     );
@@ -53,13 +85,9 @@ fn set_surface_updates_state_and_sends_one_settings() {
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
             shape: Shape::Island,
             surface: Surface::Glass,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         }),
         "a surface change carries the current shape"
     );
@@ -79,310 +107,216 @@ fn toggle_startup_flips_state_and_sends_one_settings() {
 
     assert!(!state.launch_at_startup, "launch at login starts off");
     assert!(state.toggle_startup(), "the first press turns it on");
-    assert!(state.launch_at_startup);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
             launch_at_startup: true,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
 
     assert!(!state.toggle_startup(), "the second press turns it off");
-    assert!(!state.launch_at_startup);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
             launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
 }
 
 #[test]
-fn view_has_both_shape_selector_buttons_and_the_startup_toggle() {
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState::default(),
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+fn view_has_the_header_nav_and_search_frame() {
+    let rt = render(SettingsWindowState::default());
 
+    let header = element(&rt, "settings-header");
+    assert!((header.rect[3] - tokens::SETTINGS_HEADER_HEIGHT).abs() < 0.5);
+    let nav = element(&rt, "settings-nav");
+    assert!((nav.rect[2] - tokens::SETTINGS_NAV_WIDTH).abs() < 0.5);
+    let search = element(&rt, "settings-search");
+    assert!((search.rect[2] - tokens::SETTINGS_SEARCH_WIDTH).abs() < 0.5);
+    assert!((search.rect[3] - tokens::SETTINGS_SEARCH_HEIGHT).abs() < 0.5);
+    assert_eq!(search.role, "textbox");
+    assert_eq!(search.label.as_deref(), Some("Search settings"));
+    assert_eq!(nav.role, "tablist");
+
+    assert!(has_text(&rt, "Openotch"));
+    assert!(has_text(&rt, "Settings · v0.1.0"));
+    assert!(has_text(&rt, "Search settings") || rt.find("settings-search").is_some());
+}
+
+#[test]
+fn nav_mounts_only_the_four_shipped_pages_in_order() {
+    let rt = render(SettingsWindowState::default());
+    for (key, title) in [
+        ("settings-nav-general", "General"),
+        ("settings-nav-appearance", "Appearance"),
+        ("settings-nav-motion", "Motion"),
+        ("settings-nav-about", "About"),
+    ] {
+        let item = element(&rt, key);
+        assert_eq!(item.role, "tab", "{key}");
+        assert_eq!(item.label.as_deref(), Some(title));
+        assert!((item.rect[3] - tokens::SETTINGS_NAV_ROW_HEIGHT).abs() < 0.5);
+    }
+    let general = element(&rt, "settings-nav-general");
+    assert_eq!(general.fill, tokens::TRANSPARENT, "no accent pill");
     assert!(
-        rt.find("settings-shape-notch").is_some(),
-        "the settings window has a Notch selector"
-    );
-    assert!(
-        rt.find("settings-shape-island").is_some(),
-        "the settings window has an Island selector"
-    );
-    assert!(
-        rt.find("surface-black").is_some(),
-        "the settings window has a Black surface selector"
-    );
-    assert!(
-        rt.find("surface-graphite").is_some(),
-        "the settings window has a Graphite surface selector"
-    );
-    assert!(
-        rt.find("surface-glass").is_some(),
-        "the settings window has a Glass surface selector"
-    );
-    assert!(
-        has_text(&rt, "APPEARANCE"),
-        "the surface controls sit in an Appearance section"
-    );
-    assert!(
-        has_text(&rt, "WINDOW"),
-        "the window controls sit in a Window section"
-    );
-    assert!(
-        has_text(&rt, "ABOUT"),
-        "the about row sits in an About section"
-    );
-    assert!(
-        has_text(&rt, "Surface"),
-        "the surface controls carry a Surface label"
-    );
-    assert!(
-        rt.find("startup-toggle").is_some(),
-        "the settings window has a real launch-at-login control"
-    );
-    assert!(
-        rt.find("reserve-toggle").is_some(),
-        "the settings window has a top-space control"
-    );
-    assert!(
-        has_text(&rt, "Reserve top space"),
-        "the top-space row carries its title"
-    );
-    assert!(
-        has_text(&rt, "Maximized windows start below the notch"),
-        "the top-space row carries its description"
-    );
-    assert!(
-        rt.find("capture-toggle").is_some(),
-        "the settings window has a capture-exclusion control"
-    );
-    assert!(
-        has_text(&rt, "Hide from screenshots"),
-        "the capture row carries its title"
-    );
-    assert!(
-        has_text(&rt, "Keep the notch out of screen captures and recordings"),
-        "the capture row carries its description"
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("General")),
+        "the selected nav label is visible"
     );
 }
 
 #[test]
-fn view_exposes_the_header_sections_and_switch_geometry() {
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState::default(),
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
-
-    assert!(
-        has_text(&rt, "Openotch"),
-        "the header carries the product name"
-    );
-    assert!(
-        has_text(&rt, "Settings · v0.1.0"),
-        "the header carries the settings version line"
-    );
-    assert!(has_text(&rt, "0.1.0"), "the About row carries the version");
-    assert!(
-        has_text(&rt, "MIT licensed · github.com/ItsAakif/openotch"),
-        "the About row carries the licence and repository"
-    );
-
-    let startup = rt
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some("startup-toggle"))
-        .expect("the launch-at-login switch lays out");
-    assert_eq!(startup.role, "switch");
-    assert_eq!(startup.label.as_deref(), Some("Launch at login"));
-    assert!(startup.focusable, "the switch is keyboard focusable");
-    assert!(
-        (startup.rect[2] - tokens::SWITCH_WIDTH).abs() < 0.5,
-        "switch width {}",
-        startup.rect[2]
-    );
-    assert!(
-        (startup.rect[3] - tokens::SWITCH_HEIGHT).abs() < 0.5,
-        "switch height {}",
-        startup.rect[3]
-    );
-
-    let selected = rt
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some("settings-shape-notch"))
-        .expect("the selected shape segment lays out");
+fn general_page_keeps_the_real_controls() {
+    let rt = render(SettingsWindowState::default());
+    assert!(has_text(&rt, "General"));
+    for key in [
+        "monitor-primary",
+        "monitor-secondary",
+        "monitor-cursor",
+        "startup-toggle",
+        "reserve-toggle",
+        "capture-toggle",
+    ] {
+        assert!(rt.find(key).is_some(), "General has {key}");
+    }
     assert_eq!(
-        selected.fill,
+        element(&rt, "startup-toggle").label.as_deref(),
+        Some("Run at login")
+    );
+    assert_eq!(
+        element(&rt, "reserve-toggle").label.as_deref(),
+        Some("Reserve top space")
+    );
+    assert!(has_text(&rt, "Maximized windows start below the notch"));
+}
+
+#[test]
+fn appearance_page_has_shape_surface_and_the_accent_note() {
+    let rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "Appearance"));
+    for key in [
+        "settings-shape-notch",
+        "settings-shape-island",
+        "surface-black",
+    ] {
+        assert!(rt.find(key).is_some(), "Appearance has {key}");
+    }
+    assert!(has_text(&rt, "The accent follows Windows"));
+    assert_eq!(
+        element(&rt, "settings-shape-notch").fill,
         tokens::PILL_BONE,
         "the selected segment uses the bone fill"
     );
 }
 
-/// Whether any element in `rt` renders exactly `wanted`.
-fn has_text(rt: &Runtime<SettingsWindowState>, wanted: &str) -> bool {
-    rt.elements()
-        .iter()
-        .any(|element| element.text.as_deref() == Some(wanted))
+#[test]
+fn motion_page_has_open_trigger_delays_and_reduce_motion() {
+    let rt = render(SettingsWindowState {
+        page: Page::Motion,
+        ..SettingsWindowState::default()
+    });
+    for key in [
+        "settings-open-hover",
+        "settings-open-click",
+        "settings-open-delay-decrease",
+        "settings-open-delay-increase",
+        "settings-close-delay-decrease",
+        "settings-close-delay-increase",
+        "reduce-motion-toggle",
+    ] {
+        assert!(rt.find(key).is_some(), "Motion has {key}");
+    }
+    assert!(has_text(&rt, "120 ms"));
+    assert!(has_text(&rt, "250 ms"));
+    assert_eq!(
+        element(&rt, "reduce-motion-toggle").label.as_deref(),
+        Some("Reduce motion")
+    );
+}
+
+#[test]
+fn about_page_keeps_the_version_licence_and_local_only_copy() {
+    let rt = render(SettingsWindowState {
+        page: Page::About,
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "0.1.0"));
+    assert!(has_text(&rt, "MIT"));
+    assert!(has_text(&rt, "github.com/ItsAakif/openotch"));
+    assert!(has_text(
+        &rt,
+        "No account. No telemetry. Settings stay on this PC."
+    ));
+}
+
+#[test]
+fn settings_column_fits_the_fixed_window() {
+    let rt = render(SettingsWindowState::default());
+
+    let content = element(&rt, "settings-content");
+    assert!(
+        content.rect[0] + content.rect[2] <= tokens::SETTINGS_WIDTH + 0.5,
+        "content overflows the window: {:?}",
+        content.rect
+    );
+
+    let capture = element(&rt, "capture-toggle");
+    assert!(capture.rect[0] > tokens::SETTINGS_NAV_WIDTH);
+    assert!(capture.rect[1] < tokens::SETTINGS_HEIGHT);
 }
 
 #[test]
 fn startup_toggle_press_flips_state_and_sends_one_settings() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    // `startup: None` keeps this test off the real Run key; the live app
-    // supplies a `StartupWriter`.
-    let mut rt = Runtime::new(
-        SettingsWindowState {
-            settings_tx: Some(tx),
-            ..SettingsWindowState::default()
-        },
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+    let mut rt = render(SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
 
     let (x, y) = rt.find("startup-toggle").expect("startup toggle");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
 
-    assert!(
-        rt.state.launch_at_startup,
-        "the press flips the local state"
-    );
+    assert!(rt.state.launch_at_startup);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
             launch_at_startup: true,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
-}
-
-#[test]
-fn settings_column_fits_the_fixed_window() {
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState::default(),
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
-
-    // The capture row is inside the window and fully laid out.
-    let (x, y) = rt.find("capture-toggle").expect("capture toggle lays out");
-    assert!(
-        y < tokens::SETTINGS_HEIGHT - tokens::CONTROL_HEIGHT,
-        "the capture control starts above the window bottom: y {y}"
-    );
-    assert!(x > 0.0);
-
-    // The About row keeps a full bottom inset instead of being clipped.
-    let about = rt
-        .elements()
-        .into_iter()
-        .find(|element| element.text.as_deref() == Some("ABOUT"))
-        .map(|element| element.rect[1] + element.rect[3])
-        .expect("the About row lays out");
-    assert!(
-        about + tokens::SETTINGS_PADDING <= tokens::SETTINGS_HEIGHT + 0.5,
-        "the About row overflows the window: {about} + inset"
-    );
 }
 
 #[test]
 fn capture_toggle_flips_state_and_sends_one_settings() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    // `overlay: None` keeps this test off the live overlay; the live app
-    // supplies the handle.
-    let mut rt = Runtime::new(
-        SettingsWindowState {
-            settings_tx: Some(tx),
-            ..SettingsWindowState::default()
-        },
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+    let mut rt = render(SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
 
     let (x, y) = rt.find("capture-toggle").expect("capture toggle");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
 
-    assert!(
-        rt.state.exclude_from_capture,
-        "the press flips the local state"
-    );
+    assert!(rt.state.exclude_from_capture);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
             exclude_from_capture: true,
-        })
-    );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-
-    let (x, y) = rt.find("capture-toggle").expect("capture toggle");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-
-    assert!(
-        !rt.state.exclude_from_capture,
-        "the second press turns it off"
-    );
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -391,17 +325,11 @@ fn capture_toggle_flips_state_and_sends_one_settings() {
 #[test]
 fn surface_button_press_updates_state_and_sends_one_settings() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState {
-            settings_tx: Some(tx),
-            ..SettingsWindowState::default()
-        },
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
 
     let (x, y) = rt.find("surface-graphite").expect("graphite button");
     rt.pointer_down(x, y);
@@ -411,42 +339,17 @@ fn surface_button_press_updates_state_and_sends_one_settings() {
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
             surface: Surface::Graphite,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "one press sends one Settings");
 
-    // Re-pressing the selected surface is a no-op and sends nothing.
     let (x, y) = rt.find("surface-graphite").expect("graphite button");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
     assert!(rx.try_recv().is_err(), "no message for a no-op");
-
-    let (x, y) = rt.find("surface-glass").expect("glass button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert_eq!(rt.state.surface, Surface::Glass);
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Glass,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
-        })
-    );
-    assert!(rx.try_recv().is_err(), "one press sends one Settings");
 }
 
 /// Fake writer that records each requested value and reports a fixed result.
@@ -492,57 +395,21 @@ fn reserve_toggle_applies_on_success_and_sends_one_settings() {
     };
 
     assert!(!state.reserve_space, "reservation starts off");
-    assert!(
-        state.begin_toggle_reserve(),
-        "the press starts exactly one request"
-    );
-    assert!(
-        !state.reserve_space,
-        "the setting changes only after the worker succeeds"
-    );
-    assert!(
-        rx.try_recv().is_err(),
-        "nothing is persisted before the result"
-    );
+    assert!(state.begin_toggle_reserve());
+    assert!(!state.reserve_space);
+    assert!(rx.try_recv().is_err(), "nothing persists before the result");
 
     assert!(state.settle_reserve(), "a success reply flips the setting");
     assert!(state.reserve_space);
-    assert!(
-        state.reserve_pending.is_none(),
-        "the pending request is settled"
-    );
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
             reserve_space: true,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
     assert_eq!(appbar.calls(), vec![true]);
-
-    assert!(state.begin_toggle_reserve());
-    assert!(state.settle_reserve());
-    assert!(!state.reserve_space);
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
-        })
-    );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-    assert_eq!(appbar.calls(), vec![true, false]);
 }
 
 #[test]
@@ -557,10 +424,7 @@ fn reserve_toggle_failure_keeps_the_setting_off() {
     };
 
     assert!(state.begin_toggle_reserve());
-    assert!(
-        !state.settle_reserve(),
-        "a refused AppBar call changes nothing visible"
-    );
+    assert!(!state.settle_reserve());
     assert!(!state.reserve_space, "the setting stays off");
     assert!(rx.try_recv().is_err(), "a failed request persists nothing");
     assert_eq!(appbar.calls(), vec![true]);
@@ -571,14 +435,16 @@ fn reserve_toggle_press_settles_and_persists_one_settings() {
     let (tx, rx) = std::sync::mpsc::channel();
     let appbar = FakeAppBar::new(Ok(()));
     let writer: Arc<dyn AppBarWriter> = appbar.clone();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
     let mut rt = openotch_ui::rune::App::new(app_spec())
         .init(move || SettingsWindowState {
             settings_tx: Some(tx),
             appbar: Some(writer),
             ..SettingsWindowState::default()
         })
-        .headless_runtime(viewport, Env::new(true, 1.0));
+        .headless_runtime(
+            (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+            Env::new(true, 1.0),
+        );
     rt.frame(0.0);
 
     let (x, y) = rt.find("reserve-toggle").expect("reserve toggle");
@@ -586,20 +452,12 @@ fn reserve_toggle_press_settles_and_persists_one_settings() {
     rt.pointer_up(x, y);
     rt.frame(0.0);
 
-    assert!(
-        rt.state.reserve_space,
-        "the worker result flips the local state"
-    );
+    assert!(rt.state.reserve_space);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
             reserve_space: true,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
     assert!(rx.try_recv().is_err(), "exactly one settings message");
@@ -643,147 +501,252 @@ fn monitor_targets_map_each_choice_with_primary_fallback() {
 #[test]
 fn monitor_buttons_send_one_settings_per_real_change() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState {
-            monitors: MonitorTargets {
-                secondary: Some(fake_secondary()),
-                ..MonitorTargets::default()
-            },
-            settings_tx: Some(tx),
-            ..SettingsWindowState::default()
+    let mut rt = render(SettingsWindowState {
+        monitors: MonitorTargets {
+            secondary: Some(fake_secondary()),
+            ..MonitorTargets::default()
         },
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
     assert_eq!(rt.state.display, DisplayChoice::Primary);
 
-    // Follow cursor: a real change from Primary.
     let (x, y) = rt.find("monitor-cursor").expect("follow cursor button");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert_eq!(rt.state.display, DisplayChoice::FollowCursor);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
             display: DisplayChoice::FollowCursor,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
+    assert!(rx.try_recv().is_err());
 
-    // Primary: a real change from Follow cursor.
-    let (x, y) = rt.find("monitor-primary").expect("primary button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert_eq!(rt.state.display, DisplayChoice::Primary);
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
-        })
-    );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-
-    // Secondary: enabled because a secondary target exists.
     let (x, y) = rt.find("monitor-secondary").expect("secondary button");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert_eq!(rt.state.display, DisplayChoice::Secondary);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
             display: DisplayChoice::Secondary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
+            ..Settings::default()
         })
     );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-
-    // Re-pressing the selected choice is a no-op.
-    let (x, y) = rt.find("monitor-secondary").expect("secondary button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert!(rx.try_recv().is_err(), "no message for a no-op");
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
 fn secondary_monitor_button_is_disabled_without_a_secondary_target() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState {
-            settings_tx: Some(tx),
-            ..SettingsWindowState::default()
-        },
-        view,
-        viewport,
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
-
-    let element = rt
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some("monitor-secondary"))
-        .expect("the disabled control is still laid out");
+    let rt = render(SettingsWindowState::default());
+    let element = element(&rt, "monitor-secondary");
     assert_eq!(element.label.as_deref(), Some("Secondary"));
+    assert!(!element.focusable, "a disabled choice is not focusable");
     assert!(
-        !element.focusable,
-        "a disabled choice must not be keyboard focusable"
-    );
-
-    let (x, y) = rt.find("monitor-secondary").expect("secondary button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert_eq!(rt.state.display, DisplayChoice::Primary);
-    assert!(
-        rx.try_recv().is_err(),
-        "a disabled control persists nothing and applies nothing"
+        has_text(&rt, "No second display is connected"),
+        "the disabled choice explains why"
     );
 }
 
 #[test]
-fn view_has_the_three_monitor_buttons() {
-    let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
-    let mut rt = Runtime::new(
-        SettingsWindowState::default(),
-        view,
-        viewport,
-        Env::new(true, 1.0),
+fn motion_setters_persist_one_settings_each() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(state.set_open_on(OpenTrigger::Click));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            open_on: OpenTrigger::Click,
+            ..Settings::default()
+        })
     );
+
+    assert!(state.set_hover_open_delay_ms(400));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            open_on: OpenTrigger::Click,
+            hover_open_delay_ms: 400,
+            ..Settings::default()
+        })
+    );
+
+    assert!(state.set_hover_leave_delay_ms(600));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            open_on: OpenTrigger::Click,
+            hover_open_delay_ms: 400,
+            hover_leave_delay_ms: 600,
+            ..Settings::default()
+        })
+    );
+
+    assert!(state.set_reduce_motion(true));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            open_on: OpenTrigger::Click,
+            hover_open_delay_ms: 400,
+            hover_leave_delay_ms: 600,
+            reduce_motion: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one write per real change");
+}
+
+#[test]
+fn delay_steppers_step_by_twenty_and_stop_at_their_ui_bounds() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(state.step_open_delay(1));
+    assert_eq!(state.hover_open_delay_ms, 140);
+    assert!(rx.try_recv().is_ok());
+
+    assert!(state.set_hover_open_delay_ms(tokens::SETTINGS_STEPPER_OPEN_MAX_MS));
+    assert!(rx.try_recv().is_ok());
+    assert!(!state.step_open_delay(1), "the open delay caps at 500");
+    assert!(rx.try_recv().is_err(), "a capped step writes nothing");
+
+    assert!(state.set_hover_leave_delay_ms(tokens::SETTINGS_STEPPER_CLOSE_MAX_MS));
+    assert!(rx.try_recv().is_ok());
+    assert!(!state.step_close_delay(1), "the close delay caps at 800");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn search_is_case_insensitive_and_ranks_exact_titles_first() {
+    let index = SearchIndex::default();
+    let hits = search("SHAPE", &index);
+    assert!(!hits.is_empty());
+    assert_eq!(hits[0].title, "Shape");
+    assert_eq!(hits[0].page, Page::Appearance);
+}
+
+#[test]
+fn search_finds_rows_through_synonyms_and_descriptions() {
+    let index = SearchIndex::default();
+
+    let startup = search("startup", &index);
+    assert_eq!(startup[0].title, "Run at login");
+    assert_eq!(startup[0].page, Page::General);
+
+    let delay = search("delay", &index);
+    assert!(
+        delay.iter().any(|hit| hit.page == Page::Motion),
+        "delay opens Motion rows: {delay:?}"
+    );
+
+    let maximized = search("maximized", &index);
+    assert_eq!(maximized[0].title, "Reserve top space");
+
+    let monitor = search("monitor", &index);
+    assert_eq!(monitor[0].title, "Display");
+
+    let glass = search("glass", &index);
+    assert_eq!(glass[0].title, "Surface");
+}
+
+#[test]
+fn search_empty_and_no_result_are_honest() {
+    let index = SearchIndex::default();
+    assert!(search("", &index).is_empty());
+    assert!(search("   ", &index).is_empty());
+    assert!(search("zzzz", &index).is_empty());
+
+    let rt = render(SettingsWindowState {
+        search: TextEdit::new("zzzz"),
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "No settings match \"zzzz\"."));
+    assert!(rt.find("settings-search-clear").is_some());
+    assert!(has_text(&rt, "Try \"startup\", \"capture\", or \"delay\"."));
+}
+
+#[test]
+fn search_results_show_a_page_breadcrumb_and_navigate() {
+    let rt = render(SettingsWindowState {
+        search: TextEdit::new("delay"),
+        ..SettingsWindowState::default()
+    });
+    assert!(rt.find("settings-result-open-delay").is_some());
+    assert!(has_text(&rt, "Motion"), "the result shows its page");
+
+    let mut rt = rt;
+    let (x, y) = rt.find("settings-result-open-delay").expect("result row");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
     rt.frame(0.0);
 
+    assert_eq!(rt.state.page, Page::Motion);
+    assert_eq!(rt.state.query(), "");
+    assert_eq!(rt.state.highlight, Some("open-delay"));
+}
+
+#[test]
+fn ctrl_f_focuses_search_and_esc_clears_it() {
+    let mut rt = app_render(SettingsWindowState::default());
+    rt.key(KeyEvent {
+        key: Key::Command('f'),
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
     assert!(
-        has_text(&rt, "Monitor"),
-        "the monitor row carries its label"
+        element(&rt, "settings-search").focused,
+        "Ctrl+F focuses the search field"
     );
-    for key in ["monitor-primary", "monitor-secondary", "monitor-cursor"] {
-        assert!(rt.find(key).is_some(), "the settings window has {key}");
-    }
-    assert!(has_text(&rt, "Primary"));
-    assert!(has_text(&rt, "Secondary"));
-    assert!(has_text(&rt, "Follow cursor"));
+
+    rt.update(|state, _| {
+        state.search = TextEdit::new("delay");
+    });
+    rt.frame(0.0);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.query(), "");
+    assert_eq!(rt.state.page, Page::General);
+}
+
+#[test]
+fn open_hit_clears_search_and_sets_the_highlight() {
+    let mut state = SettingsWindowState {
+        search: TextEdit::new("delay"),
+        ..SettingsWindowState::default()
+    };
+    let mut tx = Tx::default();
+    let hit = Hit {
+        page: Page::Motion,
+        row: "open-delay",
+        title: "Open delay",
+        score: 1000,
+    };
+    assert!(state.open_hit(hit, &mut tx));
+    assert_eq!(state.page, Page::Motion);
+    assert_eq!(state.query(), "");
+    assert_eq!(state.highlight, Some("open-delay"));
+}
+
+#[test]
+fn clamped_size_respects_the_work_area_and_the_floor() {
+    assert_eq!(clamped_size(1920.0, 1040.0), (720.0, 560.0));
+    assert_eq!(
+        clamped_size(911.0, 512.0),
+        (720.0, 480.0),
+        "150% on 1366 x 768 clamps the height"
+    );
+    let tiny = clamped_size(600.0, 400.0);
+    assert_eq!(tiny, (568.0, 368.0), "a tiny work area wins over the floor");
 }

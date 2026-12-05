@@ -7,6 +7,7 @@
 pub mod audio;
 pub mod calculator;
 pub mod clipboard;
+pub mod config;
 pub mod media;
 pub mod notch;
 pub mod panel;
@@ -17,10 +18,11 @@ pub mod timer;
 pub use audio::AudioState;
 pub use calculator::{CalculatorState, Operator};
 pub use clipboard::ClipboardHistory;
+pub use config::{OpenTrigger, Settings};
 pub use media::{MediaState, format_position};
 pub use notch::{
-    DisplayChoice, NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Surface,
-    Visibility, app_spec, metrics, poll, set_clock, step, view,
+    DisplayChoice, NotchEvent, NotchMetrics, NotchState, PanelTab, Shape, Surface, Visibility,
+    app_spec, metrics, poll, set_clock, step, view,
 };
 pub use settings_window::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, SettingsWindowState, StartupWriter,

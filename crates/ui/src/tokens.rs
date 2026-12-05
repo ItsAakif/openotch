@@ -332,20 +332,96 @@ pub const PANEL_HEIGHT: f32 = 250.0;
 pub const PANEL_RADIUS: f32 = 22.0;
 
 /// Width of the separate settings window in points.
-pub const SETTINGS_WIDTH: f32 = 520.0;
+pub const SETTINGS_WIDTH: f32 = 720.0;
 /// Height of the separate settings window in points.
-///
-/// The Window section now carries launch, reserve, capture and monitor rows
-/// before About; 468 stays exact by tightening the outer padding and section gap.
-pub const SETTINGS_HEIGHT: f32 = 468.0;
+pub const SETTINGS_HEIGHT: f32 = 560.0;
+/// Smallest settings window width when the work area is narrow, in points.
+pub const SETTINGS_MIN_WIDTH: f32 = 640.0;
+/// Smallest settings window height when the work area is short, in points.
+pub const SETTINGS_MIN_HEIGHT: f32 = 480.0;
+/// Work-area inset kept around a clamped settings window, in points.
+pub const SETTINGS_WINDOW_MARGIN: f32 = 32.0;
 /// Outer padding of the settings window in points.
+///
+/// Kept for the pre-v2 single-column view; the v2 frame uses the header and
+/// content tokens below.
 pub const SETTINGS_PADDING: f32 = 20.0;
+/// Width of the settings navigation column in points.
+pub const SETTINGS_NAV_WIDTH: f32 = 188.0;
+/// Height of one settings navigation row in points.
+pub const SETTINGS_NAV_ROW_HEIGHT: f32 = 44.0;
+/// Horizontal inset inside the settings navigation column in points.
+pub const SETTINGS_NAV_PADDING_X: f32 = 12.0;
+/// Vertical inset inside the settings navigation column in points.
+pub const SETTINGS_NAV_PADDING_Y: f32 = 8.0;
+/// Gap between settings navigation rows in points.
+pub const SETTINGS_NAV_ITEM_GAP: f32 = 2.0;
+/// Corner radius of a settings navigation row in points.
+pub const SETTINGS_NAV_ITEM_RADIUS: f32 = 8.0;
+/// Width of the selected settings navigation marker in points.
+pub const SETTINGS_NAV_MARKER_WIDTH: f32 = 3.0;
+/// Height of the selected settings navigation marker in points.
+pub const SETTINGS_NAV_MARKER_HEIGHT: f32 = 16.0;
+/// Gap between the navigation marker and its label in points.
+pub const SETTINGS_NAV_MARKER_GAP: f32 = 8.0;
+/// Settings navigation label: 13 pt at 500 weight.
+pub const SETTINGS_NAV_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
+/// Selected settings navigation label: 13 pt at 600 weight.
+pub const SETTINGS_NAV_TEXT_SELECTED: TextStyle = TextStyle::new(13.0, 600.0);
+/// Height of the settings header in points.
+pub const SETTINGS_HEADER_HEIGHT: f32 = 56.0;
+/// Horizontal padding inside the settings header in points.
+pub const SETTINGS_HEADER_PADDING_X: f32 = 20.0;
+/// Gap between the header's brand tile and its title in points.
+pub const SETTINGS_HEADER_GAP: f32 = 12.0;
+/// Width of the settings search field in points.
+pub const SETTINGS_SEARCH_WIDTH: f32 = 240.0;
+/// Height of the settings search field in points.
+pub const SETTINGS_SEARCH_HEIGHT: f32 = 32.0;
+/// Corner radius of the settings search field in points.
+pub const SETTINGS_SEARCH_RADIUS: f32 = 8.0;
+/// Horizontal text inset inside the settings search field in points.
+pub const SETTINGS_SEARCH_PADDING: f32 = 10.0;
+/// Settings search field text: 13 pt at 450 weight.
+pub const SETTINGS_SEARCH_TEXT: TextStyle = TextStyle::new(13.0, 450.0);
+/// Padding inside the settings content column in points.
+pub const SETTINGS_CONTENT_PADDING: f32 = 24.0;
+/// Maximum width of the settings content body in points.
+pub const SETTINGS_CONTENT_MAX_WIDTH: f32 = 460.0;
+/// Gap between a page's title block and its first section in points.
+pub const SETTINGS_CONTENT_TOP_GAP: f32 = 20.0;
+/// Gap between a page title and its subtitle in points.
+pub const SETTINGS_PAGE_HEAD_GAP: f32 = 6.0;
+/// Settings page title: 20 pt at 650 weight.
+pub const SETTINGS_PAGE_TITLE_TEXT: TextStyle = TextStyle::new(20.0, 650.0);
+/// Settings page subtitle: 12 pt at 450 weight.
+pub const SETTINGS_PAGE_SUBTITLE_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
+/// Read-only settings value: 12 pt at 500 weight.
+pub const SETTINGS_STATUS_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+/// Read-only settings value on the mono face, for versions, paths and ms values.
+pub const SETTINGS_MONO_VALUE_TEXT: TextStyle = TextStyle::new(12.0, 500.0).mono();
+/// Width of a delay stepper's value cell in points.
+pub const SETTINGS_STEPPER_VALUE_WIDTH: f32 = 64.0;
+/// Gap between a delay stepper's buttons and its value in points.
+pub const SETTINGS_STEPPER_GAP: f32 = 4.0;
+/// Delay stepper increment in milliseconds.
+pub const SETTINGS_STEPPER_STEP_MS: u32 = 20;
+/// Largest open delay the Motion stepper offers, in milliseconds.
+pub const SETTINGS_STEPPER_OPEN_MAX_MS: u32 = 500;
+/// Largest close delay the Motion stepper offers, in milliseconds.
+pub const SETTINGS_STEPPER_CLOSE_MAX_MS: u32 = 800;
+/// Gap between a search result's title and breadcrumb in points.
+pub const SETTINGS_RESULT_GAP: f32 = 2.0;
+/// Gap between the no-results copy and its clear action in points.
+pub const SETTINGS_RESULT_ACTION_GAP: f32 = 8.0;
+/// How long a search result's target row stays highlighted, in milliseconds.
+pub const SETTINGS_HIGHLIGHT_MS: u64 = 1200;
 /// Vertical gap between settings sections in points.
-pub const SETTINGS_SECTION_GAP: f32 = 16.0;
+pub const SETTINGS_SECTION_GAP: f32 = 24.0;
 /// Gap between a settings section label and its first row, in points.
-pub const SETTINGS_LABEL_GAP: f32 = 4.0;
+pub const SETTINGS_LABEL_GAP: f32 = 8.0;
 /// Minimum height of one settings row in points.
-pub const SETTINGS_ROW_HEIGHT: f32 = 40.0;
+pub const SETTINGS_ROW_HEIGHT: f32 = 44.0;
 /// Gap between a settings row's title and its description, in points.
 pub const SETTINGS_ROW_TEXT_GAP: f32 = 2.0;
 /// Gap between a settings row's text and its right-aligned control, in points.

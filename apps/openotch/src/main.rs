@@ -43,6 +43,13 @@ fn main() {
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
     let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
     let headless = is_headless();
+    // A settings scene renders the settings window instead of the notch. It is
+    // headless-only, so a live `--scene` never changes what the tray opens.
+    let settings_scene = if headless {
+        argument_value("--scene").filter(|name| name.starts_with("settings-"))
+    } else {
+        None
+    };
     // Live runs claim the single-instance mutex before any window, tray or
     // worker exists. Headless exports skip it so two renders can run at once.
     // Holding the guard for the rest of `main` keeps the name for this process.
@@ -80,7 +87,11 @@ fn main() {
             return Vec::new();
         };
         if headless {
-            vec![headless_window(display, settings)]
+            if settings_scene.is_some() {
+                vec![headless_settings_window(display, settings)]
+            } else {
+                vec![headless_window(display, settings)]
+            }
         } else {
             // Secondary is the first non-primary display; the id is valid for
             // this event-loop session only, so it is rebuilt on every launch.
@@ -111,14 +122,23 @@ fn headless_settings(island: bool) -> Settings {
     }
 }
 
+/// The value after `flag`, when it is present.
+fn argument_value(flag: &str) -> Option<String> {
+    let mut args = std::env::args().skip_while(|arg| arg != flag);
+    args.next()?;
+    args.next()
+}
+
 /// Live runs start from the saved settings; `--island` overrides the shape.
 fn live_settings(island: bool) -> Settings {
     // A missing, unreadable, or malformed file falls back to defaults; the next
-    // shape change writes a clean file.
+    // shape change writes a clean file. A v1 file is normalized in memory and
+    // rewritten on the first change.
     let mut settings = store::load::<Settings>(SETTINGS_FILE)
         .ok()
         .flatten()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .normalize();
     if island {
         settings.shape = Shape::Island;
     }
@@ -147,13 +167,42 @@ fn app(state: NotchState) -> App<NotchState> {
 
 /// Headless export path: a full-display transparent window carrying the same view.
 fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
-    let state = NotchState {
-        shape: settings.shape,
-        surface: settings.surface,
-        ..NotchState::default()
-    };
+    let mut state = NotchState::default();
+    state.apply_settings(&settings);
     WindowSpec::from_app("notch", app(state))
         .configured_options(WindowOptions::overlay(display).into())
+        .into()
+}
+
+/// Headless settings export: the real 720 x 560 window and its scenes.
+///
+/// `--scene settings-general` (or another `settings-*` name) selects this path
+/// instead of the notch, so the same `--snap`/`--tree` flags render the settings
+/// window without a second renderer.
+fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowSpec {
+    let state = SettingsWindowState {
+        shape: settings.shape,
+        surface: settings.surface,
+        display: settings.display,
+        open_on: settings.open_on,
+        hover_open_delay_ms: settings.hover_open_delay_ms,
+        hover_leave_delay_ms: settings.hover_leave_delay_ms,
+        reduce_motion: settings.reduce_motion,
+        launch_at_startup: settings.launch_at_startup,
+        reserve_space: settings.reserve_space,
+        exclude_from_capture: settings.exclude_from_capture,
+        ..SettingsWindowState::default()
+    };
+    WindowSpec::new("settings", settings_window::app_spec())
+        .state(state)
+        .options(WindowOptions {
+            position: Some(display.position),
+            borderless: false,
+            resizable: false,
+            min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+            max_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+            ..Default::default()
+        })
         .into()
 }
 
@@ -213,14 +262,13 @@ fn live_window(
     // never reach this path, so their accent stays the default too.
     let accent_color =
         accent::windows_accent().map_or(tokens::ACCENT_CYAN, |(r, g, b)| srgb8(r, g, b));
-    let state = NotchState {
-        shape: settings.shape,
-        surface: settings.surface,
+    let mut state = NotchState {
         accent: accent_color,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()
     };
+    state.apply_settings(&settings);
     let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
         OverlaySpec::new(
@@ -259,12 +307,24 @@ fn live_window(
     // A second, ordinary window for settings. It is hidden at launch and opens
     // from the tray, the panel button, or the live-only `--settings` flag. It
     // keeps OS chrome and focus: it is not an overlay and never click-through.
+    let ((_, _), (work_w, work_h)) = display.work_area();
+    let scale = if display.scale > 0.0 {
+        display.scale as f32
+    } else {
+        1.0
+    };
+    let (settings_w, settings_h) =
+        settings_window::clamped_size(work_w as f32 / scale, work_h as f32 / scale);
     let (_, settings_handle) = app.window(
         WindowSpec::new("settings", settings_window::app_spec())
             .state(SettingsWindowState {
                 shape: settings.shape,
                 surface: settings.surface,
                 display: display_choice,
+                open_on: settings.open_on,
+                hover_open_delay_ms: settings.hover_open_delay_ms,
+                hover_leave_delay_ms: settings.hover_leave_delay_ms,
+                reduce_motion: settings.reduce_motion,
                 monitors: MonitorTargets {
                     primary: primary_target,
                     secondary: secondary_target,
@@ -283,8 +343,12 @@ fn live_window(
                 visible: false,
                 borderless: false,
                 resizable: false,
-                min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
-                max_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+                physical_size: Some((
+                    (settings_w * scale).round() as u32,
+                    (settings_h * scale).round() as u32,
+                )),
+                min_size: Some((settings_w, settings_h)),
+                max_size: Some((settings_w, settings_h)),
                 ..Default::default()
             }),
     );

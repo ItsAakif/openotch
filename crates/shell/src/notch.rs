@@ -21,9 +21,14 @@ use serde::{Deserialize, Serialize};
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
 use crate::clipboard::ClipboardHistory;
+use crate::config::OpenTrigger;
 use crate::media::MediaState;
 use crate::system::SystemState;
 use crate::timer::TimerState;
+
+// The settings contract lives in `config`; the re-export keeps the historical
+// `shell::notch::Settings` path working for callers.
+pub use crate::config::Settings;
 
 /// Which open-panel tab is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -153,44 +158,6 @@ pub enum Visibility {
     Open,
 }
 
-/// The persisted shell settings.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Settings {
-    /// Schema version for future migrations.
-    pub schema: u32,
-    /// Which silhouette the surface uses.
-    pub shape: Shape,
-    /// Which material preset the notch body uses.
-    #[serde(default)]
-    pub surface: Surface,
-    /// Which monitor the notch overlay is placed on.
-    #[serde(default)]
-    pub display: DisplayChoice,
-    /// Whether Openotch writes the current user's launch-at-login entry.
-    #[serde(default)]
-    pub launch_at_startup: bool,
-    /// Whether Openotch reserves a top strip of the primary work area.
-    #[serde(default)]
-    pub reserve_space: bool,
-    /// Whether screen captures and recordings leave the notch out.
-    #[serde(default)]
-    pub exclude_from_capture: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            schema: 1,
-            shape: Shape::Notch,
-            surface: Surface::Black,
-            display: DisplayChoice::Primary,
-            launch_at_startup: false,
-            reserve_space: false,
-            exclude_from_capture: false,
-        }
-    }
-}
-
 /// What the shape reacts to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotchEvent {
@@ -216,6 +183,14 @@ pub struct NotchState {
     pub visibility: Visibility,
     /// Whether a click pinned the surface open.
     pub pinned: bool,
+    /// Whether hovering or a press opens the notch.
+    pub open_on: OpenTrigger,
+    /// Delay before a hover opens the notch, in milliseconds.
+    pub hover_open_delay_ms: u32,
+    /// Delay before a hover that left collapses the notch, in milliseconds.
+    pub hover_leave_delay_ms: u32,
+    /// Whether shape motion is instant.
+    pub reduce_motion: bool,
     /// The 12-hour clock text shown in the collapsed bar.
     pub clock_label: String,
     /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
@@ -263,6 +238,10 @@ impl Default for NotchState {
             accent: tokens::ACCENT_CYAN,
             visibility: Visibility::default(),
             pinned: false,
+            open_on: OpenTrigger::default(),
+            hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
+            hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
+            reduce_motion: false,
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
             timer: TimerState::default(),
@@ -286,6 +265,19 @@ impl Default for NotchState {
 }
 
 impl NotchState {
+    /// Copy the persisted appearance and motion values onto the live state.
+    ///
+    /// The settings window calls this after a commit (or mirrors one field
+    /// directly); the view never reads the file.
+    pub fn apply_settings(&mut self, settings: &Settings) {
+        self.shape = settings.shape;
+        self.surface = settings.surface;
+        self.open_on = settings.open_on;
+        self.hover_open_delay_ms = settings.hover_open_delay_ms;
+        self.hover_leave_delay_ms = settings.hover_leave_delay_ms;
+        self.reduce_motion = settings.reduce_motion;
+    }
+
     /// Apply one media snapshot, uploading its artwork at most once per track.
     ///
     /// The platform worker shares the same `Arc` for repeated snapshots of one
@@ -334,7 +326,11 @@ pub struct NotchMetrics {
 pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
     let before = state.visibility;
     match event {
-        NotchEvent::Hover(true) => state.visibility = Visibility::Open,
+        // Click mode previews nothing on hover; a press still opens and pins.
+        NotchEvent::Hover(true) if state.open_on == OpenTrigger::Hover => {
+            state.visibility = Visibility::Open;
+        }
+        NotchEvent::Hover(true) => {}
         // A pinned surface stays open when the pointer leaves; unpinning lets the
         // next leave decide, and unpinning while the pointer is inside stays open.
         NotchEvent::Hover(false) if !state.pinned => state.visibility = Visibility::Collapsed,
@@ -476,7 +472,9 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
 }
 
 /// Build the notch view for the full-display transparent surface.
-pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
+pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
+    let reduce_motion = state.reduce_motion;
+    cx.reduced_motion(reduce_motion);
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
         Visibility::Open => crate::panel::view(state),
@@ -500,21 +498,23 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         // rim plus an inner band, not a lip and not an outer shadow.
         .gradient(body_top, body_bottom)
         .center()
-        .motion(tokens::SHAPE_OPEN_SPRING)
         .hover_delays(
-            Duration::from_millis(tokens::HOVER_OPEN_DELAY_MS),
-            Duration::from_millis(tokens::HOVER_LEAVE_DELAY_MS),
+            Duration::from_millis(u64::from(state.hover_open_delay_ms)),
+            Duration::from_millis(u64::from(state.hover_leave_delay_ms)),
         )
-        .on_hover_change(|s: &mut NotchState, inside, tx| {
-            if step(s, NotchEvent::Hover(inside)) {
+        .on_hover_change(move |s: &mut NotchState, inside, tx| {
+            if step(s, NotchEvent::Hover(inside)) && !reduce_motion {
                 tx.animated();
             }
         })
-        .on_press_tx(|s: &mut NotchState, tx| {
-            if step(s, NotchEvent::Press) {
+        .on_press_tx(move |s: &mut NotchState, tx| {
+            if step(s, NotchEvent::Press) && !reduce_motion {
                 tx.animated();
             }
         });
+    if !reduce_motion {
+        shape = shape.motion(tokens::SHAPE_OPEN_SPRING);
+    }
 
     // Artwork sits under the edge band and the content: the collapsed cover on
     // the bar, the Media bleed in the open panel. Both are absent without art,
@@ -1078,16 +1078,20 @@ mod tests {
         assert_eq!(
             Settings::default(),
             Settings {
-                schema: 1,
+                schema: 2,
                 shape: Shape::Notch,
                 surface: Surface::Black,
                 display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
+                open_on: OpenTrigger::Hover,
+                hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
+                hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
+                reduce_motion: false,
             }
         );
-        assert_eq!(Settings::default().schema, 1, "schema stays at 1");
+        assert_eq!(Settings::default().schema, 2, "schema is 2");
     }
 
     #[test]
@@ -2326,5 +2330,94 @@ mod tests {
         rt.pointer_move(x, viewport.1 - 1.0);
         rt.frame(tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0 + 0.01);
         assert_eq!(rt.state.visibility, Visibility::Collapsed);
+    }
+
+    #[test]
+    fn click_mode_ignores_hover_but_a_press_opens() {
+        let mut state = NotchState {
+            open_on: OpenTrigger::Click,
+            ..NotchState::default()
+        };
+        assert!(!step(&mut state, NotchEvent::Hover(true)));
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        assert!(step(&mut state, NotchEvent::Press));
+        assert!(state.pinned);
+        assert_eq!(state.visibility, Visibility::Open);
+
+        // Click mode still unpins on a second press without closing while the
+        // pointer has not reported a leave.
+        assert!(!step(&mut state, NotchEvent::Press));
+        assert!(!state.pinned);
+        assert_eq!(state.visibility, Visibility::Open);
+    }
+
+    #[test]
+    fn apply_settings_copies_shape_surface_and_motion() {
+        let mut state = NotchState::default();
+        let settings = Settings {
+            shape: Shape::Island,
+            surface: Surface::Glass,
+            open_on: OpenTrigger::Click,
+            hover_open_delay_ms: 400,
+            hover_leave_delay_ms: 600,
+            reduce_motion: true,
+            ..Settings::default()
+        };
+        state.apply_settings(&settings);
+        assert_eq!(state.shape, Shape::Island);
+        assert_eq!(state.surface, Surface::Glass);
+        assert_eq!(state.open_on, OpenTrigger::Click);
+        assert_eq!(state.hover_open_delay_ms, 400);
+        assert_eq!(state.hover_leave_delay_ms, 600);
+        assert!(state.reduce_motion);
+    }
+
+    #[test]
+    fn configured_hover_delays_drive_the_view() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                hover_open_delay_ms: 400,
+                hover_leave_delay_ms: 600,
+                ..NotchState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = (viewport.0 / 2.0, tokens::NOTCH_COLLAPSED_HEIGHT / 2.0);
+        rt.pointer_move(x, y);
+        rt.frame(0.2);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Collapsed,
+            "the configured 400 ms open delay has not elapsed"
+        );
+        rt.frame(0.25);
+        assert_eq!(rt.state.visibility, Visibility::Open);
+
+        rt.pointer_move(x, viewport.1 - 1.0);
+        rt.frame(0.5);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Open,
+            "the configured 600 ms leave delay has not elapsed"
+        );
+        rt.frame(0.15);
+        assert_eq!(rt.state.visibility, Visibility::Collapsed);
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_same_hover_state() {
+        let mut state = NotchState {
+            reduce_motion: true,
+            ..NotchState::default()
+        };
+        assert!(step(&mut state, NotchEvent::Hover(true)));
+        assert_eq!(state.visibility, Visibility::Open);
+        assert!(step(&mut state, NotchEvent::Hover(false)));
+        assert_eq!(state.visibility, Visibility::Collapsed);
     }
 }
