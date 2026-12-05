@@ -1,8 +1,9 @@
 //! The open panel interior.
 //!
-//! One black object with a top icon rail and a single raised content card. Each
-//! tab owns only its content; the card, chips, pills and progress bar are the
-//! shared surfaces in `openotch_ui::components`. The view is pure: it reads
+//! The panel is a rail, a content area and a footer, drawn directly on the
+//! measured body gradient: no single raised card. Each tab owns only its
+//! content; the trays, tiles, chips, pills and progress bar are the shared
+//! surfaces in `openotch_ui::components`. The view is pure: it reads
 //! [`NotchState`] and returns an element tree.
 
 use std::time::Duration;
@@ -16,27 +17,19 @@ use openotch_ui::{components, icons, tokens};
 use crate::calculator;
 use crate::notch::{NotchState, PanelTab};
 
-/// Maximum clipboard rows shown in the panel. Three 32 pt rows, the chip header
-/// and the separator stay inside the 160 pt card content height.
+/// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
+/// header and the footer hint without clipping.
 const CLIPBOARD_ROWS: usize = 3;
 
-/// Build the open panel's content: the icon rail and one raised card.
+/// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
-    let fill = state.surface.raised();
-    let card = components::card(fill).key("panel-card");
-    // The five calculator key rows need the full card height, so that card alone
-    // trims its vertical padding. Every other tab keeps the 12 pt card inset.
-    let card = if state.panel == PanelTab::Calculator {
-        card.py(tokens::CARD_PADDING_TIGHT)
-    } else {
-        card
-    };
-    let content = match state.panel {
-        PanelTab::Timer => timer_panel(state),
-        PanelTab::Clipboard => clipboard_panel(state),
-        PanelTab::Media => media_panel(state),
-        PanelTab::System => system_panel(state),
-        PanelTab::Controls => controls_panel(state),
+    let body = match state.panel {
+        PanelTab::Timer => with_footer(timer_panel(state), timer_footer(state)),
+        PanelTab::Clipboard => with_footer(clipboard_panel(state), clipboard_footer()),
+        PanelTab::Media => with_footer(media_panel(state), media_footer(state)),
+        PanelTab::System => with_footer(system_panel(state), system_footer(state)),
+        PanelTab::Controls => with_footer(controls_panel(state), controls_footer(state)),
+        // The keypad needs every point of the body, so it carries no footer.
         PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
     };
     col()
@@ -45,13 +38,50 @@ pub(crate) fn view(state: &NotchState) -> El {
         .padding(tokens::PANEL_PADDING)
         .gap(tokens::PANEL_GAP)
         .child(tab_rail(state))
-        .child(card.child(content))
+        .child(body)
 }
 
-/// The top icon rail: six transparent tab targets spread across the card's full
-/// width, a selected dot and the live Settings entry point on the right.
+/// A content area that grows above a fixed 18 or 39 pt footer.
+fn with_footer(content: El, footer: El) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::PANEL_GAP)
+        .child(content)
+        .child(footer)
+}
+
+/// The top icon rail: six 34 pt tabs with 8 pt gaps, then the gear at the far
+/// right so the row spans the full content width.
 fn tab_rail(state: &NotchState) -> El {
-    let mut tabs = row()
+    let mut tabs = row().gap(tokens::TAB_GAP).items_center();
+    for (key, glyph, label, tab) in [
+        ("tab-timer", &icons::TIMER, "Timer", PanelTab::Timer),
+        (
+            "tab-clipboard",
+            &icons::CLIPBOARD,
+            "Clipboard",
+            PanelTab::Clipboard,
+        ),
+        ("tab-media", &icons::MUSIC, "Media", PanelTab::Media),
+        ("tab-system", &icons::ACTIVITY, "System", PanelTab::System),
+        (
+            "tab-controls",
+            &icons::SLIDERS,
+            "Controls",
+            PanelTab::Controls,
+        ),
+        (
+            "tab-calculator",
+            &icons::CALCULATOR,
+            "Calculator",
+            PanelTab::Calculator,
+        ),
+    ] {
+        tabs = tabs.child(tab_button(key, glyph, label, tab, state.panel == tab));
+    }
+    row()
         .w_full()
         .min_h(tokens::TAB_BUTTON_HEIGHT)
         .items_center()
@@ -59,54 +89,8 @@ fn tab_rail(state: &NotchState) -> El {
         .role("tablist")
         .label_static("Panel")
         .orientation(Orientation::Horizontal)
-        .child(tab_button(
-            "tab-timer",
-            &icons::TIMER,
-            "Timer",
-            PanelTab::Timer,
-            state.panel == PanelTab::Timer,
-        ))
-        .child(tab_button(
-            "tab-clipboard",
-            &icons::CLIPBOARD,
-            "Clipboard",
-            PanelTab::Clipboard,
-            state.panel == PanelTab::Clipboard,
-        ))
-        .child(tab_button(
-            "tab-media",
-            &icons::MUSIC,
-            "Media",
-            PanelTab::Media,
-            state.panel == PanelTab::Media,
-        ))
-        .child(tab_button(
-            "tab-system",
-            &icons::ACTIVITY,
-            "System",
-            PanelTab::System,
-            state.panel == PanelTab::System,
-        ))
-        .child(tab_button(
-            "tab-controls",
-            &icons::SLIDERS,
-            "Controls",
-            PanelTab::Controls,
-            state.panel == PanelTab::Controls,
-        ))
-        .child(tab_button(
-            "tab-calculator",
-            &icons::CALCULATOR,
-            "Calculator",
-            PanelTab::Calculator,
-            state.panel == PanelTab::Calculator,
-        ));
-    // The live-only Settings pill joins the same evenly spaced row. Headless
-    // runs leave it out entirely, so the six tabs reach both card edges.
-    if state.settings_window.is_some() {
-        tabs = tabs.child(open_settings_button());
-    }
-    tabs
+        .child(tabs)
+        .child(settings_button())
 }
 
 /// One icon-only tab. No filled pill: selected is bright with a 3 pt dot, idle
@@ -140,7 +124,7 @@ fn tab_button(
         .focusable(true)
         .on_press(move |s: &mut NotchState| s.panel = tab)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
         .child(icon(glyph, tokens::ICON_SIZE).color(color))
         .child(
             el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
@@ -153,11 +137,16 @@ fn tab_button(
         )
 }
 
-/// A compact gear + `Settings` pill. Only mounted when a live settings window
-/// exists, so headless scenes keep the same tree.
-fn open_settings_button() -> El {
-    components::pill_icon_text(&icons::GEAR, "Settings", false)
-        .key("open-settings")
+/// The gear at the right end of the rail. It is always drawn so the closed
+/// silhouette matches the reference; the press only opens a live settings window.
+fn settings_button() -> El {
+    el().key("open-settings")
+        .size(tokens::TAB_BUTTON_WIDTH, tokens::TAB_BUTTON_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::TRANSPARENT)
+        .hover(tokens::RAIL_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
         .role("button")
         .label_static("Open settings")
         .focusable(true)
@@ -168,24 +157,21 @@ fn open_settings_button() -> El {
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(icon(&icons::GEAR, tokens::ICON_SIZE).color(tokens::RAIL_IDLE))
 }
 
-/// The Timer tab: an accent ring around 25:00 and bone/hairline pill controls.
+/// The Timer tab: a compact 88 pt accent ring around 25:00.
 fn timer_panel(state: &NotchState) -> El {
-    let toggle_label = if state.timer.is_running() {
-        "Pause"
-    } else {
-        "Start"
-    };
     col()
         .w_full()
-        .h_full()
-        .gap(tokens::CARD_GAP)
+        .grow(1.0)
+        .min_h(0.0)
         .items_center()
         .justify_center()
         .child(
-            el().size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
+            el().key("timer-ring")
+                .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
                 .radius(tokens::TIMER_RING_SIZE / 2.0)
                 .border(tokens::TIMER_RING_WIDTH, state.accent)
                 .center()
@@ -196,13 +182,40 @@ fn timer_panel(state: &NotchState) -> El {
                         .color(tokens::TEXT_PRIMARY),
                 ),
         )
-        .child(
-            row()
-                .gap(tokens::CONTENT_GAP)
-                .items_center()
-                .child(timer_toggle_button(toggle_label))
-                .child(timer_reset_button()),
-        )
+}
+
+/// The Timer footer tray: compact Start/Pause and Reset pills.
+fn timer_footer(state: &NotchState) -> El {
+    let toggle_label = if state.timer.is_running() {
+        "Pause"
+    } else {
+        "Start"
+    };
+    footer_tray(state.surface.raised())
+        .justify_center()
+        .gap(tokens::CONTENT_GAP)
+        .child(timer_toggle_button(toggle_label))
+        .child(timer_reset_button())
+}
+
+/// A shared raised footer tray that spans the content edges.
+fn footer_tray(fill: Color) -> El {
+    row()
+        .w_full()
+        .h(tokens::FOOTER_TRAY_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::TILE_RADIUS)
+        .fill(fill)
+        .items_center()
+}
+
+/// A 18 pt footer hint line that spans the content edges.
+fn footer_hint() -> El {
+    row()
+        .w_full()
+        .h(tokens::FOOTER_HINT_HEIGHT)
+        .items_center()
+        .justify_between()
 }
 
 /// The Start/Pause pill.
@@ -217,7 +230,7 @@ fn timer_toggle_button(label: &'static str) -> El {
             tx.wake_after(Duration::ZERO);
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
 }
 
 /// The Reset pill.
@@ -232,10 +245,10 @@ fn timer_reset_button() -> El {
             tx.wake_after(Duration::ZERO);
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
 }
 
-/// The Clipboard tab: a `Text` chip, Clear, and the newest entries as cards.
+/// The Clipboard tab: a `Text` chip, Clear, and the newest entries as tiles.
 fn clipboard_panel(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
         return components::empty_card(
@@ -286,26 +299,47 @@ fn clipboard_panel(state: &NotchState) -> El {
     }
     col()
         .w_full()
-        .h_full()
+        .grow(1.0)
+        .min_h(0.0)
         .gap(tokens::CARD_GAP)
         .child(header)
-        .child(components::separator())
         .child(rows)
 }
 
-/// The Clear pill for the Clipboard tab.
+/// The Clipboard footer hint.
+fn clipboard_footer() -> El {
+    footer_hint().child(
+        text("Click a row to copy")
+            .font(tokens::STATUS_TEXT)
+            .color(tokens::TEXT_SECONDARY),
+    )
+}
+
+/// The Clear chip for the Clipboard tab.
 fn clipboard_clear_button() -> El {
-    components::pill_button("Clear", false)
+    row()
         .key("clipboard-clear")
+        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CHIP_LABEL_RADIUS)
+        .fill(tokens::SURFACE_HOVER)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
         .role("button")
         .label_static("Clear")
         .focusable(true)
         .on_press(|s: &mut NotchState| s.clipboard.clear())
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            text("Clear")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
 }
 
-/// The Media tab: album placeholder, track text, progress and transport.
+/// The Media tab: an 88 pt album placeholder, track text, progress and transport.
 fn media_panel(state: &NotchState) -> El {
     if !state.media.available {
         return components::empty_card(
@@ -320,14 +354,15 @@ fn media_panel(state: &NotchState) -> El {
         components::progress_fraction(state.media.position_secs, state.media.duration_secs);
     row()
         .w_full()
-        .h_full()
-        .gap(tokens::CARD_PADDING)
-        .items_start()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::PANEL_GAP)
+        .items_center()
         .child(media_art())
         .child(
             col()
                 .grow(1.0)
-                .h_full()
+                .min_w(0.0)
                 .gap(tokens::CARD_GAP)
                 .justify_center()
                 .child(
@@ -382,9 +417,32 @@ fn media_panel(state: &NotchState) -> El {
         )
 }
 
-/// The 64 x 64 album placeholder: a blue-to-purple gradient and a music glyph.
+/// The Media footer hint: the ambient now-playing state.
+fn media_footer(state: &NotchState) -> El {
+    let status = if state.media.playing {
+        "Playing"
+    } else if state.media.available {
+        "Paused"
+    } else {
+        "Idle"
+    };
+    footer_hint()
+        .child(
+            text("Now playing")
+                .font(tokens::STATUS_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+        .child(
+            text(status)
+                .font(tokens::STATUS_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+}
+
+/// The 88 pt album placeholder: a blue-to-purple gradient and a music glyph.
 fn media_art() -> El {
-    el().size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
+    el().key("media-art")
+        .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
         .radius(tokens::MEDIA_ART_RADIUS)
         .fill(tokens::SURFACE_HOVER)
         .gradient(tokens::ACCENT_BLUE, tokens::ACCENT_PURPLE)
@@ -413,7 +471,7 @@ fn media_command_button(
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
 }
 
 /// The play/pause control, which keeps its visible action word beside the glyph.
@@ -435,15 +493,16 @@ fn media_toggle_button(playing: bool) -> El {
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
 }
 
-/// The System tab: three compact coloured tiles in one row.
+/// The System tab: three washed tiles.
 fn system_panel(state: &NotchState) -> El {
     row()
         .w_full()
-        .h_full()
-        .gap(tokens::CARD_GAP)
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::PANEL_GAP)
         .child(system_tile(
             "system-cpu",
             "CPU",
@@ -475,54 +534,11 @@ fn system_tile(
     glyph: &'static Icon,
     tint: Color,
 ) -> El {
-    components::tinted_tile(tint).grow(1.0).h_full().child(
-        col()
-            .w_full()
-            .h_full()
-            .gap(tokens::TILE_GAP)
-            .justify_between()
-            .child(
-                row()
-                    .gap(tokens::CHIP_LABEL_GAP)
-                    .items_center()
-                    .child(components::icon_chip(glyph, tint))
-                    .child(
-                        text(label)
-                            .font(tokens::CAPTION_TEXT)
-                            .color(tokens::TEXT_SECONDARY),
-                    ),
-            )
-            .child(
-                text(value)
-                    .key(key)
-                    .font(tokens::TILE_VALUE_TEXT)
-                    .color(tokens::TEXT_PRIMARY)
-                    .w_full()
-                    .truncate(),
-            ),
-    )
-}
-
-/// The Controls tab: a tall live volume card, a Mute tile and a disabled
-/// brightness card.
-fn controls_panel(state: &NotchState) -> El {
-    row()
-        .w_full()
-        .h_full()
-        .gap(tokens::CARD_GAP)
-        .child(volume_tile(state))
-        .child(mute_tile(state))
-        .child(brightness_tile())
-}
-
-/// The tall volume card. The accent fill height is the real 0-100% volume.
-fn volume_tile(state: &NotchState) -> El {
-    let fraction = f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT;
-    let fill_height =
-        (tokens::VOLUME_TRACK_HEIGHT * fraction.clamp(0.0, 1.0)).max(tokens::RIM_WIDTH);
-    components::tinted_tile(state.accent)
+    components::tinted_tile(tint)
+        .key(format!("{key}-tile"))
         .grow(1.0)
         .h_full()
+        .min_w(0.0)
         .child(
             col()
                 .w_full()
@@ -531,56 +547,149 @@ fn volume_tile(state: &NotchState) -> El {
                 .justify_between()
                 .child(
                     row()
-                        .w_full()
-                        .justify_between()
+                        .gap(tokens::CHIP_LABEL_GAP)
                         .items_center()
+                        .child(components::icon_chip(glyph, tint))
                         .child(
-                            text("Volume")
+                            text(label)
                                 .font(tokens::CAPTION_TEXT)
                                 .color(tokens::TEXT_SECONDARY),
-                        )
-                        .child(
-                            text(state.audio.volume_label())
-                                .key("audio-volume")
-                                .font(tokens::PILL_TEXT)
-                                .color(tokens::TEXT_PRIMARY),
                         ),
                 )
                 .child(
-                    row().w_full().justify_center().child(
-                        col()
-                            .w(tokens::VOLUME_TRACK_WIDTH)
-                            .h(tokens::VOLUME_TRACK_HEIGHT)
-                            .radius(tokens::VOLUME_TRACK_RADIUS)
-                            .fill(tokens::TRACK)
-                            .justify_end()
-                            .child(
-                                el().w_full()
-                                    .h(fill_height)
-                                    .radius(tokens::VOLUME_TRACK_RADIUS)
-                                    .fill(state.accent)
-                                    .frame_motion(motion::SNAPPY),
-                            ),
-                    ),
+                    text(value)
+                        .key(key)
+                        .font(tokens::TILE_VALUE_TEXT)
+                        .color(tokens::TEXT_PRIMARY)
+                        .w_full()
+                        .truncate(),
+                ),
+        )
+}
+
+/// The System footer tray: a live-sampling status line.
+fn system_footer(state: &NotchState) -> El {
+    footer_tray(state.surface.raised())
+        .justify_between()
+        .child(
+            row()
+                .gap(tokens::CHIP_LABEL_GAP)
+                .items_center()
+                .child(
+                    el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
+                        .radius(tokens::TAB_DOT_SIZE / 2.0)
+                        .fill(tokens::ACCENT_GREEN),
                 )
                 .child(
-                    row()
-                        .w_full()
-                        .justify_center()
-                        .gap(tokens::CHIP_LABEL_GAP)
-                        .child(volume_button(
-                            "vol-down",
-                            &icons::VOLUME_DOWN,
-                            "Volume down",
-                            AudioCommand::VolumeDown,
-                        ))
-                        .child(volume_button(
-                            "vol-up",
-                            &icons::VOLUME_UP,
-                            "Volume up",
-                            AudioCommand::VolumeUp,
-                        )),
+                    text("Live")
+                        .font(tokens::STATUS_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
                 ),
+        )
+        .child(
+            text("Updates every second")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_FAINT),
+        )
+}
+
+/// The Controls tab: two tall fill sliders and a 2 x 3 grid of tiles.
+fn controls_panel(state: &NotchState) -> El {
+    row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::CARD_GAP)
+        .child(volume_slider(state))
+        .child(brightness_slider())
+        .child(controls_tiles(state))
+}
+
+/// The live Volume slider: a tall fill whose height is the real 0-100% value.
+fn volume_slider(state: &NotchState) -> El {
+    let fraction =
+        (f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT).clamp(0.0, 1.0);
+    let mut track = col()
+        .w(tokens::VOLUME_TRACK_WIDTH)
+        .h(tokens::VOLUME_TRACK_HEIGHT)
+        .radius(tokens::VOLUME_TRACK_RADIUS)
+        .fill(tokens::TRACK)
+        .justify_end();
+    if fraction > 0.0 {
+        let fill_height = (tokens::VOLUME_TRACK_HEIGHT * fraction).max(tokens::RIM_WIDTH);
+        track = track.child(
+            el().w_full()
+                .h(fill_height)
+                .radius(tokens::VOLUME_TRACK_RADIUS)
+                .fill(state.accent)
+                .frame_motion(motion::SNAPPY),
+        );
+    }
+    col()
+        .w(tokens::SLIDER_WIDTH)
+        .h_full()
+        .gap(tokens::TAB_DOT_GAP)
+        .items_center()
+        .child(
+            text("Volume")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+        .child(track)
+        .child(
+            text(state.audio.volume_label())
+                .key("audio-volume")
+                .font(tokens::PILL_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
+        .child(
+            row()
+                .gap(tokens::TAB_DOT_GAP)
+                .child(volume_button(
+                    "vol-down",
+                    &icons::VOLUME_DOWN,
+                    "Volume down",
+                    AudioCommand::VolumeDown,
+                ))
+                .child(volume_button(
+                    "vol-up",
+                    &icons::VOLUME_UP,
+                    "Volume up",
+                    AudioCommand::VolumeUp,
+                )),
+        )
+}
+
+/// The disabled Brightness slider: dashed, honest and not pretending to work.
+fn brightness_slider() -> El {
+    col()
+        .w(tokens::SLIDER_WIDTH)
+        .h_full()
+        .gap(tokens::TAB_DOT_GAP)
+        .padding(tokens::CONTROL_PADDING)
+        .radius(tokens::TILE_RADIUS)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+        .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
+        .items_center()
+        .child(
+            text("Brightness")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_FAINT),
+        )
+        .child(
+            col()
+                .w(tokens::VOLUME_TRACK_WIDTH)
+                .h(tokens::BRIGHTNESS_TRACK_HEIGHT)
+                .radius(tokens::VOLUME_TRACK_RADIUS)
+                .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+                .border_dash(tokens::DASH_ON, tokens::DASH_OFF),
+        )
+        .child(
+            text("Not available yet")
+                .key("brightness-note")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_FAINT)
+                .wrap(),
         )
 }
 
@@ -603,7 +712,64 @@ fn volume_button(
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
+}
+
+/// The 2 x 3 grid of Control tiles: Mute and Battery, then honest unavailable
+/// tiles. Nothing here pretends to toggle a feature the platform does not expose.
+fn controls_tiles(state: &NotchState) -> El {
+    col()
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .gap(tokens::TAB_DOT_GAP)
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(tokens::TAB_DOT_GAP)
+                .child(mute_tile(state))
+                .child(battery_tile(state)),
+        )
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(tokens::TAB_DOT_GAP)
+                .child(unavailable_tile(
+                    "controls-wifi",
+                    &icons::ACTIVITY,
+                    "Wi-Fi",
+                    state.surface.hover(),
+                ))
+                .child(unavailable_tile(
+                    "controls-bluetooth",
+                    &icons::MUSIC,
+                    "Bluetooth",
+                    state.surface.hover(),
+                )),
+        )
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(tokens::TAB_DOT_GAP)
+                .child(unavailable_tile(
+                    "controls-nightlight",
+                    &icons::BRIGHTNESS,
+                    "Night light",
+                    state.surface.hover(),
+                ))
+                .child(unavailable_tile(
+                    "controls-focus",
+                    &icons::TIMER,
+                    "Focus",
+                    state.surface.hover(),
+                )),
+        )
 }
 
 /// The Mute tile: the whole tile is the toggle and reports the endpoint state.
@@ -617,6 +783,8 @@ fn mute_tile(state: &NotchState) -> El {
         .key("mute-toggle")
         .grow(1.0)
         .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_PADDING)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
@@ -629,60 +797,127 @@ fn mute_tile(state: &NotchState) -> El {
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(0.98)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(control_tile_body(
+            glyph,
+            tokens::ACCENT_AMBER,
+            "Mute",
+            state.audio.state_label(),
+            false,
+            Some("audio-state"),
+        ))
+}
+
+/// The Battery tile: a readout, not a toggle.
+fn battery_tile(state: &NotchState) -> El {
+    components::tinted_tile(tokens::ACCENT_GREEN)
+        .key("controls-battery")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_PADDING)
+        .child(control_tile_body(
+            &icons::BATTERY,
+            tokens::ACCENT_GREEN,
+            "Battery",
+            state.system.battery_label(),
+            false,
+            None,
+        ))
+}
+
+/// One honest unavailable tile: no press, no switch, a plain "Unavailable".
+fn unavailable_tile(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    fill: Color,
+) -> El {
+    components::tile(fill)
+        .key(key)
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_PADDING)
+        .child(control_tile_body(
+            glyph,
+            tokens::TEXT_FAINT,
+            label,
+            "Unavailable",
+            true,
+            None,
+        ))
+}
+
+/// The shared body of one control tile: a small icon chip beside a label and
+/// status line. A faint body marks a disabled, unavailable control.
+fn control_tile_body(
+    glyph: &'static Icon,
+    tint: Color,
+    label: &'static str,
+    status: impl Into<String>,
+    faint: bool,
+    status_key: Option<&'static str>,
+) -> El {
+    let mut status_text = text(status)
+        .font(tokens::CAPTION_TEXT)
+        .color(if faint {
+            tokens::TEXT_FAINT
+        } else {
+            tokens::TEXT_PRIMARY
+        })
+        .truncate();
+    if let Some(key) = status_key {
+        status_text = status_text.key(key);
+    }
+    row()
+        .w_full()
+        .h_full()
+        .gap(tokens::CHIP_LABEL_GAP)
+        .items_center()
+        .child(components::small_icon_chip(glyph, tint))
         .child(
             col()
-                .w_full()
-                .h_full()
-                .gap(tokens::TILE_GAP)
-                .justify_between()
-                .child(components::icon_chip(glyph, tokens::ACCENT_AMBER))
-                .child(
-                    col()
-                        .gap(tokens::TAB_DOT_GAP)
-                        .child(
-                            text("Mute")
-                                .font(tokens::CAPTION_TEXT)
-                                .color(tokens::TEXT_SECONDARY),
-                        )
-                        .child(
-                            text(state.audio.state_label())
-                                .key("audio-state")
-                                .font(tokens::CARD_TITLE_TEXT)
-                                .color(tokens::TEXT_PRIMARY)
-                                .truncate(),
-                        ),
-                ),
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::TAB_DOT_GAP)
+                .child(text(label).font(tokens::CAPTION_TEXT).color(if faint {
+                    tokens::TEXT_FAINT
+                } else {
+                    tokens::TEXT_SECONDARY
+                }))
+                .child(status_text),
         )
 }
 
-/// The disabled brightness card: dashed, honest and not pretending to work.
-fn brightness_tile() -> El {
-    components::dashed_card().grow(1.0).h_full().child(
-        col()
-            .w_full()
-            .h_full()
-            .gap(tokens::TILE_GAP)
-            .justify_between()
-            .child(components::icon_chip(
-                &icons::BRIGHTNESS,
-                tokens::ACCENT_AMBER,
-            ))
-            .child(
-                col()
-                    .gap(tokens::TAB_DOT_GAP)
-                    .child(
-                        text("Brightness")
-                            .font(tokens::CAPTION_TEXT)
-                            .color(tokens::TEXT_FAINT),
-                    )
-                    .child(
-                        text("Brightness comes later")
-                            .key("brightness-note")
-                            .font(tokens::CAPTION_TEXT)
-                            .color(tokens::TEXT_FAINT)
-                            .truncate(),
-                    ),
-            ),
-    )
+/// The Controls footer tray: the honest Power mode line and the settings hint.
+fn controls_footer(state: &NotchState) -> El {
+    footer_tray(state.surface.raised())
+        .justify_between()
+        .child(
+            col()
+                .gap(tokens::TAB_DOT_GAP)
+                .child(
+                    text("Power mode")
+                        .font(tokens::CAPTION_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    text("Unavailable")
+                        .key("controls-powermode")
+                        .font(tokens::CAPTION_TEXT)
+                        .color(tokens::TEXT_FAINT),
+                ),
+        )
+        .child(
+            row()
+                .gap(tokens::CHIP_LABEL_GAP)
+                .items_center()
+                .child(icon(&icons::GEAR, tokens::CHIP_LABEL_GLYPH).color(tokens::TEXT_FAINT))
+                .child(
+                    text("More in Settings")
+                        .font(tokens::CAPTION_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        )
 }

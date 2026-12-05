@@ -1,6 +1,6 @@
 //! Reusable panel surfaces.
 //!
-//! The open panel is built from one raised card, coloured icon chips, bone
+//! The open panel is built from the body gradient, coloured icon chips, bone
 //! pills, dashed empty cards and small progress bars. Keeping those shapes here
 //! means every tab shares the same radii, fills and motion, and no slice view
 //! carries a raw colour or pixel value. All values come from [`crate::tokens`].
@@ -14,20 +14,6 @@ use crate::tokens;
 
 /// Type-erased callback for one segment press in a [`segmented`] control.
 type SelectFn<S> = Rc<dyn Fn(&mut S, usize)>;
-
-/// A raised panel card: 10 pt radius (concentric with the panel), a 1 px 8%
-/// outline and 12 pt inner padding.
-///
-/// The caller supplies the raised fill for the active [`crate::tokens`] surface
-/// preset, so the same card shape works for Black, Graphite and Glass.
-pub fn card(fill: Color) -> El {
-    el().w_full()
-        .grow(1.0)
-        .radius(tokens::CARD_RADIUS)
-        .fill(fill)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .padding(tokens::CARD_PADDING)
-}
 
 /// A raised tile inside the content card. No border: tiles are separated by
 /// fill contrast and gaps, not by nested outlines.
@@ -94,7 +80,9 @@ pub fn settings_row(title: &str, description: &str, control: El) -> El {
 
 /// A 1 px hairline used between settings rows.
 pub fn hairline() -> El {
-    el().w_full().h(tokens::SEPARATOR_HEIGHT).fill(tokens::RIM)
+    el().w_full()
+        .h(tokens::SEPARATOR_HEIGHT)
+        .fill(tokens::HAIRLINE)
 }
 
 /// One choice in a [`segmented`] control.
@@ -308,36 +296,48 @@ pub fn icon_button(glyph: &'static Icon) -> El {
         .child(icon(glyph, tokens::ICON_SIZE).color(tokens::TEXT_PRIMARY))
 }
 
-/// A 4 pt progress track with an accent fill whose width animates on change.
+/// A 4 pt progress track with an accent fill and a knob whose width animates on change.
 ///
 /// `fraction` is clamped to `0.0..=1.0` and `width` is the laid-out track width
 /// in points, so the fill needs no percentage sizing. `accent` is the caller's
 /// state accent: the Windows accent live, [`tokens::ACCENT_CYAN`] headless.
 pub fn progress_bar(fraction: f32, width: f32, accent: Color) -> El {
     let fraction = clamp_fraction(fraction);
-    row()
-        .w(width)
-        .h(tokens::PROGRESS_HEIGHT)
-        .radius(tokens::PROGRESS_RADIUS)
-        .fill(tokens::TRACK)
+    let knob = tokens::PROGRESS_KNOB_SIZE;
+    let track_y = (knob - tokens::PROGRESS_HEIGHT) / 2.0;
+    let knob_x = (width * fraction - knob / 2.0).clamp(0.0, (width - knob).max(0.0));
+    el().w(width)
+        .h(knob)
         .child(
-            el().w(width * fraction)
-                .h_full()
+            row()
+                .w(width)
+                .h(tokens::PROGRESS_HEIGHT)
                 .radius(tokens::PROGRESS_RADIUS)
+                .fill(tokens::TRACK)
+                .absolute(0.0, track_y)
+                .child(
+                    el().w(width * fraction)
+                        .h_full()
+                        .radius(tokens::PROGRESS_RADIUS)
+                        .fill(accent)
+                        .frame_motion(motion::SNAPPY),
+                ),
+        )
+        .child(
+            el().size(knob, knob)
+                .radius(knob / 2.0)
                 .fill(accent)
-                .frame_motion(motion::SNAPPY),
+                .absolute(knob_x, 0.0),
         )
 }
 
-/// A 1 px hairline separator inset inside a card.
-pub fn separator() -> El {
-    hairline()
-}
-
-/// The dashed empty/add card: a 14 pt radius, a faint fill and a dashed outline.
+/// The dashed empty/add card: a 14 pt radius, no fill and a dashed outline.
+///
+/// A dashed zone means "drop or empty", never decoration, so it draws only the
+/// outline over the body and never covers the surface with a second fill.
 pub fn dashed_card() -> El {
     el().radius(tokens::CARD_RADIUS)
-        .fill(tokens::DASH_FILL)
+        .fill(tokens::TRANSPARENT)
         .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
         .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
         .padding(tokens::CARD_PADDING)
@@ -361,7 +361,7 @@ pub fn empty_card(
             .child(empty_plate(glyph, tint))
             .child(
                 text(title)
-                    .font(tokens::TITLE_TEXT)
+                    .font(tokens::PANEL_TITLE_TEXT)
                     .color(tokens::TEXT_PRIMARY),
             )
             .child(text(hint).font(type_::BODY).color(tokens::TEXT_SECONDARY)),
@@ -487,12 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn card_and_tile_radii_are_concentric_with_the_panel() {
-        assert_eq!(
-            tokens::PANEL_RADIUS - tokens::PANEL_PADDING,
-            tokens::CARD_RADIUS,
-            "the card radius must follow the panel edge minus its padding"
-        );
+    fn tile_radius_matches_the_shared_surface_radius() {
         assert_eq!(
             tokens::TILE_RADIUS,
             tokens::CARD_RADIUS,

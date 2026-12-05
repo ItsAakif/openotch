@@ -78,6 +78,35 @@ impl Surface {
         }
     }
 
+    /// The opaque base under the body gradient.
+    ///
+    /// Black and Graphite fill with their bottom colour before the vertical
+    /// gradient paints over it. Glass keeps its translucency by leaving the fill
+    /// transparent and carrying the 86% alpha in the gradient itself.
+    pub fn body_fill(self) -> Color {
+        match self {
+            Surface::Black => tokens::BODY_BOTTOM_BLACK,
+            Surface::Graphite => tokens::BODY_BOTTOM_GRAPHITE,
+            Surface::Glass => tokens::TRANSPARENT,
+        }
+    }
+
+    /// The body's vertical gradient, top to bottom.
+    ///
+    /// - Black: `#101012` to `#0B0B0C`.
+    /// - Graphite: `#1C1C20` to `#0F0F10`.
+    /// - Glass: the Black gradient at the 86% body alpha.
+    pub fn body_gradient(self) -> (Color, Color) {
+        match self {
+            Surface::Black => (tokens::BODY_TOP_BLACK, tokens::BODY_BOTTOM_BLACK),
+            Surface::Graphite => (tokens::BODY_TOP_GRAPHITE, tokens::BODY_BOTTOM_GRAPHITE),
+            Surface::Glass => (
+                tokens::BODY_TOP_BLACK.alpha(tokens::GLASS_BASE.a),
+                tokens::BODY_BOTTOM_BLACK.alpha(tokens::GLASS_BASE.a),
+            ),
+        }
+    }
+
     /// The raised fill for this preset.
     pub fn raised(self) -> Color {
         match self {
@@ -424,22 +453,17 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         ),
     };
 
+    let (body_top, body_bottom) = state.surface.body_gradient();
     let shape = el()
         .key("notch")
         .size(metrics.width, metrics.height)
         // Only this element is a native input region. With OverlayInput::Regions
         // every click outside it passes through the full-display host.
         .hit()
-        .fill(state.surface.base())
-        // A top-lit 22% rim fading to 4% at the bottom, a 1 px 28% top lip
-        // over it, and one analytic shadow make the silhouette read as a
-        // physical object in every state.
-        .border_gradient(tokens::RIM_WIDTH, tokens::RIM_TOP, tokens::RIM_BOTTOM)
-        .shadow(
-            tokens::SHAPE_SHADOW_Y,
-            tokens::SHAPE_SHADOW_BLUR,
-            tokens::SHAPE_SHADOW,
-        )
+        .fill(state.surface.body_fill())
+        // A vertical body gradient carries the surface. The edge is a measured
+        // rim plus an inner band, not a lip and not an outer shadow.
+        .gradient(body_top, body_bottom)
         .center()
         .motion(tokens::SHAPE_OPEN_SPRING)
         .hover_delays(
@@ -456,12 +480,16 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                 tx.animated();
             }
         })
-        .child(top_lip(state.shape, metrics))
+        .child(edge_inner(state.shape, metrics))
         .child(content);
 
     let shape = match state.shape {
-        Shape::Notch => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
-        Shape::Island => shape.radius(metrics.radius),
+        Shape::Notch => shape
+            .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
+            .corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Island => shape
+            .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
+            .radius(metrics.radius),
     };
 
     col()
@@ -473,18 +501,38 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         .child(shape)
 }
 
-/// The 1 px top lip: a top-only border pinned over the shape's gradient rim.
+/// The inner edge band, drawn as a pinned ring inside the shape's own rim.
 ///
-/// The rim and the lip cannot share one element's border, so the lip is an
-/// out-of-flow child that takes no layout space and keeps the same corners.
-fn top_lip(shape: Shape, metrics: NotchMetrics) -> El {
-    let lip = el()
-        .key("notch-lip")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .border_sides([tokens::RIM_WIDTH, 0.0, 0.0, 0.0], tokens::TOP_LIP);
+/// The Island reads as glass: a desaturated 4 pt band inside its 2 pt bone rim.
+/// The Notch reads as a flush bar: a 1 pt bone highlight inside its 1 pt dark
+/// rim. The band takes no layout space, so the silhouette never grows.
+fn edge_inner(shape: Shape, metrics: NotchMetrics) -> El {
     match shape {
-        Shape::Notch => lip.corners([0.0, 0.0, metrics.radius, metrics.radius]),
-        Shape::Island => lip.radius(metrics.radius),
+        Shape::Island => el()
+            .key("notch-inner")
+            .pin(
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+            )
+            .radius((metrics.radius - tokens::ISLAND_RIM_WIDTH).max(0.0))
+            .border(tokens::ISLAND_BAND_WIDTH, tokens::ISLAND_BAND),
+        Shape::Notch => el()
+            .key("notch-inner")
+            .pin(
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+            )
+            .corners([
+                0.0,
+                0.0,
+                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
+                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
+            ])
+            .border(tokens::NOTCH_INNER_WIDTH, tokens::NOTCH_INNER),
     }
 }
 
@@ -748,9 +796,12 @@ mod tests {
     }
 
     #[test]
-    fn shape_has_a_gradient_rim_and_a_top_lip() {
+    fn shape_uses_the_measured_rim_and_inner_band() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        for shape in [Shape::Notch, Shape::Island] {
+        for (shape, rim, inner) in [
+            (Shape::Notch, tokens::NOTCH_RIM, tokens::NOTCH_INNER),
+            (Shape::Island, tokens::ISLAND_RIM, tokens::ISLAND_BAND),
+        ] {
             let mut rt = Runtime::new(
                 NotchState {
                     shape,
@@ -769,28 +820,55 @@ mod tests {
                 .expect("the shape lays out");
             assert_eq!(
                 notch.border_color,
-                Some(tokens::RIM_TOP),
-                "{shape:?} must use the warm top of the gradient rim"
+                Some(rim),
+                "{shape:?} must use its measured outer rim"
             );
 
-            let lip = rt
+            let band = rt
                 .elements()
                 .into_iter()
-                .find(|element| element.key.as_deref() == Some("notch-lip"))
-                .expect("the top lip lays out");
+                .find(|element| element.key.as_deref() == Some("notch-inner"))
+                .expect("the inner band lays out");
             assert_eq!(
-                lip.border_color,
-                Some(tokens::TOP_LIP),
-                "{shape:?} must draw the 1 px top lip"
+                band.border_color,
+                Some(inner),
+                "{shape:?} must draw its inner edge band"
             );
             assert!(
-                (lip.rect[2] - notch.rect[2]).abs() < 0.5
-                    && (lip.rect[3] - notch.rect[3]).abs() < 0.5,
-                "{shape:?} lip {:?} must cover the shape {:?}",
-                lip.rect,
+                band.rect[2] <= notch.rect[2] && band.rect[3] <= notch.rect[3],
+                "{shape:?} band {:?} must stay inside the shape {:?}",
+                band.rect,
                 notch.rect
             );
+            assert!(
+                rt.find("notch-lip").is_none(),
+                "{shape:?} must not draw the old top lip"
+            );
         }
+    }
+
+    #[test]
+    fn body_gradients_and_fills_match_the_measured_materials() {
+        assert_eq!(
+            Surface::Black.body_gradient(),
+            (tokens::BODY_TOP_BLACK, tokens::BODY_BOTTOM_BLACK)
+        );
+        assert_eq!(
+            Surface::Graphite.body_gradient(),
+            (tokens::BODY_TOP_GRAPHITE, tokens::BODY_BOTTOM_GRAPHITE)
+        );
+        assert_eq!(Surface::Black.body_fill(), tokens::BODY_BOTTOM_BLACK);
+        assert_eq!(
+            Surface::Glass.body_fill(),
+            tokens::TRANSPARENT,
+            "Glass carries its alpha in the gradient"
+        );
+
+        let (top, bottom) = Surface::Glass.body_gradient();
+        assert_eq!(top.a, 0.86);
+        assert_eq!(bottom.a, 0.86);
+        assert_eq!(top.r, tokens::BODY_TOP_BLACK.r);
+        assert_eq!(bottom.r, tokens::BODY_BOTTOM_BLACK.r);
     }
 
     #[test]
@@ -1152,14 +1230,162 @@ mod tests {
             "the selected Timer tab carries its accessible name and role"
         );
         assert!(
-            rt.find("open-settings").is_none(),
-            "headless runs have no settings window, so no Open settings button"
+            rt.find("open-settings").is_some(),
+            "the rail always draws the gear at its right edge"
         );
     }
 
     #[test]
     fn panel_tab_defaults_to_timer() {
         assert_eq!(PanelTab::default(), PanelTab::Timer);
+    }
+
+    #[test]
+    fn open_panel_has_no_card_and_a_full_width_rail() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        assert!(
+            rt.find("panel-card").is_none(),
+            "the single raised card wrapper is gone"
+        );
+        let rail = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.role == "tablist")
+            .expect("the rail lays out");
+        let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING;
+        assert!(
+            (rail.rect[2] - content_width).abs() < 0.5,
+            "rail width {} must span the content width {content_width}",
+            rail.rect[2]
+        );
+        let gear = rt.find("open-settings").expect("the rail gear lays out");
+        assert!(
+            gear.0 > rail.rect[0] + rail.rect[2] * 0.75,
+            "gear centre {} must sit at the right of the rail {:?}",
+            gear.0,
+            rail.rect
+        );
+    }
+
+    #[test]
+    fn timer_ring_is_compact() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Timer,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let ring = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("timer-ring"))
+            .expect("the timer ring lays out");
+        assert!(
+            (ring.rect[2] - 88.0).abs() < 0.5 && (ring.rect[3] - 88.0).abs() < 0.5,
+            "the ring must be the compact 88 pt box, got {:?}",
+            ring.rect
+        );
+    }
+
+    #[test]
+    fn controls_tab_has_sliders_and_honest_unavailable_tiles() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Controls,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        for key in [
+            "vol-down",
+            "vol-up",
+            "mute-toggle",
+            "audio-volume",
+            "audio-state",
+            "brightness-note",
+            "controls-wifi",
+            "controls-bluetooth",
+            "controls-nightlight",
+            "controls-focus",
+            "controls-powermode",
+        ] {
+            assert!(
+                rt.find(key).is_some(),
+                "the Controls pane must contain {key}"
+            );
+        }
+        assert!(
+            has_text(&rt, "Unavailable"),
+            "honest controls say Unavailable"
+        );
+    }
+
+    #[test]
+    fn system_tiles_fill_the_content_width() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::System,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let mut total = 2.0 * tokens::PANEL_GAP;
+        for key in [
+            "system-cpu-tile",
+            "system-memory-tile",
+            "system-battery-tile",
+        ] {
+            let tile = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("the System pane must contain {key}"));
+            assert!(
+                (92.0..=148.0).contains(&tile.rect[2]),
+                "{key} width {} must sit in the measured 92-148 range",
+                tile.rect[2]
+            );
+            assert!(
+                (64.0..=132.0).contains(&tile.rect[3]),
+                "{key} height {} must sit in the measured 64-132 range",
+                tile.rect[3]
+            );
+            total += tile.rect[2];
+        }
+        let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING;
+        assert!(
+            (total - content_width).abs() < 1.0,
+            "the three tiles plus gaps {total} must fill the content width {content_width}"
+        );
     }
 
     #[test]
@@ -1344,6 +1570,16 @@ mod tests {
 
         assert_eq!(key_text(&rt, "media-title").as_deref(), Some("Track"));
         assert_eq!(key_text(&rt, "media-artist").as_deref(), Some("Artist"));
+        let art = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("media-art"))
+            .expect("the album placeholder lays out");
+        assert!(
+            (art.rect[2] - 88.0).abs() < 0.5 && (art.rect[3] - 88.0).abs() < 0.5,
+            "the album placeholder must be the measured 88 pt art, got {:?}",
+            art.rect
+        );
         let title = rt
             .elements()
             .into_iter()
@@ -1449,7 +1685,7 @@ mod tests {
                 "the Controls pane must contain {key}"
             );
         }
-        assert!(has_text(&rt, "Brightness comes later"));
+        assert!(has_text(&rt, "Not available yet"));
         assert_eq!(key_text(&rt, "audio-state").as_deref(), Some("Unavailable"));
         assert_eq!(key_text(&rt, "audio-volume").as_deref(), Some("0%"));
         assert!(
