@@ -41,6 +41,8 @@ pub enum PanelTab {
     Controls,
     /// The immediate-execution calculator.
     Calculator,
+    /// The More drawer: every shipped and planned tool in a 3 x 3 grid.
+    More,
 }
 
 /// Which silhouette the surface uses.
@@ -888,6 +890,24 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
+            ("notch-more", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::More;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-more", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::More;
+                s.clipboard.clear();
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
@@ -1591,6 +1611,7 @@ mod tests {
             ("tab-system", "System"),
             ("tab-controls", "Controls"),
             ("tab-calculator", "Calculator"),
+            ("tab-more", "More"),
         ] {
             let tab = rt
                 .elements()
@@ -1619,6 +1640,173 @@ mod tests {
         rt.elements()
             .iter()
             .any(|element| element.text.as_deref() == Some(wanted))
+    }
+
+    /// The laid-out element keyed `key`.
+    fn element(rt: &Runtime<NotchState>, key: &str) -> Option<openotch_ui::rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|candidate| candidate.key.as_deref() == Some(key))
+    }
+
+    #[test]
+    fn more_tab_grid_fits_six_tools_and_three_planned_tiles() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::More,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        // The six shipped tools are pressable buttons, 148 x 40 each.
+        for (key, label) in [
+            ("more-timer", "Timer"),
+            ("more-clipboard", "Clipboard"),
+            ("more-media", "Media"),
+            ("more-system", "System"),
+            ("more-controls", "Controls"),
+            ("more-calculator", "Calculator"),
+        ] {
+            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
+            assert_eq!(tile.role, "button", "{key} must be a button");
+            assert_eq!(tile.label.as_deref(), Some(label), "{key} accessible name");
+            assert!(tile.focusable, "{key} must be keyboard focusable");
+            assert!(
+                (tile.rect[2] - 148.0).abs() < 0.5 && (tile.rect[3] - 40.0).abs() < 0.5,
+                "{key} must be a 148 x 40 tile, got {:?}",
+                tile.rect
+            );
+            let text = rt
+                .elements()
+                .into_iter()
+                .find(|candidate| candidate.text.as_deref() == Some(label))
+                .unwrap_or_else(|| panic!("{key} must draw its label"));
+            assert!(!text.text_cut, "{key} label must not be clipped");
+        }
+
+        // The three planned tools are muted, have a reason, take no focus and
+        // never report a button role.
+        for (key, label, reason) in [
+            ("more-files", "Files", "Storage port not built"),
+            ("more-calendar", "Calendar", "Calendar port not built"),
+            (
+                "more-notifications",
+                "Notifications",
+                "Session port not built",
+            ),
+        ] {
+            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
+            assert_ne!(tile.role, "button", "{key} must not be a button");
+            assert!(!tile.focusable, "{key} must take no focus");
+            assert!(has_text(&rt, label), "{key} must show {label}");
+            let reason_node = rt
+                .elements()
+                .into_iter()
+                .find(|candidate| candidate.text.as_deref() == Some(reason))
+                .unwrap_or_else(|| panic!("{key} must draw its reason"));
+            assert!(!reason_node.text_cut, "{key} reason must not be clipped");
+            assert!(
+                reason_node.rect[1] + reason_node.rect[3] <= tile.rect[1] + tile.rect[3] + 0.5,
+                "{key} reason {:?} must sit inside the tile {:?}",
+                reason_node.rect,
+                tile.rect
+            );
+        }
+
+        // A planned tile press is inert and never pins the notch.
+        press(&mut rt, "more-files");
+        assert_eq!(rt.state.panel, PanelTab::More);
+        assert!(!rt.state.pinned, "a planned tile press must not pin");
+
+        // A shipped tile switches the panel to that tab.
+        press(&mut rt, "more-timer");
+        assert_eq!(rt.state.panel, PanelTab::Timer);
+        assert!(rt.find("timer-value").is_some());
+    }
+
+    #[test]
+    fn more_planned_reason_lines_fit_at_150_percent() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::More,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.5),
+        );
+        rt.frame(0.0);
+
+        for (key, reason) in [
+            ("more-files", "Storage port not built"),
+            ("more-calendar", "Calendar port not built"),
+            ("more-notifications", "Session port not built"),
+        ] {
+            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
+            assert!(
+                (tile.rect[3] - 40.0).abs() < 0.5,
+                "{key} stays 40 pt tall at 150%, got {}",
+                tile.rect[3]
+            );
+            let node = rt
+                .elements()
+                .into_iter()
+                .find(|candidate| candidate.text.as_deref() == Some(reason))
+                .unwrap_or_else(|| panic!("{key} must draw its reason"));
+            assert!(
+                !node.text_cut,
+                "{key} reason must not be clipped at 150%: {:?}",
+                node.rect
+            );
+            assert!(
+                node.rect[1] + node.rect[3] <= tile.rect[1] + tile.rect[3] + 0.5,
+                "{key} reason {:?} must sit inside the tile {:?} at 150%",
+                node.rect,
+                tile.rect
+            );
+        }
+    }
+
+    #[test]
+    fn more_tab_sits_between_calculator_and_the_gear() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::More,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let more_tab = element(&rt, "tab-more").expect("the rail must draw the More tab");
+        assert_eq!(more_tab.role, "tab");
+        assert_eq!(more_tab.label.as_deref(), Some("More"));
+        assert!(more_tab.focusable);
+
+        let calculator = rt.find("tab-calculator").expect("calculator tab");
+        let more = rt.find("tab-more").expect("more tab");
+        let gear = rt.find("open-settings").expect("settings gear");
+        assert!(
+            calculator.0 < more.0 && more.0 < gear.0,
+            "rail order must be Calculator < More < gear, got {calculator:?} {more:?} {gear:?}"
+        );
+        assert_eq!(rt.state.panel, PanelTab::More);
+        assert!(
+            rt.find("more-timer").is_some() && rt.find("timer-value").is_none(),
+            "the More tab must be the mounted pane"
+        );
     }
 
     /// The text of the clipboard row keyed `clipboard-{index}`, if mounted.

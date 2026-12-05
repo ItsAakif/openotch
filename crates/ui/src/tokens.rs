@@ -498,6 +498,25 @@ pub const TAB_DOT_BOTTOM: f32 = 2.0;
 /// Gap between a tab glyph and its dot in points.
 pub const TAB_DOT_GAP: f32 = 2.0;
 
+/// Height of one tile in the More grid in points.
+///
+/// Three rows plus two [`PANEL_GAP`] gaps fill the 140 pt of the 142 pt content
+/// band left above the 18 pt footer hint.
+pub const MORE_TILE_HEIGHT: f32 = 40.0;
+/// Size of a glyph inside a More grid tile in points.
+pub const MORE_TILE_GLYPH: f32 = 18.0;
+/// Inner padding of a planned More tile in points.
+///
+/// A 4 pt inset leaves 32 pt of height for an 18 pt icon+label row, a 2 pt gap
+/// and a 12 pt reason line, so the two-line planned tile stays inside 40 pt.
+pub const MORE_TILE_PADDING: f32 = 4.0;
+/// A More grid tile label: 13 pt at 600 weight with a tight 15 pt line.
+///
+/// The tight line keeps a two-line unavailable tile inside the 40 pt tile.
+pub const MORE_TILE_LABEL_TEXT: TextStyle = TextStyle::new(13.0, 600.0).lh(15.0);
+/// An unavailable tile's reason: 11 pt at 500 weight with a tight 12 pt line.
+pub const MORE_TILE_REASON_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(12.0);
+
 /// Size of a coloured icon chip in points.
 pub const ICON_CHIP_SIZE: f32 = 28.0;
 /// Corner radius of a coloured icon chip in points.

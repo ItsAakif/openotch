@@ -139,3 +139,31 @@ pub const BRIGHTNESS: Icon = Icon {
     view: 24.0,
     body: r#"<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
 };
+
+/// The More drawer tab: a 3 x 3 grid of dots.
+pub const MORE: Icon = Icon {
+    name: "openotch-more",
+    view: 24.0,
+    body: r#"<circle cx="6" cy="6" r="1.7" fill="currentColor"/><circle cx="12" cy="6" r="1.7" fill="currentColor"/><circle cx="18" cy="6" r="1.7" fill="currentColor"/><circle cx="6" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7" fill="currentColor"/><circle cx="6" cy="18" r="1.7" fill="currentColor"/><circle cx="12" cy="18" r="1.7" fill="currentColor"/><circle cx="18" cy="18" r="1.7" fill="currentColor"/>"#,
+};
+
+/// The planned Files tool: a folder.
+pub const FILES: Icon = Icon {
+    name: "openotch-files",
+    view: 24.0,
+    body: r#"<path d="M3.5 7a2 2 0 0 1 2-2h4.2l2.1 2.1H18.5a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 9.5h17" fill="none" stroke="currentColor" stroke-width="1.8"/>"#,
+};
+
+/// The planned Calendar tool: a month page.
+pub const CALENDAR: Icon = Icon {
+    name: "openotch-calendar",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="5" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 13h2M14 13h2M8 17h2M14 17h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// The planned Notifications tool: a bell.
+pub const NOTIFICATIONS: Icon = Icon {
+    name: "openotch-notifications",
+    view: 24.0,
+    body: r#"<path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 3.2 1 4.8 1.8 5.7.3.35.06.8-.35.8H5.05c-.41 0-.65-.45-.35-.8C5.5 14.8 6.5 13.2 6.5 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
