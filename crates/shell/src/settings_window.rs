@@ -9,9 +9,10 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration;
 
 use openotch_platform::appbar::AppBarError;
-use openotch_ui::rune::tok::type_;
-use openotch_ui::rune::{AppSpec, Cx, DisplayTarget, El, OverlayHandle, Tx, col, el, row, text};
-use openotch_ui::{fonts, tokens};
+use openotch_ui::rune::{
+    AppSpec, Cx, DisplayTarget, El, OverlayHandle, ScrollSpec, Tx, col, el, row, text,
+};
+use openotch_ui::{components, fonts, icons, tokens};
 
 use crate::notch::{DisplayChoice, NotchState, Settings, Shape, Surface};
 
@@ -345,243 +346,237 @@ pub fn app_spec() -> AppSpec<SettingsWindowState> {
     }
 }
 
-/// A section heading in the settings column.
-fn section_label(label: &str) -> El {
-    text(label)
-        .font(type_::SECTION)
-        .color(tokens::TEXT_SECONDARY)
-}
-
-/// One silhouette choice. Colour and geometry come from tokens only.
-fn shape_button(key: &'static str, label: &str, shape: Shape, selected: bool) -> El {
-    let fill = if selected {
-        tokens::SURFACE_HOVER
-    } else {
-        tokens::SURFACE_RAISED
-    };
-    let color = if selected {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_SECONDARY
-    };
-    el().key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(fill)
-        .center()
-        .on_press(move |s: &mut SettingsWindowState| {
-            s.set_shape(shape);
-        })
-        .child(text(label).font(type_::LABEL).color(color))
-}
-
-/// One notch body surface choice. Colour and geometry come from tokens only.
-fn surface_button(key: &'static str, label: &'static str, surface: Surface, selected: bool) -> El {
-    let fill = if selected {
-        tokens::SURFACE_HOVER
-    } else {
-        tokens::SURFACE_RAISED
-    };
-    let color = if selected {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_SECONDARY
-    };
-    el().key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(fill)
-        .center()
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .on_press(move |s: &mut SettingsWindowState| {
-            s.set_surface(surface);
-        })
-        .child(text(label).font(type_::LABEL).color(color))
-}
-
-/// The top-space control: a button labelled with the confirmed state.
-fn reserve_toggle(state: &SettingsWindowState) -> El {
-    let label = if state.reserve_space { "On" } else { "Off" };
-    el().key("reserve-toggle")
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press_tx(|s: &mut SettingsWindowState, tx| {
-            if s.begin_toggle_reserve() {
-                tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
-            }
-        })
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
-}
-
-/// The reserve row: title and description on the left, state on the right.
-fn reserve_row(state: &SettingsWindowState) -> El {
+/// The window header: the wordmark tile, title and version line.
+fn header() -> El {
     row()
-        .gap(tokens::CONTENT_GAP)
         .w_full()
-        .min_h(tokens::CONTROL_HEIGHT)
-        .justify_between()
+        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
         .items_center()
+        .child(components::brand_tile(&icons::WORDMARK))
         .child(
             col()
-                .gap(tokens::LIST_ROW_GAP)
+                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
                 .child(
-                    text("Reserve top space")
-                        .font(type_::LABEL)
+                    text("Openotch")
+                        .font(tokens::SETTINGS_HEADER_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 )
                 .child(
-                    text("Maximized windows start below the notch")
-                        .font(type_::BODY)
+                    text("Settings · v0.1.0")
+                        .font(tokens::CAPTION_TEXT)
                         .color(tokens::TEXT_SECONDARY),
                 ),
         )
-        .child(reserve_toggle(state))
 }
 
-/// The capture-exclusion control: a button labelled with the current state.
-fn capture_toggle(state: &SettingsWindowState) -> El {
-    let label = if state.exclude_from_capture {
-        "On"
-    } else {
-        "Off"
-    };
-    el().key("capture-toggle")
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press(|s: &mut SettingsWindowState| {
-            s.toggle_capture_exclusion();
-        })
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+/// The gap between a section label and its first row.
+fn label_gap() -> El {
+    el().h(tokens::SETTINGS_LABEL_GAP)
 }
 
-/// The capture row: title and description on the left, state on the right.
-fn capture_row(state: &SettingsWindowState) -> El {
-    row()
-        .gap(tokens::CONTENT_GAP)
+/// One section: an uppercase label, then rows separated by hairlines.
+fn section(label: &str, rows: Vec<El>) -> El {
+    let mut column = col()
         .w_full()
-        .min_h(tokens::CONTROL_HEIGHT)
-        .justify_between()
-        .items_center()
-        .child(
-            col()
-                .gap(tokens::LIST_ROW_GAP)
-                .child(
-                    text("Hide from screenshots")
-                        .font(type_::LABEL)
-                        .color(tokens::TEXT_PRIMARY),
-                )
-                .child(
-                    text("Keep the notch out of screen captures and recordings")
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
-        )
-        .child(capture_toggle(state))
+        .child(components::section_label(label))
+        .child(label_gap());
+    for (index, row) in rows.into_iter().enumerate() {
+        if index > 0 {
+            column = column.child(components::hairline());
+        }
+        column = column.child(row);
+    }
+    column
 }
 
-/// One monitor choice. A disabled choice has faint text and no press handler.
-fn monitor_button(
-    key: &'static str,
-    label: &'static str,
-    choice: DisplayChoice,
-    selected: bool,
-    enabled: bool,
-) -> El {
-    let fill = if selected {
-        tokens::SURFACE_HOVER
-    } else {
-        tokens::SURFACE_RAISED
-    };
-    let color = if !enabled {
-        tokens::TEXT_FAINT
-    } else if selected {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_SECONDARY
-    };
-    let button = el()
-        .key(key)
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(fill)
-        .center()
-        .role("button")
-        .label_static(label)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .checked(selected);
-    let button = if enabled {
-        button.on_press(move |s: &mut SettingsWindowState| {
-            s.set_display(choice);
-        })
-    } else {
-        button
-    };
-    button.child(text(label).font(type_::LABEL).color(color))
+/// The Shape row: two segmented silhouette choices.
+fn shape_row(state: &SettingsWindowState) -> El {
+    components::settings_row(
+        "Shape",
+        "A bar at the top edge or a floating island",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "settings-shape-notch",
+                    label: "Notch",
+                    selected: state.shape == Shape::Notch,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "settings-shape-island",
+                    label: "Island",
+                    selected: state.shape == Shape::Island,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_shape(if index == 0 {
+                    Shape::Notch
+                } else {
+                    Shape::Island
+                });
+            },
+        ),
+    )
 }
 
-/// The monitor row: three choices, with Secondary disabled when absent.
+/// The Surface row: three segmented body presets.
+fn surface_row(state: &SettingsWindowState) -> El {
+    components::settings_row(
+        "Surface",
+        "The material of the notch body",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "surface-black",
+                    label: "Black",
+                    selected: state.surface == Surface::Black,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "surface-graphite",
+                    label: "Graphite",
+                    selected: state.surface == Surface::Graphite,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "surface-glass",
+                    label: "Glass",
+                    selected: state.surface == Surface::Glass,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_surface(match index {
+                    0 => Surface::Black,
+                    1 => Surface::Graphite,
+                    _ => Surface::Glass,
+                });
+            },
+        ),
+    )
+}
+
+/// The Monitor row: three choices, with Secondary disabled when absent.
 fn monitor_row(state: &SettingsWindowState) -> El {
-    row()
-        .gap(tokens::CONTENT_GAP)
-        .w_full()
-        .min_h(tokens::CONTROL_HEIGHT)
-        .items_center()
-        .child(
-            text("Monitor")
-                .font(type_::LABEL)
-                .color(tokens::TEXT_PRIMARY),
-        )
-        .child(monitor_button(
-            "monitor-primary",
-            "Primary",
-            DisplayChoice::Primary,
-            state.display == DisplayChoice::Primary,
-            true,
-        ))
-        .child(monitor_button(
-            "monitor-secondary",
-            "Secondary",
-            DisplayChoice::Secondary,
-            state.display == DisplayChoice::Secondary,
-            state.monitors.has_secondary(),
-        ))
-        .child(monitor_button(
-            "monitor-cursor",
-            "Follow cursor",
-            DisplayChoice::FollowCursor,
-            state.display == DisplayChoice::FollowCursor,
-            true,
-        ))
+    components::settings_row(
+        "Monitor",
+        "Where the notch appears",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "monitor-primary",
+                    label: "Primary",
+                    selected: state.display == DisplayChoice::Primary,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "monitor-secondary",
+                    label: "Secondary",
+                    selected: state.display == DisplayChoice::Secondary,
+                    enabled: state.monitors.has_secondary(),
+                },
+                components::Segment {
+                    key: "monitor-cursor",
+                    label: "Follow cursor",
+                    selected: state.display == DisplayChoice::FollowCursor,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_display(match index {
+                    0 => DisplayChoice::Primary,
+                    1 => DisplayChoice::Secondary,
+                    _ => DisplayChoice::FollowCursor,
+                });
+            },
+        ),
+    )
 }
 
-/// The launch-at-login control: a button labelled with the current state.
-fn startup_toggle(state: &SettingsWindowState) -> El {
-    let label = if state.launch_at_startup { "On" } else { "Off" };
-    el().key("startup-toggle")
-        .padding(tokens::CONTROL_PADDING)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .center()
-        .on_press(|s: &mut SettingsWindowState| {
-            let next = s.toggle_startup();
-            if let Some(writer) = s.startup {
-                writer.apply(next);
-            }
-        })
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+/// The launch-at-login row: an iOS switch that writes the Run entry.
+fn startup_row(state: &SettingsWindowState) -> El {
+    components::settings_row(
+        "Launch at login",
+        "Start Openotch when you sign in",
+        components::switch(
+            "startup-toggle",
+            "Launch at login",
+            state.launch_at_startup,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = s.toggle_startup();
+                if let Some(writer) = s.startup {
+                    writer.apply(next);
+                }
+            },
+        ),
+    )
+}
+
+/// The top-space row: spread the AppBar change onto a short worker.
+fn reserve_row(state: &SettingsWindowState) -> El {
+    components::settings_row(
+        "Reserve top space",
+        "Maximized windows start below the notch",
+        components::switch(
+            "reserve-toggle",
+            "Reserve top space",
+            state.reserve_space,
+            |s: &mut SettingsWindowState, tx| {
+                if s.begin_toggle_reserve() {
+                    tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
+                }
+            },
+        ),
+    )
+}
+
+/// The capture-exclusion row: Rune applies the display affinity itself.
+fn capture_row(state: &SettingsWindowState) -> El {
+    components::settings_row(
+        "Hide from screenshots",
+        "Keep the notch out of screen captures and recordings",
+        components::switch(
+            "capture-toggle",
+            "Hide from screenshots",
+            state.exclude_from_capture,
+            |s: &mut SettingsWindowState, _tx| {
+                s.toggle_capture_exclusion();
+            },
+        ),
+    )
+}
+
+/// The Appearance section: silhouette and surface.
+fn appearance_section(state: &SettingsWindowState) -> El {
+    section("Appearance", vec![shape_row(state), surface_row(state)])
+}
+
+/// The Window section: monitor, reservation, login and capture.
+fn window_section(state: &SettingsWindowState) -> El {
+    section(
+        "Window",
+        vec![
+            monitor_row(state),
+            reserve_row(state),
+            startup_row(state),
+            capture_row(state),
+        ],
+    )
+}
+
+/// The About section: version and licence.
+fn about_section() -> El {
+    section(
+        "About",
+        vec![components::settings_row(
+            "Openotch",
+            "MIT licensed · github.com/ItsAakif/openotch",
+            text("0.1.0")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_FAINT),
+        )],
+    )
 }
 
 /// Build the settings window's view.
@@ -592,106 +587,20 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
         .padding(tokens::SETTINGS_PADDING)
         .gap(tokens::SETTINGS_SECTION_GAP)
         .fill(tokens::SURFACE_BASE)
+        .child(header())
         .child(
             col()
-                .gap(tokens::CONTENT_GAP)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
                 .child(
-                    text("Settings")
-                        .font(type_::TITLE)
-                        .color(tokens::TEXT_PRIMARY),
-                )
-                .child(
-                    text("Openotch")
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
-        )
-        .child(
-            col()
-                .gap(tokens::CONTENT_GAP)
-                .child(section_label("Shape"))
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .child(shape_button(
-                            "settings-shape-notch",
-                            "Notch",
-                            Shape::Notch,
-                            state.shape == Shape::Notch,
-                        ))
-                        .child(shape_button(
-                            "settings-shape-island",
-                            "Island",
-                            Shape::Island,
-                            state.shape == Shape::Island,
-                        )),
-                ),
-        )
-        .child(
-            col()
-                .gap(tokens::CONTENT_GAP)
-                .child(section_label("Appearance"))
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .min_h(tokens::CONTROL_HEIGHT)
-                        .items_center()
-                        .child(
-                            text("Surface")
-                                .font(type_::LABEL)
-                                .color(tokens::TEXT_PRIMARY),
-                        )
-                        .child(surface_button(
-                            "surface-black",
-                            "Black",
-                            Surface::Black,
-                            state.surface == Surface::Black,
-                        ))
-                        .child(surface_button(
-                            "surface-graphite",
-                            "Graphite",
-                            Surface::Graphite,
-                            state.surface == Surface::Graphite,
-                        ))
-                        .child(surface_button(
-                            "surface-glass",
-                            "Glass",
-                            Surface::Glass,
-                            state.surface == Surface::Glass,
-                        )),
-                ),
-        )
-        .child(
-            col()
-                .gap(tokens::CONTENT_GAP)
-                .child(section_label("Window"))
-                .child(
-                    row()
-                        .gap(tokens::CONTENT_GAP)
-                        .min_h(tokens::CONTROL_HEIGHT)
-                        .child(
-                            text("Launch at login")
-                                .font(type_::LABEL)
-                                .color(tokens::TEXT_PRIMARY),
-                        )
-                        .child(startup_toggle(state)),
-                )
-                .child(reserve_row(state))
-                .child(capture_row(state))
-                .child(monitor_row(state)),
-        )
-        .child(
-            row()
-                .gap(tokens::CONTENT_GAP)
-                .child(
-                    text("About")
-                        .font(type_::LABEL)
-                        .color(tokens::TEXT_SECONDARY),
-                )
-                .child(
-                    text("Openotch")
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
+                    col()
+                        .w_full()
+                        .gap(tokens::SETTINGS_SECTION_GAP)
+                        .child(appearance_section(state))
+                        .child(window_section(state))
+                        .child(about_section()),
                 ),
         )
 }
@@ -841,8 +750,16 @@ mod tests {
             "the settings window has a Glass surface selector"
         );
         assert!(
-            has_text(&rt, "Appearance"),
+            has_text(&rt, "APPEARANCE"),
             "the surface controls sit in an Appearance section"
+        );
+        assert!(
+            has_text(&rt, "WINDOW"),
+            "the window controls sit in a Window section"
+        );
+        assert!(
+            has_text(&rt, "ABOUT"),
+            "the about row sits in an About section"
         );
         assert!(
             has_text(&rt, "Surface"),
@@ -876,7 +793,62 @@ mod tests {
             has_text(&rt, "Keep the notch out of screen captures and recordings"),
             "the capture row carries its description"
         );
-        assert!(has_text(&rt, "Off"), "launch at login starts off");
+    }
+
+    #[test]
+    fn view_exposes_the_header_sections_and_switch_geometry() {
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState::default(),
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        assert!(
+            has_text(&rt, "Openotch"),
+            "the header carries the product name"
+        );
+        assert!(
+            has_text(&rt, "Settings · v0.1.0"),
+            "the header carries the settings version line"
+        );
+        assert!(has_text(&rt, "0.1.0"), "the About row carries the version");
+        assert!(
+            has_text(&rt, "MIT licensed · github.com/ItsAakif/openotch"),
+            "the About row carries the licence and repository"
+        );
+
+        let startup = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("startup-toggle"))
+            .expect("the launch-at-login switch lays out");
+        assert_eq!(startup.role, "switch");
+        assert_eq!(startup.label.as_deref(), Some("Launch at login"));
+        assert!(startup.focusable, "the switch is keyboard focusable");
+        assert!(
+            (startup.rect[2] - tokens::SWITCH_WIDTH).abs() < 0.5,
+            "switch width {}",
+            startup.rect[2]
+        );
+        assert!(
+            (startup.rect[3] - tokens::SWITCH_HEIGHT).abs() < 0.5,
+            "switch height {}",
+            startup.rect[3]
+        );
+
+        let selected = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("settings-shape-notch"))
+            .expect("the selected shape segment lays out");
+        assert_eq!(
+            selected.fill,
+            tokens::PILL_BONE,
+            "the selected segment uses the bone fill"
+        );
     }
 
     /// Whether any element in `rt` renders exactly `wanted`.
@@ -925,7 +897,6 @@ mod tests {
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
-        assert!(has_text(&rt, "On"), "the control shows the new state");
     }
 
     #[test]
@@ -951,7 +922,7 @@ mod tests {
         let about = rt
             .elements()
             .into_iter()
-            .find(|element| element.text.as_deref() == Some("About"))
+            .find(|element| element.text.as_deref() == Some("ABOUT"))
             .map(|element| element.rect[1] + element.rect[3])
             .expect("the About row lays out");
         assert!(
@@ -999,7 +970,6 @@ mod tests {
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
-        assert!(has_text(&rt, "On"), "the control shows the new state");
 
         let (x, y) = rt.find("capture-toggle").expect("capture toggle");
         rt.pointer_down(x, y);
@@ -1240,7 +1210,6 @@ mod tests {
             })
         );
         assert!(rx.try_recv().is_err(), "exactly one settings message");
-        assert!(has_text(&rt, "On"), "the control shows the new state");
         assert_eq!(appbar.calls(), vec![true]);
     }
 

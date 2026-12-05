@@ -5,10 +5,15 @@
 //! means every tab shares the same radii, fills and motion, and no slice view
 //! carries a raw colour or pixel value. All values come from [`crate::tokens`].
 
+use std::rc::Rc;
+
 use rune::tok::{motion, type_};
-use rune::{Color, El, Icon, el, icon, row, text};
+use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 
 use crate::tokens;
+
+/// Type-erased callback for one segment press in a [`segmented`] control.
+type SelectFn<S> = Rc<dyn Fn(&mut S, usize)>;
 
 /// A raised panel card: 14 pt radius, a 1 px 8% outline and 12 pt inner padding.
 ///
@@ -29,6 +34,170 @@ pub fn tile(fill: Color) -> El {
     el().radius(tokens::TILE_RADIUS)
         .fill(fill)
         .padding(tokens::TILE_PADDING)
+}
+
+/// The square brand tile in the settings header: raised fill, hairline rim and a
+/// glyph in primary text.
+pub fn brand_tile(glyph: &'static Icon) -> El {
+    el().size(tokens::SETTINGS_BRAND_SIZE, tokens::SETTINGS_BRAND_SIZE)
+        .radius(tokens::SETTINGS_BRAND_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .center()
+        .child(icon(glyph, tokens::SETTINGS_BRAND_GLYPH).color(tokens::TEXT_PRIMARY))
+}
+
+/// An uppercase settings section label in secondary text.
+pub fn section_label(label: &str) -> El {
+    text(label.to_uppercase())
+        .font(tokens::SETTINGS_SECTION_TEXT)
+        .color(tokens::TEXT_SECONDARY)
+}
+
+/// One settings row: a bold title and secondary description on the left, and the
+/// caller's control right-aligned at a fixed 40 pt minimum height.
+pub fn settings_row(title: &str, description: &str, control: El) -> El {
+    row()
+        .w_full()
+        .min_h(tokens::SETTINGS_ROW_HEIGHT)
+        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
+        .items_center()
+        .justify_between()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+                .child(
+                    text(title)
+                        .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                        .color(tokens::TEXT_PRIMARY),
+                )
+                .child(
+                    text(description)
+                        .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                        .color(tokens::TEXT_SECONDARY)
+                        .wrap(),
+                ),
+        )
+        .child(control)
+}
+
+/// A 1 px hairline used between settings rows.
+pub fn hairline() -> El {
+    el().w_full().h(tokens::SEPARATOR_HEIGHT).fill(tokens::RIM)
+}
+
+/// One choice in a [`segmented`] control.
+#[derive(Clone, Copy, Debug)]
+pub struct Segment {
+    /// Stable element key used by tests and accessibility.
+    pub key: &'static str,
+    /// The visible label.
+    pub label: &'static str,
+    /// Whether this segment is the current choice.
+    pub selected: bool,
+    /// Whether the segment can be pressed.
+    pub enabled: bool,
+}
+
+/// A row of segmented pills with the selected segment filled bone.
+///
+/// The caller's callback receives the pressed segment index. A disabled segment
+/// keeps its key and label, is not focusable and takes no press.
+pub fn segmented<S: 'static>(items: &[Segment], on_select: impl Fn(&mut S, usize) + 'static) -> El {
+    let on_select: SelectFn<S> = Rc::new(on_select);
+    let mut track = row()
+        .gap(tokens::SEGMENTED_GAP)
+        .padding(tokens::SEGMENTED_PADDING)
+        .radius(tokens::SEGMENTED_RADIUS)
+        .fill(tokens::SURFACE_RAISED);
+    for (index, item) in items.iter().enumerate() {
+        let select = Rc::clone(&on_select);
+        track = track.child(segment(item, move |s: &mut S| select(s, index)));
+    }
+    track
+}
+
+/// Build one segment button inside a [`segmented`] control.
+fn segment<S: 'static>(item: &Segment, on_press: impl Fn(&mut S) + 'static) -> El {
+    let fill = if item.selected {
+        tokens::PILL_BONE
+    } else {
+        tokens::TRANSPARENT
+    };
+    let color = if !item.enabled {
+        tokens::TEXT_FAINT
+    } else if item.selected {
+        tokens::PILL_INK
+    } else {
+        tokens::TEXT_SECONDARY
+    };
+    let mut button = el()
+        .key(item.key)
+        .px(tokens::SEGMENTED_ITEM_PADDING)
+        .min_h(tokens::SEGMENTED_ITEM_HEIGHT)
+        .radius(tokens::SEGMENTED_ITEM_RADIUS)
+        .fill(fill)
+        .center()
+        .motion(motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .role("button")
+        .label_static(item.label)
+        .checked(item.selected)
+        .focusable(item.enabled);
+    if item.enabled {
+        button = button.on_press(on_press);
+        if !item.selected {
+            button = button.hover(tokens::RAIL_HOVER);
+        }
+    } else {
+        button = button.disabled(true);
+    }
+    button.child(
+        text(item.label)
+            .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+            .color(color),
+    )
+}
+
+/// An iOS-style 44 x 26 switch with an animated 22 pt knob.
+///
+/// The whole track is one keyboard-focusable `switch` target; the caller's
+/// callback receives the press and the transaction so it can arm a wake.
+pub fn switch<S: 'static>(
+    key: &'static str,
+    label: &'static str,
+    checked: bool,
+    on_toggle: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let track_fill = if checked {
+        tokens::ACCENT_CYAN
+    } else {
+        tokens::SURFACE_HOVER
+    };
+    let knob_x = if checked { tokens::SWITCH_TRAVEL } else { 0.0 };
+    el().key(key)
+        .size(tokens::SWITCH_WIDTH, tokens::SWITCH_HEIGHT)
+        .radius(tokens::SWITCH_RADIUS)
+        .fill(track_fill)
+        .motion(motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .role("switch")
+        .label_static(label)
+        .checked(checked)
+        .focusable(true)
+        .on_press_tx(move |s: &mut S, tx: &mut Tx| on_toggle(s, tx))
+        .child(
+            el().size(tokens::SWITCH_KNOB_SIZE, tokens::SWITCH_KNOB_SIZE)
+                .radius(tokens::SWITCH_KNOB_RADIUS)
+                .fill(tokens::PILL_BONE)
+                .absolute(tokens::SWITCH_INSET, tokens::SWITCH_INSET)
+                .offset(knob_x, 0.0)
+                .offset_motion(motion::SNAPPY),
+        )
 }
 
 /// A 28 x 28 coloured icon chip with an 8 pt radius and a tinted fill.
@@ -151,7 +320,7 @@ pub fn progress_bar(fraction: f32, width: f32, accent: Color) -> El {
 
 /// A 1 px hairline separator inset inside a card.
 pub fn separator() -> El {
-    el().w_full().h(tokens::SEPARATOR_HEIGHT).fill(tokens::RIM)
+    hairline()
 }
 
 /// The dashed empty/add card: a 14 pt radius, a faint fill and a dashed outline.
@@ -222,6 +391,7 @@ fn clamp_fraction(fraction: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{Cx, Env, Runtime, col};
 
     #[test]
     fn progress_fraction_clamps_and_handles_zero_duration() {
@@ -230,5 +400,124 @@ mod tests {
         assert_eq!(progress_fraction(300, 225), 1.0);
         assert_eq!(progress_fraction(f32::MAX as u64, 1), 1.0);
         assert_eq!(clamp_fraction(f32::NAN), 0.0);
+    }
+
+    /// State used by the component interaction tests below.
+    #[derive(Default)]
+    struct ToggleState {
+        on: bool,
+    }
+
+    fn switch_view(state: &ToggleState, _cx: &mut Cx<ToggleState>) -> El {
+        col().size(120.0, 60.0).padding(8.0).child(switch(
+            "sw",
+            "Wi-Fi",
+            state.on,
+            |s: &mut ToggleState, _tx| s.on = !s.on,
+        ))
+    }
+
+    #[test]
+    fn switch_is_44_by_26_and_toggles() {
+        let mut rt = Runtime::new(
+            ToggleState::default(),
+            switch_view,
+            (120.0, 60.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sw"))
+            .expect("the switch lays out");
+        assert_eq!(element.role, "switch");
+        assert_eq!(element.label.as_deref(), Some("Wi-Fi"));
+        assert!(
+            (element.rect[2] - 44.0).abs() < 0.5,
+            "width {}",
+            element.rect[2]
+        );
+        assert!(
+            (element.rect[3] - 26.0).abs() < 0.5,
+            "height {}",
+            element.rect[3]
+        );
+        assert!(element.focusable);
+
+        let (x, y) = rt.find("sw").expect("switch");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(rt.state.on, "a press toggles the switch");
+    }
+
+    /// State used by the segmented control test.
+    #[derive(Default)]
+    struct ChoiceState {
+        index: usize,
+    }
+
+    fn segmented_view(state: &ChoiceState, _cx: &mut Cx<ChoiceState>) -> El {
+        col().size(240.0, 60.0).child(segmented(
+            &[
+                Segment {
+                    key: "seg-a",
+                    label: "Alpha",
+                    selected: state.index == 0,
+                    enabled: true,
+                },
+                Segment {
+                    key: "seg-b",
+                    label: "Beta",
+                    selected: state.index == 1,
+                    enabled: true,
+                },
+                Segment {
+                    key: "seg-c",
+                    label: "Gamma",
+                    selected: false,
+                    enabled: false,
+                },
+            ],
+            |s: &mut ChoiceState, index| s.index = index,
+        ))
+    }
+
+    #[test]
+    fn segmented_fills_the_selection_and_ignores_disabled_items() {
+        let mut rt = Runtime::new(
+            ChoiceState::default(),
+            segmented_view,
+            (240.0, 60.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let selected = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("seg-a"))
+            .expect("the selected segment lays out");
+        assert_eq!(selected.fill, tokens::PILL_BONE);
+        let disabled = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("seg-c"))
+            .expect("the disabled segment lays out");
+        assert!(!disabled.focusable, "a disabled segment takes no focus");
+
+        let (x, y) = rt.find("seg-b").expect("second segment");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.index, 1, "a press reports its segment index");
+
+        let (x, y) = rt.find("seg-c").expect("disabled segment");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.index, 1, "a disabled segment changes nothing");
     }
 }

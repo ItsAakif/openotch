@@ -49,6 +49,13 @@ pub const CALCULATOR: Icon = Icon {
     body: r#"<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
 };
 
+/// The Openotch notch wordmark used by the settings header tile.
+pub const WORDMARK: Icon = Icon {
+    name: "openotch-wordmark",
+    view: 24.0,
+    body: r#"<path d="M2 5h20a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4a6 6 0 0 0-12 0H2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" fill="currentColor"/>"#,
+};
+
 /// The settings entry point.
 pub const GEAR: Icon = Icon {
     name: "openotch-gear",

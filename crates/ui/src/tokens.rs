@@ -278,6 +278,59 @@ pub const SETTINGS_HEIGHT: f32 = 468.0;
 pub const SETTINGS_PADDING: f32 = 20.0;
 /// Vertical gap between settings sections in points.
 pub const SETTINGS_SECTION_GAP: f32 = 16.0;
+/// Gap between a settings section label and its first row, in points.
+pub const SETTINGS_LABEL_GAP: f32 = 4.0;
+/// Minimum height of one settings row in points.
+pub const SETTINGS_ROW_HEIGHT: f32 = 40.0;
+/// Gap between a settings row's title and its description, in points.
+pub const SETTINGS_ROW_TEXT_GAP: f32 = 2.0;
+/// Gap between a settings row's text and its right-aligned control, in points.
+pub const SETTINGS_ROW_CONTROL_GAP: f32 = 12.0;
+/// Size of the settings header's brand tile in points.
+pub const SETTINGS_BRAND_SIZE: f32 = 36.0;
+/// Corner radius of the settings header brand tile in points.
+pub const SETTINGS_BRAND_RADIUS: f32 = 10.0;
+/// Glyph size inside the settings header brand tile in points.
+pub const SETTINGS_BRAND_GLYPH: f32 = 22.0;
+/// Uppercase settings section label: 11 pt at 600 weight with 0.5 pt tracking.
+pub const SETTINGS_SECTION_TEXT: TextStyle = TextStyle::new(11.0, 600.0).tracking(0.5);
+/// Settings header title: 18 pt at 650 weight.
+pub const SETTINGS_HEADER_TEXT: TextStyle = TextStyle::new(18.0, 650.0);
+/// Settings row title: 13 pt at 600 weight.
+pub const SETTINGS_ROW_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+/// Settings row description: 12 pt at 450 weight.
+pub const SETTINGS_ROW_DESCRIPTION_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
+
+/// Outer radius of a settings segmented control in points.
+pub const SEGMENTED_RADIUS: f32 = 10.0;
+/// Inner padding of a settings segmented control in points.
+pub const SEGMENTED_PADDING: f32 = 3.0;
+/// Gap between settings segments in points.
+pub const SEGMENTED_GAP: f32 = 2.0;
+/// Height of one settings segment in points.
+pub const SEGMENTED_ITEM_HEIGHT: f32 = 26.0;
+/// Corner radius of one settings segment in points.
+pub const SEGMENTED_ITEM_RADIUS: f32 = 8.0;
+/// Horizontal padding inside one settings segment in points.
+pub const SEGMENTED_ITEM_PADDING: f32 = 10.0;
+
+/// Width of an iOS-style settings switch in points.
+pub const SWITCH_WIDTH: f32 = 44.0;
+/// Height of an iOS-style settings switch in points.
+pub const SWITCH_HEIGHT: f32 = 26.0;
+/// Corner radius of the settings switch track in points.
+pub const SWITCH_RADIUS: f32 = 13.0;
+/// Diameter of the settings switch knob in points.
+pub const SWITCH_KNOB_SIZE: f32 = 22.0;
+/// Corner radius of the settings switch knob in points.
+pub const SWITCH_KNOB_RADIUS: f32 = 11.0;
+/// Inset of the settings switch knob from the track edge in points.
+pub const SWITCH_INSET: f32 = 2.0;
+/// Travel of the settings switch knob when on, in points.
+pub const SWITCH_TRAVEL: f32 = SWITCH_WIDTH - 2.0 * SWITCH_INSET - SWITCH_KNOB_SIZE;
+
+/// Press scale for settings switches and segments, matching the design motion token.
+pub const PRESS_SCALE: f32 = 0.98;
 
 /// Top gap for the Notch, which sits flush with the display edge, in points.
 pub const NOTCH_TOP_GAP: f32 = 0.0;
