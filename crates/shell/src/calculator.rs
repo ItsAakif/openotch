@@ -7,7 +7,7 @@
 //! also owns its Rune pane: the keypad mutates the calculator through
 //! [`CalculatorHost`], so the shell only wires the tab and the state.
 
-use openotch_ui::rune::tok::type_;
+use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, col, el, row, text};
 use openotch_ui::tokens;
 
@@ -315,25 +315,33 @@ impl CalcKey {
 
 /// One calculator key: a token-only control with an accessible name.
 ///
-/// Every key is at least [`tokens::CONTROL_HEIGHT`] tall. The `=` key uses the
-/// hover fill so the primary action reads without a second accent hue.
+/// Every key is at least [`tokens::CONTROL_HEIGHT`] tall. Operator keys carry a
+/// soft cyan tint and `=` is the one solid cyan key, so the primary action reads
+/// without inventing a second accent hue.
 fn calc_key<S: CalculatorHost>(key: &'static str, label: &'static str, action: CalcKey) -> El {
-    let fill = if action == CalcKey::Equals {
-        tokens::SURFACE_HOVER
-    } else {
-        tokens::SURFACE_RAISED
+    let (fill, color) = match action {
+        CalcKey::Equals => (tokens::ACCENT_CYAN, tokens::PILL_INK),
+        CalcKey::Operator(_) => (
+            tokens::ACCENT_CYAN.alpha(tokens::CHIP_TINT_ALPHA),
+            tokens::ACCENT_CYAN,
+        ),
+        _ => (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY),
     };
     el().key(key)
         .grow(1.0)
         .min_h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
+        .radius(tokens::CALC_KEY_RADIUS)
         .fill(fill)
         .center()
+        .hover(tokens::KEY_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(label)
         .focusable(true)
         .on_press(move |s: &mut S| action.apply(s.calculator_mut()))
-        .child(text(label).font(type_::LABEL).color(tokens::TEXT_PRIMARY))
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(0.98)
+        .child(text(label).font(tokens::PILL_TEXT).color(color))
 }
 
 /// One four-column keypad row.

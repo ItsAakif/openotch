@@ -30,6 +30,11 @@ pub const SURFACE_HOVER: Color = Color {
     a: 1.0,
 };
 
+/// The default raised card fill: an alias of [`SURFACE_RAISED`].
+pub const CARD_FILL: Color = SURFACE_RAISED;
+/// The default hover, row and tile fill: an alias of [`SURFACE_HOVER`].
+pub const CARD_FILL_HOVER: Color = SURFACE_HOVER;
+
 /// Opaque Graphite body: `#1C1C1D` in sRGB (`0.011_612_2` linear).
 pub const GRAPHITE_BASE: Color = Color {
     r: 0.011_612_2,
@@ -110,6 +115,137 @@ pub const RIM: Color = Color {
     a: 0.18,
 };
 
+/// The 1 px card outline: primary text `#EFEDE8` at 8% alpha.
+pub const CARD_BORDER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.08,
+};
+
+/// The dashed "empty" card outline: primary text `#EFEDE8` at 28% alpha.
+pub const DASH_BORDER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.28,
+};
+
+/// The faint fill behind a dashed empty card: `#0B0B0C` at 28% alpha.
+pub const DASH_FILL: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.28,
+};
+
+/// Progress and slider tracks: primary text `#EFEDE8` at 12% alpha.
+pub const TRACK: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.12,
+};
+
+/// Subtle hover wash for icon buttons and rail targets: `#EFEDE8` at 6% alpha.
+pub const RAIL_HOVER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.06,
+};
+
+/// Unselected rail glyphs: primary text `#EFEDE8` at 55% alpha.
+pub const RAIL_IDLE: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.55,
+};
+
+/// Hover wash for raised tiles: primary text `#EFEDE8` at 4% alpha.
+pub const TILE_HOVER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.04,
+};
+
+/// Hover wash for calculator keys: primary text `#EFEDE8` at 6% alpha.
+pub const KEY_HOVER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.06,
+};
+
+/// The cyan state accent: `#5BD7E8` in sRGB / `0.1046, 0.6795, 0.8070` linear.
+pub const ACCENT_CYAN: Color = Color {
+    r: 0.104_616_5,
+    g: 0.679_542_5,
+    b: 0.806_952_3,
+    a: 1.0,
+};
+
+/// The blue semantic accent: `#5AA9FF` in sRGB / `0.1022, 0.3968, 1.0000` linear.
+pub const ACCENT_BLUE: Color = Color {
+    r: 0.102_241_7,
+    g: 0.396_755_2,
+    b: 1.0,
+    a: 1.0,
+};
+
+/// The purple semantic accent: `#B57BFF` in sRGB / `0.4621, 0.1981, 1.0000` linear.
+pub const ACCENT_PURPLE: Color = Color {
+    r: 0.462_077,
+    g: 0.198_069_3,
+    b: 1.0,
+    a: 1.0,
+};
+
+/// The green semantic accent: `#53D769` in sRGB / `0.0865, 0.6795, 0.1413` linear.
+pub const ACCENT_GREEN: Color = Color {
+    r: 0.086_500_5,
+    g: 0.679_542_5,
+    b: 0.141_263_3,
+    a: 1.0,
+};
+
+/// The amber semantic accent: `#FFB454` in sRGB / `1.0000, 0.4564, 0.0887` linear.
+pub const ACCENT_AMBER: Color = Color {
+    r: 1.0,
+    g: 0.456_411,
+    b: 0.088_655_6,
+    a: 1.0,
+};
+
+/// The danger accent: `#FF6B6B` in sRGB / `1.0000, 0.1470, 0.1470` linear.
+pub const ACCENT_RED: Color = Color {
+    r: 1.0,
+    g: 0.147_027_3,
+    b: 0.147_027_3,
+    a: 1.0,
+};
+
+/// Ink text on a bone pill or cyan key: `#141416` in sRGB / `0.0070, 0.0070, 0.0080` linear.
+pub const PILL_INK: Color = Color {
+    r: 0.006_995_4,
+    g: 0.006_995_4,
+    b: 0.008_023_2,
+    a: 1.0,
+};
+
+/// Bone fill for primary pills and the large media action: `#EFEDE8`.
+pub const PILL_BONE: Color = TEXT_PRIMARY;
+
+/// A fully transparent fill for ghost controls.
+pub const TRANSPARENT: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
+
 /// Width of the collapsed Island in points.
 pub const PILL_WIDTH: f32 = 132.0;
 /// Height of the collapsed Island in points.
@@ -156,23 +292,44 @@ pub const HOVER_LEAVE_DELAY_MS: u64 = 250;
 pub const RIM_WIDTH: f32 = 1.0;
 /// Vertical gap between the open notch's text lines in points.
 pub const CONTENT_GAP: f32 = 8.0;
+/// Gap between the panel's rail and content card in points.
+pub const PANEL_GAP: f32 = 6.0;
+/// Gap between lines inside a raised panel card in points.
+pub const CARD_GAP: f32 = 8.0;
 
-/// The large countdown value in the open panel: 34 pt at 600 weight.
-pub const TIMER_TEXT: TextStyle = TextStyle::new(34.0, 600.0);
+/// The large countdown value in the open panel: 30 pt Geist Mono at 600 weight.
+///
+/// The ring is 112 pt across with a 3 pt stroke, so the ~90 pt `25:00` line
+/// keeps a clear margin inside the ring at the 500 x 250 panel size.
+pub const TIMER_TEXT: TextStyle = TextStyle::new(30.0, 600.0).mono();
 
-/// The large calculator value: the same hero scale as the timer, so the digits
-/// stay legible without inventing a new type size.
-pub const CALC_VALUE_TEXT: TextStyle = TIMER_TEXT;
+/// The large calculator value: 34 pt Geist Mono at 600 weight, so the keypad
+/// display stays legible without inheriting the timer's ring-fitted size.
+pub const CALC_VALUE_TEXT: TextStyle = TextStyle::new(34.0, 600.0).mono();
 
-/// Width of the calculator keypad column in points. The rest of the pane is the
+/// A short card title: 14 pt at 650 weight.
+pub const CARD_TITLE_TEXT: TextStyle = TextStyle::new(14.0, 650.0);
+/// A panel title: 15 pt at 650 weight.
+pub const PANEL_TITLE_TEXT: TextStyle = TextStyle::new(15.0, 650.0);
+/// A compact system value: 16 pt Geist Mono at 600 weight, tabular. The memory
+/// value (`0.0 / 0.0 GB`) is twelve characters and must fit a third of the card.
+pub const TILE_VALUE_TEXT: TextStyle = TextStyle::new(16.0, 600.0).mono();
+/// A small caption: 11 pt at 500 weight.
+pub const CAPTION_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// Pill button text: 12 pt at 600 weight.
+pub const PILL_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+
+/// Width of the calculator keypad column in points. The rest of the card is the
 /// display; the four columns then divide this width evenly.
 pub const CALC_KEYPAD_WIDTH: f32 = 220.0;
-/// Gap between calculator keys in points. A 4 pt gap keeps all five 32 pt rows
-/// inside the 178 pt pane below the tab rail.
-pub const CALC_KEY_GAP: f32 = 4.0;
+/// Gap between calculator keys in points. Two points keep five 32 pt rows inside
+/// the 168 pt card content height without losing the key separation.
+pub const CALC_KEY_GAP: f32 = 2.0;
+/// Corner radius of one calculator key in points.
+pub const CALC_KEY_RADIUS: f32 = 10.0;
 
-/// The media position/duration line: 13 pt at 600 weight, tabular-feeling.
-pub const MEDIA_TIME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+/// The media position/duration line: 12 pt Geist Mono at 500 weight, tabular.
+pub const MEDIA_TIME_TEXT: TextStyle = TextStyle::new(12.0, 500.0).mono();
 
 /// Corner radius of inline controls (buttons) in points.
 pub const CONTROL_RADIUS: f32 = 8.0;
@@ -182,21 +339,112 @@ pub const CONTROL_PADDING: f32 = 8.0;
 pub const CONTROL_HEIGHT: f32 = 32.0;
 
 /// Padding inside the open panel in points.
-pub const PANEL_PADDING: f32 = 16.0;
+pub const PANEL_PADDING: f32 = 12.0;
+/// Corner radius of the raised content card in points.
+pub const CARD_RADIUS: f32 = 14.0;
+/// Inner padding of the raised content card in points.
+pub const CARD_PADDING: f32 = 12.0;
+/// Reduced vertical inner padding for the calculator card, which needs every
+/// point of the five-key-row height inside the 250 pt panel.
+pub const CARD_PADDING_TIGHT: f32 = 8.0;
+/// Width of the card's outline hairline in points.
+pub const CARD_BORDER_WIDTH: f32 = 1.0;
+
 /// Width of one icon-only tab button in points.
 pub const TAB_BUTTON_WIDTH: f32 = 40.0;
-/// Height of one icon-only tab button in points.
-pub const TAB_BUTTON_HEIGHT: f32 = 32.0;
+/// Height of one icon-only tab button in points: the 36 pt hit target.
+pub const TAB_BUTTON_HEIGHT: f32 = 36.0;
 /// Horizontal gap between tab buttons in points.
-pub const TAB_GAP: f32 = 8.0;
+pub const TAB_GAP: f32 = 6.0;
 /// Size of an icon inside a tab or icon-only button in points.
 pub const ICON_SIZE: f32 = 18.0;
+/// Diameter of the selected-tab dot in points.
+pub const TAB_DOT_SIZE: f32 = 3.0;
+/// Gap between a tab glyph and its dot in points.
+pub const TAB_DOT_GAP: f32 = 2.0;
+
+/// Size of a coloured icon chip in points.
+pub const ICON_CHIP_SIZE: f32 = 28.0;
+/// Corner radius of a coloured icon chip in points.
+pub const ICON_CHIP_RADIUS: f32 = 8.0;
+/// Size of the glyph inside a coloured icon chip in points.
+pub const ICON_CHIP_GLYPH: f32 = 16.0;
+/// Size of a small icon chip used inside clipboard rows in points.
+pub const SMALL_CHIP_SIZE: f32 = 24.0;
+/// Corner radius of a small icon chip in points.
+pub const SMALL_CHIP_RADIUS: f32 = 7.0;
+/// Size of the glyph inside a small icon chip in points.
+pub const SMALL_CHIP_GLYPH: f32 = 14.0;
+/// Alpha applied to a semantic accent for an icon chip's fill.
+pub const CHIP_TINT_ALPHA: f32 = 0.18;
+
+/// Height of a fully rounded pill button in points.
+pub const BUTTON_PILL_HEIGHT: f32 = 32.0;
+/// Corner radius of a fully rounded pill button in points.
+pub const BUTTON_PILL_RADIUS: f32 = 16.0;
+/// Horizontal padding inside a pill button in points.
+pub const BUTTON_PILL_PADDING: f32 = 12.0;
+
+/// Height of a small chip label in points.
+pub const CHIP_LABEL_HEIGHT: f32 = 24.0;
+/// Corner radius of a small chip label in points.
+pub const CHIP_LABEL_RADIUS: f32 = 12.0;
+/// Gap between a chip glyph and its label in points.
+pub const CHIP_LABEL_GAP: f32 = 6.0;
+/// Size of a chip label glyph in points.
+pub const CHIP_LABEL_GLYPH: f32 = 14.0;
+
+/// Height of a progress bar in points.
+pub const PROGRESS_HEIGHT: f32 = 4.0;
+/// Corner radius of a progress bar in points.
+pub const PROGRESS_RADIUS: f32 = 2.0;
+/// Height of a hairline separator in points.
+pub const SEPARATOR_HEIGHT: f32 = 1.0;
+
+/// Diameter of the timer ring in points. The 112 pt box leaves the 30 pt
+/// countdown a clear margin inside the 3 pt cyan stroke.
+pub const TIMER_RING_SIZE: f32 = 112.0;
+/// Stroke width of the timer ring in points.
+pub const TIMER_RING_WIDTH: f32 = 3.0;
+
+/// Width of the media progress track in points (the card's text column).
+pub const MEDIA_PROGRESS_WIDTH: f32 = 376.0;
+/// Size of the media album-art placeholder in points.
+pub const MEDIA_ART_SIZE: f32 = 64.0;
+/// Corner radius of the media album-art placeholder in points.
+pub const MEDIA_ART_RADIUS: f32 = 12.0;
+/// Glyph size inside the media album-art placeholder in points.
+pub const MEDIA_ART_GLYPH: f32 = 28.0;
+
+/// Corner radius of a system or controls tile in points.
+pub const TILE_RADIUS: f32 = 12.0;
+/// Inner padding of a system or controls tile in points.
+pub const TILE_PADDING: f32 = 12.0;
+/// Gap between a tile's header and its value in points.
+pub const TILE_GAP: f32 = 8.0;
+
+/// Width of the vertical volume track in the Controls tab, in points.
+pub const VOLUME_TRACK_WIDTH: f32 = 40.0;
+/// Height of the vertical volume track in the Controls tab, in points.
+pub const VOLUME_TRACK_HEIGHT: f32 = 74.0;
+/// Corner radius of the vertical volume track in points.
+pub const VOLUME_TRACK_RADIUS: f32 = 10.0;
+/// The master-volume scale's maximum, so a 0-100 percent value maps to a fill.
+pub const VOLUME_MAX_PERCENT: f32 = 100.0;
+
+/// Dash length of a dashed empty card in points.
+pub const DASH_ON: f32 = 5.0;
+/// Gap length between dashes of an empty card in points.
+pub const DASH_OFF: f32 = 4.0;
+
 /// Height of one label/value row in the panel in points.
 pub const ROW_HEIGHT: f32 = 36.0;
 /// Height of one clipboard list row in points.
-pub const LIST_ROW_HEIGHT: f32 = 28.0;
+pub const LIST_ROW_HEIGHT: f32 = 32.0;
 /// Vertical gap between clipboard list rows in points.
 pub const LIST_ROW_GAP: f32 = 4.0;
+/// Corner radius of a clipboard list row in points.
+pub const LIST_ROW_RADIUS: f32 = 10.0;
 /// Corner radius of a clipboard list chip in points.
 pub const CHIP_RADIUS: f32 = 6.0;
 

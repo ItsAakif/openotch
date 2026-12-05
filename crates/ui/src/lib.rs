@@ -5,6 +5,7 @@
 //! facade so no slice or app carries raw colours, radii, spacing or SVG bodies.
 
 pub use rune;
+pub mod components;
 pub mod fonts;
 pub mod icons;
 pub mod tokens;

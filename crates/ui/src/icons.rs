@@ -104,3 +104,31 @@ pub const PAUSE: Icon = Icon {
     view: 24.0,
     body: r#"<rect x="7" y="5" width="3.5" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="3.5" height="14" rx="1" fill="currentColor"/>"#,
 };
+
+/// Processor load on the System tab.
+pub const CPU: Icon = Icon {
+    name: "openotch-cpu",
+    view: 24.0,
+    body: r#"<rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="10" width="4" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4v3M15 4v3M9 17v3M15 17v3M4 9h3M4 15h3M17 9h3M17 15h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Memory use on the System tab.
+pub const MEMORY: Icon = Icon {
+    name: "openotch-memory",
+    view: 24.0,
+    body: r#"<rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Battery charge on the System tab.
+pub const BATTERY: Icon = Icon {
+    name: "openotch-battery",
+    view: 24.0,
+    body: r#"<rect x="3" y="8" width="16" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M21 11v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="11" width="6" height="3" rx="1" fill="currentColor"/>"#,
+};
+
+/// Display brightness, used by the disabled brightness tile.
+pub const BRIGHTNESS: Icon = Icon {
+    name: "openotch-brightness",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};

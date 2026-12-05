@@ -9,6 +9,7 @@ pub mod calculator;
 pub mod clipboard;
 pub mod media;
 pub mod notch;
+pub mod panel;
 pub mod settings_window;
 pub mod system;
 pub mod timer;
