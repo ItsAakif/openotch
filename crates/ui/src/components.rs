@@ -15,7 +15,8 @@ use crate::tokens;
 /// Type-erased callback for one segment press in a [`segmented`] control.
 type SelectFn<S> = Rc<dyn Fn(&mut S, usize)>;
 
-/// A raised panel card: 14 pt radius, a 1 px 8% outline and 12 pt inner padding.
+/// A raised panel card: 10 pt radius (concentric with the panel), a 1 px 8%
+/// outline and 12 pt inner padding.
 ///
 /// The caller supplies the raised fill for the active [`crate::tokens`] surface
 /// preset, so the same card shape works for Black, Graphite and Glass.
@@ -34,6 +35,14 @@ pub fn tile(fill: Color) -> El {
     el().radius(tokens::TILE_RADIUS)
         .fill(fill)
         .padding(tokens::TILE_PADDING)
+}
+
+/// A tile washed with a semantic accent across its whole surface.
+///
+/// The 12% tint sits under the 28 pt icon plate, so the tile reads as one
+/// coloured object instead of a grey card with a small chip.
+pub fn tinted_tile(tint: Color) -> El {
+    tile(tint.alpha(tokens::TILE_TINT_ALPHA))
 }
 
 /// The square brand tile in the settings header: raised fill, hairline rim and a
@@ -172,10 +181,12 @@ pub fn switch<S: 'static>(
     checked: bool,
     on_toggle: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
-    let track_fill = if checked {
-        tokens::ACCENT_CYAN
+    // On is a neutral bone track with an ink knob; off is a grey track with a
+    // bone knob. The track never uses the state accent.
+    let (track_fill, knob_fill) = if checked {
+        (tokens::PILL_BONE, tokens::PILL_INK)
     } else {
-        tokens::SURFACE_HOVER
+        (tokens::SURFACE_HOVER, tokens::PILL_BONE)
     };
     let knob_x = if checked { tokens::SWITCH_TRAVEL } else { 0.0 };
     el().key(key)
@@ -193,7 +204,7 @@ pub fn switch<S: 'static>(
         .child(
             el().size(tokens::SWITCH_KNOB_SIZE, tokens::SWITCH_KNOB_SIZE)
                 .radius(tokens::SWITCH_KNOB_RADIUS)
-                .fill(tokens::PILL_BONE)
+                .fill(knob_fill)
                 .absolute(tokens::SWITCH_INSET, tokens::SWITCH_INSET)
                 .offset(knob_x, 0.0)
                 .offset_motion(motion::SNAPPY),
@@ -332,7 +343,10 @@ pub fn dashed_card() -> El {
         .padding(tokens::CARD_PADDING)
 }
 
-/// A designed empty state: a tinted icon chip, a short title and one hint line.
+/// A designed empty state: an illustration plate above a title and one hint line.
+///
+/// Stacking the plate over two centred text lines keeps the title and hint from
+/// reading as one run-on sentence, and leaves add/disabled states distinct.
 pub fn empty_card(
     glyph: &'static Icon,
     tint: Color,
@@ -340,23 +354,27 @@ pub fn empty_card(
     hint: &'static str,
 ) -> El {
     dashed_card().w_full().grow(1.0).center().child(
-        row()
-            .gap(tokens::CARD_GAP)
+        col()
             .items_center()
             .justify_center()
-            .child(icon_chip(glyph, tint))
+            .gap(tokens::CARD_GAP)
+            .child(empty_plate(glyph, tint))
             .child(
-                row()
-                    .gap(tokens::CHIP_LABEL_GAP)
-                    .items_center()
-                    .child(
-                        text(title)
-                            .font(tokens::CARD_TITLE_TEXT)
-                            .color(tokens::TEXT_PRIMARY),
-                    )
-                    .child(text(hint).font(type_::BODY).color(tokens::TEXT_SECONDARY)),
-            ),
+                text(title)
+                    .font(tokens::TITLE_TEXT)
+                    .color(tokens::TEXT_PRIMARY),
+            )
+            .child(text(hint).font(type_::BODY).color(tokens::TEXT_SECONDARY)),
     )
+}
+
+/// The 40 pt illustration plate above an empty state's title.
+pub fn empty_plate(glyph: &'static Icon, tint: Color) -> El {
+    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+        .radius(tokens::EMPTY_PLATE_RADIUS)
+        .fill(tint.alpha(tokens::TILE_TINT_ALPHA))
+        .center()
+        .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(tint))
 }
 
 /// The fill overlay a pill shows on hover: a dark wash on bone, a light wash on
@@ -434,6 +452,11 @@ mod tests {
             .expect("the switch lays out");
         assert_eq!(element.role, "switch");
         assert_eq!(element.label.as_deref(), Some("Wi-Fi"));
+        assert_eq!(
+            element.fill,
+            tokens::SURFACE_HOVER,
+            "an off switch uses the neutral grey track"
+        );
         assert!(
             (element.rect[2] - 44.0).abs() < 0.5,
             "width {}",
@@ -449,8 +472,32 @@ mod tests {
         let (x, y) = rt.find("sw").expect("switch");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        rt.frame(0.0);
+        rt.frame(1.0);
         assert!(rt.state.on, "a press toggles the switch");
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("sw"))
+            .expect("the switch lays out");
+        assert_eq!(
+            element.fill,
+            tokens::PILL_BONE,
+            "an on switch uses the neutral bone track, never the accent"
+        );
+    }
+
+    #[test]
+    fn card_and_tile_radii_are_concentric_with_the_panel() {
+        assert_eq!(
+            tokens::PANEL_RADIUS - tokens::PANEL_PADDING,
+            tokens::CARD_RADIUS,
+            "the card radius must follow the panel edge minus its padding"
+        );
+        assert_eq!(
+            tokens::TILE_RADIUS,
+            tokens::CARD_RADIUS,
+            "tiles share the card's 10 pt radius"
+        );
     }
 
     /// State used by the segmented control test.

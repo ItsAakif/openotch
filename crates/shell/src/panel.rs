@@ -48,12 +48,14 @@ pub(crate) fn view(state: &NotchState) -> El {
         .child(card.child(content))
 }
 
-/// The top icon rail: six transparent tab targets, a selected dot and the live
-/// Settings entry point on the right.
+/// The top icon rail: six transparent tab targets spread across the card's full
+/// width, a selected dot and the live Settings entry point on the right.
 fn tab_rail(state: &NotchState) -> El {
-    let tabs = row()
-        .gap(tokens::TAB_GAP)
+    let mut tabs = row()
+        .w_full()
+        .min_h(tokens::TAB_BUTTON_HEIGHT)
         .items_center()
+        .justify_between()
         .role("tablist")
         .label_static("Panel")
         .orientation(Orientation::Horizontal)
@@ -99,22 +101,19 @@ fn tab_rail(state: &NotchState) -> El {
             PanelTab::Calculator,
             state.panel == PanelTab::Calculator,
         ));
-    let settings = if state.settings_window.is_some() {
-        open_settings_button()
-    } else {
-        el()
-    };
-    row()
-        .w_full()
-        .min_h(tokens::TAB_BUTTON_HEIGHT)
-        .items_center()
-        .child(el().grow(1.0))
-        .child(tabs)
-        .child(row().grow(1.0).justify_end().items_center().child(settings))
+    // The live-only Settings pill joins the same evenly spaced row. Headless
+    // runs leave it out entirely, so the six tabs reach both card edges.
+    if state.settings_window.is_some() {
+        tabs = tabs.child(open_settings_button());
+    }
+    tabs
 }
 
 /// One icon-only tab. No filled pill: selected is bright with a 3 pt dot, idle
 /// is 55% grey, and the dot fades with `motion::SNAPPY` when the tab changes.
+///
+/// The dot is out of flow, so the icon stays centred whether the dot is shown
+/// or invisible and never shifts up to make room for it.
 fn tab_button(
     key: &'static str,
     glyph: &'static Icon,
@@ -127,6 +126,8 @@ fn tab_button(
     } else {
         tokens::RAIL_IDLE
     };
+    let dot_x = (tokens::TAB_BUTTON_WIDTH - tokens::TAB_DOT_SIZE) / 2.0;
+    let dot_y = tokens::TAB_BUTTON_HEIGHT - tokens::TAB_DOT_SIZE - tokens::TAB_DOT_BOTTOM;
     el().key(key)
         .size(tokens::TAB_BUTTON_WIDTH, tokens::TAB_BUTTON_HEIGHT)
         .radius(tokens::CONTROL_RADIUS)
@@ -140,19 +141,15 @@ fn tab_button(
         .on_press(move |s: &mut NotchState| s.panel = tab)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(0.98)
+        .child(icon(glyph, tokens::ICON_SIZE).color(color))
         .child(
-            col()
-                .gap(tokens::TAB_DOT_GAP)
-                .items_center()
-                .justify_center()
-                .child(icon(glyph, tokens::ICON_SIZE).color(color))
-                .child(
-                    el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
-                        .radius(tokens::TAB_DOT_SIZE / 2.0)
-                        .fill(tokens::TEXT_PRIMARY)
-                        .opacity(if selected { 1.0 } else { 0.0 })
-                        .opacity_motion(motion::SNAPPY),
-                ),
+            el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
+                .radius(tokens::TAB_DOT_SIZE / 2.0)
+                .fill(tokens::TEXT_PRIMARY)
+                .absolute(dot_x, dot_y)
+                .opacity(if selected { 1.0 } else { 0.0 })
+                .opacity_motion(motion::SNAPPY)
+                .offset_motion(motion::SNAPPY),
         )
 }
 
@@ -336,7 +333,7 @@ fn media_panel(state: &NotchState) -> El {
                 .child(
                     text(state.media.title.clone())
                         .key("media-title")
-                        .font(tokens::CARD_TITLE_TEXT)
+                        .font(tokens::MEDIA_TITLE_TEXT)
                         .color(tokens::TEXT_PRIMARY)
                         .truncate(),
                 )
@@ -453,7 +450,6 @@ fn system_panel(state: &NotchState) -> El {
             state.system.cpu_label(),
             &icons::CPU,
             tokens::ACCENT_BLUE,
-            state.surface.hover(),
         ))
         .child(system_tile(
             "system-memory",
@@ -461,7 +457,6 @@ fn system_panel(state: &NotchState) -> El {
             state.system.memory_label(),
             &icons::MEMORY,
             tokens::ACCENT_PURPLE,
-            state.surface.hover(),
         ))
         .child(system_tile(
             "system-battery",
@@ -469,20 +464,18 @@ fn system_panel(state: &NotchState) -> El {
             state.system.battery_label(),
             &icons::BATTERY,
             tokens::ACCENT_GREEN,
-            state.surface.hover(),
         ))
 }
 
-/// One System tile: a tinted icon chip, a label and a big tabular value.
+/// One System tile: a whole-tile wash, a 28 pt icon plate, a label and a value.
 fn system_tile(
     key: &'static str,
     label: &'static str,
     value: String,
     glyph: &'static Icon,
     tint: Color,
-    fill: Color,
 ) -> El {
-    components::tile(fill).grow(1.0).h_full().child(
+    components::tinted_tile(tint).grow(1.0).h_full().child(
         col()
             .w_full()
             .h_full()
@@ -527,7 +520,7 @@ fn volume_tile(state: &NotchState) -> El {
     let fraction = f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT;
     let fill_height =
         (tokens::VOLUME_TRACK_HEIGHT * fraction.clamp(0.0, 1.0)).max(tokens::RIM_WIDTH);
-    components::tile(state.surface.hover())
+    components::tinted_tile(state.accent)
         .grow(1.0)
         .h_full()
         .child(
@@ -620,7 +613,7 @@ fn mute_tile(state: &NotchState) -> El {
     } else {
         (&icons::MUTE, "Mute")
     };
-    components::tile(state.surface.hover())
+    components::tinted_tile(tokens::ACCENT_AMBER)
         .key("mute-toggle")
         .grow(1.0)
         .h_full()

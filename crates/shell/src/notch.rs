@@ -12,7 +12,6 @@ use std::time::Duration;
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::clock;
 use openotch_platform::media::MediaCommand;
-use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, is_headless, text};
 use openotch_ui::{fonts, tokens};
 use serde::{Deserialize, Serialize};
@@ -420,7 +419,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         Visibility::Collapsed => col().child(
             text(state.clock_label.clone())
                 .key("clock")
-                .font(type_::BODY)
+                .font(tokens::CLOCK_TEXT)
                 .color(tokens::TEXT_PRIMARY),
         ),
     };
@@ -432,9 +431,17 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         // every click outside it passes through the full-display host.
         .hit()
         .fill(state.surface.base())
-        .border(tokens::RIM_WIDTH, tokens::RIM)
+        // A top-lit 22% rim fading to 4% at the bottom, a 1 px 28% top lip
+        // over it, and one analytic shadow make the silhouette read as a
+        // physical object in every state.
+        .border_gradient(tokens::RIM_WIDTH, tokens::RIM_TOP, tokens::RIM_BOTTOM)
+        .shadow(
+            tokens::SHAPE_SHADOW_Y,
+            tokens::SHAPE_SHADOW_BLUR,
+            tokens::SHAPE_SHADOW,
+        )
         .center()
-        .motion(motion::SNAPPY)
+        .motion(tokens::SHAPE_OPEN_SPRING)
         .hover_delays(
             Duration::from_millis(tokens::HOVER_OPEN_DELAY_MS),
             Duration::from_millis(tokens::HOVER_LEAVE_DELAY_MS),
@@ -449,6 +456,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                 tx.animated();
             }
         })
+        .child(top_lip(state.shape, metrics))
         .child(content);
 
     let shape = match state.shape {
@@ -463,6 +471,21 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         .justify_start()
         .pt(metrics.top_gap)
         .child(shape)
+}
+
+/// The 1 px top lip: a top-only border pinned over the shape's gradient rim.
+///
+/// The rim and the lip cannot share one element's border, so the lip is an
+/// out-of-flow child that takes no layout space and keeps the same corners.
+fn top_lip(shape: Shape, metrics: NotchMetrics) -> El {
+    let lip = el()
+        .key("notch-lip")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .border_sides([tokens::RIM_WIDTH, 0.0, 0.0, 0.0], tokens::TOP_LIP);
+    match shape {
+        Shape::Notch => lip.corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Island => lip.radius(metrics.radius),
+    }
 }
 
 /// The Rune application specification, including every snapshot scene.
@@ -722,6 +745,52 @@ mod tests {
                 top_gap: 6.0,
             }
         );
+    }
+
+    #[test]
+    fn shape_has_a_gradient_rim_and_a_top_lip() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for shape in [Shape::Notch, Shape::Island] {
+            let mut rt = Runtime::new(
+                NotchState {
+                    shape,
+                    ..Default::default()
+                },
+                view,
+                viewport,
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+
+            let notch = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("notch"))
+                .expect("the shape lays out");
+            assert_eq!(
+                notch.border_color,
+                Some(tokens::RIM_TOP),
+                "{shape:?} must use the warm top of the gradient rim"
+            );
+
+            let lip = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("notch-lip"))
+                .expect("the top lip lays out");
+            assert_eq!(
+                lip.border_color,
+                Some(tokens::TOP_LIP),
+                "{shape:?} must draw the 1 px top lip"
+            );
+            assert!(
+                (lip.rect[2] - notch.rect[2]).abs() < 0.5
+                    && (lip.rect[3] - notch.rect[3]).abs() < 0.5,
+                "{shape:?} lip {:?} must cover the shape {:?}",
+                lip.rect,
+                notch.rect
+            );
+        }
     }
 
     #[test]
@@ -1275,6 +1344,14 @@ mod tests {
 
         assert_eq!(key_text(&rt, "media-title").as_deref(), Some("Track"));
         assert_eq!(key_text(&rt, "media-artist").as_deref(), Some("Artist"));
+        let title = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("media-title"))
+            .expect("the media title lays out");
+        let title_style = title.text_style.expect("the title resolves its type");
+        assert_eq!(title_style.size, tokens::MEDIA_TITLE_TEXT.size);
+        assert_eq!(title_style.weight, tokens::MEDIA_TITLE_TEXT.weight);
         assert_eq!(
             key_text(&rt, "media-position").as_deref(),
             Some("1:03 / 3:45")
@@ -1580,6 +1657,51 @@ mod tests {
                 "{key} must stay inside the panel"
             );
         }
+    }
+
+    #[test]
+    fn type_scale_uses_mono_for_time_and_sans_for_system_words() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(NotchState::default(), view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let clock = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("clock"))
+            .expect("the collapsed clock lays out");
+        let clock_style = clock.text_style.expect("the clock resolves its type");
+        assert_eq!(clock_style.size, tokens::CLOCK_TEXT.size);
+        assert_eq!(clock_style.weight, tokens::CLOCK_TEXT.weight);
+        let clock_family = clock_style.family.as_deref().unwrap_or_default();
+        assert!(
+            clock_family.contains("Mono"),
+            "the clock is tabular mono so its digits never jitter, got {clock_family}"
+        );
+
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::System,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let memory = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("system-memory"))
+            .expect("the memory value lays out");
+        let value_style = memory.text_style.expect("the value resolves its type");
+        assert_eq!(value_style.size, tokens::TILE_VALUE_TEXT.size);
+        assert_eq!(value_style.weight, tokens::TILE_VALUE_TEXT.weight);
+        let value_family = value_style.family.as_deref().unwrap_or_default();
+        assert!(
+            !value_family.contains("Mono"),
+            "system words use the proportional UI face, got {value_family}"
+        );
     }
 
     #[test]

@@ -3,8 +3,8 @@
 //! Rune colours are linear sRGB with straight alpha, so each colour below is the
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
 
-use rune::Color;
 use rune::tok::TextStyle;
+use rune::{Color, Spring};
 
 /// Base surface behind the notch content: `#0B0B0C` in sRGB.
 pub const SURFACE_BASE: Color = Color {
@@ -113,6 +113,41 @@ pub const RIM: Color = Color {
     g: 0.846_873_2,
     b: 0.806_952_3,
     a: 0.18,
+};
+
+/// Top of the shape's 1 px gradient rim: `#EFEDE8` at 22% alpha.
+///
+/// The rim runs from this warm edge at the top to [`RIM_BOTTOM`] at the
+/// bottom, so the surface reads as a lit object instead of a flat rectangle.
+pub const RIM_TOP: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.22,
+};
+
+/// Bottom of the shape's 1 px gradient rim: `#EFEDE8` at 4% alpha.
+pub const RIM_BOTTOM: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.04,
+};
+
+/// The 1 px top lip drawn inside the rim: `#EFEDE8` at 28% alpha.
+pub const TOP_LIP: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.28,
+};
+
+/// The one analytic outer shadow under the shape: black at 35% alpha.
+pub const SHAPE_SHADOW: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.35,
 };
 
 /// The 1 px card outline: primary text `#EFEDE8` at 8% alpha.
@@ -337,6 +372,17 @@ pub const NOTCH_TOP_GAP: f32 = 0.0;
 /// Top gap for the floating Island in points.
 pub const ISLAND_TOP_GAP: f32 = 6.0;
 
+/// The shape's opening spring: response 0.42 s, damping 0.82.
+///
+/// `Spring::new` takes a duration and a bounce, and `bounce = 1 - damping`, so
+/// the design's response/damping pair is the const form `0.42 / 0.18`.
+pub const SHAPE_OPEN_SPRING: Spring = Spring::new(0.42, 0.18);
+
+/// Vertical offset of the shape's analytic outer shadow in points.
+pub const SHAPE_SHADOW_Y: f32 = 8.0;
+/// Blur radius of the shape's analytic outer shadow in points.
+pub const SHAPE_SHADOW_BLUR: f32 = 24.0;
+
 /// Delay before a hover opens the shape, in milliseconds.
 pub const HOVER_OPEN_DELAY_MS: u64 = 120;
 /// Delay before a hover that left collapses the shape, in milliseconds.
@@ -360,13 +406,22 @@ pub const TIMER_TEXT: TextStyle = TextStyle::new(30.0, 600.0).mono();
 /// display stays legible without inheriting the timer's ring-fitted size.
 pub const CALC_VALUE_TEXT: TextStyle = TextStyle::new(34.0, 600.0).mono();
 
+/// The type scale's display line: 22 pt at 650 weight.
+pub const DISPLAY_TEXT: TextStyle = TextStyle::new(22.0, 650.0);
+/// The type scale's title line: 16 pt at 600 weight.
+pub const TITLE_TEXT: TextStyle = TextStyle::new(16.0, 600.0);
+/// The collapsed clock: 14 pt Geist Mono at 600 weight, tabular so digits do not jitter.
+pub const CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 600.0).mono();
+/// The now-playing track title: 20 pt at 650 weight.
+pub const MEDIA_TITLE_TEXT: TextStyle = TextStyle::new(20.0, 650.0);
+
 /// A short card title: 14 pt at 650 weight.
 pub const CARD_TITLE_TEXT: TextStyle = TextStyle::new(14.0, 650.0);
-/// A panel title: 15 pt at 650 weight.
-pub const PANEL_TITLE_TEXT: TextStyle = TextStyle::new(15.0, 650.0);
-/// A compact system value: 16 pt Geist Mono at 600 weight, tabular. The memory
-/// value (`0.0 / 0.0 GB`) is twelve characters and must fit a third of the card.
-pub const TILE_VALUE_TEXT: TextStyle = TextStyle::new(16.0, 600.0).mono();
+/// A panel title: 16 pt at 600 weight.
+pub const PANEL_TITLE_TEXT: TextStyle = TITLE_TEXT;
+/// A compact system value: 16 pt proportional at 600 weight. Words and units
+/// read as text; the clock, timer and calculator stay on the mono face.
+pub const TILE_VALUE_TEXT: TextStyle = TextStyle::new(16.0, 600.0);
 /// A small caption: 11 pt at 500 weight.
 pub const CAPTION_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
 /// Pill button text: 12 pt at 600 weight.
@@ -394,7 +449,9 @@ pub const CONTROL_HEIGHT: f32 = 32.0;
 /// Padding inside the open panel in points.
 pub const PANEL_PADDING: f32 = 12.0;
 /// Corner radius of the raised content card in points.
-pub const CARD_RADIUS: f32 = 14.0;
+///
+/// The card is concentric with the 22 pt panel edge: 22 - 12 pt padding = 10.
+pub const CARD_RADIUS: f32 = 10.0;
 /// Inner padding of the raised content card in points.
 pub const CARD_PADDING: f32 = 12.0;
 /// Reduced vertical inner padding for the calculator card, which needs every
@@ -413,6 +470,8 @@ pub const TAB_GAP: f32 = 6.0;
 pub const ICON_SIZE: f32 = 18.0;
 /// Diameter of the selected-tab dot in points.
 pub const TAB_DOT_SIZE: f32 = 3.0;
+/// Distance from the tab button's bottom edge to the selected dot in points.
+pub const TAB_DOT_BOTTOM: f32 = 2.0;
 /// Gap between a tab glyph and its dot in points.
 pub const TAB_DOT_GAP: f32 = 2.0;
 
@@ -430,6 +489,15 @@ pub const SMALL_CHIP_RADIUS: f32 = 7.0;
 pub const SMALL_CHIP_GLYPH: f32 = 14.0;
 /// Alpha applied to a semantic accent for an icon chip's fill.
 pub const CHIP_TINT_ALPHA: f32 = 0.18;
+/// Alpha applied to a semantic accent for a whole-tile wash.
+pub const TILE_TINT_ALPHA: f32 = 0.12;
+
+/// Size of the illustration plate above an empty state's title in points.
+pub const EMPTY_PLATE_SIZE: f32 = 40.0;
+/// Corner radius of the empty-state illustration plate in points.
+pub const EMPTY_PLATE_RADIUS: f32 = 12.0;
+/// Glyph size inside the empty-state illustration plate in points.
+pub const EMPTY_PLATE_GLYPH: f32 = 20.0;
 
 /// Height of a fully rounded pill button in points.
 pub const BUTTON_PILL_HEIGHT: f32 = 32.0;
@@ -470,7 +538,7 @@ pub const MEDIA_ART_RADIUS: f32 = 12.0;
 pub const MEDIA_ART_GLYPH: f32 = 28.0;
 
 /// Corner radius of a system or controls tile in points.
-pub const TILE_RADIUS: f32 = 12.0;
+pub const TILE_RADIUS: f32 = 10.0;
 /// Inner padding of a system or controls tile in points.
 pub const TILE_PADDING: f32 = 12.0;
 /// Gap between a tile's header and its value in points.
