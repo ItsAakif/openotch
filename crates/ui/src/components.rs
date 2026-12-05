@@ -131,8 +131,9 @@ pub fn icon_button(glyph: &'static Icon) -> El {
 /// A 4 pt progress track with an accent fill whose width animates on change.
 ///
 /// `fraction` is clamped to `0.0..=1.0` and `width` is the laid-out track width
-/// in points, so the fill needs no percentage sizing.
-pub fn progress_bar(fraction: f32, width: f32) -> El {
+/// in points, so the fill needs no percentage sizing. `accent` is the caller's
+/// state accent: the Windows accent live, [`tokens::ACCENT_CYAN`] headless.
+pub fn progress_bar(fraction: f32, width: f32, accent: Color) -> El {
     let fraction = clamp_fraction(fraction);
     row()
         .w(width)
@@ -143,7 +144,7 @@ pub fn progress_bar(fraction: f32, width: f32) -> El {
             el().w(width * fraction)
                 .h_full()
                 .radius(tokens::PROGRESS_RADIUS)
-                .fill(tokens::ACCENT_CYAN)
+                .fill(accent)
                 .frame_motion(motion::SNAPPY),
         )
 }

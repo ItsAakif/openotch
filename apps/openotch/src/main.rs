@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{appbar, audio, media, store};
+use openotch_platform::{accent, appbar, audio, media, store};
 use openotch_shell::{
     DisplayChoice, LiveAppBarWriter, MonitorTargets, NotchState, Settings, SettingsWindowState,
     Shape, StartupWriter, app_spec, settings_window, view,
@@ -28,7 +28,7 @@ use openotch_ui::rune::{
     OverlayPlacement, OverlaySpec, RunOptions, WindowOptions, WindowSpec, WindowsWindowOptions,
     is_headless, run_windows_with,
 };
-use openotch_ui::tokens;
+use openotch_ui::{srgb8, tokens};
 
 /// Start the live app as the floating Island instead of the configured shape.
 const ISLAND_FLAG: &str = "--island";
@@ -208,9 +208,15 @@ fn live_window(
         }
     };
     let settings_tx = spawn_settings_writer();
+    // Live runs read the current Windows accent once at startup; DWM failing or
+    // reporting no colour keeps the deterministic cyan default. Headless runs
+    // never reach this path, so their accent stays the default too.
+    let accent_color =
+        accent::windows_accent().map_or(tokens::ACCENT_CYAN, |(r, g, b)| srgb8(r, g, b));
     let state = NotchState {
         shape: settings.shape,
         surface: settings.surface,
+        accent: accent_color,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         ..NotchState::default()

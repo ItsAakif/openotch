@@ -37,7 +37,7 @@ pub(crate) fn view(state: &NotchState) -> El {
         PanelTab::Media => media_panel(state),
         PanelTab::System => system_panel(state),
         PanelTab::Controls => controls_panel(state),
-        PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator),
+        PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
     };
     col()
         .w_full()
@@ -174,7 +174,7 @@ fn open_settings_button() -> El {
         .press_scale(0.98)
 }
 
-/// The Timer tab: a cyan ring around 25:00 and bone/hairline pill controls.
+/// The Timer tab: an accent ring around 25:00 and bone/hairline pill controls.
 fn timer_panel(state: &NotchState) -> El {
     let toggle_label = if state.timer.is_running() {
         "Pause"
@@ -190,7 +190,7 @@ fn timer_panel(state: &NotchState) -> El {
         .child(
             el().size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
                 .radius(tokens::TIMER_RING_SIZE / 2.0)
-                .border(tokens::TIMER_RING_WIDTH, tokens::ACCENT_CYAN)
+                .border(tokens::TIMER_RING_WIDTH, state.accent)
                 .center()
                 .child(
                     text(state.timer.label())
@@ -350,6 +350,7 @@ fn media_panel(state: &NotchState) -> El {
                 .child(components::progress_bar(
                     fraction,
                     tokens::MEDIA_PROGRESS_WIDTH,
+                    state.accent,
                 ))
                 .child(
                     row()
@@ -521,7 +522,7 @@ fn controls_panel(state: &NotchState) -> El {
         .child(brightness_tile())
 }
 
-/// The tall volume card. The cyan fill height is the real 0-100% volume.
+/// The tall volume card. The accent fill height is the real 0-100% volume.
 fn volume_tile(state: &NotchState) -> El {
     let fraction = f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT;
     let fill_height =
@@ -564,7 +565,7 @@ fn volume_tile(state: &NotchState) -> El {
                                 el().w_full()
                                     .h(fill_height)
                                     .radius(tokens::VOLUME_TRACK_RADIUS)
-                                    .fill(tokens::ACCENT_CYAN)
+                                    .fill(state.accent)
                                     .frame_motion(motion::SNAPPY),
                             ),
                     ),

@@ -8,7 +8,7 @@
 //! [`CalculatorHost`], so the shell only wires the tab and the state.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, col, el, row, text};
+use openotch_ui::rune::{Color, El, col, el, row, text};
 use openotch_ui::tokens;
 
 /// The four arithmetic operations on the keypad.
@@ -316,15 +316,17 @@ impl CalcKey {
 /// One calculator key: a token-only control with an accessible name.
 ///
 /// Every key is at least [`tokens::CONTROL_HEIGHT`] tall. Operator keys carry a
-/// soft cyan tint and `=` is the one solid cyan key, so the primary action reads
-/// without inventing a second accent hue.
-fn calc_key<S: CalculatorHost>(key: &'static str, label: &'static str, action: CalcKey) -> El {
+/// soft accent tint and `=` is the one solid accent key, so the primary action
+/// reads without inventing a second accent hue.
+fn calc_key<S: CalculatorHost>(
+    key: &'static str,
+    label: &'static str,
+    action: CalcKey,
+    accent: Color,
+) -> El {
     let (fill, color) = match action {
-        CalcKey::Equals => (tokens::ACCENT_CYAN, tokens::PILL_INK),
-        CalcKey::Operator(_) => (
-            tokens::ACCENT_CYAN.alpha(tokens::CHIP_TINT_ALPHA),
-            tokens::ACCENT_CYAN,
-        ),
+        CalcKey::Equals => (accent, tokens::PILL_INK),
+        CalcKey::Operator(_) => (accent.alpha(tokens::CHIP_TINT_ALPHA), accent),
         _ => (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY),
     };
     el().key(key)
@@ -345,57 +347,72 @@ fn calc_key<S: CalculatorHost>(key: &'static str, label: &'static str, action: C
 }
 
 /// One four-column keypad row.
-fn calc_row<S: CalculatorHost>(keys: [(&'static str, &'static str, CalcKey); 4]) -> El {
+fn calc_row<S: CalculatorHost>(
+    keys: [(&'static str, &'static str, CalcKey); 4],
+    accent: Color,
+) -> El {
     let mut row = row().gap(tokens::CALC_KEY_GAP).w_full();
     for (key, label, action) in keys {
-        row = row.child(calc_key::<S>(key, label, action));
+        row = row.child(calc_key::<S>(key, label, action, accent));
     }
     row
 }
 
 /// The calculator keypad: five 32 pt rows, four columns, all token-sized.
-fn keypad<S: CalculatorHost>() -> El {
+fn keypad<S: CalculatorHost>(accent: Color) -> El {
     col()
         .gap(tokens::CALC_KEY_GAP)
         .w(tokens::CALC_KEYPAD_WIDTH)
-        .child(calc_row::<S>([
-            ("calc-clear", "C", CalcKey::Clear),
-            ("calc-sign", "±", CalcKey::Sign),
-            ("calc-percent", "%", CalcKey::Percent),
-            ("calc-div", "÷", CalcKey::Operator(Operator::Divide)),
-        ]))
-        .child(calc_row::<S>([
-            ("calc-7", "7", CalcKey::Digit(7)),
-            ("calc-8", "8", CalcKey::Digit(8)),
-            ("calc-9", "9", CalcKey::Digit(9)),
-            ("calc-mul", "×", CalcKey::Operator(Operator::Multiply)),
-        ]))
-        .child(calc_row::<S>([
-            ("calc-4", "4", CalcKey::Digit(4)),
-            ("calc-5", "5", CalcKey::Digit(5)),
-            ("calc-6", "6", CalcKey::Digit(6)),
-            ("calc-sub", "−", CalcKey::Operator(Operator::Subtract)),
-        ]))
-        .child(calc_row::<S>([
-            ("calc-1", "1", CalcKey::Digit(1)),
-            ("calc-2", "2", CalcKey::Digit(2)),
-            ("calc-3", "3", CalcKey::Digit(3)),
-            ("calc-add", "+", CalcKey::Operator(Operator::Add)),
-        ]))
+        .child(calc_row::<S>(
+            [
+                ("calc-clear", "C", CalcKey::Clear),
+                ("calc-sign", "±", CalcKey::Sign),
+                ("calc-percent", "%", CalcKey::Percent),
+                ("calc-div", "÷", CalcKey::Operator(Operator::Divide)),
+            ],
+            accent,
+        ))
+        .child(calc_row::<S>(
+            [
+                ("calc-7", "7", CalcKey::Digit(7)),
+                ("calc-8", "8", CalcKey::Digit(8)),
+                ("calc-9", "9", CalcKey::Digit(9)),
+                ("calc-mul", "×", CalcKey::Operator(Operator::Multiply)),
+            ],
+            accent,
+        ))
+        .child(calc_row::<S>(
+            [
+                ("calc-4", "4", CalcKey::Digit(4)),
+                ("calc-5", "5", CalcKey::Digit(5)),
+                ("calc-6", "6", CalcKey::Digit(6)),
+                ("calc-sub", "−", CalcKey::Operator(Operator::Subtract)),
+            ],
+            accent,
+        ))
+        .child(calc_row::<S>(
+            [
+                ("calc-1", "1", CalcKey::Digit(1)),
+                ("calc-2", "2", CalcKey::Digit(2)),
+                ("calc-3", "3", CalcKey::Digit(3)),
+                ("calc-add", "+", CalcKey::Operator(Operator::Add)),
+            ],
+            accent,
+        ))
         .child(
             row()
                 .gap(tokens::CALC_KEY_GAP)
                 .w_full()
                 // A double-width zero closes the four-column row, so `=` lines
                 // up with the other operators and no dead key sits on the grid.
-                .child(calc_key::<S>("calc-0", "0", CalcKey::Digit(0)).grow(2.0))
-                .child(calc_key::<S>("calc-dot", ".", CalcKey::Decimal))
-                .child(calc_key::<S>("calc-eq", "=", CalcKey::Equals)),
+                .child(calc_key::<S>("calc-0", "0", CalcKey::Digit(0), accent).grow(2.0))
+                .child(calc_key::<S>("calc-dot", ".", CalcKey::Decimal, accent))
+                .child(calc_key::<S>("calc-eq", "=", CalcKey::Equals, accent)),
         )
 }
 
 /// The Calculator tab: the large value beside the four-by-five keypad.
-pub(crate) fn view<S: CalculatorHost>(calculator: &CalculatorState) -> El {
+pub(crate) fn view<S: CalculatorHost>(calculator: &CalculatorState, accent: Color) -> El {
     row()
         .w_full()
         .grow(1.0)
@@ -410,7 +427,7 @@ pub(crate) fn view<S: CalculatorHost>(calculator: &CalculatorState) -> El {
                     .truncate(),
             ),
         )
-        .child(keypad::<S>())
+        .child(keypad::<S>(accent))
 }
 
 /// Trim trailing zeros after a decimal point, keeping a bare trailing dot while

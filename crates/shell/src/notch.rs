@@ -175,6 +175,11 @@ pub struct NotchState {
     pub shape: Shape,
     /// Which material preset the notch body uses.
     pub surface: Surface,
+    /// The state accent used for rings, progress, operator keys and volume fill.
+    ///
+    /// Live runs set this from the Windows accent; headless runs keep
+    /// [`tokens::ACCENT_CYAN`] so snapshots stay deterministic.
+    pub accent: Color,
     /// Collapsed or open.
     pub visibility: Visibility,
     /// Whether a click pinned the surface open.
@@ -217,6 +222,7 @@ impl Default for NotchState {
         Self {
             shape: Shape::default(),
             surface: Surface::default(),
+            accent: tokens::ACCENT_CYAN,
             visibility: Visibility::default(),
             pinned: false,
             clock_label: "9:41".to_string(),

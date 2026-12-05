@@ -11,10 +11,12 @@
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
-//! optionally reserves a top-edge strip of the primary monitor's work area.
+//! optionally reserves a top-edge strip of the primary monitor's work area; the
+//! accent reader returns the current Windows accent colour.
 
 #![deny(unsafe_code)]
 
+pub mod accent;
 pub mod appbar;
 pub mod audio;
 pub mod clipboard;

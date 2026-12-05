@@ -18,9 +18,11 @@ serde_json = "1"
 # battery (Power). The audio worker adds the volume media keys through `keybd_event`
 # (KeyboardAndMouse). The named-mutex guard needs Security for `CreateMutexW`'s
 # attribute pointer. The appbar controller needs the Shell message and HiDpi
-# scaling calls. Only the used modules are enabled.
+# scaling calls. The accent reader adds the DWM colourization call. Only the
+# used modules are enabled.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_DataExchange",
