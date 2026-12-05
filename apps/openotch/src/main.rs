@@ -237,6 +237,11 @@ fn live_window(
             exclude_from_capture: settings.exclude_from_capture,
             prewarm: true,
             ..Default::default()
+        })
+        // Live-only: the overlay owns the artwork image cache. Headless window
+        // specs never install this, so their scenes use the detached cache.
+        .setup(|state: &mut NotchState, waker| {
+            state.art_cache = Some(openotch_ui::art::ArtworkCache::new(waker));
         }),
         state,
     );

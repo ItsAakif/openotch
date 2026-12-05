@@ -15,11 +15,42 @@ use openotch_ui::rune::{Color, El, Icon, Orientation, col, el, icon, row, text};
 use openotch_ui::{components, icons, tokens};
 
 use crate::calculator;
-use crate::notch::{NotchState, PanelTab};
+use crate::notch::{NotchState, PanelTab, metrics};
 
 /// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
 /// header and the footer hint without clipping.
 const CLIPBOARD_ROWS: usize = 3;
+
+/// The open Media tab's artwork bleed, drawn behind the rail and content.
+///
+/// Only the Media tab with uploaded art gets a bleed. The full-panel cover is
+/// clipped to the panel's rounded silhouette, then a dominant-colour wash and a
+/// black scrim keep the rail, title and footer legible over bright art. Every
+/// other tab and every headless scene without art returns `None`, so existing
+/// snapshots are unchanged.
+pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
+    if state.panel != PanelTab::Media {
+        return None;
+    }
+    let art = state.art.as_ref()?;
+    let palette = state.palette?;
+    let radius = metrics(state.shape, state.visibility).radius;
+    let pinned = |layer: El| layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    Some(
+        el().key("media-backdrop")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .clip_rounded(radius)
+            .child(pinned(art.el()))
+            .child(pinned(el().fill(openotch_ui::art::accent_tint(
+                palette,
+                tokens::MEDIA_WASH_ALPHA,
+            ))))
+            .child(pinned(el().gradient(
+                tokens::MEDIA_BLEED_SCRIM_TOP,
+                tokens::MEDIA_BLEED_SCRIM_BOTTOM,
+            ))),
+    )
+}
 
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
@@ -358,7 +389,7 @@ fn media_panel(state: &NotchState) -> El {
         .min_h(0.0)
         .gap(tokens::PANEL_GAP)
         .items_center()
-        .child(media_art())
+        .child(media_art(state))
         .child(
             col()
                 .grow(1.0)
@@ -439,8 +470,18 @@ fn media_footer(state: &NotchState) -> El {
         )
 }
 
-/// The 88 pt album placeholder: a blue-to-purple gradient and a music glyph.
-fn media_art() -> El {
+/// The 88 pt album tile: real uploaded artwork when present, otherwise the
+/// blue-to-purple gradient placeholder with a music glyph.
+fn media_art(state: &NotchState) -> El {
+    if let Some(art) = &state.art {
+        return art
+            .el()
+            .key("media-art")
+            .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
+            .radius(tokens::MEDIA_ART_RADIUS)
+            .clip_rounded(tokens::MEDIA_ART_RADIUS)
+            .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER);
+    }
     el().key("media-art")
         .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
         .radius(tokens::MEDIA_ART_RADIUS)

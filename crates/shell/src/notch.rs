@@ -6,14 +6,16 @@
 //! click pins the panel open. The view is pure: it reads state and returns an
 //! element tree, with no I/O and no direct platform access.
 
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::clock;
-use openotch_platform::media::MediaCommand;
+use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, is_headless, text};
-use openotch_ui::{fonts, tokens};
+use openotch_ui::{components, fonts, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -223,6 +225,12 @@ pub struct NotchState {
     pub clipboard: ClipboardHistory,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
+    /// The Rune image cache that owns uploaded album art; `None` headless.
+    pub art_cache: Option<ArtworkCache>,
+    /// The uploaded album-art handle drawn behind the collapsed bar and the bleed.
+    pub art: Option<openotch_ui::art::Artwork>,
+    /// The album art's dominant-colour tint, when [`Self::art`] is present.
+    pub palette: Option<[u8; 3]>,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
     /// The output mute state shown in the Controls tab.
@@ -258,6 +266,9 @@ impl Default for NotchState {
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
             media: MediaState::default(),
+            art_cache: None,
+            art: None,
+            palette: None,
             system: SystemState::default(),
             audio: AudioState::default(),
             calculator: CalculatorState::default(),
@@ -269,6 +280,28 @@ impl Default for NotchState {
             system_next_sample: 0.0,
             settings_window: None,
         }
+    }
+}
+
+impl NotchState {
+    /// Apply one media snapshot, uploading its artwork at most once per track.
+    ///
+    /// The platform worker shares the same `Arc` for repeated snapshots of one
+    /// track, so a one-second refresh uploads nothing and keeps the current
+    /// handle. A different buffer, or no artwork, replaces or clears it. The
+    /// visible [`MediaState`] is applied last so a failed upload still shows the
+    /// track text.
+    pub fn apply_media(&mut self, snapshot: MediaSnapshot) {
+        let (art, palette) = match (&snapshot.artwork, &self.art_cache) {
+            (Some(artwork), Some(cache)) => (
+                Some(cache.upload(artwork.width, artwork.height, artwork.rgba.clone())),
+                Some(artwork.accent),
+            ),
+            _ => (None, None),
+        };
+        self.art = art;
+        self.palette = palette;
+        self.media.apply(snapshot);
     }
 }
 
@@ -454,7 +487,7 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     };
 
     let (body_top, body_bottom) = state.surface.body_gradient();
-    let shape = el()
+    let mut shape = el()
         .key("notch")
         .size(metrics.width, metrics.height)
         // Only this element is a native input region. With OverlayInput::Regions
@@ -479,9 +512,30 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             if step(s, NotchEvent::Press) {
                 tx.animated();
             }
-        })
-        .child(edge_inner(state.shape, metrics))
-        .child(content);
+        });
+
+    // Artwork sits under the edge band and the content: the collapsed cover on
+    // the bar, the Media bleed in the open panel. Both are absent without art,
+    // so the previous surfaces stay byte-identical.
+    match state.visibility {
+        Visibility::Collapsed => {
+            if let Some(cover) = collapsed_cover(state, metrics) {
+                shape = shape.child(cover);
+            }
+        }
+        Visibility::Open => {
+            if let Some(backdrop) = crate::panel::backdrop(state) {
+                shape = shape.child(backdrop);
+            }
+        }
+    }
+    shape = shape.child(edge_inner(state.shape, metrics)).child(content);
+
+    if state.visibility == Visibility::Collapsed
+        && let Some(progress) = collapsed_progress(state, metrics)
+    {
+        shape = shape.child(progress);
+    }
 
     let shape = match state.shape {
         Shape::Notch => shape
@@ -499,6 +553,66 @@ pub fn view(state: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         .justify_start()
         .pt(metrics.top_gap)
         .child(shape)
+}
+
+/// Clip a full-shape layer with the silhouette's own corners.
+fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
+    match shape {
+        Shape::Notch => layer.clip_corners([0.0, 0.0, radius, radius]),
+        Shape::Island => layer.clip_rounded(radius),
+    }
+}
+
+/// The collapsed bar's artwork background: the cover image plus a black scrim.
+///
+/// Both layers are pinned to the full shape and clipped to its silhouette, so
+/// no art leaks past the rounded bottom corners or the flat top edge.
+fn collapsed_cover(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
+    if !state.media.available {
+        return None;
+    }
+    let art = state.art.as_ref()?;
+    let pinned = |layer: El| layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let cover = clip_to_shape(pinned(art.el()), state.shape, metrics.radius);
+    let scrim = clip_to_shape(
+        pinned(el().gradient(
+            tokens::MEDIA_COVER_SCRIM_TOP,
+            tokens::MEDIA_COVER_SCRIM_BOTTOM,
+        )),
+        state.shape,
+        metrics.radius,
+    );
+    Some(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .child(cover)
+            .child(scrim),
+    )
+}
+
+/// The collapsed bar's 2 pt accent progress line at the bottom edge.
+fn collapsed_progress(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
+    if state.media.duration_secs == 0 {
+        return None;
+    }
+    let fraction =
+        components::progress_fraction(state.media.position_secs, state.media.duration_secs);
+    let inset = metrics.radius;
+    let width = (metrics.width - 2.0 * inset).max(0.0);
+    let fill_width = width * fraction;
+    if fill_width <= 0.0 {
+        return None;
+    }
+    Some(
+        el().key("media-progress")
+            .pin(Some(inset), None, Some(inset), Some(0.0))
+            .h(tokens::COLLAPSED_PROGRESS_HEIGHT)
+            .child(
+                el().w(fill_width)
+                    .h_full()
+                    .radius(tokens::COLLAPSED_PROGRESS_HEIGHT / 2.0)
+                    .fill(state.accent),
+            ),
+    )
 }
 
 /// The inner edge band, drawn as a pinned ring inside the shape's own rim.
@@ -534,6 +648,62 @@ fn edge_inner(shape: Shape, metrics: NotchMetrics) -> El {
             ])
             .border(tokens::NOTCH_INNER_WIDTH, tokens::NOTCH_INNER),
     }
+}
+
+/// Generate the deterministic headless artwork fixture: a 32x32 diagonal
+/// teal-to-amber gradient with a soft light disc. It is a scene helper, not a
+/// shipped asset, and is intentionally obvious so no headless run fakes a real
+/// session.
+fn media_fixture_rgba() -> (u32, u32, Arc<[u8]>, [u8; 3]) {
+    const SIZE: u32 = 32;
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let t = (x + y) as f32 / (2.0 * (SIZE - 1) as f32);
+            let mut r = lerp(0x2A, 0xF2, t);
+            let mut g = lerp(0xC8, 0xB4, t);
+            let mut b = lerp(0xC0, 0x4C, t);
+            // A soft light disc low-left, so the cover has a readable subject.
+            let dx = x as f32 - 10.0;
+            let dy = y as f32 - 22.0;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let glow = (1.0 - distance / 15.0).clamp(0.0, 1.0);
+            let lift = glow * glow * 46.0;
+            r = (r + lift).clamp(0.0, 255.0);
+            g = (g + lift).clamp(0.0, 255.0);
+            b = (b + lift).clamp(0.0, 255.0);
+            rgba.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
+        }
+    }
+    (SIZE, SIZE, Arc::from(rgba), [0xF2, 0xB4, 0x4C])
+}
+
+/// Linear interpolation between two 8-bit channel values.
+fn lerp(from: u8, to: u8, t: f32) -> f32 {
+    f32::from(from) + (f32::from(to) - f32::from(from)) * t
+}
+
+/// Configure one of the four headless media scenes.
+fn media_scene(state: &mut NotchState, shape: Shape, visibility: Visibility) {
+    state.shape = shape;
+    state.visibility = visibility;
+    state.pinned = false;
+    state.panel = PanelTab::Media;
+    state.clock_label = "9:41".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.media = MediaState {
+        title: String::from("Headless Fixture"),
+        artist: String::from("Openotch Scene"),
+        playing: true,
+        position_secs: 46,
+        duration_secs: 180,
+        available: true,
+    };
+    let cache = ArtworkCache::detached();
+    let (width, height, rgba, accent) = media_fixture_rgba();
+    state.art = Some(cache.upload(width, height, rgba));
+    state.palette = Some(accent);
+    state.art_cache = Some(cache);
 }
 
 /// The Rune application specification, including every snapshot scene.
@@ -647,6 +817,18 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.media = MediaState::default();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-media-playing", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+            }),
+            ("island-media-playing", |s| {
+                media_scene(s, Shape::Island, Visibility::Open);
+            }),
+            ("notch-media-collapsed", |s| {
+                media_scene(s, Shape::Notch, Visibility::Collapsed);
+            }),
+            ("island-media-collapsed", |s| {
+                media_scene(s, Shape::Island, Visibility::Collapsed);
             }),
             ("notch-system", |s| {
                 s.shape = Shape::Notch;
@@ -1563,6 +1745,7 @@ mod tests {
             position_secs: 63,
             duration_secs: 225,
             available: true,
+            artwork: None,
         };
         assert!(rt.state.media.apply(snapshot));
         rt.invalidate();

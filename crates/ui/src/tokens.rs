@@ -562,6 +562,44 @@ pub const MEDIA_ART_RADIUS: f32 = 16.0;
 /// Glyph size inside the media album-art placeholder in points.
 pub const MEDIA_ART_GLYPH: f32 = 34.0;
 
+/// Top of the collapsed bar's black cover scrim: black at 34% alpha.
+pub const MEDIA_COVER_SCRIM_TOP: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.34,
+};
+/// Bottom of the collapsed bar's black cover scrim: black at 68% alpha.
+pub const MEDIA_COVER_SCRIM_BOTTOM: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.68,
+};
+/// Top of the open Media tab's black bleed scrim: black at 66% alpha.
+///
+/// Stronger than the 50% first cut so the unselected rail glyphs and the
+/// settings gear clear 3:1 over a bright thumbnail; the wash and the 88 pt tile
+/// still show the artwork. The bottom stays at 80% for the footer.
+pub const MEDIA_BLEED_SCRIM_TOP: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.66,
+};
+/// Bottom of the open Media tab's black bleed scrim: black at 80% alpha, so the
+/// footer and transport stay legible.
+pub const MEDIA_BLEED_SCRIM_BOTTOM: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.80,
+};
+/// Alpha of the dominant-colour wash over the open Media bleed.
+pub const MEDIA_WASH_ALPHA: f32 = 0.20;
+/// Height of the collapsed bar's progress line in points.
+pub const COLLAPSED_PROGRESS_HEIGHT: f32 = 2.0;
+
 /// Corner radius of a system or controls tile in points.
 pub const TILE_RADIUS: f32 = 10.0;
 /// Inner padding of a system or controls tile in points.

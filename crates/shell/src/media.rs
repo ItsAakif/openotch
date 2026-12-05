@@ -79,6 +79,7 @@ mod tests {
             position_secs,
             duration_secs,
             available: true,
+            artwork: None,
         }
     }
 

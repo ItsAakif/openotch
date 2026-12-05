@@ -259,7 +259,7 @@ pub fn install_media(overlay: OverlayHandle<NotchState>, snapshots: Receiver<Med
         .spawn(move || {
             for snapshot in snapshots {
                 overlay.update(move |s, _| {
-                    s.media.apply(snapshot);
+                    s.apply_media(snapshot);
                 });
             }
         });
