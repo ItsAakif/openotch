@@ -19,9 +19,11 @@ pub use calculator::{CalculatorState, Operator};
 pub use clipboard::ClipboardHistory;
 pub use media::{MediaState, format_position};
 pub use notch::{
-    NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Surface, Visibility, app_spec,
-    metrics, poll, set_clock, step, view,
+    DisplayChoice, NotchEvent, NotchMetrics, NotchState, PanelTab, Settings, Shape, Surface,
+    Visibility, app_spec, metrics, poll, set_clock, step, view,
 };
-pub use settings_window::{AppBarWriter, LiveAppBarWriter, SettingsWindowState, StartupWriter};
+pub use settings_window::{
+    AppBarWriter, LiveAppBarWriter, MonitorTargets, SettingsWindowState, StartupWriter,
+};
 pub use system::SystemState;
 pub use timer::{TimerState, format_mmss};

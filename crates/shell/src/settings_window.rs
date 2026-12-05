@@ -10,13 +10,60 @@ use std::time::Duration;
 
 use openotch_platform::appbar::AppBarError;
 use openotch_ui::rune::tok::type_;
-use openotch_ui::rune::{AppSpec, Cx, El, OverlayHandle, Tx, col, el, row, text};
+use openotch_ui::rune::{AppSpec, Cx, DisplayTarget, El, OverlayHandle, Tx, col, el, row, text};
 use openotch_ui::{fonts, tokens};
 
-use crate::notch::{NotchState, Settings, Shape, Surface};
+use crate::notch::{DisplayChoice, NotchState, Settings, Shape, Surface};
 
 /// How often the settings window checks a pending top-space worker result.
 const RESERVE_POLL_MS: u64 = 16;
+
+/// The live display targets built from the current displays list.
+///
+/// [`DisplayTarget::Id`] values are only valid for the event-loop session that
+/// produced them, so these are rebuilt on every live launch. Headless runs use
+/// [`Default`], which resolves every choice to the virtual Primary display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorTargets {
+    /// The primary display.
+    pub primary: DisplayTarget,
+    /// The first non-primary display, when the machine has one.
+    pub secondary: Option<DisplayTarget>,
+    /// The display under the pointer.
+    pub follow: DisplayTarget,
+}
+
+impl Default for MonitorTargets {
+    fn default() -> Self {
+        Self {
+            primary: DisplayTarget::Primary,
+            secondary: None,
+            follow: DisplayTarget::UnderPointer,
+        }
+    }
+}
+
+impl MonitorTargets {
+    /// The overlay target for `choice`.
+    ///
+    /// A stale `Secondary` choice falls back to the primary display instead of
+    /// panicking or placing the overlay nowhere.
+    pub fn target_for(&self, choice: DisplayChoice) -> DisplayTarget {
+        match choice {
+            DisplayChoice::Primary => self.primary.clone(),
+            DisplayChoice::Secondary => self
+                .secondary
+                .clone()
+                .unwrap_or_else(|| self.primary.clone()),
+            DisplayChoice::FollowCursor => self.follow.clone(),
+        }
+    }
+
+    /// Whether a secondary display exists, so its button can be enabled.
+    pub fn has_secondary(&self) -> bool {
+        self.secondary.is_some()
+    }
+}
 
 /// Applies a top-space reservation change away from the UI thread.
 ///
@@ -65,6 +112,10 @@ pub struct SettingsWindowState {
     pub shape: Shape,
     /// The notch body surface selected in this window.
     pub surface: Surface,
+    /// The monitor choice selected in this window.
+    pub display: DisplayChoice,
+    /// The live display targets built from the displays list.
+    pub monitors: MonitorTargets,
     /// Whether launch at login is currently on.
     pub launch_at_startup: bool,
     /// Whether a top strip is reserved below the notch.
@@ -117,6 +168,7 @@ impl SettingsWindowState {
             schema: 1,
             shape: self.shape,
             surface: self.surface,
+            display: self.display,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
             exclude_from_capture: self.exclude_from_capture,
@@ -166,6 +218,28 @@ impl SettingsWindowState {
         if let Some(overlay) = &self.overlay {
             // Assign the field directly instead of forwarding another send.
             overlay.update(move |state, _| state.surface = surface);
+        }
+        true
+    }
+
+    /// Select a monitor, persist it once, and point the live overlay at it.
+    ///
+    /// `Secondary` is a no-op when no secondary display exists, so a disabled
+    /// control cannot set an unreachable target. A real change sends at most one
+    /// [`Settings`] message; the overlay receives the resolved target and the
+    /// pointer-follow flag in the same breath.
+    pub fn set_display(&mut self, choice: DisplayChoice) -> bool {
+        if choice == DisplayChoice::Secondary && !self.monitors.has_secondary() {
+            return false;
+        }
+        if self.display == choice {
+            return false;
+        }
+        self.display = choice;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.set_display(self.monitors.target_for(choice));
+            overlay.set_follow_pointer(matches!(choice, DisplayChoice::FollowCursor));
         }
         true
     }
@@ -415,6 +489,83 @@ fn capture_row(state: &SettingsWindowState) -> El {
         .child(capture_toggle(state))
 }
 
+/// One monitor choice. A disabled choice has faint text and no press handler.
+fn monitor_button(
+    key: &'static str,
+    label: &'static str,
+    choice: DisplayChoice,
+    selected: bool,
+    enabled: bool,
+) -> El {
+    let fill = if selected {
+        tokens::SURFACE_HOVER
+    } else {
+        tokens::SURFACE_RAISED
+    };
+    let color = if !enabled {
+        tokens::TEXT_FAINT
+    } else if selected {
+        tokens::TEXT_PRIMARY
+    } else {
+        tokens::TEXT_SECONDARY
+    };
+    let button = el()
+        .key(key)
+        .padding(tokens::CONTROL_PADDING)
+        .min_h(tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(fill)
+        .center()
+        .role("button")
+        .label_static(label)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .checked(selected);
+    let button = if enabled {
+        button.on_press(move |s: &mut SettingsWindowState| {
+            s.set_display(choice);
+        })
+    } else {
+        button
+    };
+    button.child(text(label).font(type_::LABEL).color(color))
+}
+
+/// The monitor row: three choices, with Secondary disabled when absent.
+fn monitor_row(state: &SettingsWindowState) -> El {
+    row()
+        .gap(tokens::CONTENT_GAP)
+        .w_full()
+        .min_h(tokens::CONTROL_HEIGHT)
+        .items_center()
+        .child(
+            text("Monitor")
+                .font(type_::LABEL)
+                .color(tokens::TEXT_PRIMARY),
+        )
+        .child(monitor_button(
+            "monitor-primary",
+            "Primary",
+            DisplayChoice::Primary,
+            state.display == DisplayChoice::Primary,
+            true,
+        ))
+        .child(monitor_button(
+            "monitor-secondary",
+            "Secondary",
+            DisplayChoice::Secondary,
+            state.display == DisplayChoice::Secondary,
+            state.monitors.has_secondary(),
+        ))
+        .child(monitor_button(
+            "monitor-cursor",
+            "Follow cursor",
+            DisplayChoice::FollowCursor,
+            state.display == DisplayChoice::FollowCursor,
+            true,
+        ))
+}
+
 /// The launch-at-login control: a button labelled with the current state.
 fn startup_toggle(state: &SettingsWindowState) -> El {
     let label = if state.launch_at_startup { "On" } else { "Off" };
@@ -526,7 +677,8 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
                         .child(startup_toggle(state)),
                 )
                 .child(reserve_row(state))
-                .child(capture_row(state)),
+                .child(capture_row(state))
+                .child(monitor_row(state)),
         )
         .child(
             row()
@@ -547,7 +699,12 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openotch_ui::rune::{Env, Runtime};
+    use openotch_ui::rune::{Env, NativeDisplayId, Runtime};
+
+    /// A stand-in secondary target; only equality and routing are asserted here.
+    fn fake_secondary() -> DisplayTarget {
+        DisplayTarget::Native(NativeDisplayId::Windows(42))
+    }
 
     #[test]
     fn set_shape_updates_state_and_sends_one_settings() {
@@ -566,6 +723,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Island,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: true,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -596,6 +754,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Island,
                 surface: Surface::Glass,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -625,6 +784,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: true,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -640,6 +800,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -757,6 +918,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: true,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -830,6 +992,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: true,
@@ -853,6 +1016,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -887,6 +1051,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Graphite,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -912,6 +1077,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Glass,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -988,6 +1154,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: true,
                 exclude_from_capture: false,
@@ -1005,6 +1172,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
@@ -1065,6 +1233,7 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: true,
                 exclude_from_capture: false,
@@ -1073,5 +1242,187 @@ mod tests {
         assert!(rx.try_recv().is_err(), "exactly one settings message");
         assert!(has_text(&rt, "On"), "the control shows the new state");
         assert_eq!(appbar.calls(), vec![true]);
+    }
+
+    #[test]
+    fn monitor_targets_map_each_choice_with_primary_fallback() {
+        let targets = MonitorTargets {
+            primary: DisplayTarget::Primary,
+            secondary: Some(fake_secondary()),
+            follow: DisplayTarget::UnderPointer,
+        };
+        assert_eq!(
+            targets.target_for(DisplayChoice::Primary),
+            DisplayTarget::Primary
+        );
+        assert_eq!(
+            targets.target_for(DisplayChoice::Secondary),
+            fake_secondary()
+        );
+        assert_eq!(
+            targets.target_for(DisplayChoice::FollowCursor),
+            DisplayTarget::UnderPointer
+        );
+        assert!(targets.has_secondary());
+
+        let single = MonitorTargets::default();
+        assert!(!single.has_secondary());
+        assert_eq!(
+            single.target_for(DisplayChoice::Secondary),
+            DisplayTarget::Primary,
+            "Secondary falls back to Primary when no second display exists"
+        );
+        assert_eq!(
+            single.target_for(DisplayChoice::FollowCursor),
+            DisplayTarget::UnderPointer
+        );
+    }
+
+    #[test]
+    fn monitor_buttons_send_one_settings_per_real_change() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState {
+                monitors: MonitorTargets {
+                    secondary: Some(fake_secondary()),
+                    ..MonitorTargets::default()
+                },
+                settings_tx: Some(tx),
+                ..SettingsWindowState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert_eq!(rt.state.display, DisplayChoice::Primary);
+
+        // Follow cursor: a real change from Primary.
+        let (x, y) = rt.find("monitor-cursor").expect("follow cursor button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.display, DisplayChoice::FollowCursor);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Black,
+                display: DisplayChoice::FollowCursor,
+                launch_at_startup: false,
+                reserve_space: false,
+                exclude_from_capture: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        // Primary: a real change from Follow cursor.
+        let (x, y) = rt.find("monitor-primary").expect("primary button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.display, DisplayChoice::Primary);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Black,
+                display: DisplayChoice::Primary,
+                launch_at_startup: false,
+                reserve_space: false,
+                exclude_from_capture: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        // Secondary: enabled because a secondary target exists.
+        let (x, y) = rt.find("monitor-secondary").expect("secondary button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.display, DisplayChoice::Secondary);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Settings {
+                schema: 1,
+                shape: Shape::Notch,
+                surface: Surface::Black,
+                display: DisplayChoice::Secondary,
+                launch_at_startup: false,
+                reserve_space: false,
+                exclude_from_capture: false,
+            })
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settings message");
+
+        // Re-pressing the selected choice is a no-op.
+        let (x, y) = rt.find("monitor-secondary").expect("secondary button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(rx.try_recv().is_err(), "no message for a no-op");
+    }
+
+    #[test]
+    fn secondary_monitor_button_is_disabled_without_a_secondary_target() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState {
+                settings_tx: Some(tx),
+                ..SettingsWindowState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("monitor-secondary"))
+            .expect("the disabled control is still laid out");
+        assert_eq!(element.label.as_deref(), Some("Secondary"));
+        assert!(
+            !element.focusable,
+            "a disabled choice must not be keyboard focusable"
+        );
+
+        let (x, y) = rt.find("monitor-secondary").expect("secondary button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.display, DisplayChoice::Primary);
+        assert!(
+            rx.try_recv().is_err(),
+            "a disabled control persists nothing and applies nothing"
+        );
+    }
+
+    #[test]
+    fn view_has_the_three_monitor_buttons() {
+        let viewport = (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT);
+        let mut rt = Runtime::new(
+            SettingsWindowState::default(),
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        assert!(
+            has_text(&rt, "Monitor"),
+            "the monitor row carries its label"
+        );
+        for key in ["monitor-primary", "monitor-secondary", "monitor-cursor"] {
+            assert!(rt.find(key).is_some(), "the settings window has {key}");
+        }
+        assert!(has_text(&rt, "Primary"));
+        assert!(has_text(&rt, "Secondary"));
+        assert!(has_text(&rt, "Follow cursor"));
     }
 }

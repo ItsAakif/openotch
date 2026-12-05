@@ -20,8 +20,8 @@ use std::sync::mpsc::{self, Sender};
 use openotch_platform::instance;
 use openotch_platform::{appbar, audio, media, store};
 use openotch_shell::{
-    LiveAppBarWriter, NotchState, Settings, SettingsWindowState, Shape, StartupWriter, app_spec,
-    settings_window, view,
+    DisplayChoice, LiveAppBarWriter, MonitorTargets, NotchState, Settings, SettingsWindowState,
+    Shape, StartupWriter, app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
@@ -82,7 +82,19 @@ fn main() {
         if headless {
             vec![headless_window(display, settings)]
         } else {
-            vec![live_window(display, settings, settings_at_launch)]
+            // Secondary is the first non-primary display; the id is valid for
+            // this event-loop session only, so it is rebuilt on every launch.
+            let secondary = displays
+                .iter()
+                .find(|display| !display.primary)
+                .and_then(|display| display.id.clone())
+                .map(DisplayTarget::Id);
+            vec![live_window(
+                display,
+                settings,
+                settings_at_launch,
+                secondary,
+            )]
         }
     });
 }
@@ -146,7 +158,29 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 }
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
-fn live_window(display: &Display, settings: Settings, open_settings: bool) -> AnyWindowSpec {
+fn live_window(
+    display: &Display,
+    settings: Settings,
+    open_settings: bool,
+    secondary_target: Option<DisplayTarget>,
+) -> AnyWindowSpec {
+    // Resolve the saved monitor choice against this session's displays. A stale
+    // Secondary choice on a single-monitor machine falls back to Primary.
+    let display_choice = match settings.display {
+        DisplayChoice::Secondary if secondary_target.is_none() => DisplayChoice::Primary,
+        choice => choice,
+    };
+    let primary_target = DisplayTarget::Primary;
+    let follow_target = DisplayTarget::UnderPointer;
+    let display_target = match display_choice {
+        DisplayChoice::Primary => primary_target.clone(),
+        DisplayChoice::Secondary => secondary_target
+            .clone()
+            .unwrap_or_else(|| primary_target.clone()),
+        DisplayChoice::FollowCursor => follow_target.clone(),
+    };
+    let follow_pointer = matches!(display_choice, DisplayChoice::FollowCursor);
+
     // The reservation is live-only: headless exports never touch the work area.
     // A failure is logged and leaves the work area untouched.
     if settings.reserve_space
@@ -190,7 +224,8 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
         )
         .options(OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
-            display: DisplayTarget::Primary,
+            display: display_target,
+            follow_pointer,
             input: OverlayInput::Regions,
             keys: KeyPolicy::None,
             exclude_from_capture: settings.exclude_from_capture,
@@ -218,6 +253,12 @@ fn live_window(display: &Display, settings: Settings, open_settings: bool) -> An
             .state(SettingsWindowState {
                 shape: settings.shape,
                 surface: settings.surface,
+                display: display_choice,
+                monitors: MonitorTargets {
+                    primary: primary_target,
+                    secondary: secondary_target,
+                    follow: follow_target,
+                },
                 launch_at_startup: settings.launch_at_startup,
                 reserve_space: settings.reserve_space,
                 exclude_from_capture: settings.exclude_from_capture,

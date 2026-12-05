@@ -98,6 +98,19 @@ impl Surface {
     }
 }
 
+/// Which monitor the notch overlay is placed on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DisplayChoice {
+    /// The primary display.
+    #[default]
+    Primary,
+    /// The first non-primary display; disabled and resolved to Primary when absent.
+    Secondary,
+    /// The display under the pointer.
+    FollowCursor,
+}
+
 /// Whether the surface is resting closed or showing the open panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Visibility {
@@ -118,6 +131,9 @@ pub struct Settings {
     /// Which material preset the notch body uses.
     #[serde(default)]
     pub surface: Surface,
+    /// Which monitor the notch overlay is placed on.
+    #[serde(default)]
+    pub display: DisplayChoice,
     /// Whether Openotch writes the current user's launch-at-login entry.
     #[serde(default)]
     pub launch_at_startup: bool,
@@ -135,6 +151,7 @@ impl Default for Settings {
             schema: 1,
             shape: Shape::Notch,
             surface: Surface::Black,
+            display: DisplayChoice::Primary,
             launch_at_startup: false,
             reserve_space: false,
             exclude_from_capture: false,
@@ -709,12 +726,49 @@ mod tests {
                 schema: 1,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
                 exclude_from_capture: false,
             }
         );
         assert_eq!(Settings::default().schema, 1, "schema stays at 1");
+    }
+
+    #[test]
+    fn display_defaults_to_primary_and_round_trips() {
+        assert_eq!(
+            Settings::default().display,
+            DisplayChoice::Primary,
+            "monitor selection starts on Primary"
+        );
+
+        let old: Settings = serde_json::from_str(r#"{"schema":1,"shape":"notch"}"#)
+            .expect("an old settings file must still load");
+        assert_eq!(
+            old.display,
+            DisplayChoice::Primary,
+            "a file without display defaults to Primary"
+        );
+
+        let secondary: Settings =
+            serde_json::from_str(r#"{"schema":1,"shape":"notch","display":"secondary"}"#)
+                .expect("a saved Secondary choice must load");
+        assert_eq!(secondary.display, DisplayChoice::Secondary);
+
+        let follow: Settings =
+            serde_json::from_str(r#"{"schema":1,"shape":"notch","display":"followcursor"}"#)
+                .expect("a saved FollowCursor choice must load");
+        assert_eq!(follow.display, DisplayChoice::FollowCursor);
+
+        assert_eq!(
+            serde_json::to_string(&DisplayChoice::Primary).expect("display serialises"),
+            r#""primary""#
+        );
+        assert_eq!(
+            serde_json::to_string(&DisplayChoice::FollowCursor).expect("display serialises"),
+            r#""followcursor""#
+        );
     }
 
     #[test]

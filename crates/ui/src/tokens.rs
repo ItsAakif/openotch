@@ -271,13 +271,13 @@ pub const PANEL_RADIUS: f32 = 22.0;
 pub const SETTINGS_WIDTH: f32 = 520.0;
 /// Height of the separate settings window in points.
 ///
-/// Four rows in the Window section (launch, reserve, capture, then About) need
-/// 468: the older 420 clipped the About row once capture exclusion was added.
+/// The Window section now carries launch, reserve, capture and monitor rows
+/// before About; 468 stays exact by tightening the outer padding and section gap.
 pub const SETTINGS_HEIGHT: f32 = 468.0;
 /// Outer padding of the settings window in points.
-pub const SETTINGS_PADDING: f32 = 24.0;
+pub const SETTINGS_PADDING: f32 = 20.0;
 /// Vertical gap between settings sections in points.
-pub const SETTINGS_SECTION_GAP: f32 = 24.0;
+pub const SETTINGS_SECTION_GAP: f32 = 16.0;
 
 /// Top gap for the Notch, which sits flush with the display edge, in points.
 pub const NOTCH_TOP_GAP: f32 = 0.0;
