@@ -14,14 +14,11 @@ use crate::clipboard::ClipboardCount;
 use crate::config::{OpenTrigger, ProgressStyle, Settings, Theme};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
-/// The six shape/surface pairs and their visible preview captions.
-const PREVIEW_COMBOS: [(Shape, Surface, &str); 6] = [
-    (Shape::Notch, Surface::Black, "Notch · Black"),
-    (Shape::Notch, Surface::Graphite, "Notch · Graphite"),
-    (Shape::Notch, Surface::Glass, "Notch · Glass"),
-    (Shape::Island, Surface::Black, "Island · Black"),
-    (Shape::Island, Surface::Graphite, "Island · Graphite"),
-    (Shape::Island, Surface::Glass, "Island · Glass"),
+/// The two iOS shapes and their visible preview captions. iOS always renders
+/// glass, so the caption never names Black or Graphite.
+const PREVIEW_COMBOS: [(Shape, &str); 2] = [
+    (Shape::Notch, "Notch · Glass"),
+    (Shape::Island, "Island · Glass"),
 ];
 
 /// A stand-in secondary target; only equality and routing are asserted here.
@@ -93,33 +90,6 @@ fn set_shape_updates_state_and_sends_one_settings() {
     assert!(rx.try_recv().is_err(), "exactly one settings message");
 
     assert!(!state.set_shape(Shape::Island));
-    assert!(rx.try_recv().is_err(), "no message for a no-op");
-}
-
-#[test]
-fn set_surface_updates_state_and_sends_one_settings() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut state = SettingsWindowState {
-        settings_tx: Some(tx),
-        shape: Shape::Island,
-        ..SettingsWindowState::default()
-    };
-
-    assert_eq!(state.surface, Surface::Black, "the surface starts Black");
-    assert!(state.set_surface(Surface::Glass));
-    assert_eq!(state.surface, Surface::Glass);
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            shape: Shape::Island,
-            surface: Surface::Glass,
-            ..Settings::default()
-        }),
-        "a surface change carries the current shape"
-    );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-
-    assert!(!state.set_surface(Surface::Glass));
     assert!(rx.try_recv().is_err(), "no message for a no-op");
 }
 
@@ -236,7 +206,7 @@ fn general_page_keeps_the_real_controls() {
 }
 
 #[test]
-fn appearance_page_has_shape_surface_and_the_accent_note() {
+fn appearance_page_has_shape_theme_and_the_accent_note() {
     let rt = render(SettingsWindowState {
         page: Page::Appearance,
         ..SettingsWindowState::default()
@@ -245,11 +215,16 @@ fn appearance_page_has_shape_surface_and_the_accent_note() {
     for key in [
         "settings-shape-notch",
         "settings-shape-island",
-        "surface-black",
         "theme-ios",
         "theme-material",
     ] {
         assert!(rt.find(key).is_some(), "Appearance has {key}");
+    }
+    for key in ["surface-black", "surface-graphite", "surface-glass"] {
+        assert!(
+            rt.find(key).is_none(),
+            "iOS removes the surface picker: {key} must be gone"
+        );
     }
     assert!(has_text(&rt, "The accent follows Windows"));
     assert!(has_text(&rt, "The iOS shell or the classic material panel"));
@@ -261,12 +236,11 @@ fn appearance_page_has_shape_surface_and_the_accent_note() {
 }
 
 #[test]
-fn appearance_preview_exists_for_every_shape_and_surface() {
-    for (shape, surface, caption) in PREVIEW_COMBOS {
+fn appearance_preview_exists_for_every_shape() {
+    for (shape, caption) in PREVIEW_COMBOS {
         let rt = render(SettingsWindowState {
             page: Page::Appearance,
             shape,
-            surface,
             ..SettingsWindowState::default()
         });
         let preview = element(&rt, "settings-preview");
@@ -316,7 +290,7 @@ fn appearance_preview_exists_for_every_shape_and_surface() {
 }
 
 #[test]
-fn appearance_preview_follows_shape_and_surface_presses() {
+fn appearance_preview_follows_shape_presses_and_stays_glass() {
     let mut rt = render(SettingsWindowState {
         page: Page::Appearance,
         ..SettingsWindowState::default()
@@ -327,7 +301,7 @@ fn appearance_preview_follows_shape_and_surface_presses() {
     );
     assert_eq!(
         element(&rt, "preview-caption").text.as_deref(),
-        Some("Notch · Black")
+        Some("Notch · Glass")
     );
 
     let (x, y) = rt.find("settings-shape-island").expect("island choice");
@@ -340,28 +314,19 @@ fn appearance_preview_follows_shape_and_surface_presses() {
     );
     assert_eq!(
         element(&rt, "preview-caption").text.as_deref(),
-        Some("Island · Black")
-    );
-
-    let (x, y) = rt.find("surface-glass").expect("glass choice");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert_eq!(
-        element(&rt, "preview-caption").text.as_deref(),
-        Some("Island · Glass")
+        Some("Island · Glass"),
+        "the iOS preview stays glass"
     );
 }
 
 #[test]
 fn appearance_preview_fits_at_100_and_150_percent() {
     for scale in [1.0, 1.5] {
-        for (shape, surface, caption) in PREVIEW_COMBOS {
+        for (shape, caption) in PREVIEW_COMBOS {
             let rt = render_scaled(
                 SettingsWindowState {
                     page: Page::Appearance,
                     shape,
-                    surface,
                     ..SettingsWindowState::default()
                 },
                 scale,
@@ -757,7 +722,11 @@ fn reset_arms_cancels_and_confirms_with_one_settings_write() {
         "a second press inside the deadline confirms"
     );
     assert_eq!(state.shape, Shape::Notch);
-    assert_eq!(state.surface, Surface::Black);
+    assert_eq!(
+        state.surface,
+        Surface::Glass,
+        "the iOS default reset renders glass"
+    );
     assert!(!state.reduce_motion);
     assert_eq!(
         state.hover_open_delay_ms,
@@ -765,8 +734,8 @@ fn reset_arms_cancels_and_confirms_with_one_settings_write() {
     );
     assert_eq!(
         rx.try_recv(),
-        Ok(Settings::default()),
-        "the reset persists the default through the normal writer"
+        Ok(Settings::default().normalize()),
+        "the reset persists the normalized default through the normal writer"
     );
     assert!(rx.try_recv().is_err(), "confirm writes exactly once");
 }
@@ -815,7 +784,7 @@ fn advanced_reset_button_needs_two_presses() {
     rt.frame(0.0);
     assert!(matches!(rt.state.reset, ResetState::Confirmed { .. }));
     assert!(has_text(&rt, "Settings reset"));
-    assert_eq!(rx.try_recv(), Ok(Settings::default()));
+    assert_eq!(rx.try_recv(), Ok(Settings::default().normalize()));
 }
 
 #[test]
@@ -956,37 +925,7 @@ fn capture_toggle_flips_state_and_sends_one_settings() {
 }
 
 #[test]
-fn surface_button_press_updates_state_and_sends_one_settings() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut rt = render(SettingsWindowState {
-        page: Page::Appearance,
-        settings_tx: Some(tx),
-        ..SettingsWindowState::default()
-    });
-
-    let (x, y) = rt.find("surface-graphite").expect("graphite button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert_eq!(rt.state.surface, Surface::Graphite);
-    assert_eq!(
-        rx.try_recv(),
-        Ok(Settings {
-            surface: Surface::Graphite,
-            ..Settings::default()
-        })
-    );
-    assert!(rx.try_recv().is_err(), "one press sends one Settings");
-
-    let (x, y) = rt.find("surface-graphite").expect("graphite button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
-    assert!(rx.try_recv().is_err(), "no message for a no-op");
-}
-
-#[test]
-fn theme_button_press_updates_state_and_sends_one_settings() {
+fn theme_button_press_keeps_ios_on_glass() {
     let (tx, rx) = std::sync::mpsc::channel();
     let mut rt = render(SettingsWindowState {
         page: Page::Appearance,
@@ -995,6 +934,11 @@ fn theme_button_press_updates_state_and_sends_one_settings() {
     });
 
     assert_eq!(rt.state.theme, Theme::Ios, "the theme starts on iOS");
+    assert_eq!(
+        rt.state.effective_surface(),
+        Surface::Glass,
+        "the iOS shell renders glass even though the legacy field defaults to black"
+    );
     let (x, y) = rt.find("theme-material").expect("material choice");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -1009,7 +953,23 @@ fn theme_button_press_updates_state_and_sends_one_settings() {
     );
     assert!(rx.try_recv().is_err(), "one press sends one Settings");
 
-    let (x, y) = rt.find("theme-material").expect("material choice");
+    let (x, y) = rt.find("theme-ios").expect("ios choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.theme, Theme::Ios);
+    assert_eq!(rt.state.surface, Surface::Glass);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            surface: Surface::Glass,
+            ..Settings::default()
+        }),
+        "choosing iOS persists glass"
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    let (x, y) = rt.find("theme-ios").expect("ios choice");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
@@ -1318,8 +1278,17 @@ fn search_finds_rows_through_synonyms_and_descriptions() {
     let monitor = search("monitor", &index);
     assert_eq!(monitor[0].title, "Display");
 
-    let glass = search("glass", &index);
-    assert_eq!(glass[0].title, "Surface");
+    let theme = search("theme", &index);
+    assert!(
+        theme.iter().any(|hit| hit.title == "Theme"),
+        "theme opens the Appearance row: {theme:?}"
+    );
+    assert!(
+        !search("graphite", &index)
+            .iter()
+            .any(|hit| hit.title == "Surface"),
+        "the removed surface picker is not indexed"
+    );
 }
 
 #[test]

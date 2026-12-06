@@ -836,6 +836,12 @@ pub const ROW_HEIGHT: f32 = 36.0;
 pub const LIST_ROW_HEIGHT: f32 = 32.0;
 /// Vertical gap between clipboard list rows in points.
 pub const LIST_ROW_GAP: f32 = 4.0;
+/// Horizontal inset of a clipboard row's hit and hover fill from the content
+/// edges, so the rounded row never touches the panel silhouette.
+pub const LIST_ROW_INSET: f32 = 2.0;
+/// Vertical padding of a clipboard row that carries a 28 pt thumbnail. Two
+/// points keeps the row at 32 pt so three image rows still fit above the footer.
+pub const LIST_ROW_IMAGE_PADDING: f32 = 2.0;
 /// Corner radius of a clipboard list row in points.
 pub const LIST_ROW_RADIUS: f32 = 10.0;
 /// Corner radius of a clipboard list chip in points.

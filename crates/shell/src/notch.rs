@@ -201,10 +201,11 @@ pub enum Shape {
     Island,
 }
 
-/// Which material preset the notch body uses.
+/// Which material preset the Material shell uses.
 ///
-/// This pass only changes the notch body fill; text, rim, tab and button fills stay
-/// on their existing tokens. Glass is pure translucency: no blur or material shader.
+/// The iOS shell always renders glass, so this value only reaches the body in
+/// the Material shell and in explicit snapshot fixtures. Glass is pure
+/// translucency: no blur or material shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Surface {
@@ -1138,10 +1139,12 @@ fn media_scene(state: &mut NotchState, shape: Shape, visibility: Visibility) {
     state.art_cache = Some(cache);
 }
 
-/// Configure one headless clipboard scene with two image entries.
+/// Configure one headless clipboard scene with three image entries.
 ///
 /// The DIB bytes are opaque fixtures; the panel only reads dimensions and the
 /// uploaded 32x32 thumbnail, while a live row press would send the exact bytes.
+/// Three rows is the panel maximum, so the scene also proves the list fits above
+/// the footer without painting past the silhouette.
 fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
     state.shape = shape;
     state.visibility = Visibility::Open;
@@ -1155,6 +1158,10 @@ fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
     let cache = ArtworkCache::detached();
     let (width, height, rgba, _accent) = media_fixture_rgba();
     let thumb = cache.upload(width, height, rgba);
+    let oldest = state
+        .clipboard
+        .push_image(640, 480, Arc::from(vec![0x33u8; 80]));
+    state.clipboard.attach_thumb(oldest, thumb.clone());
     let older = state
         .clipboard
         .push_image(1280, 720, Arc::from(vec![0x11u8; 64]));
@@ -1819,7 +1826,12 @@ mod tests {
         assert_eq!(
             settings.surface,
             Surface::Black,
-            "surface defaults to Black"
+            "the legacy serde default stays black"
+        );
+        assert_eq!(
+            settings.clone().normalize().surface,
+            Surface::Glass,
+            "an old file maps to glass for the iOS shell"
         );
         assert!(!settings.launch_at_startup);
         assert!(!settings.reserve_space, "reserve_space defaults off");
@@ -3349,6 +3361,33 @@ mod tests {
         assert_eq!(state.hover_open_delay_ms, 400);
         assert_eq!(state.hover_leave_delay_ms, 600);
         assert!(state.reduce_motion);
+    }
+
+    #[test]
+    fn normalized_settings_map_ios_surfaces_to_glass() {
+        let ios = Settings {
+            theme: Theme::Ios,
+            surface: Surface::Graphite,
+            ..Settings::default()
+        }
+        .normalize();
+        assert_eq!(
+            ios.surface,
+            Surface::Glass,
+            "the iOS theme ignores a saved black or graphite body"
+        );
+
+        let material = Settings {
+            theme: Theme::Material,
+            surface: Surface::Graphite,
+            ..Settings::default()
+        }
+        .normalize();
+        assert_eq!(
+            material.surface,
+            Surface::Graphite,
+            "the Material theme keeps its saved surface"
+        );
     }
 
     #[test]

@@ -2,9 +2,10 @@
 //! collapsed iOS bar.
 
 use crate::config::Theme;
-use crate::notch::{NotchState, PanelTab, Visibility, view};
+use crate::notch::{NotchState, PanelTab, Shape, Visibility, view};
 use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::tokens;
+use std::sync::Arc;
 
 fn render(state: NotchState) -> Runtime<NotchState> {
     let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
@@ -322,4 +323,73 @@ fn material_collapsed_bar_is_the_plain_clock() {
         rt.find("battery").is_none(),
         "the Material bar has no battery pill"
     );
+}
+
+#[test]
+fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
+    let cache = openotch_ui::art::ArtworkCache::detached();
+    let thumb = cache.upload(32, 32, Arc::from(vec![0u8; 32 * 32 * 4]));
+    let mut state = NotchState {
+        shape: Shape::Notch,
+        visibility: Visibility::Open,
+        panel: PanelTab::Clipboard,
+        art_cache: Some(cache),
+        ..Default::default()
+    };
+    for index in 0..3u8 {
+        let hash = state
+            .clipboard
+            .push_image(1920, 1080, Arc::from(vec![index + 1; 64]));
+        state.clipboard.attach_thumb(hash, thumb.clone());
+    }
+    let rt = render(state);
+
+    let panel = element(&rt, "notch");
+    let panel_left = panel.rect[0];
+    let panel_bottom = panel.rect[1] + tokens::PANEL_HEIGHT;
+    let tab = element(&rt, "clipboard-panel");
+    assert!(tab.clips, "the clipboard tab clips its rows to the panel");
+
+    let row_left = panel_left + tokens::PANEL_PADDING + tokens::LIST_ROW_INSET;
+    let row_right =
+        panel_left + tokens::PANEL_WIDTH - tokens::PANEL_PADDING - tokens::LIST_ROW_INSET;
+    for index in 0..3 {
+        let row = element(&rt, &format!("clipboard-row-{index}"));
+        assert!(
+            (row.rect[0] - row_left).abs() < 0.6,
+            "row {index} left {} must sit at the inset content edge {row_left}",
+            row.rect[0]
+        );
+        assert!(
+            (row.rect[0] + row.rect[2] - row_right).abs() < 0.6,
+            "row {index} right {} must sit at the inset content edge {row_right}",
+            row.rect[0] + row.rect[2]
+        );
+        assert!(
+            row.rect[1] + row.rect[3] <= panel_bottom + 0.6,
+            "row {index} must stay above the panel bottom"
+        );
+        assert!(
+            row.rect[1] + row.rect[3] <= tab.rect[1] + tab.rect[3] + 0.6,
+            "row {index} must fit above the footer without clipping"
+        );
+        assert!(
+            (row.visible[3] - row.rect[3]).abs() < 0.6,
+            "row {index} must not be cut by the tab clip"
+        );
+
+        let thumb = element(&rt, &format!("clipboard-thumb-{index}"));
+        assert!(thumb.clips, "thumbnail {index} clips itself to its radius");
+        assert!(
+            (thumb.radius - tokens::ICON_CHIP_RADIUS).abs() < 0.01,
+            "thumbnail radius {} must match the chip radius",
+            thumb.radius
+        );
+        assert!(thumb.rect[0] >= row.rect[0] && thumb.rect[1] >= row.rect[1]);
+        assert!(
+            thumb.rect[0] + thumb.rect[2] <= row.rect[0] + row.rect[2] + 0.1
+                && thumb.rect[1] + thumb.rect[3] <= row.rect[1] + row.rect[3] + 0.1,
+            "thumbnail {index} must stay inside its row"
+        );
+    }
 }

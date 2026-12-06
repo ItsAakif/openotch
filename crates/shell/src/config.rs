@@ -68,7 +68,10 @@ pub struct Settings {
     #[serde(default)]
     pub shape: Shape,
     /// Which material preset the notch body uses.
-    #[serde(default)]
+    ///
+    /// Kept for the Material shell and for loading old files. iOS always
+    /// renders glass (see [`Settings::normalize`]).
+    #[serde(default, deserialize_with = "deserialize_surface")]
     pub surface: Surface,
     /// Which shell the open panel and collapsed bar draw.
     #[serde(default, deserialize_with = "deserialize_theme")]
@@ -145,6 +148,19 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The surface the theme actually renders.
+    ///
+    /// The iOS shell is always glass. The Material shell keeps the saved preset,
+    /// so an old `surface` value still loads without changing the file shape.
+    #[must_use]
+    pub fn effective_surface(&self) -> Surface {
+        if self.theme == Theme::Ios {
+            Surface::Glass
+        } else {
+            self.surface
+        }
+    }
+
     /// Clamp the motion and clipboard values and stamp an older file with the
     /// current schema.
     ///
@@ -156,6 +172,10 @@ impl Settings {
         self.hover_open_delay_ms = self.hover_open_delay_ms.min(MAX_HOVER_OPEN_DELAY_MS);
         self.hover_leave_delay_ms = self.hover_leave_delay_ms.min(MAX_HOVER_LEAVE_DELAY_MS);
         self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
+        // The iOS shell is always glass. A file that saved Black or Graphite
+        // still loads, but its surface maps to glass in memory; the Material
+        // shell keeps the saved preset.
+        self.surface = self.effective_surface();
         if PanelTab::from_key(&self.last_tool).is_none() {
             self.last_tool = default_last_tool();
         }
@@ -250,6 +270,23 @@ where
         Some("slim") => ProgressStyle::Slim,
         Some("line") | None => ProgressStyle::Line,
         Some(_) => ProgressStyle::Line,
+    })
+}
+
+/// Read a body surface, falling back to glass for an unknown value.
+///
+/// Old files that saved `black` or `graphite` still parse; iOS maps them to
+/// glass in [`Settings::normalize`]. An unknown value never fails the file.
+fn deserialize_surface<'de, D>(deserializer: D) -> Result<Surface, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("black") => Surface::Black,
+        Some("graphite") => Surface::Graphite,
+        Some("glass") | None => Surface::Glass,
+        Some(_) => Surface::Glass,
     })
 }
 
@@ -467,7 +504,11 @@ mod tests {
         assert_eq!(normalized.hover_leave_delay_ms, MAX_HOVER_LEAVE_DELAY_MS);
         assert_eq!(normalized.schema, CURRENT_SCHEMA);
         assert_eq!(normalized.shape, Shape::Island);
-        assert_eq!(normalized.surface, Surface::Graphite);
+        assert_eq!(
+            normalized.surface,
+            Surface::Glass,
+            "the iOS shell maps an old graphite file to glass"
+        );
         assert_eq!(normalized.display, DisplayChoice::Secondary);
         assert!(normalized.launch_at_startup);
         assert!(normalized.reserve_space);
@@ -535,5 +576,28 @@ mod tests {
         assert!(encoded.contains(r#""theme":"material""#), "{encoded}");
         let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
         assert_eq!(back.theme, Theme::Material);
+    }
+
+    #[test]
+    fn old_surface_values_load_and_ios_maps_them_to_glass() {
+        for old in ["black", "graphite", "glass"] {
+            let json = format!(r#"{{"schema":5,"surface":"{old}"}}"#);
+            let settings: Settings = serde_json::from_str(&json).expect("an old surface loads");
+            assert_eq!(settings.theme, Theme::Ios);
+            assert_eq!(
+                settings.normalize().surface,
+                Surface::Glass,
+                "iOS maps {old} to glass"
+            );
+        }
+
+        let material: Settings =
+            serde_json::from_str(r#"{"schema":5,"theme":"material","surface":"graphite"}"#)
+                .expect("a Material file keeps its surface");
+        assert_eq!(material.normalize().surface, Surface::Graphite);
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":5,"surface":"haze"}"#)
+            .expect("an unknown surface must not fail the file");
+        assert_eq!(unknown.surface, Surface::Glass);
     }
 }

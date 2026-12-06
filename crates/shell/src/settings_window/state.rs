@@ -183,7 +183,8 @@ impl StartupWriter {
 pub struct SettingsWindowState {
     /// The silhouette currently selected in this window.
     pub shape: Shape,
-    /// The notch body surface selected in this window.
+    /// The saved Material body preset. The iOS shell always renders glass;
+    /// live runs normalize this to [`Surface::Glass`].
     pub surface: Surface,
     /// The shell theme selected in this window.
     pub theme: Theme,
@@ -304,6 +305,19 @@ impl SettingsWindowState {
         }
     }
 
+    /// The surface the theme actually renders.
+    ///
+    /// The iOS shell is always glass; the saved surface only applies to the
+    /// Material shell. Old files keep their `surface` value on disk, so the field
+    /// still deserialises harmlessly, but iOS never shows Black or Graphite.
+    pub fn effective_surface(&self) -> Surface {
+        if self.theme == Theme::Ios {
+            Surface::Glass
+        } else {
+            self.surface
+        }
+    }
+
     /// The trimmed search query.
     pub fn query(&self) -> &str {
         self.search.text.trim()
@@ -371,34 +385,26 @@ impl SettingsWindowState {
         true
     }
 
-    /// Select a notch body surface, persist it once, and mirror it onto the live
-    /// notch.
-    pub fn set_surface(&mut self, surface: Surface) -> bool {
-        if self.surface == surface {
-            return false;
-        }
-        self.surface = surface;
-        self.persist();
-        if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| {
-                state.surface = surface;
-                state.settings.surface = surface;
-            });
-        }
-        true
-    }
-
     /// Select a shell theme, persist it once, and mirror it onto the live notch.
+    ///
+    /// The iOS shell always renders glass, so selecting it also lands the stored
+    /// surface on glass; switching back to Material keeps that value.
     pub fn set_theme(&mut self, theme: Theme) -> bool {
         if self.theme == theme {
             return false;
         }
         self.theme = theme;
+        if theme == Theme::Ios {
+            self.surface = Surface::Glass;
+        }
+        let surface = self.effective_surface();
         self.persist();
         if let Some(overlay) = &self.overlay {
             overlay.update(move |state, _| {
                 state.theme = theme;
+                state.surface = surface;
                 state.settings.theme = theme;
+                state.settings.surface = surface;
             });
         }
         true
@@ -623,7 +629,7 @@ impl SettingsWindowState {
             env!("CARGO_PKG_VERSION"),
             crate::config::CURRENT_SCHEMA,
             shape_key(self.shape),
-            surface_key(self.surface),
+            surface_key(self.effective_surface()),
             display_key(self.display),
             progress_key(self.media_progress),
         )
@@ -696,7 +702,9 @@ impl SettingsWindowState {
     /// Write and live-apply [`Settings::default`] without touching the page or
     /// the search field, which belong to this window rather than the file.
     fn apply_default_settings(&mut self) {
-        let defaults = Settings::default();
+        // Normalize so the iOS default lands on glass rather than the old black
+        // struct default, matching a fresh launch.
+        let defaults = Settings::default().normalize();
         self.shape = defaults.shape;
         self.surface = defaults.surface;
         self.theme = defaults.theme;

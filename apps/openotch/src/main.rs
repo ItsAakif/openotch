@@ -21,7 +21,7 @@ use openotch_platform::instance;
 use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, radios, store};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
-    Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window, view,
+    Settings, SettingsWindowState, Shape, StartupWriter, Surface, app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
@@ -111,14 +111,14 @@ fn main() {
 }
 
 /// Headless runs stay deterministic: fixed defaults, no persisted file, no writer.
+///
+/// The scene baselines pin the legacy black body so they stay byte-identical;
+/// the live iOS shell always normalizes to glass.
 fn headless_settings(island: bool) -> Settings {
-    if island {
-        Settings {
-            shape: Shape::Island,
-            ..Settings::default()
-        }
-    } else {
-        Settings::default()
+    Settings {
+        shape: if island { Shape::Island } else { Shape::Notch },
+        surface: Surface::Black,
+        ..Settings::default()
     }
 }
 

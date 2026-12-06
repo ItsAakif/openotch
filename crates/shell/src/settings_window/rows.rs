@@ -10,7 +10,7 @@ use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
 use crate::config::{OpenTrigger, ProgressStyle, Theme};
-use crate::notch::{DisplayChoice, Shape, Surface};
+use crate::notch::{DisplayChoice, Shape};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
 
@@ -132,44 +132,6 @@ pub(super) fn shape_row(state: &SettingsWindowState) -> El {
                     Shape::Notch
                 } else {
                     Shape::Island
-                });
-            },
-        ),
-    )
-}
-
-/// The Surface row: three segmented body presets.
-pub(super) fn surface_row(state: &SettingsWindowState) -> El {
-    row_with_key(
-        "surface",
-        "Surface",
-        "The material of the notch body",
-        components::segmented(
-            &[
-                components::Segment {
-                    key: "surface-black",
-                    label: "Black",
-                    selected: state.surface == Surface::Black,
-                    enabled: true,
-                },
-                components::Segment {
-                    key: "surface-graphite",
-                    label: "Graphite",
-                    selected: state.surface == Surface::Graphite,
-                    enabled: true,
-                },
-                components::Segment {
-                    key: "surface-glass",
-                    label: "Glass",
-                    selected: state.surface == Surface::Glass,
-                    enabled: true,
-                },
-            ],
-            |s: &mut SettingsWindowState, index| {
-                s.set_surface(match index {
-                    0 => Surface::Black,
-                    1 => Surface::Graphite,
-                    _ => Surface::Glass,
                 });
             },
         ),

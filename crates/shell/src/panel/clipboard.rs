@@ -28,7 +28,13 @@ pub(super) fn panel(state: &NotchState) -> El {
     }
 
     let header = clipboard_header(state);
-    let mut rows = col().gap(tokens::LIST_ROW_GAP).w_full();
+    // Insetting the row fill keeps its rounded hit and hover surface inside the
+    // content width; the tab root also clips, so a row can never paint past the
+    // 500 x 250 panel silhouette.
+    let mut rows = col()
+        .gap(tokens::LIST_ROW_GAP)
+        .w_full()
+        .px(tokens::LIST_ROW_INSET);
     let mut matched = false;
     for (index, entry) in state
         .clipboard
@@ -51,10 +57,12 @@ pub(super) fn panel(state: &NotchState) -> El {
     };
 
     col()
+        .key("clipboard-panel")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(tokens::CARD_GAP)
+        .clip_rounded(0.0)
         .child(header)
         .child(body)
 }
@@ -133,7 +141,12 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .key(format!("clipboard-row-{index}"))
         .w_full()
         .min_h(tokens::LIST_ROW_HEIGHT)
-        .padding(tokens::CONTROL_PADDING)
+        .px(tokens::CONTROL_PADDING)
+        .py(if matches!(entry, ClipboardEntry::Image { .. }) {
+            tokens::LIST_ROW_IMAGE_PADDING
+        } else {
+            tokens::CONTROL_PADDING
+        })
         .gap(tokens::CARD_GAP)
         .radius(tokens::LIST_ROW_RADIUS)
         .fill(state.surface.hover())
@@ -165,6 +178,10 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
 
 /// The leading chip of a clipboard row: a small icon for text, a thumbnail for
 /// an image, and an honest icon fallback while the upload is missing.
+///
+/// The thumbnail is a rounded container that clips itself, so the artwork can
+/// never paint a square corner or spill past its 28 pt chip even if the decoded
+/// cover is larger than the slot.
 fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
     match entry {
         ClipboardEntry::Text { .. } => {
@@ -172,16 +189,20 @@ fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
         }
         ClipboardEntry::Image {
             thumb: Some(art), ..
-        } => art
-            .el()
+        } => el()
             .key(format!("clipboard-thumb-{index}"))
             .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
             .radius(tokens::ICON_CHIP_RADIUS)
-            .clip_rounded(tokens::ICON_CHIP_RADIUS),
+            .clip_rounded(tokens::ICON_CHIP_RADIUS)
+            .child(
+                art.el()
+                    .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE),
+            ),
         ClipboardEntry::Image { thumb: None, .. } => el()
             .key(format!("clipboard-thumb-{index}"))
             .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
             .radius(tokens::ICON_CHIP_RADIUS)
+            .clip_rounded(tokens::ICON_CHIP_RADIUS)
             .fill(tokens::SURFACE_HOVER)
             .center()
             .child(icon(&icons::CLIPBOARD, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
@@ -189,6 +210,10 @@ fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
 }
 
 /// The title and optional description of a clipboard row.
+///
+/// An image keeps the title and its dimensions on one line so three image rows
+/// still fit under the filter chips and above the footer; a stacked title plus
+/// size made the third row overflow the 250 pt panel.
 fn clipboard_content(entry: &ClipboardEntry, index: usize) -> El {
     match entry {
         ClipboardEntry::Text {
@@ -200,10 +225,11 @@ fn clipboard_content(entry: &ClipboardEntry, index: usize) -> El {
             .font(openotch_ui::rune::tok::type_::BODY)
             .color(tokens::TEXT_PRIMARY)
             .truncate(),
-        ClipboardEntry::Image { width, height, .. } => col()
+        ClipboardEntry::Image { width, height, .. } => row()
             .grow(1.0)
             .min_w(0.0)
             .gap(tokens::TAB_DOT_GAP)
+            .items_center()
             .child(
                 text("Image")
                     .key(format!("clipboard-{index}"))

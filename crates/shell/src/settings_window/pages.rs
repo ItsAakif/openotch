@@ -13,7 +13,7 @@ use super::rows::{
     capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
     copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
     open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
-    section, shape_row, startup_row, status_row, surface_row, theme_row, unavailable_row,
+    section, shape_row, startup_row, status_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -123,13 +123,6 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         title: "Shape",
         description: "A bar at the top edge or a floating island",
         synonyms: &["notch", "island", "silhouette"],
-        keywords: &["appearance"],
-    },
-    RowSpec {
-        key: "surface",
-        title: "Surface",
-        description: "The material of the notch body",
-        synonyms: &["black", "graphite", "glass", "material"],
         keywords: &["appearance"],
     },
     RowSpec {
@@ -474,7 +467,7 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: a live silhouette preview, then silhouette, surface and accent.
+/// Appearance: a live silhouette preview, then silhouette, theme and accent.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -485,7 +478,6 @@ fn appearance(state: &SettingsWindowState) -> El {
             "Appearance",
             vec![
                 shape_row(state),
-                surface_row(state),
                 theme_row(state),
                 status_row(
                     "accent",
@@ -497,12 +489,14 @@ fn appearance(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// The live silhouette preview, a stage above the Shape and Surface rows.
+/// The live silhouette preview, a stage above the Shape and Theme rows.
 ///
-/// It re-renders from `state.shape` and `state.surface` whenever the page is
-/// rebuilt by a press, so there is no second state or per-frame loop.
+/// It re-renders from `state.shape` whenever the page is rebuilt by a press, so
+/// there is no second state or per-frame loop. The iOS shell is always glass;
+/// only the Material shell keeps its saved body preset.
 fn preview_section(state: &SettingsWindowState) -> El {
-    let caption = preview_caption(state.shape, state.surface);
+    let surface = state.effective_surface();
+    let caption = preview_caption(state.shape, surface);
     col()
         .key("settings-preview-section")
         .w_full()
@@ -528,7 +522,7 @@ fn preview_section(state: &SettingsWindowState) -> El {
                         .instant_changes()
                         .role("image")
                         .label(caption)
-                        .child(preview_silhouette(state.shape, state.surface)),
+                        .child(preview_silhouette(state.shape, surface)),
                 )
                 .child(
                     text(caption)
