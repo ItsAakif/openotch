@@ -15,6 +15,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
 use openotch_platform::audio::AudioSnapshot;
+use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::{ClipboardCount, NotchState};
@@ -290,6 +291,30 @@ pub fn install_audio(overlay: OverlayHandle<NotchState>, snapshots: Receiver<Aud
         });
     if let Err(error) = spawned {
         eprintln!("openotch: audio apply thread unavailable: {error}");
+    }
+}
+
+/// Forward display-brightness snapshots from the worker into the overlay.
+///
+/// The worker owns the physical-monitor handles and the blocking DDC/CI calls;
+/// this thread only hands each snapshot to the overlay, so the UI thread never
+/// touches them. `overlay.update` wakes the view, and applying a repeated
+/// snapshot changes nothing visible.
+pub fn install_brightness(
+    overlay: OverlayHandle<NotchState>,
+    snapshots: Receiver<BrightnessSnapshot>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-brightness-apply"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |s, _| {
+                    s.brightness = snapshot;
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: brightness apply thread unavailable: {error}");
     }
 }
 

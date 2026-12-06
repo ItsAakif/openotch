@@ -12,6 +12,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use openotch_platform::audio::AudioCommand;
+use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_ui::art::ArtworkCache;
@@ -316,6 +317,8 @@ pub struct NotchState {
     pub system: SystemState,
     /// The output mute state shown in the Controls tab.
     pub audio: AudioState,
+    /// The display brightness shown in the Controls tab.
+    pub brightness: BrightnessSnapshot,
     /// The keypad calculator shown in the Calculator tab.
     pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
@@ -332,10 +335,14 @@ pub struct NotchState {
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Forwards audio commands to the worker; `None` when it could not start.
     pub audio_tx: Option<Sender<AudioCommand>>,
+    /// Forwards brightness commands to the worker; `None` when it could not start.
+    pub brightness_tx: Option<Sender<BrightnessCommand>>,
     /// Clock time of the next media refresh; `0.0` refreshes on the first poll.
     pub media_next_refresh: f64,
     /// Clock time of the next audio refresh; `0.0` refreshes on the first poll.
     pub audio_next_refresh: f64,
+    /// Clock time of the next brightness refresh; `0.0` refreshes on the first poll.
+    pub brightness_next_refresh: f64,
     /// Clock time of the next system sample; `0.0` samples on the first poll.
     pub system_next_sample: f64,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -369,6 +376,7 @@ impl Default for NotchState {
             palette: None,
             system: SystemState::default(),
             audio: AudioState::default(),
+            brightness: BrightnessSnapshot::empty(),
             calculator: CalculatorState::default(),
             panel: PanelTab::default(),
             settings: Settings::default(),
@@ -376,8 +384,10 @@ impl Default for NotchState {
             clipboard_count: ClipboardCount::default(),
             media_tx: None,
             audio_tx: None,
+            brightness_tx: None,
             media_next_refresh: 0.0,
             audio_next_refresh: 0.0,
+            brightness_next_refresh: 0.0,
             system_next_sample: 0.0,
             settings_window: None,
         }
@@ -558,7 +568,9 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 ///
 /// While the Controls tab is open and an audio worker is connected, the mute
 /// state is refreshed at most once per second and the next second is armed. Any
-/// other tab arms no audio wake.
+/// other tab arms no audio wake. A connected brightness worker follows the same
+/// rule, so the Controls tab reads the display once a second and no other tab
+/// arms a brightness wake.
 ///
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. Every other tab samples
@@ -616,6 +628,18 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         tx.wake_after(Duration::from_secs_f64(
             (state.audio_next_refresh - t).max(0.001),
+        ));
+    }
+    if state.panel == PanelTab::Controls
+        && let Some(brightness_tx) = &state.brightness_tx
+    {
+        if t >= state.brightness_next_refresh {
+            // The worker may have exited; the last snapshot still stands.
+            let _ = brightness_tx.send(BrightnessCommand::Refresh);
+            state.brightness_next_refresh = t + 1.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.brightness_next_refresh - t).max(0.001),
         ));
     }
     let seconds = u64::from(second);
@@ -1058,6 +1082,36 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.panel = PanelTab::Controls;
                 s.audio = AudioState::default();
                 s.audio_next_refresh = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-controls-bright", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-controls-bright", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -2318,6 +2372,53 @@ mod tests {
             assert_eq!(rx.try_recv(), Ok(command), "{key} sends one command");
             assert!(rx.try_recv().is_err(), "{key} sends no extra command");
         }
+    }
+
+    #[test]
+    fn supported_brightness_shows_its_value_and_sends_one_set_on_release() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Controls,
+                brightness: BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                },
+                brightness_tx: Some(tx),
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        assert_eq!(
+            key_text(&rt, "brightness-value").as_deref(),
+            Some("80%"),
+            "the supported slider shows the reported percentage under the track"
+        );
+        assert!(
+            rt.find("brightness-note").is_none(),
+            "a supported display has no unavailable note"
+        );
+
+        let (x, y) = rt
+            .find("brightness-slider")
+            .expect("the brightness track lays out");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        match rx.try_recv() {
+            Ok(BrightnessCommand::SetPercent(percent)) => {
+                assert!(percent <= 100, "a release maps into 0..=100, got {percent}");
+            }
+            other => panic!("a release must send one SetPercent, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "one release sends one command");
     }
 
     /// Press the element keyed `key` once and render the resulting frame.

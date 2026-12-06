@@ -9,9 +9,10 @@
 use std::time::Duration;
 
 use openotch_platform::audio::AudioCommand;
+use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{Color, El, Icon, Orientation, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Icon, Orientation, Phase, col, el, icon, row, text};
 use openotch_ui::{components, icons, tokens};
 
 use crate::calculator;
@@ -644,7 +645,7 @@ fn controls_panel(state: &NotchState) -> El {
         .min_h(0.0)
         .gap(tokens::CARD_GAP)
         .child(volume_slider(state))
-        .child(brightness_slider())
+        .child(brightness_slider(state))
         .child(controls_tiles(state))
 }
 
@@ -703,9 +704,80 @@ fn volume_slider(state: &NotchState) -> El {
         )
 }
 
-/// The disabled Brightness slider: dashed, honest and not pretending to work.
-fn brightness_slider() -> El {
+/// The Brightness slider: live when a display answers, honest when it does not.
+///
+/// A supported display gets the same tall fill track as Volume, bound to the
+/// reported percentage, with the value under the track. Dragging the track sends
+/// one `SetPercent` on release; the worker's next snapshot is the source of
+/// truth. An unsupported display keeps the dashed no-fill track and spells out
+/// the platform's reason instead of pretending to move.
+fn brightness_slider(state: &NotchState) -> El {
+    if !state.brightness.supported {
+        return brightness_unavailable(state.brightness.reason.as_deref());
+    }
+
+    let fraction = (f32::from(state.brightness.percent.unwrap_or(0)) / tokens::VOLUME_MAX_PERCENT)
+        .clamp(0.0, 1.0);
+    let mut track = col()
+        .w(tokens::VOLUME_TRACK_WIDTH)
+        .h(tokens::VOLUME_TRACK_HEIGHT)
+        .radius(tokens::VOLUME_TRACK_RADIUS)
+        .fill(tokens::TRACK)
+        .justify_end();
+    if fraction > 0.0 {
+        let fill_height = (tokens::VOLUME_TRACK_HEIGHT * fraction).max(tokens::RIM_WIDTH);
+        track = track.child(
+            el().w_full()
+                .h(fill_height)
+                .radius(tokens::VOLUME_TRACK_RADIUS)
+                .fill(state.accent)
+                .frame_motion(motion::SNAPPY),
+        );
+    }
+    let value = match state.brightness.percent {
+        Some(percent) => format!("{percent}%"),
+        None => String::from("--"),
+    };
     col()
+        .w(tokens::SLIDER_WIDTH)
+        .h_full()
+        .gap(tokens::TAB_DOT_GAP)
+        .items_center()
+        .child(
+            text("Brightness")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+        .child(
+            track
+                .key("brightness-slider")
+                .on_drag(|s: &mut NotchState, d, _tx| {
+                    // The track fills from the bottom, so a release at the top
+                    // is 100% and one at the bottom is 0%.
+                    if d.phase == Phase::Up
+                        && !d.cancelled()
+                        && let Some(tx) = &s.brightness_tx
+                    {
+                        let percent = percent_from_slider(d.y, d.h);
+                        // A closed worker leaves the last snapshot on screen.
+                        let _ = tx.send(BrightnessCommand::SetPercent(percent));
+                    }
+                }),
+        )
+        .child(
+            text(value)
+                .key("brightness-value")
+                .font(tokens::PILL_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
+}
+
+/// The dashed Brightness placeholder for a display without DDC/CI brightness.
+///
+/// The headless default carries no reason and renders exactly the old track.
+/// A live read that fails adds the platform's sentence below the honest label.
+fn brightness_unavailable(reason: Option<&str>) -> El {
+    let card = col()
         .w(tokens::SLIDER_WIDTH)
         .h_full()
         .gap(tokens::TAB_DOT_GAP)
@@ -726,14 +798,42 @@ fn brightness_slider() -> El {
                 .radius(tokens::VOLUME_TRACK_RADIUS)
                 .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
                 .border_dash(tokens::DASH_ON, tokens::DASH_OFF),
-        )
-        .child(
+        );
+    match reason {
+        Some(reason) => card
+            .child(
+                text("Not available yet")
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_FAINT),
+            )
+            .child(
+                text(reason.to_string())
+                    .key("brightness-note")
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_FAINT)
+                    .wrap(),
+            ),
+        None => card.child(
             text("Not available yet")
                 .key("brightness-note")
                 .font(tokens::CAPTION_TEXT)
                 .color(tokens::TEXT_FAINT)
                 .wrap(),
-        )
+        ),
+    }
+}
+
+/// Map a vertical release on the fill track to a whole percent.
+///
+/// The fill grows from the bottom, so `y == 0` is 100% and `y == height` is 0%.
+/// A zero or non-finite height is treated as 0%.
+#[must_use]
+fn percent_from_slider(y: f32, height: f32) -> u8 {
+    if !height.is_finite() || height <= 0.0 || !y.is_finite() {
+        return 0;
+    }
+    let fraction = (1.0 - y / height).clamp(0.0, 1.0);
+    (fraction * 100.0).round() as u8
 }
 
 /// One volume step button.
@@ -1152,4 +1252,28 @@ fn more_footer() -> El {
                 .font(tokens::STATUS_TEXT)
                 .color(tokens::TEXT_FAINT),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent_from_slider;
+
+    #[test]
+    fn slider_percent_maps_the_track_from_bottom_to_top() {
+        assert_eq!(percent_from_slider(0.0, 52.0), 100, "the top is full");
+        assert_eq!(percent_from_slider(52.0, 52.0), 0, "the bottom is empty");
+        assert_eq!(percent_from_slider(26.0, 52.0), 50, "the middle is half");
+        assert_eq!(
+            percent_from_slider(10.4, 52.0),
+            80,
+            "a drag at one fifth from the top is 80%"
+        );
+        assert_eq!(
+            percent_from_slider(-5.0, 52.0),
+            100,
+            "above the track clamps"
+        );
+        assert_eq!(percent_from_slider(60.0, 52.0), 0, "below the track clamps");
+        assert_eq!(percent_from_slider(10.0, 0.0), 0, "a zero height is inert");
+    }
 }

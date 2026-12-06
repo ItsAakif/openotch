@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{accent, appbar, audio, media, store};
+use openotch_platform::{accent, appbar, audio, brightness, media, store};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window, view,
@@ -260,6 +260,15 @@ fn live_window(
             None
         }
     };
+    // Live-only display brightness worker. Headless runs start nothing, so
+    // snapshots stay deterministic and no test touches a real display.
+    let brightness_service = match brightness::BrightnessService::start() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: brightness service unavailable: {error}");
+            None
+        }
+    };
     let settings_tx = spawn_settings_writer();
     let clipboard_count = ClipboardCount::new();
     // Live runs read the current Windows accent once at startup; DWM failing or
@@ -271,6 +280,7 @@ fn live_window(
         accent: accent_color,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
+        brightness_tx: brightness_service.as_ref().map(|(tx, _)| tx.clone()),
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
         ..NotchState::default()
@@ -310,6 +320,9 @@ fn live_window(
     }
     if let Some((_command_tx, snapshots)) = audio_service {
         shell_integration::install_audio(overlay.clone(), snapshots);
+    }
+    if let Some((_command_tx, snapshots)) = brightness_service {
+        shell_integration::install_brightness(overlay.clone(), snapshots);
     }
 
     // A second, ordinary window for settings. It is hidden at launch and opens

@@ -16,11 +16,14 @@ serde_json = "1"
 # and the module handle for its message-only window class. The system sampler
 # adds CPU counters (Threading), memory geometry (SystemInformation) and the
 # battery (Power). The audio worker adds the volume media keys through `keybd_event`
-# (KeyboardAndMouse). The named-mutex guard needs Security for `CreateMutexW`'s
-# attribute pointer. The appbar controller needs the Shell message and HiDpi
+# (KeyboardAndMouse). The brightness worker adds physical-monitor enumeration and
+# DDC/CI brightness reads and writes (Devices_Display). The named-mutex guard
+# needs Security for `CreateMutexW`'s attribute pointer. The appbar controller
+# needs the Shell message and HiDpi
 # scaling calls. The accent reader adds the DWM colourization call. Only the
 # used modules are enabled.
 windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
