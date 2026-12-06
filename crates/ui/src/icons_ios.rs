@@ -1,0 +1,116 @@
+//! The iOS-theme line icons for the quick settings and tab surfaces.
+//!
+//! Every icon is an original 24-unit SVG document drawn in the element's
+//! `currentColor` with a 1.75-unit stroke, round caps and joins, and a nominal
+//! 20 pt box, so it stays legible and inherits the surrounding text colour.
+//! None of these are copied from a proprietary package.
+
+/// Now playing: an eighth note.
+pub static MUSIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18V6.5c3.5-1 6-2.2 7.5-4"/><circle cx="7.5" cy="18" r="2.5"/></svg>"#;
+
+/// The web and search entry point.
+pub static GLOBE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.5" ry="8.5"/><path d="M3.8 9h16.4M3.8 15h16.4"/></svg>"#;
+
+/// Notifications: a bell with a clapper.
+pub static BELL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16.5v-5.5a5 5 0 0 1 10 0v5.5"/><path d="M5 16.5h14M12 6V3.5M10 3.5h4"/><path d="M9.8 19.5a2.2 2.2 0 0 0 4.4 0"/></svg>"#;
+
+/// Files and the shelf.
+pub static FOLDER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19V6.5a1.5 1.5 0 0 1 1.5-1.5h3.8l2.2 2.6h8.5a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/></svg>"#;
+
+/// Clipboard history: a board with its clip and ruled lines.
+pub static CLIPBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="16" rx="2.5"/><rect x="9" y="3.25" width="6" height="3.5" rx="1.5"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4.5"/></svg>"#;
+
+/// The app grid: four rounded squares.
+pub static GRID: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>"#;
+
+/// Quick controls: three vertical faders.
+pub static SLIDERS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="7" width="5" height="3.5" rx="1.75"/><rect x="9.5" y="13.5" width="5" height="3.5" rx="1.75"/><rect x="15.5" y="9" width="5" height="3.5" rx="1.75"/></svg>"#;
+
+/// The More drawer: a 3 x 3 grid of dots.
+pub static DOTS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="6" cy="18" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="18" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="18" r="1.35" fill="currentColor" stroke="none"/></svg>"#;
+
+/// The phone handset, used by Send to phone.
+pub static PHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.2c0-1 .8-1.9 1.8-1.9 1.4 0 2.7.2 3.9.7.9.3 1.3 1.3 1 2.2l-.7 2a11.4 11.4 0 0 0 4.4 4.4l2-.7c.9-.3 1.9.1 2.2 1 .5 1.2.7 2.5.7 3.9 0 1-.8 1.9-1.8 1.9A16.3 16.3 0 0 1 4.5 6.2z"/></svg>"#;
+
+/// Audio output: over-ear headphones.
+pub static HEADPHONES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6.5" rx="2"/><rect x="16.5" y="13.5" width="4" height="6.5" rx="2"/></svg>"#;
+
+/// Settings: an eight-tooth cog with a centre hole.
+pub static GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 12L19.9 15.3L16.5 16.5L15.3 19.9L12 18.4L8.7 19.9L7.5 16.5L4.1 15.3L5.6 12L4.1 8.7L7.5 7.5L8.7 4.1L12 5.6L15.3 4.1L16.5 7.5L19.9 8.7z"/><circle cx="12" cy="12" r="3"/></svg>"#;
+
+/// The collapsed pill clock.
+pub static CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>"#;
+
+/// Battery charge.
+pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16.5" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5.5" y="10.5" width="5.5" height="3" rx="1" fill="currentColor" stroke="none"/></svg>"#;
+
+/// A thumbtack, used to pin one clipboard entry.
+pub static PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8"/><path d="M9.5 4v4l-2 3h9l-2-3V4"/><path d="M12 11v9.5"/></svg>"#;
+
+/// Add: a plus.
+pub static PLUS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>"#;
+
+/// Disclosure: a chevron pointing down.
+pub static CHEVRON_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg>"#;
+
+/// Input: a microphone with its cradle.
+pub static MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M6 11.5c0 3.3 2.7 6 6 6s6-2.7 6-6"/><path d="M12 17.5V21M9 21h6"/></svg>"#;
+
+/// Camera capture.
+pub static CAMERA: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8.5 7l1.4-2.5h4.2L15.5 7"/><circle cx="12" cy="13.5" r="3.5"/></svg>"#;
+
+/// Download: an arrow into a tray.
+pub static DOWNLOAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 16.5v1a2.5 2.5 0 0 0 2.5 2.5h11a2.5 2.5 0 0 0 2.5-2.5v-1"/></svg>"#;
+
+/// Send: a folded paper plane.
+pub static SEND: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3.5 10l6.5 4 4 6.5z"/><path d="M21 3l-11 11"/></svg>"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_a_current_color_svg() {
+        let icons = [
+            ("MUSIC", MUSIC),
+            ("GLOBE", GLOBE),
+            ("BELL", BELL),
+            ("FOLDER", FOLDER),
+            ("CLIPBOARD", CLIPBOARD),
+            ("GRID", GRID),
+            ("SLIDERS", SLIDERS),
+            ("DOTS", DOTS),
+            ("PHONE", PHONE),
+            ("HEADPHONES", HEADPHONES),
+            ("GEAR", GEAR),
+            ("CLOCK", CLOCK),
+            ("BATTERY", BATTERY),
+            ("PIN", PIN),
+            ("PLUS", PLUS),
+            ("CHEVRON_DOWN", CHEVRON_DOWN),
+            ("MIC", MIC),
+            ("CAMERA", CAMERA),
+            ("DOWNLOAD", DOWNLOAD),
+            ("SEND", SEND),
+        ];
+
+        for (name, svg) in icons {
+            assert!(
+                svg.starts_with("<svg"),
+                "{name} is not an inline SVG document"
+            );
+            assert!(
+                svg.contains("currentColor"),
+                "{name} does not paint with currentColor"
+            );
+            assert!(
+                svg.contains(r#"viewBox="0 0 24 24""#),
+                "{name} does not use the 24-unit grid"
+            );
+            assert!(
+                svg.contains(r#"stroke-width="1.75""#),
+                "{name} does not use the 1.75-unit stroke"
+            );
+        }
+    }
+}
