@@ -1023,189 +1023,266 @@ fn system_footer(state: &NotchState) -> El {
         )
 }
 
-/// The Controls tab: two tall fill sliders and a 2 x 3 grid of tiles.
+/// The Controls tab: two tall fill slabs and a 3 x 2 grid of quick tiles.
+///
+/// The body is pulled 8 pt into each surrounding panel gap so the slabs reach
+/// their measured ~140 pt height while the rail stays 34 pt and the footer 39.
 fn controls_panel(state: &NotchState) -> El {
     row()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(tokens::CARD_GAP)
-        .child(volume_slider(state))
-        .child(brightness_slider(state))
-        .child(controls_tiles(state))
+        .my(tokens::CONTROLS_BODY_NUDGE)
+        .gap(tokens::PANEL_GAP)
+        .child(brightness_slab(state))
+        .child(volume_slab(state))
+        .child(controls_grid(state))
 }
 
-/// The live Volume slider: a tall fill whose height is the real 0-100% value.
-fn volume_slider(state: &NotchState) -> El {
-    let fraction =
-        (f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT).clamp(0.0, 1.0);
-    let mut track = col()
-        .w(tokens::VOLUME_TRACK_WIDTH)
-        .h(tokens::VOLUME_TRACK_HEIGHT)
-        .radius(tokens::VOLUME_TRACK_RADIUS)
-        .fill(tokens::TRACK)
-        .justify_end();
+/// One tall fill slab: a raised track with a bone fill from the bottom.
+///
+/// The fill and the content are two absolute layers over the same box, so the
+/// value can sit inside the top while the glyph sits inside the bottom fill.
+fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let mut fill = col().absolute(0.0, 0.0).w_full().h_full();
+    if fraction < 1.0 {
+        fill = fill.child(el().w_full().grow(1.0 - fraction).min_h(0.0));
+    }
     if fraction > 0.0 {
-        let fill_height = (tokens::VOLUME_TRACK_HEIGHT * fraction).max(tokens::RIM_WIDTH);
-        track = track.child(
-            el().w_full()
-                .h(fill_height)
-                .radius(tokens::VOLUME_TRACK_RADIUS)
-                .fill(state.accent)
-                .frame_motion(motion::SNAPPY),
+        fill = fill.child(
+            el().key(fill_key)
+                .w_full()
+                .grow(fraction)
+                .min_h(0.0)
+                .fill(tokens::PILL_BONE),
         );
     }
-    col()
-        .w(tokens::SLIDER_WIDTH)
+    el().w(tokens::CONTROL_SLAB_WIDTH)
         .h_full()
-        .gap(tokens::TAB_DOT_GAP)
-        .items_center()
-        .child(
-            text("Volume")
-                .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_SECONDARY),
-        )
-        .child(track)
-        .child(
-            text(state.audio.volume_label())
-                .key("audio-volume")
-                .font(tokens::PILL_TEXT)
-                .color(tokens::TEXT_PRIMARY),
-        )
-        .child(
-            row()
-                .gap(tokens::TAB_DOT_GAP)
-                .child(volume_button(
-                    "vol-down",
-                    &icons::VOLUME_DOWN,
-                    "Volume down",
-                    AudioCommand::VolumeDown,
-                ))
-                .child(volume_button(
-                    "vol-up",
-                    &icons::VOLUME_UP,
-                    "Volume up",
-                    AudioCommand::VolumeUp,
-                )),
-        )
+        .min_w(0.0)
+        .radius(tokens::CONTROL_SLAB_RADIUS)
+        .fill(state.surface.raised())
+        .clip_rounded(tokens::CONTROL_SLAB_RADIUS)
+        .child(fill)
 }
 
-/// The Brightness slider: live when a display answers, honest when it does not.
+/// The value inside a slab's top edge: ink over a full fill, bone over the track.
+fn slab_value(key: &'static str, label: String, fraction: f32) -> El {
+    text(label)
+        .key(key)
+        .font(tokens::CONTROL_TILE_TITLE_TEXT)
+        .color(slab_ink(fraction))
+}
+
+/// The ink colour for a slab value or glyph at this fill fraction.
+fn slab_ink(fraction: f32) -> Color {
+    if fraction.is_finite() && fraction >= tokens::CONTROL_SLAB_INK_FRACTION {
+        tokens::PILL_INK
+    } else {
+        tokens::TEXT_PRIMARY
+    }
+}
+
+/// The ink colour for a glyph or step that sits inside the bottom fill.
+fn slab_glyph_ink(fraction: f32) -> Color {
+    if fraction.is_finite() && fraction >= tokens::CONTROL_SLAB_GLYPH_INK_FRACTION {
+        tokens::PILL_INK
+    } else {
+        tokens::TEXT_PRIMARY
+    }
+}
+
+/// The ink colour for a step or sun sitting near the slab's bottom edge.
+fn slab_step_ink(fraction: f32) -> Color {
+    if fraction.is_finite() && fraction >= tokens::CONTROL_SLAB_STEP_INK_FRACTION {
+        tokens::PILL_INK
+    } else {
+        tokens::TEXT_PRIMARY
+    }
+}
+
+/// The brightness slab: a sun glyph and the reported value inside the fill.
 ///
 /// A supported display gets the same tall fill track as Volume, bound to the
-/// reported percentage, with the value under the track. Dragging the track sends
-/// one `SetPercent` on release; the worker's next snapshot is the source of
-/// truth. An unsupported display keeps the dashed no-fill track and spells out
-/// the platform's reason instead of pretending to move.
-fn brightness_slider(state: &NotchState) -> El {
+/// reported percentage; dragging the slab sends one `SetPercent` on release, so
+/// the worker's next snapshot stays the source of truth.
+fn brightness_slab(state: &NotchState) -> El {
     if !state.brightness.supported {
         return brightness_unavailable(state.brightness.reason.as_deref());
     }
 
     let fraction = (f32::from(state.brightness.percent.unwrap_or(0)) / tokens::VOLUME_MAX_PERCENT)
         .clamp(0.0, 1.0);
-    let mut track = col()
-        .w(tokens::VOLUME_TRACK_WIDTH)
-        .h(tokens::VOLUME_TRACK_HEIGHT)
-        .radius(tokens::VOLUME_TRACK_RADIUS)
-        .fill(tokens::TRACK)
-        .justify_end();
-    if fraction > 0.0 {
-        let fill_height = (tokens::VOLUME_TRACK_HEIGHT * fraction).max(tokens::RIM_WIDTH);
-        track = track.child(
-            el().w_full()
-                .h(fill_height)
-                .radius(tokens::VOLUME_TRACK_RADIUS)
-                .fill(state.accent)
-                .frame_motion(motion::SNAPPY),
-        );
-    }
     let value = match state.brightness.percent {
         Some(percent) => format!("{percent}%"),
         None => String::from("--"),
     };
-    col()
-        .w(tokens::SLIDER_WIDTH)
-        .h_full()
-        .gap(tokens::TAB_DOT_GAP)
-        .items_center()
+    slab_shell(state, fraction, "brightness-fill")
+        .key("brightness-slider")
+        .on_drag(|s: &mut NotchState, d, _tx| {
+            // The fill grows from the bottom, so a release at the top is 100%
+            // and one at the bottom is 0%.
+            if d.phase == Phase::Up
+                && !d.cancelled()
+                && let Some(tx) = &s.brightness_tx
+            {
+                let percent = percent_from_slider(d.y, d.h);
+                // A closed worker leaves the last snapshot on screen.
+                let _ = tx.send(BrightnessCommand::SetPercent(percent));
+            }
+        })
         .child(
-            text("Brightness")
-                .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_SECONDARY),
+            col()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .padding(tokens::CONTROL_SLAB_PADDING)
+                .justify_between()
+                .items_center()
+                .child(slab_value("brightness-value", value, fraction))
+                .child(
+                    icon(&icons::BRIGHTNESS, tokens::CONTROL_SLAB_GLYPH)
+                        .color(slab_step_ink(fraction)),
+                ),
         )
+}
+
+/// The volume slab: the live value inside the top and a speaker, `-` and `+`
+/// inside the bottom fill. The fill is the real 0-100% master volume.
+fn volume_slab(state: &NotchState) -> El {
+    let fraction =
+        (f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT).clamp(0.0, 1.0);
+    let glyph = if state.audio.muted {
+        &icons::MUTE
+    } else {
+        &icons::VOLUME_UP
+    };
+    slab_shell(state, fraction, "volume-fill")
+        .key("volume-slab")
         .child(
-            track
-                .key("brightness-slider")
-                .on_drag(|s: &mut NotchState, d, _tx| {
-                    // The track fills from the bottom, so a release at the top
-                    // is 100% and one at the bottom is 0%.
-                    if d.phase == Phase::Up
-                        && !d.cancelled()
-                        && let Some(tx) = &s.brightness_tx
-                    {
-                        let percent = percent_from_slider(d.y, d.h);
-                        // A closed worker leaves the last snapshot on screen.
-                        let _ = tx.send(BrightnessCommand::SetPercent(percent));
-                    }
-                }),
+            col()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .padding(tokens::CONTROL_SLAB_PADDING)
+                .justify_between()
+                .items_center()
+                .child(slab_value(
+                    "audio-volume",
+                    state.audio.volume_label(),
+                    fraction,
+                ))
+                .child(
+                    col()
+                        .items_center()
+                        .gap(tokens::TAB_DOT_GAP)
+                        .child(
+                            icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(slab_glyph_ink(fraction)),
+                        )
+                        .child(
+                            row()
+                                .gap(tokens::TAB_DOT_GAP)
+                                .child(volume_step_button(
+                                    "vol-down",
+                                    "-",
+                                    "Volume down",
+                                    AudioCommand::VolumeDown,
+                                    fraction,
+                                ))
+                                .child(volume_step_button(
+                                    "vol-up",
+                                    "+",
+                                    "Volume up",
+                                    AudioCommand::VolumeUp,
+                                    fraction,
+                                )),
+                        ),
+                ),
         )
+}
+
+/// One 32 pt volume step inside the volume slab.
+fn volume_step_button(
+    key: &'static str,
+    label: &'static str,
+    accessible: &'static str,
+    command: AudioCommand,
+    fraction: f32,
+) -> El {
+    el().key(key)
+        .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
+        .radius(tokens::CONTROL_HEIGHT / 2.0)
+        .fill(tokens::TRANSPARENT)
+        .center()
+        .role("button")
+        .label_static(accessible)
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.audio_tx {
+                // A closed worker leaves the last snapshot on screen.
+                let _ = tx.send(command);
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
         .child(
-            text(value)
-                .key("brightness-value")
-                .font(tokens::PILL_TEXT)
-                .color(tokens::TEXT_PRIMARY),
+            text(label)
+                .font(tokens::TITLE_TEXT)
+                .color(slab_step_ink(fraction)),
         )
 }
 
 /// The dashed Brightness placeholder for a display without DDC/CI brightness.
 ///
-/// The headless default carries no reason and renders exactly the old track.
-/// A live read that fails adds the platform's sentence below the honest label.
+/// The headless default carries no reason and renders the honest "not available
+/// yet" note. A live read that fails adds the platform's sentence instead of
+/// pretending the slab can move.
 fn brightness_unavailable(reason: Option<&str>) -> El {
     let card = col()
-        .w(tokens::SLIDER_WIDTH)
+        .key("brightness-slab")
+        .w(tokens::CONTROL_SLAB_WIDTH)
         .h_full()
-        .gap(tokens::TAB_DOT_GAP)
-        .padding(tokens::CONTROL_PADDING)
-        .radius(tokens::TILE_RADIUS)
+        .min_w(0.0)
+        .padding(tokens::CONTROL_SLAB_PADDING)
+        .radius(tokens::CONTROL_SLAB_RADIUS)
         .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
         .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
         .items_center()
+        .justify_between()
         .child(
             text("Brightness")
                 .font(tokens::CAPTION_TEXT)
                 .color(tokens::TEXT_FAINT),
-        )
-        .child(
-            col()
-                .w(tokens::VOLUME_TRACK_WIDTH)
-                .h(tokens::BRIGHTNESS_TRACK_HEIGHT)
-                .radius(tokens::VOLUME_TRACK_RADIUS)
-                .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
-                .border_dash(tokens::DASH_ON, tokens::DASH_OFF),
         );
     match reason {
         Some(reason) => card
             .child(
                 text("Not available yet")
-                    .font(tokens::CAPTION_TEXT)
+                    .font(tokens::CONTROL_TILE_STATE_TEXT)
                     .color(tokens::TEXT_FAINT),
             )
             .child(
                 text(reason.to_string())
                     .key("brightness-note")
-                    .font(tokens::CAPTION_TEXT)
+                    .font(tokens::CONTROL_TILE_STATE_TEXT)
                     .color(tokens::TEXT_FAINT)
                     .wrap(),
-            ),
-        None => card.child(
-            text("Not available yet")
-                .key("brightness-note")
-                .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_FAINT)
-                .wrap(),
-        ),
+            )
+            .child(icon(&icons::BRIGHTNESS, tokens::CONTROL_SLAB_GLYPH).color(tokens::TEXT_FAINT)),
+        None => card
+            .child(
+                text("Not available yet")
+                    .key("brightness-note")
+                    .font(tokens::CONTROL_TILE_STATE_TEXT)
+                    .color(tokens::TEXT_FAINT)
+                    .wrap(),
+            )
+            .child(icon(&icons::BRIGHTNESS, tokens::CONTROL_SLAB_GLYPH).color(tokens::TEXT_FAINT)),
     }
 }
 
@@ -1222,68 +1299,44 @@ fn percent_from_slider(y: f32, height: f32) -> u8 {
     (fraction * 100.0).round() as u8
 }
 
-/// One volume step button.
-fn volume_button(
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    command: AudioCommand,
-) -> El {
-    components::icon_button(glyph)
-        .key(key)
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| {
-            if let Some(tx) = &s.audio_tx {
-                // A closed worker leaves the last snapshot on screen.
-                let _ = tx.send(command);
-            }
-        })
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-}
-
-/// The 2 x 3 grid of Control tiles: Mute and Battery, then honest unavailable
-/// tiles. Nothing here pretends to toggle a feature the platform does not expose.
-fn controls_tiles(state: &NotchState) -> El {
+/// The quick-settings grid: Wi-Fi, Bluetooth and Night light above Focus, Mute
+/// and Battery. Three equal columns and two equal rows fill the content band.
+fn controls_grid(state: &NotchState) -> El {
     col()
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .gap(tokens::TAB_DOT_GAP)
+        .gap(tokens::PANEL_GAP)
         .child(
             row()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .gap(tokens::TAB_DOT_GAP)
-                .child(mute_tile(state))
-                .child(battery_tile(state)),
-        )
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(tokens::TAB_DOT_GAP)
+                .gap(tokens::PANEL_GAP)
                 .child(radio_tile(
                     state,
+                    "qs-wifi",
                     "controls-wifi",
                     &icons::ACTIVITY,
                     "Wi-Fi",
-                    "No Wi-Fi radio",
                     true,
                     tokens::ACCENT_BLUE,
                 ))
                 .child(radio_tile(
                     state,
+                    "qs-bluetooth",
                     "controls-bluetooth",
                     &icons::MUSIC,
                     "Bluetooth",
-                    "No Bluetooth radio",
                     false,
-                    tokens::ACCENT_PURPLE,
+                    tokens::ACCENT_BLUE,
+                ))
+                .child(unavailable_tile(
+                    "qs-nightlight",
+                    "controls-nightlight",
+                    &icons::BRIGHTNESS,
+                    "Night light",
+                    tokens::TEXT_SECONDARY,
                 )),
         )
         .child(
@@ -1291,84 +1344,82 @@ fn controls_tiles(state: &NotchState) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .gap(tokens::TAB_DOT_GAP)
+                .gap(tokens::PANEL_GAP)
                 .child(unavailable_tile(
-                    "controls-nightlight",
-                    &icons::BRIGHTNESS,
-                    "Night light",
-                    state.surface.hover(),
-                ))
-                .child(unavailable_tile(
+                    "qs-focus",
                     "controls-focus",
                     &icons::TIMER,
                     "Focus",
-                    state.surface.hover(),
-                )),
+                    tokens::ACCENT_PURPLE,
+                ))
+                .child(mute_tile(state))
+                .child(battery_tile(state)),
         )
 }
 
-/// The Mute tile: the whole tile is the toggle and reports the endpoint state.
-fn mute_tile(state: &NotchState) -> El {
-    let (glyph, action_label) = if state.audio.muted {
-        (&icons::VOLUME_UP, "Unmute")
-    } else {
-        (&icons::MUTE, "Mute")
-    };
-    components::tinted_tile(tokens::ACCENT_AMBER)
-        .key("mute-toggle")
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .padding(tokens::CONTROL_TILE_PADDING)
-        .hover(tokens::TILE_HOVER)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .role("button")
-        .label_static(action_label)
-        .focusable(true)
-        .on_press(|s: &mut NotchState| {
-            if let Some(tx) = &s.audio_tx {
-                // A closed worker leaves the last snapshot on screen.
-                let _ = tx.send(AudioCommand::ToggleMute);
-            }
+/// The body of one quick-settings tile: a 28 pt icon circle, a 13/600 title and
+/// an 11 pt state line, all left-aligned in the tile.
+fn qs_tile_body(
+    icon_key: &'static str,
+    glyph: &'static Icon,
+    tint: Color,
+    title: &'static str,
+    status: impl Into<String>,
+    faint: bool,
+    status_key: Option<&'static str>,
+) -> El {
+    let mut status_text = text(status)
+        .font(tokens::CONTROL_TILE_STATE_TEXT)
+        .color(if faint {
+            tokens::TEXT_FAINT
+        } else {
+            tokens::TEXT_SECONDARY
         })
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(control_tile_body(
-            glyph,
-            tokens::ACCENT_AMBER,
-            "Mute",
-            state.audio.state_label(),
-            false,
-            Some("audio-state"),
-        ))
-}
-
-/// The Battery tile: a readout, not a toggle.
-fn battery_tile(state: &NotchState) -> El {
-    components::tinted_tile(tokens::ACCENT_GREEN)
-        .key("controls-battery")
-        .grow(1.0)
+        .truncate();
+    if let Some(key) = status_key {
+        status_text = status_text.key(key);
+    }
+    col()
+        .w_full()
         .h_full()
-        .min_w(0.0)
-        .padding(tokens::CONTROL_TILE_PADDING)
-        .child(control_tile_body(
-            &icons::BATTERY,
-            tokens::ACCENT_GREEN,
-            "Battery",
-            state.system.battery_label(),
-            false,
-            None,
-        ))
+        .gap(tokens::CONTROL_TILE_ICON_GAP)
+        .items_start()
+        .child(
+            el().key(icon_key)
+                .size(
+                    tokens::CONTROL_TILE_ICON_SIZE,
+                    tokens::CONTROL_TILE_ICON_SIZE,
+                )
+                .radius(tokens::CONTROL_TILE_ICON_RADIUS)
+                .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+                .center()
+                .child(icon(glyph, tokens::CONTROL_TILE_GLYPH).color(if faint {
+                    tokens::TEXT_FAINT
+                } else {
+                    tint
+                })),
+        )
+        .child(
+            text(title)
+                .font(tokens::CONTROL_TILE_TITLE_TEXT)
+                .color(if faint {
+                    tokens::TEXT_FAINT
+                } else {
+                    tokens::TEXT_PRIMARY
+                })
+                .truncate(),
+        )
+        .child(status_text)
 }
 
 /// One Wi-Fi or Bluetooth tile: a real toggle when the radio exists, an honest
-/// muted tile carrying the missing-radio reason when it does not.
+/// unavailable tile carrying the missing-radio reason when it does not.
 fn radio_tile(
     state: &NotchState,
     key: &'static str,
+    icon_key: &'static str,
     glyph: &'static Icon,
     label: &'static str,
-    absent_reason: &'static str,
     wifi: bool,
     tint: Color,
 ) -> El {
@@ -1378,15 +1429,15 @@ fn radio_tile(
         state.radios.bluetooth
     };
     let Some(on) = radio_state else {
-        return unavailable_tile(key, glyph, label, state.surface.hover())
-            .label_static(absent_reason);
+        return unavailable_tile(key, icon_key, glyph, label, tint);
     };
     components::tinted_tile(tint)
         .key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(tokens::CONTROL_TILE_PADDING)
+        .padding(tokens::CONTROL_TILE_INSET)
+        .radius(tokens::CONTROL_TILE_RADIUS)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
@@ -1400,7 +1451,8 @@ fn radio_tile(
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(control_tile_body(
+        .child(qs_tile_body(
+            icon_key,
             glyph,
             tint,
             label,
@@ -1421,22 +1473,92 @@ fn radio_label(wifi: bool, on: bool) -> &'static str {
     }
 }
 
+/// The Mute tile: the whole tile is the toggle and reports the endpoint state.
+fn mute_tile(state: &NotchState) -> El {
+    let (glyph, action_label) = if state.audio.muted {
+        (&icons::VOLUME_UP, "Unmute")
+    } else {
+        (&icons::MUTE, "Mute")
+    };
+    let status = match state.audio.state_label() {
+        "On" => "Sound on",
+        other => other,
+    };
+    components::tile(state.surface.hover())
+        .key("mute-toggle")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_INSET)
+        .radius(tokens::CONTROL_TILE_RADIUS)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .role("button")
+        .label_static(action_label)
+        .focusable(true)
+        .on_press(|s: &mut NotchState| {
+            if let Some(tx) = &s.audio_tx {
+                // A closed worker leaves the last snapshot on screen.
+                let _ = tx.send(AudioCommand::ToggleMute);
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(qs_tile_body(
+            "qs-mute",
+            glyph,
+            tokens::TEXT_SECONDARY,
+            "Mute",
+            status,
+            !state.audio.available,
+            Some("audio-state"),
+        ))
+}
+
+/// The Battery tile: a readout, not a toggle.
+fn battery_tile(state: &NotchState) -> El {
+    components::tinted_tile(tokens::ACCENT_GREEN)
+        .key("qs-battery")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_INSET)
+        .radius(tokens::CONTROL_TILE_RADIUS)
+        .child(qs_tile_body(
+            "controls-battery",
+            &icons::BATTERY,
+            tokens::ACCENT_GREEN,
+            "Battery",
+            state.system.battery_label(),
+            false,
+            None,
+        ))
+}
+
 /// One honest unavailable tile: no press, no switch, a plain "Unavailable".
 fn unavailable_tile(
     key: &'static str,
+    icon_key: &'static str,
     glyph: &'static Icon,
     label: &'static str,
-    fill: Color,
+    tint: Color,
 ) -> El {
-    components::tile(fill)
+    components::tinted_tile(tint)
         .key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(tokens::CONTROL_TILE_PADDING)
-        .child(control_tile_body(
+        .padding(tokens::CONTROL_TILE_INSET)
+        .radius(tokens::CONTROL_TILE_RADIUS)
+        // Consume the press so a disabled tile never bubbles to the notch pin.
+        .on_background_press(|_s: &mut NotchState| {})
+        .role("button")
+        .label_static(label)
+        .disabled(true)
+        .child(qs_tile_body(
+            icon_key,
             glyph,
-            tokens::TEXT_FAINT,
+            tint,
             label,
             "Unavailable",
             true,
@@ -1444,77 +1566,55 @@ fn unavailable_tile(
         ))
 }
 
-/// The shared body of one control tile: a small icon chip beside a label and
-/// status line. A faint body marks a disabled, unavailable control.
-fn control_tile_body(
-    glyph: &'static Icon,
-    tint: Color,
-    label: &'static str,
-    status: impl Into<String>,
-    faint: bool,
-    status_key: Option<&'static str>,
-) -> El {
-    let mut status_text = text(status)
-        .font(tokens::CAPTION_TEXT)
-        .color(if faint {
-            tokens::TEXT_FAINT
-        } else {
-            tokens::TEXT_PRIMARY
-        })
-        .truncate();
-    if let Some(key) = status_key {
-        status_text = status_text.key(key);
-    }
+/// The Controls footer tray: one segmented Battery / Balanced / Performance tray.
+///
+/// No power-mode port exists in this build, so every segment is rendered, named
+/// and visible but inert and disabled; Battery is therefore also disabled when no
+/// battery is present. Balanced keeps the bone selected pill so the tray still
+/// reads as a control, ready for a real port.
+fn controls_footer(state: &NotchState) -> El {
     row()
+        .key("controls-powermode")
         .w_full()
-        .h_full()
-        .gap(tokens::CHIP_LABEL_GAP)
-        .items_center()
-        .child(components::small_icon_chip(glyph, tint))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(tokens::TAB_DOT_GAP)
-                .child(text(label).font(tokens::CAPTION_TEXT).color(if faint {
-                    tokens::TEXT_FAINT
-                } else {
-                    tokens::TEXT_SECONDARY
-                }))
-                .child(status_text),
-        )
+        .h(tokens::FOOTER_TRAY_HEIGHT)
+        .padding(tokens::POWER_TRAY_PADDING)
+        .gap(tokens::POWER_SEGMENT_GAP)
+        .radius(tokens::POWER_TRAY_RADIUS)
+        .fill(state.surface.raised())
+        .role("group")
+        .label_static("Power mode")
+        .child(power_segment("qs-power-battery", "Battery", false, true))
+        .child(power_segment("qs-power-balanced", "Balanced", true, true))
+        .child(power_segment(
+            "qs-power-performance",
+            "Performance",
+            false,
+            true,
+        ))
 }
 
-/// The Controls footer tray: the honest Power mode line and the settings hint.
-fn controls_footer(state: &NotchState) -> El {
-    footer_tray(state.surface.raised())
-        .justify_between()
-        .child(
-            col()
-                .gap(tokens::TAB_DOT_GAP)
-                .child(
-                    text("Power mode")
-                        .font(tokens::CAPTION_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                )
-                .child(
-                    text("Unavailable")
-                        .key("controls-powermode")
-                        .font(tokens::CAPTION_TEXT)
-                        .color(tokens::TEXT_FAINT),
-                ),
-        )
-        .child(
-            row()
-                .gap(tokens::CHIP_LABEL_GAP)
-                .items_center()
-                .child(icon(&icons::GEAR, tokens::CHIP_LABEL_GLYPH).color(tokens::TEXT_FAINT))
-                .child(
-                    text("More in Settings")
-                        .font(tokens::CAPTION_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
-        )
+/// One power segment: the selected pill is bone with ink text, an unavailable
+/// segment keeps its label visible in faint text.
+fn power_segment(key: &'static str, label: &'static str, selected: bool, disabled: bool) -> El {
+    let (fill, color) = if selected {
+        (tokens::PILL_BONE, tokens::PILL_INK)
+    } else if disabled {
+        (tokens::TRANSPARENT, tokens::TEXT_FAINT)
+    } else {
+        (tokens::TRANSPARENT, tokens::TEXT_SECONDARY)
+    };
+    el().key(key)
+        .grow(1.0)
+        .h(tokens::POWER_SEGMENT_HEIGHT)
+        .px(tokens::POWER_SEGMENT_PADDING)
+        .radius(tokens::POWER_SEGMENT_RADIUS)
+        .fill(fill)
+        .center()
+        .role("button")
+        .label_static(label)
+        .checked(selected)
+        .disabled(disabled)
+        .child(text(label).font(tokens::POWER_SEGMENT_TEXT).color(color))
 }
 
 /// The More drawer: a 3 x 3 grid of tool tiles filling the content band.
@@ -1770,5 +1870,179 @@ mod tests {
         );
         assert_eq!(percent_from_slider(60.0, 52.0), 0, "below the track clamps");
         assert_eq!(percent_from_slider(10.0, 0.0), 0, "a zero height is inert");
+    }
+}
+
+#[cfg(test)]
+mod quick_controls_tests {
+    use super::*;
+    use crate::audio::AudioState;
+    use crate::notch::{NotchState, PanelTab, Visibility, view};
+    use openotch_platform::brightness::BrightnessSnapshot;
+    use openotch_ui::rune::{Env, Runtime};
+
+    fn controls_runtime(state: NotchState) -> Runtime<NotchState> {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        Runtime::new(state, view, viewport, Env::new(true, 1.0))
+    }
+
+    fn element(rt: &Runtime<NotchState>, key: &str) -> openotch_ui::rune::ElementInfo {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+    }
+
+    #[test]
+    fn controls_exposes_the_quick_settings_keys() {
+        let mut rt = controls_runtime(NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Controls,
+            ..Default::default()
+        });
+        rt.frame(0.0);
+        for key in [
+            "vol-down",
+            "vol-up",
+            "audio-volume",
+            "audio-state",
+            "brightness-note",
+            "qs-wifi",
+            "qs-bluetooth",
+            "qs-nightlight",
+            "qs-focus",
+            "qs-mute",
+            "qs-battery",
+            "qs-power-battery",
+            "qs-power-balanced",
+            "qs-power-performance",
+        ] {
+            assert!(
+                rt.find(key).is_some(),
+                "the Controls tab must contain {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_layout_meets_the_panel_targets() {
+        let mut rt = controls_runtime(NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Controls,
+            brightness: BrightnessSnapshot {
+                percent: Some(80),
+                supported: true,
+                reason: None,
+            },
+            ..Default::default()
+        });
+        rt.frame(0.0);
+
+        let brightness = element(&rt, "brightness-slider");
+        assert!(
+            (brightness.rect[2] - tokens::CONTROL_SLAB_WIDTH).abs() < 0.6,
+            "brightness slab width {}, want {}",
+            brightness.rect[2],
+            tokens::CONTROL_SLAB_WIDTH
+        );
+        assert!(
+            brightness.rect[3] >= 128.0,
+            "brightness slab height {} must reach the tall 140 pt band",
+            brightness.rect[3]
+        );
+
+        let volume = element(&rt, "volume-slab");
+        assert!(
+            (volume.rect[2] - tokens::CONTROL_SLAB_WIDTH).abs() < 0.6,
+            "volume slab width {}, want {}",
+            volume.rect[2],
+            tokens::CONTROL_SLAB_WIDTH
+        );
+        assert!(
+            volume.rect[3] >= 128.0,
+            "volume slab height {} must reach the tall 140 pt band",
+            volume.rect[3]
+        );
+
+        for key in [
+            "qs-wifi",
+            "qs-bluetooth",
+            "qs-nightlight",
+            "qs-focus",
+            "mute-toggle",
+            "qs-battery",
+        ] {
+            let tile = element(&rt, key);
+            assert!(tile.rect[2] >= 32.0, "{key} width {}", tile.rect[2]);
+            assert!(tile.rect[3] >= 32.0, "{key} height {}", tile.rect[3]);
+            assert!(tile.rect[2] <= 96.0, "{key} width {}", tile.rect[2]);
+        }
+
+        for key in [
+            "qs-power-battery",
+            "qs-power-balanced",
+            "qs-power-performance",
+        ] {
+            let segment = element(&rt, key);
+            assert!(segment.rect[2] >= 32.0, "{key} width {}", segment.rect[2]);
+            assert!(
+                (segment.rect[3] - tokens::POWER_SEGMENT_HEIGHT).abs() < 0.6,
+                "{key} height {}, want {}",
+                segment.rect[3],
+                tokens::POWER_SEGMENT_HEIGHT
+            );
+        }
+    }
+
+    #[test]
+    fn slab_value_ink_flips_only_at_a_full_fill() {
+        assert_eq!(slab_ink(1.0), tokens::PILL_INK);
+        assert_eq!(slab_ink(0.67), tokens::TEXT_PRIMARY);
+        assert_eq!(slab_ink(f32::NAN), tokens::TEXT_PRIMARY);
+        assert_eq!(slab_glyph_ink(0.67), tokens::PILL_INK);
+        assert_eq!(slab_glyph_ink(0.0), tokens::TEXT_PRIMARY);
+        assert_eq!(slab_glyph_ink(f32::NAN), tokens::TEXT_PRIMARY);
+        assert_eq!(slab_step_ink(0.67), tokens::PILL_INK);
+        assert_eq!(slab_step_ink(0.0), tokens::TEXT_PRIMARY);
+        assert_eq!(slab_step_ink(f32::NAN), tokens::TEXT_PRIMARY);
+    }
+
+    #[test]
+    fn slab_fills_match_their_percentages() {
+        let mut rt = controls_runtime(NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Controls,
+            audio: AudioState {
+                volume_percent: 67,
+                muted: false,
+                available: true,
+                has_sample: true,
+            },
+            brightness: BrightnessSnapshot {
+                percent: Some(80),
+                supported: true,
+                reason: None,
+            },
+            ..Default::default()
+        });
+        rt.frame(0.0);
+
+        let volume_slab = element(&rt, "volume-slab");
+        let volume_fill = element(&rt, "volume-fill");
+        assert!(
+            (volume_fill.rect[3] - volume_slab.rect[3] * 0.67).abs() < 1.5,
+            "volume fill {} of slab {} is not 67%",
+            volume_fill.rect[3],
+            volume_slab.rect[3]
+        );
+
+        let brightness_slab = element(&rt, "brightness-slider");
+        let brightness_fill = element(&rt, "brightness-fill");
+        assert!(
+            (brightness_fill.rect[3] - brightness_slab.rect[3] * 0.80).abs() < 1.5,
+            "brightness fill {} of slab {} is not 80%",
+            brightness_fill.rect[3],
+            brightness_slab.rect[3]
+        );
     }
 }

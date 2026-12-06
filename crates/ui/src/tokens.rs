@@ -725,18 +725,60 @@ pub const CONTROL_TILE_PADDING: f32 = 6.0;
 /// Gap between a tile's header and its value in points.
 pub const TILE_GAP: f32 = 8.0;
 
-/// Width of the vertical volume track in the Controls tab, in points.
-pub const VOLUME_TRACK_WIDTH: f32 = 22.0;
-/// Minimum height of the vertical volume track in the Controls tab, in points.
-pub const VOLUME_TRACK_HEIGHT: f32 = 52.0;
-/// Height of the disabled Brightness track in the Controls tab, in points.
-pub const BRIGHTNESS_TRACK_HEIGHT: f32 = 40.0;
-/// Corner radius of the vertical volume track in points.
-pub const VOLUME_TRACK_RADIUS: f32 = 10.0;
-/// Width of one tall Controls slider in points.
-pub const SLIDER_WIDTH: f32 = 72.0;
+/// Width of one tall Controls slab in points.
+pub const CONTROL_SLAB_WIDTH: f32 = 78.0;
+/// Corner radius of a tall Controls slab in points.
+pub const CONTROL_SLAB_RADIUS: f32 = 16.0;
+/// Inner padding of a tall Controls slab in points.
+pub const CONTROL_SLAB_PADDING: f32 = 6.0;
+/// Glyph size inside a tall Controls slab in points.
+pub const CONTROL_SLAB_GLYPH: f32 = 20.0;
+/// Fill fraction at which a slab's top value flips from bone to ink.
+pub const CONTROL_SLAB_INK_FRACTION: f32 = 0.96;
+/// Fill fraction at which the volume speaker centre sits on the bone fill.
+pub const CONTROL_SLAB_GLYPH_INK_FRACTION: f32 = 0.37;
+/// Fill fraction at which a bottom step or the brightness sun sits on the fill.
+pub const CONTROL_SLAB_STEP_INK_FRACTION: f32 = 0.16;
+/// Vertical nudge that lets the two tall slabs reach roughly 140 pt.
+///
+/// The outer panel already spends 34 pt on the rail and 39 pt on the footer;
+/// pulling the Controls body 8 pt into each 10 pt panel gap makes the body
+/// 137 pt tall without changing any other tab's geometry.
+pub const CONTROLS_BODY_NUDGE: f32 = -8.0;
 /// The master-volume scale's maximum, so a 0-100 percent value maps to a fill.
 pub const VOLUME_MAX_PERCENT: f32 = 100.0;
+
+/// Title of one quick-settings tile: 13 pt at 600 weight on a 14 pt line.
+pub const CONTROL_TILE_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0).lh(14.0);
+/// State line of one quick-settings tile: 11 pt at 500 weight on a 13 pt line.
+pub const CONTROL_TILE_STATE_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(13.0);
+/// Inner padding of a quick-settings tile in points.
+pub const CONTROL_TILE_INSET: f32 = 3.0;
+/// Gap between a quick-settings tile's icon circle and its text in points.
+pub const CONTROL_TILE_ICON_GAP: f32 = 1.0;
+/// Diameter of a quick-settings icon circle in points.
+pub const CONTROL_TILE_ICON_SIZE: f32 = 28.0;
+/// Corner radius of a quick-settings icon circle in points.
+pub const CONTROL_TILE_ICON_RADIUS: f32 = 14.0;
+/// Glyph size inside a quick-settings icon circle in points.
+pub const CONTROL_TILE_GLYPH: f32 = 16.0;
+/// Corner radius of one quick-settings tile in points.
+pub const CONTROL_TILE_RADIUS: f32 = 16.0;
+
+/// Height of one power segment in points; meets the 32 pt hit floor.
+pub const POWER_SEGMENT_HEIGHT: f32 = 32.0;
+/// Corner radius of one power segment in points.
+pub const POWER_SEGMENT_RADIUS: f32 = 16.0;
+/// Horizontal padding inside one power segment in points.
+pub const POWER_SEGMENT_PADDING: f32 = 8.0;
+/// Gap between power segments in points.
+pub const POWER_SEGMENT_GAP: f32 = 2.0;
+/// Inner padding of the power tray in points.
+pub const POWER_TRAY_PADDING: f32 = 3.0;
+/// Corner radius of the power tray in points.
+pub const POWER_TRAY_RADIUS: f32 = 16.0;
+/// Power segment label: 13 pt at 600 weight.
+pub const POWER_SEGMENT_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
 
 /// Height of the panel's footer tray in points.
 pub const FOOTER_TRAY_HEIGHT: f32 = 39.0;
