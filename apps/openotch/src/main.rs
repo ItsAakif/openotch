@@ -290,6 +290,9 @@ fn live_window(
             None
         }
     };
+    // The settings window's Advanced page uses the same live copy worker for
+    // its diagnostics block; headless runs keep both handles at `None`.
+    let settings_copy_tx = clipboard_copy_tx.clone();
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
@@ -385,6 +388,7 @@ fn live_window(
                 reserve_space: settings.reserve_space,
                 exclude_from_capture: settings.exclude_from_capture,
                 settings_tx: Some(settings_tx),
+                copy_tx: settings_copy_tx,
                 overlay: Some(overlay.clone()),
                 startup: Some(StartupWriter),
                 appbar: Some(Arc::new(LiveAppBarWriter)),

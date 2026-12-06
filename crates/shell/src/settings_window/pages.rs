@@ -1,6 +1,6 @@
 //! The mounted settings pages.
 //!
-//! Eight pages ship. The registry below is the only source for the nav and the
+//! Ten pages ship. The registry below is the only source for the nav and the
 //! search index, so a page that is not listed here cannot appear in either.
 
 use openotch_ui::rune::{El, col, el, text};
@@ -11,9 +11,9 @@ use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 use super::SettingsWindowState;
 use super::rows::{
     capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
-    label_gap, media_progress_style_row, monitor_row, open_delay_row, open_on_row,
-    reduce_motion_row, remember_last_tool_row, reserve_row, section, shape_row, startup_row,
-    status_row, surface_row, unavailable_row,
+    copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
+    open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
+    section, shape_row, startup_row, status_row, surface_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -34,6 +34,10 @@ pub enum Page {
     Clipboard,
     /// Motion and readability preferences.
     Accessibility,
+    /// The global shortcut and its missing rebinding port.
+    Shortcuts,
+    /// Diagnostics, the settings file and the reset action.
+    Advanced,
     /// Version, licence and privacy.
     About,
 }
@@ -49,6 +53,8 @@ impl Page {
             Page::Panels => "panels",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
+            Page::Shortcuts => "shortcuts",
+            Page::Advanced => "advanced",
             Page::About => "about",
         }
     }
@@ -262,6 +268,47 @@ const ACCESSIBILITY_ROWS: &[RowSpec] = &[
     },
 ];
 
+const SHORTCUTS_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "toggle-notch",
+        title: "Toggle notch",
+        description: "Global shortcut",
+        synonyms: &["shortcut", "hotkey", "keyboard", "chord"],
+        keywords: &["shortcut", "hotkey"],
+    },
+    RowSpec {
+        key: "change-shortcut",
+        title: "Change shortcut",
+        description: "Hotkey rebinding port not built",
+        synonyms: &["shortcut", "hotkey", "rebind"],
+        keywords: &["shortcut", "hotkey"],
+    },
+];
+
+const ADVANCED_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "settings-file",
+        title: "Settings file",
+        description: "Schema 4, stored in the app data folder",
+        synonyms: &["config", "schema", "path"],
+        keywords: &["advanced", "settings"],
+    },
+    RowSpec {
+        key: "copy-diagnostics",
+        title: "Copy diagnostics",
+        description: "Copy a short support block for bug reports",
+        synonyms: &["diagnostics", "support", "copy"],
+        keywords: &["diagnostics"],
+    },
+    RowSpec {
+        key: "reset-settings",
+        title: "Reset settings",
+        description: "Restore every setting to its default",
+        synonyms: &["reset", "defaults", "restore"],
+        keywords: &["reset", "defaults"],
+    },
+];
+
 const ABOUT_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "version",
@@ -338,6 +385,18 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: ACCESSIBILITY_ROWS,
     },
     PageSpec {
+        page: Page::Shortcuts,
+        title: "Shortcuts",
+        subtitle: "The global shortcut and what cannot be changed yet.",
+        rows: SHORTCUTS_ROWS,
+    },
+    PageSpec {
+        page: Page::Advanced,
+        title: "Advanced",
+        subtitle: "Diagnostics, the settings file and a full reset.",
+        rows: ADVANCED_ROWS,
+    },
+    PageSpec {
         page: Page::About,
         title: "About",
         subtitle: "What this build is and where it keeps its data.",
@@ -363,6 +422,8 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::Panels => panels(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
+        Page::Shortcuts => shortcuts(),
+        Page::Advanced => advanced(state),
         Page::About => about(),
     }
 }
@@ -653,6 +714,49 @@ fn accessibility(state: &SettingsWindowState) -> El {
                 unavailable_row("text-size", "Larger text", "Density setting not built"),
             ],
         ))
+}
+
+/// Shortcuts: the live chord and the honest missing rebinding port.
+fn shortcuts() -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Shortcuts))
+        .child(section(
+            "Keyboard",
+            vec![
+                status_row(
+                    "toggle-notch",
+                    "Toggle notch",
+                    "Global shortcut",
+                    "Ctrl + Alt + N",
+                ),
+                unavailable_row(
+                    "change-shortcut",
+                    "Change shortcut",
+                    "Hotkey rebinding port not built",
+                ),
+            ],
+        ))
+}
+
+/// Advanced: the settings file, diagnostics copy and the two-press reset.
+fn advanced(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Advanced))
+        .child(section(
+            "Data",
+            vec![status_row(
+                "settings-file",
+                "Settings file",
+                "Schema 4, stored in the app data folder",
+                "Schema 4",
+            )],
+        ))
+        .child(section("Support", vec![copy_diagnostics_row(state)]))
+        .child(section("Reset", vec![reset_settings_row(state)]))
 }
 
 /// About: build, licence, source and the local-only statement.

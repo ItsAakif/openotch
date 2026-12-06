@@ -1,9 +1,10 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Eight pages ship: General, Appearance, Motion,
-//! Media, Panels, Clipboard, Accessibility and About. Search is a pure function
-//! over a static index built from the same page registry.
+//! a scrolling content column. Ten pages ship: General, Appearance, Motion,
+//! Media, Panels, Clipboard, Accessibility, Shortcuts, Advanced and About.
+//! Search is a pure function over a static index built from the same page
+//! registry.
 //!
 //! The state model and OS writers live in `state`, the search index and
 //! results in `search`, and the headless scenes in `scenes`.
@@ -29,13 +30,13 @@ mod tests;
 pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{
-    AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, SettingsWindowState,
-    StartupWriter, clamped_size,
+    AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, ResetState,
+    SettingsWindowState, StartupWriter, clamped_size,
 };
 
-/// Settle a pending top-space worker result and clear an expired search
-/// highlight. Idle settings windows arm no wake.
-fn poll(state: &mut SettingsWindowState, _t: f64, tx: &mut Tx) -> bool {
+/// Settle a pending top-space worker result, clear an expired search highlight
+/// and cancel an expired reset arm. Idle settings windows arm no wake.
+fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     if state.reserve_pending.is_some() {
         changed |= state.settle_reserve();
@@ -43,6 +44,7 @@ fn poll(state: &mut SettingsWindowState, _t: f64, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
         }
     }
+    changed |= state.poll_reset(t);
     if state.highlight.is_some() {
         if state.highlight_armed {
             state.highlight = None;
@@ -56,16 +58,21 @@ fn poll(state: &mut SettingsWindowState, _t: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// `Ctrl+F` focuses search; `Esc` clears an active query.
+/// `Ctrl+F` focuses search; `Esc` cancels an armed reset or clears a query.
 fn on_key(state: &mut SettingsWindowState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.is_command('f') {
         tx.focus("settings-search", true);
         return true;
     }
-    if event.key == Key::Escape && !state.query().is_empty() {
-        state.clear_search();
-        tx.focus(nav_key(state.page), true);
-        return true;
+    if event.key == Key::Escape {
+        if state.cancel_reset() {
+            return true;
+        }
+        if !state.query().is_empty() {
+            state.clear_search();
+            tx.focus(nav_key(state.page), true);
+            return true;
+        }
     }
     false
 }

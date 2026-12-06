@@ -12,7 +12,7 @@ use openotch_ui::{components, icons, tokens};
 use crate::config::{OpenTrigger, ProgressStyle};
 use crate::notch::{DisplayChoice, Shape, Surface};
 
-use super::{RESERVE_POLL_MS, SettingsWindowState};
+use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
 
 /// The window header: wordmark, title and the search field.
 pub(super) fn header(state: &SettingsWindowState) -> El {
@@ -527,6 +527,99 @@ fn clear_history_button(enabled: bool) -> El {
     } else {
         tokens::TEXT_FAINT
     }))
+}
+
+/// The advanced-page diagnostics row. The copy worker decides availability; a
+/// headless build has no worker and says so instead of offering a dead button.
+pub(super) fn copy_diagnostics_row(state: &SettingsWindowState) -> El {
+    let enabled = state.copy_tx.is_some();
+    let description = if enabled {
+        "Copy a short support block for bug reports"
+    } else {
+        "Not available in this build"
+    };
+    row_with_key(
+        "copy-diagnostics",
+        "Diagnostics",
+        description,
+        copy_diagnostics_button(enabled),
+    )
+}
+
+/// The secondary Copy diagnostics button.
+fn copy_diagnostics_button(enabled: bool) -> El {
+    let mut button = el()
+        .key("settings-copy-diagnostics")
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(if enabled {
+            tokens::SURFACE_RAISED
+        } else {
+            tokens::TRANSPARENT
+        })
+        .role("button")
+        .label_static("Copy diagnostics")
+        .focusable(enabled);
+    if enabled {
+        button = button
+            .hover(tokens::RAIL_HOVER)
+            .on_press(|s: &mut SettingsWindowState| {
+                s.copy_diagnostics();
+            });
+    } else {
+        button = button.disabled(true);
+    }
+    button.child(
+        text("Copy diagnostics")
+            .font(tokens::PILL_TEXT)
+            .color(if enabled {
+                tokens::TEXT_PRIMARY
+            } else {
+                tokens::TEXT_FAINT
+            }),
+    )
+}
+
+/// The advanced-page reset row. Its description is the state machine's visible
+/// state, so the same row says reset, confirm, or done without a second control.
+pub(super) fn reset_settings_row(state: &SettingsWindowState) -> El {
+    let (description, label, armed) = match state.reset {
+        ResetState::Idle => ("Restore every setting to its default", "Reset", false),
+        ResetState::Armed { .. } => ("Press again to confirm", "Confirm reset", true),
+        ResetState::Confirmed { .. } => ("Settings reset", "Reset", false),
+    };
+    row_with_key(
+        "reset-settings",
+        "Reset settings",
+        description,
+        reset_button(label, armed),
+    )
+}
+
+/// A destructive secondary button; it turns red while armed.
+fn reset_button(label: &'static str, armed: bool) -> El {
+    el().key("settings-reset-settings")
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(if armed {
+            tokens::SURFACE_HOVER
+        } else {
+            tokens::SURFACE_RAISED
+        })
+        .hover(tokens::RAIL_HOVER)
+        .role("button")
+        .label_static(label)
+        .focusable(true)
+        .on_press_tx(|s: &mut SettingsWindowState, tx| {
+            s.press_reset(tx);
+        })
+        .child(
+            text(label)
+                .font(tokens::PILL_TEXT)
+                .color(tokens::ACCENT_RED),
+        )
 }
 
 /// The handler one stepper button calls with its direction.

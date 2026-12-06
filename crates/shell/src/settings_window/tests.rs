@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use openotch_platform::appbar::AppBarError;
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_ui::rune::{
     DisplayTarget, ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime, TextEdit,
 };
@@ -173,7 +174,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_eight_shipped_pages_in_order() {
+fn nav_mounts_the_ten_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -183,6 +184,8 @@ fn nav_mounts_the_eight_shipped_pages_in_order() {
         ("settings-nav-panels", "Panels"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
+        ("settings-nav-shortcuts", "Shortcuts"),
+        ("settings-nav-advanced", "Advanced"),
         ("settings-nav-about", "About"),
     ] {
         let item = element(&rt, key);
@@ -203,7 +206,7 @@ fn nav_mounts_the_eight_shipped_pages_in_order() {
     let about = element(&rt, "settings-nav-about");
     assert!(
         about.rect[1] + about.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
-        "all eight nav rows fit the window"
+        "all ten nav rows fit the window"
     );
 }
 
@@ -614,6 +617,240 @@ fn search_indexes_the_new_rows_by_tab_seconds_clipboard_history_contrast_text_an
             pages.contains(&hits[0].page),
             "{query} ranked {:?}, expected one of {pages:?}",
             hits[0].page
+        );
+    }
+}
+
+#[test]
+fn shortcuts_page_names_the_live_chord_and_the_missing_rebinding_port() {
+    let rt = render(SettingsWindowState {
+        page: Page::Shortcuts,
+        ..SettingsWindowState::default()
+    });
+    for key in ["settings-row-toggle-notch", "settings-row-change-shortcut"] {
+        assert!(rt.find(key).is_some(), "Shortcuts has {key}");
+    }
+    assert!(has_text(&rt, "Toggle notch"));
+    assert!(has_text(&rt, "Ctrl + Alt + N"));
+    assert!(has_text(&rt, "Global shortcut"));
+    assert!(has_text(&rt, "Change shortcut"));
+    assert!(has_text(&rt, "Hotkey rebinding port not built"));
+    assert!(has_text(&rt, "Unavailable"));
+}
+
+#[test]
+fn advanced_page_has_the_settings_file_copy_and_reset_rows() {
+    let rt = render(SettingsWindowState {
+        page: Page::Advanced,
+        ..SettingsWindowState::default()
+    });
+    for key in [
+        "settings-row-settings-file",
+        "settings-row-copy-diagnostics",
+        "settings-row-reset-settings",
+    ] {
+        assert!(rt.find(key).is_some(), "Advanced has {key}");
+    }
+    assert!(has_text(&rt, "Settings file"));
+    assert!(has_text(&rt, "Schema 4, stored in the app data folder"));
+    assert!(has_text(&rt, "Reset settings"));
+    assert!(has_text(&rt, "Restore every setting to its default"));
+    let copy = element(&rt, "settings-copy-diagnostics");
+    assert_eq!(copy.label.as_deref(), Some("Copy diagnostics"));
+    assert!(!copy.focusable, "headless has no copy worker");
+    assert!(has_text(&rt, "Not available in this build"));
+    assert!(rt.find("settings-reset-settings").is_some());
+}
+
+#[test]
+fn advanced_copy_sends_the_block_through_the_live_worker() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Advanced,
+        copy_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    assert!(element(&rt, "settings-copy-diagnostics").focusable);
+    assert!(has_text(&rt, "Copy a short support block for bug reports"));
+
+    let (x, y) = rt
+        .find("settings-copy-diagnostics")
+        .expect("the copy button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    match rx.try_recv() {
+        Ok(ClipboardWrite::Text(text)) => {
+            assert_eq!(text, rt.state.diagnostics_text());
+        }
+        other => panic!("Copy diagnostics must send text, got {other:?}"),
+    }
+}
+
+#[test]
+fn diagnostics_text_is_a_short_plain_block_without_a_path() {
+    let state = SettingsWindowState {
+        shape: Shape::Island,
+        surface: Surface::Glass,
+        display: DisplayChoice::FollowCursor,
+        media_progress: ProgressStyle::Slim,
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(
+        state.diagnostics_text(),
+        format!(
+            "Openotch diagnostics\nVersion: {}\nSchema: {}\nShape: island\nSurface: glass\nDisplay: followcursor\nMedia progress: slim\nPlatform: windows",
+            env!("CARGO_PKG_VERSION"),
+            crate::config::CURRENT_SCHEMA,
+        )
+    );
+    assert!(
+        !state.diagnostics_text().contains("\\"),
+        "no personal path is included"
+    );
+}
+
+#[test]
+fn reset_arms_cancels_and_confirms_with_one_settings_write() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        page: Page::Advanced,
+        shape: Shape::Island,
+        surface: Surface::Glass,
+        reduce_motion: true,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+
+    assert_eq!(state.reset, ResetState::Idle);
+    assert_eq!(
+        state.press_reset_at(5.0),
+        std::time::Duration::from_millis(super::state::RESET_CONFIRM_MS)
+    );
+    assert_eq!(
+        state.reset,
+        ResetState::Armed { deadline: 8.0 },
+        "the first press only arms"
+    );
+    assert!(rx.try_recv().is_err(), "arming writes nothing");
+
+    assert!(state.cancel_reset());
+    assert_eq!(state.reset, ResetState::Idle);
+    assert!(!state.cancel_reset(), "cancelling twice is a no-op");
+
+    state.press_reset_at(9.0);
+    state.select_page(Page::General);
+    assert_eq!(state.reset, ResetState::Idle, "leaving Advanced cancels");
+
+    state.page = Page::Advanced;
+    state.press_reset_at(10.0);
+    assert_eq!(
+        state.press_reset_at(11.0),
+        std::time::Duration::from_millis(super::state::RESET_NOTICE_MS)
+    );
+    assert_eq!(
+        state.reset,
+        ResetState::Confirmed { until: 13.0 },
+        "a second press inside the deadline confirms"
+    );
+    assert_eq!(state.shape, Shape::Notch);
+    assert_eq!(state.surface, Surface::Black);
+    assert!(!state.reduce_motion);
+    assert_eq!(
+        state.hover_open_delay_ms,
+        crate::config::default_hover_open_delay_ms()
+    );
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings::default()),
+        "the reset persists the default through the normal writer"
+    );
+    assert!(rx.try_recv().is_err(), "confirm writes exactly once");
+}
+
+#[test]
+fn reset_deadline_and_notice_expire_at_their_clock() {
+    let mut state = SettingsWindowState::default();
+    state.press_reset_at(2.0);
+    assert!(!state.poll_reset(4.999), "the arm is still live");
+    assert_eq!(state.reset, ResetState::Armed { deadline: 5.0 });
+    assert!(state.poll_reset(5.0), "the deadline cancels the arm");
+    assert_eq!(state.reset, ResetState::Idle);
+
+    state.press_reset_at(10.0);
+    state.press_reset_at(11.0);
+    assert!(matches!(state.reset, ResetState::Confirmed { .. }));
+    assert!(!state.poll_reset(12.999));
+    assert!(state.poll_reset(13.0), "the notice clears itself");
+    assert_eq!(state.reset, ResetState::Idle);
+}
+
+#[test]
+fn advanced_reset_button_needs_two_presses() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = app_render(SettingsWindowState {
+        page: Page::Advanced,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt
+        .find("settings-reset-settings")
+        .expect("the reset button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(matches!(rt.state.reset, ResetState::Armed { .. }));
+    assert!(has_text(&rt, "Press again to confirm"));
+    assert!(rx.try_recv().is_err(), "arming writes nothing");
+
+    let (x, y) = rt
+        .find("settings-reset-settings")
+        .expect("the armed reset button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(matches!(rt.state.reset, ResetState::Confirmed { .. }));
+    assert!(has_text(&rt, "Settings reset"));
+    assert_eq!(rx.try_recv(), Ok(Settings::default()));
+}
+
+#[test]
+fn escape_cancels_an_armed_reset() {
+    let mut rt = app_render(SettingsWindowState {
+        page: Page::Advanced,
+        ..SettingsWindowState::default()
+    });
+    let (x, y) = rt
+        .find("settings-reset-settings")
+        .expect("the reset button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(matches!(rt.state.reset, ResetState::Armed { .. }));
+
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.reset, ResetState::Idle);
+}
+
+#[test]
+fn search_finds_shortcuts_diagnostics_and_reset_keywords() {
+    let index = SearchIndex::default();
+    for (query, page) in [
+        ("shortcut", Page::Shortcuts),
+        ("hotkey", Page::Shortcuts),
+        ("diagnostics", Page::Advanced),
+        ("reset", Page::Advanced),
+    ] {
+        let hits = search(query, &index);
+        assert!(!hits.is_empty(), "{query} must return a hit");
+        assert!(
+            hits.iter().any(|hit| hit.page == page),
+            "{query} ranked {hits:?}, expected {page:?}"
         );
     }
 }

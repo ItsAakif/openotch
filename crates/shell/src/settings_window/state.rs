@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::Duration;
 
 use openotch_platform::appbar::AppBarError;
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_ui::rune::{DisplayTarget, OverlayHandle, TextEdit, Tx};
 use openotch_ui::tokens;
 
@@ -16,7 +18,7 @@ use crate::config::{
     MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle, Settings,
     clamp_clipboard_limit,
 };
-use crate::notch::{DisplayChoice, LastTool, NotchState, Shape, Surface};
+use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
 
 use super::pages::Page;
 use super::rows::nav_key;
@@ -24,6 +26,31 @@ use super::search::{Hit, SearchIndex};
 
 /// How often the settings window checks a pending top-space worker result.
 pub(super) const RESERVE_POLL_MS: u64 = 16;
+/// How long a first Reset press waits for its confirming second press.
+pub const RESET_CONFIRM_MS: u64 = 3_000;
+/// How long the `Settings reset` confirmation stays visible.
+pub const RESET_NOTICE_MS: u64 = 2_000;
+
+/// The explicit two-press reset state machine.
+///
+/// A deadline is an absolute frame clock in seconds. `Idle` is the only state
+/// that accepts a first press without changing a setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ResetState {
+    /// Not armed; the next press only arms the action.
+    #[default]
+    Idle,
+    /// Armed until the deadline; a second press resets, the clock cancels.
+    Armed {
+        /// Absolute frame clock when the arm expires.
+        deadline: f64,
+    },
+    /// The reset happened; the notice clears at `until`.
+    Confirmed {
+        /// Absolute frame clock when the notice clears.
+        until: f64,
+    },
+}
 
 /// The live display targets built from the current displays list.
 ///
@@ -200,6 +227,10 @@ pub struct SettingsWindowState {
     pub highlight_armed: bool,
     /// Forwards a settings change to the persistence worker; `None` in headless runs.
     pub settings_tx: Option<Sender<Settings>>,
+    /// Forwards a clipboard write to the live copy worker; `None` in headless runs.
+    pub copy_tx: Option<Sender<ClipboardWrite>>,
+    /// The two-press reset state shown on Advanced.
+    pub reset: ResetState,
     /// Mirrors a change onto the live notch; `None` in headless runs.
     pub overlay: Option<OverlayHandle<NotchState>>,
     /// Applies a launch-at-login change to the OS; `None` in headless runs and tests.
@@ -236,6 +267,8 @@ impl Default for SettingsWindowState {
             highlight: None,
             highlight_armed: false,
             settings_tx: None,
+            copy_tx: None,
+            reset: ResetState::default(),
             overlay: None,
             startup: None,
             appbar: None,
@@ -280,7 +313,12 @@ impl SettingsWindowState {
     }
 
     /// Open a page, clear the query and drop any highlight.
+    ///
+    /// Leaving Advanced also cancels an armed reset, as the contract requires.
     pub fn select_page(&mut self, page: Page) -> bool {
+        if page != Page::Advanced {
+            self.cancel_reset();
+        }
         let changed = self.page != page || !self.query().is_empty() || self.highlight.is_some();
         self.page = page;
         self.clear_search();
@@ -289,6 +327,9 @@ impl SettingsWindowState {
 
     /// Navigate to a search hit, focus its nav item and reveal its row.
     pub fn open_hit(&mut self, hit: Hit, tx: &mut Tx) -> bool {
+        if hit.page != Page::Advanced {
+            self.cancel_reset();
+        }
         self.page = hit.page;
         self.search.clear();
         self.highlight = Some(hit.row);
@@ -552,6 +593,115 @@ impl SettingsWindowState {
         true
     }
 
+    /// The short plain-text block copied by Advanced's diagnostics button.
+    ///
+    /// It deliberately carries no machine name, user name or file path.
+    #[must_use]
+    pub fn diagnostics_text(&self) -> String {
+        format!(
+            "Openotch diagnostics\nVersion: {}\nSchema: {}\nShape: {}\nSurface: {}\nDisplay: {}\nMedia progress: {}\nPlatform: windows",
+            env!("CARGO_PKG_VERSION"),
+            crate::config::CURRENT_SCHEMA,
+            shape_key(self.shape),
+            surface_key(self.surface),
+            display_key(self.display),
+            progress_key(self.media_progress),
+        )
+    }
+
+    /// Send the diagnostics block through the live copy worker.
+    ///
+    /// Returns false when this build has no copy worker, so the button can stay
+    /// disabled instead of pretending it copied.
+    pub fn copy_diagnostics(&mut self) -> bool {
+        let Some(tx) = self.copy_tx.as_ref() else {
+            return false;
+        };
+        // The worker may have exited; the button still reports its best effort.
+        let _ = tx.send(ClipboardWrite::Text(self.diagnostics_text()));
+        true
+    }
+
+    /// The Reset button handler: arm, confirm, or re-arm after the deadline.
+    pub fn press_reset(&mut self, tx: &mut Tx) {
+        let wake = self.press_reset_at(tx.clock());
+        tx.wake_after(wake);
+    }
+
+    /// Advance the two-press reset machine at `now`, returning the one wake the
+    /// new state needs.
+    ///
+    /// Tests call this directly; the button handler supplies `Tx::clock`.
+    pub fn press_reset_at(&mut self, now: f64) -> Duration {
+        match self.reset {
+            ResetState::Armed { deadline } if now < deadline => {
+                self.apply_default_settings();
+                self.reset = ResetState::Confirmed {
+                    until: now + (RESET_NOTICE_MS as f64) / 1000.0,
+                };
+                Duration::from_millis(RESET_NOTICE_MS)
+            }
+            _ => {
+                self.reset = ResetState::Armed {
+                    deadline: now + (RESET_CONFIRM_MS as f64) / 1000.0,
+                };
+                Duration::from_millis(RESET_CONFIRM_MS)
+            }
+        }
+    }
+
+    /// Clear an expired arm or confirmation. Returns whether the visible state
+    /// changed, so `poll` only requests a frame when something did.
+    pub fn poll_reset(&mut self, now: f64) -> bool {
+        let expired = match self.reset {
+            ResetState::Armed { deadline } => now >= deadline,
+            ResetState::Confirmed { until } => now >= until,
+            ResetState::Idle => false,
+        };
+        if expired {
+            self.reset = ResetState::Idle;
+        }
+        expired
+    }
+
+    /// Cancel any armed or confirmed reset, e.g. on Escape or a page change.
+    pub fn cancel_reset(&mut self) -> bool {
+        if self.reset == ResetState::Idle {
+            return false;
+        }
+        self.reset = ResetState::Idle;
+        true
+    }
+
+    /// Write and live-apply [`Settings::default`] without touching the page or
+    /// the search field, which belong to this window rather than the file.
+    fn apply_default_settings(&mut self) {
+        let defaults = Settings::default();
+        self.shape = defaults.shape;
+        self.surface = defaults.surface;
+        self.display = defaults.display;
+        self.open_on = defaults.open_on;
+        self.hover_open_delay_ms = defaults.hover_open_delay_ms;
+        self.hover_leave_delay_ms = defaults.hover_leave_delay_ms;
+        self.reduce_motion = defaults.reduce_motion;
+        self.remember_last_tool = defaults.remember_last_tool;
+        self.last_tool
+            .set(PanelTab::from_key(&defaults.last_tool).unwrap_or_default());
+        self.clock_seconds = defaults.clock_seconds;
+        self.media_progress = defaults.media_progress;
+        self.clipboard_limit = defaults.clipboard_limit;
+        self.launch_at_startup = defaults.launch_at_startup;
+        self.reserve_space = defaults.reserve_space;
+        self.exclude_from_capture = defaults.exclude_from_capture;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.set_display(self.monitors.target_for(defaults.display));
+            overlay.set_follow_pointer(false);
+            overlay.set_exclude_from_capture(defaults.exclude_from_capture);
+            overlay.update(move |state, _| state.apply_settings(&defaults));
+        }
+    }
+
     /// Flip launch at login, persist the full settings once, and return the new
     /// value.
     pub fn toggle_startup(&mut self) -> bool {
@@ -619,5 +769,40 @@ impl SettingsWindowState {
                 false
             }
         }
+    }
+}
+
+/// The persisted lower-case shape name used in diagnostics.
+const fn shape_key(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Notch => "notch",
+        Shape::Island => "island",
+    }
+}
+
+/// The persisted lower-case surface name used in diagnostics.
+const fn surface_key(surface: Surface) -> &'static str {
+    match surface {
+        Surface::Black => "black",
+        Surface::Graphite => "graphite",
+        Surface::Glass => "glass",
+    }
+}
+
+/// The persisted lower-case display name used in diagnostics.
+const fn display_key(display: DisplayChoice) -> &'static str {
+    match display {
+        DisplayChoice::Primary => "primary",
+        DisplayChoice::Secondary => "secondary",
+        DisplayChoice::FollowCursor => "followcursor",
+    }
+}
+
+/// The persisted lower-case progress style name used in diagnostics.
+const fn progress_key(style: ProgressStyle) -> &'static str {
+    match style {
+        ProgressStyle::Line => "line",
+        ProgressStyle::Segments => "segments",
+        ProgressStyle::Slim => "slim",
     }
 }

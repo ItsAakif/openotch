@@ -31,6 +31,12 @@ pub const SCENES: &[Scene] = &[
     ("settings-accessibility", |state| {
         state.page = Page::Accessibility;
     }),
+    ("settings-shortcuts", |state| {
+        state.page = Page::Shortcuts;
+    }),
+    ("settings-advanced", |state| {
+        state.page = Page::Advanced;
+    }),
     ("settings-about", |state| {
         state.page = Page::About;
     }),
