@@ -853,7 +853,11 @@ fn ios_collapsed_bar(state: &NotchState) -> El {
             row()
                 .gap(tokens::IOS_BAR_GAP)
                 .items_center()
-                .child(icon(glyph, tokens::IOS_BATTERY_GLYPH).color(tokens::ACCENT_GREEN))
+                .child(
+                    icon(glyph, tokens::IOS_BATTERY_GLYPH)
+                        .key("battery-icon")
+                        .color(tokens::ACCENT_GREEN),
+                )
                 .child(
                     text(format!("{percent}%"))
                         .key("battery")
@@ -2118,9 +2122,8 @@ mod tests {
         rt.frame(0.0);
 
         for key in [
-            "vol-down",
-            "vol-up",
             "mute-toggle",
+            "volume-slab",
             "audio-volume",
             "audio-state",
             "brightness-note",
@@ -2954,7 +2957,7 @@ mod tests {
         assert_eq!(rt.state.panel, PanelTab::Controls);
         assert!(!rt.state.pinned, "a tab press must not pin the shape");
 
-        for key in ["vol-down", "vol-up", "mute-toggle"] {
+        for key in ["mute-toggle", "volume-slab"] {
             assert!(
                 rt.find(key).is_some(),
                 "the Controls pane must contain {key}"
@@ -3006,21 +3009,21 @@ mod tests {
     }
 
     #[test]
-    fn volume_buttons_send_one_command_each() {
+    fn volume_slider_sends_one_set_on_release() {
         let (mut rt, rx) = controls_runtime_with_audio();
         rt.frame(0.0);
 
-        for (key, command) in [
-            ("vol-down", AudioCommand::VolumeDown),
-            ("vol-up", AudioCommand::VolumeUp),
-        ] {
-            let (x, y) = rt.find(key).expect("volume button");
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(0.0);
-            assert_eq!(rx.try_recv(), Ok(command), "{key} sends one command");
-            assert!(rx.try_recv().is_err(), "{key} sends no extra command");
+        let (x, y) = rt.find("volume-slab").expect("the volume track lays out");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        match rx.try_recv() {
+            Ok(AudioCommand::SetPercent(percent)) => {
+                assert!(percent <= 100, "a release maps into 0..=100, got {percent}");
+            }
+            other => panic!("a release must send one SetPercent, got {other:?}"),
         }
+        assert!(rx.try_recv().is_err(), "one release sends one command");
     }
 
     #[test]

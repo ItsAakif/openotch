@@ -13,18 +13,22 @@ use crate::notch::NotchState;
 
 /// The Controls tab: two tall fill slabs and a 3 x 2 grid of quick tiles.
 ///
-/// The body is pulled 8 pt into each surrounding panel gap so the slabs reach
-/// their measured ~140 pt height while the rail stays 34 pt and the footer 39.
+/// The two slabs and the tile grid share the full body height, so the 10 pt gap
+/// above the power tray stays intact while the slabs still reach the tall band.
 pub(super) fn panel(state: &NotchState) -> El {
     row()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .my(tokens::CONTROLS_BODY_NUDGE)
         .gap(tokens::PANEL_GAP)
         .child(brightness_slab(state))
         .child(volume_slab(state))
         .child(controls_grid(state))
+}
+
+/// The slab's tube radius, clamped so opposite corners never overlap.
+fn slab_radius() -> f32 {
+    tokens::CONTROL_SLAB_RADIUS.min(tokens::CONTROL_SLAB_WIDTH / 2.0)
 }
 
 /// One tall fill slab: a raised track with a bone fill from the bottom.
@@ -50,12 +54,13 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
                 .fill(tokens::PILL_BONE),
         );
     }
+    let radius = slab_radius();
     el().w(tokens::CONTROL_SLAB_WIDTH)
         .h_full()
         .min_w(0.0)
-        .radius(tokens::CONTROL_SLAB_RADIUS)
+        .radius(radius)
         .fill(state.surface.raised())
-        .clip_rounded(tokens::CONTROL_SLAB_RADIUS)
+        .clip_rounded(radius)
         .child(fill)
 }
 
@@ -140,8 +145,11 @@ fn brightness_slab(state: &NotchState) -> El {
         )
 }
 
-/// The volume slab: the live value inside the top and a speaker, `-` and `+`
-/// inside the bottom fill. The fill is the real 0-100% master volume.
+/// The volume slab: the live value inside the top and a speaker inside the bottom
+/// fill. The fill is the real 0-100% master volume.
+///
+/// Dragging the slab sends one `SetPercent` on release, exactly like Brightness,
+/// so the worker's next snapshot stays the source of truth.
 fn volume_slab(state: &NotchState) -> El {
     let fraction =
         (f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT).clamp(0.0, 1.0);
@@ -152,6 +160,18 @@ fn volume_slab(state: &NotchState) -> El {
     };
     slab_shell(state, fraction, "volume-fill")
         .key("volume-slab")
+        .on_drag(|s: &mut NotchState, d, _tx| {
+            // The fill grows from the bottom, so a release at the top is 100%
+            // and one at the bottom is 0%.
+            if d.phase == Phase::Up
+                && !d.cancelled()
+                && let Some(tx) = &s.audio_tx
+            {
+                let percent = percent_from_slider(d.y, d.h);
+                // A closed worker leaves the last snapshot on screen.
+                let _ = tx.send(AudioCommand::SetPercent(percent));
+            }
+        })
         .child(
             col()
                 .absolute(0.0, 0.0)
@@ -165,63 +185,7 @@ fn volume_slab(state: &NotchState) -> El {
                     state.audio.volume_label(),
                     fraction,
                 ))
-                .child(
-                    col()
-                        .items_center()
-                        .gap(tokens::TAB_DOT_GAP)
-                        .child(
-                            icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(slab_glyph_ink(fraction)),
-                        )
-                        .child(
-                            row()
-                                .gap(tokens::TAB_DOT_GAP)
-                                .child(volume_step_button(
-                                    "vol-down",
-                                    "-",
-                                    "Volume down",
-                                    AudioCommand::VolumeDown,
-                                    fraction,
-                                ))
-                                .child(volume_step_button(
-                                    "vol-up",
-                                    "+",
-                                    "Volume up",
-                                    AudioCommand::VolumeUp,
-                                    fraction,
-                                )),
-                        ),
-                ),
-        )
-}
-
-/// One 32 pt volume step inside the volume slab.
-fn volume_step_button(
-    key: &'static str,
-    label: &'static str,
-    accessible: &'static str,
-    command: AudioCommand,
-    fraction: f32,
-) -> El {
-    el().key(key)
-        .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_HEIGHT / 2.0)
-        .fill(tokens::TRANSPARENT)
-        .center()
-        .role("button")
-        .label_static(accessible)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| {
-            if let Some(tx) = &s.audio_tx {
-                // A closed worker leaves the last snapshot on screen.
-                let _ = tx.send(command);
-            }
-        })
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(
-            text(label)
-                .font(tokens::TITLE_TEXT)
-                .color(slab_step_ink(fraction)),
+                .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(slab_glyph_ink(fraction))),
         )
 }
 
@@ -237,7 +201,7 @@ fn brightness_unavailable(reason: Option<&str>) -> El {
         .h_full()
         .min_w(0.0)
         .padding(tokens::CONTROL_SLAB_PADDING)
-        .radius(tokens::CONTROL_SLAB_RADIUS)
+        .radius(slab_radius())
         .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
         .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
         .items_center()
@@ -346,7 +310,7 @@ fn controls_grid(state: &NotchState) -> El {
 }
 
 /// The body of one quick-settings tile: a 28 pt icon circle, a 13/600 title and
-/// an 11 pt state line, all left-aligned in the tile.
+/// an 11 pt state line, each centred horizontally in the tile.
 fn qs_tile_body(
     icon_key: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
@@ -371,7 +335,7 @@ fn qs_tile_body(
         .w_full()
         .h_full()
         .gap(tokens::CONTROL_TILE_ICON_GAP)
-        .items_start()
+        .items_center()
         .child(
             el().key(icon_key)
                 .size(
@@ -563,7 +527,7 @@ fn unavailable_tile(
 pub(super) fn footer(state: &NotchState) -> El {
     row()
         .key("controls-powermode")
-        .w_full()
+        .mx(tokens::POWER_TRAY_INSET)
         .h(tokens::FOOTER_TRAY_HEIGHT)
         .padding(tokens::POWER_TRAY_PADDING)
         .gap(tokens::POWER_SEGMENT_GAP)

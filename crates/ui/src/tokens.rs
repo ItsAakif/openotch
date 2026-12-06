@@ -553,6 +553,11 @@ pub const CONTROL_HEIGHT: f32 = 32.0;
 
 /// Outer gutter inside the open panel in points.
 pub const PANEL_PADDING: f32 = 18.0;
+/// Top gutter inside the open panel in points.
+///
+/// The rail glyphs sit five points higher than the side gutter so their optical
+/// centre matches the row, not the target's full 34 pt box.
+pub const PANEL_PADDING_TOP: f32 = 13.0;
 /// Corner radius of the raised content card in points.
 ///
 /// The card is concentric with the 22 pt panel edge: 22 - 12 pt padding = 10.
@@ -604,7 +609,7 @@ pub const IOS_BAR_PADDING: f32 = 10.0;
 /// Gap between the collapsed iOS clock and the battery group in points.
 pub const IOS_BAR_GAP: f32 = 4.0;
 /// Battery glyph size in the collapsed iOS bar in points.
-pub const IOS_BATTERY_GLYPH: f32 = 14.0;
+pub const IOS_BATTERY_GLYPH: f32 = 18.0;
 /// Battery percentage text in the collapsed iOS bar: 11 pt Geist Mono at 600.
 pub const IOS_BATTERY_TEXT: TextStyle = TextStyle::new(11.0, 600.0).mono();
 
@@ -759,7 +764,10 @@ pub const TILE_GAP: f32 = 8.0;
 /// Width of one tall Controls slab in points.
 pub const CONTROL_SLAB_WIDTH: f32 = 78.0;
 /// Corner radius of a tall Controls slab in points.
-pub const CONTROL_SLAB_RADIUS: f32 = 16.0;
+///
+/// A near half-width radius gives the 78 pt slab a soft tube silhouette; the
+/// view clamps it to `CONTROL_SLAB_WIDTH / 2.0` so the corners never overlap.
+pub const CONTROL_SLAB_RADIUS: f32 = 30.0;
 /// Inner padding of a tall Controls slab in points.
 pub const CONTROL_SLAB_PADDING: f32 = 6.0;
 /// Glyph size inside a tall Controls slab in points.
@@ -770,12 +778,6 @@ pub const CONTROL_SLAB_INK_FRACTION: f32 = 0.96;
 pub const CONTROL_SLAB_GLYPH_INK_FRACTION: f32 = 0.37;
 /// Fill fraction at which a bottom step or the brightness sun sits on the fill.
 pub const CONTROL_SLAB_STEP_INK_FRACTION: f32 = 0.16;
-/// Vertical nudge that lets the two tall slabs reach roughly 140 pt.
-///
-/// The outer panel already spends 34 pt on the rail and 39 pt on the footer;
-/// pulling the Controls body 8 pt into each 10 pt panel gap makes the body
-/// 137 pt tall without changing any other tab's geometry.
-pub const CONTROLS_BODY_NUDGE: f32 = -8.0;
 /// The master-volume scale's maximum, so a 0-100 percent value maps to a fill.
 pub const VOLUME_MAX_PERCENT: f32 = 100.0;
 
@@ -806,6 +808,8 @@ pub const POWER_SEGMENT_PADDING: f32 = 8.0;
 pub const POWER_SEGMENT_GAP: f32 = 2.0;
 /// Inner padding of the power tray in points.
 pub const POWER_TRAY_PADDING: f32 = 3.0;
+/// Horizontal inset of the power tray from the panel's content width in points.
+pub const POWER_TRAY_INSET: f32 = 8.0;
 /// Corner radius of the power tray in points.
 pub const POWER_TRAY_RADIUS: f32 = 16.0;
 /// Power segment label: 13 pt at 600 weight.

@@ -44,10 +44,10 @@ pub static GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" he
 pub static CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>"#;
 
 /// Battery charge.
-pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16.5" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5.5" y="10.5" width="5.5" height="3" rx="1" fill="currentColor" stroke="none"/></svg>"#;
+pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="18" height="13" rx="3.5"/><path d="M22 10v4"/><rect x="4.75" y="8.25" width="8.5" height="7.5" rx="1.5" fill="currentColor" stroke="none"/></svg>"#;
 
-/// Battery charging: the same battery with a bolt inside.
-pub static BATTERY_CHARGING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16.5" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><path d="M12.6 9.2l-2.6 3.6h2.4l-1.2 2.6 3.4-3.9h-2.4z" fill="currentColor" stroke="none"/></svg>"#;
+/// Battery charging: the same battery with one clean bolt inside.
+pub static BATTERY_CHARGING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="18" height="13" rx="3.5"/><path d="M22 10v4"/><path d="M13.6 7.2 9 12.7h3.2L10.4 17l4.9-5.9h-3.2z" fill="currentColor" stroke="none"/></svg>"#;
 
 /// A thumbtack, used to pin one clipboard entry.
 pub static PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8"/><path d="M9.5 4v4l-2 3h9l-2-3V4"/><path d="M12 11v9.5"/></svg>"#;

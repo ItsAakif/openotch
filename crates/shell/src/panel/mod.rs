@@ -113,6 +113,7 @@ pub(crate) fn view(state: &NotchState) -> El {
         .w_full()
         .h_full()
         .padding(tokens::PANEL_PADDING)
+        .pt(tokens::PANEL_PADDING_TOP)
         .gap(tokens::PANEL_GAP)
         .child(tab_rail(state))
         .child(body)

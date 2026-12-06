@@ -3,8 +3,9 @@
 //! One worker thread initialises COM in the multithreaded apartment, obtains the
 //! default render endpoint's `IAudioEndpointVolume`, and then blocks on the
 //! command channel. `Refresh` reads the master volume scalar and mute flag;
-//! `VolumeUp`/`VolumeDown` step the scalar by 5 percent and clamp to 0..100;
-//! `ToggleMute` flips the mute flag. Every command sends one snapshot, and an
+//! `SetPercent` writes a dragged 0..100 value; `VolumeUp`/`VolumeDown` step the
+//! scalar by 5 percent and clamp to 0..100; `ToggleMute` flips the mute flag.
+//! Every command sends one snapshot, and an
 //! unavailable endpoint or COM failure sends `available: false` instead of
 //! panicking. The Windows volume media key is used only when endpoint activation
 //! fails. The worker never polls on its own and exits when the command channel
@@ -35,6 +36,8 @@ pub enum AudioCommand {
     Refresh,
     /// Read the mute state, then set the opposite.
     ToggleMute,
+    /// Write a whole master-volume percentage, clamped to 0..=100.
+    SetPercent(u8),
     /// Raise the endpoint volume by five percent, clamped at 100.
     VolumeUp,
     /// Lower the endpoint volume by five percent, clamped at 0.
@@ -171,6 +174,12 @@ fn run(commands: Receiver<AudioCommand>, snapshots: Sender<AudioSnapshot>) {
                     let _ = set_mute(volume, !current);
                 }
             }
+            AudioCommand::SetPercent(percent) => {
+                if let Some(volume) = volume.as_ref() {
+                    // A rejected write is not fatal; the snapshot below stands.
+                    let _ = set_volume_percent(volume, percent);
+                }
+            }
             AudioCommand::VolumeUp => match volume.as_ref() {
                 Some(volume) => {
                     // A rejected write is not fatal; the snapshot below stands.
@@ -239,6 +248,16 @@ fn set_mute(volume: &IAudioEndpointVolume, muted: bool) -> Result<(), windows::c
     unsafe { volume.SetMute(muted, std::ptr::null()) }
 }
 
+/// Write a whole master-volume percentage, clamped to the endpoint's range.
+fn set_volume_percent(
+    volume: &IAudioEndpointVolume,
+    percent: u8,
+) -> Result<(), windows::core::Error> {
+    // SAFETY: `volume` is a live COM interface on this worker thread; a null
+    // event context means no routing information is supplied.
+    unsafe { volume.SetMasterVolumeLevelScalar(scalar_from_percent(percent), std::ptr::null()) }
+}
+
 /// Step the master volume by five percent and clamp it to `0..=100`.
 fn adjust_volume(
     volume: &IAudioEndpointVolume,
@@ -246,9 +265,7 @@ fn adjust_volume(
 ) -> Result<(), windows::core::Error> {
     let current = percent_from_scalar(read_volume_scalar(volume)?);
     let next = stepped_percent(current, step);
-    // SAFETY: `volume` is a live COM interface on this worker thread; a null
-    // event context means no routing information is supplied.
-    unsafe { volume.SetMasterVolumeLevelScalar(scalar_from_percent(next), std::ptr::null()) }
+    set_volume_percent(volume, next)
 }
 
 /// Compute the next whole percentage for one volume command.

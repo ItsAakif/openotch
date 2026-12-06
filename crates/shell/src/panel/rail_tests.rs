@@ -198,6 +198,21 @@ fn ios_collapsed_bar_shows_the_ampm_clock_and_battery_pill() {
         Some("100%"),
         "the battery pill shows the charge"
     );
+    let battery_icon = element(&rt, "battery-icon");
+    assert!(
+        (battery_icon.rect[2] - tokens::IOS_BATTERY_GLYPH).abs() < 0.5
+            && (battery_icon.rect[3] - tokens::IOS_BATTERY_GLYPH).abs() < 0.5,
+        "the battery glyph is the larger {0} pt token, got {1:?}",
+        tokens::IOS_BATTERY_GLYPH,
+        battery_icon.rect
+    );
+    let clock = element(&rt, "clock");
+    let clock_center = clock.rect[1] + clock.rect[3] / 2.0;
+    let icon_center = battery_icon.rect[1] + battery_icon.rect[3] / 2.0;
+    assert!(
+        (clock_center - icon_center).abs() <= 1.0,
+        "the battery glyph and clock sit on one line, clock centre {clock_center}, icon centre {icon_center}"
+    );
     let clock_style = element(&rt, "clock")
         .text_style
         .expect("the iOS clock resolves its type");

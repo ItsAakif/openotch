@@ -48,8 +48,6 @@ fn controls_exposes_the_quick_settings_keys() {
     });
     rt.frame(0.0);
     for key in [
-        "vol-down",
-        "vol-up",
         "audio-volume",
         "audio-state",
         "brightness-note",
@@ -66,6 +64,12 @@ fn controls_exposes_the_quick_settings_keys() {
         assert!(
             rt.find(key).is_some(),
             "the Controls tab must contain {key}"
+        );
+    }
+    for key in ["vol-down", "vol-up"] {
+        assert!(
+            rt.find(key).is_none(),
+            "the Controls tab must no longer draw {key}"
         );
     }
 }
@@ -138,6 +142,22 @@ fn controls_layout_meets_the_panel_targets() {
             tokens::POWER_SEGMENT_HEIGHT
         );
     }
+
+    let footer = element(&rt, "controls-powermode");
+    let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING;
+    assert!(
+        (footer.rect[2] - (content_width - 2.0 * tokens::POWER_TRAY_INSET)).abs() < 0.6,
+        "power tray width {} must be the {content_width} pt content less {} pt each side",
+        footer.rect[2],
+        tokens::POWER_TRAY_INSET
+    );
+    let battery_tile = element(&rt, "qs-battery");
+    let gap = footer.rect[1] - (battery_tile.rect[1] + battery_tile.rect[3]);
+    assert!(
+        (gap - tokens::PANEL_GAP).abs() < 0.6,
+        "the power tray sits {gap} pt under the tiles, want {}",
+        tokens::PANEL_GAP
+    );
 }
 
 #[test]
