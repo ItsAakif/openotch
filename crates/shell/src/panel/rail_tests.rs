@@ -1,0 +1,246 @@
+//! Runtime checks for the Material and iOS rails, the Clock tab and the
+//! collapsed iOS bar.
+
+use crate::config::Theme;
+use crate::notch::{NotchState, PanelTab, Visibility, view};
+use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::tokens;
+
+fn render(state: NotchState) -> Runtime<NotchState> {
+    let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+    let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn element(rt: &Runtime<NotchState>, key: &str) -> openotch_ui::rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+fn has_text(rt: &Runtime<NotchState>, wanted: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(wanted))
+}
+
+#[test]
+fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        ..Default::default()
+    });
+
+    let keys = [
+        "tab-timer",
+        "tab-media",
+        "tab-globe",
+        "tab-notifications",
+        "tab-folder",
+        "tab-clipboard",
+        "tab-calculator",
+        "tab-controls",
+        "tab-more",
+        "tab-calls",
+        "tab-headphones",
+    ];
+    let mut total = 0.0;
+    for key in keys {
+        let tab = element(&rt, key);
+        assert_eq!(tab.role, "tab", "{key} must be a tab");
+        assert!(tab.focusable, "{key} must take focus");
+        assert!(
+            (tab.rect[2] - tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5
+                && (tab.rect[3] - tokens::IOS_TAB_BUTTON_HEIGHT).abs() < 0.5,
+            "{key} must be a 30 pt target, got {:?}",
+            tab.rect
+        );
+        total += tab.rect[2];
+    }
+    assert!(rt.find("open-settings").is_some(), "the gear is present");
+
+    let rail = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.role == "tablist")
+        .expect("the rail lays out");
+    let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING;
+    assert!(
+        (rail.rect[2] - content_width).abs() < 0.5,
+        "rail width {} must span the {content_width} pt content width",
+        rail.rect[2]
+    );
+    // Twelve 30 pt targets with eleven 6 pt gaps need 426 of the 464 pt rail.
+    let needed = 12.0 * tokens::IOS_TAB_BUTTON_WIDTH + 11.0 * tokens::IOS_TAB_GAP;
+    assert!(
+        needed <= content_width,
+        "the iOS rail needs {needed} pt, more than {content_width}"
+    );
+    assert!((total - 11.0 * tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5);
+
+    let gear = rt.find("open-settings").expect("the gear lays out");
+    let last = rt.find("tab-headphones").expect("the last tab lays out");
+    assert!(
+        gear.0 > last.0,
+        "the gear centre {} must sit right of the last tab {}",
+        gear.0,
+        last.0
+    );
+}
+
+#[test]
+fn material_theme_keeps_the_seven_tab_rail() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Material,
+        ..Default::default()
+    });
+
+    for key in [
+        "tab-timer",
+        "tab-clipboard",
+        "tab-media",
+        "tab-system",
+        "tab-controls",
+        "tab-calculator",
+        "tab-more",
+        "open-settings",
+    ] {
+        assert!(rt.find(key).is_some(), "the Material rail keeps {key}");
+    }
+    for key in [
+        "tab-globe",
+        "tab-notifications",
+        "tab-folder",
+        "tab-calls",
+        "tab-headphones",
+    ] {
+        assert!(
+            rt.find(key).is_none(),
+            "the Material rail must not draw {key}"
+        );
+    }
+    let tab = element(&rt, "tab-timer");
+    assert!(
+        (tab.rect[2] - tokens::TAB_BUTTON_WIDTH).abs() < 0.5
+            && (tab.rect[3] - tokens::TAB_BUTTON_HEIGHT).abs() < 0.5,
+        "the Material rail keeps 34 pt targets, got {:?}",
+        tab.rect
+    );
+}
+
+#[test]
+fn ios_clock_tab_shows_time_date_and_the_timer_keys() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Timer,
+        ..Default::default()
+    });
+
+    assert!(rt.find("clock-face").is_some(), "the clock face mounts");
+    assert!(rt.find("clock-date").is_some(), "the date line mounts");
+    assert_eq!(
+        element(&rt, "clock-face").text.as_deref(),
+        Some("9:41"),
+        "the clock face shows the local time"
+    );
+    assert_eq!(
+        element(&rt, "clock-date").text.as_deref(),
+        Some("Sunday, December 6")
+    );
+    for key in ["timer-ring", "timer-value", "timer-toggle", "timer-reset"] {
+        assert!(rt.find(key).is_some(), "the Clock tab keeps {key}");
+    }
+    assert_eq!(element(&rt, "timer-value").text.as_deref(), Some("25:00"));
+    assert!(
+        !has_text(&rt, "Not built"),
+        "the Clock tab is a real tool, not a placeholder"
+    );
+}
+
+#[test]
+fn ios_placeholder_tabs_render_an_honest_empty_state() {
+    for (tab, reason) in [
+        (PanelTab::Globe, "Globe port not built"),
+        (PanelTab::Notifications, "Session port not built"),
+        (PanelTab::Folder, "Storage port not built"),
+        (PanelTab::Calls, "Calls port not built"),
+        (PanelTab::Headphones, "Audio output port not built"),
+    ] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            panel: tab,
+            ..Default::default()
+        });
+        assert!(has_text(&rt, "Not built"), "{tab:?} must say Not built");
+        assert!(has_text(&rt, reason), "{tab:?} must show its reason");
+    }
+}
+
+#[test]
+fn ios_collapsed_bar_shows_the_ampm_clock_and_battery_pill() {
+    let rt = render(NotchState {
+        shape: crate::notch::Shape::Notch,
+        visibility: Visibility::Collapsed,
+        battery_percent: Some(100),
+        battery_charging: Some(true),
+        ..Default::default()
+    });
+    assert_eq!(
+        element(&rt, "clock").text.as_deref(),
+        Some("9:41 AM"),
+        "the collapsed iOS clock has an AM/PM suffix"
+    );
+    assert_eq!(
+        element(&rt, "battery").text.as_deref(),
+        Some("100%"),
+        "the battery pill shows the charge"
+    );
+    let clock_style = element(&rt, "clock")
+        .text_style
+        .expect("the iOS clock resolves its type");
+    assert_eq!(clock_style.size, tokens::IOS_CLOCK_TEXT.size);
+    assert_eq!(clock_style.weight, tokens::IOS_CLOCK_TEXT.weight);
+    assert!(
+        clock_style
+            .family
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Mono"),
+        "the iOS clock is mono so its digits never jitter"
+    );
+}
+
+#[test]
+fn ios_collapsed_bar_hides_the_pill_without_a_battery() {
+    let rt = render(NotchState {
+        shape: crate::notch::Shape::Notch,
+        visibility: Visibility::Collapsed,
+        ..Default::default()
+    });
+    assert!(rt.find("clock").is_some(), "the clock stays");
+    assert!(rt.find("battery").is_none(), "no battery means no pill");
+}
+
+#[test]
+fn material_collapsed_bar_is_the_plain_clock() {
+    let rt = render(NotchState {
+        shape: crate::notch::Shape::Notch,
+        visibility: Visibility::Collapsed,
+        theme: Theme::Material,
+        battery_percent: Some(100),
+        battery_charging: Some(true),
+        ..Default::default()
+    });
+    assert_eq!(
+        element(&rt, "clock").text.as_deref(),
+        Some("9:41"),
+        "the Material bar keeps the plain clock"
+    );
+    assert!(
+        rt.find("battery").is_none(),
+        "the Material bar has no battery pill"
+    );
+}

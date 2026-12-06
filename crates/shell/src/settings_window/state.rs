@@ -15,7 +15,7 @@ use openotch_ui::tokens;
 
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle, Settings,
+    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle, Settings, Theme,
     clamp_clipboard_limit,
 };
 use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
@@ -185,6 +185,8 @@ pub struct SettingsWindowState {
     pub shape: Shape,
     /// The notch body surface selected in this window.
     pub surface: Surface,
+    /// The shell theme selected in this window.
+    pub theme: Theme,
     /// The monitor choice selected in this window.
     pub display: DisplayChoice,
     /// Whether hovering or a press opens the notch.
@@ -246,6 +248,7 @@ impl Default for SettingsWindowState {
         Self {
             shape: Shape::default(),
             surface: Surface::default(),
+            theme: Theme::default(),
             display: DisplayChoice::default(),
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: crate::config::default_hover_open_delay_ms(),
@@ -284,6 +287,7 @@ impl SettingsWindowState {
             schema: crate::config::CURRENT_SCHEMA,
             shape: self.shape,
             surface: self.surface,
+            theme: self.theme,
             display: self.display,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
@@ -379,6 +383,22 @@ impl SettingsWindowState {
             overlay.update(move |state, _| {
                 state.surface = surface;
                 state.settings.surface = surface;
+            });
+        }
+        true
+    }
+
+    /// Select a shell theme, persist it once, and mirror it onto the live notch.
+    pub fn set_theme(&mut self, theme: Theme) -> bool {
+        if self.theme == theme {
+            return false;
+        }
+        self.theme = theme;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.theme = theme;
+                state.settings.theme = theme;
             });
         }
         true
@@ -679,6 +699,7 @@ impl SettingsWindowState {
         let defaults = Settings::default();
         self.shape = defaults.shape;
         self.surface = defaults.surface;
+        self.theme = defaults.theme;
         self.display = defaults.display;
         self.open_on = defaults.open_on;
         self.hover_open_delay_ms = defaults.hover_open_delay_ms;

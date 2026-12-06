@@ -11,7 +11,7 @@ use openotch_ui::rune::{
 
 use super::*;
 use crate::clipboard::ClipboardCount;
-use crate::config::{OpenTrigger, ProgressStyle, Settings};
+use crate::config::{OpenTrigger, ProgressStyle, Settings, Theme};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// The six shape/surface pairs and their visible preview captions.
@@ -246,10 +246,13 @@ fn appearance_page_has_shape_surface_and_the_accent_note() {
         "settings-shape-notch",
         "settings-shape-island",
         "surface-black",
+        "theme-ios",
+        "theme-material",
     ] {
         assert!(rt.find(key).is_some(), "Appearance has {key}");
     }
     assert!(has_text(&rt, "The accent follows Windows"));
+    assert!(has_text(&rt, "The iOS shell or the classic material panel"));
     assert_eq!(
         element(&rt, "settings-shape-notch").fill,
         tokens::PILL_BONE,
@@ -652,7 +655,7 @@ fn advanced_page_has_the_settings_file_copy_and_reset_rows() {
         assert!(rt.find(key).is_some(), "Advanced has {key}");
     }
     assert!(has_text(&rt, "Settings file"));
-    assert!(has_text(&rt, "Schema 4, stored in the app data folder"));
+    assert!(has_text(&rt, "Schema 5, stored in the app data folder"));
     assert!(has_text(&rt, "Reset settings"));
     assert!(has_text(&rt, "Restore every setting to its default"));
     let copy = element(&rt, "settings-copy-diagnostics");
@@ -976,6 +979,37 @@ fn surface_button_press_updates_state_and_sends_one_settings() {
     assert!(rx.try_recv().is_err(), "one press sends one Settings");
 
     let (x, y) = rt.find("surface-graphite").expect("graphite button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rx.try_recv().is_err(), "no message for a no-op");
+}
+
+#[test]
+fn theme_button_press_updates_state_and_sends_one_settings() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    assert_eq!(rt.state.theme, Theme::Ios, "the theme starts on iOS");
+    let (x, y) = rt.find("theme-material").expect("material choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.theme, Theme::Material);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            theme: Theme::Material,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    let (x, y) = rt.find("theme-material").expect("material choice");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);

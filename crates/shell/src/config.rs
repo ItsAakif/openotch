@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 4;
+pub const CURRENT_SCHEMA: u32 = 5;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -48,6 +48,17 @@ pub enum ProgressStyle {
     Slim,
 }
 
+/// Which shell the open panel and collapsed bar draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// The iOS shell: the eleven-icon rail and the clock/battery bar.
+    #[default]
+    Ios,
+    /// The existing material shell: the seven-tab rail and the plain clock.
+    Material,
+}
+
 /// The persisted shell settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -59,6 +70,9 @@ pub struct Settings {
     /// Which material preset the notch body uses.
     #[serde(default)]
     pub surface: Surface,
+    /// Which shell the open panel and collapsed bar draw.
+    #[serde(default, deserialize_with = "deserialize_theme")]
+    pub theme: Theme,
     /// Which monitor the notch overlay is placed on.
     #[serde(default)]
     pub display: DisplayChoice,
@@ -112,6 +126,7 @@ impl Default for Settings {
             schema: CURRENT_SCHEMA,
             shape: Shape::Notch,
             surface: Surface::Black,
+            theme: Theme::Ios,
             display: DisplayChoice::Primary,
             launch_at_startup: false,
             reserve_space: false,
@@ -235,6 +250,19 @@ where
         Some("slim") => ProgressStyle::Slim,
         Some("line") | None => ProgressStyle::Line,
         Some(_) => ProgressStyle::Line,
+    })
+}
+
+/// Read a shell theme, falling back to [`Theme::Ios`] for an unknown string.
+fn deserialize_theme<'de, D>(deserializer: D) -> Result<Theme, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("material") => Theme::Material,
+        Some("ios") | None => Theme::Ios,
+        Some(_) => Theme::Ios,
     })
 }
 
@@ -469,5 +497,43 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings.normalize().schema, 9);
+    }
+
+    #[test]
+    fn theme_serialises_lowercase_and_defaults_to_ios() {
+        assert_eq!(Theme::default(), Theme::Ios);
+        assert_eq!(
+            serde_json::to_string(&Theme::Ios).expect("a theme serialises"),
+            r#""ios""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Theme::Material).expect("a theme serialises"),
+            r#""material""#
+        );
+
+        let old: Settings = serde_json::from_str(r#"{"schema":4,"shape":"notch"}"#)
+            .expect("a schema-4 file must still load");
+        assert_eq!(
+            old.theme,
+            Theme::Ios,
+            "a file without theme defaults to iOS"
+        );
+
+        let material: Settings = serde_json::from_str(r#"{"schema":5,"theme":"material"}"#)
+            .expect("a saved material theme must load");
+        assert_eq!(material.theme, Theme::Material);
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":5,"theme":"sideways"}"#)
+            .expect("an unknown theme must not fail the file");
+        assert_eq!(unknown.theme, Theme::Ios);
+
+        let settings = Settings {
+            theme: Theme::Material,
+            ..Settings::default()
+        };
+        let encoded = serde_json::to_string(&settings).expect("settings serialise");
+        assert!(encoded.contains(r#""theme":"material""#), "{encoded}");
+        let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+        assert_eq!(back.theme, Theme::Material);
     }
 }

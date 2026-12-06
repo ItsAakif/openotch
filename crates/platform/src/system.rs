@@ -143,6 +143,13 @@ fn memory_bytes() -> (u64, u64) {
 }
 
 /// Read the battery charge and AC state, with `None` for unknown values.
+///
+/// The collapsed iOS bar calls this on the clock's minute wake; it never polls.
+pub fn battery() -> (Option<u8>, Option<bool>) {
+    battery_status()
+}
+
+/// Read the battery charge and AC state, with `None` for unknown values.
 fn battery_status() -> (Option<u8>, Option<bool>) {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` is an initialised, writable `SYSTEM_POWER_STATUS`.
@@ -159,7 +166,6 @@ fn battery_status() -> (Option<u8>, Option<bool>) {
     };
     (percent, charging)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

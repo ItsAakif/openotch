@@ -13,7 +13,7 @@ use super::rows::{
     capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
     copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
     open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
-    section, shape_row, startup_row, status_row, surface_row, unavailable_row,
+    section, shape_row, startup_row, status_row, surface_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -131,6 +131,13 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         description: "The material of the notch body",
         synonyms: &["black", "graphite", "glass", "material"],
         keywords: &["appearance"],
+    },
+    RowSpec {
+        key: "theme",
+        title: "Theme",
+        description: "The iOS shell or the classic material panel",
+        synonyms: &["ios", "material", "shell", "theme"],
+        keywords: &["appearance", "theme"],
     },
     RowSpec {
         key: "accent",
@@ -289,7 +296,7 @@ const ADVANCED_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "settings-file",
         title: "Settings file",
-        description: "Schema 4, stored in the app data folder",
+        description: "Schema 5, stored in the app data folder",
         synonyms: &["config", "schema", "path"],
         keywords: &["advanced", "settings"],
     },
@@ -479,6 +486,7 @@ fn appearance(state: &SettingsWindowState) -> El {
             vec![
                 shape_row(state),
                 surface_row(state),
+                theme_row(state),
                 status_row(
                     "accent",
                     "Accent",
@@ -751,8 +759,8 @@ fn advanced(state: &SettingsWindowState) -> El {
             vec![status_row(
                 "settings-file",
                 "Settings file",
-                "Schema 4, stored in the app data folder",
-                "Schema 4",
+                "Schema 5, stored in the app data folder",
+                "Schema 5",
             )],
         ))
         .child(section("Support", vec![copy_diagnostics_row(state)]))

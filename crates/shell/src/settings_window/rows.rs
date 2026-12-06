@@ -9,7 +9,7 @@ use std::time::Duration;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::{OpenTrigger, ProgressStyle};
+use crate::config::{OpenTrigger, ProgressStyle, Theme};
 use crate::notch::{DisplayChoice, Shape, Surface};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
@@ -170,6 +170,38 @@ pub(super) fn surface_row(state: &SettingsWindowState) -> El {
                     0 => Surface::Black,
                     1 => Surface::Graphite,
                     _ => Surface::Glass,
+                });
+            },
+        ),
+    )
+}
+
+/// The Theme row: the iOS shell or the classic material panel.
+pub(super) fn theme_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "theme",
+        "Theme",
+        "The iOS shell or the classic material panel",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "theme-ios",
+                    label: "iOS",
+                    selected: state.theme == Theme::Ios,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "theme-material",
+                    label: "Material",
+                    selected: state.theme == Theme::Material,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_theme(if index == 0 {
+                    Theme::Ios
+                } else {
+                    Theme::Material
                 });
             },
         ),

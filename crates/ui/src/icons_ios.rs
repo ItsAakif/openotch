@@ -5,6 +5,8 @@
 //! 20 pt box, so it stays legible and inherits the surrounding text colour.
 //! None of these are copied from a proprietary package.
 
+use rune::Icon;
+
 /// Now playing: an eighth note.
 pub static MUSIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18V6.5c3.5-1 6-2.2 7.5-4"/><circle cx="7.5" cy="18" r="2.5"/></svg>"#;
 
@@ -44,6 +46,9 @@ pub static CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" h
 /// Battery charge.
 pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16.5" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5.5" y="10.5" width="5.5" height="3" rx="1" fill="currentColor" stroke="none"/></svg>"#;
 
+/// Battery charging: the same battery with a bolt inside.
+pub static BATTERY_CHARGING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16.5" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><path d="M12.6 9.2l-2.6 3.6h2.4l-1.2 2.6 3.4-3.9h-2.4z" fill="currentColor" stroke="none"/></svg>"#;
+
 /// A thumbtack, used to pin one clipboard entry.
 pub static PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8"/><path d="M9.5 4v4l-2 3h9l-2-3V4"/><path d="M12 11v9.5"/></svg>"#;
 
@@ -65,6 +70,40 @@ pub static DOWNLOAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20
 /// Send: a folded paper plane.
 pub static SEND: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3.5 10l6.5 4 4 6.5z"/><path d="M21 3l-11 11"/></svg>"#;
 
+/// Wrap one iOS SVG document as a reusable icon value.
+const fn icon(name: &'static str, body: &'static str) -> Icon {
+    Icon::svg(name, body)
+}
+
+/// The iOS rail clock icon.
+pub static CLOCK_ICON: Icon = icon("openotch-ios-clock", CLOCK);
+/// The iOS rail now-playing icon.
+pub static MUSIC_ICON: Icon = icon("openotch-ios-music", MUSIC);
+/// The iOS rail web icon.
+pub static GLOBE_ICON: Icon = icon("openotch-ios-globe", GLOBE);
+/// The iOS rail notification icon.
+pub static BELL_ICON: Icon = icon("openotch-ios-bell", BELL);
+/// The iOS rail files icon.
+pub static FOLDER_ICON: Icon = icon("openotch-ios-folder", FOLDER);
+/// The iOS rail clipboard icon.
+pub static CLIPBOARD_ICON: Icon = icon("openotch-ios-clipboard", CLIPBOARD);
+/// The iOS rail calculator icon.
+pub static GRID_ICON: Icon = icon("openotch-ios-grid", GRID);
+/// The iOS rail quick-controls icon.
+pub static SLIDERS_ICON: Icon = icon("openotch-ios-sliders", SLIDERS);
+/// The iOS rail More icon.
+pub static DOTS_ICON: Icon = icon("openotch-ios-dots", DOTS);
+/// The iOS rail calls icon.
+pub static PHONE_ICON: Icon = icon("openotch-ios-phone", PHONE);
+/// The iOS rail headphones icon.
+pub static HEADPHONES_ICON: Icon = icon("openotch-ios-headphones", HEADPHONES);
+/// The iOS rail settings icon.
+pub static GEAR_ICON: Icon = icon("openotch-ios-gear", GEAR);
+/// The collapsed-bar battery icon.
+pub static BATTERY_ICON: Icon = icon("openotch-ios-battery", BATTERY);
+/// The collapsed-bar charging battery icon.
+pub static BATTERY_CHARGING_ICON: Icon = icon("openotch-ios-battery-charging", BATTERY_CHARGING);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +124,7 @@ mod tests {
             ("GEAR", GEAR),
             ("CLOCK", CLOCK),
             ("BATTERY", BATTERY),
+            ("BATTERY_CHARGING", BATTERY_CHARGING),
             ("PIN", PIN),
             ("PLUS", PLUS),
             ("CHEVRON_DOWN", CHEVRON_DOWN),

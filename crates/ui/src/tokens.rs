@@ -577,6 +577,37 @@ pub const TAB_DOT_BOTTOM: f32 = 2.0;
 /// Gap between a tab glyph and its dot in points.
 pub const TAB_DOT_GAP: f32 = 2.0;
 
+/// Width of one iOS rail target in points.
+///
+/// The 464 pt content width cannot hold twelve 34 pt targets with 8 pt gaps
+/// (496 pt), so the iOS rail uses the measured 30 pt fallback.
+pub const IOS_TAB_BUTTON_WIDTH: f32 = 30.0;
+/// Height of one iOS rail target in points.
+pub const IOS_TAB_BUTTON_HEIGHT: f32 = 30.0;
+/// Gap between iOS rail targets in points.
+pub const IOS_TAB_GAP: f32 = 6.0;
+/// Size of an icon inside an iOS rail target in points.
+pub const IOS_ICON_SIZE: f32 = 18.0;
+
+/// The large clock face on the iOS Clock tab: 34 pt Geist Mono at 700 weight.
+pub const CLOCK_FACE_TEXT: TextStyle = TextStyle::new(34.0, 700.0).mono();
+/// The date line under the iOS clock face: 12 pt at 500 weight.
+pub const CLOCK_DATE_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+
+/// The collapsed iOS bar's clock: 13 pt Geist Mono at 600 weight.
+///
+/// It is one point smaller than the material clock so the `h:mm AM/PM` label
+/// and the battery pill both fit the 132 pt Island bar.
+pub const IOS_CLOCK_TEXT: TextStyle = TextStyle::new(13.0, 600.0).mono();
+/// Horizontal padding inside the collapsed iOS bar in points.
+pub const IOS_BAR_PADDING: f32 = 10.0;
+/// Gap between the collapsed iOS clock and the battery group in points.
+pub const IOS_BAR_GAP: f32 = 4.0;
+/// Battery glyph size in the collapsed iOS bar in points.
+pub const IOS_BATTERY_GLYPH: f32 = 14.0;
+/// Battery percentage text in the collapsed iOS bar: 11 pt Geist Mono at 600.
+pub const IOS_BATTERY_TEXT: TextStyle = TextStyle::new(11.0, 600.0).mono();
+
 /// Height of one tile in the More grid in points.
 ///
 /// Three rows plus two [`PANEL_GAP`] gaps fill the 140 pt of the 142 pt content

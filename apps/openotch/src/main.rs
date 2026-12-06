@@ -183,6 +183,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
     let state = SettingsWindowState {
         shape: settings.shape,
         surface: settings.surface,
+        theme: settings.theme,
         display: settings.display,
         open_on: settings.open_on,
         hover_open_delay_ms: settings.hover_open_delay_ms,
@@ -368,6 +369,7 @@ fn live_window(
             .state(SettingsWindowState {
                 shape: settings.shape,
                 surface: settings.surface,
+                theme: settings.theme,
                 display: display_choice,
                 open_on: settings.open_on,
                 hover_open_delay_ms: settings.hover_open_delay_ms,

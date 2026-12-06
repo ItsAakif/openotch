@@ -1,0 +1,281 @@
+//! The Clipboard tab: filter chips, rows, pin buttons and the copy target.
+
+use openotch_ui::rune::tok::motion;
+use openotch_ui::rune::{El, col, el, icon, row, text};
+use openotch_ui::{components, icons, tokens};
+
+use openotch_platform::clipboard::ClipboardWrite;
+
+use crate::clipboard::{ClipboardEntry, ClipboardFilter};
+use crate::notch::NotchState;
+
+use super::footer_hint;
+
+/// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
+/// header and the footer hint without clipping.
+const CLIPBOARD_ROWS: usize = 3;
+
+/// The Clipboard tab: four filter chips plus Clear, then the newest matching
+/// entries as tiles.
+pub(super) fn panel(state: &NotchState) -> El {
+    if state.clipboard.is_empty() {
+        return components::empty_card(
+            &icons::CLIPBOARD,
+            tokens::ACCENT_BLUE,
+            "Nothing copied yet",
+            "Copy text in any app",
+        );
+    }
+
+    let header = clipboard_header(state);
+    let mut rows = col().gap(tokens::LIST_ROW_GAP).w_full();
+    let mut matched = false;
+    for (index, entry) in state
+        .clipboard
+        .filtered(state.clipboard_filter, CLIPBOARD_ROWS)
+        .enumerate()
+    {
+        matched = true;
+        rows = rows.child(clipboard_row(state, index, entry));
+    }
+
+    let body = if matched {
+        rows
+    } else {
+        components::empty_card(
+            &icons::CLIPBOARD,
+            tokens::ACCENT_BLUE,
+            "Nothing in this filter",
+            "Try another filter",
+        )
+    };
+
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::CARD_GAP)
+        .child(header)
+        .child(body)
+}
+
+/// The Clipboard header: four neutral filter chips on the left and Clear on the
+/// right. The selected chip is bone, never the state accent.
+fn clipboard_header(state: &NotchState) -> El {
+    let mut filters = row().gap(tokens::CHIP_LABEL_GAP).items_center();
+    for (key, label, filter) in [
+        ("clipboard-filter-all", "All", ClipboardFilter::All),
+        ("clipboard-filter-text", "Text", ClipboardFilter::Text),
+        ("clipboard-filter-images", "Images", ClipboardFilter::Images),
+        ("clipboard-filter-pinned", "Pinned", ClipboardFilter::Pinned),
+    ] {
+        filters = filters.child(clipboard_filter_chip(
+            key,
+            label,
+            filter,
+            state.clipboard_filter == filter,
+        ));
+    }
+    row()
+        .w_full()
+        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(filters)
+        .child(clipboard_clear_button())
+}
+
+/// One filter chip. The selected chip is a neutral bone pill with ink text; an
+/// idle chip is a raised grey pill with secondary text.
+fn clipboard_filter_chip(
+    key: &'static str,
+    label: &'static str,
+    filter: ClipboardFilter,
+    selected: bool,
+) -> El {
+    let (fill, color) = if selected {
+        (tokens::PILL_BONE, tokens::PILL_INK)
+    } else {
+        (tokens::SURFACE_HOVER, tokens::TEXT_SECONDARY)
+    };
+    el().key(key)
+        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CHIP_LABEL_RADIUS)
+        .fill(fill)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(label)
+        .checked(selected)
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| s.clipboard_filter = filter)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            text(label)
+                .font(openotch_ui::rune::tok::type_::BODY)
+                .color(color),
+        )
+}
+
+/// One clipboard row: text keeps the small chip and a single line; an image
+/// shows its 28 pt thumbnail, the title `Image` and its source dimensions. A
+/// small pin button sits at the right; it toggles the pin without copying.
+fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    // The press closure is `'static`, so it owns a clone of the write request.
+    let write = match entry {
+        ClipboardEntry::Text { text, .. } => ClipboardWrite::Text(text.clone()),
+        ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
+    };
+    row()
+        .key(format!("clipboard-row-{index}"))
+        .w_full()
+        .min_h(tokens::LIST_ROW_HEIGHT)
+        .padding(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(tokens::LIST_ROW_RADIUS)
+        .fill(state.surface.hover())
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.clipboard_copy_tx {
+                // A closed worker leaves the history intact; the press is inert
+                // then instead of raising an error.
+                let _ = tx.send(write.clone());
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::CARD_GAP)
+                .items_center()
+                .child(clipboard_leading(entry, index))
+                .child(clipboard_content(entry, index)),
+        )
+        .child(clipboard_pin_button(state, index, entry))
+}
+
+/// The leading chip of a clipboard row: a small icon for text, a thumbnail for
+/// an image, and an honest icon fallback while the upload is missing.
+fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text { .. } => {
+            components::small_icon_chip(&icons::CLIPBOARD, tokens::ACCENT_BLUE)
+        }
+        ClipboardEntry::Image {
+            thumb: Some(art), ..
+        } => art
+            .el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+            .radius(tokens::ICON_CHIP_RADIUS)
+            .clip_rounded(tokens::ICON_CHIP_RADIUS),
+        ClipboardEntry::Image { thumb: None, .. } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+            .radius(tokens::ICON_CHIP_RADIUS)
+            .fill(tokens::SURFACE_HOVER)
+            .center()
+            .child(icon(&icons::CLIPBOARD, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
+    }
+}
+
+/// The title and optional description of a clipboard row.
+fn clipboard_content(entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text {
+            text: entry_text, ..
+        } => text(entry_text.clone())
+            .key(format!("clipboard-{index}"))
+            .grow(1.0)
+            .min_w(0.0)
+            .font(openotch_ui::rune::tok::type_::BODY)
+            .color(tokens::TEXT_PRIMARY)
+            .truncate(),
+        ClipboardEntry::Image { width, height, .. } => col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(tokens::TAB_DOT_GAP)
+            .child(
+                text("Image")
+                    .key(format!("clipboard-{index}"))
+                    .font(openotch_ui::rune::tok::type_::BODY)
+                    .color(tokens::TEXT_PRIMARY),
+            )
+            .child(
+                text(format!("{width} x {height}"))
+                    .key(format!("clipboard-size-{index}"))
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_SECONDARY),
+            ),
+    }
+}
+
+/// The small pin button at the right of a row: an accent-tinted filled pin when
+/// pinned, a 55% outline when not. It toggles by stable id, so a newer copy
+/// never makes it hit the wrong entry.
+fn clipboard_pin_button(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    let pinned = entry.is_pinned();
+    let id = entry.id();
+    let (fill, color) = if pinned {
+        (state.accent.alpha(tokens::CHIP_TINT_ALPHA), state.accent)
+    } else {
+        (tokens::TRANSPARENT, tokens::RAIL_IDLE)
+    };
+    el().key(format!("clipboard-pin-{index}"))
+        .size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
+        .radius(tokens::SMALL_CHIP_RADIUS)
+        .fill(fill)
+        .hover(tokens::RAIL_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(if pinned { "Unpin" } else { "Pin" })
+        .checked(pinned)
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| s.clipboard.toggle_pin(id))
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(icon(&icons::PIN, tokens::ICON_CHIP_GLYPH).color(color))
+}
+
+/// The Clipboard footer hint.
+pub(super) fn footer() -> El {
+    footer_hint().child(
+        text("Click a row to copy")
+            .font(tokens::STATUS_TEXT)
+            .color(tokens::TEXT_SECONDARY),
+    )
+}
+
+/// The Clear chip for the Clipboard tab.
+fn clipboard_clear_button() -> El {
+    row()
+        .key("clipboard-clear")
+        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CHIP_LABEL_RADIUS)
+        .fill(tokens::SURFACE_HOVER)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static("Clear")
+        .focusable(true)
+        .on_press(|s: &mut NotchState| s.clipboard.clear())
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            text("Clear")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
+}

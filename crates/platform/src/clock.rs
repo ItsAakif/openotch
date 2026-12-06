@@ -1,6 +1,6 @@
 //! Local wall-clock reads and 12-hour formatting for the collapsed bar.
 
-use chrono::{Local, Timelike};
+use chrono::{Datelike, Local, Timelike};
 
 /// The current local wall-clock time as `(hour, minute, second)`, 24-hour.
 ///
@@ -21,6 +21,24 @@ pub fn format_hhmm(hour: u8, minute: u8) -> String {
         hour => hour,
     };
     format!("{hour12}:{minute:02}")
+}
+
+/// Format a 24-hour `hour:minute` as 12-hour text with an `AM`/`PM` suffix.
+///
+/// The iOS collapsed bar and clock face use this label; `00` and `12` both read
+/// as 12, and the suffix follows the 24-hour hour.
+pub fn format_hm_ampm(hour: u8, minute: u8) -> String {
+    let suffix = if hour < 12 { "AM" } else { "PM" };
+    format!("{} {suffix}", format_hhmm(hour, minute))
+}
+
+/// The local date as `Weekday, Month D`, e.g. `Sunday, December 6`.
+///
+/// The shell stores this label; the view never formats a date itself, so a
+/// headless snapshot stays deterministic.
+pub fn today_label() -> String {
+    let now = Local::now();
+    format!("{}, {} {}", now.format("%A"), now.format("%B"), now.day())
 }
 
 #[cfg(test)]
@@ -47,5 +65,14 @@ mod tests {
     fn evening_is_pm_without_a_leading_hour_zero() {
         assert_eq!(format_hhmm(13, 7), "1:07");
         assert_eq!(format_hhmm(23, 59), "11:59");
+    }
+
+    #[test]
+    fn am_pm_suffix_follows_the_24_hour() {
+        assert_eq!(format_hm_ampm(9, 41), "9:41 AM");
+        assert_eq!(format_hm_ampm(0, 5), "12:05 AM");
+        assert_eq!(format_hm_ampm(12, 0), "12:00 PM");
+        assert_eq!(format_hm_ampm(17, 25), "5:25 PM");
+        assert_eq!(format_hm_ampm(23, 59), "11:59 PM");
     }
 }

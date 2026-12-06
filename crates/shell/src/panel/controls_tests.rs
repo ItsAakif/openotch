@@ -1,0 +1,193 @@
+//! Slider maths and the Controls tab's runtime layout checks.
+
+use crate::audio::AudioState;
+use crate::notch::{NotchState, PanelTab, Visibility, view};
+use openotch_platform::brightness::BrightnessSnapshot;
+use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::tokens;
+
+use super::controls::{percent_from_slider, slab_glyph_ink, slab_ink, slab_step_ink};
+
+fn controls_runtime(state: NotchState) -> Runtime<NotchState> {
+    let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+    Runtime::new(state, view, viewport, Env::new(true, 1.0))
+}
+
+fn element(rt: &Runtime<NotchState>, key: &str) -> openotch_ui::rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+#[test]
+fn slider_percent_maps_the_track_from_bottom_to_top() {
+    assert_eq!(percent_from_slider(0.0, 52.0), 100, "the top is full");
+    assert_eq!(percent_from_slider(52.0, 52.0), 0, "the bottom is empty");
+    assert_eq!(percent_from_slider(26.0, 52.0), 50, "the middle is half");
+    assert_eq!(
+        percent_from_slider(10.4, 52.0),
+        80,
+        "a drag at one fifth from the top is 80%"
+    );
+    assert_eq!(
+        percent_from_slider(-5.0, 52.0),
+        100,
+        "above the track clamps"
+    );
+    assert_eq!(percent_from_slider(60.0, 52.0), 0, "below the track clamps");
+    assert_eq!(percent_from_slider(10.0, 0.0), 0, "a zero height is inert");
+}
+
+#[test]
+fn controls_exposes_the_quick_settings_keys() {
+    let mut rt = controls_runtime(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Controls,
+        ..Default::default()
+    });
+    rt.frame(0.0);
+    for key in [
+        "vol-down",
+        "vol-up",
+        "audio-volume",
+        "audio-state",
+        "brightness-note",
+        "qs-wifi",
+        "qs-bluetooth",
+        "qs-nightlight",
+        "qs-focus",
+        "qs-mute",
+        "qs-battery",
+        "qs-power-battery",
+        "qs-power-balanced",
+        "qs-power-performance",
+    ] {
+        assert!(
+            rt.find(key).is_some(),
+            "the Controls tab must contain {key}"
+        );
+    }
+}
+
+#[test]
+fn controls_layout_meets_the_panel_targets() {
+    let mut rt = controls_runtime(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Controls,
+        brightness: BrightnessSnapshot {
+            percent: Some(80),
+            supported: true,
+            reason: None,
+        },
+        ..Default::default()
+    });
+    rt.frame(0.0);
+
+    let brightness = element(&rt, "brightness-slider");
+    assert!(
+        (brightness.rect[2] - tokens::CONTROL_SLAB_WIDTH).abs() < 0.6,
+        "brightness slab width {}, want {}",
+        brightness.rect[2],
+        tokens::CONTROL_SLAB_WIDTH
+    );
+    assert!(
+        brightness.rect[3] >= 128.0,
+        "brightness slab height {} must reach the tall 140 pt band",
+        brightness.rect[3]
+    );
+
+    let volume = element(&rt, "volume-slab");
+    assert!(
+        (volume.rect[2] - tokens::CONTROL_SLAB_WIDTH).abs() < 0.6,
+        "volume slab width {}, want {}",
+        volume.rect[2],
+        tokens::CONTROL_SLAB_WIDTH
+    );
+    assert!(
+        volume.rect[3] >= 128.0,
+        "volume slab height {} must reach the tall 140 pt band",
+        volume.rect[3]
+    );
+
+    for key in [
+        "qs-wifi",
+        "qs-bluetooth",
+        "qs-nightlight",
+        "qs-focus",
+        "mute-toggle",
+        "qs-battery",
+    ] {
+        let tile = element(&rt, key);
+        assert!(tile.rect[2] >= 32.0, "{key} width {}", tile.rect[2]);
+        assert!(tile.rect[3] >= 32.0, "{key} height {}", tile.rect[3]);
+        assert!(tile.rect[2] <= 96.0, "{key} width {}", tile.rect[2]);
+    }
+
+    for key in [
+        "qs-power-battery",
+        "qs-power-balanced",
+        "qs-power-performance",
+    ] {
+        let segment = element(&rt, key);
+        assert!(segment.rect[2] >= 32.0, "{key} width {}", segment.rect[2]);
+        assert!(
+            (segment.rect[3] - tokens::POWER_SEGMENT_HEIGHT).abs() < 0.6,
+            "{key} height {}, want {}",
+            segment.rect[3],
+            tokens::POWER_SEGMENT_HEIGHT
+        );
+    }
+}
+
+#[test]
+fn slab_value_ink_flips_only_at_a_full_fill() {
+    assert_eq!(slab_ink(1.0), tokens::PILL_INK);
+    assert_eq!(slab_ink(0.67), tokens::TEXT_PRIMARY);
+    assert_eq!(slab_ink(f32::NAN), tokens::TEXT_PRIMARY);
+    assert_eq!(slab_glyph_ink(0.67), tokens::PILL_INK);
+    assert_eq!(slab_glyph_ink(0.0), tokens::TEXT_PRIMARY);
+    assert_eq!(slab_glyph_ink(f32::NAN), tokens::TEXT_PRIMARY);
+    assert_eq!(slab_step_ink(0.67), tokens::PILL_INK);
+    assert_eq!(slab_step_ink(0.0), tokens::TEXT_PRIMARY);
+    assert_eq!(slab_step_ink(f32::NAN), tokens::TEXT_PRIMARY);
+}
+
+#[test]
+fn slab_fills_match_their_percentages() {
+    let mut rt = controls_runtime(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Controls,
+        audio: AudioState {
+            volume_percent: 67,
+            muted: false,
+            available: true,
+            has_sample: true,
+        },
+        brightness: BrightnessSnapshot {
+            percent: Some(80),
+            supported: true,
+            reason: None,
+        },
+        ..Default::default()
+    });
+    rt.frame(0.0);
+
+    let volume_slab = element(&rt, "volume-slab");
+    let volume_fill = element(&rt, "volume-fill");
+    assert!(
+        (volume_fill.rect[3] - volume_slab.rect[3] * 0.67).abs() < 1.5,
+        "volume fill {} of slab {} is not 67%",
+        volume_fill.rect[3],
+        volume_slab.rect[3]
+    );
+
+    let brightness_slab = element(&rt, "brightness-slider");
+    let brightness_fill = element(&rt, "brightness-fill");
+    assert!(
+        (brightness_fill.rect[3] - brightness_slab.rect[3] * 0.80).abs() < 1.5,
+        "brightness fill {} of slab {} is not 80%",
+        brightness_fill.rect[3],
+        brightness_slab.rect[3]
+    );
+}

@@ -18,14 +18,16 @@ use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_ui::art::ArtworkCache;
-use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, is_headless, text};
-use openotch_ui::{components, fonts, tokens};
+use openotch_ui::rune::{
+    AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, icon, is_headless, row, text,
+};
+use openotch_ui::{components, fonts, icons_ios, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
 use crate::clipboard::{ClipboardCount, ClipboardFilter, ClipboardHistory};
-use crate::config::{OpenTrigger, ProgressStyle};
+use crate::config::{OpenTrigger, ProgressStyle, Theme};
 use crate::media::MediaState;
 use crate::system::SystemState;
 use crate::timer::TimerState;
@@ -52,6 +54,16 @@ pub enum PanelTab {
     Calculator,
     /// The More drawer: every shipped and planned tool in a 3 x 3 grid.
     More,
+    /// The iOS web placeholder: no port yet.
+    Globe,
+    /// The iOS notification placeholder: no port yet.
+    Notifications,
+    /// The iOS files placeholder: no port yet.
+    Folder,
+    /// The iOS calls placeholder: no port yet.
+    Calls,
+    /// The iOS headphones placeholder: no port yet.
+    Headphones,
 }
 
 impl PanelTab {
@@ -65,6 +77,11 @@ impl PanelTab {
             PanelTab::Controls => "controls",
             PanelTab::Calculator => "calculator",
             PanelTab::More => "more",
+            PanelTab::Globe => "globe",
+            PanelTab::Notifications => "notifications",
+            PanelTab::Folder => "folder",
+            PanelTab::Calls => "calls",
+            PanelTab::Headphones => "headphones",
         }
     }
 
@@ -78,6 +95,11 @@ impl PanelTab {
             "controls" => Some(PanelTab::Controls),
             "calculator" => Some(PanelTab::Calculator),
             "more" => Some(PanelTab::More),
+            "globe" => Some(PanelTab::Globe),
+            "notifications" => Some(PanelTab::Notifications),
+            "folder" => Some(PanelTab::Folder),
+            "calls" => Some(PanelTab::Calls),
+            "headphones" => Some(PanelTab::Headphones),
             _ => None,
         }
     }
@@ -92,6 +114,11 @@ impl PanelTab {
             PanelTab::Controls => 4,
             PanelTab::Calculator => 5,
             PanelTab::More => 6,
+            PanelTab::Globe => 7,
+            PanelTab::Notifications => 8,
+            PanelTab::Folder => 9,
+            PanelTab::Calls => 10,
+            PanelTab::Headphones => 11,
         }
     }
 
@@ -105,6 +132,11 @@ impl PanelTab {
             4 => Some(PanelTab::Controls),
             5 => Some(PanelTab::Calculator),
             6 => Some(PanelTab::More),
+            7 => Some(PanelTab::Globe),
+            8 => Some(PanelTab::Notifications),
+            9 => Some(PanelTab::Folder),
+            10 => Some(PanelTab::Calls),
+            11 => Some(PanelTab::Headphones),
             _ => None,
         }
     }
@@ -270,6 +302,8 @@ pub struct NotchState {
     pub shape: Shape,
     /// Which material preset the notch body uses.
     pub surface: Surface,
+    /// Which shell the open panel and collapsed bar draw.
+    pub theme: Theme,
     /// The state accent used for rings, progress, operator keys and volume fill.
     ///
     /// Live runs set this from the Windows accent; headless runs keep
@@ -298,6 +332,10 @@ pub struct NotchState {
     pub clipboard_limit: u16,
     /// The 12-hour clock text shown in the collapsed bar.
     pub clock_label: String,
+    /// The same minute with an `AM`/`PM` suffix, used by the iOS shell.
+    pub clock_ampm: String,
+    /// The local date under the iOS clock face.
+    pub date_label: String,
     /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
     /// first live poll to take a reading.
     pub clock_hhmm: u16,
@@ -329,6 +367,10 @@ pub struct NotchState {
     pub palette: Option<[u8; 3]>,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
+    /// The battery charge shown in the iOS collapsed bar, or `None` when absent.
+    pub battery_percent: Option<u8>,
+    /// Whether the iOS collapsed bar's battery is charging, when known.
+    pub battery_charging: Option<bool>,
     /// The output mute state shown in the Controls tab.
     pub audio: AudioState,
     /// The display brightness shown in the Controls tab.
@@ -376,6 +418,7 @@ impl Default for NotchState {
         Self {
             shape: Shape::default(),
             surface: Surface::default(),
+            theme: Theme::default(),
             accent: tokens::ACCENT_CYAN,
             visibility: Visibility::default(),
             pinned: false,
@@ -388,6 +431,8 @@ impl Default for NotchState {
             clock_seconds: false,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             clock_label: "9:41".to_string(),
+            clock_ampm: "9:41 AM".to_string(),
+            date_label: "Sunday, December 6".to_string(),
             clock_hhmm: u16::MAX,
             clock_second: 0,
             timer: TimerState::default(),
@@ -400,6 +445,8 @@ impl Default for NotchState {
             art: None,
             palette: None,
             system: SystemState::default(),
+            battery_percent: None,
+            battery_charging: None,
             audio: AudioState::default(),
             brightness: BrightnessSnapshot::empty(),
             radios: RadioSnapshot::empty(),
@@ -433,6 +480,7 @@ impl NotchState {
     pub fn apply_settings(&mut self, settings: &Settings) {
         self.shape = settings.shape;
         self.surface = settings.surface;
+        self.theme = settings.theme;
         self.open_on = settings.open_on;
         self.hover_open_delay_ms = settings.hover_open_delay_ms;
         self.hover_leave_delay_ms = settings.hover_leave_delay_ms;
@@ -499,6 +547,19 @@ impl NotchState {
         // optimistic scrub target with the real session state.
         self.media_scrub = None;
     }
+
+    /// Record the system battery for the iOS collapsed bar.
+    ///
+    /// Called on the clock's minute wake, so the bar never samples the battery
+    /// on its own. Returns whether the visible pill changed.
+    pub fn set_battery(&mut self, percent: Option<u8>, charging: Option<bool>) -> bool {
+        if self.battery_percent == percent && self.battery_charging == charging {
+            return false;
+        }
+        self.battery_percent = percent;
+        self.battery_charging = charging;
+        true
+    }
 }
 
 impl calculator::CalculatorHost for NotchState {
@@ -561,6 +622,7 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
     let label = clock::format_hhmm(hour, minute);
     let changed = label != state.clock_label;
     state.clock_label = label;
+    state.clock_ampm = clock::format_hm_ampm(hour, minute);
     state.clock_hhmm = packed;
     changed
 }
@@ -583,6 +645,7 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
     let label = format!("{}:{second:02}", clock::format_hhmm(hour, minute));
     let changed = label != state.clock_label;
     state.clock_label = label;
+    state.clock_ampm = clock::format_hm_ampm(hour, minute);
     state.clock_hhmm = packed;
     state.clock_second = second;
     changed
@@ -619,7 +682,16 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let (hour, minute, second) = clock::now_hms();
-    let mut changed = set_clock_hms(state, hour, minute, second);
+    let clock_changed = set_clock_hms(state, hour, minute, second);
+    let mut changed = clock_changed;
+    if clock_changed {
+        // The date and the iOS battery ride the minute wake; no extra timer.
+        state.date_label = clock::today_label();
+        if state.theme == Theme::Ios {
+            let (percent, charging) = openotch_platform::system::battery();
+            changed |= state.set_battery(percent, charging);
+        }
+    }
     changed |= state.timer.tick(t);
     // A committed tab change is recorded once here, never from hover or view.
     state.record_last_tool();
@@ -740,6 +812,57 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
+/// The collapsed bar's content: the plain clock for Material, the clock and
+/// battery pill for iOS.
+fn collapsed_content(state: &NotchState) -> El {
+    match state.theme {
+        Theme::Material => col().child(
+            text(state.clock_label.clone())
+                .key("clock")
+                .font(tokens::CLOCK_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        ),
+        Theme::Ios => ios_collapsed_bar(state),
+    }
+}
+
+/// The iOS collapsed bar: `h:mm AM/PM` on the left and a green battery pill on
+/// the right. With no battery the clock stays alone and centred.
+fn ios_collapsed_bar(state: &NotchState) -> El {
+    let clock = text(state.clock_ampm.clone())
+        .key("clock")
+        .font(tokens::IOS_CLOCK_TEXT)
+        .color(tokens::TEXT_PRIMARY);
+    let Some(percent) = state.battery_percent else {
+        return col().child(clock);
+    };
+    let glyph = if state.battery_charging == Some(true) {
+        &icons_ios::BATTERY_CHARGING_ICON
+    } else {
+        &icons_ios::BATTERY_ICON
+    };
+    row()
+        .w_full()
+        .h_full()
+        .px(tokens::IOS_BAR_PADDING)
+        .gap(tokens::IOS_BAR_GAP)
+        .items_center()
+        .justify_between()
+        .child(clock)
+        .child(
+            row()
+                .gap(tokens::IOS_BAR_GAP)
+                .items_center()
+                .child(icon(glyph, tokens::IOS_BATTERY_GLYPH).color(tokens::ACCENT_GREEN))
+                .child(
+                    text(format!("{percent}%"))
+                        .key("battery")
+                        .font(tokens::IOS_BATTERY_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        )
+}
+
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let reduce_motion = state.reduce_motion;
@@ -747,12 +870,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let metrics = metrics(state.shape, state.visibility);
     let content = match state.visibility {
         Visibility::Open => crate::panel::view(state),
-        Visibility::Collapsed => col().child(
-            text(state.clock_label.clone())
-                .key("clock")
-                .font(tokens::CLOCK_TEXT)
-                .color(tokens::TEXT_PRIMARY),
-        ),
+        Visibility::Collapsed => collapsed_content(state),
     };
 
     let (body_top, body_bottom) = state.surface.body_gradient();
@@ -977,7 +1095,12 @@ fn media_scene(state: &mut NotchState, shape: Shape, visibility: Visibility) {
     state.pinned = false;
     state.panel = PanelTab::Media;
     state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
+    if visibility == Visibility::Collapsed {
+        state.battery_percent = Some(100);
+        state.battery_charging = Some(true);
+    }
     state.media = MediaState {
         title: String::from("Headless Fixture"),
         artist: String::from("Openotch Scene"),
@@ -1058,7 +1181,10 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
                 s.clock_label = "9:41".to_string();
+                s.clock_ampm = "9:41 AM".to_string();
                 s.clock_hhmm = u16::MAX;
+                s.battery_percent = Some(100);
+                s.battery_charging = Some(true);
             }),
             ("notch-open", |s| {
                 s.shape = Shape::Notch;
@@ -1074,7 +1200,10 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
                 s.clock_label = "9:41".to_string();
+                s.clock_ampm = "9:41 AM".to_string();
                 s.clock_hhmm = u16::MAX;
+                s.battery_percent = Some(100);
+                s.battery_charging = Some(true);
             }),
             ("island-open", |s| {
                 s.shape = Shape::Island;
@@ -1345,7 +1474,10 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
                 s.clock_label = "9:41".to_string();
+                s.clock_ampm = "9:41 AM".to_string();
                 s.clock_hhmm = u16::MAX;
+                s.battery_percent = Some(100);
+                s.battery_charging = Some(true);
             }),
             ("open", |s| {
                 s.shape = Shape::Notch;
@@ -1531,6 +1663,7 @@ mod tests {
                 schema: crate::config::CURRENT_SCHEMA,
                 shape: Shape::Notch,
                 surface: Surface::Black,
+                theme: Theme::Ios,
                 display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
@@ -1854,9 +1987,9 @@ mod tests {
             assert!(
                 rt.elements().iter().any(|element| {
                     element.key.as_deref() == Some("clock")
-                        && element.text.as_deref() == Some("9:41")
+                        && element.text.as_deref() == Some("9:41 AM")
                 }),
-                "{shape:?} collapsed must show the deterministic 9:41 clock"
+                "{shape:?} collapsed must show the deterministic 9:41 AM iOS clock"
             );
         }
 
@@ -1880,19 +2013,19 @@ mod tests {
         );
         assert!(
             rt.find("tab-media").is_some(),
-            "open scene must contain the Media tab"
+            "open scene must contain the Music tab"
         );
         assert!(
-            rt.find("tab-system").is_some(),
-            "open scene must contain the System tab"
+            rt.find("tab-globe").is_some(),
+            "open scene must contain the Globe placeholder"
         );
         assert!(
             rt.elements().iter().any(|element| {
                 element.key.as_deref() == Some("tab-timer")
                     && element.role == "tab"
-                    && element.label.as_deref() == Some("Timer")
+                    && element.label.as_deref() == Some("Clock")
             }),
-            "the selected Timer tab carries its accessible name and role"
+            "the selected Clock tab carries its accessible name and role"
         );
         assert!(
             rt.find("open-settings").is_some(),
@@ -2054,11 +2187,12 @@ mod tests {
     }
 
     #[test]
-    fn tab_rail_exposes_tab_roles_and_accessible_names() {
+    fn material_tab_rail_exposes_tab_roles_and_accessible_names() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
+                theme: Theme::Material,
                 ..Default::default()
             },
             view,
@@ -2754,6 +2888,7 @@ mod tests {
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
+                theme: Theme::Material,
                 ..Default::default()
             },
             view,
@@ -3085,7 +3220,15 @@ mod tests {
     #[test]
     fn type_scale_uses_mono_for_time_and_sans_for_system_words() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        let mut rt = Runtime::new(NotchState::default(), view, viewport, Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            NotchState {
+                theme: Theme::Material,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
         rt.frame(0.0);
         let clock = rt
             .elements()
