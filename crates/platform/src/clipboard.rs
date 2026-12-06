@@ -10,10 +10,11 @@
 //! and every other format are ignored.
 //!
 //! The watcher is memory-only: it never touches the disk. Text is capped at
-//! [`MAX_TEXT_CHARS`], an image must be a 24/32 bpp `BI_RGB` DIB no larger than
-//! [`MAX_DIB_BYTES`] with both sides at most [`MAX_IMAGE_SIDE`], and a rejected
-//! update is simply dropped while the watcher stays alive. There is no per-event
-//! logging; a closed receiver stops the thread.
+//! [`MAX_TEXT_CHARS`], an image must be a 16/24/32 bpp `BI_RGB`,
+//! `BI_BITFIELDS` or `BI_ALPHABITFIELDS` DIB no larger than [`MAX_DIB_BYTES`]
+//! with both sides at most [`MAX_IMAGE_SIDE`], and a rejected update is simply
+//! dropped while the watcher stays alive. There is no per-event logging; a
+//! closed receiver stops the thread.
 //!
 //! The same module owns the copy worker behind [`ClipboardService::start_copy`].
 //! Its thread replaces the clipboard's `CF_UNICODETEXT` or `CF_DIB` once per
@@ -68,8 +69,14 @@ const MAX_IMAGE_SIDE: u32 = 4096;
 /// Longest side of a generated thumbnail, in pixels.
 const THUMB_MAX_SIDE: u32 = 128;
 
-/// `BI_RGB`: uncompressed pixel data, the only DIB layout accepted here.
+/// `BI_RGB`: uncompressed pixel data with an implicit BGR(A) layout.
 const BI_RGB: u32 = 0;
+
+/// `BI_BITFIELDS`: uncompressed pixels with three explicit channel masks.
+const BI_BITFIELDS: u32 = 3;
+
+/// `BI_ALPHABITFIELDS`: uncompressed pixels with RGB and alpha channel masks.
+const BI_ALPHABITFIELDS: u32 = 6;
 
 /// Size of a `BITMAPINFOHEADER`, in bytes.
 const BITMAPINFOHEADER_SIZE: u32 = 40;
@@ -607,7 +614,7 @@ struct DibBounds {
     width: u32,
     /// Image height in pixels.
     height: u32,
-    /// Bits per pixel: 24 or 32.
+    /// Bits per pixel: 16, 24 or 32.
     bit_count: u16,
     /// Whether rows are stored bottom-up (`biHeight > 0`).
     bottom_up: bool,
@@ -615,6 +622,105 @@ struct DibBounds {
     stride: usize,
     /// Offset of the first pixel byte.
     pixel_offset: usize,
+    /// Explicit channel masks for `BI_BITFIELDS`/`BI_ALPHABITFIELDS`, or `None`
+    /// for `BI_RGB`.
+    masks: Option<ChannelMasks>,
+}
+
+/// One contiguous channel mask inside a packed pixel value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Channel {
+    /// Number of low bits to discard before the channel starts.
+    shift: u8,
+    /// Number of significant bits in the channel, from one to eight.
+    bits: u8,
+}
+
+impl Channel {
+    /// Interpret one 32-bit mask, or `None` when it is zero or not contiguous.
+    fn from_mask(mask: u32) -> Option<Self> {
+        let bits = mask.count_ones();
+        if bits == 0 || bits > 8 {
+            return None;
+        }
+        let shift = mask.trailing_zeros();
+        let expected = (1u32 << bits) - 1;
+        if mask >> shift != expected {
+            return None;
+        }
+        Some(Self {
+            shift: shift as u8,
+            bits: bits as u8,
+        })
+    }
+
+    /// Scale one channel out of `pixel` to an eight-bit value.
+    fn extract(self, pixel: u32) -> u8 {
+        let max = (1u32 << self.bits) - 1;
+        let value = (pixel >> self.shift) & max;
+        if self.bits == 8 {
+            value as u8
+        } else {
+            ((value * 255 + max / 2) / max) as u8
+        }
+    }
+}
+
+/// The channel masks of a `BI_BITFIELDS` or `BI_ALPHABITFIELDS` DIB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ChannelMasks {
+    red: Channel,
+    green: Channel,
+    blue: Channel,
+    /// Alpha channel, or `None` when the DIB has no alpha mask.
+    alpha: Option<Channel>,
+}
+
+impl ChannelMasks {
+    /// Validate one set of channel masks against the DIB bit depth.
+    ///
+    /// Every RGB mask must be present, contiguous and non-overlapping, and all
+    /// four masks must fit inside `bit_count` bits. A zero alpha mask means the
+    /// image has no alpha channel.
+    fn from_raw(red: u32, green: u32, blue: u32, alpha: u32, bit_count: u16) -> Option<Self> {
+        if red == 0 || green == 0 || blue == 0 {
+            return None;
+        }
+        let combined = red | green | blue | alpha;
+        if red & green != 0
+            || red & blue != 0
+            || red & alpha != 0
+            || green & blue != 0
+            || green & alpha != 0
+            || blue & alpha != 0
+        {
+            return None;
+        }
+        if bit_count < 32 && combined >> bit_count != 0 {
+            return None;
+        }
+        let alpha = if alpha == 0 {
+            None
+        } else {
+            Some(Channel::from_mask(alpha)?)
+        };
+        Some(Self {
+            red: Channel::from_mask(red)?,
+            green: Channel::from_mask(green)?,
+            blue: Channel::from_mask(blue)?,
+            alpha,
+        })
+    }
+
+    /// Convert one packed pixel to straight RGBA.
+    fn to_rgba(self, pixel: u32) -> [u8; 4] {
+        [
+            self.red.extract(pixel),
+            self.green.extract(pixel),
+            self.blue.extract(pixel),
+            self.alpha.map_or(255, |alpha| alpha.extract(pixel)),
+        ]
+    }
 }
 
 /// Whether a clipboard allocation is small enough to copy and parse.
@@ -622,11 +728,58 @@ fn dib_within_limit(len: usize) -> bool {
     len > 0 && len <= MAX_DIB_BYTES
 }
 
+/// Read the channel masks of a bitfield DIB and the offset of its pixels.
+///
+/// A 40-byte `BITMAPINFOHEADER` stores the masks in the 12 or 16 bytes after the
+/// header; a `BITMAPV4HEADER` or `BITMAPV5HEADER` stores them inside the header.
+fn bitfield_masks(
+    dib: &[u8],
+    header_size: u32,
+    compression: u32,
+    bit_count: u16,
+) -> Option<(ChannelMasks, usize)> {
+    let mask_count: usize = if compression == BI_ALPHABITFIELDS {
+        4
+    } else {
+        3
+    };
+    let mask_bytes = mask_count * size_of::<u32>();
+    let (red, green, blue, alpha, pixel_offset) = if header_size == BITMAPINFOHEADER_SIZE {
+        let start = BITMAPINFOHEADER_SIZE as usize;
+        let red = read_u32(dib, start)?;
+        let green = read_u32(dib, start + 4)?;
+        let blue = read_u32(dib, start + 8)?;
+        let alpha = if mask_count == 4 {
+            read_u32(dib, start + 12)?
+        } else {
+            0
+        };
+        (red, green, blue, alpha, start + mask_bytes)
+    } else {
+        // The masks live inside a V4/V5 header, after the 40-byte core header.
+        if header_size < 52 {
+            return None;
+        }
+        let red = read_u32(dib, 40)?;
+        let green = read_u32(dib, 44)?;
+        let blue = read_u32(dib, 48)?;
+        let alpha = if header_size >= 56 {
+            read_u32(dib, 52)?
+        } else {
+            0
+        };
+        (red, green, blue, alpha, header_size as usize)
+    };
+    let masks = ChannelMasks::from_raw(red, green, blue, alpha, bit_count)?;
+    Some((masks, pixel_offset))
+}
+
 /// Validate a DIB and return its geometry, or `None` when it is unsupported.
 ///
-/// Only a `BITMAPINFOHEADER` (`biSize >= 40`), one plane, `BI_RGB` compression
-/// and 24 or 32 bits per pixel are accepted. Width and height must fit the
-/// 4096 px side budget, and the complete padded pixel area must be present.
+/// A `BITMAPINFOHEADER` (`biSize >= 40`) with one plane is accepted as `BI_RGB`
+/// at 24 or 32 bits per pixel, or as `BI_BITFIELDS`/`BI_ALPHABITFIELDS` at 16
+/// or 32 bits per pixel. Width and height must fit the 4096 px side budget, and
+/// the complete padded pixel area must be present.
 fn dib_bounds(dib: &[u8]) -> Option<DibBounds> {
     if dib.len() < BITMAPINFOHEADER_SIZE as usize {
         return None;
@@ -640,9 +793,25 @@ fn dib_bounds(dib: &[u8]) -> Option<DibBounds> {
     let planes = read_u16(dib, 12)?;
     let bit_count = read_u16(dib, 14)?;
     let compression = read_u32(dib, 16)?;
-    if planes != 1 || compression != BI_RGB || !matches!(bit_count, 24 | 32) {
+    if planes != 1 {
         return None;
     }
+    let (masks, pixel_offset) = match compression {
+        BI_RGB => {
+            if !matches!(bit_count, 24 | 32) {
+                return None;
+            }
+            (None, header_size as usize)
+        }
+        BI_BITFIELDS | BI_ALPHABITFIELDS => {
+            if !matches!(bit_count, 16 | 32) {
+                return None;
+            }
+            let (masks, offset) = bitfield_masks(dib, header_size, compression, bit_count)?;
+            (Some(masks), offset)
+        }
+        _ => return None,
+    };
 
     let width = u32::try_from(raw_width).ok().filter(|width| *width > 0)?;
     let height = u32::try_from(raw_height.checked_abs()?).ok()?;
@@ -650,7 +819,6 @@ fn dib_bounds(dib: &[u8]) -> Option<DibBounds> {
         return None;
     }
 
-    let pixel_offset = header_size as usize;
     if pixel_offset > dib.len() {
         return None;
     }
@@ -667,13 +835,16 @@ fn dib_bounds(dib: &[u8]) -> Option<DibBounds> {
         bottom_up: raw_height > 0,
         stride,
         pixel_offset,
+        masks,
     })
 }
 
 /// Convert an accepted DIB into top-down straight-alpha RGBA bytes.
 ///
-/// 24 bpp rows become opaque. A 32 bpp image whose every alpha byte is zero is
-/// treated as opaque, the shape most screenshot tools put on the clipboard.
+/// `BI_RGB` rows are read as BGR(A); a 24 bpp image is opaque. Bitfield rows
+/// are unpacked through their channel masks and scaled to eight bits per
+/// channel. An image whose every alpha value is zero is treated as opaque, the
+/// shape most screenshot tools put on the clipboard.
 fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let bounds = dib_bounds(dib)?;
     let width = bounds.width as usize;
@@ -687,16 +858,31 @@ fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         let row_start = bounds.pixel_offset + source_row * bounds.stride;
         for x in 0..width {
             let source = row_start + x * bytes_per_pixel;
-            let pixel = dib.get(source..source + bytes_per_pixel)?;
-            let alpha = if bytes_per_pixel == 4 { pixel[3] } else { 255 };
-            any_alpha |= alpha != 0;
+            let pixel = match bounds.masks {
+                Some(masks) => {
+                    let packed = match bytes_per_pixel {
+                        2 => u32::from(read_u16(dib, source)?),
+                        4 => read_u32(dib, source)?,
+                        _ => return None,
+                    };
+                    masks.to_rgba(packed)
+                }
+                None => {
+                    let bytes = dib.get(source..source + bytes_per_pixel)?;
+                    let alpha = if bytes_per_pixel == 4 { bytes[3] } else { 255 };
+                    [bytes[2], bytes[1], bytes[0], alpha]
+                }
+            };
+            any_alpha |= pixel[3] != 0;
             let destination = (y * width + x) * 4;
             rgba.get_mut(destination..destination + 4)?
-                .copy_from_slice(&[pixel[2], pixel[1], pixel[0], alpha]);
+                .copy_from_slice(&pixel);
         }
     }
 
-    if bounds.bit_count == 32 && !any_alpha {
+    let has_alpha_channel =
+        bounds.bit_count == 32 || bounds.masks.is_some_and(|masks| masks.alpha.is_some());
+    if has_alpha_channel && !any_alpha {
         for alpha in rgba.iter_mut().skip(3).step_by(4) {
             *alpha = 255;
         }
@@ -815,6 +1001,29 @@ mod tests {
         dib
     }
 
+    /// Build a 40-byte `BITMAPINFOHEADER`, its channel masks and `pixels`.
+    fn dib_with_masks(
+        width: i32,
+        height: i32,
+        bit_count: u16,
+        compression: u32,
+        masks: &[u32],
+        pixels: &[u8],
+    ) -> Vec<u8> {
+        let mut dib = vec![0u8; BITMAPINFOHEADER_SIZE as usize];
+        dib[0..4].copy_from_slice(&BITMAPINFOHEADER_SIZE.to_le_bytes());
+        dib[4..8].copy_from_slice(&width.to_le_bytes());
+        dib[8..12].copy_from_slice(&height.to_le_bytes());
+        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&bit_count.to_le_bytes());
+        dib[16..20].copy_from_slice(&compression.to_le_bytes());
+        for mask in masks {
+            dib.extend_from_slice(&mask.to_le_bytes());
+        }
+        dib.extend_from_slice(pixels);
+        dib
+    }
+
     #[test]
     fn wide_appends_a_nul_terminator() {
         let encoded = wide("ab");
@@ -886,6 +1095,153 @@ mod tests {
         let dib = dib_with_pixels(1, 1, 32, &[5, 6, 7, 0]);
         let (_, _, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
         assert_eq!(&rgba[..], &[7, 6, 5, 255], "a screenshot DIB is opaque");
+    }
+
+    #[test]
+    fn dib_32_bpp_bitfields_with_standard_masks_converts_to_rgba() {
+        // The standard BI_BITFIELDS masks: red 0x00FF0000, green 0x0000FF00,
+        // blue 0x000000FF, with no alpha mask.
+        let dib = dib_with_masks(
+            2,
+            -1,
+            32,
+            BI_BITFIELDS,
+            &[0x00FF_0000, 0x0000_FF00, 0x0000_00FF],
+            &[0x33, 0x22, 0x11, 0x00, 0x66, 0x55, 0x44, 0xFF],
+        );
+        let (width, height, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(
+            &rgba[..],
+            &[0x11, 0x22, 0x33, 0xFF, 0x44, 0x55, 0x66, 0xFF],
+            "the masks decode RGB and leave the image opaque"
+        );
+    }
+
+    #[test]
+    fn dib_16_bpp_bitfields_565_expands_to_rgba() {
+        // 3 px: red, green, blue. A 16 bpp row is padded to eight bytes.
+        let dib = dib_with_masks(
+            3,
+            -1,
+            16,
+            BI_BITFIELDS,
+            &[0xF800, 0x07E0, 0x001F],
+            &[
+                0x00, 0xF8, // 0xF800 -> red
+                0xE0, 0x07, // 0x07E0 -> green
+                0x1F, 0x00, // 0x001F -> blue
+                0x00, 0x00, // stride padding
+            ],
+        );
+        let (width, height, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
+        assert_eq!((width, height), (3, 1));
+        assert_eq!(
+            &rgba[..],
+            &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255],
+            "5-6-5 channels expand to full-range eight-bit values"
+        );
+    }
+
+    #[test]
+    fn dib_bitfields_respects_mixed_channel_order_and_alpha() {
+        // Red is the low byte, blue the high byte, alpha the top byte.
+        let dib = dib_with_masks(
+            1,
+            -1,
+            32,
+            BI_ALPHABITFIELDS,
+            &[0x0000_00FF, 0x0000_FF00, 0x00FF_0000, 0xFF00_0000],
+            &[0x44, 0x33, 0x22, 0x11],
+        );
+        let (_, _, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
+        assert_eq!(&rgba[..], &[0x44, 0x33, 0x22, 0x11]);
+    }
+
+    #[test]
+    fn dib_bitfields_all_zero_alpha_becomes_opaque() {
+        let dib = dib_with_masks(
+            1,
+            -1,
+            32,
+            BI_ALPHABITFIELDS,
+            &[0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000],
+            &[0x33, 0x22, 0x11, 0x00],
+        );
+        let (_, _, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
+        assert_eq!(&rgba[..], &[0x11, 0x22, 0x33, 0xFF]);
+    }
+
+    #[test]
+    fn dib_bitfields_reads_masks_inside_a_v4_header() {
+        // A 108-byte BITMAPV4HEADER keeps the masks at offsets 40..52 and the
+        // pixels start at the header size.
+        let mut dib = vec![0u8; 108];
+        dib[0..4].copy_from_slice(&108u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&1i32.to_le_bytes());
+        dib[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&32u16.to_le_bytes());
+        dib[16..20].copy_from_slice(&BI_BITFIELDS.to_le_bytes());
+        dib[40..44].copy_from_slice(&0x00FF_0000u32.to_le_bytes());
+        dib[44..48].copy_from_slice(&0x0000_FF00u32.to_le_bytes());
+        dib[48..52].copy_from_slice(&0x0000_00FFu32.to_le_bytes());
+        dib.extend_from_slice(&[0x33, 0x22, 0x11, 0xFF]);
+        let (_, _, rgba) = dib_to_rgba(&dib).expect("the DIB is valid");
+        assert_eq!(&rgba[..], &[0x11, 0x22, 0x33, 0xFF]);
+    }
+
+    #[test]
+    fn dib_bitfields_rejects_unsupported_masks() {
+        let pixels = [0u8; 4];
+        assert!(
+            dib_to_rgba(&dib_with_masks(
+                1,
+                -1,
+                32,
+                BI_BITFIELDS,
+                &[0x00FF_00FF, 0x0000_FF00, 0x0000_00FF],
+                &pixels,
+            ))
+            .is_none(),
+            "overlapping masks are rejected"
+        );
+        assert!(
+            dib_to_rgba(&dib_with_masks(
+                1,
+                -1,
+                32,
+                BI_BITFIELDS,
+                &[0x00FF_0001, 0x0000_FF00, 0x0000_00FF],
+                &pixels,
+            ))
+            .is_none(),
+            "a non-contiguous mask is rejected"
+        );
+        assert!(
+            dib_to_rgba(&dib_with_masks(
+                1,
+                -1,
+                16,
+                BI_BITFIELDS,
+                &[0x00FF_0000, 0x0000_FF00, 0x0000_00FF],
+                &[0; 4],
+            ))
+            .is_none(),
+            "masks wider than a 16-bit pixel are rejected"
+        );
+        assert!(
+            dib_to_rgba(&dib_with_masks(
+                1,
+                -1,
+                8,
+                BI_BITFIELDS,
+                &[0x0000_00E0, 0x0000_001C, 0x0000_0003],
+                &[0; 4],
+            ))
+            .is_none(),
+            "an unsupported bit depth is rejected"
+        );
     }
 
     #[test]
