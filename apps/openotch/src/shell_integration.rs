@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
+use openotch_platform::radios::RadioSnapshot;
 use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::{ClipboardCount, NotchState};
 use openotch_ui::rune::{
@@ -328,6 +329,26 @@ pub fn install_brightness(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: brightness apply thread unavailable: {error}");
+    }
+}
+
+/// Forward Wi-Fi and Bluetooth radio snapshots from the worker into the overlay.
+///
+/// The worker owns the blocking WinRT calls; this thread only hands each
+/// snapshot to the overlay, so the UI thread never touches WinRT. `overlay.update`
+/// wakes the view, and applying a repeated snapshot changes nothing visible.
+pub fn install_radios(overlay: OverlayHandle<NotchState>, snapshots: Receiver<RadioSnapshot>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-radios-apply"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |s, _| {
+                    s.radios = snapshot;
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: radios apply thread unavailable: {error}");
     }
 }
 

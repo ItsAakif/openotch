@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, store};
+use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, radios, store};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window, view,
@@ -269,6 +269,15 @@ fn live_window(
             None
         }
     };
+    // Live-only Wi-Fi and Bluetooth radio worker. Headless runs start nothing,
+    // so snapshots stay deterministic and no test touches a real radio.
+    let radio_service = match radios::RadioService::start() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: radio service unavailable: {error}");
+            None
+        }
+    };
     let settings_tx = spawn_settings_writer();
     let clipboard_count = ClipboardCount::new();
     // Live-only clipboard copy worker. Headless runs start nothing, so a row
@@ -290,6 +299,7 @@ fn live_window(
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         brightness_tx: brightness_service.as_ref().map(|(tx, _)| tx.clone()),
+        radios_tx: radio_service.as_ref().map(|(tx, _)| tx.clone()),
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
         clipboard_copy_tx,
@@ -333,6 +343,9 @@ fn live_window(
     }
     if let Some((_command_tx, snapshots)) = brightness_service {
         shell_integration::install_brightness(overlay.clone(), snapshots);
+    }
+    if let Some((_command_tx, snapshots)) = radio_service {
+        shell_integration::install_radios(overlay.clone(), snapshots);
     }
 
     // A second, ordinary window for settings. It is hidden at launch and opens

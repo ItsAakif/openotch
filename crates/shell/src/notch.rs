@@ -16,6 +16,7 @@ use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, is_headless, text};
 use openotch_ui::{components, fonts, tokens};
@@ -328,6 +329,8 @@ pub struct NotchState {
     pub audio: AudioState,
     /// The display brightness shown in the Controls tab.
     pub brightness: BrightnessSnapshot,
+    /// The Wi-Fi and Bluetooth radios shown in the Controls tab.
+    pub radios: RadioSnapshot,
     /// The keypad calculator shown in the Calculator tab.
     pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
@@ -348,12 +351,16 @@ pub struct NotchState {
     pub audio_tx: Option<Sender<AudioCommand>>,
     /// Forwards brightness commands to the worker; `None` when it could not start.
     pub brightness_tx: Option<Sender<BrightnessCommand>>,
+    /// Forwards radio commands to the worker; `None` when it could not start.
+    pub radios_tx: Option<Sender<RadioCommand>>,
     /// Clock time of the next media refresh; `0.0` refreshes on the first poll.
     pub media_next_refresh: f64,
     /// Clock time of the next audio refresh; `0.0` refreshes on the first poll.
     pub audio_next_refresh: f64,
     /// Clock time of the next brightness refresh; `0.0` refreshes on the first poll.
     pub brightness_next_refresh: f64,
+    /// Clock time of the next radio refresh; `0.0` refreshes on the first poll.
+    pub radios_next_refresh: f64,
     /// Clock time of the next system sample; `0.0` samples on the first poll.
     pub system_next_sample: f64,
     /// The separate settings window, when this is a live run; `None` headless.
@@ -389,6 +396,7 @@ impl Default for NotchState {
             system: SystemState::default(),
             audio: AudioState::default(),
             brightness: BrightnessSnapshot::empty(),
+            radios: RadioSnapshot::empty(),
             calculator: CalculatorState::default(),
             panel: PanelTab::default(),
             settings: Settings::default(),
@@ -398,9 +406,11 @@ impl Default for NotchState {
             media_tx: None,
             audio_tx: None,
             brightness_tx: None,
+            radios_tx: None,
             media_next_refresh: 0.0,
             audio_next_refresh: 0.0,
             brightness_next_refresh: 0.0,
+            radios_next_refresh: 0.0,
             system_next_sample: 0.0,
             settings_window: None,
         }
@@ -590,7 +600,9 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 /// state is refreshed at most once per second and the next second is armed. A
 /// collapsed surface, or any other tab, arms no audio wake. A connected
 /// brightness worker follows the same rule, so the Controls tab reads the
-/// display once a second and no other tab arms a brightness wake.
+/// display once a second and no other tab arms a brightness wake. A connected
+/// radio worker follows it too, so Wi-Fi and Bluetooth are re-read once a
+/// second while Controls is open and nothing wakes for them elsewhere.
 ///
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. A collapsed surface, or any
@@ -664,6 +676,19 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         tx.wake_after(Duration::from_secs_f64(
             (state.brightness_next_refresh - t).max(0.001),
+        ));
+    }
+    if state.visibility == Visibility::Open
+        && state.panel == PanelTab::Controls
+        && let Some(radios_tx) = &state.radios_tx
+    {
+        if t >= state.radios_next_refresh {
+            // The worker may have exited; the last snapshot still stands.
+            let _ = radios_tx.send(RadioCommand::Refresh);
+            state.radios_next_refresh = t + 1.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.radios_next_refresh - t).max(0.001),
         ));
     }
     let seconds = u64::from(second);
@@ -1175,6 +1200,36 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.brightness = BrightnessSnapshot {
                     percent: Some(80),
                     supported: true,
+                    reason: None,
+                };
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-controls-radio", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-controls-radio", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Controls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
                     reason: None,
                 };
                 s.clock_label = "9:41".to_string();

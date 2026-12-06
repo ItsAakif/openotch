@@ -9,6 +9,7 @@
 //! service reads and controls the current Windows media session; the audio
 //! service reads the output mute state and injects the volume media keys; the
 //! brightness service reads and writes the primary display's DDC/CI brightness; the
+//! radio service reads and toggles the Wi-Fi and Bluetooth radios; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
@@ -27,6 +28,7 @@ pub mod foreground;
 pub mod instance;
 pub mod media;
 pub mod paths;
+pub mod radios;
 pub mod startup;
 pub mod store;
 pub mod system;

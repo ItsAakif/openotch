@@ -184,7 +184,7 @@ const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-limit",
         title: "Keep entries",
-        description: "How much text history stays in memory",
+        description: "How much history stays in memory",
         synonyms: &["history size", "limit", "entries"],
         keywords: &["clipboard", "text"],
     },
@@ -295,7 +295,7 @@ pub const PAGE_SPECS: &[PageSpec] = &[
     PageSpec {
         page: Page::Clipboard,
         title: "Clipboard",
-        subtitle: "The in-memory text history.",
+        subtitle: "The in-memory clipboard history.",
         rows: CLIPBOARD_ROWS,
     },
     PageSpec {

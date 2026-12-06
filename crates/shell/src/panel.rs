@@ -12,6 +12,7 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::media::MediaCommand;
+use openotch_platform::radios::RadioCommand;
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{Color, El, Icon, Orientation, Phase, col, el, icon, row, text};
 use openotch_ui::{components, icons, tokens};
@@ -1055,17 +1056,23 @@ fn controls_tiles(state: &NotchState) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .gap(tokens::TAB_DOT_GAP)
-                .child(unavailable_tile(
+                .child(radio_tile(
+                    state,
                     "controls-wifi",
                     &icons::ACTIVITY,
                     "Wi-Fi",
-                    state.surface.hover(),
+                    "No Wi-Fi radio",
+                    true,
+                    tokens::ACCENT_BLUE,
                 ))
-                .child(unavailable_tile(
+                .child(radio_tile(
+                    state,
                     "controls-bluetooth",
                     &icons::MUSIC,
                     "Bluetooth",
-                    state.surface.hover(),
+                    "No Bluetooth radio",
+                    false,
+                    tokens::ACCENT_PURPLE,
                 )),
         )
         .child(
@@ -1141,6 +1148,66 @@ fn battery_tile(state: &NotchState) -> El {
             false,
             None,
         ))
+}
+
+/// One Wi-Fi or Bluetooth tile: a real toggle when the radio exists, an honest
+/// muted tile carrying the missing-radio reason when it does not.
+fn radio_tile(
+    state: &NotchState,
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    absent_reason: &'static str,
+    wifi: bool,
+    tint: Color,
+) -> El {
+    let radio_state = if wifi {
+        state.radios.wifi
+    } else {
+        state.radios.bluetooth
+    };
+    let Some(on) = radio_state else {
+        return unavailable_tile(key, glyph, label, state.surface.hover())
+            .label_static(absent_reason);
+    };
+    components::tinted_tile(tint)
+        .key(key)
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .padding(tokens::CONTROL_TILE_PADDING)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .role("button")
+        .label_static(radio_label(wifi, on))
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.radios_tx {
+                // A closed worker leaves the last snapshot on screen.
+                let _ = tx.send(RadioCommand::Set { wifi, on: !on });
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(control_tile_body(
+            glyph,
+            tint,
+            label,
+            if on { "On" } else { "Off" },
+            false,
+            None,
+        ))
+}
+
+/// The accessible name for a radio toggle, including its current state.
+#[must_use]
+fn radio_label(wifi: bool, on: bool) -> &'static str {
+    match (wifi, on) {
+        (true, true) => "Wi-Fi on",
+        (true, false) => "Wi-Fi off",
+        (false, true) => "Bluetooth on",
+        (false, false) => "Bluetooth off",
+    }
 }
 
 /// One honest unavailable tile: no press, no switch, a plain "Unavailable".

@@ -49,6 +49,8 @@ windows-sys = { version = "0.61", features = [
 # Launch at login writes the current user's Run value through the registry
 # module.
 windows = { version = "0.62", features = [
+    # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
+    "Devices_Radios",
     "Foundation",
     "Graphics_Imaging",
     "Media_Control",
