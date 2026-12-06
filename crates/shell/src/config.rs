@@ -7,15 +7,22 @@
 use openotch_ui::tokens;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::notch::{DisplayChoice, Shape, Surface};
+use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 2;
+pub const CURRENT_SCHEMA: u32 = 3;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
 /// The largest persisted hover-leave delay, in milliseconds.
 pub const MAX_HOVER_LEAVE_DELAY_MS: u32 = 2_000;
+
+/// The smallest clipboard history the settings window offers.
+pub const MIN_CLIPBOARD_LIMIT: u16 = 10;
+/// The largest clipboard history the settings window offers.
+pub const MAX_CLIPBOARD_LIMIT: u16 = 200;
+/// The default number of text entries kept in memory.
+pub const DEFAULT_CLIPBOARD_LIMIT: u16 = 50;
 
 /// What opens the notch, before any click pins it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +70,24 @@ pub struct Settings {
     /// Whether shape motion is instant.
     #[serde(default)]
     pub reduce_motion: bool,
+    /// Whether the open panel restores the last used tool on boot.
+    #[serde(default = "default_true")]
+    pub remember_last_tool: bool,
+    /// The lower-case tool name the panel last showed.
+    #[serde(
+        default = "default_last_tool",
+        deserialize_with = "deserialize_last_tool"
+    )]
+    pub last_tool: String,
+    /// Whether the collapsed clock shows seconds.
+    #[serde(default)]
+    pub clock_seconds: bool,
+    /// How many text clipboard entries stay in memory.
+    #[serde(
+        default = "default_clipboard_limit",
+        deserialize_with = "deserialize_clipboard_limit"
+    )]
+    pub clipboard_limit: u16,
 }
 
 impl Default for Settings {
@@ -79,19 +104,29 @@ impl Default for Settings {
             hover_open_delay_ms: default_hover_open_delay_ms(),
             hover_leave_delay_ms: default_hover_leave_delay_ms(),
             reduce_motion: false,
+            remember_last_tool: true,
+            last_tool: default_last_tool(),
+            clock_seconds: false,
+            clipboard_limit: default_clipboard_limit(),
         }
     }
 }
 
 impl Settings {
-    /// Clamp the motion values and stamp an older file with the current schema.
+    /// Clamp the motion and clipboard values and stamp an older file with the
+    /// current schema.
     ///
     /// Loading never writes. This only changes the in-memory snapshot; the
-    /// first real settings change persists the normalized file.
+    /// first real settings change persists the normalized file. An unknown
+    /// `last_tool` falls back to Timer so a hand-edited file still boots.
     #[must_use]
     pub fn normalize(mut self) -> Self {
         self.hover_open_delay_ms = self.hover_open_delay_ms.min(MAX_HOVER_OPEN_DELAY_MS);
         self.hover_leave_delay_ms = self.hover_leave_delay_ms.min(MAX_HOVER_LEAVE_DELAY_MS);
+        self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
+        if PanelTab::from_key(&self.last_tool).is_none() {
+            self.last_tool = default_last_tool();
+        }
         if self.schema < CURRENT_SCHEMA {
             self.schema = CURRENT_SCHEMA;
         }
@@ -109,6 +144,52 @@ pub const fn default_hover_open_delay_ms() -> u32 {
 #[must_use]
 pub const fn default_hover_leave_delay_ms() -> u32 {
     tokens::HOVER_LEAVE_DELAY_MS as u32
+}
+
+/// The default last-tool name: the Timer tab.
+#[must_use]
+pub fn default_last_tool() -> String {
+    String::from("timer")
+}
+
+/// The default number of clipboard entries kept in memory.
+#[must_use]
+pub const fn default_clipboard_limit() -> u16 {
+    DEFAULT_CLIPBOARD_LIMIT
+}
+
+/// Clamp a clipboard history limit into the supported 10..=200 range.
+#[must_use]
+pub fn clamp_clipboard_limit(value: u16) -> u16 {
+    value.clamp(MIN_CLIPBOARD_LIMIT, MAX_CLIPBOARD_LIMIT)
+}
+
+/// Read a last-tool name, falling back to Timer for an unknown string.
+fn deserialize_last_tool<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some(name) if PanelTab::from_key(name).is_some() => String::from(name),
+        _ => default_last_tool(),
+    })
+}
+
+/// Read a clipboard limit and clamp it, so a hand-edited large value stays
+/// loadable instead of resetting the whole file.
+fn deserialize_clipboard_limit<'de, D>(deserializer: D) -> Result<u16, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw =
+        Option::<u64>::deserialize(deserializer)?.unwrap_or(u64::from(DEFAULT_CLIPBOARD_LIMIT));
+    Ok(clamp_clipboard_limit(raw.min(u64::from(u16::MAX)) as u16))
+}
+
+/// The serde default for a field that ships on.
+const fn default_true() -> bool {
+    true
 }
 
 /// Read an open trigger, falling back to [`OpenTrigger::Hover`] for an unknown
@@ -130,7 +211,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn v1_file_loads_and_normalizes_to_schema_two() {
+    fn v1_file_loads_and_normalizes_to_the_current_schema() {
         let v1: Settings = serde_json::from_str(
             r#"{"schema":1,"shape":"island","surface":"glass","display":"followcursor","launch_at_startup":true,"reserve_space":true,"exclude_from_capture":true}"#,
         )
@@ -146,6 +227,10 @@ mod tests {
         assert_eq!(v1.hover_open_delay_ms, tokens::HOVER_OPEN_DELAY_MS as u32);
         assert_eq!(v1.hover_leave_delay_ms, tokens::HOVER_LEAVE_DELAY_MS as u32);
         assert!(!v1.reduce_motion);
+        assert!(v1.remember_last_tool, "remember last tool defaults on");
+        assert_eq!(v1.last_tool, "timer");
+        assert!(!v1.clock_seconds);
+        assert_eq!(v1.clipboard_limit, DEFAULT_CLIPBOARD_LIMIT);
 
         let normalized = v1.normalize();
         assert_eq!(normalized.schema, CURRENT_SCHEMA);
@@ -155,6 +240,91 @@ mod tests {
         assert!(normalized.launch_at_startup);
         assert!(normalized.reserve_space);
         assert!(normalized.exclude_from_capture);
+    }
+
+    #[test]
+    fn v2_file_loads_with_schema_three_defaults() {
+        let v2: Settings = serde_json::from_str(
+            r#"{"schema":2,"shape":"notch","surface":"graphite","open_on":"click","hover_open_delay_ms":400,"hover_leave_delay_ms":600,"reduce_motion":true}"#,
+        )
+        .expect("a v2 file must still load");
+        assert_eq!(v2.open_on, OpenTrigger::Click);
+        assert_eq!(v2.hover_open_delay_ms, 400);
+        assert_eq!(v2.hover_leave_delay_ms, 600);
+        assert!(v2.reduce_motion);
+        assert!(v2.remember_last_tool);
+        assert_eq!(v2.last_tool, "timer");
+        assert!(!v2.clock_seconds);
+        assert_eq!(v2.clipboard_limit, DEFAULT_CLIPBOARD_LIMIT);
+        assert_eq!(v2.normalize().schema, CURRENT_SCHEMA);
+    }
+
+    #[test]
+    fn last_tool_accepts_the_seven_tools_and_falls_back_to_timer() {
+        for tool in [
+            "timer",
+            "clipboard",
+            "media",
+            "system",
+            "controls",
+            "calculator",
+            "more",
+        ] {
+            let json = format!(r#"{{"schema":3,"last_tool":"{tool}"}}"#);
+            let settings: Settings = serde_json::from_str(&json).expect("a known tool loads");
+            assert_eq!(settings.last_tool, tool);
+        }
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":3,"last_tool":"files"}"#)
+            .expect("an unknown tool must not fail the file");
+        assert_eq!(unknown.last_tool, "timer");
+
+        let hand_edited = Settings {
+            last_tool: String::from("sideways"),
+            ..Settings::default()
+        };
+        assert_eq!(hand_edited.normalize().last_tool, "timer");
+    }
+
+    #[test]
+    fn clipboard_limit_clamps_to_ten_through_two_hundred() {
+        for (raw, expected) in [
+            (0u64, MIN_CLIPBOARD_LIMIT),
+            (9, 10),
+            (201, 200),
+            (999, 200),
+            (100_000, 200),
+        ] {
+            let json = format!(r#"{{"schema":3,"clipboard_limit":{raw}}}"#);
+            let settings: Settings = serde_json::from_str(&json).expect("a limit loads");
+            assert_eq!(settings.clipboard_limit, expected, "raw {raw}");
+        }
+        assert_eq!(
+            Settings {
+                clipboard_limit: 5,
+                ..Settings::default()
+            }
+            .normalize()
+            .clipboard_limit,
+            MIN_CLIPBOARD_LIMIT
+        );
+        assert_eq!(clamp_clipboard_limit(50), 50);
+    }
+
+    #[test]
+    fn schema_three_fields_round_trip() {
+        let settings = Settings {
+            remember_last_tool: false,
+            last_tool: String::from("media"),
+            clock_seconds: true,
+            clipboard_limit: 120,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).expect("settings serialise");
+        assert!(json.contains(r#""last_tool":"media""#), "{json}");
+        assert!(json.contains(r#""clock_seconds":true"#), "{json}");
+        let back: Settings = serde_json::from_str(&json).expect("settings round-trip");
+        assert_eq!(back, settings);
     }
 
     #[test]

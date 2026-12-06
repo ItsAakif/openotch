@@ -20,8 +20,8 @@ use std::sync::mpsc::{self, Sender};
 use openotch_platform::instance;
 use openotch_platform::{accent, appbar, audio, media, store};
 use openotch_shell::{
-    DisplayChoice, LiveAppBarWriter, MonitorTargets, NotchState, Settings, SettingsWindowState,
-    Shape, StartupWriter, app_spec, settings_window, view,
+    ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
+    Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
@@ -188,6 +188,10 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         hover_open_delay_ms: settings.hover_open_delay_ms,
         hover_leave_delay_ms: settings.hover_leave_delay_ms,
         reduce_motion: settings.reduce_motion,
+        remember_last_tool: settings.remember_last_tool,
+        last_tool: LastTool::from_name(&settings.last_tool),
+        clock_seconds: settings.clock_seconds,
+        clipboard_limit: settings.clipboard_limit,
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
         exclude_from_capture: settings.exclude_from_capture,
@@ -257,6 +261,7 @@ fn live_window(
         }
     };
     let settings_tx = spawn_settings_writer();
+    let clipboard_count = ClipboardCount::new();
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
@@ -266,9 +271,12 @@ fn live_window(
         accent: accent_color,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
+        settings_tx: Some(settings_tx.clone()),
+        clipboard_count: clipboard_count.clone(),
         ..NotchState::default()
     };
     state.apply_settings(&settings);
+    let last_tool = state.last_tool.clone();
     let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
         OverlaySpec::new(
@@ -325,6 +333,11 @@ fn live_window(
                 hover_open_delay_ms: settings.hover_open_delay_ms,
                 hover_leave_delay_ms: settings.hover_leave_delay_ms,
                 reduce_motion: settings.reduce_motion,
+                remember_last_tool: settings.remember_last_tool,
+                last_tool: last_tool.clone(),
+                clock_seconds: settings.clock_seconds,
+                clipboard_limit: settings.clipboard_limit,
+                clipboard_count: Some(clipboard_count.clone()),
                 monitors: MonitorTargets {
                     primary: primary_target,
                     secondary: secondary_target,
@@ -365,7 +378,12 @@ fn live_window(
 
     // Live-only shell integration: the tray icon, its Settings item and the
     // global show/hide shortcut. Headless runs never reach `live_window`.
-    shell_integration::install(overlay.clone(), app.handle(), Some(settings_handle));
+    shell_integration::install(
+        overlay.clone(),
+        app.handle(),
+        Some(settings_handle),
+        clipboard_count,
+    );
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

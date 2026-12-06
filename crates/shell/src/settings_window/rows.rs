@@ -374,6 +374,123 @@ pub(super) fn status_row(key: &str, title: &str, description: &str, value: &str)
     )
 }
 
+/// A row whose feature has no port yet. The value reads `Unavailable` and the
+/// description states the missing piece instead of pretending it works.
+pub(super) fn unavailable_row(key: &str, title: &str, reason: &str) -> El {
+    row_with_key(
+        key,
+        title,
+        reason,
+        text("Unavailable")
+            .key(format!("settings-value-{key}"))
+            .font(tokens::SETTINGS_STATUS_TEXT)
+            .color(tokens::TEXT_FAINT)
+            .role("status"),
+    )
+}
+
+/// The Remember-last-tool switch.
+pub(super) fn remember_last_tool_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "remember-tool",
+        "Remember last tool",
+        "Open the panel on the tool you used last",
+        components::switch(
+            "remember-tool-toggle",
+            "Remember last tool",
+            state.remember_last_tool,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.remember_last_tool;
+                s.set_remember_last_tool(next);
+            },
+        ),
+    )
+}
+
+/// The clock-seconds switch. This is the explicit 1 s repaint opt-in.
+pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "clock-seconds",
+        "Clock seconds",
+        "Show seconds; the notch repaints once a second",
+        components::switch(
+            "clock-seconds-toggle",
+            "Clock seconds",
+            state.clock_seconds,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.clock_seconds;
+                s.set_clock_seconds(next);
+            },
+        ),
+    )
+}
+
+/// The Keep-entries stepper: 10 to 200 in steps of 10.
+pub(super) fn clipboard_limit_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "clipboard-limit",
+        "Keep entries",
+        "How much text history stays in memory",
+        count_stepper(
+            "clipboard-limit",
+            "Keep entries, decrease",
+            "Keep entries, increase",
+            state.clipboard_limit,
+            |s, delta| {
+                s.step_clipboard_limit(delta);
+            },
+        ),
+    )
+}
+
+/// The Clear-history row. Empty history disables the button and says so.
+pub(super) fn clipboard_clear_row(state: &SettingsWindowState) -> El {
+    let enabled = state.clipboard_items() > 0;
+    let description = if enabled {
+        "Empty the in-memory text history"
+    } else {
+        "Nothing copied yet"
+    };
+    row_with_key(
+        "clipboard-clear",
+        "Clear history",
+        description,
+        clear_history_button(enabled),
+    )
+}
+
+/// A secondary Clear button, muted and unfocusable when there is nothing to
+/// clear.
+fn clear_history_button(enabled: bool) -> El {
+    let mut button = el()
+        .key("settings-clear-history")
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(if enabled {
+            tokens::SURFACE_RAISED
+        } else {
+            tokens::TRANSPARENT
+        })
+        .role("button")
+        .label_static("Clear")
+        .focusable(enabled);
+    if enabled {
+        button = button
+            .hover(tokens::RAIL_HOVER)
+            .on_press(|s: &mut SettingsWindowState| {
+                s.clear_clipboard();
+            });
+    } else {
+        button = button.disabled(true);
+    }
+    button.child(text("Clear").font(tokens::PILL_TEXT).color(if enabled {
+        tokens::TEXT_PRIMARY
+    } else {
+        tokens::TEXT_FAINT
+    }))
+}
+
 /// The handler one stepper button calls with its direction.
 type StepFn = dyn Fn(&mut SettingsWindowState, i32);
 
@@ -385,9 +502,54 @@ fn stepper(
     value: u32,
     on_step: impl Fn(&mut SettingsWindowState, i32) + 'static,
 ) -> El {
+    stepper_value(
+        key,
+        decrease_label,
+        increase_label,
+        format!("{value} ms"),
+        Some(tokens::SETTINGS_STEPPER_VALUE_WIDTH),
+        on_step,
+    )
+}
+
+/// A `- value +` stepper with a mono count readout sized to its digits.
+fn count_stepper(
+    key: &'static str,
+    decrease_label: &'static str,
+    increase_label: &'static str,
+    value: u16,
+    on_step: impl Fn(&mut SettingsWindowState, i32) + 'static,
+) -> El {
+    stepper_value(
+        key,
+        decrease_label,
+        increase_label,
+        value.to_string(),
+        None,
+        on_step,
+    )
+}
+
+/// A `- value +` stepper with a caller-formatted mono readout.
+///
+/// `value_width` fixes the readout column so the delay values share one width;
+/// `None` sizes the readout to its text, keeping a short count beside the
+/// buttons.
+fn stepper_value(
+    key: &'static str,
+    decrease_label: &'static str,
+    increase_label: &'static str,
+    value: String,
+    value_width: Option<f32>,
+    on_step: impl Fn(&mut SettingsWindowState, i32) + 'static,
+) -> El {
     let on_step: Rc<StepFn> = Rc::new(on_step);
     let on_decrease = Rc::clone(&on_step);
     let on_increase = Rc::clone(&on_step);
+    let mut value_box = el();
+    if let Some(width) = value_width {
+        value_box = value_box.w(width).justify_end();
+    }
     row()
         .key(format!("settings-{key}-stepper"))
         .gap(tokens::SETTINGS_STEPPER_GAP)
@@ -409,14 +571,12 @@ fn stepper(
                 ),
         )
         .child(
-            el().w(tokens::SETTINGS_STEPPER_VALUE_WIDTH)
-                .justify_end()
-                .child(
-                    text(format!("{value} ms"))
-                        .key(format!("settings-{key}-value"))
-                        .font(tokens::SETTINGS_MONO_VALUE_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
+            value_box.child(
+                text(value)
+                    .key(format!("settings-{key}-value"))
+                    .font(tokens::SETTINGS_MONO_VALUE_TEXT)
+                    .color(tokens::TEXT_SECONDARY),
+            ),
         )
         .child(
             el().key(format!("settings-{key}-increase"))

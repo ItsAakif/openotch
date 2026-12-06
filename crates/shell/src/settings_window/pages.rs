@@ -9,8 +9,9 @@ use openotch_ui::tokens;
 
 use super::SettingsWindowState;
 use super::rows::{
-    capture_row, close_delay_row, monitor_row, open_delay_row, open_on_row, reduce_motion_row,
-    reserve_row, section, shape_row, startup_row, status_row, surface_row,
+    capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
+    monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
+    reserve_row, section, shape_row, startup_row, status_row, surface_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -23,6 +24,12 @@ pub enum Page {
     Appearance,
     /// Hover/click and delay behaviour.
     Motion,
+    /// Last tool, clock and the planned Files shelf.
+    Panels,
+    /// In-memory text history.
+    Clipboard,
+    /// Motion and readability preferences.
+    Accessibility,
     /// Version, licence and privacy.
     About,
 }
@@ -34,6 +41,9 @@ impl Page {
             Page::General => "general",
             Page::Appearance => "appearance",
             Page::Motion => "motion",
+            Page::Panels => "panels",
+            Page::Clipboard => "clipboard",
+            Page::Accessibility => "accessibility",
             Page::About => "about",
         }
     }
@@ -142,12 +152,84 @@ const MOTION_ROWS: &[RowSpec] = &[
         synonyms: &["delay", "close delay", "timing"],
         keywords: &["motion"],
     },
+];
+
+const PANELS_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "remember-tool",
+        title: "Remember last tool",
+        description: "Open the panel on the tool you used last",
+        synonyms: &["tab", "last tool", "restore"],
+        keywords: &["panel", "tool"],
+    },
+    RowSpec {
+        key: "clock-seconds",
+        title: "Clock seconds",
+        description: "Show seconds and repaint the notch once a second",
+        synonyms: &["seconds", "clock", "time"],
+        keywords: &["clock", "panel"],
+    },
+    RowSpec {
+        key: "files",
+        title: "Files tab",
+        description: "File shelf port not built",
+        synonyms: &["files", "shelf", "documents"],
+        keywords: &["panel", "tab"],
+    },
+];
+
+const CLIPBOARD_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "clipboard-limit",
+        title: "Keep entries",
+        description: "How much text history stays in memory",
+        synonyms: &["history size", "limit", "entries"],
+        keywords: &["clipboard", "text"],
+    },
+    RowSpec {
+        key: "clipboard-clear",
+        title: "Clear history",
+        description: "Empty the in-memory text history",
+        synonyms: &["clear", "empty", "history"],
+        keywords: &["clipboard"],
+    },
+    RowSpec {
+        key: "clipboard-images",
+        title: "Images",
+        description: "Image capture port not built",
+        synonyms: &["images", "pictures", "files"],
+        keywords: &["clipboard", "capture"],
+    },
+    RowSpec {
+        key: "clipboard-pins",
+        title: "Pinned snippets",
+        description: "Pinned snippet store not built",
+        synonyms: &["pins", "snippets", "favourites"],
+        keywords: &["clipboard"],
+    },
+];
+
+const ACCESSIBILITY_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "reduce-motion",
         title: "Reduce motion",
         description: "Remove the opening spring",
         synonyms: &["animation", "motion", "accessibility"],
         keywords: &["motion"],
+    },
+    RowSpec {
+        key: "contrast",
+        title: "Higher contrast",
+        description: "High-contrast token set not built",
+        synonyms: &["contrast", "visibility"],
+        keywords: &["accessibility", "text"],
+    },
+    RowSpec {
+        key: "text-size",
+        title: "Larger text",
+        description: "Density setting not built",
+        synonyms: &["text size", "font", "scale"],
+        keywords: &["accessibility", "text"],
     },
 ];
 
@@ -203,6 +285,24 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: MOTION_ROWS,
     },
     PageSpec {
+        page: Page::Panels,
+        title: "Panels",
+        subtitle: "What the panel remembers and shows.",
+        rows: PANELS_ROWS,
+    },
+    PageSpec {
+        page: Page::Clipboard,
+        title: "Clipboard",
+        subtitle: "The in-memory text history.",
+        rows: CLIPBOARD_ROWS,
+    },
+    PageSpec {
+        page: Page::Accessibility,
+        title: "Accessibility",
+        subtitle: "Motion and readability preferences.",
+        rows: ACCESSIBILITY_ROWS,
+    },
+    PageSpec {
         page: Page::About,
         title: "About",
         subtitle: "What this build is and where it keeps its data.",
@@ -224,6 +324,9 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::General => general(state),
         Page::Appearance => appearance(state),
         Page::Motion => motion(state),
+        Page::Panels => panels(state),
+        Page::Clipboard => clipboard(state),
+        Page::Accessibility => accessibility(state),
         Page::About => about(),
     }
 }
@@ -288,7 +391,7 @@ fn appearance(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Motion: trigger, delays and reduced motion.
+/// Motion: trigger and delays. Reduce motion lives on Accessibility.
 fn motion(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -300,7 +403,69 @@ fn motion(state: &SettingsWindowState) -> El {
                 open_on_row(state),
                 open_delay_row(state),
                 close_delay_row(state),
-                reduce_motion_row(state),
+            ],
+        ))
+}
+
+/// Panels: last tool, clock seconds and the planned Files shelf.
+fn panels(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Panels))
+        .child(section(
+            "Panel",
+            vec![remember_last_tool_row(state), clock_seconds_row(state)],
+        ))
+        .child(section(
+            "Tools",
+            vec![unavailable_row(
+                "files",
+                "Files tab",
+                "File shelf port not built",
+            )],
+        ))
+}
+
+/// Clipboard: the retained-entry limit, Clear and the planned capture rows.
+fn clipboard(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Clipboard))
+        .child(section(
+            "History",
+            vec![clipboard_limit_row(state), clipboard_clear_row(state)],
+        ))
+        .child(section(
+            "Not built",
+            vec![
+                unavailable_row("clipboard-images", "Images", "Image capture port not built"),
+                unavailable_row(
+                    "clipboard-pins",
+                    "Pinned snippets",
+                    "Pinned snippet store not built",
+                ),
+            ],
+        ))
+}
+
+/// Accessibility: reduced motion now lives here, beside honest unbuilt rows.
+fn accessibility(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Accessibility))
+        .child(section("Motion", vec![reduce_motion_row(state)]))
+        .child(section(
+            "Readability",
+            vec![
+                unavailable_row(
+                    "contrast",
+                    "Higher contrast",
+                    "High-contrast token set not built",
+                ),
+                unavailable_row("text-size", "Larger text", "Density setting not built"),
             ],
         ))
 }

@@ -406,6 +406,8 @@ pub const SETTINGS_STEPPER_VALUE_WIDTH: f32 = 64.0;
 pub const SETTINGS_STEPPER_GAP: f32 = 4.0;
 /// Delay stepper increment in milliseconds.
 pub const SETTINGS_STEPPER_STEP_MS: u32 = 20;
+/// Clipboard history stepper increment in entries.
+pub const SETTINGS_STEPPER_CLIPBOARD_STEP: u16 = 10;
 /// Largest open delay the Motion stepper offers, in milliseconds.
 pub const SETTINGS_STEPPER_OPEN_MAX_MS: u32 = 500;
 /// Largest close delay the Motion stepper offers, in milliseconds.

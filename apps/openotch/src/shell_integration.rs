@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::{appbar, clipboard, foreground};
-use openotch_shell::NotchState;
+use openotch_shell::{ClipboardCount, NotchState};
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
 };
@@ -93,6 +93,7 @@ pub fn install(
     overlay: OverlayHandle<NotchState>,
     app: AppHandle<NotchState>,
     settings: Option<WindowHandle>,
+    clipboard_count: ClipboardCount,
 ) {
     let visibility = Arc::new(Visibility::new());
     let has_settings = settings.is_some();
@@ -104,7 +105,7 @@ pub fn install(
     install_tray(&overlay, &app, settings, &visibility, &tray_slot);
     install_shortcut(&overlay, &app, &visibility, &tray_slot, has_settings);
     install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings);
-    install_clipboard_watcher(&overlay);
+    install_clipboard_watcher(&overlay, clipboard_count);
 }
 
 /// Create the tray icon and wire its primary click and menu to `overlay`.
@@ -229,7 +230,7 @@ fn install_fullscreen_watcher(
 /// only hands the text to the overlay, so the UI thread never blocks on the
 /// clipboard. A failure leaves the panel's Clipboard tab empty and explains
 /// nothing on screen, so it is logged once on stderr.
-fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>) {
+fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>, count: ClipboardCount) {
     let (tx, rx) = mpsc::channel();
     if let Err(error) = clipboard::watch(tx) {
         eprintln!("openotch: clipboard watcher unavailable: {error}");
@@ -240,7 +241,11 @@ fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>) {
         .name(String::from("openotch-clipboard-apply"))
         .spawn(move || {
             for text in rx {
-                overlay.update(move |s, _| s.clipboard.push(text));
+                let count = count.clone();
+                overlay.update(move |s, _| {
+                    s.clipboard.push(text);
+                    count.set(s.clipboard.len());
+                });
             }
         });
     if let Err(error) = spawned {

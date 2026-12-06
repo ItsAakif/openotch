@@ -1,6 +1,7 @@
 //! Unit and headless tests for the settings window.
 
 use super::*;
+use crate::notch::PanelTab;
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime};
 
 /// A stand-in secondary target; only equality and routing are asserted here.
@@ -148,12 +149,15 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_only_the_four_shipped_pages_in_order() {
+fn nav_mounts_the_seven_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
         ("settings-nav-appearance", "Appearance"),
         ("settings-nav-motion", "Motion"),
+        ("settings-nav-panels", "Panels"),
+        ("settings-nav-clipboard", "Clipboard"),
+        ("settings-nav-accessibility", "Accessibility"),
         ("settings-nav-about", "About"),
     ] {
         let item = element(&rt, key);
@@ -168,6 +172,13 @@ fn nav_mounts_only_the_four_shipped_pages_in_order() {
             .iter()
             .any(|element| element.text.as_deref() == Some("General")),
         "the selected nav label is visible"
+    );
+
+    let nav = element(&rt, "settings-nav");
+    let about = element(&rt, "settings-nav-about");
+    assert!(
+        about.rect[1] + about.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
+        "all seven nav rows fit the window"
     );
 }
 
@@ -219,7 +230,7 @@ fn appearance_page_has_shape_surface_and_the_accent_note() {
 }
 
 #[test]
-fn motion_page_has_open_trigger_delays_and_reduce_motion() {
+fn motion_page_has_open_trigger_and_delays() {
     let rt = render(SettingsWindowState {
         page: Page::Motion,
         ..SettingsWindowState::default()
@@ -231,15 +242,155 @@ fn motion_page_has_open_trigger_delays_and_reduce_motion() {
         "settings-open-delay-increase",
         "settings-close-delay-decrease",
         "settings-close-delay-increase",
-        "reduce-motion-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Motion has {key}");
     }
     assert!(has_text(&rt, "120 ms"));
     assert!(has_text(&rt, "250 ms"));
+    assert!(
+        rt.find("reduce-motion-toggle").is_none(),
+        "Reduce motion moved to Accessibility"
+    );
+}
+
+#[test]
+fn panels_page_has_remember_clock_and_the_files_unavailable_row() {
+    let rt = render(SettingsWindowState {
+        page: Page::Panels,
+        ..SettingsWindowState::default()
+    });
+    for key in ["remember-tool-toggle", "clock-seconds-toggle"] {
+        let control = element(&rt, key);
+        assert_eq!(control.role, "switch", "{key} is a switch");
+        assert!(control.focusable, "{key} is focusable");
+    }
     assert_eq!(
-        element(&rt, "reduce-motion-toggle").label.as_deref(),
-        Some("Reduce motion")
+        element(&rt, "remember-tool-toggle").label.as_deref(),
+        Some("Remember last tool")
+    );
+    assert_eq!(
+        element(&rt, "clock-seconds-toggle").label.as_deref(),
+        Some("Clock seconds")
+    );
+    assert!(has_text(&rt, "File shelf port not built"));
+    assert!(has_text(&rt, "Unavailable"));
+}
+
+#[test]
+fn clipboard_page_has_a_ten_to_two_hundred_stepper_and_disabled_clear() {
+    let rt = render(SettingsWindowState {
+        page: Page::Clipboard,
+        ..SettingsWindowState::default()
+    });
+    for key in [
+        "settings-clipboard-limit-decrease",
+        "settings-clipboard-limit-increase",
+        "settings-clear-history",
+    ] {
+        assert!(rt.find(key).is_some(), "Clipboard has {key}");
+    }
+    assert!(has_text(&rt, "50"), "the default limit is 50 entries");
+    assert!(has_text(&rt, "Nothing copied yet"));
+    let clear = element(&rt, "settings-clear-history");
+    assert_eq!(clear.label.as_deref(), Some("Clear"));
+    assert!(has_text(&rt, "Clear history"), "the row title stays");
+    let decrease = element(&rt, "settings-clipboard-limit-decrease");
+    let value = element(&rt, "settings-clipboard-limit-value");
+    let increase = element(&rt, "settings-clipboard-limit-increase");
+    let gap = tokens::SETTINGS_STEPPER_GAP + 1.0;
+    assert!(
+        value.rect[0] - (decrease.rect[0] + decrease.rect[2]) <= gap,
+        "the count sits beside minus: {value:?} vs {decrease:?}"
+    );
+    assert!(
+        increase.rect[0] - (value.rect[0] + value.rect[2]) <= gap,
+        "the count sits beside plus: {value:?} vs {increase:?}"
+    );
+    assert!(
+        !element(&rt, "settings-clear-history").focusable,
+        "Clear is disabled while the history is empty"
+    );
+    assert!(has_text(&rt, "Image capture port not built"));
+    assert!(has_text(&rt, "Pinned snippet store not built"));
+}
+
+#[test]
+fn clipboard_clear_enables_with_entries_and_empties_them() {
+    let count = ClipboardCount::new();
+    count.set(2);
+    let mut state = SettingsWindowState {
+        page: Page::Clipboard,
+        clipboard_count: Some(count.clone()),
+        ..SettingsWindowState::default()
+    };
+    let rt = render(state);
+    assert!(element(&rt, "settings-clear-history").focusable);
+    assert!(has_text(&rt, "Empty the in-memory text history"));
+
+    state = SettingsWindowState {
+        page: Page::Clipboard,
+        clipboard_count: Some(count.clone()),
+        ..SettingsWindowState::default()
+    };
+    assert!(state.clear_clipboard());
+    assert_eq!(count.get(), 0);
+    assert!(
+        !state.clear_clipboard(),
+        "clearing an empty history is a no-op"
+    );
+}
+
+#[test]
+fn accessibility_page_has_reduce_motion_and_honest_unavailable_rows() {
+    let rt = render(SettingsWindowState {
+        page: Page::Accessibility,
+        ..SettingsWindowState::default()
+    });
+    let reduce = element(&rt, "reduce-motion-toggle");
+    assert_eq!(reduce.role, "switch");
+    assert_eq!(reduce.label.as_deref(), Some("Reduce motion"));
+    assert!(has_text(&rt, "High-contrast token set not built"));
+    assert!(has_text(&rt, "Density setting not built"));
+    assert!(has_text(&rt, "Unavailable"));
+}
+
+#[test]
+fn search_indexes_the_new_rows_by_tab_seconds_clipboard_history_contrast_text_and_motion() {
+    let index = SearchIndex::default();
+    for (query, pages) in [
+        ("tab", &[Page::Panels][..]),
+        ("seconds", &[Page::Panels][..]),
+        ("clipboard", &[Page::Clipboard][..]),
+        ("history", &[Page::Clipboard][..]),
+        ("contrast", &[Page::Accessibility][..]),
+        ("text", &[Page::Accessibility][..]),
+        ("motion", &[Page::Motion, Page::Accessibility][..]),
+    ] {
+        let hits = search(query, &index);
+        assert!(!hits.is_empty(), "{query} must return a hit");
+        assert!(
+            pages.contains(&hits[0].page),
+            "{query} ranked {:?}, expected one of {pages:?}",
+            hits[0].page
+        );
+    }
+}
+
+#[test]
+fn persisted_settings_read_the_liveness_shared_last_tool() {
+    let shared = LastTool::from_name("timer");
+    let state = SettingsWindowState {
+        last_tool: shared.clone(),
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(state.current_settings().last_tool, "timer");
+
+    // The notch records a committed tab change after the window was built.
+    shared.set(PanelTab::Media);
+    assert_eq!(
+        state.current_settings().last_tool,
+        "media",
+        "an unrelated settings write must not clobber a newer tab"
     );
 }
 

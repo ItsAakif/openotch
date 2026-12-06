@@ -16,8 +16,11 @@ use openotch_ui::rune::{
 };
 use openotch_ui::{components, fonts, tokens};
 
-use crate::config::{MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, Settings};
-use crate::notch::{DisplayChoice, NotchState, Shape, Surface};
+use crate::clipboard::ClipboardCount;
+use crate::config::{
+    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, Settings, clamp_clipboard_limit,
+};
+use crate::notch::{DisplayChoice, LastTool, NotchState, Shape, Surface};
 
 use self::pages::Page;
 use self::rows::{header, nav_key};
@@ -323,6 +326,16 @@ pub struct SettingsWindowState {
     pub hover_leave_delay_ms: u32,
     /// Whether shape motion is instant.
     pub reduce_motion: bool,
+    /// Whether the panel restores the last used tool on boot.
+    pub remember_last_tool: bool,
+    /// The shared remembered tool, read when this window persists any change.
+    pub last_tool: LastTool,
+    /// Whether the collapsed clock shows seconds.
+    pub clock_seconds: bool,
+    /// How many text clipboard entries stay in memory.
+    pub clipboard_limit: u16,
+    /// The live clipboard entry count shared with the panel; `None` headless.
+    pub clipboard_count: Option<ClipboardCount>,
     /// The live display targets built from the displays list.
     pub monitors: MonitorTargets,
     /// Whether launch at login is currently on.
@@ -363,6 +376,11 @@ impl Default for SettingsWindowState {
             hover_open_delay_ms: crate::config::default_hover_open_delay_ms(),
             hover_leave_delay_ms: crate::config::default_hover_leave_delay_ms(),
             reduce_motion: false,
+            remember_last_tool: true,
+            last_tool: LastTool::new(),
+            clock_seconds: false,
+            clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
+            clipboard_count: None,
             monitors: MonitorTargets::default(),
             launch_at_startup: false,
             reserve_space: false,
@@ -396,6 +414,10 @@ impl SettingsWindowState {
             hover_open_delay_ms: self.hover_open_delay_ms,
             hover_leave_delay_ms: self.hover_leave_delay_ms,
             reduce_motion: self.reduce_motion,
+            remember_last_tool: self.remember_last_tool,
+            last_tool: String::from(self.last_tool.get().key()),
+            clock_seconds: self.clock_seconds,
+            clipboard_limit: self.clipboard_limit,
         }
     }
 
@@ -450,7 +472,10 @@ impl SettingsWindowState {
         self.shape = shape;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.shape = shape);
+            overlay.update(move |state, _| {
+                state.shape = shape;
+                state.settings.shape = shape;
+            });
         }
         true
     }
@@ -464,7 +489,10 @@ impl SettingsWindowState {
         self.surface = surface;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.surface = surface);
+            overlay.update(move |state, _| {
+                state.surface = surface;
+                state.settings.surface = surface;
+            });
         }
         true
     }
@@ -482,6 +510,7 @@ impl SettingsWindowState {
         if let Some(overlay) = &self.overlay {
             overlay.set_display(self.monitors.target_for(choice));
             overlay.set_follow_pointer(matches!(choice, DisplayChoice::FollowCursor));
+            overlay.update(move |state, _| state.settings.display = choice);
         }
         true
     }
@@ -494,7 +523,10 @@ impl SettingsWindowState {
         self.open_on = open_on;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.open_on = open_on);
+            overlay.update(move |state, _| {
+                state.open_on = open_on;
+                state.settings.open_on = open_on;
+            });
         }
         true
     }
@@ -508,7 +540,10 @@ impl SettingsWindowState {
         self.hover_open_delay_ms = value;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.hover_open_delay_ms = value);
+            overlay.update(move |state, _| {
+                state.hover_open_delay_ms = value;
+                state.settings.hover_open_delay_ms = value;
+            });
         }
         true
     }
@@ -522,7 +557,10 @@ impl SettingsWindowState {
         self.hover_leave_delay_ms = value;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.hover_leave_delay_ms = value);
+            overlay.update(move |state, _| {
+                state.hover_leave_delay_ms = value;
+                state.settings.hover_leave_delay_ms = value;
+            });
         }
         true
     }
@@ -551,7 +589,102 @@ impl SettingsWindowState {
         self.reduce_motion = reduce_motion;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.reduce_motion = reduce_motion);
+            overlay.update(move |state, _| {
+                state.reduce_motion = reduce_motion;
+                state.settings.reduce_motion = reduce_motion;
+            });
+        }
+        true
+    }
+
+    /// Toggle last-tool restore, persist it once, and mirror the flag.
+    ///
+    /// Off leaves the current tab in place and stops the panel's automatic
+    /// `last_tool` writes; the shared handle still follows the tab so enabling
+    /// again persists the current tool rather than a stale one.
+    pub fn set_remember_last_tool(&mut self, remember: bool) -> bool {
+        if self.remember_last_tool == remember {
+            return false;
+        }
+        self.remember_last_tool = remember;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.remember_last_tool = remember;
+                state.settings.remember_last_tool = remember;
+            });
+        }
+        true
+    }
+
+    /// Toggle the collapsed clock's seconds. This opts into a 1 s repaint.
+    pub fn set_clock_seconds(&mut self, seconds: bool) -> bool {
+        if self.clock_seconds == seconds {
+            return false;
+        }
+        self.clock_seconds = seconds;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.clock_seconds = seconds;
+                state.settings.clock_seconds = seconds;
+                // The next poll rebuilds the label with or without seconds.
+                state.clock_hhmm = u16::MAX;
+            });
+        }
+        true
+    }
+
+    /// Change the clipboard history limit, persist it once, and trim the live
+    /// history immediately.
+    pub fn set_clipboard_limit(&mut self, limit: u16) -> bool {
+        let limit = clamp_clipboard_limit(limit);
+        if self.clipboard_limit == limit {
+            return false;
+        }
+        self.clipboard_limit = limit;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.clipboard_limit = limit;
+                state.settings.clipboard_limit = limit;
+                state.clipboard.set_limit(limit);
+                state.clipboard_count.set(state.clipboard.len());
+            });
+        }
+        true
+    }
+
+    /// Step the clipboard limit by `delta * 10 entries`, capped at 10..=200.
+    pub fn step_clipboard_limit(&mut self, delta: i32) -> bool {
+        let next = (i64::from(self.clipboard_limit)
+            + i64::from(delta) * i64::from(tokens::SETTINGS_STEPPER_CLIPBOARD_STEP))
+        .clamp(
+            i64::from(crate::config::MIN_CLIPBOARD_LIMIT),
+            i64::from(crate::config::MAX_CLIPBOARD_LIMIT),
+        ) as u16;
+        self.set_clipboard_limit(next)
+    }
+
+    /// The live clipboard entry count, or zero in a headless run.
+    #[must_use]
+    pub fn clipboard_items(&self) -> usize {
+        self.clipboard_count.as_ref().map_or(0, ClipboardCount::get)
+    }
+
+    /// Empty the panel's clipboard history through the overlay.
+    ///
+    /// Returns false when the history is already empty, so the page's Clear
+    /// button stays disabled.
+    pub fn clear_clipboard(&mut self) -> bool {
+        if self.clipboard_items() == 0 {
+            return false;
+        }
+        if let Some(overlay) = &self.overlay {
+            overlay.update(|state, _| state.clipboard.clear());
+        }
+        if let Some(count) = &self.clipboard_count {
+            count.clear();
         }
         true
     }
@@ -561,6 +694,10 @@ impl SettingsWindowState {
     pub fn toggle_startup(&mut self) -> bool {
         self.launch_at_startup = !self.launch_at_startup;
         self.persist();
+        let next = self.launch_at_startup;
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| state.settings.launch_at_startup = next);
+        }
         self.launch_at_startup
     }
 
@@ -572,6 +709,7 @@ impl SettingsWindowState {
         self.persist();
         if let Some(overlay) = &self.overlay {
             overlay.set_exclude_from_capture(next);
+            overlay.update(move |state, _| state.settings.exclude_from_capture = next);
         }
         next
     }
@@ -608,6 +746,9 @@ impl SettingsWindowState {
             Ok(()) => {
                 self.reserve_space = next;
                 self.persist();
+                if let Some(overlay) = &self.overlay {
+                    overlay.update(move |state, _| state.settings.reserve_space = next);
+                }
                 true
             }
             Err(error) => {
@@ -668,6 +809,15 @@ pub const SCENES: &[Scene] = &[
     }),
     ("settings-motion", |state| {
         state.page = Page::Motion;
+    }),
+    ("settings-panels", |state| {
+        state.page = Page::Panels;
+    }),
+    ("settings-clipboard", |state| {
+        state.page = Page::Clipboard;
+    }),
+    ("settings-accessibility", |state| {
+        state.page = Page::Accessibility;
     }),
     ("settings-about", |state| {
         state.page = Page::About;

@@ -7,6 +7,7 @@
 //! element tree, with no I/O and no direct platform access.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
-use crate::clipboard::ClipboardHistory;
+use crate::clipboard::{ClipboardCount, ClipboardHistory};
 use crate::config::OpenTrigger;
 use crate::media::MediaState;
 use crate::system::SystemState;
@@ -48,6 +49,98 @@ pub enum PanelTab {
     Calculator,
     /// The More drawer: every shipped and planned tool in a 3 x 3 grid.
     More,
+}
+
+impl PanelTab {
+    /// The stable lower-case name persisted as `last_tool`.
+    pub const fn key(self) -> &'static str {
+        match self {
+            PanelTab::Timer => "timer",
+            PanelTab::Clipboard => "clipboard",
+            PanelTab::Media => "media",
+            PanelTab::System => "system",
+            PanelTab::Controls => "controls",
+            PanelTab::Calculator => "calculator",
+            PanelTab::More => "more",
+        }
+    }
+
+    /// Resolve a persisted tool name, or `None` for an unknown name.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "timer" => Some(PanelTab::Timer),
+            "clipboard" => Some(PanelTab::Clipboard),
+            "media" => Some(PanelTab::Media),
+            "system" => Some(PanelTab::System),
+            "controls" => Some(PanelTab::Controls),
+            "calculator" => Some(PanelTab::Calculator),
+            "more" => Some(PanelTab::More),
+            _ => None,
+        }
+    }
+
+    /// The stable code shared by [`LastTool`].
+    const fn code(self) -> u8 {
+        match self {
+            PanelTab::Timer => 0,
+            PanelTab::Clipboard => 1,
+            PanelTab::Media => 2,
+            PanelTab::System => 3,
+            PanelTab::Controls => 4,
+            PanelTab::Calculator => 5,
+            PanelTab::More => 6,
+        }
+    }
+
+    /// Resolve a shared-memory code.
+    fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(PanelTab::Timer),
+            1 => Some(PanelTab::Clipboard),
+            2 => Some(PanelTab::Media),
+            3 => Some(PanelTab::System),
+            4 => Some(PanelTab::Controls),
+            5 => Some(PanelTab::Calculator),
+            6 => Some(PanelTab::More),
+            _ => None,
+        }
+    }
+}
+
+/// The remembered tool shared by the notch and the settings window.
+///
+/// The panel records a committed tab change into this handle; the settings
+/// window reads it when it persists any other field, so a later settings write
+/// can never clobber a newer `last_tool`. An atomic keeps the read lock-free on
+/// the UI thread.
+#[derive(Clone, Debug, Default)]
+pub struct LastTool(Arc<AtomicU8>);
+
+impl LastTool {
+    /// Create a handle that starts on Timer.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create a handle from a persisted tool name, falling back to Timer.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        let handle = Self::new();
+        handle.set(PanelTab::from_key(name).unwrap_or_default());
+        handle
+    }
+
+    /// The currently remembered tool.
+    #[must_use]
+    pub fn get(&self) -> PanelTab {
+        PanelTab::from_code(self.0.load(Ordering::Relaxed)).unwrap_or_default()
+    }
+
+    /// Remember `tab` for the next boot and settings writes.
+    pub fn set(&self, tab: PanelTab) {
+        self.0.store(tab.code(), Ordering::Relaxed);
+    }
 }
 
 /// Which silhouette the surface uses.
@@ -191,11 +284,22 @@ pub struct NotchState {
     pub hover_leave_delay_ms: u32,
     /// Whether shape motion is instant.
     pub reduce_motion: bool,
+    /// Whether the panel restores [`Self::last_tool`] on boot.
+    pub remember_last_tool: bool,
+    /// The lower-case tool name the panel last showed.
+    pub last_tool: LastTool,
+    /// Whether the collapsed clock shows seconds. This is an explicit opt-in to
+    /// a one-second repaint; the default keeps the minute wake.
+    pub clock_seconds: bool,
+    /// How many text clipboard entries stay in memory.
+    pub clipboard_limit: u16,
     /// The 12-hour clock text shown in the collapsed bar.
     pub clock_label: String,
     /// Packed `hour << 8 | minute` behind `clock_label`; `u16::MAX` forces the
     /// first live poll to take a reading.
     pub clock_hhmm: u16,
+    /// The last second rendered when [`Self::clock_seconds`] is on.
+    pub clock_second: u8,
     /// The 25 minute countdown shown in the open panel.
     pub timer: TimerState,
     /// The text clipboard history shown in the Clipboard tab.
@@ -216,6 +320,14 @@ pub struct NotchState {
     pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
+    /// The full persisted snapshot used when a committed tab change writes
+    /// `last_tool` off the UI thread.
+    pub settings: Settings,
+    /// Forwards a committed tab change to the settings writer; `None` headless.
+    pub settings_tx: Option<Sender<Settings>>,
+    /// Shared count of live clipboard entries for the settings page. `None`
+    /// headless, where the history starts empty.
+    pub clipboard_count: ClipboardCount,
     /// Forwards media commands to the worker; `None` in headless runs.
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Forwards audio commands to the worker; `None` when it could not start.
@@ -242,8 +354,13 @@ impl Default for NotchState {
             hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
             hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
             reduce_motion: false,
+            remember_last_tool: true,
+            last_tool: LastTool::new(),
+            clock_seconds: false,
+            clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             clock_label: "9:41".to_string(),
             clock_hhmm: u16::MAX,
+            clock_second: 0,
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
             media: MediaState::default(),
@@ -254,6 +371,9 @@ impl Default for NotchState {
             audio: AudioState::default(),
             calculator: CalculatorState::default(),
             panel: PanelTab::default(),
+            settings: Settings::default(),
+            settings_tx: None,
+            clipboard_count: ClipboardCount::default(),
             media_tx: None,
             audio_tx: None,
             media_next_refresh: 0.0,
@@ -265,10 +385,12 @@ impl Default for NotchState {
 }
 
 impl NotchState {
-    /// Copy the persisted appearance and motion values onto the live state.
+    /// Copy the persisted appearance, motion, clock and clipboard values onto
+    /// the live state.
     ///
-    /// The settings window calls this after a commit (or mirrors one field
-    /// directly); the view never reads the file.
+    /// The settings window mirrors each field on a commit; this boot call also
+    /// restores the last tool when the user asked for it. The view never reads
+    /// the file.
     pub fn apply_settings(&mut self, settings: &Settings) {
         self.shape = settings.shape;
         self.surface = settings.surface;
@@ -276,6 +398,42 @@ impl NotchState {
         self.hover_open_delay_ms = settings.hover_open_delay_ms;
         self.hover_leave_delay_ms = settings.hover_leave_delay_ms;
         self.reduce_motion = settings.reduce_motion;
+        self.remember_last_tool = settings.remember_last_tool;
+        self.clock_seconds = settings.clock_seconds;
+        self.clipboard_limit = settings.clipboard_limit;
+        self.last_tool
+            .set(PanelTab::from_key(&settings.last_tool).unwrap_or_default());
+        self.clipboard.set_limit(settings.clipboard_limit);
+        self.settings.clone_from(settings);
+        // Force the next poll to rebuild the clock text with or without seconds.
+        self.clock_hhmm = u16::MAX;
+        if settings.remember_last_tool
+            && let Some(tab) = PanelTab::from_key(&settings.last_tool)
+        {
+            self.panel = tab;
+        }
+    }
+
+    /// Record a committed tab change and queue the one atomic settings write.
+    ///
+    /// Called from `poll`, not from the view: a press changes `panel` and the
+    /// next frame records it once. The in-memory handle always follows the tab
+    /// so a later settings write stays correct, but the disk write is queued
+    /// only while `remember_last_tool` is on. Hover, scroll and repeated frames
+    /// with the same tab write nothing.
+    pub fn record_last_tool(&mut self) {
+        if self.last_tool.get() == self.panel {
+            return;
+        }
+        self.last_tool.set(self.panel);
+        self.settings.last_tool = String::from(self.panel.key());
+        if !self.remember_last_tool {
+            return;
+        }
+        if let Some(tx) = &self.settings_tx {
+            // The writer thread may have exited; the in-memory tab still stands.
+            let _ = tx.send(self.settings.clone());
+        }
     }
 
     /// Apply one media snapshot, uploading its artwork at most once per track.
@@ -363,6 +521,29 @@ pub fn set_clock(state: &mut NotchState, hour: u8, minute: u8) -> bool {
     changed
 }
 
+/// Point the collapsed clock at `hour:minute:second` and report whether the
+/// visible text changed.
+///
+/// With [`NotchState::clock_seconds`] off this delegates to [`set_clock`], so
+/// the default minute label is untouched. With it on the label gains a
+/// zero-padded second and the caller wakes every second.
+#[must_use]
+pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -> bool {
+    if !state.clock_seconds {
+        return set_clock(state, hour, minute);
+    }
+    let packed = (u16::from(hour) << 8) | u16::from(minute);
+    if state.clock_hhmm == packed && state.clock_second == second {
+        return false;
+    }
+    let label = format!("{}:{second:02}", clock::format_hhmm(hour, minute));
+    let changed = label != state.clock_label;
+    state.clock_label = label;
+    state.clock_hhmm = packed;
+    state.clock_second = second;
+    changed
+}
+
 /// Read the local clock, step the timer, refresh media, and re-arm the next wake.
 ///
 /// Headless runs render fixed snapshots, so they stay on the deterministic
@@ -387,8 +568,10 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let (hour, minute, second) = clock::now_hms();
-    let mut changed = set_clock(state, hour, minute);
+    let mut changed = set_clock_hms(state, hour, minute, second);
     changed |= state.timer.tick(t);
+    // A committed tab change is recorded once here, never from hover or view.
+    state.record_last_tool();
     if let Some(started_at) = state.timer.started_at
         && state.timer.is_running()
     {
@@ -436,7 +619,13 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         ));
     }
     let seconds = u64::from(second);
-    let wait_seconds = if seconds == 0 { 60 } else { 60 - seconds };
+    let wait_seconds = if state.clock_seconds {
+        1
+    } else if seconds == 0 {
+        60
+    } else {
+        60 - seconds
+    };
     tx.wake_after(Duration::from_secs(wait_seconds));
     changed
 }
@@ -1078,7 +1267,7 @@ mod tests {
         assert_eq!(
             Settings::default(),
             Settings {
-                schema: 2,
+                schema: crate::config::CURRENT_SCHEMA,
                 shape: Shape::Notch,
                 surface: Surface::Black,
                 display: DisplayChoice::Primary,
@@ -1089,9 +1278,17 @@ mod tests {
                 hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
                 hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
                 reduce_motion: false,
+                remember_last_tool: true,
+                last_tool: String::from("timer"),
+                clock_seconds: false,
+                clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             }
         );
-        assert_eq!(Settings::default().schema, 2, "schema is 2");
+        assert_eq!(
+            Settings::default().schema,
+            crate::config::CURRENT_SCHEMA,
+            "schema is current"
+        );
     }
 
     #[test]
@@ -2370,6 +2567,92 @@ mod tests {
         assert_eq!(state.hover_open_delay_ms, 400);
         assert_eq!(state.hover_leave_delay_ms, 600);
         assert!(state.reduce_motion);
+    }
+
+    #[test]
+    fn apply_settings_restores_the_last_tool_and_clipboard_limit() {
+        let mut state = NotchState::default();
+        assert_eq!(state.panel, PanelTab::Timer);
+        let settings = Settings {
+            remember_last_tool: true,
+            last_tool: String::from("media"),
+            clock_seconds: true,
+            clipboard_limit: 10,
+            ..Settings::default()
+        };
+        state.apply_settings(&settings);
+        assert_eq!(state.panel, PanelTab::Media);
+        assert_eq!(state.last_tool.get(), PanelTab::Media);
+        assert!(state.clock_seconds);
+        assert_eq!(state.clipboard.limit(), 10);
+
+        for index in 0..12 {
+            state.clipboard.push(format!("item-{index}"));
+        }
+        assert_eq!(
+            state.clipboard.len(),
+            10,
+            "the boot limit trims the history"
+        );
+    }
+
+    #[test]
+    fn a_committed_tab_change_writes_once_and_only_when_remembered() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut state = NotchState {
+            remember_last_tool: false,
+            settings_tx: Some(tx),
+            ..NotchState::default()
+        };
+        state.panel = PanelTab::Clipboard;
+        state.record_last_tool();
+        assert!(
+            rx.try_recv().is_err(),
+            "off stops the disk write and leaves the tab"
+        );
+        assert_eq!(state.panel, PanelTab::Clipboard);
+        assert_eq!(
+            state.last_tool.get(),
+            PanelTab::Clipboard,
+            "the in-memory tool still follows the tab so a later write is correct"
+        );
+
+        state.remember_last_tool = true;
+        state.record_last_tool();
+        assert!(
+            rx.try_recv().is_err(),
+            "enabling does not rewrite the tab it already tracks"
+        );
+
+        state.panel = PanelTab::Media;
+        state.record_last_tool();
+        let written = rx.try_recv().expect("one settings write");
+        assert_eq!(written.last_tool, "media");
+        assert!(rx.try_recv().is_err(), "a repeated frame writes nothing");
+
+        state.record_last_tool();
+        assert!(rx.try_recv().is_err(), "the same tab writes nothing again");
+    }
+
+    #[test]
+    fn clock_seconds_adds_the_second_column_and_reverts_when_off() {
+        let mut state = NotchState {
+            clock_seconds: true,
+            ..NotchState::default()
+        };
+        assert!(set_clock_hms(&mut state, 9, 41, 5));
+        assert_eq!(state.clock_label, "9:41:05");
+        assert!(
+            !set_clock_hms(&mut state, 9, 41, 5),
+            "the same second is a no-op"
+        );
+        assert!(set_clock_hms(&mut state, 9, 41, 6));
+        assert_eq!(state.clock_label, "9:41:06");
+
+        state.clock_seconds = false;
+        state.clock_hhmm = u16::MAX;
+        assert!(set_clock_hms(&mut state, 9, 41, 6));
+        assert_eq!(state.clock_label, "9:41", "off keeps today's minute label");
     }
 
     #[test]
