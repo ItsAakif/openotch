@@ -61,6 +61,12 @@ pub enum MediaCommand {
     Next,
     /// Ask the current session to skip to the previous track.
     Previous,
+    /// Ask the current session to jump to a fraction of its timeline.
+    SeekTo {
+        /// Target position in basis points of the session's `start..=end` range,
+        /// clamped to `0..=10_000`. A bad range is a no-op.
+        fraction_bp: u16,
+    },
 }
 
 /// One observable state of the current media session.
@@ -242,6 +248,21 @@ fn perform(
         MediaCommand::Previous => {
             let _accepted = session
                 .TrySkipPreviousAsync()
+                .map_err(runtime_error)?
+                .join()
+                .map_err(runtime_error)?;
+            Ok(())
+        }
+        MediaCommand::SeekTo { fraction_bp } => {
+            let Some(target) = seek_target(&session, fraction_bp) else {
+                // No readable timeline, or an empty or reversed range. The
+                // snapshot sent after every command still reports the truth.
+                return Ok(());
+            };
+            // The returned bool only says whether the source app accepted the
+            // request; the snapshot below is the real state either way.
+            let _accepted = session
+                .TryChangePlaybackPositionAsync(target)
                 .map_err(runtime_error)?
                 .join()
                 .map_err(runtime_error)?;
@@ -616,6 +637,38 @@ fn timeline(session: &GlobalSystemMediaTransportControlsSession) -> (u64, u64) {
     )
 }
 
+/// The WinRT tick to send for a seek, or `None` when the range is unusable.
+///
+/// Reads the session's own timeline start and end; a failed read, an empty
+/// range or a reversed range is a no-op, never a guessed target.
+fn seek_target(
+    session: &GlobalSystemMediaTransportControlsSession,
+    fraction_bp: u16,
+) -> Option<i64> {
+    let timeline = session.GetTimelineProperties().ok()?;
+    let start = timeline.StartTime().map_or(0, |span| span.Duration);
+    let end = timeline.EndTime().map_or(0, |span| span.Duration);
+    seek_ticks(start, end, fraction_bp)
+}
+
+/// Map a basis-point fraction onto `start..=end` in 100 ns ticks, clamped.
+///
+/// Negative endpoints are treated as zero because a span cannot start before
+/// the session origin. A zero-width or reversed range returns `None` so the
+/// caller sends no seek. The 128-bit intermediate cannot overflow for any
+/// `i64` timeline.
+fn seek_ticks(start: i64, end: i64, fraction_bp: u16) -> Option<i64> {
+    let start = start.max(0);
+    let end = end.max(0);
+    if end <= start {
+        return None;
+    }
+    let span = end - start;
+    let fraction = i64::from(fraction_bp.min(10_000));
+    let offset = (i128::from(span) * i128::from(fraction) / 10_000) as i64;
+    Some(start + offset)
+}
+
 /// Convert a WinRT `TimeSpan` in 100 ns ticks to whole seconds, clamped at zero.
 fn ticks_to_secs(ticks: i64) -> u64 {
     u64::try_from(ticks.max(0) / TICKS_PER_SECOND).unwrap_or(0)
@@ -637,6 +690,61 @@ mod tests {
         assert_eq!(ticks_to_secs(TICKS_PER_SECOND), 1);
         assert_eq!(ticks_to_secs(TICKS_PER_SECOND * 225), 225);
         assert_eq!(ticks_to_secs(-TICKS_PER_SECOND), 0);
+    }
+
+    #[test]
+    fn seek_ticks_map_and_clamp_inside_the_timeline() {
+        let start = 2 * TICKS_PER_SECOND;
+        let end = 12 * TICKS_PER_SECOND;
+        assert_eq!(seek_ticks(start, end, 0), Some(start), "zero is the start");
+        assert_eq!(seek_ticks(start, end, 10_000), Some(end), "100% is the end");
+        assert_eq!(
+            seek_ticks(start, end, 5_000),
+            Some(start + 5 * TICKS_PER_SECOND),
+            "half is the midpoint"
+        );
+        assert_eq!(
+            seek_ticks(start, end, 6_500),
+            Some(start + 65 * TICKS_PER_SECOND / 10),
+            "65% maps exactly"
+        );
+        assert_eq!(
+            seek_ticks(start, end, u16::MAX),
+            Some(end),
+            "a value over 100% clamps to the end"
+        );
+        assert_eq!(
+            seek_ticks(end, start, 5_000),
+            None,
+            "a reversed range is inert"
+        );
+        assert_eq!(
+            seek_ticks(start, start, 5_000),
+            None,
+            "a zero range is inert"
+        );
+        assert_eq!(
+            seek_ticks(-TICKS_PER_SECOND, 4 * TICKS_PER_SECOND, 5_000),
+            Some(2 * TICKS_PER_SECOND),
+            "a negative start clamps to zero before mapping"
+        );
+    }
+
+    #[test]
+    fn seek_command_round_trips_without_a_session() {
+        // The worker owns the real session; this pins the command's channel
+        // round-trip and its value semantics without starting a worker.
+        let (tx, rx) = mpsc::channel();
+        let command = MediaCommand::SeekTo { fraction_bp: 6_500 };
+        tx.send(command).expect("the command channel is open");
+        assert_eq!(rx.try_recv(), Ok(command));
+        assert!(rx.try_recv().is_err(), "one send is one command");
+        let copied = command;
+        assert_eq!(
+            copied,
+            MediaCommand::SeekTo { fraction_bp: 6_500 },
+            "the command is Copy and compares by value"
+        );
     }
 
     #[test]

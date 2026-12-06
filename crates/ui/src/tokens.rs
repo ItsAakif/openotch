@@ -641,6 +641,16 @@ pub const PROGRESS_HEIGHT: f32 = 4.0;
 pub const PROGRESS_RADIUS: f32 = 2.0;
 /// Diameter of the media progress knob in points.
 pub const PROGRESS_KNOB_SIZE: f32 = 10.0;
+/// Diameter of the media progress knob while its track is being scrubbed.
+///
+/// The larger knob is centred on the same 4 pt track, so it grows without
+/// moving the bar or shifting the surrounding layout.
+pub const PROGRESS_KNOB_SCRUB: f32 = 14.0;
+/// Hit height of the media progress bar in points.
+///
+/// The bar is drawn 10 pt tall between an 8 pt gap above and below; this 26 pt
+/// target fills those gaps exactly and never overlaps the track's neighbours.
+pub const PROGRESS_HIT_HEIGHT: f32 = 26.0;
 /// Height of a hairline separator in points.
 pub const SEPARATOR_HEIGHT: f32 = 1.0;
 

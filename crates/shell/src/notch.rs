@@ -307,6 +307,14 @@ pub struct NotchState {
     pub clipboard: ClipboardHistory,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
+    /// The pending scrub target as a `0.0..=1.0` fraction of the track.
+    ///
+    /// `Some` while the progress bar is being dragged and after a release until
+    /// the worker's next snapshot arrives; the view then draws the knob and
+    /// label at this target instead of the playing position. Cleared by
+    /// [`Self::apply_media`] on the seek completion, so the next snapshot is the
+    /// source of truth again.
+    pub media_scrub: Option<f32>,
     /// The Rune image cache that owns uploaded album art; `None` headless.
     pub art_cache: Option<ArtworkCache>,
     /// The uploaded album-art handle drawn behind the collapsed bar and the bleed.
@@ -371,6 +379,7 @@ impl Default for NotchState {
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
             media: MediaState::default(),
+            media_scrub: None,
             art_cache: None,
             art: None,
             palette: None,
@@ -464,6 +473,10 @@ impl NotchState {
         self.art = art;
         self.palette = palette;
         self.media.apply(snapshot);
+        // The worker sends exactly one snapshot per command, so a snapshot that
+        // arrives after a release is the seek completion: it replaces the
+        // optimistic scrub target with the real session state.
+        self.media_scrub = None;
     }
 }
 
@@ -563,8 +576,10 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 /// seconds rather than spinning on the boundary.
 ///
 /// While the Media tab is open and a worker is connected, a `Refresh` is sent at
-/// most once per second and the next second is armed. A collapsed surface, or
-/// any other tab, arms no media wake, so an idle overlay still does no periodic
+/// most once per second and the next second is armed. A pending scrub suppresses
+/// the refresh, so the snapshot that arrives after a release is the seek's
+/// answer and cannot snap the label back mid-drag. A collapsed surface, or any
+/// other tab, arms no media wake, so an idle overlay still does no periodic
 /// media work.
 ///
 /// While the Controls tab is open and an audio worker is connected, the mute
@@ -600,6 +615,7 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     }
     if state.visibility == Visibility::Open
         && state.panel == PanelTab::Media
+        && state.media_scrub.is_none()
         && let Some(media_tx) = &state.media_tx
     {
         if t >= state.media_next_refresh {
@@ -1042,6 +1058,14 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("island-media-playing", |s| {
                 media_scene(s, Shape::Island, Visibility::Open);
+            }),
+            ("notch-media-seek", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+                s.media_scrub = Some(0.65);
+            }),
+            ("island-media-seek", |s| {
+                media_scene(s, Shape::Island, Visibility::Open);
+                s.media_scrub = Some(0.65);
             }),
             ("notch-media-collapsed", |s| {
                 media_scene(s, Shape::Notch, Visibility::Collapsed);
@@ -2238,6 +2262,132 @@ mod tests {
         );
     }
 
+    /// A headless runtime on the Media tab with a seekable track and a channel.
+    fn media_runtime_with_commands()
+    -> (Runtime<NotchState>, std::sync::mpsc::Receiver<MediaCommand>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Media,
+                media: MediaState {
+                    title: String::from("Track"),
+                    artist: String::from("Artist"),
+                    playing: true,
+                    position_secs: 46,
+                    duration_secs: 180,
+                    available: true,
+                },
+                media_tx: Some(tx),
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        (rt, rx)
+    }
+
+    #[test]
+    fn media_seek_sends_one_command_on_release_and_sets_the_target_position() {
+        let (mut rt, rx) = media_runtime_with_commands();
+        assert!(
+            rt.find("media-progress-hit").is_some(),
+            "a seekable bar must expose its drag target"
+        );
+
+        let (x, y) = rt.find("media-progress-hit").expect("drag target");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+
+        match rx.try_recv() {
+            Ok(MediaCommand::SeekTo { fraction_bp }) => assert!(
+                (4_900..=5_100).contains(&fraction_bp),
+                "the centre press must map to about 50%, got {fraction_bp}"
+            ),
+            other => panic!("a release must send one SeekTo, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "one release sends one seek");
+        assert_eq!(
+            rt.state.media.position_secs, 90,
+            "the optimistic position is the target (50% of 180)"
+        );
+        assert_eq!(
+            rt.state.media_scrub,
+            Some(0.5),
+            "the scrub stays pending until the worker's snapshot"
+        );
+        assert!(!rt.state.pinned, "a seek press must not pin the shape");
+    }
+
+    #[test]
+    fn media_scrub_shows_the_target_time_until_a_snapshot_clears_it() {
+        let (mut rt, _rx) = media_runtime_with_commands();
+        rt.state.media_scrub = Some(0.65);
+        rt.invalidate();
+        rt.frame(0.0);
+        assert_eq!(
+            key_text(&rt, "media-position").as_deref(),
+            Some("1:57 / 3:00"),
+            "the scrub label shows the target time",
+        );
+
+        rt.state.apply_media(MediaSnapshot {
+            title: String::from("Track"),
+            artist: String::from("Artist"),
+            playing: true,
+            position_secs: 117,
+            duration_secs: 180,
+            available: true,
+            artwork: None,
+        });
+        assert_eq!(
+            rt.state.media_scrub, None,
+            "the seek completion clears the pending scrub"
+        );
+    }
+
+    #[test]
+    fn media_progress_does_not_seek_without_a_duration() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Media,
+                media: MediaState {
+                    title: String::from("Track"),
+                    artist: String::from("Artist"),
+                    playing: true,
+                    position_secs: 0,
+                    duration_secs: 0,
+                    available: true,
+                },
+                media_tx: Some(tx),
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let (x, y) = rt
+            .find("media-progress-hit")
+            .expect("the static bar still lays out its hit box");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(
+            rx.try_recv().is_err(),
+            "a zero-duration track must never send a seek"
+        );
+        assert_eq!(rt.state.media_scrub, None, "no scrub is recorded");
+    }
+
     #[test]
     fn system_tab_shows_the_three_rows_without_sampling() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
@@ -2936,6 +3086,22 @@ mod tests {
                 && audio_rx.try_recv().is_err()
                 && brightness_rx.try_recv().is_err(),
             "the System tab must not wake any worker"
+        );
+    }
+
+    #[test]
+    fn a_pending_scrub_suppresses_the_media_refresh() {
+        let (mut state, media_rx, _, _) = reader_state(Visibility::Open, PanelTab::Media);
+        state.media_scrub = Some(0.5);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert!(
+            media_rx.try_recv().is_err(),
+            "a pending scrub must not be interrupted by a refresh"
+        );
+        assert_eq!(
+            state.media_next_refresh, 0.0,
+            "the suppressed refresh arms no deadline"
         );
     }
 }

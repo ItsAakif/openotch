@@ -384,8 +384,20 @@ fn media_panel(state: &NotchState) -> El {
         );
     }
 
-    let fraction =
-        components::progress_fraction(state.media.position_secs, state.media.duration_secs);
+    let scrub = scrub_target(state);
+    let fraction = match scrub {
+        Some(fraction) => fraction,
+        None => components::progress_fraction(state.media.position_secs, state.media.duration_secs),
+    };
+    let knob = if scrub.is_some() {
+        tokens::PROGRESS_KNOB_SCRUB
+    } else {
+        tokens::PROGRESS_KNOB_SIZE
+    };
+    let position_label = match scrub {
+        Some(fraction) => state.media.position_label_at(fraction),
+        None => state.media.position_label(),
+    };
     row()
         .w_full()
         .grow(1.0)
@@ -413,18 +425,14 @@ fn media_panel(state: &NotchState) -> El {
                         .color(tokens::TEXT_SECONDARY)
                         .truncate(),
                 )
-                .child(components::progress_bar(
-                    fraction,
-                    tokens::MEDIA_PROGRESS_WIDTH,
-                    state.accent,
-                ))
+                .child(media_progress(state, fraction, knob))
                 .child(
                     row()
                         .w_full()
                         .justify_between()
                         .items_center()
                         .child(
-                            text(state.media.position_label())
+                            text(position_label)
                                 .key("media-position")
                                 .font(tokens::MEDIA_TIME_TEXT)
                                 .color(tokens::TEXT_SECONDARY),
@@ -449,6 +457,106 @@ fn media_panel(state: &NotchState) -> El {
                         ),
                 ),
         )
+}
+
+/// The Media progress bar with an out-of-flow 26 pt drag target.
+///
+/// The target spans the 8 pt gaps above and below the 10 pt bar, so the
+/// surrounding layout and every existing snapshot stay unchanged. Scrubbing is
+/// wired only when the session is seekable; otherwise the same static bar is
+/// drawn, with no input.
+fn media_progress(state: &NotchState, fraction: f32, knob: f32) -> El {
+    let body = el()
+        .w(tokens::MEDIA_PROGRESS_WIDTH)
+        .h(tokens::PROGRESS_KNOB_SIZE)
+        .child(components::progress_bar(
+            fraction,
+            tokens::MEDIA_PROGRESS_WIDTH,
+            state.accent,
+            knob,
+        ));
+    let offset = (tokens::PROGRESS_KNOB_SIZE - tokens::PROGRESS_HIT_HEIGHT) / 2.0;
+    let mut hit = el()
+        .key("media-progress-hit")
+        .w(tokens::MEDIA_PROGRESS_WIDTH)
+        .h(tokens::PROGRESS_HIT_HEIGHT)
+        .absolute(0.0, offset);
+    if state.media.available && state.media.duration_secs > 0 {
+        hit = hit.on_drag(|s: &mut NotchState, d, _tx| {
+            let fraction = scrub_fraction(d.x, d.w);
+            match d.phase {
+                Phase::Down | Phase::Move => {
+                    if s.media.available && s.media.duration_secs > 0 {
+                        s.media_scrub = Some(fraction);
+                    }
+                }
+                Phase::Up => {
+                    // Escape, a lost focus or a pointer taken away is a
+                    // cancel; never leave a stale scrub behind.
+                    if d.cancelled() || !s.media.available || s.media.duration_secs == 0 {
+                        s.media_scrub = None;
+                        return;
+                    }
+                    // The optimistic position keeps the label at the target
+                    // until the worker's snapshot replaces it.
+                    s.media.position_secs = s.media.position_at(fraction);
+                    s.media_scrub = Some(fraction);
+                    let fraction_bp = fraction_to_basis_points(fraction);
+                    match &s.media_tx {
+                        Some(tx) => {
+                            // The worker answers every command with one
+                            // snapshot that ends the scrub; a closed channel
+                            // has no answer, so drop it now.
+                            if tx.send(MediaCommand::SeekTo { fraction_bp }).is_err() {
+                                s.media_scrub = None;
+                            }
+                        }
+                        None => s.media_scrub = None,
+                    }
+                }
+            }
+        });
+    }
+    // An unseekable bar keeps the same static track; the target exists for tests
+    // and for a stable key, but takes no input because it has no handler.
+    body.child(hit)
+}
+
+/// The clamped scrub fraction to draw, or `None` when the session is unseekable.
+fn scrub_target(state: &NotchState) -> Option<f32> {
+    if !state.media.available || state.media.duration_secs == 0 {
+        return None;
+    }
+    state.media_scrub.map(|fraction| {
+        if fraction.is_finite() {
+            fraction.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    })
+}
+
+/// Map a horizontal drag on the media bar to a clamped `0.0..=1.0` fraction.
+///
+/// `x == 0` is the start and `x == width` is the end. A zero or non-finite
+/// width, or a non-finite position, reads as the start.
+#[must_use]
+fn scrub_fraction(x: f32, width: f32) -> f32 {
+    if !x.is_finite() || !width.is_finite() || width <= 0.0 {
+        return 0.0;
+    }
+    (x / width).clamp(0.0, 1.0)
+}
+
+/// Convert a clamped `0.0..=1.0` fraction to the seek command's basis points.
+#[must_use]
+fn fraction_to_basis_points(fraction: f32) -> u16 {
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (fraction * 10_000.0).round() as u16
 }
 
 /// The Media footer hint: the ambient now-playing state.
@@ -1256,7 +1364,37 @@ fn more_footer() -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::percent_from_slider;
+    use super::{fraction_to_basis_points, percent_from_slider, scrub_fraction};
+
+    #[test]
+    fn scrub_fraction_clamps_to_the_track() {
+        assert_eq!(scrub_fraction(0.0, 360.0), 0.0);
+        assert_eq!(scrub_fraction(360.0, 360.0), 1.0);
+        assert_eq!(scrub_fraction(180.0, 360.0), 0.5);
+        assert_eq!(scrub_fraction(-10.0, 360.0), 0.0, "left clamps");
+        assert_eq!(scrub_fraction(400.0, 360.0), 1.0, "right clamps");
+        assert_eq!(scrub_fraction(10.0, 0.0), 0.0, "a zero width is inert");
+        assert_eq!(
+            scrub_fraction(f32::NAN, 360.0),
+            0.0,
+            "NaN reads as the start"
+        );
+        assert_eq!(
+            scrub_fraction(100.0, f32::INFINITY),
+            0.0,
+            "a bad width is inert"
+        );
+    }
+
+    #[test]
+    fn basis_points_round_a_clamped_fraction() {
+        assert_eq!(fraction_to_basis_points(0.0), 0);
+        assert_eq!(fraction_to_basis_points(0.65), 6_500);
+        assert_eq!(fraction_to_basis_points(1.0), 10_000);
+        assert_eq!(fraction_to_basis_points(2.0), 10_000, "over 100% clamps");
+        assert_eq!(fraction_to_basis_points(-1.0), 0, "under 0% clamps");
+        assert_eq!(fraction_to_basis_points(f32::NAN), 0, "NaN is the start");
+    }
 
     #[test]
     fn slider_percent_maps_the_track_from_bottom_to_top() {

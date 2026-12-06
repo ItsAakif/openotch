@@ -47,6 +47,29 @@ impl MediaState {
     pub fn position_label(&self) -> String {
         format_position(self.position_secs, self.duration_secs)
     }
+
+    /// The whole-second position at `fraction` of the track, clamped.
+    ///
+    /// `fraction` is clamped to `0.0..=1.0` and a non-finite value reads as the
+    /// start, so a scrub target is always a real time inside the track.
+    #[must_use]
+    pub fn position_at(&self, fraction: f32) -> u64 {
+        let fraction = if fraction.is_finite() {
+            fraction.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (fraction * self.duration_secs as f32).round() as u64
+    }
+
+    /// The `position / duration` label at `fraction`, e.g. `1:57 / 3:00`.
+    ///
+    /// The scrub label uses the same tabular `m:ss / m:ss` form as
+    /// [`Self::position_label`] so the digits never shift while dragging.
+    #[must_use]
+    pub fn position_label_at(&self, fraction: f32) -> String {
+        format_position(self.position_at(fraction), self.duration_secs)
+    }
 }
 
 /// Format a position and duration as `m:ss / m:ss`, e.g. `1:03 / 3:45`.
@@ -120,5 +143,27 @@ mod tests {
         assert_eq!(format_position(0, 0), "0:00 / 0:00");
         assert_eq!(format_position(3599, 3600), "59:59 / 60:00");
         assert_eq!(format_position(5, 65), "0:05 / 1:05");
+    }
+
+    #[test]
+    fn scrub_position_label_uses_the_target_time() {
+        let state = MediaState {
+            position_secs: 46,
+            duration_secs: 180,
+            available: true,
+            ..MediaState::default()
+        };
+        assert_eq!(state.position_at(0.65), 117);
+        assert_eq!(
+            state.position_label_at(0.65),
+            "1:57 / 3:00",
+            "the scrub label shows the target time, not the playing position"
+        );
+        assert_eq!(state.position_at(0.0), 0);
+        assert_eq!(state.position_at(1.0), 180);
+        assert_eq!(state.position_at(4.0), 180, "above the track clamps");
+        assert_eq!(state.position_at(-1.0), 0, "below the track clamps");
+        assert_eq!(state.position_at(f32::NAN), 0, "a bad fraction reads as 0");
+        assert_eq!(state.position_label_at(0.0), "0:00 / 3:00");
     }
 }

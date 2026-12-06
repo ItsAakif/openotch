@@ -301,13 +301,16 @@ pub fn icon_button(glyph: &'static Icon) -> El {
 /// `fraction` is clamped to `0.0..=1.0` and `width` is the laid-out track width
 /// in points, so the fill needs no percentage sizing. `accent` is the caller's
 /// state accent: the Windows accent live, [`tokens::ACCENT_CYAN`] headless.
-pub fn progress_bar(fraction: f32, width: f32, accent: Color) -> El {
+/// `knob` is the knob diameter; a larger scrub knob is centred on the same
+/// track and the returned box keeps its normal height, so nothing shifts.
+pub fn progress_bar(fraction: f32, width: f32, accent: Color, knob: f32) -> El {
     let fraction = clamp_fraction(fraction);
-    let knob = tokens::PROGRESS_KNOB_SIZE;
-    let track_y = (knob - tokens::PROGRESS_HEIGHT) / 2.0;
+    let height = tokens::PROGRESS_KNOB_SIZE;
+    let track_y = (height - tokens::PROGRESS_HEIGHT) / 2.0;
+    let knob_y = (height - knob) / 2.0;
     let knob_x = (width * fraction - knob / 2.0).clamp(0.0, (width - knob).max(0.0));
     el().w(width)
-        .h(knob)
+        .h(height)
         .child(
             row()
                 .w(width)
@@ -327,7 +330,7 @@ pub fn progress_bar(fraction: f32, width: f32, accent: Color) -> El {
             el().size(knob, knob)
                 .radius(knob / 2.0)
                 .fill(accent)
-                .absolute(knob_x, 0.0),
+                .absolute(knob_x, knob_y),
         )
 }
 
