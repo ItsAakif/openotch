@@ -133,6 +133,13 @@ pub const BATTERY: Icon = Icon {
     body: r#"<rect x="3" y="8" width="16" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M21 11v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="11" width="6" height="3" rx="1" fill="currentColor"/>"#,
 };
 
+/// A pushpin, used to pin one clipboard entry.
+pub const PIN: Icon = Icon {
+    name: "openotch-pin",
+    view: 24.0,
+    body: r#"<path d="M9 3h6l-1 5 3 3v2H7v-2l3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
 /// Display brightness, used by the disabled brightness tile.
 pub const BRIGHTNESS: Icon = Icon {
     name: "openotch-brightness",

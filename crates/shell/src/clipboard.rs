@@ -2,10 +2,15 @@
 //!
 //! Newest text or image is first. Pushing text that already exists moves it
 //! back to the front instead of adding a duplicate; images are deduplicated by
-//! an FNV-1a hash of their original DIB bytes. The history keeps at most the
-//! configured entry count and at most [`IMAGE_BYTES_BUDGET`] of image bytes,
-//! dropping the oldest images first. It never touches the disk or network; it is
-//! cleared when the process exits.
+//! an FNV-1a hash of their original DIB bytes. Both de-dupe paths keep the
+//! existing entry's pinned state and stable id.
+//!
+//! Each entry carries a monotonic id, so a pin press keeps targeting the same
+//! entry after a newer copy arrives. The history keeps at most the configured
+//! entry count and at most [`IMAGE_BYTES_BUDGET`] of image bytes. Eviction drops
+//! the oldest unpinned entry or image first and only drops pinned entries when
+//! nothing unpinned is left. It never touches the disk or network; it is cleared
+//! when the process exits.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -15,15 +20,49 @@ use openotch_ui::art::Artwork;
 
 use crate::config::{DEFAULT_CLIPBOARD_LIMIT, clamp_clipboard_limit};
 
-/// Most image bytes kept across all entries, before the oldest images are
-/// dropped.
+/// Most image bytes kept across all entries, before the oldest unpinned images
+/// are dropped.
 pub const IMAGE_BYTES_BUDGET: usize = 64 * 1024 * 1024;
+
+/// The slice of the history the Clipboard tab shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipboardFilter {
+    /// Every stored entry.
+    #[default]
+    All,
+    /// Text entries only.
+    Text,
+    /// Image entries only.
+    Images,
+    /// Entries with the pin set, text or image.
+    Pinned,
+}
+
+impl ClipboardFilter {
+    /// Whether `entry` belongs in this filter.
+    #[must_use]
+    fn matches(self, entry: &ClipboardEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Text => entry.text().is_some(),
+            Self::Images => entry.hash().is_some(),
+            Self::Pinned => entry.is_pinned(),
+        }
+    }
+}
 
 /// One stored clipboard entry: text or a captured image.
 #[derive(Clone, Debug)]
 pub enum ClipboardEntry {
     /// Copied text.
-    Text(String),
+    Text {
+        /// The copied text.
+        text: String,
+        /// Stable id assigned when the entry was first pushed.
+        id: u64,
+        /// Whether the user pinned this entry.
+        pinned: bool,
+    },
     /// A captured bitmap, with its optional uploaded 128 px thumbnail.
     Image {
         /// Original image width in pixels.
@@ -36,15 +75,35 @@ pub enum ClipboardEntry {
         dib: Arc<[u8]>,
         /// FNV-1a hash of `dib`, used for de-duplication and thumbnail lookup.
         hash: u64,
+        /// Stable id assigned when the entry was first pushed.
+        id: u64,
+        /// Whether the user pinned this entry.
+        pinned: bool,
     },
 }
 
 impl ClipboardEntry {
+    /// The stable id assigned when the entry was first pushed.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Text { id, .. } | Self::Image { id, .. } => *id,
+        }
+    }
+
+    /// Whether the user pinned this entry.
+    #[must_use]
+    pub fn is_pinned(&self) -> bool {
+        match self {
+            Self::Text { pinned, .. } | Self::Image { pinned, .. } => *pinned,
+        }
+    }
+
     /// The text of a text entry, or `None` for an image.
     #[must_use]
     pub fn text(&self) -> Option<&str> {
         match self {
-            Self::Text(text) => Some(text),
+            Self::Text { text, .. } => Some(text),
             Self::Image { .. } => None,
         }
     }
@@ -53,7 +112,7 @@ impl ClipboardEntry {
     #[must_use]
     pub fn dimensions(&self) -> Option<(u32, u32)> {
         match self {
-            Self::Text(_) => None,
+            Self::Text { .. } => None,
             Self::Image { width, height, .. } => Some((*width, *height)),
         }
     }
@@ -62,7 +121,7 @@ impl ClipboardEntry {
     #[must_use]
     pub fn hash(&self) -> Option<u64> {
         match self {
-            Self::Text(_) => None,
+            Self::Text { .. } => None,
             Self::Image { hash, .. } => Some(*hash),
         }
     }
@@ -71,17 +130,31 @@ impl ClipboardEntry {
     #[must_use]
     pub fn dib(&self) -> Option<&Arc<[u8]>> {
         match self {
-            Self::Text(_) => None,
+            Self::Text { .. } => None,
             Self::Image { dib, .. } => Some(dib),
+        }
+    }
+
+    /// The uploaded thumbnail of an image, or `None` for text or an upload miss.
+    #[must_use]
+    pub fn thumb(&self) -> Option<&Artwork> {
+        match self {
+            Self::Text { .. } => None,
+            Self::Image { thumb, .. } => thumb.as_ref(),
         }
     }
 
     /// Bytes this entry adds to the image budget.
     fn image_bytes(&self) -> usize {
         match self {
-            Self::Text(_) => 0,
+            Self::Text { .. } => 0,
             Self::Image { dib, .. } => dib.len(),
         }
+    }
+
+    /// Whether this entry is an image.
+    fn is_image(&self) -> bool {
+        matches!(self, Self::Image { .. })
     }
 }
 
@@ -90,6 +163,7 @@ impl ClipboardEntry {
 pub struct ClipboardHistory {
     entries: VecDeque<ClipboardEntry>,
     limit: usize,
+    next_id: u64,
 }
 
 impl Default for ClipboardHistory {
@@ -97,6 +171,7 @@ impl Default for ClipboardHistory {
         Self {
             entries: VecDeque::new(),
             limit: usize::from(DEFAULT_CLIPBOARD_LIMIT),
+            next_id: 1,
         }
     }
 }
@@ -104,33 +179,42 @@ impl Default for ClipboardHistory {
 impl ClipboardHistory {
     /// Add text as the newest entry, moving any duplicate to the front.
     ///
-    /// Empty text is ignored, and the oldest entry is dropped once the history
-    /// reaches the configured limit or the image budget.
+    /// Empty text is ignored, and the oldest unpinned entry is dropped once the
+    /// history reaches the configured limit or the image budget.
     pub fn push(&mut self, text: String) {
         self.push_text(text);
     }
 
     /// Add text as the newest entry, moving any duplicate to the front.
+    ///
+    /// A duplicate keeps the existing entry's stable id and pinned state.
     pub fn push_text(&mut self, text: String) {
         if text.is_empty() {
             return;
         }
-        if let Some(index) = self
-            .entries
-            .iter()
-            .position(|entry| entry.text() == Some(text.as_str()))
-        {
-            self.entries.remove(index);
+        if let Some(index) = self.entries.iter().position(|entry| {
+            matches!(entry, ClipboardEntry::Text { text: existing, .. } if existing == &text)
+        }) {
+            if let Some(entry) = self.entries.remove(index) {
+                self.entries.push_front(entry);
+            }
+            self.trim();
+            return;
         }
-        self.entries.push_front(ClipboardEntry::Text(text));
+        let id = self.take_id();
+        self.entries.push_front(ClipboardEntry::Text {
+            text,
+            id,
+            pinned: false,
+        });
         self.trim();
     }
 
     /// Add an image as the newest entry and return its DIB hash.
     ///
     /// A duplicate hash moves the existing entry to the front with its already
-    /// uploaded thumbnail kept. The caller uploads a thumbnail, if one is
-    /// available, and passes it to [`Self::attach_thumb`].
+    /// uploaded thumbnail, stable id and pinned state kept. The caller uploads a
+    /// thumbnail, if one is available, and passes it to [`Self::attach_thumb`].
     pub fn push_image(&mut self, width: u32, height: u32, dib: Arc<[u8]>) -> u64 {
         let hash = fnv1a(&dib);
         if let Some(index) = self
@@ -153,12 +237,15 @@ impl ClipboardHistory {
             self.trim();
             return hash;
         }
+        let id = self.take_id();
         self.entries.push_front(ClipboardEntry::Image {
             width,
             height,
             thumb: None,
             dib,
             hash,
+            id,
+            pinned: false,
         });
         self.trim();
         hash
@@ -183,10 +270,48 @@ impl ClipboardHistory {
         }
     }
 
-    /// Change the retained-entry limit, trimming the oldest entries at once.
+    /// Flip the pin on the entry with `id`.
+    ///
+    /// A missing id is a no-op, so a press queued against an entry that Clear
+    /// removed changes nothing.
+    pub fn toggle_pin(&mut self, id: u64) {
+        for entry in &mut self.entries {
+            match entry {
+                ClipboardEntry::Text {
+                    id: entry_id,
+                    pinned,
+                    ..
+                }
+                | ClipboardEntry::Image {
+                    id: entry_id,
+                    pinned,
+                    ..
+                } if *entry_id == id => {
+                    *pinned = !*pinned;
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The newest `count` entries that match `filter`, newest first.
+    pub fn filtered(
+        &self,
+        filter: ClipboardFilter,
+        count: usize,
+    ) -> impl Iterator<Item = &ClipboardEntry> + '_ {
+        self.entries
+            .iter()
+            .filter(move |entry| filter.matches(entry))
+            .take(count)
+    }
+
+    /// Change the retained-entry limit, trimming the oldest unpinned entries at
+    /// once.
     pub fn set_limit(&mut self, limit: u16) {
         self.limit = usize::from(clamp_clipboard_limit(limit));
-        self.entries.truncate(self.limit);
+        self.trim_entries();
     }
 
     /// The configured retained-entry limit.
@@ -217,14 +342,36 @@ impl ClipboardHistory {
         self.entries.iter().take(count)
     }
 
-    /// Drop the oldest entries beyond the limit, then the oldest images beyond
-    /// the budget.
+    /// Reserve the next monotonic entry id.
+    fn take_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        id
+    }
+
+    /// Drop the oldest unpinned entries beyond the limit, then the oldest
+    /// pinned entries if the history is still over.
     fn trim(&mut self) {
-        self.entries.truncate(self.limit);
+        self.trim_entries();
         self.trim_images(IMAGE_BYTES_BUDGET);
     }
 
-    /// Drop the oldest images until their total bytes fit `budget`.
+    /// Drop the oldest unpinned entries until the count fits, then the oldest
+    /// pinned entries. Pinned entries are never exempt from the limit itself.
+    fn trim_entries(&mut self) {
+        while self.entries.len() > self.limit {
+            let Some(index) = self.entries.iter().rposition(|entry| !entry.is_pinned()) else {
+                break;
+            };
+            self.entries.remove(index);
+        }
+        while self.entries.len() > self.limit {
+            self.entries.pop_back();
+        }
+    }
+
+    /// Drop the oldest unpinned images until their total bytes fit `budget`,
+    /// then the oldest pinned images if it is still over.
     fn trim_images(&mut self, budget: usize) {
         let mut bytes = self
             .entries
@@ -232,10 +379,12 @@ impl ClipboardHistory {
             .map(ClipboardEntry::image_bytes)
             .sum::<usize>();
         while bytes > budget {
-            let Some(index) = self
+            let oldest_unpinned = self
                 .entries
                 .iter()
-                .rposition(|entry| matches!(entry, ClipboardEntry::Image { .. }))
+                .rposition(|entry| entry.is_image() && !entry.is_pinned());
+            let Some(index) =
+                oldest_unpinned.or_else(|| self.entries.iter().rposition(ClipboardEntry::is_image))
             else {
                 break;
             };
@@ -304,6 +453,14 @@ mod tests {
 
     fn image(_width: u32, _height: u32, fill: u8, len: usize) -> Arc<[u8]> {
         Arc::from(vec![fill; len])
+    }
+
+    fn id_of_text(history: &ClipboardHistory, text: &str) -> u64 {
+        history
+            .recent(history.len())
+            .find(|entry| entry.text() == Some(text))
+            .map(ClipboardEntry::id)
+            .expect("the pushed text is present")
     }
 
     #[test]
@@ -462,10 +619,7 @@ mod tests {
 
         let thumbnails = history
             .recent(2)
-            .map(|entry| match entry {
-                ClipboardEntry::Image { thumb, .. } => thumb.is_some(),
-                ClipboardEntry::Text(_) => false,
-            })
+            .map(|entry| entry.thumb().is_some())
             .collect::<Vec<_>>();
         assert_eq!(thumbnails, vec![false, true], "only the target image fills");
         assert_eq!(
@@ -475,5 +629,204 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![Some(other), Some(target)]
         );
+    }
+
+    #[test]
+    fn filter_selects_text_images_and_pinned_entries() {
+        let mut history = ClipboardHistory::default();
+        history.push(String::from("text one"));
+        let pinned_text = id_of_text(&history, "text one");
+        history.toggle_pin(pinned_text);
+        let image_hash = history.push_image(8, 8, image(8, 8, 1, 8));
+        history.push(String::from("text two"));
+
+        let all = history.filtered(ClipboardFilter::All, 10).count();
+        let text = history.filtered(ClipboardFilter::Text, 10).count();
+        let images = history.filtered(ClipboardFilter::Images, 10).count();
+        let pinned = history
+            .filtered(ClipboardFilter::Pinned, 10)
+            .collect::<Vec<_>>();
+
+        assert_eq!(all, 3);
+        assert_eq!(text, 2);
+        assert_eq!(images, 1);
+        assert_eq!(pinned.len(), 1, "only the pinned text matches");
+        assert_eq!(pinned[0].text(), Some("text one"));
+        assert_eq!(
+            history
+                .filtered(ClipboardFilter::Images, 10)
+                .next()
+                .and_then(|entry| entry.hash()),
+            Some(image_hash)
+        );
+        assert_eq!(
+            history.filtered(ClipboardFilter::All, 2).count(),
+            2,
+            "the count bounds the newest matches"
+        );
+    }
+
+    #[test]
+    fn pin_toggle_survives_a_new_push() {
+        let mut history = ClipboardHistory::default();
+        history.push(String::from("alpha"));
+        let id = id_of_text(&history, "alpha");
+        history.toggle_pin(id);
+        assert!(
+            history
+                .recent(1)
+                .next()
+                .expect("alpha is present")
+                .is_pinned()
+        );
+
+        history.push(String::from("beta"));
+        let alpha = history
+            .recent(2)
+            .find(|entry| entry.text() == Some("alpha"))
+            .expect("alpha survives a newer push");
+        assert_eq!(alpha.id(), id, "the id is stable across a new copy");
+        assert!(
+            alpha.is_pinned(),
+            "the pin follows the entry, not the index"
+        );
+
+        history.toggle_pin(id);
+        assert!(
+            !history
+                .recent(2)
+                .find(|entry| entry.text() == Some("alpha"))
+                .expect("alpha is present")
+                .is_pinned(),
+            "a second toggle unpins by the same stable id"
+        );
+        history.toggle_pin(999);
+        assert_eq!(history.len(), 2, "an unknown id changes nothing");
+    }
+
+    #[test]
+    fn eviction_prefers_unpinned_entries() {
+        let mut history = ClipboardHistory::default();
+        history.set_limit(10);
+        for index in 0..10 {
+            history.push(format!("item-{index}"));
+        }
+        let oldest_id = id_of_text(&history, "item-0");
+        history.toggle_pin(oldest_id);
+        history.push(String::from("item-10"));
+
+        assert_eq!(history.len(), 10, "the limit still caps the history");
+        assert!(
+            history
+                .recent(10)
+                .any(|entry| entry.text() == Some("item-0") && entry.is_pinned()),
+            "the pinned oldest entry survives eviction"
+        );
+        assert!(
+            !history
+                .recent(10)
+                .any(|entry| entry.text() == Some("item-1")),
+            "the oldest unpinned entry is dropped instead"
+        );
+
+        // Pinned entries are not exempt: once nothing unpinned is left, the
+        // oldest pinned entry goes too.
+        for entry in history.entries.iter_mut() {
+            match entry {
+                ClipboardEntry::Text { pinned, .. } | ClipboardEntry::Image { pinned, .. } => {
+                    *pinned = true;
+                }
+            }
+        }
+        // The public setter clamps to ten, so drive the internal limit directly
+        // to prove the rule when nothing unpinned is left.
+        history.limit = 9;
+        history.trim_entries();
+        assert_eq!(history.len(), 9, "the limit applies to pinned entries");
+        assert!(
+            !history
+                .recent(20)
+                .any(|entry| entry.text() == Some("item-0")),
+            "the oldest pinned entry is dropped once all are pinned"
+        );
+    }
+
+    #[test]
+    fn image_budget_prefers_unpinned_images() {
+        let mut history = ClipboardHistory::default();
+        let oldest = history.push_image(1, 1, image(1, 1, 1, 10));
+        let middle = history.push_image(2, 2, image(2, 2, 2, 10));
+        let newest = history.push_image(3, 3, image(3, 3, 3, 10));
+        let pinned_id = history
+            .recent(3)
+            .find(|entry| entry.hash() == Some(oldest))
+            .map(ClipboardEntry::id)
+            .expect("the oldest image is present");
+        history.toggle_pin(pinned_id);
+
+        history.trim_images(20);
+        let hashes = history
+            .recent(3)
+            .filter_map(ClipboardEntry::hash)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            hashes,
+            vec![newest, oldest],
+            "the middle unpinned image is dropped before the pinned oldest one"
+        );
+
+        history.trim_images(10);
+        assert_eq!(
+            history
+                .recent(3)
+                .filter_map(ClipboardEntry::hash)
+                .collect::<Vec<_>>(),
+            vec![oldest],
+            "the newer unpinned image goes before the pinned one"
+        );
+
+        history.trim_images(0);
+        assert_eq!(
+            history.len(),
+            0,
+            "pinned images are evicted once nothing else is left"
+        );
+        assert_ne!(middle, oldest, "the three fixture hashes are distinct");
+    }
+
+    #[test]
+    fn dedupe_keeps_the_pinned_state_and_id() {
+        let mut history = ClipboardHistory::default();
+        history.push(String::from("alpha"));
+        let text_id = id_of_text(&history, "alpha");
+        history.toggle_pin(text_id);
+
+        history.push(String::from("beta"));
+        history.push(String::from("alpha"));
+        let alpha = history
+            .recent(2)
+            .next()
+            .expect("the duplicate moved to the front");
+        assert_eq!(alpha.text(), Some("alpha"));
+        assert_eq!(alpha.id(), text_id, "the text id survives de-dupe");
+        assert!(alpha.is_pinned(), "the text pin survives de-dupe");
+
+        let first = history.push_image(4, 4, image(4, 4, 4, 8));
+        let image_id = history
+            .recent(history.len())
+            .find(|entry| entry.hash() == Some(first))
+            .map(ClipboardEntry::id)
+            .expect("the image is present");
+        history.toggle_pin(image_id);
+        history.push_image(8, 8, image(8, 8, 8, 8));
+        history.push_image(4, 4, image(4, 4, 4, 8));
+
+        let image_entry = history
+            .recent(1)
+            .next()
+            .expect("the duplicate image moved to the front");
+        assert_eq!(image_entry.hash(), Some(first));
+        assert_eq!(image_entry.id(), image_id, "the image id survives de-dupe");
+        assert!(image_entry.is_pinned(), "the image pin survives de-dupe");
     }
 }

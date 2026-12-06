@@ -205,9 +205,9 @@ const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-pins",
         title: "Pinned snippets",
-        description: "Pinned snippet store not built",
-        synonyms: &["pins", "snippets", "favourites"],
-        keywords: &["clipboard"],
+        description: "Kept in memory until the app exits",
+        synonyms: &["pins", "snippets", "favourites", "pinned", "filter"],
+        keywords: &["clipboard", "pin", "pinned", "filter"],
     },
 ];
 
@@ -567,11 +567,12 @@ fn clipboard(state: &SettingsWindowState) -> El {
             )],
         ))
         .child(section(
-            "Not built",
-            vec![unavailable_row(
+            "Memory",
+            vec![status_row(
                 "clipboard-pins",
                 "Pinned snippets",
-                "Pinned snippet store not built",
+                "Kept in memory until the app exits",
+                "Available",
             )],
         ))
 }

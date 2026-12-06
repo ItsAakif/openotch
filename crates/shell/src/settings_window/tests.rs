@@ -476,7 +476,8 @@ fn clipboard_page_has_a_ten_to_two_hundred_stepper_and_disabled_clear() {
         &rt,
         "Captured with bounded thumbnails; copy keeps the original pixels"
     ));
-    assert!(has_text(&rt, "Pinned snippet store not built"));
+    assert!(has_text(&rt, "Pinned snippets"));
+    assert!(has_text(&rt, "Kept in memory until the app exits"));
 }
 
 #[test]

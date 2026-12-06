@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
-use crate::clipboard::{ClipboardCount, ClipboardHistory};
+use crate::clipboard::{ClipboardCount, ClipboardFilter, ClipboardHistory};
 use crate::config::OpenTrigger;
 use crate::media::MediaState;
 use crate::system::SystemState;
@@ -307,6 +307,8 @@ pub struct NotchState {
     pub timer: TimerState,
     /// The text clipboard history shown in the Clipboard tab.
     pub clipboard: ClipboardHistory,
+    /// Which clipboard filter the Clipboard tab shows.
+    pub clipboard_filter: ClipboardFilter,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
     /// The pending scrub target as a `0.0..=1.0` fraction of the track.
@@ -388,6 +390,7 @@ impl Default for NotchState {
             clock_second: 0,
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
+            clipboard_filter: ClipboardFilter::default(),
             media: MediaState::default(),
             media_scrub: None,
             art_cache: None,
@@ -980,6 +983,7 @@ fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
     state.pinned = false;
     state.panel = PanelTab::Clipboard;
     state.clipboard.clear();
+    state.clipboard_filter = ClipboardFilter::All;
     state.clock_label = "9:41".to_string();
     state.clock_hhmm = u16::MAX;
 
@@ -994,6 +998,34 @@ fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
         .clipboard
         .push_image(1920, 1080, Arc::from(vec![0x22u8; 96]));
     state.clipboard.attach_thumb(newer, thumb);
+    state.art_cache = Some(cache);
+}
+
+/// Configure one headless clipboard scene with a pinned image and two text
+/// entries, showing only the pinned image under the Pinned filter.
+fn clipboard_pinned_scene(state: &mut NotchState, shape: Shape) {
+    state.shape = shape;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.panel = PanelTab::Clipboard;
+    state.clipboard.clear();
+    state.clipboard_filter = ClipboardFilter::Pinned;
+    state.clock_label = "9:41".to_string();
+    state.clock_hhmm = u16::MAX;
+
+    let cache = ArtworkCache::detached();
+    let (width, height, rgba, _accent) = media_fixture_rgba();
+    let thumb = cache.upload(width, height, rgba);
+    state.clipboard.push(String::from("Roadmap notes"));
+    state.clipboard.push(String::from("Design tokens"));
+    let pinned = state
+        .clipboard
+        .push_image(1920, 1080, Arc::from(vec![0x33u8; 96]));
+    state.clipboard.attach_thumb(pinned, thumb);
+    let newest_id = state.clipboard.recent(1).next().map(|entry| entry.id());
+    if let Some(id) = newest_id {
+        state.clipboard.toggle_pin(id);
+    }
     state.art_cache = Some(cache);
 }
 
@@ -1079,6 +1111,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.pinned = false;
                 s.panel = PanelTab::Clipboard;
                 s.clipboard.clear();
+                s.clipboard_filter = ClipboardFilter::All;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -1088,6 +1121,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.pinned = false;
                 s.panel = PanelTab::Clipboard;
                 s.clipboard.clear();
+                s.clipboard_filter = ClipboardFilter::All;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -1096,6 +1130,12 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("island-clipboard-images", |s| {
                 clipboard_images_scene(s, Shape::Island);
+            }),
+            ("notch-clipboard-pinned", |s| {
+                clipboard_pinned_scene(s, Shape::Notch);
+            }),
+            ("island-clipboard-pinned", |s| {
+                clipboard_pinned_scene(s, Shape::Island);
             }),
             ("notch-media", |s| {
                 s.shape = Shape::Notch;
@@ -2189,7 +2229,7 @@ mod tests {
         let key = format!("clipboard-{index}");
         rt.elements()
             .into_iter()
-            .find(|element| element.key.as_deref() == Some(key.as_str()))
+            .find(|element| !element.exiting && element.key.as_deref() == Some(key.as_str()))
             .and_then(|element| element.text)
     }
 
@@ -2318,6 +2358,107 @@ mod tests {
         }
         assert!(rx.try_recv().is_err(), "one press sends one message");
         assert!(!rt.state.pinned, "a row press must not pin the shape");
+    }
+
+    #[test]
+    fn clipboard_pin_button_toggles_without_copying() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            clipboard_copy_tx: Some(tx),
+            ..Default::default()
+        };
+        state.clipboard.push(String::from("older"));
+        state.clipboard.push(String::from("newest"));
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let pin = element(&rt, "clipboard-pin-0").expect("the newest row has a pin");
+        assert_eq!(pin.role, "button");
+        assert_eq!(pin.label.as_deref(), Some("Pin"));
+        assert!(pin.focusable, "the pin takes focus");
+
+        press(&mut rt, "clipboard-pin-0");
+        assert!(
+            rx.try_recv().is_err(),
+            "a pin press must not copy the entry"
+        );
+        assert!(
+            rt.state
+                .clipboard
+                .recent(1)
+                .next()
+                .expect("the newest entry is present")
+                .is_pinned(),
+            "the pin press toggles the entry"
+        );
+
+        // A newer copy arrives: the pinned entry keeps its pin and stable id.
+        rt.state.clipboard.push(String::from("newer"));
+        rt.invalidate();
+        rt.frame(0.0);
+        let pinned = rt
+            .state
+            .clipboard
+            .recent(3)
+            .find(|entry| entry.text() == Some("newest"))
+            .expect("the pinned entry survives a newer copy");
+        assert!(pinned.is_pinned(), "the pin survives another copy");
+        assert_eq!(
+            pinned.id(),
+            rt.state
+                .clipboard
+                .recent(3)
+                .find(|entry| entry.text() == Some("newest"))
+                .expect("the pinned entry is present")
+                .id(),
+            "the pin keeps targeting the same stable id"
+        );
+        let moved = element(&rt, "clipboard-pin-1").expect("the pinned row moved down");
+        assert_eq!(moved.label.as_deref(), Some("Unpin"));
+    }
+
+    #[test]
+    fn clipboard_filter_chips_select_and_explain_an_empty_filter() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            ..Default::default()
+        };
+        state.clipboard.push(String::from("only text"));
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        for key in [
+            "clipboard-filter-all",
+            "clipboard-filter-text",
+            "clipboard-filter-images",
+            "clipboard-filter-pinned",
+        ] {
+            let chip = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
+            assert_eq!(chip.role, "button");
+            assert!(chip.focusable, "{key} takes focus");
+        }
+        assert_eq!(
+            element(&rt, "clipboard-filter-all").map(|chip| chip.fill),
+            Some(tokens::PILL_BONE),
+            "All starts selected on the neutral bone fill"
+        );
+
+        press(&mut rt, "clipboard-filter-images");
+        assert_eq!(rt.state.clipboard_filter, ClipboardFilter::Images);
+        assert!(
+            has_text(&rt, "Nothing in this filter"),
+            "an empty type filter says so"
+        );
+        assert_eq!(clipboard_row(&rt, 0), None, "the text row is filtered out");
+
+        press(&mut rt, "clipboard-filter-all");
+        assert_eq!(rt.state.clipboard_filter, ClipboardFilter::All);
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("only text"));
     }
 
     /// The text of the element keyed `key`, if it is mounted.
