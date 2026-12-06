@@ -339,6 +339,8 @@ pub struct NotchState {
     /// Shared count of live clipboard entries for the settings page. `None`
     /// headless, where the history starts empty.
     pub clipboard_count: ClipboardCount,
+    /// Forwards a clipboard row press to the copy worker; `None` headless.
+    pub clipboard_copy_tx: Option<Sender<String>>,
     /// Forwards media commands to the worker; `None` in headless runs.
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Forwards audio commands to the worker; `None` when it could not start.
@@ -391,6 +393,7 @@ impl Default for NotchState {
             settings: Settings::default(),
             settings_tx: None,
             clipboard_count: ClipboardCount::default(),
+            clipboard_copy_tx: None,
             media_tx: None,
             audio_tx: None,
             brightness_tx: None,
@@ -2147,6 +2150,36 @@ mod tests {
         rt.frame(0.0);
         assert_eq!(rt.state.panel, PanelTab::Timer);
         assert!(rt.find("timer-value").is_some());
+    }
+
+    #[test]
+    fn clipboard_row_press_sends_one_copy_message_with_the_entry_text() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            clipboard_copy_tx: Some(tx),
+            ..Default::default()
+        };
+        // Newest first: row 0 is "newest" and row 1 is "older".
+        state.clipboard.push(String::from("older"));
+        state.clipboard.push(String::from("newest"));
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let row = element(&rt, "clipboard-row-0").expect("the newest row must mount");
+        assert_eq!(row.role, "button", "a clipboard row is a button");
+        assert!(row.focusable, "a clipboard row takes focus");
+
+        press(&mut rt, "clipboard-row-0");
+        match rx.try_recv() {
+            Ok(text) => assert_eq!(text, "newest", "the row copies its own entry text"),
+            other => panic!("a row press must send its entry text, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "one press sends one message");
+        assert!(!rt.state.pinned, "a row press must not pin the shape");
+        assert_eq!(rt.state.panel, PanelTab::Clipboard);
     }
 
     /// The text of the element keyed `key`, if it is mounted.

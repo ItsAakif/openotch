@@ -10,19 +10,25 @@
 //! The watcher is text-only and memory-only: it never writes the clipboard and
 //! never touches the disk. Text is capped at [`MAX_TEXT_CHARS`] and empty text is
 //! skipped. There is no per-event logging; a closed receiver stops the thread.
+//!
+//! The same module owns the copy worker behind [`ClipboardService::start_copy`].
+//! Its thread replaces the clipboard's `CF_UNICODETEXT` once per message and
+//! stops when the sender is dropped; it never polls.
 #![allow(unsafe_code)]
 
 use std::fmt;
 use std::mem::size_of;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 
-use windows_sys::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, GetClipboardData, IsClipboardFormatAvailable,
-    OpenClipboard, RemoveClipboardFormatListener,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
+    IsClipboardFormatAvailable, OpenClipboard, RemoveClipboardFormatListener, SetClipboardData,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
     MSG, RegisterClassW, TranslateMessage, WM_CLIPBOARDUPDATE, WNDCLASSW,
@@ -45,10 +51,10 @@ const MAX_TEXT_CHARS: usize = 16_384;
 /// process.
 const CLASS_NAME: &str = "OpenotchClipboardWatcher";
 
-/// Why the clipboard watcher could not start.
+/// Why a clipboard worker could not start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardError {
-    /// The watcher thread could not be spawned.
+    /// A clipboard thread could not be spawned.
     Spawn,
     /// The message-only window class or window could not be created.
     Window,
@@ -94,6 +100,122 @@ pub fn watch(sender: Sender<String>) -> Result<(), ClipboardError> {
         Ok(result) => result,
         Err(_) => Err(ClipboardError::Spawn),
     }
+}
+
+/// Starts the clipboard copy worker.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ClipboardService;
+
+impl ClipboardService {
+    /// Start the copy worker and return its text channel.
+    ///
+    /// Each `String` sent on the channel replaces the clipboard's
+    /// `CF_UNICODETEXT`. The worker stops when the sender is dropped, and it
+    /// never polls.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClipboardError::Spawn`] when the worker thread cannot start.
+    pub fn start_copy() -> Result<Sender<String>, ClipboardError> {
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name(String::from("openotch-clipboard-copy"))
+            .spawn(move || run_copy(rx));
+        if spawned.is_err() {
+            return Err(ClipboardError::Spawn);
+        }
+        // The join handle is dropped on purpose: the worker is stopped by
+        // dropping the sender.
+        Ok(tx)
+    }
+}
+
+/// Write each received string to the clipboard until the channel closes.
+fn run_copy(messages: Receiver<String>) {
+    while let Ok(text) = messages.recv() {
+        write_clipboard_text(&text);
+    }
+}
+
+/// Replace `CF_UNICODETEXT` with `text`.
+///
+/// A failure at any step frees the allocated `HGLOBAL` when one exists and
+/// closes the clipboard when it was opened; nothing panics and nothing leaks.
+fn write_clipboard_text(text: &str) {
+    let utf16 = utf16_bytes(text);
+    // The allocation holds the UTF-16 units plus one NUL terminator.
+    let bytes = (utf16.len() + 1) * size_of::<u16>();
+
+    // SAFETY: a null owner associates the open clipboard with this task.
+    if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
+        return;
+    }
+
+    // SAFETY: the clipboard is open on this thread; this frees the previous
+    // contents and assigns ownership to this task.
+    if unsafe { EmptyClipboard() } == 0 {
+        // SAFETY: the clipboard is open on this thread.
+        unsafe {
+            let _ = CloseClipboard();
+        }
+        return;
+    }
+
+    // SAFETY: `GMEM_MOVEABLE` asks for movable global memory; `bytes` is at
+    // least the size of the terminator, so the allocation size is non-zero.
+    let handle = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes) };
+    if handle.is_null() {
+        // SAFETY: the clipboard is open on this thread.
+        unsafe {
+            let _ = CloseClipboard();
+        }
+        return;
+    }
+
+    // SAFETY: `handle` is a live movable `HGLOBAL` just allocated above.
+    let pointer = unsafe { GlobalLock(handle) } as *mut u16;
+    if pointer.is_null() {
+        // SAFETY: `handle` is owned here and is not yet on the clipboard.
+        unsafe {
+            let _ = GlobalFree(handle);
+            let _ = CloseClipboard();
+        }
+        return;
+    }
+
+    // SAFETY: the lock grants access to at least `bytes` bytes; copy the units
+    // and append the single NUL terminator that `CF_UNICODETEXT` requires.
+    unsafe {
+        std::ptr::copy_nonoverlapping(utf16.as_ptr(), pointer, utf16.len());
+        *pointer.add(utf16.len()) = 0;
+    }
+
+    // SAFETY: `handle` is the live movable `HGLOBAL` locked above. `GlobalUnlock`
+    // returns zero both on the successful final unlock and on failure, so its
+    // result is intentionally ignored.
+    unsafe {
+        let _ = GlobalUnlock(handle);
+    }
+
+    // SAFETY: `CF_UNICODETEXT` with a movable `HGLOBAL` holding a null-terminated
+    // UTF-16 string. On success the system owns `handle`.
+    let stored = unsafe { SetClipboardData(CF_UNICODETEXT, handle) };
+    if stored.is_null() {
+        // SAFETY: `SetClipboardData` failed, so `handle` is still owned here.
+        unsafe {
+            let _ = GlobalFree(handle);
+        }
+    }
+
+    // SAFETY: the clipboard is open on this thread.
+    unsafe {
+        let _ = CloseClipboard();
+    }
+}
+
+/// Encode `text` as UTF-16 code units, without a NUL terminator.
+fn utf16_bytes(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
 }
 
 /// Create the message-only window, add the listener and pump messages.
@@ -272,6 +394,17 @@ mod tests {
     fn wide_appends_a_nul_terminator() {
         let encoded = wide("ab");
         assert_eq!(encoded, vec![b'a' as u16, b'b' as u16, 0]);
+    }
+
+    #[test]
+    fn utf16_bytes_encodes_without_a_terminator() {
+        assert_eq!(utf16_bytes("ab"), vec![b'a' as u16, b'b' as u16]);
+        assert_eq!(utf16_bytes(""), Vec::<u16>::new());
+        assert_eq!(
+            utf16_bytes("\u{1F600}"),
+            vec![0xD83D, 0xDE00],
+            "a supplementary code point becomes a surrogate pair"
+        );
     }
 
     #[test]

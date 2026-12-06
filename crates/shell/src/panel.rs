@@ -307,8 +307,11 @@ fn clipboard_panel(state: &NotchState) -> El {
 
     let mut rows = col().gap(tokens::LIST_ROW_GAP).w_full();
     for (index, entry) in state.clipboard.recent(CLIPBOARD_ROWS).enumerate() {
+        // The press closure is `'static`, so it owns a copy of the entry text.
+        let press_text = entry.to_string();
         rows = rows.child(
             row()
+                .key(format!("clipboard-row-{index}"))
                 .w_full()
                 .min_h(tokens::LIST_ROW_HEIGHT)
                 .padding(tokens::CONTROL_PADDING)
@@ -318,6 +321,17 @@ fn clipboard_panel(state: &NotchState) -> El {
                 .hover(tokens::TILE_HOVER)
                 .hover_motion(motion::SNAPPY, motion::SNAPPY)
                 .items_center()
+                .role("button")
+                .focusable(true)
+                .on_press(move |s: &mut NotchState| {
+                    if let Some(tx) = &s.clipboard_copy_tx {
+                        // A closed worker leaves the history intact; the press is
+                        // inert then instead of raising an error.
+                        let _ = tx.send(press_text.clone());
+                    }
+                })
+                .press_motion(motion::SNAPPY, motion::SNAPPY)
+                .press_scale(tokens::PRESS_SCALE)
                 .child(components::small_icon_chip(
                     &icons::CLIPBOARD,
                     tokens::ACCENT_BLUE,

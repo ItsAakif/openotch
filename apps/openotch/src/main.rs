@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use openotch_platform::instance;
-use openotch_platform::{accent, appbar, audio, brightness, media, store};
+use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, store};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, app_spec, settings_window, view,
@@ -271,6 +271,15 @@ fn live_window(
     };
     let settings_tx = spawn_settings_writer();
     let clipboard_count = ClipboardCount::new();
+    // Live-only clipboard copy worker. Headless runs start nothing, so a row
+    // press never touches the real clipboard in tests.
+    let clipboard_copy_tx = match clipboard::ClipboardService::start_copy() {
+        Ok(tx) => Some(tx),
+        Err(error) => {
+            eprintln!("openotch: clipboard copy worker unavailable: {error}");
+            None
+        }
+    };
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
@@ -283,6 +292,7 @@ fn live_window(
         brightness_tx: brightness_service.as_ref().map(|(tx, _)| tx.clone()),
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
+        clipboard_copy_tx,
         ..NotchState::default()
     };
     state.apply_settings(&settings);
