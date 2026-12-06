@@ -152,8 +152,8 @@ fn tab_rail(state: &NotchState) -> El {
 
 /// The shared rail shell: a full-width tablist laid out left to right.
 ///
-/// The gear follows the last tab at the same gap, then a hairline divider; a
-/// flexible spacer takes the remaining width so the tabs stay left-aligned.
+/// A hairline divider follows the last tab, then the gear sits at the same gap;
+/// a flexible spacer takes the remaining width so the tabs stay left-aligned.
 fn rail_shell(height: f32, gap: f32) -> El {
     row()
         .w_full()
@@ -178,7 +178,8 @@ fn rail_tail() -> El {
     el().grow(1.0).min_w(0.0)
 }
 
-/// The Material rail: six 34 pt tabs with 8 pt gaps, then the gear.
+/// The Material rail: seven 34 pt tabs with 8 pt gaps, then the divider and the
+/// gear.
 fn material_rail(state: &NotchState) -> El {
     let mut tabs = row().gap(tokens::TAB_GAP).items_center();
     for (key, glyph, label, tab) in [
@@ -215,29 +216,30 @@ fn material_rail(state: &NotchState) -> El {
     }
     rail_shell(tokens::TAB_BUTTON_HEIGHT, tokens::TAB_GAP)
         .child(tabs)
-        .child(material_settings_button())
         .child(rail_divider())
+        .child(material_settings_button())
         .child(rail_tail())
 }
 
-/// The iOS rail: eleven 30 pt targets with 6 pt gaps, then the gear.
+/// The iOS rail: Music first, then Clock, and ten more 30 pt targets with 6 pt
+/// gaps; a divider then the gear closes the row.
 ///
 /// Twelve 34 pt targets with 8 pt gaps need 496 pt, more than the 464 pt
-/// content width, so the measured fallback is 12 * 30 + 11 * 6 = 426 pt.
+/// content width, so the measured fallback is 12 * 30 + 12 * 6 + 1 = 433 pt.
 fn ios_rail(state: &NotchState) -> El {
     let mut tabs = row().gap(tokens::IOS_TAB_GAP).items_center();
     for (key, glyph, label, tab) in [
-        (
-            "tab-timer",
-            &icons_ios::CLOCK_ICON,
-            "Clock",
-            PanelTab::Timer,
-        ),
         (
             "tab-media",
             &icons_ios::MUSIC_ICON,
             "Music",
             PanelTab::Media,
+        ),
+        (
+            "tab-timer",
+            &icons_ios::CLOCK_ICON,
+            "Clock",
+            PanelTab::Timer,
         ),
         (
             "tab-globe",
@@ -293,8 +295,8 @@ fn ios_rail(state: &NotchState) -> El {
     }
     rail_shell(tokens::IOS_TAB_BUTTON_HEIGHT, tokens::IOS_TAB_GAP)
         .child(tabs)
-        .child(ios_settings_button())
         .child(rail_divider())
+        .child(ios_settings_button())
         .child(rail_tail())
 }
 

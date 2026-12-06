@@ -140,6 +140,18 @@ impl PanelTab {
             _ => None,
         }
     }
+
+    /// The tool a theme opens on when no tool has been remembered.
+    ///
+    /// Material opens on its first rail entry, Timer. iOS opens on Music, the
+    /// first entry of its rail. The persisted default name stays `"timer"`; the
+    /// mapping happens when settings are applied, so Material keeps its order.
+    pub const fn default_for(theme: Theme) -> Self {
+        match theme {
+            Theme::Ios => PanelTab::Media,
+            Theme::Material => PanelTab::Timer,
+        }
+    }
 }
 
 /// The remembered tool shared by the notch and the settings window.
@@ -451,7 +463,7 @@ impl Default for NotchState {
             brightness: BrightnessSnapshot::empty(),
             radios: RadioSnapshot::empty(),
             calculator: CalculatorState::default(),
-            panel: PanelTab::default(),
+            panel: PanelTab::default_for(Theme::default()),
             settings: Settings::default(),
             settings_tx: None,
             clipboard_count: ClipboardCount::default(),
@@ -489,15 +501,21 @@ impl NotchState {
         self.clock_seconds = settings.clock_seconds;
         self.clipboard_limit = settings.clipboard_limit;
         self.media_progress = settings.media_progress;
-        self.last_tool
-            .set(PanelTab::from_key(&settings.last_tool).unwrap_or_default());
+        // The persisted default name is "timer". Mapping that default through
+        // the theme gives Material Timer and iOS Music; any explicit non-default
+        // tool still wins, so a remembered choice is never overridden.
+        let stored = PanelTab::from_key(&settings.last_tool).unwrap_or_default();
+        let tab = if stored == PanelTab::Timer {
+            PanelTab::default_for(settings.theme)
+        } else {
+            stored
+        };
+        self.last_tool.set(tab);
         self.clipboard.set_limit(settings.clipboard_limit);
         self.settings.clone_from(settings);
         // Force the next poll to rebuild the clock text with or without seconds.
         self.clock_hhmm = u16::MAX;
-        if settings.remember_last_tool
-            && let Some(tab) = PanelTab::from_key(&settings.last_tool)
-        {
+        if settings.remember_last_tool {
             self.panel = tab;
         }
     }
@@ -1871,6 +1889,7 @@ mod tests {
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
+                panel: PanelTab::Timer,
                 ..Default::default()
             },
             view,
@@ -1896,6 +1915,7 @@ mod tests {
         App::new(app_spec())
             .init(|| NotchState {
                 visibility: Visibility::Open,
+                panel: PanelTab::Timer,
                 ..NotchState::default()
             })
             .headless_runtime(viewport, Env::new(true, 1.0))
@@ -2424,6 +2444,7 @@ mod tests {
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
+                panel: PanelTab::Timer,
                 ..Default::default()
             },
             view,
@@ -3333,7 +3354,11 @@ mod tests {
     #[test]
     fn apply_settings_restores_the_last_tool_and_clipboard_limit() {
         let mut state = NotchState::default();
-        assert_eq!(state.panel, PanelTab::Timer);
+        assert_eq!(
+            state.panel,
+            PanelTab::Media,
+            "the iOS shell opens on Music by default"
+        );
         let settings = Settings {
             remember_last_tool: true,
             last_tool: String::from("media"),
@@ -3355,6 +3380,49 @@ mod tests {
             10,
             "the boot limit trims the history"
         );
+    }
+
+    #[test]
+    fn the_default_tool_maps_through_the_theme() {
+        assert_eq!(
+            PanelTab::default_for(Theme::Ios),
+            PanelTab::Media,
+            "iOS opens on Music, its first rail entry"
+        );
+        assert_eq!(
+            PanelTab::default_for(Theme::Material),
+            PanelTab::Timer,
+            "Material opens on Timer, its first rail entry"
+        );
+
+        // The persisted default name stays "timer"; the iOS mapping turns it
+        // into Music, while Material keeps Timer.
+        let mut state = NotchState::default();
+        state.apply_settings(&Settings::default());
+        assert_eq!(
+            state.panel,
+            PanelTab::Media,
+            "iOS maps the default to Music"
+        );
+
+        let mut material = NotchState::default();
+        material.apply_settings(&Settings {
+            theme: Theme::Material,
+            ..Settings::default()
+        });
+        assert_eq!(
+            material.panel,
+            PanelTab::Timer,
+            "Material maps the default to Timer"
+        );
+
+        // A remembered non-default tool is never overridden.
+        let mut remembered = NotchState::default();
+        remembered.apply_settings(&Settings {
+            last_tool: String::from("clipboard"),
+            ..Settings::default()
+        });
+        assert_eq!(remembered.panel, PanelTab::Clipboard);
     }
 
     #[test]

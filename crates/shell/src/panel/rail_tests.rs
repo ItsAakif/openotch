@@ -34,8 +34,8 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
     });
 
     let keys = [
-        "tab-timer",
         "tab-media",
+        "tab-timer",
         "tab-globe",
         "tab-notifications",
         "tab-folder",
@@ -72,8 +72,19 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
         "rail width {} must span the {content_width} pt content width",
         rail.rect[2]
     );
-    // Twelve 30 pt targets with eleven 6 pt gaps, plus the divider and its gap,
-    // need 433 of the 464 pt rail.
+    // Music is the first rail entry and Clock the second, so the iOS default
+    // opens on Media while the clock keeps the second slot.
+    let music = element(&rt, "tab-media");
+    let clock = element(&rt, "tab-timer");
+    assert!(
+        music.rect[0] < clock.rect[0],
+        "Music must sit before Clock, got Music {:?} Clock {:?}",
+        music.rect,
+        clock.rect
+    );
+
+    // Twelve 30 pt targets, twelve 6 pt gaps (ten between tabs and one either
+    // side of the divider), plus the divider, need 433 of the 464 pt rail.
     let needed = 12.0 * tokens::IOS_TAB_BUTTON_WIDTH
         + 12.0 * tokens::IOS_TAB_GAP
         + tokens::RAIL_DIVIDER_WIDTH;
@@ -83,21 +94,21 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
     );
     assert!((total - 11.0 * tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5);
 
-    // The gear follows the last tab at the rail gap; the divider follows the
-    // gear at the same gap, and the flexible tail takes the rest of the width.
+    // The divider follows the last tab at the rail gap, the gear follows the
+    // divider at the same gap, and the flexible tail takes the rest.
     let last = element(&rt, "tab-headphones");
-    let gear = element(&rt, "open-settings");
     let divider = element(&rt, "rail-divider");
-    let gear_gap = gear.rect[0] - (last.rect[0] + last.rect[2]);
-    assert!(
-        (gear_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
-        "the gear sits {gear_gap} pt after the last tab, want {}",
-        tokens::IOS_TAB_GAP
-    );
-    let divider_gap = divider.rect[0] - (gear.rect[0] + gear.rect[2]);
+    let gear = element(&rt, "open-settings");
+    let divider_gap = divider.rect[0] - (last.rect[0] + last.rect[2]);
     assert!(
         (divider_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
-        "the divider sits {divider_gap} pt after the gear, want {}",
+        "the divider sits {divider_gap} pt after the last tab, want {}",
+        tokens::IOS_TAB_GAP
+    );
+    let gear_gap = gear.rect[0] - (divider.rect[0] + divider.rect[2]);
+    assert!(
+        (gear_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
+        "the gear sits {gear_gap} pt after the divider, want {}",
         tokens::IOS_TAB_GAP
     );
     assert!(
@@ -107,8 +118,8 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
         tokens::RAIL_DIVIDER_WIDTH
     );
     assert!(
-        divider.rect[0] + divider.rect[2] < rail.rect[0] + rail.rect[2],
-        "the divider must leave the remaining rail width to its right"
+        gear.rect[0] + gear.rect[2] < rail.rect[0] + rail.rect[2],
+        "the gear is the last control before the tail"
     );
 
     // The row is centred on the rail and each tab glyph in it.
@@ -163,6 +174,24 @@ fn material_theme_keeps_the_seven_tab_rail() {
             && (tab.rect[3] - tokens::TAB_BUTTON_HEIGHT).abs() < 0.5,
         "the Material rail keeps 34 pt targets, got {:?}",
         tab.rect
+    );
+}
+
+#[test]
+fn ios_open_starts_on_music() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        ..Default::default()
+    });
+    assert_eq!(
+        rt.state.panel,
+        PanelTab::Media,
+        "iOS opens on Music, not the second-slot Clock"
+    );
+    assert!(has_text(&rt, "Nothing playing"), "the Music pane mounts");
+    assert!(
+        rt.find("timer-value").is_none(),
+        "the Clock pane is not the default"
     );
 }
 
