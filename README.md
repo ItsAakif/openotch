@@ -14,9 +14,9 @@ Click any image to open the full-size render.
 |---|---|
 | [![Media tab](shots/notch-media-playing.png)](shots/notch-media-playing.png) | [![Controls tab](shots/notch-controls-radio.png)](shots/notch-controls-radio.png) |
 
-| Settings | Timer |
+| Clipboard | Settings |
 |---|---|
-| [![Settings window](shots/settings-general.png)](shots/settings-general.png) | [![Timer tab](shots/island-open.png)](shots/island-open.png) |
+| [![Clipboard tab](shots/notch-clipboard-images.png)](shots/notch-clipboard-images.png) | [![Settings window](shots/settings-general.png)](shots/settings-general.png) |
 
 ## What it does
 
