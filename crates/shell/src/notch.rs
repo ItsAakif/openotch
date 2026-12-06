@@ -563,18 +563,19 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 /// seconds rather than spinning on the boundary.
 ///
 /// While the Media tab is open and a worker is connected, a `Refresh` is sent at
-/// most once per second and the next second is armed. Any other tab arms no
-/// media wake, so an idle panel still does no periodic media work.
+/// most once per second and the next second is armed. A collapsed surface, or
+/// any other tab, arms no media wake, so an idle overlay still does no periodic
+/// media work.
 ///
 /// While the Controls tab is open and an audio worker is connected, the mute
-/// state is refreshed at most once per second and the next second is armed. Any
-/// other tab arms no audio wake. A connected brightness worker follows the same
-/// rule, so the Controls tab reads the display once a second and no other tab
-/// arms a brightness wake.
+/// state is refreshed at most once per second and the next second is armed. A
+/// collapsed surface, or any other tab, arms no audio wake. A connected
+/// brightness worker follows the same rule, so the Controls tab reads the
+/// display once a second and no other tab arms a brightness wake.
 ///
 /// While the System tab is open, the in-state sampler takes one reading at most
-/// once per second and the next second is armed. Every other tab samples
-/// nothing, and headless runs return before any OS read.
+/// once per second and the next second is armed. A collapsed surface, or any
+/// other tab, samples nothing, and headless runs return before any OS read.
 pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
@@ -597,7 +598,8 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         };
         tx.wake_after(Duration::from_secs_f64(seconds.max(0.001)));
     }
-    if state.panel == PanelTab::Media
+    if state.visibility == Visibility::Open
+        && state.panel == PanelTab::Media
         && let Some(media_tx) = &state.media_tx
     {
         if t >= state.media_next_refresh {
@@ -609,7 +611,7 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
             (state.media_next_refresh - t).max(0.001),
         ));
     }
-    if state.panel == PanelTab::System {
+    if state.visibility == Visibility::Open && state.panel == PanelTab::System {
         if t >= state.system_next_sample {
             changed |= state.system.sample();
             state.system_next_sample = t + 1.0;
@@ -618,7 +620,8 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
             (state.system_next_sample - t).max(0.001),
         ));
     }
-    if state.panel == PanelTab::Controls
+    if state.visibility == Visibility::Open
+        && state.panel == PanelTab::Controls
         && let Some(audio_tx) = &state.audio_tx
     {
         if t >= state.audio_next_refresh {
@@ -630,7 +633,8 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
             (state.audio_next_refresh - t).max(0.001),
         ));
     }
-    if state.panel == PanelTab::Controls
+    if state.visibility == Visibility::Open
+        && state.panel == PanelTab::Controls
         && let Some(brightness_tx) = &state.brightness_tx
     {
         if t >= state.brightness_next_refresh {
@@ -2803,5 +2807,135 @@ mod tests {
         assert_eq!(state.visibility, Visibility::Open);
         assert!(step(&mut state, NotchEvent::Hover(false)));
         assert_eq!(state.visibility, Visibility::Collapsed);
+    }
+
+    /// A state with live reader channels attached, so a test can prove exactly
+    /// which tab `poll` refreshed.
+    fn reader_state(
+        visibility: Visibility,
+        panel: PanelTab,
+    ) -> (
+        NotchState,
+        std::sync::mpsc::Receiver<MediaCommand>,
+        std::sync::mpsc::Receiver<AudioCommand>,
+        std::sync::mpsc::Receiver<BrightnessCommand>,
+    ) {
+        let (media_tx, media_rx) = std::sync::mpsc::channel();
+        let (audio_tx, audio_rx) = std::sync::mpsc::channel();
+        let (brightness_tx, brightness_rx) = std::sync::mpsc::channel();
+        let state = NotchState {
+            visibility,
+            panel,
+            media_tx: Some(media_tx),
+            audio_tx: Some(audio_tx),
+            brightness_tx: Some(brightness_tx),
+            ..Default::default()
+        };
+        (state, media_rx, audio_rx, brightness_rx)
+    }
+
+    #[test]
+    fn collapsed_tabs_send_no_reader_command_and_arm_no_refresh() {
+        for panel in [PanelTab::Media, PanelTab::System, PanelTab::Controls] {
+            let (mut state, media_rx, audio_rx, brightness_rx) =
+                reader_state(Visibility::Collapsed, panel);
+            let mut tx = Tx::default();
+            poll(&mut state, 0.0, &mut tx);
+
+            assert!(
+                media_rx.try_recv().is_err(),
+                "{panel:?} collapsed must not wake the media worker"
+            );
+            assert!(
+                audio_rx.try_recv().is_err(),
+                "{panel:?} collapsed must not wake the audio worker"
+            );
+            assert!(
+                brightness_rx.try_recv().is_err(),
+                "{panel:?} collapsed must not wake the brightness worker"
+            );
+            assert_eq!(
+                state.media_next_refresh, 0.0,
+                "{panel:?} collapsed must not move the media deadline"
+            );
+            assert_eq!(
+                state.audio_next_refresh, 0.0,
+                "{panel:?} collapsed must not move the audio deadline"
+            );
+            assert_eq!(
+                state.brightness_next_refresh, 0.0,
+                "{panel:?} collapsed must not move the brightness deadline"
+            );
+            assert_eq!(
+                state.system_next_sample, 0.0,
+                "{panel:?} collapsed must not move the sample deadline"
+            );
+            assert!(
+                !state.system.has_sample,
+                "{panel:?} collapsed must not read the machine"
+            );
+            // `Tx` keeps its wake list private, so the wake deadline cannot be
+            // inspected from this crate. The channels and the deadlines above
+            // are the state `poll` turns into those wakes, and they must stay
+            // untouched while collapsed.
+        }
+    }
+
+    #[test]
+    fn open_tabs_send_the_expected_reader_command() {
+        let (mut state, media_rx, _, _) = reader_state(Visibility::Open, PanelTab::Media);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            media_rx.try_recv(),
+            Ok(MediaCommand::Refresh),
+            "the open Media tab refreshes once"
+        );
+        assert!(
+            media_rx.try_recv().is_err(),
+            "one poll sends one media refresh"
+        );
+        assert_eq!(state.media_next_refresh, 1.0);
+
+        let (mut state, _, audio_rx, brightness_rx) =
+            reader_state(Visibility::Open, PanelTab::Controls);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            audio_rx.try_recv(),
+            Ok(AudioCommand::Refresh),
+            "the open Controls tab refreshes audio once"
+        );
+        assert!(
+            audio_rx.try_recv().is_err(),
+            "one poll sends one audio refresh"
+        );
+        assert_eq!(state.audio_next_refresh, 1.0);
+        assert_eq!(
+            brightness_rx.try_recv(),
+            Ok(BrightnessCommand::Refresh),
+            "the open Controls tab refreshes brightness once"
+        );
+        assert!(
+            brightness_rx.try_recv().is_err(),
+            "one poll sends one brightness refresh"
+        );
+        assert_eq!(state.brightness_next_refresh, 1.0);
+
+        let (mut state, media_rx, audio_rx, brightness_rx) =
+            reader_state(Visibility::Open, PanelTab::System);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert!(
+            state.system.has_sample,
+            "the open System tab takes one sample"
+        );
+        assert_eq!(state.system_next_sample, 1.0);
+        assert!(
+            media_rx.try_recv().is_err()
+                && audio_rx.try_recv().is_err()
+                && brightness_rx.try_recv().is_err(),
+            "the System tab must not wake any worker"
+        );
     }
 }
