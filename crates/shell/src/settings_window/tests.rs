@@ -1,8 +1,17 @@
 //! Unit and headless tests for the settings window.
 
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+
+use openotch_platform::appbar::AppBarError;
+use openotch_ui::rune::{
+    DisplayTarget, ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime, TextEdit,
+};
+
 use super::*;
-use crate::notch::PanelTab;
-use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime};
+use crate::clipboard::ClipboardCount;
+use crate::config::{OpenTrigger, Settings};
+use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface};
 
 /// A stand-in secondary target; only equality and routing are asserted here.
 fn fake_secondary() -> DisplayTarget {
