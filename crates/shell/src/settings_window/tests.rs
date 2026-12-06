@@ -11,7 +11,17 @@ use openotch_ui::rune::{
 use super::*;
 use crate::clipboard::ClipboardCount;
 use crate::config::{OpenTrigger, Settings};
-use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface};
+use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
+
+/// The six shape/surface pairs and their visible preview captions.
+const PREVIEW_COMBOS: [(Shape, Surface, &str); 6] = [
+    (Shape::Notch, Surface::Black, "Notch · Black"),
+    (Shape::Notch, Surface::Graphite, "Notch · Graphite"),
+    (Shape::Notch, Surface::Glass, "Notch · Glass"),
+    (Shape::Island, Surface::Black, "Island · Black"),
+    (Shape::Island, Surface::Graphite, "Island · Graphite"),
+    (Shape::Island, Surface::Glass, "Island · Glass"),
+];
 
 /// A stand-in secondary target; only equality and routing are asserted here.
 fn fake_secondary() -> DisplayTarget {
@@ -32,11 +42,16 @@ fn has_text(rt: &Runtime<SettingsWindowState>, wanted: &str) -> bool {
 }
 
 fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
+    render_scaled(state, 1.0)
+}
+
+/// Render at an explicit DPI scale so text rounding is exercised.
+fn render_scaled(state: SettingsWindowState, scale: f32) -> Runtime<SettingsWindowState> {
     let mut rt = Runtime::new(
         state,
         view,
         (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
-        Env::new(true, 1.0),
+        Env::new(true, scale),
     );
     rt.frame(0.0);
     rt
@@ -236,6 +251,144 @@ fn appearance_page_has_shape_surface_and_the_accent_note() {
         tokens::PILL_BONE,
         "the selected segment uses the bone fill"
     );
+}
+
+#[test]
+fn appearance_preview_exists_for_every_shape_and_surface() {
+    for (shape, surface, caption) in PREVIEW_COMBOS {
+        let rt = render(SettingsWindowState {
+            page: Page::Appearance,
+            shape,
+            surface,
+            ..SettingsWindowState::default()
+        });
+        let preview = element(&rt, "settings-preview");
+        let silhouette = element(&rt, "preview-notch");
+        let metrics = crate::notch::metrics(shape, Visibility::Collapsed);
+
+        assert!(
+            (silhouette.rect[2] - metrics.width).abs() < 0.5,
+            "{caption}: preview width {} vs {}",
+            silhouette.rect[2],
+            metrics.width
+        );
+        assert!(
+            (silhouette.rect[3] - metrics.height).abs() < 0.5,
+            "{caption}: preview height {} vs {}",
+            silhouette.rect[3],
+            metrics.height
+        );
+        assert_eq!(
+            preview.fill,
+            tokens::SURFACE_HOVER,
+            "{caption}: the stage uses a neutral token fill"
+        );
+        assert_eq!(
+            element(&rt, "preview-caption").text.as_deref(),
+            Some(caption),
+            "{caption}: the caption names the combination"
+        );
+        assert!(
+            !element(&rt, "preview-caption").text_cut,
+            "{caption}: caption is cut"
+        );
+        assert!(
+            !element(&rt, "preview-clock").text_cut,
+            "{caption}: clock is cut"
+        );
+        assert!(
+            silhouette.rect[0] >= preview.rect[0] - 0.5
+                && silhouette.rect[1] >= preview.rect[1] - 0.5
+                && silhouette.rect[0] + silhouette.rect[2]
+                    <= preview.rect[0] + preview.rect[2] + 0.5
+                && silhouette.rect[1] + silhouette.rect[3]
+                    <= preview.rect[1] + preview.rect[3] + 0.5,
+            "{caption}: the silhouette sits inside the stage: {silhouette:?} vs {preview:?}"
+        );
+    }
+}
+
+#[test]
+fn appearance_preview_follows_shape_and_surface_presses() {
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        ..SettingsWindowState::default()
+    });
+    assert!(
+        (element(&rt, "preview-notch").rect[2] - tokens::NOTCH_COLLAPSED_WIDTH).abs() < 0.5,
+        "the preview starts on the Notch metrics"
+    );
+    assert_eq!(
+        element(&rt, "preview-caption").text.as_deref(),
+        Some("Notch · Black")
+    );
+
+    let (x, y) = rt.find("settings-shape-island").expect("island choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(
+        (element(&rt, "preview-notch").rect[2] - tokens::PILL_WIDTH).abs() < 0.5,
+        "the preview follows the Island choice without a second state"
+    );
+    assert_eq!(
+        element(&rt, "preview-caption").text.as_deref(),
+        Some("Island · Black")
+    );
+
+    let (x, y) = rt.find("surface-glass").expect("glass choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(
+        element(&rt, "preview-caption").text.as_deref(),
+        Some("Island · Glass")
+    );
+}
+
+#[test]
+fn appearance_preview_fits_at_100_and_150_percent() {
+    for scale in [1.0, 1.5] {
+        for (shape, surface, caption) in PREVIEW_COMBOS {
+            let rt = render_scaled(
+                SettingsWindowState {
+                    page: Page::Appearance,
+                    shape,
+                    surface,
+                    ..SettingsWindowState::default()
+                },
+                scale,
+            );
+            let preview = element(&rt, "settings-preview");
+            let content = element(&rt, "settings-content");
+            assert!(
+                preview.rect[0] >= 0.0,
+                "{caption} at {scale}x starts off-screen"
+            );
+            assert!(
+                preview.rect[0] + preview.rect[2] <= content.rect[0] + content.rect[2] + 0.5,
+                "{caption} at {scale}x overflows the content: {:?} vs {:?}",
+                preview.rect,
+                content.rect
+            );
+            assert!(
+                preview.rect[1] + preview.rect[3] <= tokens::SETTINGS_HEIGHT + 0.5,
+                "{caption} at {scale}x overflows the window: {:?}",
+                preview.rect
+            );
+            assert!(
+                (100.0..=140.0).contains(&preview.rect[3]),
+                "{caption} at {scale}x: the stage height {} is not ~120",
+                preview.rect[3]
+            );
+            for key in ["preview-caption", "preview-clock"] {
+                assert!(
+                    !element(&rt, key).text_cut,
+                    "{caption} at {scale}x: {key} is cut"
+                );
+            }
+        }
+    }
 }
 
 #[test]

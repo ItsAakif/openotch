@@ -4,13 +4,15 @@
 //! and the search index, so a page that is not listed here cannot appear in
 //! either.
 
-use openotch_ui::rune::{El, col, text};
-use openotch_ui::tokens;
+use openotch_ui::rune::{El, col, el, text};
+use openotch_ui::{components, tokens};
+
+use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
 use super::rows::{
     capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
-    monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
+    label_gap, monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, section, shape_row, startup_row, status_row, surface_row, unavailable_row,
 };
 
@@ -370,12 +372,13 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: silhouette, surface and the Windows-owned accent.
+/// Appearance: a live silhouette preview, then silhouette, surface and accent.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
         .child(page_head(Page::Appearance))
+        .child(preview_section(state))
         .child(section(
             "Appearance",
             vec![
@@ -389,6 +392,123 @@ fn appearance(state: &SettingsWindowState) -> El {
                 ),
             ],
         ))
+}
+
+/// The live silhouette preview, a stage above the Shape and Surface rows.
+///
+/// It re-renders from `state.shape` and `state.surface` whenever the page is
+/// rebuilt by a press, so there is no second state or per-frame loop.
+fn preview_section(state: &SettingsWindowState) -> El {
+    let caption = preview_caption(state.shape, state.surface);
+    col()
+        .key("settings-preview-section")
+        .w_full()
+        .child(components::section_label("Live preview"))
+        .child(label_gap())
+        .child(
+            col()
+                .w_full()
+                .gap(tokens::SETTINGS_LABEL_GAP)
+                .child(
+                    el().key("settings-preview")
+                        .w_full()
+                        // 44 pt of vertical padding around the collapsed bar
+                        // reads as a ~120 pt stage without a second size token.
+                        .py(tokens::SETTINGS_ROW_HEIGHT)
+                        .px(tokens::SETTINGS_CONTENT_PADDING)
+                        .radius(tokens::CARD_RADIUS)
+                        .fill(tokens::SURFACE_HOVER)
+                        .border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+                        .center()
+                        // A selection press lands the preview at once; the live notch keeps
+                        // its own shape spring, but the settings stage must not lag the rows.
+                        .instant_changes()
+                        .role("image")
+                        .label(caption)
+                        .child(preview_silhouette(state.shape, state.surface)),
+                )
+                .child(
+                    text(caption)
+                        .key("preview-caption")
+                        .font(tokens::CAPTION_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        )
+}
+
+/// The real collapsed silhouette at the current shape and surface.
+///
+/// This mirrors the notch's own fill, gradient, rim and inner band using the
+/// same tokens and [`crate::notch::metrics`], so Black, Graphite and Glass read
+/// in the preview exactly as they do at the top edge.
+fn preview_silhouette(shape: Shape, surface: Surface) -> El {
+    let metrics = crate::notch::metrics(shape, Visibility::Collapsed);
+    let (body_top, body_bottom) = surface.body_gradient();
+    let silhouette = el()
+        .key("preview-notch")
+        .size(metrics.width, metrics.height)
+        .fill(surface.body_fill())
+        .gradient(body_top, body_bottom)
+        .center()
+        .child(preview_edge(shape, metrics))
+        .child(
+            text("9:41")
+                .key("preview-clock")
+                .font(tokens::CLOCK_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        );
+    match shape {
+        Shape::Notch => silhouette
+            .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
+            .corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Island => silhouette
+            .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
+            .radius(metrics.radius),
+    }
+}
+
+/// The preview's inner edge: the same Island band and Notch bone line as the
+/// live notch, pinned inside the outer rim so the silhouette never grows.
+fn preview_edge(shape: Shape, metrics: NotchMetrics) -> El {
+    match shape {
+        Shape::Island => el()
+            .key("preview-notch-inner")
+            .pin(
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+                Some(tokens::ISLAND_RIM_WIDTH),
+            )
+            .radius((metrics.radius - tokens::ISLAND_RIM_WIDTH).max(0.0))
+            .border(tokens::ISLAND_BAND_WIDTH, tokens::ISLAND_BAND),
+        Shape::Notch => el()
+            .key("preview-notch-inner")
+            .pin(
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+                Some(tokens::NOTCH_RIM_WIDTH),
+            )
+            .corners([
+                0.0,
+                0.0,
+                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
+                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
+            ])
+            .border(tokens::NOTCH_INNER_WIDTH, tokens::NOTCH_INNER),
+    }
+}
+
+/// The caption and accessible name for the current shape/surface pair.
+fn preview_caption(shape: Shape, surface: Surface) -> &'static str {
+    match (shape, surface) {
+        (Shape::Notch, Surface::Black) => "Notch · Black",
+        (Shape::Notch, Surface::Graphite) => "Notch · Graphite",
+        (Shape::Notch, Surface::Glass) => "Notch · Glass",
+        (Shape::Island, Surface::Black) => "Island · Black",
+        (Shape::Island, Surface::Graphite) => "Island · Graphite",
+        (Shape::Island, Surface::Glass) => "Island · Glass",
+    }
 }
 
 /// Motion: trigger and delays. Reduce motion lives on Accessibility.
