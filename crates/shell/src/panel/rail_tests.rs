@@ -72,21 +72,56 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
         "rail width {} must span the {content_width} pt content width",
         rail.rect[2]
     );
-    // Twelve 30 pt targets with eleven 6 pt gaps need 426 of the 464 pt rail.
-    let needed = 12.0 * tokens::IOS_TAB_BUTTON_WIDTH + 11.0 * tokens::IOS_TAB_GAP;
+    // Twelve 30 pt targets with eleven 6 pt gaps, plus the divider and its gap,
+    // need 433 of the 464 pt rail.
+    let needed = 12.0 * tokens::IOS_TAB_BUTTON_WIDTH
+        + 12.0 * tokens::IOS_TAB_GAP
+        + tokens::RAIL_DIVIDER_WIDTH;
     assert!(
         needed <= content_width,
         "the iOS rail needs {needed} pt, more than {content_width}"
     );
     assert!((total - 11.0 * tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5);
 
-    let gear = rt.find("open-settings").expect("the gear lays out");
-    let last = rt.find("tab-headphones").expect("the last tab lays out");
+    // The gear follows the last tab at the rail gap; the divider follows the
+    // gear at the same gap, and the flexible tail takes the rest of the width.
+    let last = element(&rt, "tab-headphones");
+    let gear = element(&rt, "open-settings");
+    let divider = element(&rt, "rail-divider");
+    let gear_gap = gear.rect[0] - (last.rect[0] + last.rect[2]);
     assert!(
-        gear.0 > last.0,
-        "the gear centre {} must sit right of the last tab {}",
-        gear.0,
-        last.0
+        (gear_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
+        "the gear sits {gear_gap} pt after the last tab, want {}",
+        tokens::IOS_TAB_GAP
+    );
+    let divider_gap = divider.rect[0] - (gear.rect[0] + gear.rect[2]);
+    assert!(
+        (divider_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
+        "the divider sits {divider_gap} pt after the gear, want {}",
+        tokens::IOS_TAB_GAP
+    );
+    assert!(
+        (divider.rect[2] - tokens::RAIL_DIVIDER_WIDTH).abs() < 0.5,
+        "the divider is {} pt wide, want {}",
+        divider.rect[2],
+        tokens::RAIL_DIVIDER_WIDTH
+    );
+    assert!(
+        divider.rect[0] + divider.rect[2] < rail.rect[0] + rail.rect[2],
+        "the divider must leave the remaining rail width to its right"
+    );
+
+    // The row is centred on the rail and each tab glyph in it.
+    let rail_center = rail.rect[1] + rail.rect[3] / 2.0;
+    let tab_center = last.rect[1] + last.rect[3] / 2.0;
+    let divider_center = divider.rect[1] + divider.rect[3] / 2.0;
+    assert!(
+        (tab_center - rail_center).abs() < 0.5,
+        "tab centre {tab_center} must match rail centre {rail_center}"
+    );
+    assert!(
+        (divider_center - rail_center).abs() < 0.5,
+        "divider centre {divider_center} must match rail centre {rail_center}"
     );
 }
 

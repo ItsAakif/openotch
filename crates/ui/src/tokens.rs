@@ -555,9 +555,10 @@ pub const CONTROL_HEIGHT: f32 = 32.0;
 pub const PANEL_PADDING: f32 = 18.0;
 /// Top gutter inside the open panel in points.
 ///
-/// The rail glyphs sit five points higher than the side gutter so their optical
-/// centre matches the row, not the target's full 34 pt box.
-pub const PANEL_PADDING_TOP: f32 = 13.0;
+/// The rail row sits centred in the top band: the view adds the difference to
+/// [`PANEL_GAP`] below the rail, so it has the same 11.5 pt above and below and
+/// the body keeps its measured height.
+pub const PANEL_PADDING_TOP: f32 = 11.5;
 /// Corner radius of the raised content card in points.
 ///
 /// The card is concentric with the 22 pt panel edge: 22 - 12 pt padding = 10.
@@ -593,6 +594,10 @@ pub const IOS_TAB_BUTTON_HEIGHT: f32 = 30.0;
 pub const IOS_TAB_GAP: f32 = 6.0;
 /// Size of an icon inside an iOS rail target in points.
 pub const IOS_ICON_SIZE: f32 = 18.0;
+/// Width of the vertical hairline after the rail's settings gear, in points.
+pub const RAIL_DIVIDER_WIDTH: f32 = 1.0;
+/// Height of the vertical hairline after the rail's settings gear, in points.
+pub const RAIL_DIVIDER_HEIGHT: f32 = 16.0;
 
 /// The large clock face on the iOS Clock tab: 34 pt Geist Mono at 700 weight.
 pub const CLOCK_FACE_TEXT: TextStyle = TextStyle::new(34.0, 700.0).mono();
@@ -762,10 +767,10 @@ pub const CONTROL_TILE_PADDING: f32 = 6.0;
 pub const TILE_GAP: f32 = 8.0;
 
 /// Width of one tall Controls slab in points.
-pub const CONTROL_SLAB_WIDTH: f32 = 78.0;
+pub const CONTROL_SLAB_WIDTH: f32 = 58.0;
 /// Corner radius of a tall Controls slab in points.
 ///
-/// A near half-width radius gives the 78 pt slab a soft tube silhouette; the
+/// A near half-width radius gives the 58 pt slab a soft tube silhouette; the
 /// view clamps it to `CONTROL_SLAB_WIDTH / 2.0` so the corners never overlap.
 pub const CONTROL_SLAB_RADIUS: f32 = 30.0;
 /// Inner padding of a tall Controls slab in points.

@@ -115,7 +115,10 @@ pub(crate) fn view(state: &NotchState) -> El {
         .padding(tokens::PANEL_PADDING)
         .pt(tokens::PANEL_PADDING_TOP)
         .gap(tokens::PANEL_GAP)
-        .child(tab_rail(state))
+        // Balance the rail: the top gutter and the gap below it are both
+        // PANEL_PADDING_TOP, so the 30 pt row is centred in the header band and
+        // the body starts on the same line as before.
+        .child(tab_rail(state).mb(tokens::PANEL_PADDING_TOP - tokens::PANEL_GAP))
         .child(body)
 }
 
@@ -147,16 +150,32 @@ fn tab_rail(state: &NotchState) -> El {
     }
 }
 
-/// The shared rail shell: a full-width tablist with the gear at the far right.
-fn rail_shell(height: f32) -> El {
+/// The shared rail shell: a full-width tablist laid out left to right.
+///
+/// The gear follows the last tab at the same gap, then a hairline divider; a
+/// flexible spacer takes the remaining width so the tabs stay left-aligned.
+fn rail_shell(height: f32, gap: f32) -> El {
     row()
         .w_full()
         .min_h(height)
         .items_center()
-        .justify_between()
+        .gap(gap)
         .role("tablist")
         .label_static("Panel")
         .orientation(Orientation::Horizontal)
+}
+
+/// The 1 pt vertical hairline that separates the rail from its empty tail.
+fn rail_divider() -> El {
+    el().key("rail-divider")
+        .w(tokens::RAIL_DIVIDER_WIDTH)
+        .h(tokens::RAIL_DIVIDER_HEIGHT)
+        .fill(tokens::HAIRLINE)
+}
+
+/// The flexible tail that pushes the tabs and gear to the left of the rail.
+fn rail_tail() -> El {
+    el().grow(1.0).min_w(0.0)
 }
 
 /// The Material rail: six 34 pt tabs with 8 pt gaps, then the gear.
@@ -194,9 +213,11 @@ fn material_rail(state: &NotchState) -> El {
             state.panel == tab,
         ));
     }
-    rail_shell(tokens::TAB_BUTTON_HEIGHT)
+    rail_shell(tokens::TAB_BUTTON_HEIGHT, tokens::TAB_GAP)
         .child(tabs)
         .child(material_settings_button())
+        .child(rail_divider())
+        .child(rail_tail())
 }
 
 /// The iOS rail: eleven 30 pt targets with 6 pt gaps, then the gear.
@@ -270,9 +291,11 @@ fn ios_rail(state: &NotchState) -> El {
     ] {
         tabs = tabs.child(ios_tab_button(key, glyph, label, tab, state.panel == tab));
     }
-    rail_shell(tokens::IOS_TAB_BUTTON_HEIGHT)
+    rail_shell(tokens::IOS_TAB_BUTTON_HEIGHT, tokens::IOS_TAB_GAP)
         .child(tabs)
         .child(ios_settings_button())
+        .child(rail_divider())
+        .child(rail_tail())
 }
 
 /// The size and glyph metrics for one rail target.

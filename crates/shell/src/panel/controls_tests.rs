@@ -114,6 +114,13 @@ fn controls_layout_meets_the_panel_targets() {
         volume.rect[3]
     );
 
+    // The three-column grid fills whatever the two slim slabs leave: one content
+    // width, less two slabs and the two panel gaps, less the grid's own two gaps.
+    let grid_width = tokens::PANEL_WIDTH
+        - 2.0 * tokens::PANEL_PADDING
+        - 2.0 * tokens::CONTROL_SLAB_WIDTH
+        - 2.0 * tokens::PANEL_GAP;
+    let tile_width = (grid_width - 2.0 * tokens::PANEL_GAP) / 3.0;
     for key in [
         "qs-wifi",
         "qs-bluetooth",
@@ -125,7 +132,11 @@ fn controls_layout_meets_the_panel_targets() {
         let tile = element(&rt, key);
         assert!(tile.rect[2] >= 32.0, "{key} width {}", tile.rect[2]);
         assert!(tile.rect[3] >= 32.0, "{key} height {}", tile.rect[3]);
-        assert!(tile.rect[2] <= 96.0, "{key} width {}", tile.rect[2]);
+        assert!(
+            (tile.rect[2] - tile_width).abs() < 0.6,
+            "{key} width {} must fill the {tile_width} pt grid cell",
+            tile.rect[2]
+        );
     }
 
     for key in [
