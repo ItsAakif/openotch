@@ -17,7 +17,7 @@ pub mod timer;
 
 pub use audio::AudioState;
 pub use calculator::{CalculatorState, Operator};
-pub use clipboard::{ClipboardCount, ClipboardHistory};
+pub use clipboard::{ClipboardCount, ClipboardEntry, ClipboardHistory};
 pub use config::{OpenTrigger, Settings};
 pub use media::{MediaState, format_position};
 pub use notch::{

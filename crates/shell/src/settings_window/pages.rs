@@ -198,8 +198,8 @@ const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-images",
         title: "Images",
-        description: "Image capture port not built",
-        synonyms: &["images", "pictures", "files"],
+        description: "Captured with bounded thumbnails; copy keeps the original pixels",
+        synonyms: &["images", "pictures", "thumbnails"],
         keywords: &["clipboard", "capture"],
     },
     RowSpec {
@@ -547,7 +547,7 @@ fn panels(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Clipboard: the retained-entry limit, Clear and the planned capture rows.
+/// Clipboard: the retained-entry limit, Clear and the image status.
 fn clipboard(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -558,15 +558,21 @@ fn clipboard(state: &SettingsWindowState) -> El {
             vec![clipboard_limit_row(state), clipboard_clear_row(state)],
         ))
         .child(section(
+            "Capture",
+            vec![status_row(
+                "clipboard-images",
+                "Images",
+                "Captured with bounded thumbnails; copy keeps the original pixels",
+                "Available",
+            )],
+        ))
+        .child(section(
             "Not built",
-            vec![
-                unavailable_row("clipboard-images", "Images", "Image capture port not built"),
-                unavailable_row(
-                    "clipboard-pins",
-                    "Pinned snippets",
-                    "Pinned snippet store not built",
-                ),
-            ],
+            vec![unavailable_row(
+                "clipboard-pins",
+                "Pinned snippets",
+                "Pinned snippet store not built",
+            )],
         ))
 }
 

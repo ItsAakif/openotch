@@ -472,7 +472,10 @@ fn clipboard_page_has_a_ten_to_two_hundred_stepper_and_disabled_clear() {
         !element(&rt, "settings-clear-history").focusable,
         "Clear is disabled while the history is empty"
     );
-    assert!(has_text(&rt, "Image capture port not built"));
+    assert!(has_text(
+        &rt,
+        "Captured with bounded thumbnails; copy keeps the original pixels"
+    ));
     assert!(has_text(&rt, "Pinned snippet store not built"));
 }
 

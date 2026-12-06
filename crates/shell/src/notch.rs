@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_ui::art::ArtworkCache;
@@ -340,7 +341,7 @@ pub struct NotchState {
     /// headless, where the history starts empty.
     pub clipboard_count: ClipboardCount,
     /// Forwards a clipboard row press to the copy worker; `None` headless.
-    pub clipboard_copy_tx: Option<Sender<String>>,
+    pub clipboard_copy_tx: Option<Sender<ClipboardWrite>>,
     /// Forwards media commands to the worker; `None` in headless runs.
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Forwards audio commands to the worker; `None` when it could not start.
@@ -944,6 +945,33 @@ fn media_scene(state: &mut NotchState, shape: Shape, visibility: Visibility) {
     state.art_cache = Some(cache);
 }
 
+/// Configure one headless clipboard scene with two image entries.
+///
+/// The DIB bytes are opaque fixtures; the panel only reads dimensions and the
+/// uploaded 32x32 thumbnail, while a live row press would send the exact bytes.
+fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
+    state.shape = shape;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.panel = PanelTab::Clipboard;
+    state.clipboard.clear();
+    state.clock_label = "9:41".to_string();
+    state.clock_hhmm = u16::MAX;
+
+    let cache = ArtworkCache::detached();
+    let (width, height, rgba, _accent) = media_fixture_rgba();
+    let thumb = cache.upload(width, height, rgba);
+    let older = state
+        .clipboard
+        .push_image(1280, 720, Arc::from(vec![0x11u8; 64]));
+    state.clipboard.attach_thumb(older, thumb.clone());
+    let newer = state
+        .clipboard
+        .push_image(1920, 1080, Arc::from(vec![0x22u8; 96]));
+    state.clipboard.attach_thumb(newer, thumb);
+    state.art_cache = Some(cache);
+}
+
 /// The Rune application specification, including every snapshot scene.
 pub fn app_spec() -> AppSpec<NotchState> {
     AppSpec {
@@ -1037,6 +1065,12 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clipboard.clear();
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-clipboard-images", |s| {
+                clipboard_images_scene(s, Shape::Notch);
+            }),
+            ("island-clipboard-images", |s| {
+                clipboard_images_scene(s, Shape::Island);
             }),
             ("notch-media", |s| {
                 s.shape = Shape::Notch;
@@ -2174,12 +2208,61 @@ mod tests {
 
         press(&mut rt, "clipboard-row-0");
         match rx.try_recv() {
-            Ok(text) => assert_eq!(text, "newest", "the row copies its own entry text"),
-            other => panic!("a row press must send its entry text, got {other:?}"),
+            Ok(ClipboardWrite::Text(text)) => {
+                assert_eq!(text, "newest", "the row copies its own entry text");
+            }
+            other => panic!("a text row press must send ClipboardWrite::Text, got {other:?}"),
         }
         assert!(rx.try_recv().is_err(), "one press sends one message");
         assert!(!rt.state.pinned, "a row press must not pin the shape");
         assert_eq!(rt.state.panel, PanelTab::Clipboard);
+    }
+
+    #[test]
+    fn clipboard_image_row_shows_a_thumbnail_and_copies_the_original_dib() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cache = ArtworkCache::detached();
+        let thumb = cache.upload(32, 32, Arc::from(vec![0u8; 32 * 32 * 4]));
+        let dib: Arc<[u8]> = Arc::from(vec![7u8; 96]);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            art_cache: Some(cache),
+            clipboard_copy_tx: Some(tx),
+            ..Default::default()
+        };
+        // Newest first: row 0 has a thumbnail, row 1 falls back to the icon.
+        let older = state
+            .clipboard
+            .push_image(1280, 720, Arc::from(vec![9u8; 64]));
+        let newer = state.clipboard.push_image(1920, 1080, dib.clone());
+        state.clipboard.attach_thumb(newer, thumb);
+        assert_ne!(older, newer, "the fixtures hash differently");
+
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("Image"));
+        assert!(has_text(&rt, "1920 x 1080"));
+        assert!(
+            element(&rt, "clipboard-thumb-0").is_some(),
+            "the uploaded thumbnail mounts"
+        );
+        assert!(
+            element(&rt, "clipboard-thumb-1").is_some(),
+            "a missing thumbnail keeps the fallback icon"
+        );
+
+        press(&mut rt, "clipboard-row-0");
+        match rx.try_recv() {
+            Ok(ClipboardWrite::Dib(bytes)) => {
+                assert_eq!(&bytes[..], &dib[..], "the original DIB bytes are copied");
+            }
+            other => panic!("an image row press must send ClipboardWrite::Dib, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "one press sends one message");
+        assert!(!rt.state.pinned, "a row press must not pin the shape");
     }
 
     /// The text of the element keyed `key`, if it is mounted.

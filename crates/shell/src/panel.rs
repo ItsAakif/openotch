@@ -10,12 +10,14 @@ use std::time::Duration;
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::media::MediaCommand;
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{Color, El, Icon, Orientation, Phase, col, el, icon, row, text};
 use openotch_ui::{components, icons, tokens};
 
 use crate::calculator;
+use crate::clipboard::ClipboardEntry;
 use crate::notch::{NotchState, PanelTab, metrics};
 
 /// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
@@ -282,7 +284,7 @@ fn timer_reset_button() -> El {
         .press_scale(tokens::PRESS_SCALE)
 }
 
-/// The Clipboard tab: a `Text` chip, Clear, and the newest entries as tiles.
+/// The Clipboard tab: a clipboard chip, Clear, and the newest entries as tiles.
 fn clipboard_panel(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
         return components::empty_card(
@@ -300,50 +302,14 @@ fn clipboard_panel(state: &NotchState) -> El {
         .justify_between()
         .child(components::chip_label(
             &icons::CLIPBOARD,
-            "Text",
+            "Clipboard",
             tokens::ACCENT_BLUE,
         ))
         .child(clipboard_clear_button());
 
     let mut rows = col().gap(tokens::LIST_ROW_GAP).w_full();
     for (index, entry) in state.clipboard.recent(CLIPBOARD_ROWS).enumerate() {
-        // The press closure is `'static`, so it owns a copy of the entry text.
-        let press_text = entry.to_string();
-        rows = rows.child(
-            row()
-                .key(format!("clipboard-row-{index}"))
-                .w_full()
-                .min_h(tokens::LIST_ROW_HEIGHT)
-                .padding(tokens::CONTROL_PADDING)
-                .gap(tokens::CARD_GAP)
-                .radius(tokens::LIST_ROW_RADIUS)
-                .fill(state.surface.hover())
-                .hover(tokens::TILE_HOVER)
-                .hover_motion(motion::SNAPPY, motion::SNAPPY)
-                .items_center()
-                .role("button")
-                .focusable(true)
-                .on_press(move |s: &mut NotchState| {
-                    if let Some(tx) = &s.clipboard_copy_tx {
-                        // A closed worker leaves the history intact; the press is
-                        // inert then instead of raising an error.
-                        let _ = tx.send(press_text.clone());
-                    }
-                })
-                .press_motion(motion::SNAPPY, motion::SNAPPY)
-                .press_scale(tokens::PRESS_SCALE)
-                .child(components::small_icon_chip(
-                    &icons::CLIPBOARD,
-                    tokens::ACCENT_BLUE,
-                ))
-                .child(
-                    text(entry.to_string())
-                        .key(format!("clipboard-{index}"))
-                        .font(type_::BODY)
-                        .color(tokens::TEXT_PRIMARY)
-                        .truncate(),
-                ),
-        );
+        rows = rows.child(clipboard_row(state, index, entry));
     }
     col()
         .w_full()
@@ -352,6 +318,92 @@ fn clipboard_panel(state: &NotchState) -> El {
         .gap(tokens::CARD_GAP)
         .child(header)
         .child(rows)
+}
+
+/// One clipboard row: text keeps the small chip and a single line; an image
+/// shows its 28 pt thumbnail, the title `Image` and its source dimensions.
+fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    // The press closure is `'static`, so it owns a clone of the write request.
+    let write = match entry {
+        ClipboardEntry::Text(text) => ClipboardWrite::Text(text.clone()),
+        ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
+    };
+    row()
+        .key(format!("clipboard-row-{index}"))
+        .w_full()
+        .min_h(tokens::LIST_ROW_HEIGHT)
+        .padding(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(tokens::LIST_ROW_RADIUS)
+        .fill(state.surface.hover())
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.clipboard_copy_tx {
+                // A closed worker leaves the history intact; the press is inert
+                // then instead of raising an error.
+                let _ = tx.send(write.clone());
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(clipboard_leading(entry, index))
+        .child(clipboard_content(entry, index))
+}
+
+/// The leading chip of a clipboard row: a small icon for text, a thumbnail for
+/// an image, and an honest icon fallback while the upload is missing.
+fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text(_) => {
+            components::small_icon_chip(&icons::CLIPBOARD, tokens::ACCENT_BLUE)
+        }
+        ClipboardEntry::Image {
+            thumb: Some(art), ..
+        } => art
+            .el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+            .radius(tokens::ICON_CHIP_RADIUS)
+            .clip_rounded(tokens::ICON_CHIP_RADIUS),
+        ClipboardEntry::Image { thumb: None, .. } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+            .radius(tokens::ICON_CHIP_RADIUS)
+            .fill(tokens::SURFACE_HOVER)
+            .center()
+            .child(icon(&icons::CLIPBOARD, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
+    }
+}
+
+/// The title and optional description of a clipboard row.
+fn clipboard_content(entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text(entry_text) => text(entry_text.clone())
+            .key(format!("clipboard-{index}"))
+            .font(type_::BODY)
+            .color(tokens::TEXT_PRIMARY)
+            .truncate(),
+        ClipboardEntry::Image { width, height, .. } => col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(tokens::TAB_DOT_GAP)
+            .child(
+                text("Image")
+                    .key(format!("clipboard-{index}"))
+                    .font(type_::BODY)
+                    .color(tokens::TEXT_PRIMARY),
+            )
+            .child(
+                text(format!("{width} x {height}"))
+                    .key(format!("clipboard-size-{index}"))
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_SECONDARY),
+            ),
+    }
 }
 
 /// The Clipboard footer hint.

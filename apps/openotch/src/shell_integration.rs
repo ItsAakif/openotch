@@ -225,12 +225,14 @@ fn install_fullscreen_watcher(
     }
 }
 
-/// Start the text clipboard watcher and push each copy into the panel history.
+/// Start the clipboard watcher and push each capture into the panel history.
 ///
 /// The watcher thread performs the Win32 clipboard I/O; this receiver thread
-/// only hands the text to the overlay, so the UI thread never blocks on the
-/// clipboard. A failure leaves the panel's Clipboard tab empty and explains
-/// nothing on screen, so it is logged once on stderr.
+/// only hands the text or image to the overlay, so the UI thread never blocks on
+/// the clipboard. An image is uploaded as a 128 px thumbnail when the live
+/// artwork cache exists and keeps its original DIB bytes for the row press. A
+/// failure leaves the panel's Clipboard tab empty and explains nothing on
+/// screen, so it is logged once on stderr.
 fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>, count: ClipboardCount) {
     let (tx, rx) = mpsc::channel();
     if let Err(error) = clipboard::watch(tx) {
@@ -241,10 +243,21 @@ fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>, count: Clipboa
     let spawned = std::thread::Builder::new()
         .name(String::from("openotch-clipboard-apply"))
         .spawn(move || {
-            for text in rx {
+            for payload in rx {
                 let count = count.clone();
                 overlay.update(move |s, _| {
-                    s.clipboard.push(text);
+                    match payload {
+                        clipboard::ClipboardPayload::Text(text) => s.clipboard.push(text),
+                        clipboard::ClipboardPayload::Image(image) => {
+                            let hash = s.clipboard.push_image(image.width, image.height, image.dib);
+                            let thumb = s.art_cache.as_ref().map(|cache| {
+                                cache.upload(image.thumb_width, image.thumb_height, image.thumb)
+                            });
+                            if let Some(thumb) = thumb {
+                                s.clipboard.attach_thumb(hash, thumb);
+                            }
+                        }
+                    }
                     count.set(s.clipboard.len());
                 });
             }
