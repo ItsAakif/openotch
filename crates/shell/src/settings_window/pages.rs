@@ -1,8 +1,7 @@
 //! The mounted settings pages.
 //!
-//! Four pages ship in v2. The registry below is the only source for the nav
-//! and the search index, so a page that is not listed here cannot appear in
-//! either.
+//! Eight pages ship. The registry below is the only source for the nav and the
+//! search index, so a page that is not listed here cannot appear in either.
 
 use openotch_ui::rune::{El, col, el, text};
 use openotch_ui::{components, tokens};
@@ -12,8 +11,9 @@ use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 use super::SettingsWindowState;
 use super::rows::{
     capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
-    label_gap, monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
-    reserve_row, section, shape_row, startup_row, status_row, surface_row, unavailable_row,
+    label_gap, media_progress_style_row, monitor_row, open_delay_row, open_on_row,
+    reduce_motion_row, remember_last_tool_row, reserve_row, section, shape_row, startup_row,
+    status_row, surface_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -26,6 +26,8 @@ pub enum Page {
     Appearance,
     /// Hover/click and delay behaviour.
     Motion,
+    /// Media progress and source scope.
+    Media,
     /// Last tool, clock and the planned Files shelf.
     Panels,
     /// In-memory text history.
@@ -43,6 +45,7 @@ impl Page {
             Page::General => "general",
             Page::Appearance => "appearance",
             Page::Motion => "motion",
+            Page::Media => "media",
             Page::Panels => "panels",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
@@ -153,6 +156,30 @@ const MOTION_ROWS: &[RowSpec] = &[
         description: "How long the notch waits after the pointer leaves",
         synonyms: &["delay", "close delay", "timing"],
         keywords: &["motion"],
+    },
+];
+
+const MEDIA_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "media-progress",
+        title: "Progress style",
+        description: "How the media bar shows its position",
+        synonyms: &["progress", "style", "line", "segments", "slim"],
+        keywords: &["media", "progress"],
+    },
+    RowSpec {
+        key: "media-source",
+        title: "Source allow list",
+        description: "Per-app media filter not built",
+        synonyms: &["source", "allow list", "app filter"],
+        keywords: &["media", "source"],
+    },
+    RowSpec {
+        key: "media-volume",
+        title: "Volume in the media card",
+        description: "Lives in Controls",
+        synonyms: &["volume", "media card", "controls"],
+        keywords: &["media"],
     },
 ];
 
@@ -287,6 +314,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: MOTION_ROWS,
     },
     PageSpec {
+        page: Page::Media,
+        title: "Media",
+        subtitle: "How the media card shows progress and scope.",
+        rows: MEDIA_ROWS,
+    },
+    PageSpec {
         page: Page::Panels,
         title: "Panels",
         subtitle: "What the panel remembers and shows.",
@@ -326,6 +359,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::General => general(state),
         Page::Appearance => appearance(state),
         Page::Motion => motion(state),
+        Page::Media => media(state),
         Page::Panels => panels(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
@@ -523,6 +557,30 @@ fn motion(state: &SettingsWindowState) -> El {
                 open_on_row(state),
                 open_delay_row(state),
                 close_delay_row(state),
+            ],
+        ))
+}
+
+/// Media: the progress style and the source and volume scope.
+fn media(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Media))
+        .child(section("Progress", vec![media_progress_style_row(state)]))
+        .child(section(
+            "Media sources",
+            vec![
+                unavailable_row(
+                    "media-source",
+                    "Source allow list",
+                    "Per-app media filter not built",
+                ),
+                unavailable_row(
+                    "media-volume",
+                    "Volume in the media card",
+                    "Lives in Controls",
+                ),
             ],
         ))
 }

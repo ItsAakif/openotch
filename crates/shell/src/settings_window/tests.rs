@@ -10,7 +10,7 @@ use openotch_ui::rune::{
 
 use super::*;
 use crate::clipboard::ClipboardCount;
-use crate::config::{OpenTrigger, Settings};
+use crate::config::{OpenTrigger, ProgressStyle, Settings};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// The six shape/surface pairs and their visible preview captions.
@@ -173,12 +173,13 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_seven_shipped_pages_in_order() {
+fn nav_mounts_the_eight_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
         ("settings-nav-appearance", "Appearance"),
         ("settings-nav-motion", "Motion"),
+        ("settings-nav-media", "Media"),
         ("settings-nav-panels", "Panels"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
@@ -202,7 +203,7 @@ fn nav_mounts_the_seven_shipped_pages_in_order() {
     let about = element(&rt, "settings-nav-about");
     assert!(
         about.rect[1] + about.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
-        "all seven nav rows fit the window"
+        "all eight nav rows fit the window"
     );
 }
 
@@ -413,6 +414,81 @@ fn motion_page_has_open_trigger_and_delays() {
         rt.find("reduce-motion-toggle").is_none(),
         "Reduce motion moved to Accessibility"
     );
+}
+
+#[test]
+fn media_page_has_the_progress_style_and_honest_unavailable_rows() {
+    let rt = render(SettingsWindowState {
+        page: Page::Media,
+        ..SettingsWindowState::default()
+    });
+    for key in [
+        "media-progress-line",
+        "media-progress-segments",
+        "media-progress-slim",
+    ] {
+        assert!(rt.find(key).is_some(), "Media has {key}");
+    }
+    assert_eq!(
+        element(&rt, "media-progress-line").fill,
+        tokens::PILL_BONE,
+        "Line is selected by default"
+    );
+    assert_eq!(
+        element(&rt, "media-progress-segments").label.as_deref(),
+        Some("Segments")
+    );
+    assert!(has_text(&rt, "Progress style"));
+    assert!(has_text(&rt, "Source allow list"));
+    assert!(has_text(&rt, "Volume in the media card"));
+    assert!(has_text(&rt, "Per-app media filter not built"));
+    assert!(has_text(&rt, "Lives in Controls"));
+    assert!(has_text(&rt, "Unavailable"));
+}
+
+#[test]
+fn media_progress_segment_press_persists_one_settings() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Media,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    let (x, y) = rt
+        .find("media-progress-segments")
+        .expect("the Segments segment");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.media_progress, ProgressStyle::Segments);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            media_progress: ProgressStyle::Segments,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    let mut state = SettingsWindowState {
+        media_progress: ProgressStyle::Segments,
+        ..SettingsWindowState::default()
+    };
+    assert!(!state.set_media_progress(ProgressStyle::Segments));
+}
+
+#[test]
+fn search_finds_the_media_progress_and_source_rows() {
+    let index = SearchIndex::default();
+    for query in [
+        "progress", "style", "line", "segments", "slim", "media", "source",
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter().any(|hit| hit.page == Page::Media),
+            "{query} ranked {hits:?}, expected a Media row"
+        );
+    }
 }
 
 #[test]

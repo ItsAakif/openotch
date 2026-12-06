@@ -13,7 +13,8 @@ use openotch_ui::tokens;
 
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, Settings, clamp_clipboard_limit,
+    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle, Settings,
+    clamp_clipboard_limit,
 };
 use crate::notch::{DisplayChoice, LastTool, NotchState, Shape, Surface};
 
@@ -173,6 +174,8 @@ pub struct SettingsWindowState {
     pub last_tool: LastTool,
     /// Whether the collapsed clock shows seconds.
     pub clock_seconds: bool,
+    /// How the Media tab draws its progress bar.
+    pub media_progress: ProgressStyle,
     /// How many text clipboard entries stay in memory.
     pub clipboard_limit: u16,
     /// The live clipboard entry count shared with the panel; `None` headless.
@@ -220,6 +223,7 @@ impl Default for SettingsWindowState {
             remember_last_tool: true,
             last_tool: LastTool::new(),
             clock_seconds: false,
+            media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
@@ -258,6 +262,7 @@ impl SettingsWindowState {
             remember_last_tool: self.remember_last_tool,
             last_tool: String::from(self.last_tool.get().key()),
             clock_seconds: self.clock_seconds,
+            media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
         }
     }
@@ -471,6 +476,23 @@ impl SettingsWindowState {
                 state.settings.clock_seconds = seconds;
                 // The next poll rebuilds the label with or without seconds.
                 state.clock_hhmm = u16::MAX;
+            });
+        }
+        true
+    }
+
+    /// Select how the Media progress bar is drawn, persist it once, and mirror
+    /// it onto the running overlay.
+    pub fn set_media_progress(&mut self, style: ProgressStyle) -> bool {
+        if self.media_progress == style {
+            return false;
+        }
+        self.media_progress = style;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.media_progress = style;
+                state.settings.media_progress = style;
             });
         }
         true

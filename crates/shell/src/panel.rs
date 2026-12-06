@@ -19,6 +19,7 @@ use openotch_ui::{components, icons, tokens};
 
 use crate::calculator;
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
+use crate::config::ProgressStyle;
 use crate::notch::{NotchState, PanelTab, metrics};
 
 /// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
@@ -565,7 +566,10 @@ fn media_panel(state: &NotchState) -> El {
     let knob = if scrub.is_some() {
         tokens::PROGRESS_KNOB_SCRUB
     } else {
-        tokens::PROGRESS_KNOB_SIZE
+        match state.media_progress {
+            ProgressStyle::Slim => tokens::PROGRESS_KNOB_SLIM,
+            ProgressStyle::Line | ProgressStyle::Segments => tokens::PROGRESS_KNOB_SIZE,
+        }
     };
     let position_label = match scrub {
         Some(fraction) => state.media.position_label_at(fraction),
@@ -639,15 +643,13 @@ fn media_panel(state: &NotchState) -> El {
 /// wired only when the session is seekable; otherwise the same static bar is
 /// drawn, with no input.
 fn media_progress(state: &NotchState, fraction: f32, knob: f32) -> El {
-    let body = el()
-        .w(tokens::MEDIA_PROGRESS_WIDTH)
-        .h(tokens::PROGRESS_KNOB_SIZE)
-        .child(components::progress_bar(
-            fraction,
-            tokens::MEDIA_PROGRESS_WIDTH,
-            state.accent,
-            knob,
-        ));
+    let width = tokens::MEDIA_PROGRESS_WIDTH;
+    let bar = match state.media_progress {
+        ProgressStyle::Line => components::progress_bar(fraction, width, state.accent, knob),
+        ProgressStyle::Segments => progress_segments(fraction, width, state.accent, knob),
+        ProgressStyle::Slim => progress_slim(fraction, width, state.accent, knob),
+    };
+    let body = el().w(width).h(tokens::PROGRESS_KNOB_SIZE).child(bar);
     let offset = (tokens::PROGRESS_KNOB_SIZE - tokens::PROGRESS_HIT_HEIGHT) / 2.0;
     let mut hit = el()
         .key("media-progress-hit")
@@ -693,6 +695,104 @@ fn media_progress(state: &NotchState, fraction: f32, knob: f32) -> El {
     // An unseekable bar keeps the same static track; the target exists for tests
     // and for a stable key, but takes no input because it has no handler.
     body.child(hit)
+}
+
+/// The six-block segmented media progress bar.
+///
+/// The blocks keep the 4 pt track height and the caller's knob, so the 26 pt
+/// hit band and the 10 pt body stay identical to the Line style. Filled blocks
+/// take the state accent; the rest stay on the neutral track token.
+fn progress_segments(fraction: f32, width: f32, accent: Color, knob: f32) -> El {
+    let height = tokens::PROGRESS_KNOB_SIZE;
+    let block_height = tokens::PROGRESS_HEIGHT;
+    let track_y = (height - block_height) / 2.0;
+    let count = tokens::PROGRESS_SEGMENTS;
+    let gap = tokens::PROGRESS_SEGMENT_GAP;
+    let block_width = ((width - gap * (count.saturating_sub(1)) as f32) / count as f32).max(0.0);
+    let filled = filled_segments(fraction, count);
+    let knob_x =
+        (width * clamp_progress(fraction) - knob / 2.0).clamp(0.0, (width - knob).max(0.0));
+    let knob_y = (height - knob) / 2.0;
+    let mut bar = el().w(width).h(height);
+    for index in 0..count {
+        let x = index as f32 * (block_width + gap);
+        bar = bar.child(
+            el().w(block_width)
+                .h(block_height)
+                .radius(tokens::PROGRESS_RADIUS)
+                .fill(if index < filled {
+                    accent
+                } else {
+                    tokens::TRACK
+                })
+                .absolute(x, track_y),
+        );
+    }
+    bar.child(
+        el().size(knob, knob)
+            .radius(knob / 2.0)
+            .fill(accent)
+            .absolute(knob_x, knob_y),
+    )
+}
+
+/// The slim media progress bar: a 2 pt track with an 8 pt knob.
+///
+/// It shares the 10 pt body and 26 pt hit band with the Line and Segments
+/// styles, so switching style never moves the surrounding layout.
+fn progress_slim(fraction: f32, width: f32, accent: Color, knob: f32) -> El {
+    let height = tokens::PROGRESS_KNOB_SIZE;
+    let track_height = tokens::PROGRESS_SLIM_HEIGHT;
+    let track_y = (height - track_height) / 2.0;
+    let knob_x =
+        (width * clamp_progress(fraction) - knob / 2.0).clamp(0.0, (width - knob).max(0.0));
+    let knob_y = (height - knob) / 2.0;
+    el().w(width)
+        .h(height)
+        .child(
+            row()
+                .w(width)
+                .h(track_height)
+                .radius(track_height / 2.0)
+                .fill(tokens::TRACK)
+                .absolute(0.0, track_y)
+                .child(
+                    el().w(width * clamp_progress(fraction))
+                        .h_full()
+                        .radius(track_height / 2.0)
+                        .fill(accent)
+                        .frame_motion(motion::SNAPPY),
+                ),
+        )
+        .child(
+            el().size(knob, knob)
+                .radius(knob / 2.0)
+                .fill(accent)
+                .absolute(knob_x, knob_y),
+        )
+}
+
+/// The number of filled blocks for a segmented bar at `fraction`.
+///
+/// The fraction clamps to `0.0..=1.0` and rounds to the nearest block, so the
+/// bar advances at each half-block boundary instead of only at exact sixths.
+#[must_use]
+fn filled_segments(fraction: f32, count: usize) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    (clamp_progress(fraction) * count as f32)
+        .round()
+        .min(count as f32) as usize
+}
+
+/// Clamp a progress fraction to `0.0..=1.0`, treating NaN as zero.
+fn clamp_progress(fraction: f32) -> f32 {
+    if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// The clamped scrub fraction to draw, or `None` when the session is unseekable.
@@ -1603,7 +1703,7 @@ fn more_footer() -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::{fraction_to_basis_points, percent_from_slider, scrub_fraction};
+    use super::{filled_segments, fraction_to_basis_points, percent_from_slider, scrub_fraction};
 
     #[test]
     fn scrub_fraction_clamps_to_the_track() {
@@ -1623,6 +1723,19 @@ mod tests {
             0.0,
             "a bad width is inert"
         );
+    }
+
+    #[test]
+    fn segmented_progress_advances_one_block_per_sixth() {
+        assert_eq!(filled_segments(0.0, 6), 0, "empty");
+        assert_eq!(filled_segments(1.0 / 6.0, 6), 1, "one block");
+        assert_eq!(filled_segments(0.5, 6), 3, "half is three blocks");
+        assert_eq!(filled_segments(0.99, 6), 6, "the last block fills");
+        assert_eq!(filled_segments(1.0, 6), 6, "full");
+        assert_eq!(filled_segments(2.0, 6), 6, "over 100% clamps");
+        assert_eq!(filled_segments(-1.0, 6), 0, "under 0% clamps");
+        assert_eq!(filled_segments(f32::NAN, 6), 0, "NaN is empty");
+        assert_eq!(filled_segments(0.5, 0), 0, "a zero-block bar is empty");
     }
 
     #[test]

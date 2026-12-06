@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 3;
+pub const CURRENT_SCHEMA: u32 = 4;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -33,6 +33,19 @@ pub enum OpenTrigger {
     Hover,
     /// Only a press opens it; hovering previews nothing.
     Click,
+}
+
+/// How the Media tab draws its progress bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressStyle {
+    /// The 4 pt track with a moving knob.
+    #[default]
+    Line,
+    /// Six equal blocks with 2 pt gaps.
+    Segments,
+    /// A 2 pt track with an 8 pt knob.
+    Slim,
 }
 
 /// The persisted shell settings.
@@ -82,6 +95,9 @@ pub struct Settings {
     /// Whether the collapsed clock shows seconds.
     #[serde(default)]
     pub clock_seconds: bool,
+    /// How the Media tab draws its progress bar.
+    #[serde(default, deserialize_with = "deserialize_media_progress")]
+    pub media_progress: ProgressStyle,
     /// How many text clipboard entries stay in memory.
     #[serde(
         default = "default_clipboard_limit",
@@ -107,6 +123,7 @@ impl Default for Settings {
             remember_last_tool: true,
             last_tool: default_last_tool(),
             clock_seconds: false,
+            media_progress: ProgressStyle::Line,
             clipboard_limit: default_clipboard_limit(),
         }
     }
@@ -206,6 +223,21 @@ where
     })
 }
 
+/// Read a media progress style, falling back to [`ProgressStyle::Line`] for an
+/// unknown string. This keeps a hand-edited or downgraded file loadable.
+fn deserialize_media_progress<'de, D>(deserializer: D) -> Result<ProgressStyle, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("segments") => ProgressStyle::Segments,
+        Some("slim") => ProgressStyle::Slim,
+        Some("line") | None => ProgressStyle::Line,
+        Some(_) => ProgressStyle::Line,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +262,7 @@ mod tests {
         assert!(v1.remember_last_tool, "remember last tool defaults on");
         assert_eq!(v1.last_tool, "timer");
         assert!(!v1.clock_seconds);
+        assert_eq!(v1.media_progress, ProgressStyle::Line);
         assert_eq!(v1.clipboard_limit, DEFAULT_CLIPBOARD_LIMIT);
 
         let normalized = v1.normalize();
@@ -255,8 +288,50 @@ mod tests {
         assert!(v2.remember_last_tool);
         assert_eq!(v2.last_tool, "timer");
         assert!(!v2.clock_seconds);
+        assert_eq!(v2.media_progress, ProgressStyle::Line);
         assert_eq!(v2.clipboard_limit, DEFAULT_CLIPBOARD_LIMIT);
         assert_eq!(v2.normalize().schema, CURRENT_SCHEMA);
+    }
+
+    #[test]
+    fn v3_file_loads_with_schema_four_media_defaults() {
+        let v3: Settings = serde_json::from_str(
+            r#"{"schema":3,"shape":"notch","surface":"black","remember_last_tool":false,"last_tool":"media","clock_seconds":true,"clipboard_limit":120}"#,
+        )
+        .expect("a v3 file must still load");
+        assert_eq!(v3.schema, 3);
+        assert!(!v3.remember_last_tool);
+        assert_eq!(v3.last_tool, "media");
+        assert!(v3.clock_seconds);
+        assert_eq!(v3.clipboard_limit, 120);
+        assert_eq!(v3.media_progress, ProgressStyle::Line);
+        assert_eq!(v3.normalize().schema, CURRENT_SCHEMA);
+    }
+
+    #[test]
+    fn media_progress_serialises_lowercase_and_unknown_falls_back_to_line() {
+        for (style, json) in [
+            (ProgressStyle::Line, r#""media_progress":"line""#),
+            (ProgressStyle::Segments, r#""media_progress":"segments""#),
+            (ProgressStyle::Slim, r#""media_progress":"slim""#),
+        ] {
+            let settings = Settings {
+                media_progress: style,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            assert!(encoded.contains(json), "{encoded} must contain {json}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back.media_progress, style);
+        }
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":4,"media_progress":"sideways"}"#)
+            .expect("an unknown style must not fail the file");
+        assert_eq!(unknown.media_progress, ProgressStyle::Line);
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":4}"#).expect("a missing style defaults");
+        assert_eq!(missing.media_progress, ProgressStyle::Line);
     }
 
     #[test]

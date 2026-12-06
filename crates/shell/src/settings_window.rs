@@ -1,9 +1,9 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Four pages ship in v2: General, Appearance,
-//! Motion and About. Search is a pure function over a static index built from
-//! the same page registry.
+//! a scrolling content column. Eight pages ship: General, Appearance, Motion,
+//! Media, Panels, Clipboard, Accessibility and About. Search is a pure function
+//! over a static index built from the same page registry.
 //!
 //! The state model and OS writers live in `state`, the search index and
 //! results in `search`, and the headless scenes in `scenes`.

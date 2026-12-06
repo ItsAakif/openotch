@@ -651,6 +651,14 @@ pub const PROGRESS_KNOB_SCRUB: f32 = 14.0;
 /// The bar is drawn 10 pt tall between an 8 pt gap above and below; this 26 pt
 /// target fills those gaps exactly and never overlaps the track's neighbours.
 pub const PROGRESS_HIT_HEIGHT: f32 = 26.0;
+/// Width of the gap between segmented progress blocks in points.
+pub const PROGRESS_SEGMENT_GAP: f32 = 2.0;
+/// Number of equal blocks in the segmented media progress bar.
+pub const PROGRESS_SEGMENTS: usize = 6;
+/// Height of the slim media progress track in points.
+pub const PROGRESS_SLIM_HEIGHT: f32 = 2.0;
+/// Diameter of the slim media progress knob in points.
+pub const PROGRESS_KNOB_SLIM: f32 = 8.0;
 /// Height of a hairline separator in points.
 pub const SEPARATOR_HEIGHT: f32 = 1.0;
 

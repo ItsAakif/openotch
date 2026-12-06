@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
 use crate::clipboard::{ClipboardCount, ClipboardFilter, ClipboardHistory};
-use crate::config::OpenTrigger;
+use crate::config::{OpenTrigger, ProgressStyle};
 use crate::media::MediaState;
 use crate::system::SystemState;
 use crate::timer::TimerState;
@@ -311,6 +311,8 @@ pub struct NotchState {
     pub clipboard_filter: ClipboardFilter,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
+    /// How the Media tab draws its progress bar.
+    pub media_progress: ProgressStyle,
     /// The pending scrub target as a `0.0..=1.0` fraction of the track.
     ///
     /// `Some` while the progress bar is being dragged and after a release until
@@ -392,6 +394,7 @@ impl Default for NotchState {
             clipboard: ClipboardHistory::default(),
             clipboard_filter: ClipboardFilter::default(),
             media: MediaState::default(),
+            media_progress: ProgressStyle::Line,
             media_scrub: None,
             art_cache: None,
             art: None,
@@ -437,6 +440,7 @@ impl NotchState {
         self.remember_last_tool = settings.remember_last_tool;
         self.clock_seconds = settings.clock_seconds;
         self.clipboard_limit = settings.clipboard_limit;
+        self.media_progress = settings.media_progress;
         self.last_tool
             .set(PanelTab::from_key(&settings.last_tool).unwrap_or_default());
         self.clipboard.set_limit(settings.clipboard_limit);
@@ -1161,6 +1165,14 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("island-media-playing", |s| {
                 media_scene(s, Shape::Island, Visibility::Open);
             }),
+            ("notch-media-segments", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+                s.media_progress = ProgressStyle::Segments;
+            }),
+            ("island-media-segments", |s| {
+                media_scene(s, Shape::Island, Visibility::Open);
+                s.media_progress = ProgressStyle::Segments;
+            }),
             ("notch-media-seek", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.media_scrub = Some(0.65);
@@ -1495,6 +1507,7 @@ mod tests {
                 remember_last_tool: true,
                 last_tool: String::from("timer"),
                 clock_seconds: false,
+                media_progress: ProgressStyle::Line,
                 clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             }
         );

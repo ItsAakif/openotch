@@ -19,6 +19,9 @@ pub const SCENES: &[Scene] = &[
     ("settings-motion", |state| {
         state.page = Page::Motion;
     }),
+    ("settings-media", |state| {
+        state.page = Page::Media;
+    }),
     ("settings-panels", |state| {
         state.page = Page::Panels;
     }),

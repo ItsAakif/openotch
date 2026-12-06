@@ -191,6 +191,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         remember_last_tool: settings.remember_last_tool,
         last_tool: LastTool::from_name(&settings.last_tool),
         clock_seconds: settings.clock_seconds,
+        media_progress: settings.media_progress,
         clipboard_limit: settings.clipboard_limit,
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
@@ -372,6 +373,7 @@ fn live_window(
                 remember_last_tool: settings.remember_last_tool,
                 last_tool: last_tool.clone(),
                 clock_seconds: settings.clock_seconds,
+                media_progress: settings.media_progress,
                 clipboard_limit: settings.clipboard_limit,
                 clipboard_count: Some(clipboard_count.clone()),
                 monitors: MonitorTargets {

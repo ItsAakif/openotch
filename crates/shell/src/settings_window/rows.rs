@@ -9,7 +9,7 @@ use std::time::Duration;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::OpenTrigger;
+use crate::config::{OpenTrigger, ProgressStyle};
 use crate::notch::{DisplayChoice, Shape, Surface};
 
 use super::{RESERVE_POLL_MS, SettingsWindowState};
@@ -338,6 +338,44 @@ pub(super) fn close_delay_row(state: &SettingsWindowState) -> El {
             state.hover_leave_delay_ms,
             |s, delta| {
                 s.step_close_delay(delta);
+            },
+        ),
+    )
+}
+
+/// The Progress-style row: Line, Segments or Slim for the Media progress bar.
+pub(super) fn media_progress_style_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "media-progress",
+        "Progress style",
+        "How the media bar shows its position",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "media-progress-line",
+                    label: "Line",
+                    selected: state.media_progress == ProgressStyle::Line,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "media-progress-segments",
+                    label: "Segments",
+                    selected: state.media_progress == ProgressStyle::Segments,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "media-progress-slim",
+                    label: "Slim",
+                    selected: state.media_progress == ProgressStyle::Slim,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_media_progress(match index {
+                    0 => ProgressStyle::Line,
+                    1 => ProgressStyle::Segments,
+                    _ => ProgressStyle::Slim,
+                });
             },
         ),
     )
