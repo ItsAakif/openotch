@@ -134,23 +134,24 @@ pub const TEXT_FAINT: Color = Color {
     a: 1.0,
 };
 
-/// The Island's 2 px outer rim: warm bone `#EFEDE8` at 85% alpha.
+/// The Island's 1.5 pt outer rim: warm bone `#EFEDE8` at 55% alpha.
 ///
-/// The floating island reads as glass: a bright bone rim over a desaturated
-/// inner band, matching the measured NotchPixel material.
+/// The floating island reads as glass: one thin bone highlight over a subtle
+/// desaturated band, not a bright white ring. The 3 pt band at 16% sits inside
+/// this 1.5 pt rim so the 30 pt pill shows a single edge, not two outlines.
 pub const ISLAND_RIM: Color = Color {
     r: 0.863_157_2,
     g: 0.846_873_2,
     b: 0.806_952_3,
-    a: 0.85,
+    a: 0.55,
 };
 
-/// The Island's 4 px inner band: desaturated blue-grey `#525A68` at 35% alpha.
+/// The Island's 3 pt inner band: desaturated blue-grey `#525A68` at 16% alpha.
 pub const ISLAND_BAND: Color = Color {
     r: 0.084_376_2,
     g: 0.102_241_7,
     b: 0.138_431_6,
-    a: 0.35,
+    a: 0.16,
 };
 
 /// The Notch's 1 px outer rim: near-black `#19191A`, so the flush bar sits on
@@ -162,18 +163,18 @@ pub const NOTCH_RIM: Color = Color {
     a: 1.0,
 };
 
-/// The Notch's 1 px inner bone highlight: `#EFEDE8` at 12% alpha.
+/// The Notch's 1 px inner bone highlight: `#EFEDE8` at 8% alpha.
 pub const NOTCH_INNER: Color = Color {
     r: 0.863_157_2,
     g: 0.846_873_2,
     b: 0.806_952_3,
-    a: 0.12,
+    a: 0.08,
 };
 
 /// The Island's outer rim width in points.
-pub const ISLAND_RIM_WIDTH: f32 = 2.0;
+pub const ISLAND_RIM_WIDTH: f32 = 1.5;
 /// The Island's inner band width in points.
-pub const ISLAND_BAND_WIDTH: f32 = 4.0;
+pub const ISLAND_BAND_WIDTH: f32 = 3.0;
 /// The Notch's outer rim width in points.
 pub const NOTCH_RIM_WIDTH: f32 = 1.0;
 /// The Notch's inner bone highlight width in points.

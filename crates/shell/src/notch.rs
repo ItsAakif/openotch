@@ -826,10 +826,26 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .child(shape)
 }
 
-/// Clip a full-shape layer with the silhouette's own corners.
-fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
+/// Per-corner clip radii `[top_left, top_right, bottom_right, bottom_left]` for
+/// the silhouette.
+///
+/// The flush Notch squares its top corners and rounds its bottom pair; the
+/// floating Island uses one radius on all four. [`clip_to_shape`] gives the
+/// Notch these per-corner radii and the Island the equivalent uniform rounded
+/// clip, so the collapsed cover and the open bleed share the same silhouette and
+/// nothing leaks past it.
+#[must_use]
+pub(crate) fn clip_radii(shape: Shape, radius: f32) -> [f32; 4] {
     match shape {
-        Shape::Notch => layer.clip_corners([0.0, 0.0, radius, radius]),
+        Shape::Notch => [0.0, 0.0, radius, radius],
+        Shape::Island => [radius; 4],
+    }
+}
+
+/// Clip a full-shape layer with the silhouette's own corners.
+pub(crate) fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
+    match shape {
+        Shape::Notch => layer.clip_corners(clip_radii(shape, radius)),
         Shape::Island => layer.clip_rounded(radius),
     }
 }
@@ -1462,6 +1478,25 @@ mod tests {
                 "{shape:?} must not draw the old top lip"
             );
         }
+    }
+
+    #[test]
+    fn the_notch_clips_square_top_corners_and_the_island_a_uniform_radius() {
+        let radius = 22.0;
+        assert_eq!(
+            clip_radii(Shape::Notch, radius),
+            [0.0, 0.0, radius, radius],
+            "the flush Notch squares its top corners and rounds only the bottom"
+        );
+        let island = clip_radii(Shape::Island, radius);
+        assert_eq!(
+            island, [radius; 4],
+            "the floating Island rounds all four corners"
+        );
+        assert!(
+            island.iter().all(|&corner| corner == island[0]),
+            "the Island uses one radius on every corner"
+        );
     }
 
     #[test]

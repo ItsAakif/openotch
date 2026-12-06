@@ -29,10 +29,11 @@ const CLIPBOARD_ROWS: usize = 3;
 /// The open Media tab's artwork bleed, drawn behind the rail and content.
 ///
 /// Only the Media tab with uploaded art gets a bleed. The full-panel cover is
-/// clipped to the panel's rounded silhouette, then a dominant-colour wash and a
-/// black scrim keep the rail, title and footer legible over bright art. Every
-/// other tab and every headless scene without art returns `None`, so existing
-/// snapshots are unchanged.
+/// clipped to the shape's own silhouette - square top corners on the Notch,
+/// all-round on the Island - then a dominant-colour wash and a black scrim keep
+/// the rail, title and footer legible over bright art. Every other tab and every
+/// headless scene without art returns `None`, so existing snapshots are
+/// unchanged.
 pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
     if state.panel != PanelTab::Media {
         return None;
@@ -41,10 +42,14 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
     let palette = state.palette?;
     let radius = metrics(state.shape, state.visibility).radius;
     let pinned = |layer: El| layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    Some(
+    let bleed = crate::notch::clip_to_shape(
         el().key("media-backdrop")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .clip_rounded(radius)
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
+        state.shape,
+        radius,
+    );
+    Some(
+        bleed
             .child(pinned(art.el()))
             .child(pinned(el().fill(openotch_ui::art::accent_tint(
                 palette,
