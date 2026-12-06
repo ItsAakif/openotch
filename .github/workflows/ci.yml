@@ -14,19 +14,28 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  windows:
-    name: Windows x64
+  check:
+    name: Check (Windows x64)
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install pinned Rust toolchain
+      # windows-latest checks out with core.autocrlf=true, so every file lands
+      # with CRLF even though the repository stores LF (.gitattributes) and
+      # rustfmt.toml requires Unix newlines. Re-check out from the index with
+      # autocrlf disabled so the working tree matches what rustfmt expects.
+      - name: Normalise line endings
         shell: pwsh
         run: |
-          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          rustup toolchain install $channel --profile minimal --component clippy,rustfmt
-          rustup run $channel rustc --version
+          git config --global core.autocrlf false
+          git rm --cached --quiet -r .
+          git reset --hard --quiet
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy,rustfmt
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -35,9 +44,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-1.99.1-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-1.99.1-
 
       - name: Check formatting
         run: cargo fmt --check
@@ -47,6 +56,38 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  # Manual-only: building the release binary and uploading it is not part of
+  # the pass/fail signal for every push.
+  package:
+    name: Package (manual)
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Normalise line endings
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git rm --cached --quiet -r .
+          git reset --hard --quiet
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-1.99.1-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-1.99.1-
 
       - name: Build release
         run: cargo build --release -p openotch
