@@ -103,6 +103,14 @@ pub static GEAR_ICON: Icon = icon("openotch-ios-gear", GEAR);
 pub static BATTERY_ICON: Icon = icon("openotch-ios-battery", BATTERY);
 /// The collapsed-bar charging battery icon.
 pub static BATTERY_CHARGING_ICON: Icon = icon("openotch-ios-battery-charging", BATTERY_CHARGING);
+/// The Calls tab microphone icon.
+pub static MIC_ICON: Icon = icon("openotch-ios-mic", MIC);
+/// The Calls tab camera icon.
+pub static CAMERA_ICON: Icon = icon("openotch-ios-camera", CAMERA);
+/// The Quick links add icon.
+pub static PLUS_ICON: Icon = icon("openotch-ios-plus", PLUS);
+/// The Shelf drop icon.
+pub static DOWNLOAD_ICON: Icon = icon("openotch-ios-download", DOWNLOAD);
 
 #[cfg(test)]
 mod tests {

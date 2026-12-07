@@ -37,9 +37,9 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
     let keys = [
         "tab-media",
         "tab-timer",
-        "tab-globe",
+        "tab-links",
         "tab-notifications",
-        "tab-folder",
+        "tab-shelf",
         "tab-clipboard",
         "tab-calculator",
         "tab-controls",
@@ -158,9 +158,9 @@ fn material_theme_keeps_the_seven_tab_rail() {
         assert!(rt.find(key).is_some(), "the Material rail keeps {key}");
     }
     for key in [
-        "tab-globe",
+        "tab-links",
         "tab-notifications",
-        "tab-folder",
+        "tab-shelf",
         "tab-calls",
         "tab-headphones",
     ] {
@@ -226,22 +226,169 @@ fn ios_clock_tab_shows_time_date_and_the_timer_keys() {
 }
 
 #[test]
-fn ios_placeholder_tabs_render_an_honest_empty_state() {
-    for (tab, reason) in [
-        (PanelTab::Globe, "Globe port not built"),
-        (PanelTab::Notifications, "Session port not built"),
-        (PanelTab::Folder, "Storage port not built"),
-        (PanelTab::Calls, "Calls port not built"),
-        (PanelTab::Headphones, "Audio output port not built"),
-    ] {
-        let rt = render(NotchState {
-            visibility: Visibility::Open,
-            panel: tab,
-            ..Default::default()
-        });
-        assert!(has_text(&rt, "Not built"), "{tab:?} must say Not built");
-        assert!(has_text(&rt, reason), "{tab:?} must show its reason");
+fn ios_headphones_tab_still_renders_an_honest_placeholder() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Headphones,
+        ..Default::default()
+    });
+    assert!(has_text(&rt, "Not built"));
+    assert!(has_text(&rt, "Audio output port not built"));
+}
+
+#[test]
+fn ios_links_tab_shows_the_add_tile_and_footer() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Links,
+        ..Default::default()
+    });
+    assert!(rt.find("links-add").is_some(), "the add tile mounts");
+    assert!(has_text(&rt, "Add a site"));
+    assert!(has_text(
+        &rt,
+        "Add a site: any page, signed in, one click away."
+    ));
+    assert!(
+        !has_text(&rt, "YouTube"),
+        "the empty tab invents no saved pages"
+    );
+
+    let mut state = NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Links,
+        ..Default::default()
+    };
+    for address in ["docs.rs", "github.com", "openotch.example"] {
+        state.links.draft = openotch_ui::rune::TextEdit::new(address);
+        assert!(state.links.submit());
     }
+    let rt = render(state);
+    assert_eq!(
+        element(&rt, "link-title-0").text.as_deref(),
+        Some("openotch.example")
+    );
+    assert_eq!(
+        element(&rt, "link-url-0").text.as_deref(),
+        Some("https://openotch.example")
+    );
+
+    let panel_bottom = element(&rt, "notch").rect[1] + tokens::PANEL_HEIGHT;
+    let add = element(&rt, "links-add");
+    assert!(
+        add.rect[1] + add.rect[3]
+            <= panel_bottom - tokens::PANEL_PADDING - tokens::FOOTER_HINT_HEIGHT,
+        "the add tile stays above the footer, got {:?}",
+        add.rect
+    );
+    for index in 0..3 {
+        let card = element(&rt, &format!("link-card-{index}"));
+        assert!(
+            card.rect[1] + card.rect[3] <= add.rect[1] + 0.6,
+            "card {index} must sit above the add tile, got {:?}",
+            card.rect
+        );
+    }
+}
+
+#[test]
+fn ios_links_add_tile_opens_the_inline_address_field() {
+    let mut rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Links,
+        ..Default::default()
+    });
+    let (x, y) = rt.find("links-add").expect("add tile");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.links.editing, "the press opens the inline field");
+    assert!(rt.find("links-input").is_some(), "the address field mounts");
+}
+
+#[test]
+fn ios_shelf_tab_shows_the_drop_zone_and_disabled_handoff() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Shelf,
+        ..Default::default()
+    });
+    assert!(rt.find("shelf-drop").is_some(), "the drop zone mounts");
+    assert!(has_text(&rt, "Drop files here"));
+    assert!(has_text(&rt, "They wait here until you need them"));
+    let send = element(&rt, "shelf-send");
+    assert!(!send.focusable, "the LAN handoff takes no focus");
+    assert!(has_text(&rt, "Send to phone"));
+    assert!(
+        rt.elements().iter().any(|element| {
+            element
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("LAN not built"))
+        }),
+        "the disabled handoff names the missing port"
+    );
+}
+
+#[test]
+fn ios_calls_tab_shows_the_mic_orb_and_honest_checks() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Calls,
+        ..Default::default()
+    });
+    assert!(has_text(&rt, "Ready for calls"));
+    assert!(has_text(&rt, "Mic on"));
+    assert!(has_text(&rt, "Click to mute"));
+    let orb = element(&rt, "calls-mic");
+    assert!(
+        (orb.rect[2] - tokens::TIMER_RING_SIZE).abs() < 0.5
+            && (orb.rect[3] - tokens::TIMER_RING_SIZE).abs() < 0.5,
+        "the mic orb is the 88 pt reference size, got {:?}",
+        orb.rect
+    );
+    assert!(rt.find("calls-test-output").is_some());
+    assert!(rt.find("calls-test-input").is_some());
+    assert!(has_text(&rt, "Check camera"));
+    assert!(has_text(&rt, "Camera port not built"));
+    assert!(has_text(&rt, "Input port not built"));
+}
+
+#[test]
+fn ios_notifications_tab_is_empty_and_the_clock_toggle_switches() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Notifications,
+        ..Default::default()
+    });
+    assert!(has_text(&rt, "No notifications yet"));
+    assert!(has_text(&rt, "Notification port not built"));
+    assert!(rt.find("notifications-clock-toggle").is_some());
+
+    let mut state = NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Notifications,
+        ..Default::default()
+    };
+    state
+        .notifications
+        .push(crate::panel::notifications::NotificationEntry {
+            title: String::from("Build finished"),
+            detail: String::from("Openotch release"),
+            age_minutes: 22,
+            clock: String::from("14:32"),
+        });
+    let rt = render(state.clone());
+    assert_eq!(
+        element(&rt, "notification-time-0").text.as_deref(),
+        Some("22m")
+    );
+    state.notifications_clock_times = true;
+    let rt = render(state);
+    assert_eq!(
+        element(&rt, "notification-time-0").text.as_deref(),
+        Some("14:32")
+    );
 }
 
 #[test]

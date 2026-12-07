@@ -8,21 +8,27 @@
 //!
 //! The Material theme keeps the historical seven-tab rail and the plain
 //! collapsed clock. The iOS theme (the default) draws the eleven-icon rail from
-//! `openotch_ui::icons_ios`, a clock/battery collapsed bar, and the Clock tab
-//! with a large local time above the timer ring.
+//! `openotch_ui::icons_ios`, a clock/battery collapsed bar, the Clock tab with a
+//! large local time above the timer ring, and the Quick links, Shelf, Calls and
+//! Notifications tabs. Those four never invent data: each shows only the real
+//! in-memory or endpoint state and names the port it is waiting for.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Icon, Orientation, col, el, icon, row};
+use openotch_ui::theme::{IconSet, ThemeTokens};
 use openotch_ui::{components, icons, icons_ios, tokens};
 
 use crate::calculator;
-use crate::config::Theme;
 use crate::notch::{NotchState, PanelTab, metrics};
 
+pub mod calls;
 mod clipboard;
 mod controls;
+pub mod links;
 mod media;
 mod more;
+pub mod notifications;
+pub mod shelf;
 mod system;
 mod timer;
 
@@ -71,10 +77,11 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
 
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
+    let theme = ThemeTokens::for_theme(state.theme);
     let body = match state.panel {
-        PanelTab::Timer => match state.theme {
-            Theme::Ios => timer::ios_clock_panel(state),
-            Theme::Material => with_footer(timer::panel(state), timer::footer(state)),
+        PanelTab::Timer => match theme.icon_set {
+            IconSet::Ios => timer::ios_clock_panel(state),
+            IconSet::Material => with_footer(timer::panel(state), timer::footer(state)),
         },
         PanelTab::Clipboard => with_footer(clipboard::panel(state), clipboard::footer()),
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
@@ -83,26 +90,10 @@ pub(crate) fn view(state: &NotchState) -> El {
         PanelTab::More => with_footer(more::panel(state), more::footer()),
         // The keypad needs every point of the body, so it carries no footer.
         PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
-        PanelTab::Globe => placeholder_panel(
-            &icons_ios::GLOBE_ICON,
-            tokens::ACCENT_BLUE,
-            "Globe port not built",
-        ),
-        PanelTab::Notifications => placeholder_panel(
-            &icons_ios::BELL_ICON,
-            tokens::ACCENT_AMBER,
-            "Session port not built",
-        ),
-        PanelTab::Folder => placeholder_panel(
-            &icons_ios::FOLDER_ICON,
-            tokens::ACCENT_BLUE,
-            "Storage port not built",
-        ),
-        PanelTab::Calls => placeholder_panel(
-            &icons_ios::PHONE_ICON,
-            tokens::ACCENT_GREEN,
-            "Calls port not built",
-        ),
+        PanelTab::Links => with_footer(links::panel(state), links::footer()),
+        PanelTab::Notifications => notifications::panel(state),
+        PanelTab::Shelf => with_footer(shelf::panel(), shelf::footer()),
+        PanelTab::Calls => calls::panel(state),
         PanelTab::Headphones => placeholder_panel(
             &icons_ios::HEADPHONES_ICON,
             tokens::ACCENT_PURPLE,
@@ -144,9 +135,10 @@ fn with_footer(content: El, footer: El) -> El {
 
 /// The top icon rail for the active theme.
 fn tab_rail(state: &NotchState) -> El {
-    match state.theme {
-        Theme::Material => material_rail(state),
-        Theme::Ios => ios_rail(state),
+    let theme = ThemeTokens::for_theme(state.theme);
+    match theme.icon_set {
+        IconSet::Material => material_rail(state),
+        IconSet::Ios => ios_rail(state),
     }
 }
 
@@ -242,10 +234,10 @@ fn ios_rail(state: &NotchState) -> El {
             PanelTab::Timer,
         ),
         (
-            "tab-globe",
+            "tab-links",
             &icons_ios::GLOBE_ICON,
-            "Globe",
-            PanelTab::Globe,
+            "Links",
+            PanelTab::Links,
         ),
         (
             "tab-notifications",
@@ -254,10 +246,10 @@ fn ios_rail(state: &NotchState) -> El {
             PanelTab::Notifications,
         ),
         (
-            "tab-folder",
+            "tab-shelf",
             &icons_ios::FOLDER_ICON,
-            "Files",
-            PanelTab::Folder,
+            "Shelf",
+            PanelTab::Shelf,
         ),
         (
             "tab-clipboard",

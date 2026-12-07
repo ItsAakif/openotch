@@ -21,6 +21,7 @@ use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{
     AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, icon, is_headless, row, text,
 };
+use openotch_ui::theme::{IconSet, ThemeTokens};
 use openotch_ui::{components, fonts, icons_ios, tokens};
 use serde::{Deserialize, Serialize};
 
@@ -54,13 +55,13 @@ pub enum PanelTab {
     Calculator,
     /// The More drawer: every shipped and planned tool in a 3 x 3 grid.
     More,
-    /// The iOS web placeholder: no port yet.
-    Globe,
-    /// The iOS notification placeholder: no port yet.
+    /// The iOS Quick links tab: saved pages in memory.
+    Links,
+    /// The iOS notification history: bounded, currently no port.
     Notifications,
-    /// The iOS files placeholder: no port yet.
-    Folder,
-    /// The iOS calls placeholder: no port yet.
+    /// The iOS Shelf: the drop target, currently no file or LAN port.
+    Shelf,
+    /// The iOS Calls tab: the mic test and device checks.
     Calls,
     /// The iOS headphones placeholder: no port yet.
     Headphones,
@@ -77,9 +78,9 @@ impl PanelTab {
             PanelTab::Controls => "controls",
             PanelTab::Calculator => "calculator",
             PanelTab::More => "more",
-            PanelTab::Globe => "globe",
+            PanelTab::Links => "links",
             PanelTab::Notifications => "notifications",
-            PanelTab::Folder => "folder",
+            PanelTab::Shelf => "shelf",
             PanelTab::Calls => "calls",
             PanelTab::Headphones => "headphones",
         }
@@ -95,9 +96,11 @@ impl PanelTab {
             "controls" => Some(PanelTab::Controls),
             "calculator" => Some(PanelTab::Calculator),
             "more" => Some(PanelTab::More),
-            "globe" => Some(PanelTab::Globe),
+            // The old iOS names load into their implemented tabs so a saved
+            // last-tool choice survives the rename.
+            "links" | "globe" => Some(PanelTab::Links),
             "notifications" => Some(PanelTab::Notifications),
-            "folder" => Some(PanelTab::Folder),
+            "shelf" | "folder" => Some(PanelTab::Shelf),
             "calls" => Some(PanelTab::Calls),
             "headphones" => Some(PanelTab::Headphones),
             _ => None,
@@ -114,9 +117,9 @@ impl PanelTab {
             PanelTab::Controls => 4,
             PanelTab::Calculator => 5,
             PanelTab::More => 6,
-            PanelTab::Globe => 7,
+            PanelTab::Links => 7,
             PanelTab::Notifications => 8,
-            PanelTab::Folder => 9,
+            PanelTab::Shelf => 9,
             PanelTab::Calls => 10,
             PanelTab::Headphones => 11,
         }
@@ -132,9 +135,9 @@ impl PanelTab {
             4 => Some(PanelTab::Controls),
             5 => Some(PanelTab::Calculator),
             6 => Some(PanelTab::More),
-            7 => Some(PanelTab::Globe),
+            7 => Some(PanelTab::Links),
             8 => Some(PanelTab::Notifications),
-            9 => Some(PanelTab::Folder),
+            9 => Some(PanelTab::Shelf),
             10 => Some(PanelTab::Calls),
             11 => Some(PanelTab::Headphones),
             _ => None,
@@ -149,7 +152,7 @@ impl PanelTab {
     pub const fn default_for(theme: Theme) -> Self {
         match theme {
             Theme::Ios => PanelTab::Media,
-            Theme::Material => PanelTab::Timer,
+            Theme::Material | Theme::Haze | Theme::Nothing => PanelTab::Timer,
         }
     }
 }
@@ -394,6 +397,14 @@ pub struct NotchState {
     pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
+    /// The in-memory Quick links cards and their inline address field.
+    pub links: crate::panel::links::LinkBook,
+    /// The local Calls tab mic-test state.
+    pub calls: crate::panel::calls::CallsState,
+    /// The bounded notification history shown in the Notifications tab.
+    pub notifications: crate::panel::notifications::NotificationFeed,
+    /// Whether the Notifications tab shows wall-clock times instead of ages.
+    pub notifications_clock_times: bool,
     /// The full persisted snapshot used when a committed tab change writes
     /// `last_tool` off the UI thread.
     pub settings: Settings,
@@ -465,6 +476,10 @@ impl Default for NotchState {
             radios: RadioSnapshot::empty(),
             calculator: CalculatorState::default(),
             panel: PanelTab::default_for(Theme::default()),
+            links: crate::panel::links::LinkBook::default(),
+            calls: crate::panel::calls::CallsState::default(),
+            notifications: crate::panel::notifications::NotificationFeed::default(),
+            notifications_clock_times: false,
             settings: Settings::default(),
             settings_tx: None,
             clipboard_count: ClipboardCount::default(),
@@ -685,13 +700,13 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 /// other tab, arms no media wake, so an idle overlay still does no periodic
 /// media work.
 ///
-/// While the Controls tab is open and an audio worker is connected, the mute
-/// state is refreshed at most once per second and the next second is armed. A
-/// collapsed surface, or any other tab, arms no audio wake. A connected
-/// brightness worker follows the same rule, so the Controls tab reads the
-/// display once a second and no other tab arms a brightness wake. A connected
-/// radio worker follows it too, so Wi-Fi and Bluetooth are re-read once a
-/// second while Controls is open and nothing wakes for them elsewhere.
+/// While the Controls or Calls tab is open and an audio worker is connected, the
+/// mute state is refreshed at most once per second and the next second is armed.
+/// A collapsed surface, or any other tab, arms no audio wake. A connected
+/// brightness worker follows a narrower rule, so only Controls reads the display
+/// once a second and no other tab arms a brightness wake. A connected radio
+/// worker follows it too, so Wi-Fi and Bluetooth are re-read once a second while
+/// Controls is open and nothing wakes for them elsewhere.
 ///
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. A collapsed surface, or any
@@ -751,7 +766,7 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         ));
     }
     if state.visibility == Visibility::Open
-        && state.panel == PanelTab::Controls
+        && matches!(state.panel, PanelTab::Controls | PanelTab::Calls)
         && let Some(audio_tx) = &state.audio_tx
     {
         if t >= state.audio_next_refresh {
@@ -834,14 +849,15 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
 /// The collapsed bar's content: the plain clock for Material, the clock and
 /// battery pill for iOS.
 fn collapsed_content(state: &NotchState) -> El {
-    match state.theme {
-        Theme::Material => col().child(
+    let theme = ThemeTokens::for_theme(state.theme);
+    match theme.icon_set {
+        IconSet::Material => col().child(
             text(state.clock_label.clone())
                 .key("clock")
-                .font(tokens::CLOCK_TEXT)
+                .font(theme.type_scale.clock)
                 .color(tokens::TEXT_PRIMARY),
         ),
-        Theme::Ios => ios_collapsed_bar(state),
+        IconSet::Ios => ios_collapsed_bar(state),
     }
 }
 
@@ -1497,6 +1513,78 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
+            ("notch-links", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Links;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-links", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Links;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-shelf", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Shelf;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-shelf", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Shelf;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-calls", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Calls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-calls", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Calls;
+                s.audio = AudioState::default();
+                s.audio_next_refresh = 0.0;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-notifications", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Notifications;
+                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications_clock_times = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("island-notifications", |s| {
+                s.shape = Shape::Island;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.panel = PanelTab::Notifications;
+                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications_clock_times = false;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
@@ -1693,6 +1781,9 @@ mod tests {
                 shape: Shape::Notch,
                 surface: Surface::Black,
                 theme: Theme::Ios,
+                accent_source: crate::config::AccentSource::Windows,
+                custom_accent: tokens::ACCENT_CYAN_RGB,
+                wallpaper_tint: false,
                 display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
@@ -2052,8 +2143,8 @@ mod tests {
             "open scene must contain the Music tab"
         );
         assert!(
-            rt.find("tab-globe").is_some(),
-            "open scene must contain the Globe placeholder"
+            rt.find("tab-links").is_some(),
+            "open scene must contain the Links tab"
         );
         assert!(
             rt.elements().iter().any(|element| {
@@ -3599,7 +3690,12 @@ mod tests {
 
     #[test]
     fn collapsed_tabs_send_no_reader_command_and_arm_no_refresh() {
-        for panel in [PanelTab::Media, PanelTab::System, PanelTab::Controls] {
+        for panel in [
+            PanelTab::Media,
+            PanelTab::System,
+            PanelTab::Controls,
+            PanelTab::Calls,
+        ] {
             let (mut state, media_rx, audio_rx, brightness_rx) =
                 reader_state(Visibility::Collapsed, panel);
             let mut tx = Tx::default();
@@ -3684,6 +3780,23 @@ mod tests {
             "one poll sends one brightness refresh"
         );
         assert_eq!(state.brightness_next_refresh, 1.0);
+
+        // Calls reads the same real output endpoint once a second, but never
+        // wakes the brightness worker.
+        let (mut state, media_rx, audio_rx, brightness_rx) =
+            reader_state(Visibility::Open, PanelTab::Calls);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            audio_rx.try_recv(),
+            Ok(AudioCommand::Refresh),
+            "the open Calls tab refreshes audio once"
+        );
+        assert_eq!(state.audio_next_refresh, 1.0);
+        assert!(
+            media_rx.try_recv().is_err() && brightness_rx.try_recv().is_err(),
+            "the Calls tab must not wake the media or brightness worker"
+        );
 
         let (mut state, media_rx, audio_rx, brightness_rx) =
             reader_state(Visibility::Open, PanelTab::System);

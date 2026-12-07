@@ -252,6 +252,14 @@ pub const ACCENT_CYAN: Color = Color {
     a: 1.0,
 };
 
+/// The cyan state accent as straight sRGB bytes, for the persisted default.
+pub const ACCENT_CYAN_RGB: [u8; 3] = [0x5B, 0xD7, 0xE8];
+
+/// Diameter of the accent colour swatch in points.
+pub const ACCENT_SWATCH_SIZE: f32 = 16.0;
+/// Corner radius of the accent colour swatch in points.
+pub const ACCENT_SWATCH_RADIUS: f32 = 8.0;
+
 /// The blue semantic accent: `#0A84FF` in sRGB / `0.0030, 0.2307, 1.0000` linear.
 pub const ACCENT_BLUE: Color = Color {
     r: 0.003_035_3,

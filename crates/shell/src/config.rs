@@ -9,8 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 
+pub use openotch_ui::theme::Theme;
+
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 5;
+pub const CURRENT_SCHEMA: u32 = 6;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -48,15 +50,15 @@ pub enum ProgressStyle {
     Slim,
 }
 
-/// Which shell the open panel and collapsed bar draw.
+/// Where the Material and Haze shells take their accent from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Theme {
-    /// The iOS shell: the eleven-icon rail and the clock/battery bar.
+pub enum AccentSource {
+    /// Follow the current Windows accent.
     #[default]
-    Ios,
-    /// The existing material shell: the seven-tab rail and the plain clock.
-    Material,
+    Windows,
+    /// Use the stored custom colour.
+    Custom,
 }
 
 /// The persisted shell settings.
@@ -74,8 +76,17 @@ pub struct Settings {
     #[serde(default, deserialize_with = "deserialize_surface")]
     pub surface: Surface,
     /// Which shell the open panel and collapsed bar draw.
-    #[serde(default, deserialize_with = "deserialize_theme")]
+    #[serde(default, with = "theme_serde")]
     pub theme: Theme,
+    /// Where the Material and Haze shells take their accent from.
+    #[serde(default, deserialize_with = "deserialize_accent_source")]
+    pub accent_source: AccentSource,
+    /// The custom accent as straight sRGB bytes.
+    #[serde(default = "default_custom_accent")]
+    pub custom_accent: [u8; 3],
+    /// Whether the Material and Haze surfaces take a wallpaper tint.
+    #[serde(default)]
+    pub wallpaper_tint: bool,
     /// Which monitor the notch overlay is placed on.
     #[serde(default)]
     pub display: DisplayChoice,
@@ -130,6 +141,9 @@ impl Default for Settings {
             shape: Shape::Notch,
             surface: Surface::Black,
             theme: Theme::Ios,
+            accent_source: AccentSource::Windows,
+            custom_accent: default_custom_accent(),
+            wallpaper_tint: false,
             display: DisplayChoice::Primary,
             launch_at_startup: false,
             reserve_space: false,
@@ -208,6 +222,12 @@ pub fn default_last_tool() -> String {
 #[must_use]
 pub const fn default_clipboard_limit() -> u16 {
     DEFAULT_CLIPBOARD_LIMIT
+}
+
+/// The default custom accent as straight sRGB bytes.
+#[must_use]
+pub const fn default_custom_accent() -> [u8; 3] {
+    tokens::ACCENT_CYAN_RGB
 }
 
 /// Clamp a clipboard history limit into the supported 10..=200 range.
@@ -291,15 +311,48 @@ where
 }
 
 /// Read a shell theme, falling back to [`Theme::Ios`] for an unknown string.
-fn deserialize_theme<'de, D>(deserializer: D) -> Result<Theme, D::Error>
+///
+/// The settings field uses this module through `#[serde(with = ...)]` so the
+/// persisted enum can live in `openotch-ui` without adding serde to that crate.
+mod theme_serde {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::Theme;
+
+    /// Write the lower-case theme key.
+    pub fn serialize<S>(theme: &Theme, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(theme.key())
+    }
+
+    /// Read a lower-case theme key, falling back to iOS for an unknown value.
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Theme, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = Option::<String>::deserialize(deserializer)?;
+        Ok(match raw.as_deref() {
+            Some("material") => Theme::Material,
+            Some("haze") => Theme::Haze,
+            Some("nothing") => Theme::Nothing,
+            Some("ios") | None => Theme::Ios,
+            Some(_) => Theme::Ios,
+        })
+    }
+}
+
+/// Read an accent source, falling back to Windows for an unknown string.
+fn deserialize_accent_source<'de, D>(deserializer: D) -> Result<AccentSource, D::Error>
 where
     D: Deserializer<'de>,
 {
     let raw = Option::<String>::deserialize(deserializer)?;
     Ok(match raw.as_deref() {
-        Some("material") => Theme::Material,
-        Some("ios") | None => Theme::Ios,
-        Some(_) => Theme::Ios,
+        Some("custom") => AccentSource::Custom,
+        Some("windows") | None => AccentSource::Windows,
+        Some(_) => AccentSource::Windows,
     })
 }
 
@@ -543,14 +596,22 @@ mod tests {
     #[test]
     fn theme_serialises_lowercase_and_defaults_to_ios() {
         assert_eq!(Theme::default(), Theme::Ios);
-        assert_eq!(
-            serde_json::to_string(&Theme::Ios).expect("a theme serialises"),
-            r#""ios""#
-        );
-        assert_eq!(
-            serde_json::to_string(&Theme::Material).expect("a theme serialises"),
-            r#""material""#
-        );
+        for (theme, key) in [
+            (Theme::Ios, "ios"),
+            (Theme::Material, "material"),
+            (Theme::Haze, "haze"),
+            (Theme::Nothing, "nothing"),
+        ] {
+            let settings = Settings {
+                theme,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""theme":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back.theme, theme);
+        }
 
         let old: Settings = serde_json::from_str(r#"{"schema":4,"shape":"notch"}"#)
             .expect("a schema-4 file must still load");
@@ -560,22 +621,40 @@ mod tests {
             "a file without theme defaults to iOS"
         );
 
-        let material: Settings = serde_json::from_str(r#"{"schema":5,"theme":"material"}"#)
-            .expect("a saved material theme must load");
-        assert_eq!(material.theme, Theme::Material);
+        for key in ["ios", "material", "haze", "nothing"] {
+            let json = format!(r#"{{"schema":5,"theme":"{key}"}}"#);
+            let settings: Settings = serde_json::from_str(&json).expect("a saved theme must load");
+            assert_eq!(settings.theme.key(), key);
+        }
 
         let unknown: Settings = serde_json::from_str(r#"{"schema":5,"theme":"sideways"}"#)
             .expect("an unknown theme must not fail the file");
         assert_eq!(unknown.theme, Theme::Ios);
+    }
+
+    #[test]
+    fn schema_six_round_trips_the_accent_source_and_wallpaper_tint() {
+        assert_eq!(CURRENT_SCHEMA, 6);
+
+        let old: Settings = serde_json::from_str(r#"{"schema":5,"theme":"material"}"#)
+            .expect("a schema-5 file must still load");
+        assert_eq!(old.accent_source, AccentSource::Windows);
+        assert_eq!(old.custom_accent, tokens::ACCENT_CYAN_RGB);
+        assert!(!old.wallpaper_tint);
+        assert_eq!(old.normalize().schema, CURRENT_SCHEMA);
 
         let settings = Settings {
-            theme: Theme::Material,
+            theme: Theme::Haze,
+            accent_source: AccentSource::Custom,
+            custom_accent: [0x11, 0x22, 0x33],
+            wallpaper_tint: true,
             ..Settings::default()
         };
         let encoded = serde_json::to_string(&settings).expect("settings serialise");
-        assert!(encoded.contains(r#""theme":"material""#), "{encoded}");
+        assert!(encoded.contains(r#""accent_source":"custom""#), "{encoded}");
+        assert!(encoded.contains(r#""wallpaper_tint":true"#), "{encoded}");
         let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
-        assert_eq!(back.theme, Theme::Material);
+        assert_eq!(back, settings);
     }
 
     #[test]

@@ -10,6 +10,7 @@ pub mod components;
 pub mod fonts;
 pub mod icons;
 pub mod icons_ios;
+pub mod theme;
 pub mod tokens;
 
 use rune::Color;

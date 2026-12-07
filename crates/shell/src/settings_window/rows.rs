@@ -9,7 +9,7 @@ use std::time::Duration;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::{OpenTrigger, ProgressStyle, Theme};
+use crate::config::{AccentSource, OpenTrigger, ProgressStyle, Theme};
 use crate::notch::{DisplayChoice, Shape};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
@@ -138,12 +138,13 @@ pub(super) fn shape_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The Theme row: the iOS shell or the classic material panel.
+/// The Theme row: the four shells. Haze and Nothing share the Material layout
+/// until their skins land.
 pub(super) fn theme_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "theme",
         "Theme",
-        "The iOS shell or the classic material panel",
+        "The shell drawn by the open panel and collapsed bar",
         components::segmented(
             &[
                 components::Segment {
@@ -158,16 +159,104 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
                     selected: state.theme == Theme::Material,
                     enabled: true,
                 },
+                components::Segment {
+                    key: "theme-haze",
+                    label: "Haze",
+                    selected: state.theme == Theme::Haze,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "theme-nothing",
+                    label: "Nothing",
+                    selected: state.theme == Theme::Nothing,
+                    enabled: true,
+                },
             ],
             |s: &mut SettingsWindowState, index| {
-                s.set_theme(if index == 0 {
-                    Theme::Ios
-                } else {
-                    Theme::Material
+                s.set_theme(match index {
+                    0 => Theme::Ios,
+                    1 => Theme::Material,
+                    2 => Theme::Haze,
+                    _ => Theme::Nothing,
                 });
             },
         ),
     )
+}
+
+/// The accent source row: Windows or a custom colour, then the swatch.
+///
+/// iOS and Nothing keep a fixed identity, so every control here is disabled for
+/// those shells instead of offering a choice that does nothing.
+pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
+    let enabled = state.theme.uses_accent_controls();
+    let description = if enabled {
+        "Follow Windows or use a custom colour"
+    } else {
+        "Fixed by the iOS and Nothing shells"
+    };
+    let mut control = row()
+        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
+        .items_center()
+        .child(components::segmented(
+            &[
+                components::Segment {
+                    key: "accent-windows",
+                    label: "Windows",
+                    selected: state.accent_source == AccentSource::Windows,
+                    enabled,
+                },
+                components::Segment {
+                    key: "accent-custom",
+                    label: "Custom",
+                    selected: state.accent_source == AccentSource::Custom,
+                    enabled,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_accent_source(if index == 0 {
+                    AccentSource::Windows
+                } else {
+                    AccentSource::Custom
+                });
+            },
+        ))
+        .child(
+            el().key("accent-swatch")
+                .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
+                .radius(tokens::ACCENT_SWATCH_RADIUS)
+                .fill(state.accent_color())
+                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+                .role("image")
+                .label_static("Accent colour"),
+        );
+    if !enabled {
+        control = control.opacity(0.5);
+    }
+    row_with_key("accent", "Accent source", description, control)
+}
+
+/// The wallpaper tint row, enabled only on Material and Haze.
+pub(super) fn wallpaper_tint_row(state: &SettingsWindowState) -> El {
+    let enabled = state.theme.uses_accent_controls();
+    let description = if enabled {
+        "Tint the surface from the desktop wallpaper"
+    } else {
+        "Only the Material and Haze shells tint"
+    };
+    let mut control = components::switch(
+        "wallpaper-tint-toggle",
+        "Wallpaper tint",
+        state.wallpaper_tint,
+        |s: &mut SettingsWindowState, _tx| {
+            let next = !s.wallpaper_tint;
+            s.set_wallpaper_tint(next);
+        },
+    );
+    if !enabled {
+        control = control.disabled(true).focusable(false).opacity(0.5);
+    }
+    row_with_key("wallpaper-tint", "Wallpaper tint", description, control)
 }
 
 /// The Monitor row: three choices, with Secondary disabled when absent.

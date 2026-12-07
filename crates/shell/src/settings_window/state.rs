@@ -15,8 +15,8 @@ use openotch_ui::tokens;
 
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle, Settings, Theme,
-    clamp_clipboard_limit,
+    AccentSource, MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle,
+    Settings, Theme, clamp_clipboard_limit,
 };
 use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
 
@@ -188,6 +188,12 @@ pub struct SettingsWindowState {
     pub surface: Surface,
     /// The shell theme selected in this window.
     pub theme: Theme,
+    /// Where the Material and Haze shells take their accent from.
+    pub accent_source: AccentSource,
+    /// The custom accent as straight sRGB bytes.
+    pub custom_accent: [u8; 3],
+    /// Whether the Material and Haze surface takes a wallpaper tint.
+    pub wallpaper_tint: bool,
     /// The monitor choice selected in this window.
     pub display: DisplayChoice,
     /// Whether hovering or a press opens the notch.
@@ -250,6 +256,9 @@ impl Default for SettingsWindowState {
             shape: Shape::default(),
             surface: Surface::default(),
             theme: Theme::default(),
+            accent_source: AccentSource::default(),
+            custom_accent: crate::config::default_custom_accent(),
+            wallpaper_tint: false,
             display: DisplayChoice::default(),
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: crate::config::default_hover_open_delay_ms(),
@@ -289,6 +298,9 @@ impl SettingsWindowState {
             shape: self.shape,
             surface: self.surface,
             theme: self.theme,
+            accent_source: self.accent_source,
+            custom_accent: self.custom_accent,
+            wallpaper_tint: self.wallpaper_tint,
             display: self.display,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
@@ -315,6 +327,24 @@ impl SettingsWindowState {
             Surface::Glass
         } else {
             self.surface
+        }
+    }
+
+    /// The accent colour shown by the Appearance swatch.
+    ///
+    /// Windows runs read the live DWM accent at startup; this window keeps the
+    /// foundation deterministic and uses the built-in cyan until the accent port
+    /// is wired into the appearance slice.
+    #[must_use]
+    pub fn accent_color(&self) -> openotch_ui::rune::Color {
+        if self.accent_source == AccentSource::Custom {
+            openotch_ui::srgb8(
+                self.custom_accent[0],
+                self.custom_accent[1],
+                self.custom_accent[2],
+            )
+        } else {
+            tokens::ACCENT_CYAN
         }
     }
 
@@ -406,6 +436,35 @@ impl SettingsWindowState {
                 state.settings.theme = theme;
                 state.settings.surface = surface;
             });
+        }
+        true
+    }
+
+    /// Select where the Material and Haze shells take their accent from.
+    ///
+    /// The two fixed shells keep their identity, so a press there changes
+    /// nothing and persists nothing.
+    pub fn set_accent_source(&mut self, source: AccentSource) -> bool {
+        if !self.theme.uses_accent_controls() || self.accent_source == source {
+            return false;
+        }
+        self.accent_source = source;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| state.settings.accent_source = source);
+        }
+        true
+    }
+
+    /// Toggle the Material and Haze wallpaper tint.
+    pub fn set_wallpaper_tint(&mut self, tint: bool) -> bool {
+        if !self.theme.uses_accent_controls() || self.wallpaper_tint == tint {
+            return false;
+        }
+        self.wallpaper_tint = tint;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| state.settings.wallpaper_tint = tint);
         }
         true
     }
@@ -708,6 +767,9 @@ impl SettingsWindowState {
         self.shape = defaults.shape;
         self.surface = defaults.surface;
         self.theme = defaults.theme;
+        self.accent_source = defaults.accent_source;
+        self.custom_accent = defaults.custom_accent;
+        self.wallpaper_tint = defaults.wallpaper_tint;
         self.display = defaults.display;
         self.open_on = defaults.open_on;
         self.hover_open_delay_ms = defaults.hover_open_delay_ms;

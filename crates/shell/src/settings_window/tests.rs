@@ -11,7 +11,7 @@ use openotch_ui::rune::{
 
 use super::*;
 use crate::clipboard::ClipboardCount;
-use crate::config::{OpenTrigger, ProgressStyle, Settings, Theme};
+use crate::config::{AccentSource, OpenTrigger, ProgressStyle, Settings, Theme};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// The two iOS shapes and their visible preview captions. iOS always renders
@@ -206,7 +206,7 @@ fn general_page_keeps_the_real_controls() {
 }
 
 #[test]
-fn appearance_page_has_shape_theme_and_the_accent_note() {
+fn appearance_page_has_four_themes_and_the_accent_source() {
     let rt = render(SettingsWindowState {
         page: Page::Appearance,
         ..SettingsWindowState::default()
@@ -217,6 +217,12 @@ fn appearance_page_has_shape_theme_and_the_accent_note() {
         "settings-shape-island",
         "theme-ios",
         "theme-material",
+        "theme-haze",
+        "theme-nothing",
+        "accent-windows",
+        "accent-custom",
+        "accent-swatch",
+        "wallpaper-tint-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Appearance has {key}");
     }
@@ -226,12 +232,97 @@ fn appearance_page_has_shape_theme_and_the_accent_note() {
             "iOS removes the surface picker: {key} must be gone"
         );
     }
-    assert!(has_text(&rt, "The accent follows Windows"));
-    assert!(has_text(&rt, "The iOS shell or the classic material panel"));
+    assert!(has_text(&rt, "Fixed by the iOS and Nothing shells"));
+    assert!(has_text(
+        &rt,
+        "The shell drawn by the open panel and collapsed bar"
+    ));
     assert_eq!(
         element(&rt, "settings-shape-notch").fill,
         tokens::PILL_BONE,
         "the selected segment uses the bone fill"
+    );
+}
+
+#[test]
+fn accent_controls_are_enabled_only_for_material_and_haze() {
+    for (theme, enabled) in [
+        (Theme::Ios, false),
+        (Theme::Material, true),
+        (Theme::Haze, true),
+        (Theme::Nothing, false),
+    ] {
+        let rt = render(SettingsWindowState {
+            page: Page::Appearance,
+            theme,
+            ..SettingsWindowState::default()
+        });
+        for key in ["accent-windows", "accent-custom"] {
+            assert_eq!(
+                element(&rt, key).focusable,
+                enabled,
+                "{theme:?}: {key} focusable state"
+            );
+        }
+        assert_eq!(
+            element(&rt, "wallpaper-tint-toggle").focusable,
+            enabled,
+            "{theme:?}: wallpaper tint focusable state"
+        );
+    }
+}
+
+#[test]
+fn accent_source_press_persists_and_follows_the_shell() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        theme: Theme::Material,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt.find("accent-custom").expect("custom accent choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            theme: Theme::Material,
+            accent_source: AccentSource::Custom,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    let (x, y) = rt
+        .find("wallpaper-tint-toggle")
+        .expect("wallpaper tint switch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.wallpaper_tint);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            theme: Theme::Material,
+            accent_source: AccentSource::Custom,
+            wallpaper_tint: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    rt.state.theme = Theme::Ios;
+    assert!(
+        !rt.state.set_accent_source(AccentSource::Windows),
+        "iOS does not accept an accent change"
+    );
+    assert!(
+        !rt.state.set_wallpaper_tint(false),
+        "iOS does not accept a wallpaper tint"
     );
 }
 

@@ -10,10 +10,11 @@ use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
 use super::rows::{
-    capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row, close_delay_row,
-    copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
-    open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
-    section, shape_row, startup_row, status_row, theme_row, unavailable_row,
+    accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
+    close_delay_row, copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row,
+    open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row,
+    reset_settings_row, section, shape_row, startup_row, status_row, theme_row, unavailable_row,
+    wallpaper_tint_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -128,16 +129,23 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "theme",
         title: "Theme",
-        description: "The iOS shell or the classic material panel",
-        synonyms: &["ios", "material", "shell", "theme"],
+        description: "The iOS, Material, Haze or Nothing shell",
+        synonyms: &["ios", "material", "haze", "nothing", "shell", "theme"],
         keywords: &["appearance", "theme"],
     },
     RowSpec {
         key: "accent",
-        title: "Accent",
-        description: "Follows Windows",
-        synonyms: &["colour", "color", "accent"],
+        title: "Accent source",
+        description: "Follow Windows or use a custom colour",
+        synonyms: &["accent", "colour", "color", "windows", "custom"],
         keywords: &["theme"],
+    },
+    RowSpec {
+        key: "wallpaper-tint",
+        title: "Wallpaper tint",
+        description: "Tint the surface from the desktop wallpaper",
+        synonyms: &["wallpaper", "tint", "haze"],
+        keywords: &["appearance", "theme"],
     },
 ];
 
@@ -467,7 +475,8 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: a live silhouette preview, then silhouette, theme and accent.
+/// Appearance: a live silhouette preview, then silhouette, theme, accent source
+/// and the wallpaper tint.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -479,12 +488,8 @@ fn appearance(state: &SettingsWindowState) -> El {
             vec![
                 shape_row(state),
                 theme_row(state),
-                status_row(
-                    "accent",
-                    "Accent",
-                    "The accent follows Windows",
-                    "Follows Windows",
-                ),
+                accent_source_row(state),
+                wallpaper_tint_row(state),
             ],
         ))
 }
