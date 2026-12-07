@@ -2,20 +2,23 @@
 
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{Color, El, Phase, col, el, icon, row, text};
-use openotch_ui::{components, icons, tokens};
+use openotch_ui::{components, icons, icons_material, tokens};
+
+use super::themed_glyph;
 
 use openotch_platform::media::MediaCommand;
 
 use crate::config::ProgressStyle;
 use crate::notch::NotchState;
 
-use super::footer_hint;
+use super::{empty_state, footer_hint};
 
 /// The Media tab: an 88 pt album placeholder, track text, progress and transport.
 pub(super) fn panel(state: &NotchState) -> El {
     if !state.media.available {
-        return components::empty_card(
-            &icons::MUSIC,
+        return empty_state(
+            state,
+            themed_glyph(state, &icons_material::MUSIC, &icons::MUSIC),
             tokens::ACCENT_PURPLE,
             "Nothing playing",
             "Play something in any app",
@@ -84,14 +87,18 @@ pub(super) fn panel(state: &NotchState) -> El {
                                 .items_center()
                                 .child(media_command_button(
                                     "media-prev",
-                                    &icons::PREVIOUS,
+                                    themed_glyph(
+                                        state,
+                                        &icons_material::PREVIOUS,
+                                        &icons::PREVIOUS,
+                                    ),
                                     "Previous",
                                     MediaCommand::Previous,
                                 ))
-                                .child(media_toggle_button(state.media.playing))
+                                .child(media_toggle_button(state))
                                 .child(media_command_button(
                                     "media-next",
-                                    &icons::NEXT,
+                                    themed_glyph(state, &icons_material::NEXT, &icons::NEXT),
                                     "Next",
                                     MediaCommand::Next,
                                 )),
@@ -108,10 +115,11 @@ pub(super) fn panel(state: &NotchState) -> El {
 /// drawn, with no input.
 fn media_progress(state: &NotchState, fraction: f32, knob: f32) -> El {
     let width = tokens::MEDIA_PROGRESS_WIDTH;
+    let accent = state.palette().accent;
     let bar = match state.media_progress {
-        ProgressStyle::Line => components::progress_bar(fraction, width, state.accent, knob),
-        ProgressStyle::Segments => progress_segments(fraction, width, state.accent, knob),
-        ProgressStyle::Slim => progress_slim(fraction, width, state.accent, knob),
+        ProgressStyle::Line => components::progress_bar(fraction, width, accent, knob),
+        ProgressStyle::Segments => progress_segments(fraction, width, accent, knob),
+        ProgressStyle::Slim => progress_slim(fraction, width, accent, knob),
     };
     let body = el().w(width).h(tokens::PROGRESS_KNOB_SIZE).child(bar);
     let offset = (tokens::PROGRESS_KNOB_SIZE - tokens::PROGRESS_HIT_HEIGHT) / 2.0;
@@ -321,23 +329,44 @@ pub(super) fn footer(state: &NotchState) -> El {
 /// The 88 pt album tile: real uploaded artwork when present, otherwise the
 /// blue-to-purple gradient placeholder with a music glyph.
 fn media_art(state: &NotchState) -> El {
+    let palette = state.palette();
     if let Some(art) = &state.art {
-        return art
+        let art = art
             .el()
             .key("media-art")
             .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
             .radius(tokens::MEDIA_ART_RADIUS)
-            .clip_rounded(tokens::MEDIA_ART_RADIUS)
-            .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER);
+            .clip_rounded(tokens::MEDIA_ART_RADIUS);
+        return if palette.no_border {
+            art
+        } else {
+            art.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        };
     }
-    el().key("media-art")
+    let gradient_start = if palette.no_border {
+        palette.accent
+    } else {
+        tokens::ACCENT_BLUE
+    };
+    let placeholder = el()
+        .key("media-art")
         .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
         .radius(tokens::MEDIA_ART_RADIUS)
-        .fill(tokens::SURFACE_HOVER)
-        .gradient(tokens::ACCENT_BLUE, tokens::ACCENT_PURPLE)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .center()
-        .child(icon(&icons::MUSIC, tokens::MEDIA_ART_GLYPH).color(tokens::TEXT_PRIMARY))
+        .fill(palette.hover)
+        .gradient(gradient_start, tokens::ACCENT_PURPLE)
+        .center();
+    let placeholder = if palette.no_border {
+        placeholder
+    } else {
+        placeholder.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+    };
+    placeholder.child(
+        icon(
+            themed_glyph(state, &icons_material::MUSIC, &icons::MUSIC),
+            tokens::MEDIA_ART_GLYPH,
+        )
+        .color(palette.outline),
+    )
 }
 
 /// One icon-only transport button.
@@ -364,13 +393,31 @@ fn media_command_button(
 }
 
 /// The play/pause control, which keeps its visible action word beside the glyph.
-fn media_toggle_button(playing: bool) -> El {
-    let (glyph, label) = if playing {
-        (&icons::PAUSE, "Pause")
+fn media_toggle_button(state: &NotchState) -> El {
+    let palette = state.palette();
+    let (glyph, label) = if state.media.playing {
+        (
+            themed_glyph(state, &icons_material::PAUSE, &icons::PAUSE),
+            "Pause",
+        )
     } else {
-        (&icons::PLAY, "Play")
+        (
+            themed_glyph(state, &icons_material::PLAY, &icons::PLAY),
+            "Play",
+        )
     };
-    components::pill_icon_text(glyph, label, false)
+    let mut button = if palette.no_border {
+        row()
+            .min_h(tokens::MATERIAL_CHIP_HEIGHT)
+            .px(tokens::BUTTON_PILL_PADDING)
+            .gap(tokens::CHIP_LABEL_GAP)
+            .radius(tokens::MATERIAL_CHIP_RADIUS)
+            .fill(palette.selected)
+            .center()
+    } else {
+        components::pill_icon_text(glyph, label, false)
+    };
+    button = button
         .key("media-toggle")
         .role("button")
         .label_static(label)
@@ -382,5 +429,16 @@ fn media_toggle_button(playing: bool) -> El {
             }
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
+        .press_scale(tokens::PRESS_SCALE);
+    if palette.no_border {
+        button
+            .child(icon(glyph, tokens::ICON_SIZE).color(palette.on_selected))
+            .child(
+                text(label)
+                    .font(tokens::PILL_TEXT)
+                    .color(palette.on_selected),
+            )
+    } else {
+        button
+    }
 }

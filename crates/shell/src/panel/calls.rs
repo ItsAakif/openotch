@@ -8,9 +8,11 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, col, el, icon, row, text};
-use openotch_ui::{icons_ios, tokens};
+use openotch_ui::{icons_ios, icons_material, tokens};
 
 use crate::notch::NotchState;
+
+use super::{themed_glyph, themed_size};
 
 /// The local mic-test state. There is no capture port yet, so this only drives
 /// the orb label and never touches the operating system.
@@ -47,13 +49,14 @@ pub(super) fn panel(state: &NotchState) -> El {
                         .color(tokens::TEXT_SECONDARY),
                 )
                 .child(output_row(state))
-                .child(microphone_row())
-                .child(camera_row()),
+                .child(microphone_row(state))
+                .child(camera_row(state)),
         )
 }
 
 /// The 88 pt mic orb and its two-line state.
 fn mic_orb(state: &NotchState) -> El {
+    let palette = state.palette();
     let (label, hint) = if state.calls.muted {
         ("Mic off", "Click to unmute")
     } else {
@@ -62,7 +65,7 @@ fn mic_orb(state: &NotchState) -> El {
     let glyph_color = if state.calls.muted {
         tokens::ACCENT_RED
     } else {
-        tokens::TEXT_PRIMARY
+        palette.outline
     };
     col()
         .w(tokens::PANEL_WIDTH * 0.25)
@@ -72,7 +75,7 @@ fn mic_orb(state: &NotchState) -> El {
             el().key("calls-mic")
                 .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
                 .radius(tokens::TIMER_RING_SIZE / 2.0)
-                .fill(state.surface.raised())
+                .fill(palette.raised)
                 .hover(tokens::TILE_HOVER)
                 .hover_motion(motion::SNAPPY, motion::SNAPPY)
                 .center()
@@ -118,8 +121,13 @@ fn output_row(state: &NotchState) -> El {
         String::from("Unavailable · test not built")
     };
     device_row(
+        state,
         "calls-output",
-        &icons_ios::HEADPHONES_ICON,
+        themed_glyph(
+            state,
+            &icons_material::HEADPHONES,
+            &icons_ios::HEADPHONES_ICON,
+        ),
         tokens::ACCENT_BLUE,
         "System output",
         &status,
@@ -128,10 +136,11 @@ fn output_row(state: &NotchState) -> El {
 }
 
 /// The microphone row. No input endpoint exists, so it always says so.
-fn microphone_row() -> El {
+fn microphone_row(state: &NotchState) -> El {
     device_row(
+        state,
         "calls-input",
-        &icons_ios::MIC_ICON,
+        themed_glyph(state, &icons_material::PHONE, &icons_ios::MIC_ICON),
         tokens::ACCENT_GREEN,
         "Default microphone",
         "Input port not built",
@@ -141,6 +150,7 @@ fn microphone_row() -> El {
 
 /// One device row: an icon, a name and status, and a disabled Test chip.
 fn device_row(
+    state: &NotchState,
     key: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
     tint: Color,
@@ -148,13 +158,20 @@ fn device_row(
     status: &str,
     test_key: &'static str,
 ) -> El {
+    let palette = state.palette();
     row()
         .key(key)
         .w_full()
         .h(tokens::CONTROL_HEIGHT)
         .gap(tokens::CHIP_LABEL_GAP)
         .items_center()
-        .child(icon(glyph, tokens::ICON_CHIP_GLYPH).color(tint))
+        .child(
+            icon(
+                glyph,
+                themed_size(state, tokens::MATERIAL_TILE_GLYPH, tokens::ICON_CHIP_GLYPH),
+            )
+            .color(tint),
+        )
         .child(
             col()
                 .grow(1.0)
@@ -162,26 +179,35 @@ fn device_row(
                 .child(
                     text(name)
                         .font(tokens::SETTINGS_ROW_TITLE_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
+                        .color(palette.outline)
                         .truncate(),
                 )
                 .child(
                     text(status.to_string())
                         .font(tokens::CAPTION_TEXT)
-                        .color(tokens::TEXT_FAINT)
+                        .color(palette.outline_faint)
                         .truncate(),
                 ),
         )
-        .child(disabled_test(test_key))
+        .child(disabled_test(state, test_key))
 }
 
 /// A compact disabled Test chip with the missing-port reason in its name.
-fn disabled_test(key: &'static str) -> El {
+fn disabled_test(state: &NotchState, key: &'static str) -> El {
+    let palette = state.palette();
     el().key(key)
-        .h(tokens::CHIP_LABEL_HEIGHT)
+        .h(if palette.no_border {
+            tokens::MATERIAL_CHIP_HEIGHT
+        } else {
+            tokens::CHIP_LABEL_HEIGHT
+        })
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CHIP_LABEL_RADIUS)
-        .fill(tokens::SURFACE_HOVER)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            palette.chip_radius
+        })
+        .fill(palette.hover)
         .center()
         .role("button")
         .label_static("Test · sound test not built")
@@ -195,7 +221,32 @@ fn disabled_test(key: &'static str) -> El {
 }
 
 /// The camera check: no camera port exists, so it is disabled and says why.
-fn camera_row() -> El {
+fn camera_row(state: &NotchState) -> El {
+    let palette = state.palette();
+    let mut chip = row()
+        .key("calls-camera")
+        .h(if palette.no_border {
+            tokens::MATERIAL_CHIP_HEIGHT
+        } else {
+            tokens::CONTROL_HEIGHT
+        })
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CHIP_LABEL_GAP)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            tokens::BUTTON_PILL_RADIUS
+        })
+        .center()
+        .role("button")
+        .label_static("Check camera · camera port not built")
+        .focusable(false)
+        .disabled(true);
+    if palette.no_border {
+        chip = chip.fill(palette.hover);
+    } else {
+        chip = chip.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER);
+    }
     row()
         .key("calls-camera-row")
         .w_full()
@@ -203,32 +254,19 @@ fn camera_row() -> El {
         .gap(tokens::CARD_GAP)
         .items_center()
         .child(
-            row()
-                .key("calls-camera")
-                .h(tokens::CONTROL_HEIGHT)
-                .px(tokens::CONTROL_PADDING)
-                .gap(tokens::CHIP_LABEL_GAP)
-                .radius(tokens::BUTTON_PILL_RADIUS)
-                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-                .center()
-                .role("button")
-                .label_static("Check camera · camera port not built")
-                .focusable(false)
-                .disabled(true)
-                .child(
-                    icon(&icons_ios::CAMERA_ICON, tokens::ICON_CHIP_GLYPH)
-                        .color(tokens::TEXT_FAINT),
-                )
-                .child(
-                    text("Check camera")
-                        .font(tokens::PILL_TEXT)
-                        .color(tokens::TEXT_FAINT),
-                ),
+            chip.child(
+                icon(&icons_ios::CAMERA_ICON, tokens::ICON_CHIP_GLYPH).color(palette.outline_faint),
+            )
+            .child(
+                text("Check camera")
+                    .font(tokens::PILL_TEXT)
+                    .color(palette.outline_faint),
+            ),
         )
         .child(
             text("Camera port not built")
                 .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_FAINT),
+                .color(palette.outline_faint),
         )
 }
 

@@ -175,6 +175,27 @@ impl Settings {
         }
     }
 
+    /// Whether the Material skin should blend the accent into its surfaces.
+    ///
+    /// The preference is only meaningful on the accent-aware shells; iOS and
+    /// Nothing keep a fixed identity even if an old file set the flag.
+    #[must_use]
+    pub const fn material_wallpaper_tint(&self) -> bool {
+        self.wallpaper_tint && self.theme.uses_accent_controls()
+    }
+
+    /// The accent bytes the Material skin should use.
+    ///
+    /// A custom selection wins; otherwise the caller passes the Windows accent
+    /// it already read through the existing platform port.
+    #[must_use]
+    pub fn resolved_accent_rgb(&self, windows: [u8; 3]) -> [u8; 3] {
+        match self.accent_source {
+            AccentSource::Custom => self.custom_accent,
+            AccentSource::Windows => windows,
+        }
+    }
+
     /// Clamp the motion and clipboard values and stamp an older file with the
     /// current schema.
     ///
@@ -655,6 +676,29 @@ mod tests {
         assert!(encoded.contains(r#""wallpaper_tint":true"#), "{encoded}");
         let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
         assert_eq!(back, settings);
+    }
+
+    #[test]
+    fn wallpaper_tint_is_gated_to_accent_aware_shells_and_custom_accent_wins() {
+        let windows = [0x11, 0x22, 0x33];
+        let mut settings = Settings {
+            theme: Theme::Material,
+            wallpaper_tint: true,
+            accent_source: AccentSource::Windows,
+            ..Settings::default()
+        };
+        assert!(settings.material_wallpaper_tint());
+        assert_eq!(settings.resolved_accent_rgb(windows), windows);
+
+        settings.accent_source = AccentSource::Custom;
+        settings.custom_accent = [0xAA, 0xBB, 0xCC];
+        assert_eq!(settings.resolved_accent_rgb(windows), [0xAA, 0xBB, 0xCC]);
+
+        settings.theme = Theme::Ios;
+        assert!(
+            !settings.material_wallpaper_tint(),
+            "iOS keeps a fixed identity even with a stale tint flag"
+        );
     }
 
     #[test]

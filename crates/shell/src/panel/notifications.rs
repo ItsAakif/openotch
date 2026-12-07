@@ -6,7 +6,9 @@
 //! explicit entries; nothing fabricates a notification to fill the panel.
 
 use openotch_ui::rune::{El, ScrollSpec, col, row, text};
-use openotch_ui::{components, icons_ios, tokens};
+use openotch_ui::{components, icons_ios, icons_material, tokens};
+
+use super::themed_glyph;
 
 use crate::notch::NotchState;
 
@@ -79,8 +81,9 @@ pub(super) fn panel(state: &NotchState) -> El {
         .gap(tokens::CARD_GAP)
         .child(header(state))
         .child(if state.notifications.is_empty() {
-            components::empty_card(
-                &icons_ios::BELL_ICON,
+            super::empty_state(
+                state,
+                themed_glyph(state, &icons_material::BELL, &icons_ios::BELL_ICON),
                 tokens::ACCENT_AMBER,
                 "No notifications yet",
                 "Notification port not built",
@@ -100,7 +103,7 @@ fn header(state: &NotchState) -> El {
         .child(
             text("Notifications")
                 .font(tokens::PANEL_TITLE_TEXT)
-                .color(tokens::TEXT_PRIMARY),
+                .color(state.palette().outline),
         )
         .child(
             row()
@@ -133,6 +136,7 @@ fn notification_list(state: &NotchState) -> El {
         .scroll(ScrollSpec::default());
     for (index, entry) in state.notifications.entries().iter().enumerate() {
         list = list.child(notification_row(
+            state,
             index,
             entry,
             state.notifications_clock_times,
@@ -142,18 +146,28 @@ fn notification_list(state: &NotchState) -> El {
 }
 
 /// One notification row: a bell chip, its two text lines and the time label.
-fn notification_row(index: usize, entry: &NotificationEntry, clock_times: bool) -> El {
+fn notification_row(
+    state: &NotchState,
+    index: usize,
+    entry: &NotificationEntry,
+    clock_times: bool,
+) -> El {
+    let palette = state.palette();
     row()
         .key(format!("notification-row-{index}"))
         .w_full()
         .min_h(tokens::LIST_ROW_HEIGHT)
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::LIST_ROW_RADIUS)
-        .fill(tokens::SURFACE_HOVER)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            tokens::LIST_ROW_RADIUS
+        })
+        .fill(palette.hover)
         .items_center()
         .gap(tokens::CARD_GAP)
         .child(components::small_icon_chip(
-            &icons_ios::BELL_ICON,
+            themed_glyph(state, &icons_material::BELL, &icons_ios::BELL_ICON),
             tokens::ACCENT_AMBER,
         ))
         .child(
@@ -163,13 +177,13 @@ fn notification_row(index: usize, entry: &NotificationEntry, clock_times: bool) 
                 .child(
                     text(entry.title.clone())
                         .font(tokens::CARD_TITLE_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
+                        .color(palette.outline)
                         .truncate(),
                 )
                 .child(
                     text(entry.detail.clone())
                         .font(tokens::CAPTION_TEXT)
-                        .color(tokens::TEXT_SECONDARY)
+                        .color(palette.outline_secondary)
                         .truncate(),
                 ),
         )
@@ -177,7 +191,7 @@ fn notification_row(index: usize, entry: &NotificationEntry, clock_times: bool) 
             text(entry.time_label(clock_times))
                 .key(format!("notification-time-{index}"))
                 .font(tokens::MEDIA_TIME_TEXT)
-                .color(tokens::TEXT_FAINT),
+                .color(palette.outline_faint),
         )
 }
 

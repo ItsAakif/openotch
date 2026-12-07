@@ -8,7 +8,7 @@
 
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{Color, El, Key, TextEdit, col, el, icon, row, text, text_input};
-use openotch_ui::{components, icons_ios, tokens};
+use openotch_ui::{components, icons_ios, icons_material, tokens};
 
 use crate::notch::NotchState;
 
@@ -137,7 +137,7 @@ pub(super) fn panel(state: &NotchState) -> El {
     if state.links.editing {
         column = column.child(link_editor(state));
     } else {
-        column = column.child(link_add_tile(empty));
+        column = column.child(link_add_tile(state, empty));
     }
     column
 }
@@ -154,7 +154,14 @@ fn link_row(state: &NotchState) -> El {
 /// One saved-page card with its colour mark.
 fn link_card(state: &NotchState, index: usize, link: &QuickLink) -> El {
     let tint = link_tint(index);
-    components::tile(state.surface.hover())
+    let palette = state.palette();
+    let mut card = if palette.no_border {
+        el().radius(tokens::MATERIAL_CARD_RADIUS)
+            .fill(palette.raised)
+    } else {
+        components::tile(state.surface.hover())
+    };
+    card = card
         .key(format!("link-card-{index}"))
         .grow(1.0)
         .h_full()
@@ -182,24 +189,33 @@ fn link_card(state: &NotchState, index: usize, link: &QuickLink) -> El {
                             text(link.title.clone())
                                 .key(format!("link-title-{index}"))
                                 .font(tokens::CARD_TITLE_TEXT)
-                                .color(tokens::TEXT_PRIMARY)
+                                .color(palette.outline)
                                 .truncate(),
                         )
                         .child(
                             text(link.url.clone())
                                 .key(format!("link-url-{index}"))
                                 .font(tokens::CAPTION_TEXT)
-                                .color(tokens::TEXT_SECONDARY)
+                                .color(palette.outline_secondary)
                                 .truncate(),
                         ),
                 ),
-        )
+        );
+    card
 }
 
-/// The dashed `+ Add a site` tile. It grows to fill an empty tab so the honest
-/// empty state still reads as one deliberate drop target.
-fn link_add_tile(fill: bool) -> El {
-    let tile = components::dashed_card()
+/// The `+ Add a site` tile. iOS keeps the dashed drop target; Material uses a
+/// tonal stadium card with the same honest action and copy.
+fn link_add_tile(state: &NotchState, fill: bool) -> El {
+    let palette = state.palette();
+    let mut tile = if palette.no_border {
+        el().radius(tokens::MATERIAL_CARD_RADIUS)
+            .fill(palette.hover)
+            .padding(tokens::CONTROL_PADDING)
+    } else {
+        components::dashed_card()
+    };
+    tile = tile
         .key("links-add")
         .w_full()
         .min_h(48.0)
@@ -219,14 +235,17 @@ fn link_add_tile(fill: bool) -> El {
             row()
                 .gap(tokens::CHIP_LABEL_GAP)
                 .items_center()
-                .child(
+                .child(if palette.no_border {
+                    icon(&icons_material::GLOBE, tokens::MATERIAL_TILE_GLYPH)
+                        .color(palette.outline_secondary)
+                } else {
                     icon(&icons_ios::PLUS_ICON, tokens::ICON_CHIP_GLYPH)
-                        .color(tokens::TEXT_SECONDARY),
-                )
+                        .color(tokens::TEXT_SECONDARY)
+                })
                 .child(
                     text("Add a site")
                         .font(type_::BODY)
-                        .color(tokens::TEXT_SECONDARY),
+                        .color(palette.outline_secondary),
                 ),
         );
     if fill { tile.grow(1.0) } else { tile }
@@ -239,7 +258,15 @@ fn link_editor(state: &NotchState) -> El {
     } else {
         "Paste a page address"
     };
-    components::dashed_card()
+    let palette = state.palette();
+    let editor = if palette.no_border {
+        el().radius(tokens::MATERIAL_CARD_RADIUS)
+            .fill(palette.raised)
+            .padding(tokens::CONTROL_PADDING)
+    } else {
+        components::dashed_card()
+    };
+    editor
         .key("links-editor")
         .w_full()
         .min_h(48.0)
@@ -255,8 +282,12 @@ fn link_editor(state: &NotchState) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .h(tokens::CONTROL_HEIGHT)
-                        .radius(tokens::CONTROL_RADIUS)
-                        .fill(state.surface.hover())
+                        .radius(if palette.no_border {
+                            tokens::MATERIAL_CHIP_RADIUS
+                        } else {
+                            tokens::CONTROL_RADIUS
+                        })
+                        .fill(palette.hover)
                         .px(tokens::CONTROL_PADDING)
                         .single_line()
                         .placeholder(placeholder, tokens::TEXT_FAINT)
@@ -276,22 +307,31 @@ fn link_editor(state: &NotchState) -> El {
                             }
                         }),
                 )
-                .child(editor_button("links-add-site", "Add", true))
-                .child(editor_button("links-cancel", "Cancel", false)),
+                .child(editor_button(state, "links-add-site", "Add", true))
+                .child(editor_button(state, "links-cancel", "Cancel", false)),
         )
 }
 
 /// One compact editor chip.
-fn editor_button(key: &'static str, label: &'static str, primary: bool) -> El {
+fn editor_button(state: &NotchState, key: &'static str, label: &'static str, primary: bool) -> El {
+    let palette = state.palette();
     let (fill, color) = if primary {
-        (tokens::PILL_BONE, tokens::PILL_INK)
+        (palette.selected, palette.on_selected)
     } else {
-        (tokens::SURFACE_HOVER, tokens::TEXT_SECONDARY)
+        (palette.hover, palette.outline_secondary)
     };
     el().key(key)
-        .h(tokens::CONTROL_HEIGHT)
+        .h(if palette.no_border {
+            tokens::MATERIAL_CHIP_HEIGHT
+        } else {
+            tokens::CONTROL_HEIGHT
+        })
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CHIP_LABEL_RADIUS)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            palette.chip_radius
+        })
         .fill(fill)
         .center()
         .role("button")

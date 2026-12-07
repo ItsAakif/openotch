@@ -171,9 +171,9 @@ fn material_theme_keeps_the_seven_tab_rail() {
     }
     let tab = element(&rt, "tab-timer");
     assert!(
-        (tab.rect[2] - tokens::TAB_BUTTON_WIDTH).abs() < 0.5
-            && (tab.rect[3] - tokens::TAB_BUTTON_HEIGHT).abs() < 0.5,
-        "the Material rail keeps 34 pt targets, got {:?}",
+        (tab.rect[2] - tokens::MATERIAL_RAIL_WIDTH).abs() < 0.5
+            && (tab.rect[3] - tokens::MATERIAL_RAIL_HEIGHT).abs() < 0.5,
+        "the Material rail uses the 40 x 30 stadium target, got {:?}",
         tab.rect
     );
 }

@@ -14,15 +14,31 @@ use crate::notch::NotchState;
 
 use super::footer_tray;
 
-/// The Material Timer tab: a compact 88 pt accent ring around 25:00.
+/// The Material Timer tab: a compact 88 pt accent ring around 25:00 inside a
+/// tonal card, so the clock reads as one Material surface rather than a floating
+/// ring. iOS keeps the bare ring.
 pub(super) fn panel(state: &NotchState) -> El {
-    col()
+    let palette = state.palette();
+    let card = el()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .radius(palette.card_radius)
+        .fill(palette.raised)
+        .center()
+        .child(timer_ring(state));
+    let mut column = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .items_center()
-        .justify_center()
-        .child(timer_ring(state))
+        .justify_center();
+    column = if palette.no_border {
+        column.child(card)
+    } else {
+        column.child(timer_ring(state))
+    };
+    column
 }
 
 /// The iOS Clock tab: local time, date, then the timer ring and its controls.
@@ -68,16 +84,17 @@ pub(super) fn ios_clock_panel(state: &NotchState) -> El {
 
 /// The 88 pt accent ring around the countdown.
 fn timer_ring(state: &NotchState) -> El {
+    let palette = state.palette();
     el().key("timer-ring")
         .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
         .radius(tokens::TIMER_RING_SIZE / 2.0)
-        .border(tokens::TIMER_RING_WIDTH, state.accent)
+        .border(tokens::TIMER_RING_WIDTH, palette.accent)
         .center()
         .child(
             text(state.timer.label())
                 .key("timer-value")
                 .font(tokens::TIMER_TEXT)
-                .color(tokens::TEXT_PRIMARY),
+                .color(palette.outline),
         )
 }
 
@@ -88,7 +105,7 @@ pub(super) fn footer(state: &NotchState) -> El {
     } else {
         "Start"
     };
-    footer_tray(state.surface.raised())
+    footer_tray(state.palette().raised)
         .justify_center()
         .gap(tokens::CONTENT_GAP)
         .child(timer_toggle_button(toggle_label))

@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::AudioState;
 use crate::calculator::{self, CalculatorState};
 use crate::clipboard::{ClipboardCount, ClipboardFilter, ClipboardHistory};
+use crate::config::AccentSource;
 use crate::config::{OpenTrigger, ProgressStyle, Theme};
 use crate::media::MediaState;
 use crate::system::SystemState;
@@ -498,7 +499,131 @@ impl Default for NotchState {
     }
 }
 
+/// The colours and geometry one panel renders with.
+///
+/// The iOS value is read from the per-run [`Surface`] so the headless Black
+/// fixtures and the live Glass shell both keep their exact bytes. The Material
+/// value is derived from the active accent and the wallpaper-tint preference.
+#[derive(Clone, Copy, Debug)]
+pub struct PanelPalette {
+    /// The body surface.
+    pub surface: Color,
+    /// The raised card or row fill.
+    pub raised: Color,
+    /// The hovered card, row or chip fill.
+    pub hover: Color,
+    /// The selected control fill (a light tonal container in Material).
+    pub selected: Color,
+    /// Text and glyphs drawn on [`Self::selected`].
+    pub on_selected: Color,
+    /// The state accent.
+    pub accent: Color,
+    /// Primary text and outline glyphs.
+    pub outline: Color,
+    /// Secondary text and idle glyphs.
+    pub outline_secondary: Color,
+    /// Faint text for disabled labels and units.
+    pub outline_faint: Color,
+    /// The rail's unselected glyph colour.
+    pub icon_idle: Color,
+    /// The progress and slider track.
+    pub track: Color,
+    /// The card corner radius.
+    pub card_radius: f32,
+    /// The tile corner radius.
+    pub tile_radius: f32,
+    /// The chip corner radius.
+    pub chip_radius: f32,
+    /// The tile height.
+    pub tile_height: f32,
+    /// Whether Material's no-border rule is active.
+    pub no_border: bool,
+}
+
 impl NotchState {
+    /// The accent the Material skin uses: the custom colour when selected,
+    /// otherwise the live Windows accent captured at startup.
+    #[must_use]
+    pub fn resolved_accent(&self) -> Color {
+        match self.settings.accent_source {
+            AccentSource::Custom => openotch_ui::srgb8(
+                self.settings.custom_accent[0],
+                self.settings.custom_accent[1],
+                self.settings.custom_accent[2],
+            ),
+            AccentSource::Windows => self.accent,
+        }
+    }
+
+    /// The full theme tokens for this state, including the accent tint.
+    #[must_use]
+    pub fn theme_tokens(&self) -> ThemeTokens {
+        ThemeTokens::for_accent(
+            self.theme,
+            self.resolved_accent(),
+            self.settings.material_wallpaper_tint(),
+        )
+    }
+
+    /// The panel palette for this theme.
+    #[must_use]
+    pub fn palette(&self) -> PanelPalette {
+        if self.theme == Theme::Ios {
+            return PanelPalette {
+                surface: self.surface.base(),
+                raised: self.surface.raised(),
+                hover: self.surface.hover(),
+                selected: tokens::PILL_BONE,
+                on_selected: tokens::PILL_INK,
+                accent: self.accent,
+                outline: tokens::TEXT_PRIMARY,
+                outline_secondary: tokens::TEXT_SECONDARY,
+                outline_faint: tokens::TEXT_FAINT,
+                icon_idle: tokens::RAIL_IDLE,
+                track: tokens::TRACK,
+                card_radius: tokens::CARD_RADIUS,
+                tile_radius: tokens::TILE_RADIUS,
+                chip_radius: tokens::CHIP_LABEL_RADIUS,
+                tile_height: tokens::TAB_BUTTON_HEIGHT,
+                no_border: false,
+            };
+        }
+        let theme = self.theme_tokens();
+        PanelPalette {
+            surface: theme.surface,
+            raised: theme.raised,
+            hover: theme.hover,
+            selected: theme.selected,
+            on_selected: theme.on_selected,
+            accent: theme.accent,
+            outline: theme.outline,
+            outline_secondary: theme.outline_secondary,
+            outline_faint: theme.outline_faint,
+            icon_idle: theme.outline_secondary,
+            track: theme.track,
+            card_radius: theme.card_radius,
+            tile_radius: theme.tile_radius,
+            chip_radius: theme.chip_radius,
+            tile_height: theme.tile_height,
+            no_border: true,
+        }
+    }
+
+    /// The body fill and gradient this theme renders with.
+    ///
+    /// The iOS shell keeps the per-run [`Surface`]; the Material shell takes the
+    /// accent-tinted near-black body from its tokens. No border or shadow is
+    /// added for Material.
+    #[must_use]
+    pub fn body_colors(&self) -> (Color, Color, Color) {
+        if self.theme == Theme::Ios {
+            let (top, bottom) = self.surface.body_gradient();
+            return (self.surface.body_fill(), top, bottom);
+        }
+        let theme = self.theme_tokens();
+        (theme.body_fill, theme.body_top, theme.body_bottom)
+    }
+
     /// Copy the persisted appearance, motion, clock and clipboard values onto
     /// the live state.
     ///
@@ -849,13 +974,13 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
 /// The collapsed bar's content: the plain clock for Material, the clock and
 /// battery pill for iOS.
 fn collapsed_content(state: &NotchState) -> El {
-    let theme = ThemeTokens::for_theme(state.theme);
+    let theme = state.theme_tokens();
     match theme.icon_set {
         IconSet::Material => col().child(
             text(state.clock_label.clone())
                 .key("clock")
                 .font(theme.type_scale.clock)
-                .color(tokens::TEXT_PRIMARY),
+                .color(theme.outline),
         ),
         IconSet::Ios => ios_collapsed_bar(state),
     }
@@ -912,16 +1037,17 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         Visibility::Collapsed => collapsed_content(state),
     };
 
-    let (body_top, body_bottom) = state.surface.body_gradient();
+    let (body_fill, body_top, body_bottom) = state.body_colors();
+    let material = state.theme != Theme::Ios;
     let mut shape = el()
         .key("notch")
         .size(metrics.width, metrics.height)
         // Only this element is a native input region. With OverlayInput::Regions
         // every click outside it passes through the full-display host.
         .hit()
-        .fill(state.surface.body_fill())
-        // A vertical body gradient carries the surface. The edge is a measured
-        // rim plus an inner band, not a lip and not an outer shadow.
+        .fill(body_fill)
+        // A vertical body gradient carries the surface. iOS adds its measured
+        // rim and inner band; Material is flat, with no border or shadow.
         .gradient(body_top, body_bottom)
         .center()
         .hover_delays(
@@ -957,7 +1083,11 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         }
     }
-    shape = shape.child(edge_inner(state.shape, metrics)).child(content);
+    if material {
+        shape = shape.child(content);
+    } else {
+        shape = shape.child(edge_inner(state.shape, metrics)).child(content);
+    }
 
     if state.visibility == Visibility::Collapsed
         && let Some(progress) = collapsed_progress(state, metrics)
@@ -966,9 +1096,11 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     }
 
     let shape = match state.shape {
+        Shape::Notch if material => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Island if material => shape.radius(metrics.radius),
         Shape::Island => shape
             .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
             .radius(metrics.radius),
@@ -1215,6 +1347,24 @@ fn clipboard_pinned_scene(state: &mut NotchState, shape: Shape) {
         state.clipboard.toggle_pin(id);
     }
     state.art_cache = Some(cache);
+}
+
+/// Configure one open Material scene for `tab`.
+///
+/// The theme switch is explicit so the same tab can be rendered by both shells;
+/// the headless accent stays deterministic and the wallpaper tint starts off.
+fn material_scene(state: &mut NotchState, tab: PanelTab) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = Theme::Material;
+    state.surface = Surface::Black;
+    state.panel = tab;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.wallpaper_tint = false;
+    state.settings.accent_source = AccentSource::Windows;
 }
 
 /// The Rune application specification, including every snapshot scene.
@@ -1584,6 +1734,142 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.notifications_clock_times = false;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
+            }),
+            // Material 3 Expressive skin scenes. The iOS scenes above stay
+            // untouched; these set the theme explicitly for every tab.
+            ("notch-collapsed-material", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Collapsed;
+                s.pinned = false;
+                s.theme = Theme::Material;
+                s.surface = Surface::Black;
+                s.clock_label = "9:41".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-timer-material", |s| {
+                material_scene(s, PanelTab::Timer);
+            }),
+            ("notch-clipboard-material", |s| {
+                material_scene(s, PanelTab::Clipboard);
+                s.clipboard.clear();
+                s.clipboard_filter = ClipboardFilter::All;
+            }),
+            ("notch-clipboard-images-material", |s| {
+                clipboard_images_scene(s, Shape::Notch);
+                s.theme = Theme::Material;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+            }),
+            ("notch-media-material", |s| {
+                material_scene(s, PanelTab::Media);
+                s.media = MediaState::default();
+                s.media_progress = ProgressStyle::Line;
+            }),
+            ("notch-media-playing-material", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+                s.theme = Theme::Material;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+            }),
+            ("notch-system-material", |s| {
+                material_scene(s, PanelTab::System);
+                s.system = SystemState::default();
+                s.system_next_sample = 0.0;
+            }),
+            ("notch-controls-material", |s| {
+                material_scene(s, PanelTab::Controls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("island-controls-material", |s| {
+                material_scene(s, PanelTab::Controls);
+                s.shape = Shape::Island;
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-controls-material-tint", |s| {
+                material_scene(s, PanelTab::Controls);
+                s.accent = tokens::ACCENT_AMBER;
+                s.settings.wallpaper_tint = true;
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-calc-material", |s| {
+                material_scene(s, PanelTab::Calculator);
+                s.calculator = CalculatorState::default();
+            }),
+            ("notch-more-material", |s| {
+                material_scene(s, PanelTab::More);
+                s.clipboard.clear();
+            }),
+            ("notch-links-material", |s| {
+                material_scene(s, PanelTab::Links);
+            }),
+            ("notch-shelf-material", |s| {
+                material_scene(s, PanelTab::Shelf);
+            }),
+            ("notch-calls-material", |s| {
+                material_scene(s, PanelTab::Calls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+            }),
+            ("notch-notifications-material", |s| {
+                material_scene(s, PanelTab::Notifications);
+                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications_clock_times = false;
+            }),
+            ("notch-headphones-material", |s| {
+                material_scene(s, PanelTab::Headphones);
             }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
@@ -2264,6 +2550,141 @@ mod tests {
         assert!(
             has_text(&rt, "Unavailable"),
             "honest controls say Unavailable"
+        );
+    }
+
+    #[test]
+    fn material_controls_keep_every_real_port_and_honest_unavailable_tile() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                theme: Theme::Material,
+                panel: PanelTab::Controls,
+                brightness: BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                },
+                audio: AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                },
+                radios: RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                },
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        for key in [
+            "brightness-slider",
+            "brightness-value",
+            "volume-slab",
+            "audio-volume",
+            "controls-wifi",
+            "controls-bluetooth",
+            "controls-nightlight",
+            "controls-focus",
+            "mute-toggle",
+            "qs-battery",
+            "controls-powermode",
+        ] {
+            assert!(
+                rt.find(key).is_some(),
+                "the Material Controls pane must contain {key}"
+            );
+        }
+        let brightness = element(&rt, "brightness-value").expect("brightness value");
+        assert_eq!(brightness.text.as_deref(), Some("80%"));
+        let volume = element(&rt, "audio-volume").expect("volume value");
+        assert_eq!(volume.text.as_deref(), Some("62%"));
+        assert!(has_text(&rt, "Unavailable"));
+        assert!(has_text(&rt, "Profile port not built"));
+
+        // The full-width sliders and the 2 x 3 tiles use the stadium geometry.
+        // The full-width brightness stadium and the 2 x 3 tiles use the brief's
+        // 30 + 8 + 88 = 126 pt body geometry.
+        let slider = element(&rt, "brightness-slider").expect("the slider lays out");
+        assert!(
+            (slider.rect[3] - tokens::MATERIAL_SLAB_HEIGHT).abs() < 0.5,
+            "brightness-slider must be 30 pt tall, got {:?}",
+            slider.rect
+        );
+        assert!(
+            (slider.rect[2] - (tokens::PANEL_WIDTH - 2.0 * tokens::MATERIAL_PANEL_PADDING)).abs()
+                < 1.0,
+            "brightness-slider must span the Material content width, got {:?}",
+            slider.rect
+        );
+        for key in [
+            "qs-wifi",
+            "qs-bluetooth",
+            "qs-nightlight",
+            "volume-slab",
+            "qs-battery",
+        ] {
+            let tile = element(&rt, key).expect("the tile lays out");
+            assert!(
+                (tile.rect[3] - tokens::MATERIAL_TILE_HEIGHT).abs() < 0.5,
+                "{key} must be 40 pt tall, got {:?}",
+                tile.rect
+            );
+        }
+    }
+
+    #[test]
+    fn material_rail_selects_with_a_light_stadium_and_no_dot() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                theme: Theme::Material,
+                panel: PanelTab::Timer,
+                ..Default::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let selected = element(&rt, "tab-timer").expect("the selected tab lays out");
+        let theme = rt.state.theme_tokens();
+        assert_eq!(
+            selected.fill, theme.selected,
+            "the selected Material tab is a light tonal container"
+        );
+        assert!(
+            (selected.rect[2] - tokens::MATERIAL_RAIL_WIDTH).abs() < 0.5
+                && (selected.rect[3] - tokens::MATERIAL_RAIL_HEIGHT).abs() < 0.5,
+            "the selected tab must be a 40 x 30 stadium, got {:?}",
+            selected.rect
+        );
+
+        let idle = element(&rt, "tab-media").expect("an idle tab lays out");
+        assert_eq!(
+            idle.fill,
+            tokens::TRANSPARENT,
+            "an idle Material tab is transparent on the dark body"
+        );
+
+        // Material drops the iOS 3 pt selection dot.
+        assert!(
+            rt.elements().iter().all(|candidate| {
+                !((candidate.rect[2] - tokens::TAB_DOT_SIZE).abs() < 0.1
+                    && (candidate.rect[3] - tokens::TAB_DOT_SIZE).abs() < 0.1
+                    && candidate.fill == tokens::TEXT_PRIMARY)
+            }),
+            "the Material rail must not draw the iOS selection dot"
         );
     }
 

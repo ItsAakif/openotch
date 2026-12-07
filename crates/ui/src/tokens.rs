@@ -860,3 +860,86 @@ pub const CHIP_RADIUS: f32 = 6.0;
 /// The tray icon is a monochrome system glyph, not a surface colour, so it is
 /// kept here beside the other raw design values instead of in app code.
 pub const TRAY_ICON_RGBA: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
+
+// ---------------------------------------------------------------------------
+// Material 3 Expressive skin
+// ---------------------------------------------------------------------------
+
+/// The near-black Material body. The wallpaper tint blends the accent into this
+/// value rather than replacing it, so the shell stays a dark surface.
+pub const MATERIAL_SURFACE: Color = SURFACE_BASE;
+/// The Material container used for a selected control: a bone light surface.
+///
+/// The selected control inverts tonally: the light container sits on the dark
+/// body and takes ink content. The accent is blended into it at
+/// [`MATERIAL_SELECTED_TINT`] so it still reads as the user's colour.
+pub const MATERIAL_LIGHT_CONTAINER: Color = PILL_BONE;
+/// The accent fraction blended into the Material selected container.
+pub const MATERIAL_SELECTED_TINT: f32 = 0.18;
+/// The accent fraction blended into the body when wallpaper tint is on.
+pub const MATERIAL_SURFACE_TINT: f32 = 0.04;
+/// The accent fraction blended into a raised Material card when tint is on.
+pub const MATERIAL_RAISED_TINT: f32 = 0.10;
+/// The accent fraction blended into a hovered Material card when tint is on.
+pub const MATERIAL_HOVER_TINT: f32 = 0.16;
+/// The accent fraction blended into the Material progress track.
+pub const MATERIAL_TRACK_TINT: f32 = 0.22;
+
+/// Height of one Material quick-settings slab in points.
+pub const MATERIAL_SLAB_HEIGHT: f32 = 30.0;
+/// Corner radius of one Material quick-settings slab in points.
+pub const MATERIAL_SLAB_RADIUS: f32 = 15.0;
+/// Height of one Material quick-settings tile in points.
+pub const MATERIAL_TILE_HEIGHT: f32 = 40.0;
+/// Corner radius of one Material quick-settings tile in points.
+pub const MATERIAL_TILE_RADIUS: f32 = 20.0;
+/// Corner radius of a Material card or row in points.
+pub const MATERIAL_CARD_RADIUS: f32 = 20.0;
+/// Height of a Material chip or footer pill in points.
+pub const MATERIAL_CHIP_HEIGHT: f32 = 30.0;
+/// Corner radius of a Material chip or footer pill in points.
+pub const MATERIAL_CHIP_RADIUS: f32 = 15.0;
+/// The Material rail target width in points.
+pub const MATERIAL_RAIL_WIDTH: f32 = 40.0;
+/// The Material rail target height in points.
+pub const MATERIAL_RAIL_HEIGHT: f32 = 30.0;
+/// Gap between Material rail targets in points.
+pub const MATERIAL_RAIL_GAP: f32 = 8.0;
+/// Size of a Material outline glyph in points.
+pub const MATERIAL_ICON_SIZE: f32 = 18.0;
+/// Inner padding of the Material panel in points.
+pub const MATERIAL_PANEL_PADDING: f32 = 12.0;
+/// Top gutter of the Material panel in points.
+pub const MATERIAL_PANEL_PADDING_TOP: f32 = 8.0;
+/// Gap between the Material rail, content and footer in points.
+pub const MATERIAL_PANEL_GAP: f32 = 8.0;
+/// Size of a Material quick-settings tile glyph in points.
+pub const MATERIAL_TILE_GLYPH: f32 = 18.0;
+/// Height of a Material icon chip in points.
+pub const MATERIAL_ICON_CHIP_SIZE: f32 = 32.0;
+/// Corner radius of a Material icon chip in points.
+pub const MATERIAL_ICON_CHIP_RADIUS: f32 = 16.0;
+/// Size of a small Material icon chip in points.
+pub const MATERIAL_SMALL_CHIP_SIZE: f32 = 28.0;
+/// Corner radius of a small Material icon chip in points.
+pub const MATERIAL_SMALL_CHIP_RADIUS: f32 = 14.0;
+
+/// Blend `tint` into `base` by `fraction` in linear sRGB, keeping the base alpha.
+///
+/// The fraction is clamped to the unit interval; a non-finite value leaves the
+/// base unchanged. This is the one tonal-surface operation the Material skin
+/// uses, so every card is derived from the same accent path.
+#[must_use]
+pub fn mix(base: Color, tint: Color, fraction: f32) -> Color {
+    let t = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Color {
+        r: base.r + (tint.r - base.r) * t,
+        g: base.g + (tint.g - base.g) * t,
+        b: base.b + (tint.b - base.b) * t,
+        a: base.a + (tint.a - base.a) * t,
+    }
+}

@@ -1,8 +1,10 @@
 //! The More drawer: shipped tool tiles above the honest planned set.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, Icon, col, icon, row, text};
-use openotch_ui::{components, icons, tokens};
+use openotch_ui::rune::{El, Icon, col, el, icon, row, text};
+use openotch_ui::{components, icons, icons_material, tokens};
+
+use super::themed_glyph;
 
 use crate::notch::{NotchState, PanelTab};
 
@@ -22,29 +24,44 @@ pub(super) fn panel(state: &NotchState) -> El {
         .child(more_tool_row(
             state,
             &[
-                ("more-timer", &icons::TIMER, "Timer", PanelTab::Timer),
+                (
+                    "more-timer",
+                    themed_glyph(state, &icons_material::TIMER, &icons::TIMER),
+                    "Timer",
+                    PanelTab::Timer,
+                ),
                 (
                     "more-clipboard",
-                    &icons::CLIPBOARD,
+                    themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD),
                     "Clipboard",
                     PanelTab::Clipboard,
                 ),
-                ("more-media", &icons::MUSIC, "Media", PanelTab::Media),
+                (
+                    "more-media",
+                    themed_glyph(state, &icons_material::MUSIC, &icons::MUSIC),
+                    "Media",
+                    PanelTab::Media,
+                ),
             ],
         ))
         .child(more_tool_row(
             state,
             &[
-                ("more-system", &icons::ACTIVITY, "System", PanelTab::System),
+                (
+                    "more-system",
+                    themed_glyph(state, &icons_material::ACTIVITY, &icons::ACTIVITY),
+                    "System",
+                    PanelTab::System,
+                ),
                 (
                     "more-controls",
-                    &icons::SLIDERS,
+                    themed_glyph(state, &icons_material::SLIDERS, &icons::SLIDERS),
                     "Controls",
                     PanelTab::Controls,
                 ),
                 (
                     "more-calculator",
-                    &icons::CALCULATOR,
+                    themed_glyph(state, &icons_material::CALCULATOR, &icons::CALCULATOR),
                     "Calculator",
                     PanelTab::Calculator,
                 ),
@@ -76,7 +93,14 @@ fn more_tile(
     label: &'static str,
     tab: PanelTab,
 ) -> El {
-    components::tile(state.surface.hover())
+    let palette = state.palette();
+    let mut tile = if palette.no_border {
+        el().radius(tokens::MATERIAL_TILE_RADIUS)
+            .fill(palette.hover)
+    } else {
+        components::tile(state.surface.hover())
+    };
+    tile = tile
         .key(key)
         .grow(1.0)
         .h_full()
@@ -96,14 +120,15 @@ fn more_tile(
                 .h_full()
                 .gap(tokens::CHIP_LABEL_GAP)
                 .items_center()
-                .child(icon(glyph, tokens::MORE_TILE_GLYPH).color(tokens::TEXT_PRIMARY))
+                .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(palette.outline))
                 .child(
                     text(label)
                         .font(tokens::MORE_TILE_LABEL_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
+                        .color(palette.outline)
                         .truncate(),
                 ),
-        )
+        );
+    tile
 }
 
 /// The planned row: Files, Calendar and Notifications, muted and inert.
@@ -115,19 +140,19 @@ fn more_planned_row(state: &NotchState) -> El {
     for (key, glyph, label, reason) in [
         (
             "more-files",
-            &icons::FILES,
+            themed_glyph(state, &icons_material::FOLDER, &icons::FILES),
             "Files",
             "Storage port not built",
         ),
         (
             "more-calendar",
-            &icons::CALENDAR,
+            themed_glyph(state, &icons_material::GLOBE, &icons::CALENDAR),
             "Calendar",
             "Calendar port not built",
         ),
         (
             "more-notifications",
-            &icons::NOTIFICATIONS,
+            themed_glyph(state, &icons_material::BELL, &icons::NOTIFICATIONS),
             "Notifications",
             "Session port not built",
         ),
@@ -145,7 +170,14 @@ fn more_unavailable_tile(
     label: &'static str,
     reason: &'static str,
 ) -> El {
-    components::tile(state.surface.raised())
+    let palette = state.palette();
+    let mut tile = if palette.no_border {
+        el().radius(tokens::MATERIAL_TILE_RADIUS)
+            .fill(palette.raised)
+    } else {
+        components::tile(state.surface.raised())
+    };
+    tile = tile
         .key(key)
         .grow(1.0)
         .h_full()
@@ -178,7 +210,8 @@ fn more_unavailable_tile(
                         .color(tokens::TEXT_FAINT)
                         .truncate(),
                 ),
-        )
+        );
+    tile
 }
 
 /// The More footer hint: the drawer name on the left, the honest tool count on

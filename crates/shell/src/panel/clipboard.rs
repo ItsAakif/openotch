@@ -2,14 +2,16 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, col, el, icon, row, text};
-use openotch_ui::{components, icons, tokens};
+use openotch_ui::{components, icons, icons_material, tokens};
+
+use super::themed_glyph;
 
 use openotch_platform::clipboard::ClipboardWrite;
 
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
 use crate::notch::NotchState;
 
-use super::footer_hint;
+use super::{empty_state, footer_hint};
 
 /// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
 /// header and the footer hint without clipping.
@@ -19,8 +21,9 @@ const CLIPBOARD_ROWS: usize = 3;
 /// entries as tiles.
 pub(super) fn panel(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
-        return components::empty_card(
-            &icons::CLIPBOARD,
+        return empty_state(
+            state,
+            themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD),
             tokens::ACCENT_BLUE,
             "Nothing copied yet",
             "Copy text in any app",
@@ -48,8 +51,9 @@ pub(super) fn panel(state: &NotchState) -> El {
     let body = if matched {
         rows
     } else {
-        components::empty_card(
-            &icons::CLIPBOARD,
+        empty_state(
+            state,
+            themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD),
             tokens::ACCENT_BLUE,
             "Nothing in this filter",
             "Try another filter",
@@ -78,6 +82,7 @@ fn clipboard_header(state: &NotchState) -> El {
         ("clipboard-filter-pinned", "Pinned", ClipboardFilter::Pinned),
     ] {
         filters = filters.child(clipboard_filter_chip(
+            state,
             key,
             label,
             filter,
@@ -90,26 +95,38 @@ fn clipboard_header(state: &NotchState) -> El {
         .items_center()
         .justify_between()
         .child(filters)
-        .child(clipboard_clear_button())
+        .child(clipboard_clear_button(state))
 }
 
 /// One filter chip. The selected chip is a neutral bone pill with ink text; an
 /// idle chip is a raised grey pill with secondary text.
 fn clipboard_filter_chip(
+    state: &NotchState,
     key: &'static str,
     label: &'static str,
     filter: ClipboardFilter,
     selected: bool,
 ) -> El {
+    let palette = state.palette();
     let (fill, color) = if selected {
-        (tokens::PILL_BONE, tokens::PILL_INK)
+        (palette.selected, palette.on_selected)
     } else {
-        (tokens::SURFACE_HOVER, tokens::TEXT_SECONDARY)
+        (palette.hover, palette.outline_secondary)
+    };
+    let height = if palette.no_border {
+        tokens::MATERIAL_CHIP_HEIGHT
+    } else {
+        tokens::CHIP_LABEL_HEIGHT
+    };
+    let radius = if palette.no_border {
+        height / 2.0
+    } else {
+        palette.chip_radius
     };
     el().key(key)
-        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .min_h(height)
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CHIP_LABEL_RADIUS)
+        .radius(radius)
         .fill(fill)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
@@ -137,6 +154,12 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         ClipboardEntry::Text { text, .. } => ClipboardWrite::Text(text.clone()),
         ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
     };
+    let palette = state.palette();
+    let radius = if palette.no_border {
+        tokens::MATERIAL_CHIP_RADIUS
+    } else {
+        tokens::LIST_ROW_RADIUS
+    };
     row()
         .key(format!("clipboard-row-{index}"))
         .w_full()
@@ -148,8 +171,8 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
             tokens::CONTROL_PADDING
         })
         .gap(tokens::CARD_GAP)
-        .radius(tokens::LIST_ROW_RADIUS)
-        .fill(state.surface.hover())
+        .radius(radius)
+        .fill(palette.hover)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -170,7 +193,7 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
                 .min_w(0.0)
                 .gap(tokens::CARD_GAP)
                 .items_center()
-                .child(clipboard_leading(entry, index))
+                .child(clipboard_leading(state, entry, index))
                 .child(clipboard_content(entry, index)),
         )
         .child(clipboard_pin_button(state, index, entry))
@@ -182,11 +205,10 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
 /// The thumbnail is a rounded container that clips itself, so the artwork can
 /// never paint a square corner or spill past its 28 pt chip even if the decoded
 /// cover is larger than the slot.
-fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
+fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -> El {
+    let glyph = themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD);
     match entry {
-        ClipboardEntry::Text { .. } => {
-            components::small_icon_chip(&icons::CLIPBOARD, tokens::ACCENT_BLUE)
-        }
+        ClipboardEntry::Text { .. } => components::small_icon_chip(glyph, tokens::ACCENT_BLUE),
         ClipboardEntry::Image {
             thumb: Some(art), ..
         } => el()
@@ -205,7 +227,7 @@ fn clipboard_leading(entry: &ClipboardEntry, index: usize) -> El {
             .clip_rounded(tokens::ICON_CHIP_RADIUS)
             .fill(tokens::SURFACE_HOVER)
             .center()
-            .child(icon(&icons::CLIPBOARD, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
+            .child(icon(glyph, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
     }
 }
 
@@ -251,14 +273,23 @@ fn clipboard_content(entry: &ClipboardEntry, index: usize) -> El {
 fn clipboard_pin_button(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
     let pinned = entry.is_pinned();
     let id = entry.id();
+    let palette = state.palette();
     let (fill, color) = if pinned {
-        (state.accent.alpha(tokens::CHIP_TINT_ALPHA), state.accent)
+        (
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
+            palette.accent,
+        )
     } else {
-        (tokens::TRANSPARENT, tokens::RAIL_IDLE)
+        (tokens::TRANSPARENT, palette.icon_idle)
+    };
+    let radius = if palette.no_border {
+        tokens::MATERIAL_SMALL_CHIP_RADIUS
+    } else {
+        tokens::SMALL_CHIP_RADIUS
     };
     el().key(format!("clipboard-pin-{index}"))
         .size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
-        .radius(tokens::SMALL_CHIP_RADIUS)
+        .radius(radius)
         .fill(fill)
         .hover(tokens::RAIL_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
@@ -283,13 +314,24 @@ pub(super) fn footer() -> El {
 }
 
 /// The Clear chip for the Clipboard tab.
-fn clipboard_clear_button() -> El {
+fn clipboard_clear_button(state: &NotchState) -> El {
+    let palette = state.palette();
+    let height = if palette.no_border {
+        tokens::MATERIAL_CHIP_HEIGHT
+    } else {
+        tokens::CHIP_LABEL_HEIGHT
+    };
+    let radius = if palette.no_border {
+        height / 2.0
+    } else {
+        palette.chip_radius
+    };
     row()
         .key("clipboard-clear")
-        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .min_h(height)
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CHIP_LABEL_RADIUS)
-        .fill(tokens::SURFACE_HOVER)
+        .radius(radius)
+        .fill(palette.hover)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
@@ -302,6 +344,6 @@ fn clipboard_clear_button() -> El {
         .child(
             text("Clear")
                 .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_PRIMARY),
+                .color(palette.outline),
         )
 }
