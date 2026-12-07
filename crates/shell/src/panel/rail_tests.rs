@@ -28,12 +28,7 @@ fn has_text(rt: &Runtime<NotchState>, wanted: &str) -> bool {
 }
 
 #[test]
-fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
-    let rt = render(NotchState {
-        visibility: Visibility::Open,
-        ..Default::default()
-    });
-
+fn every_theme_draws_the_same_ten_tab_slots() {
     let keys = [
         "tab-media",
         "tab-timer",
@@ -45,137 +40,129 @@ fn ios_rail_has_eleven_tabs_and_the_gear_and_fits_the_content_width() {
         "tab-controls",
         "tab-more",
         "tab-calls",
-        "tab-headphones",
     ];
-    let mut total = 0.0;
-    for key in keys {
-        let tab = element(&rt, key);
-        assert_eq!(tab.role, "tab", "{key} must be a tab");
-        assert!(tab.focusable, "{key} must take focus");
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme,
+            ..Default::default()
+        });
+        let mut previous = f32::NEG_INFINITY;
+        for key in keys {
+            let tab = element(&rt, key);
+            assert_eq!(tab.role, "tab", "{theme:?} {key} must be a tab");
+            assert!(tab.focusable, "{theme:?} {key} must take focus");
+            assert!(
+                tab.rect[0] > previous,
+                "{theme:?} {key} must sit in the shared left-to-right order"
+            );
+            previous = tab.rect[0];
+        }
         assert!(
-            (tab.rect[2] - tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5
-                && (tab.rect[3] - tokens::IOS_TAB_BUTTON_HEIGHT).abs() < 0.5,
-            "{key} must be a 30 pt target, got {:?}",
-            tab.rect
+            rt.find("open-settings").is_some(),
+            "{theme:?} keeps the gear"
         );
-        total += tab.rect[2];
+        assert!(
+            rt.find("tab-headphones").is_none(),
+            "{theme:?} has no headphones tab"
+        );
+        let rail = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.role == "tablist")
+            .expect("the rail lays out");
+        let padding = openotch_ui::theme::ThemeTokens::for_theme(theme).panel_padding;
+        assert!(
+            (rail.rect[2] - (tokens::PANEL_WIDTH - 2.0 * padding)).abs() < 0.5,
+            "{theme:?} rail must span the content width, got {:?}",
+            rail.rect
+        );
     }
-    assert!(rt.find("open-settings").is_some(), "the gear is present");
+}
 
+#[test]
+fn ios_rail_keeps_the_measured_target_and_centres_the_group() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        ..Default::default()
+    });
+    let first = element(&rt, "tab-media");
+    let last = element(&rt, "tab-calls");
+    assert!(
+        (first.rect[2] - tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5
+            && (first.rect[3] - tokens::IOS_TAB_BUTTON_HEIGHT).abs() < 0.5,
+        "the iOS target stays 30 x 30, got {:?}",
+        first.rect
+    );
     let rail = rt
         .elements()
         .into_iter()
         .find(|element| element.role == "tablist")
         .expect("the rail lays out");
-    let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING;
+    let left_gap = first.rect[0] - rail.rect[0];
+    let right_gap = rail.rect[0] + rail.rect[2] - (last.rect[0] + last.rect[2]);
     assert!(
-        (rail.rect[2] - content_width).abs() < 0.5,
-        "rail width {} must span the {content_width} pt content width",
-        rail.rect[2]
-    );
-    // Music is the first rail entry and Clock the second, so the iOS default
-    // opens on Media while the clock keeps the second slot.
-    let music = element(&rt, "tab-media");
-    let clock = element(&rt, "tab-timer");
-    assert!(
-        music.rect[0] < clock.rect[0],
-        "Music must sit before Clock, got Music {:?} Clock {:?}",
-        music.rect,
-        clock.rect
+        (left_gap - right_gap).abs() < 1.0,
+        "the tab group is centred: left {left_gap}, right {right_gap}"
     );
 
-    // Twelve 30 pt targets, twelve 6 pt gaps (ten between tabs and one either
-    // side of the divider), plus the divider, need 433 of the 464 pt rail.
-    let needed = 12.0 * tokens::IOS_TAB_BUTTON_WIDTH
-        + 12.0 * tokens::IOS_TAB_GAP
-        + tokens::RAIL_DIVIDER_WIDTH;
-    assert!(
-        needed <= content_width,
-        "the iOS rail needs {needed} pt, more than {content_width}"
-    );
-    assert!((total - 11.0 * tokens::IOS_TAB_BUTTON_WIDTH).abs() < 0.5);
-
-    // The divider follows the last tab at the rail gap, the gear follows the
-    // divider at the same gap, and the flexible tail takes the rest.
-    let last = element(&rt, "tab-headphones");
-    let divider = element(&rt, "rail-divider");
+    // The gear is right-aligned to the same gutter as the panel padding.
     let gear = element(&rt, "open-settings");
-    let divider_gap = divider.rect[0] - (last.rect[0] + last.rect[2]);
+    let gear_inset = rail.rect[0] + rail.rect[2] - (gear.rect[0] + gear.rect[2]);
     assert!(
-        (divider_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
-        "the divider sits {divider_gap} pt after the last tab, want {}",
-        tokens::IOS_TAB_GAP
+        (gear_inset - tokens::PANEL_PADDING).abs() < 0.5,
+        "the gear inset {gear_inset} matches the {0} pt gutter",
+        tokens::PANEL_PADDING
     );
-    let gear_gap = gear.rect[0] - (divider.rect[0] + divider.rect[2]);
+    let divider = element(&rt, "rail-divider");
     assert!(
-        (gear_gap - tokens::IOS_TAB_GAP).abs() < 0.5,
-        "the gear sits {gear_gap} pt after the divider, want {}",
-        tokens::IOS_TAB_GAP
-    );
-    assert!(
-        (divider.rect[2] - tokens::RAIL_DIVIDER_WIDTH).abs() < 0.5,
-        "the divider is {} pt wide, want {}",
-        divider.rect[2],
-        tokens::RAIL_DIVIDER_WIDTH
-    );
-    assert!(
-        gear.rect[0] + gear.rect[2] < rail.rect[0] + rail.rect[2],
-        "the gear is the last control before the tail"
+        divider.rect[0] < gear.rect[0],
+        "the divider sits before the gear"
     );
 
-    // The row is centred on the rail and each tab glyph in it.
     let rail_center = rail.rect[1] + rail.rect[3] / 2.0;
-    let tab_center = last.rect[1] + last.rect[3] / 2.0;
-    let divider_center = divider.rect[1] + divider.rect[3] / 2.0;
-    assert!(
-        (tab_center - rail_center).abs() < 0.5,
-        "tab centre {tab_center} must match rail centre {rail_center}"
-    );
-    assert!(
-        (divider_center - rail_center).abs() < 0.5,
-        "divider centre {divider_center} must match rail centre {rail_center}"
-    );
+    let tab_center = first.rect[1] + first.rect[3] / 2.0;
+    assert!((tab_center - rail_center).abs() < 0.5);
 }
 
 #[test]
-fn material_theme_keeps_the_seven_tab_rail() {
-    let rt = render(NotchState {
-        visibility: Visibility::Open,
-        theme: Theme::Material,
-        ..Default::default()
-    });
-
-    for key in [
-        "tab-timer",
-        "tab-clipboard",
-        "tab-media",
-        "tab-system",
-        "tab-controls",
-        "tab-calculator",
-        "tab-more",
-        "open-settings",
-    ] {
-        assert!(rt.find(key).is_some(), "the Material rail keeps {key}");
+fn material_haze_and_nothing_label_every_tab() {
+    for theme in [Theme::Material, Theme::Haze, Theme::Nothing] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme,
+            ..Default::default()
+        });
+        for (key, label) in [
+            ("tab-media", "Music"),
+            ("tab-timer", "Clock"),
+            ("tab-links", "Links"),
+            ("tab-notifications", "Alerts"),
+            ("tab-shelf", "Shelf"),
+            ("tab-clipboard", "Clip"),
+            ("tab-calculator", "Calc"),
+            ("tab-controls", "Sliders"),
+            ("tab-more", "More"),
+            ("tab-calls", "Calls"),
+        ] {
+            let tab = element(&rt, key);
+            assert_eq!(
+                tab.label.as_deref(),
+                Some(match label {
+                    "Alerts" => "Notifications",
+                    "Clip" => "Clipboard",
+                    "Calc" => "Calculator",
+                    "Sliders" => "Controls",
+                    _ => label,
+                }),
+                "{theme:?} {key} accessible name"
+            );
+            assert!(
+                has_text(&rt, label),
+                "{theme:?} {key} must draw the {label} label"
+            );
+        }
     }
-    for key in [
-        "tab-links",
-        "tab-notifications",
-        "tab-shelf",
-        "tab-calls",
-        "tab-headphones",
-    ] {
-        assert!(
-            rt.find(key).is_none(),
-            "the Material rail must not draw {key}"
-        );
-    }
-    let tab = element(&rt, "tab-timer");
-    assert!(
-        (tab.rect[2] - tokens::MATERIAL_RAIL_WIDTH).abs() < 0.5
-            && (tab.rect[3] - tokens::MATERIAL_RAIL_HEIGHT).abs() < 0.5,
-        "the Material rail uses the 40 x 30 stadium target, got {:?}",
-        tab.rect
-    );
 }
 
 #[test]
@@ -223,17 +210,6 @@ fn ios_clock_tab_shows_time_date_and_the_timer_keys() {
         !has_text(&rt, "Not built"),
         "the Clock tab is a real tool, not a placeholder"
     );
-}
-
-#[test]
-fn ios_headphones_tab_still_renders_an_honest_placeholder() {
-    let rt = render(NotchState {
-        visibility: Visibility::Open,
-        panel: PanelTab::Headphones,
-        ..Default::default()
-    });
-    assert!(has_text(&rt, "Not built"));
-    assert!(has_text(&rt, "Audio output port not built"));
 }
 
 #[test]
@@ -324,7 +300,7 @@ fn ios_shelf_tab_shows_the_drop_zone_and_disabled_handoff() {
             element
                 .label
                 .as_deref()
-                .is_some_and(|label| label.contains("LAN not built"))
+                .is_some_and(|label| label.contains("unavailable"))
         }),
         "the disabled handoff names the missing port"
     );
@@ -350,8 +326,19 @@ fn ios_calls_tab_shows_the_mic_orb_and_honest_checks() {
     assert!(rt.find("calls-test-output").is_some());
     assert!(rt.find("calls-test-input").is_some());
     assert!(has_text(&rt, "Check camera"));
-    assert!(has_text(&rt, "Camera port not built"));
-    assert!(has_text(&rt, "Input port not built"));
+    assert!(
+        !has_text(&rt, "Camera port not built") && !has_text(&rt, "Input port not built"),
+        "unavailable rows carry no explanatory copy"
+    );
+    assert!(
+        rt.elements().iter().any(|element| {
+            element
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("unavailable"))
+        }),
+        "the disabled controls keep an accessible name"
+    );
 }
 
 #[test]
@@ -362,7 +349,7 @@ fn ios_notifications_tab_is_empty_and_the_clock_toggle_switches() {
         ..Default::default()
     });
     assert!(has_text(&rt, "No notifications yet"));
-    assert!(has_text(&rt, "Notification port not built"));
+    assert!(has_text(&rt, "New alerts appear here"));
     assert!(rt.find("notifications-clock-toggle").is_some());
 
     let mut state = NotchState {

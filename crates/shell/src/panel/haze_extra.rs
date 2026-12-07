@@ -1,5 +1,5 @@
-//! The long-form Haze tabs: Clipboard, Quick links, Notifications, Shelf, Calls
-//! and the Headphones placeholder.
+//! The long-form Haze tabs: Clipboard, Quick links, Notifications, Shelf and
+//! Calls.
 //!
 //! Each tab fills the same 4 x 2 bento band as the simple tabs and keeps the
 //! actions of the other skins: copy and pin, add links, the clock-times switch,
@@ -27,14 +27,8 @@ pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
         PanelTab::Notifications => notifications(state),
         PanelTab::Shelf => shelf(state),
         PanelTab::Calls => calls(state),
-        PanelTab::Headphones => empty(
-            state,
-            &icons_haze::HEADPHONES,
-            "Not built",
-            "Audio output port not built",
-        ),
         // The simple tabs never route here.
-        _ => empty(state, &icons_haze::MORE, "Not built", "No port yet"),
+        _ => empty(state, &icons_haze::MORE, "Unavailable", ""),
     }
 }
 
@@ -218,7 +212,7 @@ fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -
             .radius(tokens::CONTROL_RADIUS)
             .fill(state.palette().hover)
             .center()
-            .child(icon(&icons_haze::CLIPBOARD, tokens::HAZE_RAIL_GLYPH).color(tokens::TEXT_FAINT)),
+            .child(icon(&icons_haze::CLIPBOARD, tokens::HAZE_NAV_GLYPH).color(tokens::TEXT_FAINT)),
     }
 }
 
@@ -271,7 +265,7 @@ fn clipboard_pin(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .on_press(move |s: &mut NotchState| s.clipboard.toggle_pin(id))
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(icon(&icons_haze::PIN, tokens::HAZE_RAIL_GLYPH).color(color))
+        .child(icon(&icons_haze::PIN, tokens::HAZE_NAV_GLYPH).color(color))
 }
 
 /// A compact empty state inside a bento tile.
@@ -501,7 +495,7 @@ fn notifications(state: &NotchState) -> El {
             state,
             &icons_haze::BELL,
             "No notifications yet",
-            "Notification port not built",
+            "New alerts appear here",
         );
     }
     let palette = state.palette();
@@ -562,7 +556,7 @@ fn notification_row(
         .radius(tokens::CONTROL_RADIUS)
         .fill(palette.hover)
         .items_center()
-        .child(icon(&icons_haze::BELL, tokens::HAZE_RAIL_GLYPH).color(tokens::ACCENT_AMBER))
+        .child(icon(&icons_haze::BELL, tokens::HAZE_NAV_GLYPH).color(tokens::ACCENT_AMBER))
         .child(
             col()
                 .grow(1.0)
@@ -625,11 +619,11 @@ fn shelf(state: &NotchState) -> El {
                     .fill(palette.hover)
                     .items_center()
                     .role("button")
-                    .label_static("Send to phone · LAN not built")
+                    .label_static("Send to phone (unavailable)")
                     .focusable(false)
                     .disabled(true)
                     .child(
-                        icon(&icons_haze::PHONE, tokens::HAZE_RAIL_GLYPH)
+                        icon(&icons_haze::PHONE, tokens::HAZE_NAV_GLYPH)
                             .color(palette.outline_faint),
                     )
                     .child(
@@ -665,7 +659,7 @@ fn calls(state: &NotchState) -> El {
                     &icons_haze::MIC,
                     tokens::ACCENT_GREEN,
                     "Default microphone",
-                    String::from("Input port not built"),
+                    String::from("Unavailable"),
                 )),
         )
 }
@@ -763,7 +757,7 @@ fn device_tile(
                         .fill(palette.hover)
                         .center()
                         .role("button")
-                        .label_static("Test · sound test not built")
+                        .label_static("Test sound (unavailable)")
                         .focusable(false)
                         .disabled(true)
                         .child(
@@ -779,11 +773,11 @@ fn device_tile(
 fn output_status(state: &NotchState) -> String {
     if state.audio.available {
         format!(
-            "{} · {} · test not built",
+            "{} · {}",
             state.audio.volume_label(),
             state.audio.state_label()
         )
     } else {
-        String::from("Unavailable · test not built")
+        String::from("Unavailable")
     }
 }

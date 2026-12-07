@@ -108,7 +108,8 @@ pub fn segmented<S: 'static>(items: &[Segment], on_select: impl Fn(&mut S, usize
         .gap(tokens::SEGMENTED_GAP)
         .padding(tokens::SEGMENTED_PADDING)
         .radius(tokens::SEGMENTED_RADIUS)
-        .fill(tokens::SURFACE_RAISED);
+        .fill(tokens::SEGMENTED_TRACK_FILL)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER);
     for (index, item) in items.iter().enumerate() {
         let select = Rc::clone(&on_select);
         track = track.child(segment(item, move |s: &mut S| select(s, index)));

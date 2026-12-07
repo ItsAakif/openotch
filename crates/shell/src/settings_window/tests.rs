@@ -45,12 +45,31 @@ fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
 
 /// Render at an explicit DPI scale so text rounding is exercised.
 fn render_scaled(state: SettingsWindowState, scale: f32) -> Runtime<SettingsWindowState> {
-    let mut rt = Runtime::new(
+    render_scaled_sized(
         state,
-        view,
-        (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
-        Env::new(true, scale),
-    );
+        scale,
+        tokens::SETTINGS_WIDTH,
+        tokens::SETTINGS_HEIGHT,
+    )
+}
+
+/// Render at an explicit size and 1x scale, for short-work-area tests.
+fn render_sized(
+    state: SettingsWindowState,
+    width: f32,
+    height: f32,
+) -> Runtime<SettingsWindowState> {
+    render_scaled_sized(state, 1.0, width, height)
+}
+
+/// Render at an explicit size and DPI scale.
+fn render_scaled_sized(
+    state: SettingsWindowState,
+    scale: f32,
+    width: f32,
+    height: f32,
+) -> Runtime<SettingsWindowState> {
+    let mut rt = Runtime::new(state, view, (width, height), Env::new(true, scale));
     rt.frame(0.0);
     rt
 }
@@ -164,7 +183,21 @@ fn nav_mounts_the_ten_shipped_pages_in_order() {
         assert!((item.rect[3] - tokens::SETTINGS_NAV_ROW_HEIGHT).abs() < 0.5);
     }
     let general = element(&rt, "settings-nav-general");
-    assert_eq!(general.fill, tokens::TRANSPARENT, "no accent pill");
+    assert_eq!(
+        general.fill,
+        tokens::SURFACE_HOVER,
+        "the selected nav row uses the neutral raised fill"
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-marker-general").fill,
+        tokens::PILL_BONE,
+        "the selected nav row carries the bone square"
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-appearance").fill,
+        tokens::TRANSPARENT,
+        "an unselected nav row stays flat"
+    );
     assert!(
         rt.elements()
             .iter()
@@ -1473,4 +1506,311 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
     );
     let tiny = clamped_size(600.0, 400.0);
     assert_eq!(tiny, (568.0, 368.0), "a tiny work area wins over the floor");
+}
+
+/// Every mounted page, in navigation order.
+const ALL_PAGES: [Page; 10] = [
+    Page::General,
+    Page::Appearance,
+    Page::Motion,
+    Page::Media,
+    Page::Panels,
+    Page::Clipboard,
+    Page::Accessibility,
+    Page::Shortcuts,
+    Page::Advanced,
+    Page::About,
+];
+
+#[test]
+fn every_page_content_is_a_scrolling_bounded_column() {
+    for (page, last_row) in [
+        (Page::General, "settings-row-capture"),
+        (Page::Appearance, "settings-row-wallpaper-tint"),
+        (Page::Motion, "settings-row-close-delay"),
+        (Page::Media, "settings-row-media-volume"),
+        (Page::Panels, "settings-row-files"),
+        (Page::Clipboard, "settings-row-clipboard-pins"),
+        (Page::Accessibility, "settings-row-text-size"),
+        (Page::Shortcuts, "settings-row-change-shortcut"),
+        (Page::Advanced, "settings-row-reset-settings"),
+        (Page::About, "settings-row-local-only"),
+    ] {
+        let mut rt = render_sized(
+            SettingsWindowState {
+                page,
+                ..SettingsWindowState::default()
+            },
+            tokens::SETTINGS_WIDTH,
+            420.0,
+        );
+        let content = element(&rt, "settings-content");
+        assert!(
+            content.scroll_axes[1],
+            "{page:?}: the content column is a vertical viewport"
+        );
+        let body_height = element(&rt, "settings-body").rect[3];
+        let viewport_height = content.rect[3];
+        let overflows = body_height > viewport_height + 0.5;
+
+        rt.update(|_state, tx| {
+            tx.scroll_into_view(last_row);
+        });
+        rt.frame(1.0);
+        // ElementInfo::scrolled is the accumulated ancestor scroll offset, so the
+        // body reports its viewport's movement while the viewport itself reports 0.
+        let body_scrolled = element(&rt, "settings-body").scrolled[1];
+        if overflows {
+            assert!(
+                body_scrolled > 0.5,
+                "{page:?}: body {body_height} over viewport {viewport_height} must scroll to {last_row}"
+            );
+        } else {
+            assert!(
+                body_scrolled.abs() < 0.5,
+                "{page:?}: a fitting page must stay at the top"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_page_row_stays_inside_the_bounded_content_column() {
+    for page in ALL_PAGES {
+        for scale in [1.0, 1.5] {
+            let rt = render_scaled_sized(
+                SettingsWindowState {
+                    page,
+                    ..SettingsWindowState::default()
+                },
+                scale,
+                tokens::SETTINGS_WIDTH,
+                tokens::SETTINGS_HEIGHT,
+            );
+            let content = element(&rt, "settings-content");
+            let left = content.rect[0];
+            let right = content.rect[0] + content.rect[2];
+            for row in rt.elements().into_iter().filter(|element| {
+                element
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("settings-row-"))
+            }) {
+                assert!(
+                    row.rect[0] >= left - 0.5 && row.rect[0] + row.rect[2] <= right + 0.5,
+                    "{page:?} at {scale}x: {:?} leaves the content column {:?}",
+                    row.rect,
+                    content.rect
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn section_rows_are_grouped_in_neutral_cards() {
+    let rt = render(SettingsWindowState::default());
+    let card = element(&rt, "settings-card-startup");
+    assert_eq!(card.role, "group");
+    assert_eq!(card.fill, tokens::SURFACE_RAISED);
+    assert_eq!(card.radius, tokens::SETTINGS_CARD_RADIUS);
+    assert!(
+        card.rect[3] >= tokens::SETTINGS_ROW_HEIGHT,
+        "the card holds its 44 pt row"
+    );
+}
+
+#[test]
+fn nav_selection_moves_between_pages_without_persisting() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt.find("settings-nav-appearance").expect("appearance nav");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.frame(1.0);
+
+    assert_eq!(rt.state.page, Page::Appearance);
+    assert_eq!(
+        element(&rt, "settings-nav-appearance").fill,
+        tokens::SURFACE_HOVER
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-general").fill,
+        tokens::TRANSPARENT
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-marker-appearance").fill,
+        tokens::PILL_BONE,
+        "the new page carries the bone square"
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-marker-general").fill,
+        tokens::TRANSPARENT,
+        "the old page clears its bone square"
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "page selection is window state only"
+    );
+}
+
+#[test]
+fn panels_toggles_persist_through_the_writer() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Panels,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt.find("remember-tool-toggle").expect("remember toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(!rt.state.remember_last_tool);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            remember_last_tool: false,
+            ..Settings::default()
+        })
+    );
+
+    let (x, y) = rt.find("clock-seconds-toggle").expect("clock toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.clock_seconds);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            remember_last_tool: false,
+            clock_seconds: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one write per press");
+}
+
+#[test]
+fn accessibility_reduce_motion_press_persists() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Accessibility,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt.find("reduce-motion-toggle").expect("reduce motion");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.reduce_motion);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            reduce_motion: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one write per press");
+}
+
+#[test]
+fn clipboard_limit_steppers_persist_and_clear_button_empties_the_live_history() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let count = ClipboardCount::new();
+    count.set(3);
+    let mut rt = render(SettingsWindowState {
+        page: Page::Clipboard,
+        clipboard_count: Some(count.clone()),
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt
+        .find("settings-clipboard-limit-increase")
+        .expect("increase");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.clipboard_limit, 60);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            clipboard_limit: 60,
+            ..Settings::default()
+        })
+    );
+
+    let (x, y) = rt
+        .find("settings-clipboard-limit-decrease")
+        .expect("decrease");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.clipboard_limit, 50);
+    assert!(rx.try_recv().is_ok(), "the decrease persists");
+
+    let (x, y) = rt.find("settings-clear-history").expect("clear");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(count.get(), 0, "Clear empties the shared live history");
+}
+
+#[test]
+fn search_results_are_grouped_in_a_card() {
+    let rt = render(SettingsWindowState {
+        search: TextEdit::new("delay"),
+        ..SettingsWindowState::default()
+    });
+    let card = element(&rt, "settings-card-search-results");
+    assert_eq!(card.role, "group");
+    assert_eq!(card.fill, tokens::SURFACE_RAISED);
+    assert!(rt.find("settings-result-open-delay").is_some());
+}
+
+#[test]
+fn no_results_clear_button_restores_the_page_and_focuses_search() {
+    let mut rt = app_render(SettingsWindowState {
+        search: TextEdit::new("zzzz"),
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "No settings match \"zzzz\"."));
+
+    let (x, y) = rt
+        .find("settings-search-clear")
+        .expect("the clear-search button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.frame(1.0);
+
+    assert_eq!(rt.state.query(), "");
+    assert_eq!(rt.state.page, Page::General);
+    assert!(rt.find("settings-search-clear").is_none());
+    assert!(
+        element(&rt, "settings-search").focused,
+        "clearing the query returns focus to search"
+    );
+}
+
+#[test]
+fn ctrl_k_also_focuses_search() {
+    let mut rt = app_render(SettingsWindowState::default());
+    rt.key(KeyEvent {
+        key: Key::Command('k'),
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert!(
+        element(&rt, "settings-search").focused,
+        "Ctrl+K focuses the search field"
+    );
 }

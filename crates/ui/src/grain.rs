@@ -25,8 +25,8 @@ fn noise() -> &'static Pixels {
         let mut seed = 0x9E37_79B9u32;
         for index in 0..texels {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            if seed.is_multiple_of(19) {
-                let alpha = 40 + ((seed >> 24) % 140) as u8;
+            if seed.is_multiple_of(9) {
+                let alpha = 60 + ((seed >> 24) % 150) as u8;
                 let offset = index * 4;
                 rgba[offset] = 255;
                 rgba[offset + 1] = 255;

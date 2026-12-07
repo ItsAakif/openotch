@@ -1,9 +1,9 @@
 //! The iOS Notifications tab: the bounded 24-item history and its clock-times
 //! toggle.
 //!
-//! No notification port exists in this build, so the live feed starts empty and
-//! the tab says so. The bounded list is still implemented and tested with
-//! explicit entries; nothing fabricates a notification to fill the panel.
+//! No notification port exists in this build, so the live feed starts empty.
+//! The bounded list is still implemented and tested with explicit entries;
+//! nothing fabricates a notification to fill the panel.
 
 use openotch_ui::rune::{El, ScrollSpec, col, row, text};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
@@ -86,7 +86,7 @@ pub(super) fn panel(state: &NotchState) -> El {
                 themed_glyph(state, &icons_material::BELL, &icons_ios::BELL_ICON),
                 tokens::ACCENT_AMBER,
                 "No notifications yet",
-                "Notification port not built",
+                "New alerts appear here",
             )
         } else {
             notification_list(state)

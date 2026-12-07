@@ -1,6 +1,6 @@
 //! The long-form Nothing tabs: Clipboard, Quick links, Notifications, Shelf,
-//! Calls and the Headphones placeholder. Every tab is a hairline row list or a
-//! single hairline frame; no row takes a fill.
+//! Calls. Every tab is a hairline row list or a single hairline frame; no row
+//! takes a fill.
 
 use openotch_ui::rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
 use openotch_ui::{icons_nothing, tokens};
@@ -23,13 +23,7 @@ pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
         PanelTab::Notifications => notifications(state),
         PanelTab::Shelf => shelf(state),
         PanelTab::Calls => calls(state),
-        PanelTab::Headphones => empty(
-            state,
-            &icons_nothing::HEADPHONES,
-            "NOT BUILT",
-            "Audio output port not built",
-        ),
-        _ => empty(state, &icons_nothing::MORE, "Not built", "No port yet"),
+        _ => empty(state, &icons_nothing::MORE, "UNAVAILABLE", ""),
     }
 }
 
@@ -463,7 +457,7 @@ fn notifications(state: &NotchState) -> El {
             state,
             &icons_nothing::BELL,
             "NO NOTIFICATIONS YET",
-            "Notification port not built",
+            "New alerts appear here",
         );
     }
     let palette = state.palette();
@@ -631,7 +625,7 @@ fn shelf(state: &NotchState) -> El {
                 )
                 .items_center()
                 .role("button")
-                .label_static("Send to phone · LAN not built")
+                .label_static("Send to phone (unavailable)")
                 .focusable(false)
                 .disabled(true)
                 .child(icon(&icons_nothing::PHONE, 14.0).color(palette.outline_faint))
@@ -642,7 +636,7 @@ fn shelf(state: &NotchState) -> El {
                 )
                 .child(el().grow(1.0))
                 .child(
-                    text("LAN NOT BUILT")
+                    text("UNAVAILABLE")
                         .font(tokens::NOTHING_CAPTION_TEXT)
                         .color(palette.outline_faint),
                 ),
@@ -722,7 +716,7 @@ fn calls(state: &NotchState) -> El {
             "calls-input",
             &icons_nothing::MIC,
             "DEFAULT MICROPHONE",
-            String::from("INPUT PORT NOT BUILT"),
+            String::from("UNAVAILABLE"),
         ))
 }
 
@@ -777,7 +771,7 @@ fn device_row(
                 )
                 .center()
                 .role("button")
-                .label_static("Test · sound test not built")
+                .label_static("Test sound (unavailable)")
                 .focusable(false)
                 .disabled(true)
                 .child(
@@ -792,11 +786,11 @@ fn device_row(
 fn output_status(state: &NotchState) -> String {
     if state.audio.available {
         format!(
-            "{} · {} · TEST NOT BUILT",
+            "{} · {}",
             state.audio.volume_label(),
             state.audio.state_label().to_ascii_uppercase()
         )
     } else {
-        String::from("UNAVAILABLE · TEST NOT BUILT")
+        String::from("UNAVAILABLE")
     }
 }

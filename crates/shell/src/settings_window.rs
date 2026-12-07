@@ -58,9 +58,10 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// `Ctrl+F` focuses search; `Esc` cancels an armed reset or clears a query.
+/// `Ctrl+F` or `Ctrl+K` focuses search; `Esc` cancels an armed reset or
+/// clears a query.
 fn on_key(state: &mut SettingsWindowState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.is_command('f') {
+    if event.is_command('f') || event.is_command('k') {
         tx.focus("settings-search", true);
         return true;
     }
@@ -118,26 +119,33 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
         )
 }
 
-/// The 188 pt text-only navigation column.
+/// The 188 pt navigation column. It scrolls on a short work area so every
+/// page stays reachable; the ten rows fit at the default 560 pt height.
 fn nav(state: &SettingsWindowState) -> El {
-    let mut column = col()
+    let mut items = col()
+        .w_full()
+        .py(tokens::SETTINGS_NAV_PADDING_Y)
+        .gap(tokens::SETTINGS_NAV_ITEM_GAP);
+    for spec in pages::PAGE_SPECS {
+        items = items.child(nav_item(state, spec.page, spec.title));
+    }
+    col()
         .key("settings-nav")
         .w(tokens::SETTINGS_NAV_WIDTH)
         .h_full()
-        .py(tokens::SETTINGS_NAV_PADDING_Y)
-        .gap(tokens::SETTINGS_NAV_ITEM_GAP)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .scroll_edge_fade(tokens::SETTINGS_SCROLL_FADE)
         .role("tablist")
-        .label_static("Settings pages");
-    for spec in pages::PAGE_SPECS {
-        column = column.child(nav_item(state, spec.page, spec.title));
-    }
-    column
+        .label_static("Settings pages")
+        .child(items)
 }
 
-/// One text-only nav item with a 3 pt selected marker.
+/// One nav item: a neutral raised selection and a small bone square, as the
+/// iOS reference draws it, rather than an accent pill.
 fn nav_item(state: &SettingsWindowState, page: Page, title: &'static str) -> El {
     let selected = state.page == page;
-    row()
+    let item = row()
         .key(nav_key(page))
         .w_full()
         .h(tokens::SETTINGS_NAV_ROW_HEIGHT)
@@ -145,7 +153,11 @@ fn nav_item(state: &SettingsWindowState, page: Page, title: &'static str) -> El 
         .gap(tokens::SETTINGS_NAV_MARKER_GAP)
         .items_center()
         .radius(tokens::SETTINGS_NAV_ITEM_RADIUS)
-        .fill(tokens::TRANSPARENT)
+        .fill(if selected {
+            tokens::SURFACE_HOVER
+        } else {
+            tokens::TRANSPARENT
+        })
         .hover(tokens::RAIL_HOVER)
         .role("tab")
         .label_static(title)
@@ -155,16 +167,8 @@ fn nav_item(state: &SettingsWindowState, page: Page, title: &'static str) -> El 
             s.select_page(page);
         })
         .child(
-            el().w(tokens::SETTINGS_NAV_MARKER_WIDTH)
-                .h(tokens::SETTINGS_NAV_MARKER_HEIGHT)
-                .fill(if selected {
-                    tokens::PILL_BONE
-                } else {
-                    tokens::TRANSPARENT
-                }),
-        )
-        .child(
             text(title)
+                .grow(1.0)
                 .font(if selected {
                     tokens::SETTINGS_NAV_TEXT_SELECTED
                 } else {
@@ -175,7 +179,20 @@ fn nav_item(state: &SettingsWindowState, page: Page, title: &'static str) -> El 
                 } else {
                     tokens::TEXT_SECONDARY
                 }),
-        )
+        );
+    item.child(
+        el().key(format!("settings-nav-marker-{}", page.key()))
+            .size(
+                tokens::SETTINGS_NAV_SELECTION_SIZE,
+                tokens::SETTINGS_NAV_SELECTION_SIZE,
+            )
+            .radius(tokens::SETTINGS_NAV_SELECTION_RADIUS)
+            .fill(if selected {
+                tokens::PILL_BONE
+            } else {
+                tokens::TRANSPARENT
+            }),
+    )
 }
 
 /// The scrolling content column. Search replaces the page body, not the nav.
@@ -191,11 +208,14 @@ fn content(state: &SettingsWindowState) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        .scroll_edge_fade(tokens::SETTINGS_SCROLL_FADE)
         .child(
             col()
+                .key("settings-body")
                 .w_full()
                 .max_w(tokens::SETTINGS_CONTENT_MAX_WIDTH)
                 .padding(tokens::SETTINGS_CONTENT_PADDING)
+                .pb(tokens::SETTINGS_CONTENT_BOTTOM_PADDING)
                 .gap(tokens::SETTINGS_CONTENT_TOP_GAP)
                 .child(body),
         )

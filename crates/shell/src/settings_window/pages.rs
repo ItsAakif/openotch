@@ -447,17 +447,29 @@ fn page_head(page: Page) -> El {
         .w_full()
         .gap(tokens::SETTINGS_PAGE_HEAD_GAP)
         .child(
-            text(spec.title)
-                .key("settings-page-title")
-                .font(tokens::SETTINGS_PAGE_TITLE_TEXT)
-                .color(tokens::TEXT_PRIMARY)
-                .role("heading")
-                .label(spec.title),
+            col()
+                .w_full()
+                .gap(tokens::SETTINGS_PAGE_EYEBROW_GAP)
+                .child(
+                    text("SETTINGS")
+                        .key("settings-page-eyebrow")
+                        .font(tokens::SETTINGS_PAGE_EYEBROW_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    text(spec.title)
+                        .key("settings-page-title")
+                        .font(tokens::SETTINGS_PAGE_TITLE_TEXT)
+                        .color(tokens::TEXT_PRIMARY)
+                        .role("heading")
+                        .label(spec.title),
+                ),
         )
         .child(
             text(spec.subtitle)
                 .font(tokens::SETTINGS_PAGE_SUBTITLE_TEXT)
-                .color(tokens::TEXT_SECONDARY),
+                .color(tokens::TEXT_SECONDARY)
+                .wrap(),
         )
 }
 
@@ -514,9 +526,7 @@ fn preview_section(state: &SettingsWindowState) -> El {
                 .child(
                     el().key("settings-preview")
                         .w_full()
-                        // 44 pt of vertical padding around the collapsed bar
-                        // reads as a ~120 pt stage without a second size token.
-                        .py(tokens::SETTINGS_ROW_HEIGHT)
+                        .py(tokens::SETTINGS_PREVIEW_PADDING_Y)
                         .px(tokens::SETTINGS_CONTENT_PADDING)
                         .radius(tokens::CARD_RADIUS)
                         .fill(tokens::SURFACE_HOVER)
@@ -527,7 +537,19 @@ fn preview_section(state: &SettingsWindowState) -> El {
                         .instant_changes()
                         .role("image")
                         .label(caption)
-                        .child(preview_silhouette(state.shape, surface)),
+                        .child(
+                            // A dim screen behind the bar makes the silhouette read as
+                            // the top edge of a display instead of a floating swatch.
+                            col().key("settings-preview-screen")
+                                .w_frac(tokens::SETTINGS_PREVIEW_SCREEN_WIDTH_FRAC)
+                                .h(tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT)
+                                .radius(tokens::SETTINGS_PREVIEW_SCREEN_RADIUS)
+                                .fill(tokens::SURFACE_RAISED)
+                                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+                                .items_center()
+                                .justify_start()
+                                .child(preview_silhouette(state.shape, surface)),
+                        ),
                 )
                 .child(
                     text(caption)

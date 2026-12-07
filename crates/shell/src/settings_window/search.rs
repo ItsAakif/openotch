@@ -5,6 +5,7 @@ use openotch_ui::tokens;
 
 use super::SettingsWindowState;
 use super::pages::{self, Page};
+use super::rows::card;
 
 /// One search hit from the static page/row index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +164,7 @@ pub(super) fn search_results(state: &SettingsWindowState) -> El {
     let mut list = col()
         .key("settings-results")
         .w_full()
-        .gap(tokens::SETTINGS_RESULT_GAP)
+        .gap(tokens::SETTINGS_SECTION_GAP)
         .role("list")
         .label_static("Search results")
         .child(
@@ -176,11 +177,10 @@ pub(super) fn search_results(state: &SettingsWindowState) -> El {
             .role("status"),
         );
     if hits.is_empty() {
-        list = list.child(no_results(state));
+        list = list.child(card("search-empty", vec![no_results(state)]));
     } else {
-        for hit in hits {
-            list = list.child(result_row(state, hit));
-        }
+        let rows = hits.into_iter().map(|hit| result_row(state, hit)).collect();
+        list = list.child(card("search-results", rows));
     }
     list
 }
@@ -193,7 +193,7 @@ fn result_row(state: &SettingsWindowState, hit: Hit) -> El {
         .key(format!("settings-result-{}", hit.row))
         .w_full()
         .min_h(tokens::SETTINGS_ROW_HEIGHT)
-        .px(tokens::SETTINGS_NAV_PADDING_X)
+        .py(tokens::SETTINGS_CARD_PADDING_Y)
         .gap(tokens::SETTINGS_NAV_MARKER_GAP)
         .items_center()
         .radius(tokens::SETTINGS_NAV_ITEM_RADIUS)
@@ -231,6 +231,7 @@ fn no_results(state: &SettingsWindowState) -> El {
     let shown: String = state.query().chars().take(40).collect();
     col()
         .w_full()
+        .py(tokens::SETTINGS_CARD_PADDING_X)
         .gap(tokens::SETTINGS_RESULT_ACTION_GAP)
         .child(
             text(format!("No settings match \"{shown}\"."))
@@ -245,10 +246,12 @@ fn no_results(state: &SettingsWindowState) -> El {
         )
         .child(
             el().key("settings-search-clear")
+                .w_fit()
                 .min_h(tokens::CONTROL_HEIGHT)
-                .px(tokens::CONTROL_PADDING)
-                .radius(tokens::CONTROL_RADIUS)
-                .fill(tokens::SURFACE_RAISED)
+                .px(tokens::BUTTON_PILL_PADDING)
+                .radius(tokens::BUTTON_PILL_RADIUS)
+                .fill(tokens::SURFACE_BASE)
+                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
                 .hover(tokens::RAIL_HOVER)
                 .role("button")
                 .label_static("Clear search")

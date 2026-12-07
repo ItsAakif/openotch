@@ -214,6 +214,8 @@ pub struct SettingsWindowState {
     pub media_progress: ProgressStyle,
     /// How many text clipboard entries stay in memory.
     pub clipboard_limit: u16,
+    /// The short Nothing footer name plate, preserved across settings writes.
+    pub nothing_name: String,
     /// The live clipboard entry count shared with the panel; `None` headless.
     pub clipboard_count: Option<ClipboardCount>,
     /// The live display targets built from the displays list.
@@ -269,6 +271,7 @@ impl Default for SettingsWindowState {
             clock_seconds: false,
             media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
+            nothing_name: String::new(),
             clipboard_count: None,
             monitors: MonitorTargets::default(),
             launch_at_startup: false,
@@ -314,6 +317,7 @@ impl SettingsWindowState {
             clock_seconds: self.clock_seconds,
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
+            nothing_name: self.nothing_name.clone(),
         }
     }
 

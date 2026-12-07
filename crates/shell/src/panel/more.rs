@@ -137,27 +137,24 @@ fn more_planned_row(state: &NotchState) -> El {
         .w_full()
         .h(tokens::MORE_TILE_HEIGHT)
         .gap(tokens::PANEL_GAP);
-    for (key, glyph, label, reason) in [
+    for (key, glyph, label) in [
         (
             "more-files",
             themed_glyph(state, &icons_material::FOLDER, &icons::FILES),
             "Files",
-            "Storage port not built",
         ),
         (
             "more-calendar",
             themed_glyph(state, &icons_material::GLOBE, &icons::CALENDAR),
             "Calendar",
-            "Calendar port not built",
         ),
         (
             "more-notifications",
             themed_glyph(state, &icons_material::BELL, &icons::NOTIFICATIONS),
             "Notifications",
-            "Session port not built",
         ),
     ] {
-        row = row.child(more_unavailable_tile(state, key, glyph, label, reason));
+        row = row.child(more_unavailable_tile(state, key, glyph, label));
     }
     row
 }
@@ -168,7 +165,6 @@ fn more_unavailable_tile(
     key: &'static str,
     glyph: &'static Icon,
     label: &'static str,
-    reason: &'static str,
 ) -> El {
     let palette = state.palette();
     let mut tile = if palette.no_border {
@@ -183,8 +179,11 @@ fn more_unavailable_tile(
         .h_full()
         .min_w(0.0)
         .padding(tokens::MORE_TILE_PADDING)
+        .role("button")
+        .label_static(label)
+        .disabled(true)
         // Consume the press so a muted tile never bubbles to the notch pin,
-        // while it keeps its non-button role and stays out of the tab order.
+        // while it stays out of the tab order.
         .on_background_press(|_s: &mut NotchState| {})
         .child(
             col()
@@ -204,12 +203,7 @@ fn more_unavailable_tile(
                                 .truncate(),
                         ),
                 )
-                .child(
-                    text(reason)
-                        .font(tokens::MORE_TILE_REASON_TEXT)
-                        .color(tokens::TEXT_FAINT)
-                        .truncate(),
-                ),
+
         );
     tile
 }

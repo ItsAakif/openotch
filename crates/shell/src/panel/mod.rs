@@ -6,15 +6,15 @@
 //! surfaces in `openotch_ui::components`. The view is pure: it reads
 //! [`NotchState`] and returns an element tree.
 //!
-//! The Material theme keeps the historical seven-tab rail and the plain
-//! collapsed clock. The iOS theme (the default) draws the eleven-icon rail from
-//! `openotch_ui::icons_ios`, a clock/battery collapsed bar, the Clock tab with a
-//! large local time above the timer ring, and the Quick links, Shelf, Calls and
-//! Notifications tabs. Those four never invent data: each shows only the real
-//! in-memory or endpoint state and names the port it is waiting for.
+//! Every theme draws the same ten-tab rail in the iOS order: Music, Clock,
+//! Links, Notifications, Shelf, Clipboard, Calculator, Controls, More and Calls,
+//! then a divider and the gear. Material, Haze and Nothing add a short label
+//! under each glyph; iOS stays icon-only. Those tabs never invent data: each
+//! shows only the real in-memory or endpoint state and renders a disabled
+//! treatment, with no explanatory copy, when its port is missing.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Color, El, Icon, Orientation, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Icon, Orientation, TextStyle, col, el, icon, row, text};
 use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
@@ -111,12 +111,6 @@ pub(crate) fn view(state: &NotchState) -> El {
         PanelTab::Notifications => notifications::panel(state),
         PanelTab::Shelf => with_footer(shelf::panel(state), shelf::footer()),
         PanelTab::Calls => calls::panel(state),
-        PanelTab::Headphones => placeholder_panel(
-            state,
-            &icons_ios::HEADPHONES_ICON,
-            tokens::ACCENT_PURPLE,
-            "Audio output port not built",
-        ),
     };
     let material = theme.icon_set == IconSet::Material;
     let (padding, padding_top, gap) = if material {
@@ -213,14 +207,14 @@ pub(super) fn empty_state(
         )
 }
 
-/// An honest placeholder for an iOS rail entry that has no port yet.
-fn placeholder_panel(
-    state: &NotchState,
-    glyph: &'static Icon,
-    tint: openotch_ui::rune::Color,
-    reason: &'static str,
-) -> El {
-    empty_state(state, glyph, tint, "Not built", reason)
+/// The top icon rail for the active theme.
+fn tab_rail(state: &NotchState) -> El {
+    match ThemeTokens::for_theme(state.theme).icon_set {
+        IconSet::Material => material_rail(state),
+        IconSet::Ios => ios_rail(state),
+        IconSet::Haze => haze_rail(state),
+        IconSet::Nothing => nothing_rail(state),
+    }
 }
 
 /// A content area that grows above a fixed 18 or 39 pt footer.
@@ -234,344 +228,269 @@ fn with_footer(content: El, footer: El) -> El {
         .child(footer)
 }
 
-/// The top icon rail for the active theme.
-fn tab_rail(state: &NotchState) -> El {
-    let theme = ThemeTokens::for_theme(state.theme);
-    match theme.icon_set {
-        IconSet::Material => material_rail(state),
-        IconSet::Ios => ios_rail(state),
-        // The Haze rail is the boxy tab footer, drawn by `haze::view` itself.
-        IconSet::Haze => haze::footer(state),
-        // The Nothing rail is drawn by `nothing::view`; this arm is never hit.
-        IconSet::Nothing => el(),
+/// The rail order every theme shares with iOS. Each entry carries the stable
+/// key, the accessible name and the tab it selects.
+const RAIL_SLOTS: [(&str, &str, PanelTab); 10] = [
+    ("tab-media", "Music", PanelTab::Media),
+    ("tab-timer", "Clock", PanelTab::Timer),
+    ("tab-links", "Links", PanelTab::Links),
+    (
+        "tab-notifications",
+        "Notifications",
+        PanelTab::Notifications,
+    ),
+    ("tab-shelf", "Shelf", PanelTab::Shelf),
+    ("tab-clipboard", "Clipboard", PanelTab::Clipboard),
+    ("tab-calculator", "Calculator", PanelTab::Calculator),
+    ("tab-controls", "Controls", PanelTab::Controls),
+    ("tab-more", "More", PanelTab::More),
+    ("tab-calls", "Calls", PanelTab::Calls),
+];
+
+/// Short visible labels for the three labelled rails. They sit under a 30 pt
+/// slot, so the long tab names would not fit at 8 pt.
+const RAIL_SHORT: [&str; 10] = [
+    "Music", "Clock", "Links", "Alerts", "Shelf", "Clip", "Calc", "Sliders", "More", "Calls",
+];
+
+/// The glyphs each skin draws in the shared slot order.
+fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
+    match icon_set {
+        IconSet::Ios => [
+            &icons_ios::MUSIC_ICON,
+            &icons_ios::CLOCK_ICON,
+            &icons_ios::GLOBE_ICON,
+            &icons_ios::BELL_ICON,
+            &icons_ios::FOLDER_ICON,
+            &icons_ios::CLIPBOARD_ICON,
+            &icons_ios::GRID_ICON,
+            &icons_ios::SLIDERS_ICON,
+            &icons_ios::DOTS_ICON,
+            &icons_ios::PHONE_ICON,
+        ],
+        IconSet::Material => [
+            &icons_material::MUSIC,
+            &icons_material::TIMER,
+            &icons_material::GLOBE,
+            &icons_material::BELL,
+            &icons_material::FOLDER,
+            &icons_material::CLIPBOARD,
+            &icons_material::CALCULATOR,
+            &icons_material::SLIDERS,
+            &icons_material::MORE,
+            &icons_material::PHONE,
+        ],
+        IconSet::Haze => [
+            &openotch_ui::icons_haze::MUSIC,
+            &openotch_ui::icons_haze::TIMER,
+            &openotch_ui::icons_haze::GLOBE,
+            &openotch_ui::icons_haze::BELL,
+            &openotch_ui::icons_haze::FOLDER,
+            &openotch_ui::icons_haze::CLIPBOARD,
+            &openotch_ui::icons_haze::CALCULATOR,
+            &openotch_ui::icons_haze::SLIDERS,
+            &openotch_ui::icons_haze::MORE,
+            &openotch_ui::icons_haze::PHONE,
+        ],
+        IconSet::Nothing => [
+            &openotch_ui::icons_nothing::MUSIC,
+            &openotch_ui::icons_nothing::TIMER,
+            &openotch_ui::icons_nothing::GLOBE,
+            &openotch_ui::icons_nothing::BELL,
+            &openotch_ui::icons_nothing::FOLDER,
+            &openotch_ui::icons_nothing::CLIPBOARD,
+            &openotch_ui::icons_nothing::CALCULATOR,
+            &openotch_ui::icons_nothing::SLIDERS,
+            &openotch_ui::icons_nothing::MORE,
+            &openotch_ui::icons_nothing::PHONE,
+        ],
     }
 }
 
-/// The shared rail shell: a full-width tablist laid out left to right.
-///
-/// A hairline divider follows the last tab, then the gear sits at the same gap;
-/// a flexible spacer takes the remaining width so the tabs stay left-aligned.
-fn rail_shell(height: f32, gap: f32) -> El {
-    row()
+/// The geometry and colour of one rail family.
+#[derive(Clone, Copy)]
+pub(super) struct RailStyle {
+    /// Target width.
+    pub width: f32,
+    /// Target height, including a label row where one is drawn.
+    pub height: f32,
+    /// Gap between targets.
+    pub gap: f32,
+    /// Glyph size.
+    pub glyph: f32,
+    /// Target corner radius.
+    pub radius: f32,
+    /// Idle glyph and label colour.
+    pub idle: Color,
+    /// Selected glyph and label colour.
+    pub selected_text: Color,
+    /// Selected target fill; transparent for the dot and underline markers.
+    pub selected_fill: Color,
+    /// Hover fill.
+    pub hover: Color,
+    /// Whether the selected target shows the 3 pt iOS dot.
+    pub dot: bool,
+    /// Whether the selected target shows the Nothing three-dot underline.
+    pub underline: bool,
+    /// The theme's press and hover curve.
+    pub motion: openotch_ui::rune::Curve,
+    /// The label under the glyph, or `None` for the icon-only iOS rail.
+    pub label: Option<TextStyle>,
+}
+
+/// The top rail every skin shares: centred tabs with the gear after a divider,
+/// right-aligned to the same inset as the panel gutter.
+pub(super) fn shared_rail(
+    state: &NotchState,
+    icon_set: IconSet,
+    style: RailStyle,
+    gear_glyph: &'static Icon,
+    gear_glyph_size: f32,
+    gear_label: Option<TextStyle>,
+    padding: f32,
+) -> El {
+    let glyphs = rail_glyphs(icon_set);
+    let mut tabs = row()
         .w_full()
-        .min_h(height)
+        .h(style.height)
         .items_center()
-        .gap(gap)
+        .justify_center()
+        .gap(style.gap);
+    for (index, (key, name, tab)) in RAIL_SLOTS.into_iter().enumerate() {
+        tabs = tabs.child(rail_tab(
+            key,
+            glyphs[index],
+            RAIL_SHORT[index],
+            name,
+            tab,
+            state.panel == tab,
+            style,
+        ));
+    }
+    let gear = rail_gear(gear_glyph, gear_glyph_size, style, gear_label);
+    let group_width = tokens::RAIL_DIVIDER_WIDTH + style.gap + style.width;
+    el().key("theme-rail")
+        .w_full()
+        .h(style.height)
         .role("tablist")
         .label_static("Panel")
         .orientation(Orientation::Horizontal)
-}
-
-/// The 1 pt vertical hairline that separates the rail from its empty tail.
-fn rail_divider() -> El {
-    el().key("rail-divider")
-        .w(tokens::RAIL_DIVIDER_WIDTH)
-        .h(tokens::RAIL_DIVIDER_HEIGHT)
-        .fill(tokens::HAIRLINE)
-}
-
-/// The flexible tail that pushes the tabs and gear to the left of the rail.
-fn rail_tail() -> El {
-    el().grow(1.0).min_w(0.0)
-}
-
-/// The Material rail: seven 40 x 30 stadium targets with 8 pt gaps, then the
-/// divider and the gear. The selected target is a light tonal container behind
-/// the glyph; Material drops the iOS selection dot.
-fn material_rail(state: &NotchState) -> El {
-    let theme = state.theme_tokens();
-    let mut tabs = row().gap(theme.rail_gap).items_center();
-    for (key, glyph, label, tab) in [
-        (
-            "tab-timer",
-            &icons_material::TIMER,
-            "Timer",
-            PanelTab::Timer,
-        ),
-        (
-            "tab-clipboard",
-            &icons_material::CLIPBOARD,
-            "Clipboard",
-            PanelTab::Clipboard,
-        ),
-        (
-            "tab-media",
-            &icons_material::MUSIC,
-            "Media",
-            PanelTab::Media,
-        ),
-        (
-            "tab-system",
-            &icons_material::ACTIVITY,
-            "System",
-            PanelTab::System,
-        ),
-        (
-            "tab-controls",
-            &icons_material::SLIDERS,
-            "Controls",
-            PanelTab::Controls,
-        ),
-        (
-            "tab-calculator",
-            &icons_material::CALCULATOR,
-            "Calculator",
-            PanelTab::Calculator,
-        ),
-        ("tab-more", &icons_material::MORE, "More", PanelTab::More),
-    ] {
-        tabs = tabs.child(material_tab_button(
-            state,
-            key,
-            glyph,
-            label,
-            tab,
-            state.panel == tab,
-        ));
-    }
-    rail_shell(theme.rail_height, theme.rail_gap)
         .child(tabs)
-        .child(rail_divider())
-        .child(material_settings_button(state))
-        .child(rail_tail())
+        .child(
+            row()
+                .pin(None, Some(0.0), Some(padding), None)
+                .w(group_width)
+                .h(style.height)
+                .items_center()
+                .gap(style.gap)
+                .child(rail_divider())
+                .child(gear),
+        )
 }
 
-/// The iOS rail: Music first, then Clock, and ten more 30 pt targets with 6 pt
-/// gaps; a divider then the gear closes the row.
-///
-/// Twelve 34 pt targets with 8 pt gaps need 496 pt, more than the 464 pt
-/// content width, so the measured fallback is 12 * 30 + 12 * 6 + 1 = 433 pt.
-fn ios_rail(state: &NotchState) -> El {
-    let mut tabs = row().gap(tokens::IOS_TAB_GAP).items_center();
-    for (key, glyph, label, tab) in [
-        (
-            "tab-media",
-            &icons_ios::MUSIC_ICON,
-            "Music",
-            PanelTab::Media,
-        ),
-        (
-            "tab-timer",
-            &icons_ios::CLOCK_ICON,
-            "Clock",
-            PanelTab::Timer,
-        ),
-        (
-            "tab-links",
-            &icons_ios::GLOBE_ICON,
-            "Links",
-            PanelTab::Links,
-        ),
-        (
-            "tab-notifications",
-            &icons_ios::BELL_ICON,
-            "Notifications",
-            PanelTab::Notifications,
-        ),
-        (
-            "tab-shelf",
-            &icons_ios::FOLDER_ICON,
-            "Shelf",
-            PanelTab::Shelf,
-        ),
-        (
-            "tab-clipboard",
-            &icons_ios::CLIPBOARD_ICON,
-            "Clipboard",
-            PanelTab::Clipboard,
-        ),
-        (
-            "tab-calculator",
-            &icons_ios::GRID_ICON,
-            "Calculator",
-            PanelTab::Calculator,
-        ),
-        (
-            "tab-controls",
-            &icons_ios::SLIDERS_ICON,
-            "Controls",
-            PanelTab::Controls,
-        ),
-        ("tab-more", &icons_ios::DOTS_ICON, "More", PanelTab::More),
-        (
-            "tab-calls",
-            &icons_ios::PHONE_ICON,
-            "Calls",
-            PanelTab::Calls,
-        ),
-        (
-            "tab-headphones",
-            &icons_ios::HEADPHONES_ICON,
-            "Headphones",
-            PanelTab::Headphones,
-        ),
-    ] {
-        tabs = tabs.child(ios_tab_button(key, glyph, label, tab, state.panel == tab));
-    }
-    rail_shell(tokens::IOS_TAB_BUTTON_HEIGHT, tokens::IOS_TAB_GAP)
-        .child(tabs)
-        .child(rail_divider())
-        .child(ios_settings_button())
-        .child(rail_tail())
-}
-
-/// The size and glyph metrics for one rail target.
-#[derive(Clone, Copy)]
-struct TabMetrics {
-    width: f32,
-    height: f32,
-    glyph_size: f32,
-}
-
-/// One Material icon-only tab: a 40 x 30 stadium. The selected target is a
-/// light container with ink content; idle stays transparent on the dark body.
-fn material_tab_button(
-    state: &NotchState,
+/// One rail target. The icon and short label are centred; the iOS dot and the
+/// Nothing underline are absolute or trailing markers on the same target.
+fn rail_tab(
     key: &'static str,
     glyph: &'static Icon,
-    label: &'static str,
+    short: &'static str,
+    name: &'static str,
     tab: PanelTab,
     selected: bool,
+    style: RailStyle,
 ) -> El {
-    let theme = state.theme_tokens();
-    let (fill, color) = if selected {
-        (theme.selected, theme.on_selected)
+    let fill = if selected {
+        style.selected_fill
     } else {
-        (tokens::TRANSPARENT, theme.outline_secondary)
+        tokens::TRANSPARENT
+    };
+    let color = if selected {
+        style.selected_text
+    } else {
+        style.idle
     };
     let mut button = el()
         .key(key)
-        .size(theme.rail_width, theme.rail_height)
-        .radius(theme.rail_height / 2.0)
+        .size(style.width, style.height)
+        .radius(style.radius)
         .fill(fill)
         .center()
         .role("tab")
-        .label_static(label)
+        .label_static(name)
         .checked(selected)
         .focusable(true)
         .on_press(move |s: &mut NotchState| s.panel = tab)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(style.motion, style.motion)
         .press_scale(tokens::PRESS_SCALE);
     if !selected {
         button = button
-            .hover(theme.hover)
-            .hover_motion(motion::SNAPPY, motion::SNAPPY);
+            .hover(style.hover)
+            .hover_motion(style.motion, style.motion);
     }
-    button.child(icon(glyph, theme.icon_size).color(color))
-}
-
-/// One iOS icon-only tab: 30 pt, selected bright with a 3 pt dot.
-fn ios_tab_button(
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    tab: PanelTab,
-    selected: bool,
-) -> El {
-    tab_button(
-        key,
-        glyph,
-        label,
-        tab,
-        selected,
-        TabMetrics {
-            width: tokens::IOS_TAB_BUTTON_WIDTH,
-            height: tokens::IOS_TAB_BUTTON_HEIGHT,
-            glyph_size: tokens::IOS_ICON_SIZE,
-        },
-    )
-}
-
-/// One icon-only tab. No filled pill: selected is bright with a 3 pt dot, idle
-/// is 55% grey, and the dot fades with `motion::SNAPPY` when the tab changes.
-///
-/// The dot is out of flow, so the icon stays centred whether the dot is shown
-/// or invisible and never shifts up to make room for it.
-fn tab_button(
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    tab: PanelTab,
-    selected: bool,
-    metrics: TabMetrics,
-) -> El {
-    let color = if selected {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::RAIL_IDLE
-    };
-    let dot_x = (metrics.width - tokens::TAB_DOT_SIZE) / 2.0;
-    let dot_y = metrics.height - tokens::TAB_DOT_SIZE - tokens::TAB_DOT_BOTTOM;
-    el().key(key)
-        .size(metrics.width, metrics.height)
-        .radius(tokens::CONTROL_RADIUS)
-        .hover(tokens::RAIL_HOVER)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .center()
-        .role("tab")
-        .label_static(label)
-        .checked(selected)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| s.panel = tab)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(icon(glyph, metrics.glyph_size).color(color))
-        .child(
+    let mut content = col()
+        .items_center()
+        .justify_center()
+        .gap(tokens::RAIL_LABEL_GAP)
+        .child(icon(glyph, style.glyph).color(color));
+    if let Some(label) = style.label {
+        content = content.child(text(short).font(label).color(color));
+    }
+    if style.dot {
+        let dot_x = (style.width - tokens::TAB_DOT_SIZE) / 2.0;
+        let dot_y = style.height - tokens::TAB_DOT_SIZE - tokens::TAB_DOT_BOTTOM;
+        button = button.child(
             el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
                 .radius(tokens::TAB_DOT_SIZE / 2.0)
                 .fill(tokens::TEXT_PRIMARY)
                 .absolute(dot_x, dot_y)
                 .opacity(if selected { 1.0 } else { 0.0 })
-                .opacity_motion(motion::SNAPPY)
-                .offset_motion(motion::SNAPPY),
-        )
+                .opacity_motion(style.motion)
+                .offset_motion(style.motion),
+        );
+    }
+    if style.underline {
+        let underline = if selected {
+            let mut dots = row()
+                .key("nothing-rail-dots")
+                .h(tokens::NOTHING_UNDERLINE_DOT)
+                .gap(tokens::NOTHING_UNDERLINE_GAP);
+            for _ in 0..tokens::NOTHING_UNDERLINE_DOTS {
+                dots = dots.child(
+                    el().size(tokens::NOTHING_UNDERLINE_DOT, tokens::NOTHING_UNDERLINE_DOT)
+                        .radius(tokens::NOTHING_UNDERLINE_DOT / 2.0)
+                        .fill(tokens::NOTHING_ACCENT),
+                );
+            }
+            dots
+        } else {
+            el().h(tokens::NOTHING_UNDERLINE_DOT)
+        };
+        content = content.child(underline);
+    }
+    button.child(content)
 }
 
-/// The Material rail gear: the same 40 x 30 stadium with the Material glyph.
-fn material_settings_button(state: &NotchState) -> El {
-    let theme = state.theme_tokens();
-    settings_button(
-        theme.rail_width,
-        theme.rail_height,
-        theme.icon_size,
-        &icons_material::GEAR,
-        theme.outline_secondary,
-        true,
-    )
-}
-
-/// The iOS rail gear: 30 pt with the iOS glyph.
-fn ios_settings_button() -> El {
-    settings_button(
-        tokens::IOS_TAB_BUTTON_WIDTH,
-        tokens::IOS_TAB_BUTTON_HEIGHT,
-        tokens::IOS_ICON_SIZE,
-        &icons_ios::GEAR_ICON,
-        tokens::RAIL_IDLE,
-        false,
-    )
-}
-
-/// The gear at the right end of the rail. It is always drawn so the closed
-/// silhouette matches the reference; the press only opens a live settings window.
-fn settings_button(
-    width: f32,
-    height: f32,
-    glyph_size: f32,
+/// The gear at the right end of the rail: the same target size as a tab, with
+/// the glyph on the tab's icon line and the same inset as the panel gutter.
+fn rail_gear(
     glyph: &'static Icon,
-    idle: Color,
-    stadium: bool,
+    glyph_size: f32,
+    style: RailStyle,
+    label: Option<TextStyle>,
 ) -> El {
-    let radius = if stadium {
-        height / 2.0
-    } else {
-        tokens::CONTROL_RADIUS
-    };
+    let mut content = col()
+        .items_center()
+        .justify_center()
+        .gap(tokens::RAIL_LABEL_GAP)
+        .child(icon(glyph, glyph_size).color(style.idle));
+    if let Some(label) = label {
+        content = content.child(el().h(label.size));
+    }
     el().key("open-settings")
-        .size(width, height)
-        .radius(radius)
+        .size(style.width, style.height)
+        .radius(style.radius)
         .fill(tokens::TRANSPARENT)
-        .hover(tokens::RAIL_HOVER)
+        .hover(style.hover)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
         .role("button")
@@ -585,7 +504,134 @@ fn settings_button(
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(icon(glyph, glyph_size).color(idle))
+        .child(content)
+}
+
+/// The 1 pt vertical hairline that separates the tabs from the gear.
+fn rail_divider() -> El {
+    el().key("rail-divider")
+        .w(tokens::RAIL_DIVIDER_WIDTH)
+        .h(tokens::RAIL_DIVIDER_HEIGHT)
+        .fill(tokens::HAIRLINE)
+}
+
+/// The iOS rail: the measured 30 pt targets, 6 pt gaps, divider and gear. It is
+/// the slot reference every other skin copies.
+fn ios_rail(state: &NotchState) -> El {
+    let style = RailStyle {
+        width: tokens::IOS_TAB_BUTTON_WIDTH,
+        height: tokens::IOS_TAB_BUTTON_HEIGHT,
+        gap: tokens::IOS_TAB_GAP,
+        glyph: tokens::IOS_ICON_SIZE,
+        radius: tokens::CONTROL_RADIUS,
+        idle: tokens::RAIL_IDLE,
+        selected_text: tokens::TEXT_PRIMARY,
+        selected_fill: tokens::TRANSPARENT,
+        hover: tokens::RAIL_HOVER,
+        dot: true,
+        underline: false,
+        motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        label: None,
+    };
+    shared_rail(
+        state,
+        IconSet::Ios,
+        style,
+        &icons_ios::GEAR_ICON,
+        tokens::IOS_ICON_SIZE,
+        None,
+        state.theme_tokens().panel_padding,
+    )
+}
+
+/// The Material rail: the iOS slots and order, Material glyphs, tonal selection
+/// and a label under every glyph.
+pub(super) fn material_rail(state: &NotchState) -> El {
+    let theme = state.theme_tokens();
+    let style = RailStyle {
+        width: tokens::MATERIAL_RAIL_WIDTH,
+        height: theme.rail_height,
+        gap: tokens::MATERIAL_RAIL_GAP,
+        glyph: tokens::MATERIAL_ICON_SIZE,
+        radius: tokens::MATERIAL_RAIL_HEIGHT / 2.0,
+        idle: theme.outline_secondary,
+        selected_text: theme.on_selected,
+        selected_fill: theme.selected,
+        hover: theme.hover,
+        dot: false,
+        underline: false,
+        motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        label: Some(tokens::MATERIAL_NAV_LABEL_TEXT),
+    };
+    shared_rail(
+        state,
+        IconSet::Material,
+        style,
+        &icons_material::GEAR,
+        tokens::MATERIAL_ICON_SIZE,
+        Some(tokens::MATERIAL_NAV_LABEL_TEXT),
+        theme.panel_padding,
+    )
+}
+
+/// The Nothing rail: larger monochrome glyphs, mono labels and the red dotted
+/// underline on the selected target.
+pub(super) fn nothing_rail(state: &NotchState) -> El {
+    let theme = state.theme_tokens();
+    let style = RailStyle {
+        width: tokens::NOTHING_RAIL_WIDTH,
+        height: theme.rail_height,
+        gap: tokens::NOTHING_GAP,
+        glyph: tokens::NOTHING_RAIL_GLYPH,
+        radius: theme.radius,
+        idle: theme.outline_secondary,
+        selected_text: theme.outline,
+        selected_fill: tokens::TRANSPARENT,
+        hover: tokens::NOTHING_HOVER,
+        dot: false,
+        underline: true,
+        motion: tokens::NOTHING_FADE,
+        label: Some(tokens::NOTHING_NAV_LABEL_TEXT),
+    };
+    shared_rail(
+        state,
+        IconSet::Nothing,
+        style,
+        &openotch_ui::icons_nothing::GEAR,
+        tokens::NOTHING_RAIL_GLYPH,
+        Some(tokens::NOTHING_NAV_LABEL_TEXT),
+        theme.panel_padding,
+    )
+}
+
+/// The Haze rail: the same slots as iOS with boxy glyphs and a flat label row.
+/// Only the content below it uses the raised bento material.
+pub(super) fn haze_rail(state: &NotchState) -> El {
+    let theme = state.theme_tokens();
+    let style = RailStyle {
+        width: tokens::HAZE_NAV_WIDTH,
+        height: theme.rail_height,
+        gap: tokens::HAZE_NAV_GAP,
+        glyph: tokens::HAZE_NAV_GLYPH,
+        radius: tokens::CONTROL_RADIUS,
+        idle: theme.outline_secondary,
+        selected_text: theme.on_selected,
+        selected_fill: theme.selected,
+        hover: theme.hover,
+        dot: false,
+        underline: false,
+        motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        label: Some(tokens::HAZE_NAV_LABEL_TEXT),
+    };
+    shared_rail(
+        state,
+        IconSet::Haze,
+        style,
+        &openotch_ui::icons_haze::GEAR,
+        tokens::HAZE_GEAR_GLYPH,
+        Some(tokens::HAZE_NAV_LABEL_TEXT),
+        theme.panel_padding,
+    )
 }
 
 /// A shared raised footer tray that spans the content edges.

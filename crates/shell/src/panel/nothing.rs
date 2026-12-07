@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text, text_input};
 use openotch_ui::{components, icons_nothing, tokens};
 
 use crate::notch::{NotchState, PanelTab};
@@ -151,136 +151,18 @@ pub(super) fn view(state: &NotchState) -> El {
         .h_full()
         .padding(tokens::NOTHING_PANEL_PADDING)
         .pt(tokens::NOTHING_PANEL_PADDING_TOP)
-        .pb(tokens::NOTHING_PANEL_PADDING_TOP)
+        // The Nothing page runs to the bottom edge: no lower gutter under the
+        // name plate.
+        .pb(0.0)
         .gap(tokens::NOTHING_PANEL_GAP)
         .transition_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-        .child(rail(state))
+        .child(super::nothing_rail(state))
         .child(content(state).w_full().grow(1.0).min_h(0.0))
         .child(footer(state))
 }
 
-/// The icon rail: seven tabs and the settings gear.
-fn rail(state: &NotchState) -> El {
-    let mut bar = row()
-        .key("nothing-rail")
-        .w_full()
-        .h(tokens::NOTHING_RAIL_HEIGHT)
-        .items_center()
-        .gap(tokens::NOTHING_GAP);
-    for (key, glyph, label, tab) in [
-        ("tab-timer", &icons_nothing::TIMER, "Timer", PanelTab::Timer),
-        (
-            "tab-clipboard",
-            &icons_nothing::CLIPBOARD,
-            "Clipboard",
-            PanelTab::Clipboard,
-        ),
-        ("tab-media", &icons_nothing::MUSIC, "Media", PanelTab::Media),
-        (
-            "tab-system",
-            &icons_nothing::ACTIVITY,
-            "System",
-            PanelTab::System,
-        ),
-        (
-            "tab-controls",
-            &icons_nothing::SLIDERS,
-            "Controls",
-            PanelTab::Controls,
-        ),
-        (
-            "tab-calculator",
-            &icons_nothing::CALCULATOR,
-            "Calculator",
-            PanelTab::Calculator,
-        ),
-        ("tab-more", &icons_nothing::MORE, "Tools", PanelTab::More),
-    ] {
-        bar = bar.child(rail_tab(state, key, glyph, label, tab));
-    }
-    bar.child(el().grow(1.0)).child(open_settings(state))
-}
-
-/// One rail target. The selected entry shows three red dots under its glyph.
-fn rail_tab(
-    state: &NotchState,
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    tab: PanelTab,
-) -> El {
-    let palette = state.palette();
-    let selected = state.panel == tab;
-    let color = if selected {
-        palette.outline
-    } else {
-        palette.outline_secondary
-    };
-    let mut button = el()
-        .key(key)
-        .size(tokens::NOTHING_RAIL_WIDTH, tokens::NOTHING_RAIL_HEIGHT)
-        .radius(tokens::NOTHING_RADIUS)
-        .fill(tokens::TRANSPARENT)
-        .center()
-        .role("tab")
-        .label_static(label)
-        .checked(selected)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| s.panel = tab)
-        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE);
-    if !selected {
-        button = button
-            .hover(tokens::NOTHING_HOVER)
-            .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE);
-    }
-    let underline = if selected {
-        let mut dots = row()
-            .key("nothing-rail-dots")
-            .h(tokens::NOTHING_UNDERLINE_DOT)
-            .gap(tokens::NOTHING_UNDERLINE_GAP);
-        for _ in 0..tokens::NOTHING_UNDERLINE_DOTS {
-            dots = dots.child(dot(palette.accent, tokens::NOTHING_UNDERLINE_DOT));
-        }
-        dots
-    } else {
-        el().h(tokens::NOTHING_UNDERLINE_DOT)
-    };
-    button.child(
-        col()
-            .items_center()
-            .justify_center()
-            .gap(2.0)
-            .child(icon(glyph, tokens::NOTHING_RAIL_GLYPH).color(color))
-            .child(underline),
-    )
-}
-
-/// The settings gear, the only rail action that leaves the overlay.
-fn open_settings(state: &NotchState) -> El {
-    let palette = state.palette();
-    el().key("open-settings")
-        .size(tokens::NOTHING_RAIL_WIDTH, tokens::NOTHING_RAIL_HEIGHT)
-        .radius(tokens::NOTHING_RADIUS)
-        .fill(tokens::TRANSPARENT)
-        .hover(tokens::NOTHING_HOVER)
-        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-        .center()
-        .role("button")
-        .label_static("Open settings")
-        .focusable(true)
-        .on_press(|s: &mut NotchState| {
-            if let Some(window) = &s.settings_window {
-                window.show();
-                window.focus();
-            }
-        })
-        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-        .child(
-            icon(&icons_nothing::GEAR, tokens::NOTHING_RAIL_GLYPH).color(palette.outline_secondary),
-        )
-}
-
-/// The footer: the Nothing wordmark and the active tab's state.
+/// The footer: the editable name plate on the left and the active tab's
+/// state on the right.
 fn footer(state: &NotchState) -> El {
     let palette = state.palette();
     row()
@@ -289,11 +171,7 @@ fn footer(state: &NotchState) -> El {
         .h(tokens::NOTHING_FOOTER_HEIGHT)
         .items_center()
         .justify_between()
-        .child(
-            text("NOTHING")
-                .font(tokens::NOTHING_TITLE_TEXT)
-                .color(palette.outline_secondary),
-        )
+        .child(name_plate(state))
         .child(
             row()
                 .gap(tokens::NOTHING_GAP)
@@ -311,6 +189,50 @@ fn footer(state: &NotchState) -> El {
                         .font(tokens::NOTHING_CAPTION_TEXT)
                         .color(palette.outline_faint),
                 ),
+        )
+}
+
+/// The name/text plate that replaces the fixed wordmark.
+///
+/// The persisted string is edited in place: pressing the plate mounts a
+/// single-line field, Return commits it and writes the settings file. An empty
+/// value shows the wordmark "NOTHING".
+fn name_plate(state: &NotchState) -> El {
+    let palette = state.palette();
+    if state.nothing_name_editing {
+        return text_input(&state.nothing_name, tokens::NOTHING_TITLE_TEXT)
+            .key("nothing-name-input")
+            .single_line()
+            .max_len(tokens::NOTHING_NAME_MAX_CHARS)
+            .placeholder("NOTHING", palette.outline_faint)
+            .on_edit(|state: &mut NotchState| &mut state.nothing_name)
+            .on_submit(|state: &mut NotchState, _tx| state.commit_nothing_name());
+    }
+    let label = if state.settings.nothing_name.is_empty() {
+        "NOTHING"
+    } else {
+        state.settings.nothing_name.as_str()
+    };
+    el().key("nothing-name")
+        .h(tokens::NOTHING_NAME_PLATE_HEIGHT)
+        .px(tokens::CONTROL_PADDING / 2.0)
+        .radius(tokens::NOTHING_RADIUS / 2.0)
+        .fill(tokens::TRANSPARENT)
+        .hover(tokens::NOTHING_HOVER)
+        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .center()
+        .role("button")
+        .label_static("Edit Nothing name plate")
+        .focusable(true)
+        .on_press_tx(|state: &mut NotchState, tx| {
+            state.begin_nothing_name();
+            tx.focus_when_shown("nothing-name-input", true);
+        })
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .child(
+            text(label)
+                .font(tokens::NOTHING_TITLE_TEXT)
+                .color(palette.outline_secondary),
         )
 }
 
@@ -344,12 +266,11 @@ fn status(state: &NotchState) -> &'static str {
         PanelTab::System => "LIVE",
         PanelTab::Controls => "LIVE",
         PanelTab::Calculator => "IMMEDIATE",
-        PanelTab::More => "12 TOOLS",
+        PanelTab::More => "11 TOOLS",
         PanelTab::Links => "SAVED",
         PanelTab::Notifications => "BOUNDED",
         PanelTab::Shelf => "DROP",
         PanelTab::Calls => "LOCAL",
-        PanelTab::Headphones => "NOT BUILT",
     }
 }
 
@@ -366,8 +287,7 @@ fn content(state: &NotchState) -> El {
         | PanelTab::Links
         | PanelTab::Notifications
         | PanelTab::Shelf
-        | PanelTab::Calls
-        | PanelTab::Headphones => nothing_extra::content(state, state.panel),
+        | PanelTab::Calls => nothing_extra::content(state, state.panel),
     }
 }
 
@@ -475,7 +395,8 @@ pub(super) fn action_button(
         .child(text(label).font(tokens::NOTHING_TITLE_TEXT).color(color))
 }
 
-/// The Media tab: one monochrome track row, a red progress row and transport.
+/// The Media tab: a 64 pt art and title row, the red progress row and the
+/// transport row. The art stays sharp; no blur or dimming scrim.
 fn media(state: &NotchState) -> El {
     if !state.media.available {
         return empty(
@@ -486,27 +407,29 @@ fn media(state: &NotchState) -> El {
         );
     }
     let palette = state.palette();
-    let track = squircle("media-track", tokens::NOTHING_TILE_HEIGHT)
+    let track = squircle("media-track", tokens::NOTHING_MEDIA_ART)
         .w_full()
         .px(10.0)
-        .gap(tokens::NOTHING_GAP)
+        .gap(10.0)
         .items_center()
         .child(media_art(state))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(1.0)
+                .gap(2.0)
                 .child(
                     text(state.media.title.clone())
                         .key("media-title")
-                        .font(tokens::NOTHING_BODY_TEXT)
+                        .w_full()
+                        .font(tokens::NOTHING_VALUE_TEXT)
                         .color(palette.outline)
                         .truncate(),
                 )
                 .child(
                     text(state.media.artist.clone())
                         .key("media-artist")
+                        .w_full()
                         .font(tokens::NOTHING_CAPTION_TEXT)
                         .color(palette.outline_secondary)
                         .truncate(),
@@ -583,7 +506,8 @@ fn media(state: &NotchState) -> El {
         .child(transport)
 }
 
-/// The 40 pt monochrome album square, with the artwork dimmed behind a scrim.
+/// The 64 pt monochrome album square. The artwork is shown as-is; there is no
+/// dimming scrim and no blur.
 fn media_art(state: &NotchState) -> El {
     let palette = state.palette();
     let art = el()
@@ -593,24 +517,14 @@ fn media_art(state: &NotchState) -> El {
         .fill(tokens::NOTHING_RAISED)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE);
     if let Some(album) = &state.art {
-        return art
-            .clip_rounded(tokens::NOTHING_RADIUS)
-            .child(
-                album
-                    .el()
-                    .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART),
-            )
-            // A 55% black scrim keeps the thumbnail subordinate to the
-            // monochrome chrome without inventing a grayscale shader.
-            .child(
-                el().absolute(0.0, 0.0)
-                    .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART)
-                    .radius(tokens::NOTHING_RADIUS)
-                    .fill(tokens::PILL_INK.alpha(0.55)),
-            );
+        return art.clip_rounded(tokens::NOTHING_RADIUS).child(
+            album
+                .el()
+                .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART),
+        );
     }
     art.center()
-        .child(icon(&icons_nothing::MUSIC, 16.0).color(palette.outline_secondary))
+        .child(icon(&icons_nothing::MUSIC, 22.0).color(palette.outline_secondary))
 }
 
 /// One 40 pt transport key.
@@ -880,12 +794,6 @@ fn more(state: &NotchState) -> El {
             "CALLS",
             PanelTab::Calls,
         ),
-        (
-            "more-headphones",
-            &icons_nothing::HEADPHONES,
-            "PHONES",
-            PanelTab::Headphones,
-        ),
         ("more-more", &icons_nothing::MORE, "TOOLS", PanelTab::More),
     ];
     let mut rows = col()
@@ -949,6 +857,76 @@ mod tests {
     }
 
     #[test]
+    fn the_footer_runs_to_the_bottom_edge_with_no_lower_gutter() {
+        let state = NotchState {
+            theme: Theme::Nothing,
+            visibility: crate::notch::Visibility::Open,
+            ..NotchState::default()
+        };
+        let mut runtime = Runtime::new(
+            state,
+            |state: &NotchState, _cx| view(state),
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let footer = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("nothing-footer"))
+            .expect("the footer lays out");
+        assert!(
+            (footer.rect[1] + footer.rect[3] - tokens::PANEL_HEIGHT).abs() < 0.5,
+            "the footer sits on the bottom edge, got {:?}",
+            footer.rect
+        );
+    }
+
+    #[test]
+    fn the_name_plate_shows_the_saved_string_or_the_wordmark() {
+        for (saved, wanted) in [("", "NOTHING"), ("STUDIO", "STUDIO")] {
+            let state = NotchState {
+                theme: Theme::Nothing,
+                visibility: crate::notch::Visibility::Open,
+                settings: crate::config::Settings {
+                    nothing_name: String::from(saved),
+                    ..crate::config::Settings::default()
+                },
+                ..NotchState::default()
+            };
+            let mut runtime = Runtime::new(
+                state,
+                |state: &NotchState, _cx| view(state),
+                (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+                Env::new(true, 1.0),
+            );
+            runtime.frame(0.0);
+            assert!(
+                runtime
+                    .elements()
+                    .iter()
+                    .any(|element| element.text.as_deref() == Some(wanted)),
+                "the plate shows {wanted}"
+            );
+        }
+    }
+
+    #[test]
+    fn pressing_the_name_plate_mounts_the_editor_and_commit_clears_edit_mode() {
+        let mut state = NotchState {
+            theme: Theme::Nothing,
+            visibility: crate::notch::Visibility::Open,
+            ..NotchState::default()
+        };
+        state.begin_nothing_name();
+        assert!(state.nothing_name_editing);
+        state.nothing_name = openotch_ui::rune::TextEdit::new("DESK");
+        state.commit_nothing_name();
+        assert!(!state.nothing_name_editing, "Return leaves the editor");
+        assert_eq!(state.settings.nothing_name, "DESK");
+    }
+
+    #[test]
     fn every_tab_builds_the_nothing_rail_and_footer() {
         for panel in [
             PanelTab::Timer,
@@ -962,7 +940,6 @@ mod tests {
             PanelTab::Notifications,
             PanelTab::Shelf,
             PanelTab::Calls,
-            PanelTab::Headphones,
         ] {
             let state = NotchState {
                 theme: Theme::Nothing,

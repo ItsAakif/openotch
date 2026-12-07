@@ -19,7 +19,7 @@ use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{
-    AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, icon, is_headless, row, text,
+    AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, icon, is_headless, row, text,
 };
 use openotch_ui::theme::{IconSet, ThemeTokens};
 use openotch_ui::{components, fonts, grain, icons_ios, tokens};
@@ -64,8 +64,6 @@ pub enum PanelTab {
     Shelf,
     /// The iOS Calls tab: the mic test and device checks.
     Calls,
-    /// The iOS headphones placeholder: no port yet.
-    Headphones,
 }
 
 impl PanelTab {
@@ -83,7 +81,6 @@ impl PanelTab {
             PanelTab::Notifications => "notifications",
             PanelTab::Shelf => "shelf",
             PanelTab::Calls => "calls",
-            PanelTab::Headphones => "headphones",
         }
     }
 
@@ -103,7 +100,6 @@ impl PanelTab {
             "notifications" => Some(PanelTab::Notifications),
             "shelf" | "folder" => Some(PanelTab::Shelf),
             "calls" => Some(PanelTab::Calls),
-            "headphones" => Some(PanelTab::Headphones),
             _ => None,
         }
     }
@@ -122,7 +118,6 @@ impl PanelTab {
             PanelTab::Notifications => 8,
             PanelTab::Shelf => 9,
             PanelTab::Calls => 10,
-            PanelTab::Headphones => 11,
         }
     }
 
@@ -140,7 +135,6 @@ impl PanelTab {
             8 => Some(PanelTab::Notifications),
             9 => Some(PanelTab::Shelf),
             10 => Some(PanelTab::Calls),
-            11 => Some(PanelTab::Headphones),
             _ => None,
         }
     }
@@ -408,6 +402,10 @@ pub struct NotchState {
     pub notifications: crate::panel::notifications::NotificationFeed,
     /// Whether the Notifications tab shows wall-clock times instead of ages.
     pub notifications_clock_times: bool,
+    /// The in-progress text in the Nothing footer name plate.
+    pub nothing_name: TextEdit,
+    /// Whether the Nothing footer name plate is in edit mode.
+    pub nothing_name_editing: bool,
     /// The full persisted snapshot used when a committed tab change writes
     /// `last_tool` off the UI thread.
     pub settings: Settings,
@@ -483,6 +481,8 @@ impl Default for NotchState {
             calls: crate::panel::calls::CallsState::default(),
             notifications: crate::panel::notifications::NotificationFeed::default(),
             notifications_clock_times: false,
+            nothing_name: TextEdit::default(),
+            nothing_name_editing: false,
             settings: Settings::default(),
             settings_tx: None,
             clipboard_count: ClipboardCount::default(),
@@ -658,6 +658,9 @@ impl NotchState {
         };
         self.last_tool.set(tab);
         self.clipboard.set_limit(settings.clipboard_limit);
+        if !self.nothing_name_editing {
+            self.nothing_name = TextEdit::new(settings.nothing_name.clone());
+        }
         self.settings.clone_from(settings);
         // Force the next poll to rebuild the clock text with or without seconds.
         self.clock_hhmm = u16::MAX;
@@ -684,6 +687,29 @@ impl NotchState {
         }
         if let Some(tx) = &self.settings_tx {
             // The writer thread may have exited; the in-memory tab still stands.
+            let _ = tx.send(self.settings.clone());
+        }
+    }
+
+    /// Enter the inline Nothing name-plate editor.
+    pub fn begin_nothing_name(&mut self) {
+        self.nothing_name = TextEdit::new(self.settings.nothing_name.clone());
+        self.nothing_name_editing = true;
+    }
+
+    /// Commit the Nothing name plate, clamp it and queue the one settings write.
+    ///
+    /// An empty value is valid and keeps the default "NOTHING" wordmark. The
+    /// in-memory settings always follow the visible plate, but the disk write
+    /// only happens when a writer is installed (live runs).
+    pub fn commit_nothing_name(&mut self) {
+        let value = crate::config::clamp_nothing_name(&self.nothing_name.text);
+        self.nothing_name_editing = false;
+        if self.settings.nothing_name == value {
+            return;
+        }
+        self.settings.nothing_name = value;
+        if let Some(tx) = &self.settings_tx {
             let _ = tx.send(self.settings.clone());
         }
     }
@@ -2004,9 +2030,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.notifications = crate::panel::notifications::NotificationFeed::default();
                 s.notifications_clock_times = false;
             }),
-            ("notch-headphones-material", |s| {
-                material_scene(s, PanelTab::Headphones);
-            }),
             // Haze bento skin scenes. The iOS and Material scenes above keep
             // their exact bytes; these set the Haze theme explicitly.
             ("notch-collapsed-haze", |s| {
@@ -2114,9 +2137,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 haze_scene(s, PanelTab::Notifications);
                 s.notifications = crate::panel::notifications::NotificationFeed::default();
                 s.notifications_clock_times = false;
-            }),
-            ("notch-headphones-haze", |s| {
-                haze_scene(s, PanelTab::Headphones);
             }),
             // Nothing skin scenes. The iOS, Material and Haze scenes above keep
             // their exact bytes; these set the Nothing theme explicitly.
@@ -2227,9 +2247,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.notifications = crate::panel::notifications::NotificationFeed::default();
                 s.notifications_clock_times = false;
             }),
-            ("notch-headphones-nothing", |s| {
-                nothing_scene(s, PanelTab::Headphones);
-            }), // Older scene names keep working as Notch aliases.
+            // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
@@ -2445,6 +2463,7 @@ mod tests {
                 clock_seconds: false,
                 media_progress: ProgressStyle::Line,
                 clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
+                nothing_name: String::new(),
             }
         );
         assert_eq!(
@@ -3017,7 +3036,6 @@ mod tests {
         let volume = element(&rt, "audio-volume").expect("volume value");
         assert_eq!(volume.text.as_deref(), Some("62%"));
         assert!(has_text(&rt, "Unavailable"));
-        assert!(has_text(&rt, "Profile port not built"));
 
         // The full-width sliders and the 2 x 3 tiles use the stadium geometry.
         // The full-width brightness stadium and the 2 x 3 tiles use the brief's
@@ -3158,13 +3176,16 @@ mod tests {
         rt.frame(0.0);
 
         for (key, label) in [
-            ("tab-timer", "Timer"),
+            ("tab-media", "Music"),
+            ("tab-timer", "Clock"),
+            ("tab-links", "Links"),
+            ("tab-notifications", "Notifications"),
+            ("tab-shelf", "Shelf"),
             ("tab-clipboard", "Clipboard"),
-            ("tab-media", "Media"),
-            ("tab-system", "System"),
-            ("tab-controls", "Controls"),
             ("tab-calculator", "Calculator"),
+            ("tab-controls", "Controls"),
             ("tab-more", "More"),
+            ("tab-calls", "Calls"),
         ] {
             let tab = rt
                 .elements()
@@ -3243,32 +3264,23 @@ mod tests {
             assert!(!text.text_cut, "{key} label must not be clipped");
         }
 
-        // The three planned tools are muted, have a reason, take no focus and
-        // never report a button role.
-        for (key, label, reason) in [
-            ("more-files", "Files", "Storage port not built"),
-            ("more-calendar", "Calendar", "Calendar port not built"),
-            (
-                "more-notifications",
-                "Notifications",
-                "Session port not built",
-            ),
+        // The three planned tools are muted, keep their accessible name and
+        // show no explanatory copy.
+        for (key, label) in [
+            ("more-files", "Files"),
+            ("more-calendar", "Calendar"),
+            ("more-notifications", "Notifications"),
         ] {
             let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
-            assert_ne!(tile.role, "button", "{key} must not be a button");
+            assert_eq!(tile.role, "button", "{key} keeps an accessible role");
+            assert_eq!(tile.label.as_deref(), Some(label));
             assert!(!tile.focusable, "{key} must take no focus");
             assert!(has_text(&rt, label), "{key} must show {label}");
-            let reason_node = rt
-                .elements()
-                .into_iter()
-                .find(|candidate| candidate.text.as_deref() == Some(reason))
-                .unwrap_or_else(|| panic!("{key} must draw its reason"));
-            assert!(!reason_node.text_cut, "{key} reason must not be clipped");
             assert!(
-                reason_node.rect[1] + reason_node.rect[3] <= tile.rect[1] + tile.rect[3] + 0.5,
-                "{key} reason {:?} must sit inside the tile {:?}",
-                reason_node.rect,
-                tile.rect
+                !rt.elements()
+                    .iter()
+                    .any(|candidate| candidate.text.as_deref() == Some("not built")),
+                "{key} must carry no explanatory copy"
             );
         }
 
@@ -3284,7 +3296,7 @@ mod tests {
     }
 
     #[test]
-    fn more_planned_reason_lines_fit_at_150_percent() {
+    fn more_planned_tiles_stay_40_pt_at_150_percent() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
@@ -3298,32 +3310,12 @@ mod tests {
         );
         rt.frame(0.0);
 
-        for (key, reason) in [
-            ("more-files", "Storage port not built"),
-            ("more-calendar", "Calendar port not built"),
-            ("more-notifications", "Session port not built"),
-        ] {
+        for key in ["more-files", "more-calendar", "more-notifications"] {
             let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
             assert!(
                 (tile.rect[3] - 40.0).abs() < 0.5,
                 "{key} stays 40 pt tall at 150%, got {}",
                 tile.rect[3]
-            );
-            let node = rt
-                .elements()
-                .into_iter()
-                .find(|candidate| candidate.text.as_deref() == Some(reason))
-                .unwrap_or_else(|| panic!("{key} must draw its reason"));
-            assert!(
-                !node.text_cut,
-                "{key} reason must not be clipped at 150%: {:?}",
-                node.rect
-            );
-            assert!(
-                node.rect[1] + node.rect[3] <= tile.rect[1] + tile.rect[3] + 0.5,
-                "{key} reason {:?} must sit inside the tile {:?} at 150%",
-                node.rect,
-                tile.rect
             );
         }
     }
@@ -3854,7 +3846,12 @@ mod tests {
         );
         rt.frame(0.0);
 
-        let (x, y) = rt.find("tab-system").expect("system tab");
+        // System is no longer a rail slot; it opens from the More drawer.
+        let (x, y) = rt.find("tab-more").expect("more tab");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        let (x, y) = rt.find("more-system").expect("system tile");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);

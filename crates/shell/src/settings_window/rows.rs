@@ -54,6 +54,7 @@ fn search_field(state: &SettingsWindowState) -> El {
         )
         .radius(tokens::SETTINGS_SEARCH_RADIUS)
         .fill(tokens::SURFACE_RAISED)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
         .px(tokens::SETTINGS_SEARCH_PADDING)
         .single_line()
         .placeholder("Search settings", tokens::TEXT_FAINT)
@@ -83,19 +84,44 @@ pub(super) fn label_gap() -> El {
     el().h(tokens::SETTINGS_LABEL_GAP)
 }
 
-/// One section: an uppercase label, then rows separated by hairlines.
+/// One section: an uppercase label, then a grouped card of rows separated by
+/// inset hairlines.
 pub(super) fn section(label: &str, rows: Vec<El>) -> El {
-    let mut column = col()
+    let key = label.to_ascii_lowercase().replace(' ', "-");
+    col()
         .w_full()
         .child(components::section_label(label))
-        .child(label_gap());
+        .child(label_gap())
+        .child(card(&key, rows))
+}
+
+/// A rounded group of rows, the iOS inset-list surface.
+///
+/// Rows keep their own hit rects; the card only supplies the shared fill,
+/// outline and inset hairlines, so there is one place to change the grouping.
+pub(super) fn card(key: &str, rows: Vec<El>) -> El {
+    let mut column = col()
+        .key(format!("settings-card-{key}"))
+        .w_full()
+        .radius(tokens::SETTINGS_CARD_RADIUS)
+        .fill(tokens::SURFACE_RAISED)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .py(tokens::SETTINGS_CARD_PADDING_Y)
+        .role("group");
     for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
-            column = column.child(components::hairline());
+            column = column.child(card_hairline());
         }
-        column = column.child(row);
+        column = column.child(row.px(tokens::SETTINGS_CARD_PADDING_X));
     }
     column
+}
+
+/// A hairline inset to the card's text edge.
+pub(super) fn card_hairline() -> El {
+    el().w_full()
+        .px(tokens::SETTINGS_CARD_PADDING_X)
+        .child(components::hairline())
 }
 
 /// One settings row with its stable element key and accessibility name.
@@ -586,13 +612,21 @@ fn clear_history_button(enabled: bool) -> El {
     let mut button = el()
         .key("settings-clear-history")
         .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CONTROL_RADIUS)
+        .px(tokens::BUTTON_PILL_PADDING)
+        .radius(tokens::BUTTON_PILL_RADIUS)
         .fill(if enabled {
-            tokens::SURFACE_RAISED
+            tokens::SURFACE_BASE
         } else {
             tokens::TRANSPARENT
         })
+        .border(
+            tokens::CARD_BORDER_WIDTH,
+            if enabled {
+                tokens::CARD_BORDER
+            } else {
+                tokens::HAIRLINE
+            },
+        )
         .role("button")
         .label_static("Clear")
         .focusable(enabled);
@@ -634,13 +668,21 @@ fn copy_diagnostics_button(enabled: bool) -> El {
     let mut button = el()
         .key("settings-copy-diagnostics")
         .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CONTROL_RADIUS)
+        .px(tokens::BUTTON_PILL_PADDING)
+        .radius(tokens::BUTTON_PILL_RADIUS)
         .fill(if enabled {
-            tokens::SURFACE_RAISED
+            tokens::SURFACE_BASE
         } else {
             tokens::TRANSPARENT
         })
+        .border(
+            tokens::CARD_BORDER_WIDTH,
+            if enabled {
+                tokens::CARD_BORDER
+            } else {
+                tokens::HAIRLINE
+            },
+        )
         .role("button")
         .label_static("Copy diagnostics")
         .focusable(enabled);
@@ -684,13 +726,14 @@ pub(super) fn reset_settings_row(state: &SettingsWindowState) -> El {
 fn reset_button(label: &'static str, armed: bool) -> El {
     el().key("settings-reset-settings")
         .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CONTROL_RADIUS)
+        .px(tokens::BUTTON_PILL_PADDING)
+        .radius(tokens::BUTTON_PILL_RADIUS)
         .fill(if armed {
             tokens::SURFACE_HOVER
         } else {
-            tokens::SURFACE_RAISED
+            tokens::SURFACE_BASE
         })
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
         .hover(tokens::RAIL_HOVER)
         .role("button")
         .label_static(label)
@@ -772,12 +815,14 @@ fn stepper_value(
             el().key(format!("settings-{key}-decrease"))
                 .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
                 .radius(tokens::CONTROL_RADIUS)
-                .fill(tokens::SURFACE_RAISED)
+                .fill(tokens::SURFACE_BASE)
+                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
                 .hover(tokens::RAIL_HOVER)
                 .role("button")
                 .label_static(decrease_label)
                 .focusable(true)
                 .on_press(move |s: &mut SettingsWindowState| on_decrease(s, -1))
+                .center()
                 .child(
                     text("-")
                         .font(tokens::SETTINGS_ROW_TITLE_TEXT)
@@ -796,12 +841,14 @@ fn stepper_value(
             el().key(format!("settings-{key}-increase"))
                 .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
                 .radius(tokens::CONTROL_RADIUS)
-                .fill(tokens::SURFACE_RAISED)
+                .fill(tokens::SURFACE_BASE)
+                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
                 .hover(tokens::RAIL_HOVER)
                 .role("button")
                 .label_static(increase_label)
                 .focusable(true)
                 .on_press(move |s: &mut SettingsWindowState| on_increase(s, 1))
+                .center()
                 .child(
                     text("+")
                         .font(tokens::SETTINGS_ROW_TITLE_TEXT)

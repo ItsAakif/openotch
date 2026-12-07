@@ -4,7 +4,7 @@
 //! this build, so pressing it only flips the test label and never claims to mute
 //! the operating system. The output row reads the real [`AudioState`] the
 //! Controls tab already refreshes. The sound test and the camera stay disabled
-//! with their missing-port reasons visible.
+//! with a clean muted treatment and no explanatory copy.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, col, el, icon, row, text};
@@ -113,12 +113,12 @@ fn mic_orb(state: &NotchState) -> El {
 fn output_row(state: &NotchState) -> El {
     let status = if state.audio.available {
         format!(
-            "{} · {} · test not built",
+            "{} · {}",
             state.audio.volume_label(),
             state.audio.state_label()
         )
     } else {
-        String::from("Unavailable · test not built")
+        String::from("Unavailable")
     };
     device_row(
         state,
@@ -143,7 +143,7 @@ fn microphone_row(state: &NotchState) -> El {
         themed_glyph(state, &icons_material::PHONE, &icons_ios::MIC_ICON),
         tokens::ACCENT_GREEN,
         "Default microphone",
-        "Input port not built",
+        "Unavailable",
         "calls-test-input",
     )
 }
@@ -210,7 +210,7 @@ fn disabled_test(state: &NotchState, key: &'static str) -> El {
         .fill(palette.hover)
         .center()
         .role("button")
-        .label_static("Test · sound test not built")
+        .label_static("Test sound (unavailable)")
         .focusable(false)
         .disabled(true)
         .child(
@@ -239,7 +239,7 @@ fn camera_row(state: &NotchState) -> El {
         })
         .center()
         .role("button")
-        .label_static("Check camera · camera port not built")
+        .label_static("Check camera (unavailable)")
         .focusable(false)
         .disabled(true);
     if palette.no_border {
@@ -262,11 +262,6 @@ fn camera_row(state: &NotchState) -> El {
                     .font(tokens::PILL_TEXT)
                     .color(palette.outline_faint),
             ),
-        )
-        .child(
-            text("Camera port not built")
-                .font(tokens::CAPTION_TEXT)
-                .color(palette.outline_faint),
         )
 }
 

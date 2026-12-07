@@ -387,8 +387,8 @@ pub const SETTINGS_HEADER_GAP: f32 = 12.0;
 pub const SETTINGS_SEARCH_WIDTH: f32 = 240.0;
 /// Height of the settings search field in points.
 pub const SETTINGS_SEARCH_HEIGHT: f32 = 32.0;
-/// Corner radius of the settings search field in points.
-pub const SETTINGS_SEARCH_RADIUS: f32 = 8.0;
+/// Corner radius of the settings search field in points; a pill at 32 pt tall.
+pub const SETTINGS_SEARCH_RADIUS: f32 = 16.0;
 /// Horizontal text inset inside the settings search field in points.
 pub const SETTINGS_SEARCH_PADDING: f32 = 10.0;
 /// Settings search field text: 13 pt at 450 weight.
@@ -396,13 +396,19 @@ pub const SETTINGS_SEARCH_TEXT: TextStyle = TextStyle::new(13.0, 450.0);
 /// Padding inside the settings content column in points.
 pub const SETTINGS_CONTENT_PADDING: f32 = 24.0;
 /// Maximum width of the settings content body in points.
-pub const SETTINGS_CONTENT_MAX_WIDTH: f32 = 460.0;
+pub const SETTINGS_CONTENT_MAX_WIDTH: f32 = 560.0;
+/// Bottom breathing room under the last section of a scrollable page, in points.
+pub const SETTINGS_CONTENT_BOTTOM_PADDING: f32 = 32.0;
 /// Gap between a page's title block and its first section in points.
 pub const SETTINGS_CONTENT_TOP_GAP: f32 = 20.0;
 /// Gap between a page title and its subtitle in points.
 pub const SETTINGS_PAGE_HEAD_GAP: f32 = 6.0;
-/// Settings page title: 20 pt at 650 weight.
-pub const SETTINGS_PAGE_TITLE_TEXT: TextStyle = TextStyle::new(20.0, 650.0);
+/// Gap between the small page eyebrow and the page title in points.
+pub const SETTINGS_PAGE_EYEBROW_GAP: f32 = 4.0;
+/// The small uppercase eyebrow above a settings page title.
+pub const SETTINGS_PAGE_EYEBROW_TEXT: TextStyle = TextStyle::new(11.0, 600.0).tracking(1.2);
+/// Settings page title: 28 pt at 700 weight, the iOS large-title scale.
+pub const SETTINGS_PAGE_TITLE_TEXT: TextStyle = TextStyle::new(28.0, 700.0);
 /// Settings page subtitle: 12 pt at 450 weight.
 pub const SETTINGS_PAGE_SUBTITLE_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
 /// Read-only settings value: 12 pt at 500 weight.
@@ -441,6 +447,26 @@ pub const SETTINGS_ROW_CONTROL_GAP: f32 = 12.0;
 pub const SETTINGS_BRAND_SIZE: f32 = 36.0;
 /// Corner radius of the settings header brand tile in points.
 pub const SETTINGS_BRAND_RADIUS: f32 = 10.0;
+/// Corner radius of a grouped settings section card in points.
+pub const SETTINGS_CARD_RADIUS: f32 = 12.0;
+/// Horizontal inset inside a grouped settings card in points.
+pub const SETTINGS_CARD_PADDING_X: f32 = 14.0;
+/// Vertical inset inside a grouped settings card in points.
+pub const SETTINGS_CARD_PADDING_Y: f32 = 2.0;
+/// Size of the bone square that marks the selected navigation row, in points.
+pub const SETTINGS_NAV_SELECTION_SIZE: f32 = 4.0;
+/// Corner radius of the selected navigation square, in points.
+pub const SETTINGS_NAV_SELECTION_RADIUS: f32 = 1.0;
+/// Vertical inset around the live-preview screen, in points.
+pub const SETTINGS_PREVIEW_PADDING_Y: f32 = 24.0;
+/// Height of the soft edge fade that signals a scrollable settings column.
+pub const SETTINGS_SCROLL_FADE: f32 = 16.0;
+/// Width of the live-preview screen as a fraction of its stage.
+pub const SETTINGS_PREVIEW_SCREEN_WIDTH_FRAC: f32 = 0.68;
+/// Height of the live-preview screen in points.
+pub const SETTINGS_PREVIEW_SCREEN_HEIGHT: f32 = 64.0;
+/// Corner radius of the live-preview screen in points.
+pub const SETTINGS_PREVIEW_SCREEN_RADIUS: f32 = 10.0;
 /// Glyph size inside the settings header brand tile in points.
 pub const SETTINGS_BRAND_GLYPH: f32 = 22.0;
 /// Uppercase settings section label: 11 pt at 600 weight with 0.5 pt tracking.
@@ -452,6 +478,8 @@ pub const SETTINGS_ROW_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
 /// Settings row description: 12 pt at 450 weight.
 pub const SETTINGS_ROW_DESCRIPTION_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
 
+/// Recessed track behind a settings segmented control: the window base.
+pub const SEGMENTED_TRACK_FILL: Color = SURFACE_BASE;
 /// Outer radius of a settings segmented control in points.
 pub const SEGMENTED_RADIUS: f32 = 10.0;
 /// Inner padding of a settings segmented control in points.
@@ -504,6 +532,8 @@ pub const RIM_WIDTH: f32 = 1.0;
 pub const CONTENT_GAP: f32 = 8.0;
 /// Gap between the panel's rail, content and footer in points.
 pub const PANEL_GAP: f32 = 10.0;
+/// Gap between a rail glyph and the label under it in points.
+pub const RAIL_LABEL_GAP: f32 = 2.0;
 /// Gap between lines inside a raised panel card in points.
 pub const CARD_GAP: f32 = 8.0;
 
@@ -762,6 +792,8 @@ pub const MEDIA_BLEED_SCRIM_BOTTOM: Color = Color {
 };
 /// Alpha of the dominant-colour wash over the open Media bleed.
 pub const MEDIA_WASH_ALPHA: f32 = 0.20;
+/// The black scrim over the bottom of a full-bleed Haze art tile.
+pub const MEDIA_TILE_SCRIM_ALPHA: f32 = 0.82;
 /// Height of the collapsed bar's progress line in points.
 pub const COLLAPSED_PROGRESS_HEIGHT: f32 = 2.0;
 
@@ -899,14 +931,16 @@ pub const MATERIAL_CARD_RADIUS: f32 = 20.0;
 pub const MATERIAL_CHIP_HEIGHT: f32 = 30.0;
 /// Corner radius of a Material chip or footer pill in points.
 pub const MATERIAL_CHIP_RADIUS: f32 = 15.0;
-/// The Material rail target width in points.
-pub const MATERIAL_RAIL_WIDTH: f32 = 40.0;
-/// The Material rail target height in points.
-pub const MATERIAL_RAIL_HEIGHT: f32 = 30.0;
-/// Gap between Material rail targets in points.
-pub const MATERIAL_RAIL_GAP: f32 = 8.0;
+/// The Material rail target width in points: the iOS 30 pt slot.
+pub const MATERIAL_RAIL_WIDTH: f32 = 30.0;
+/// The Material rail target height in points: the glyph plus its label.
+pub const MATERIAL_RAIL_HEIGHT: f32 = 40.0;
+/// The Material rail gap in points: the iOS 6 pt gap.
+pub const MATERIAL_RAIL_GAP: f32 = 6.0;
 /// Size of a Material outline glyph in points.
 pub const MATERIAL_ICON_SIZE: f32 = 18.0;
+/// Material rail label under the glyph: 8 pt / 600.
+pub const MATERIAL_NAV_LABEL_TEXT: TextStyle = TextStyle::new(8.0, 600.0);
 /// Inner padding of the Material panel in points.
 pub const MATERIAL_PANEL_PADDING: f32 = 12.0;
 /// Top gutter of the Material panel in points.
@@ -976,6 +1010,29 @@ pub const HAZE_BORDER: Color = Color {
     a: 0.06,
 };
 
+/// Haze raised-tile top highlight: warm bone at 12% alpha. One 1 pt inner line
+/// on the top edge reads as a lit bevel without a shadow blur.
+pub const HAZE_HIGHLIGHT: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.16,
+};
+
+/// Haze raised-tile drop shadow: black at 45% alpha. A 2 pt strip inside the
+/// bottom edge reads as depth on the dark page.
+pub const HAZE_SHADOW: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.55,
+};
+
+/// Height of the Haze bevel highlight in points.
+pub const HAZE_HIGHLIGHT_WIDTH: f32 = 1.0;
+/// Height of the Haze inner drop shadow in points.
+pub const HAZE_SHADOW_HEIGHT: f32 = 5.0;
+
 /// Haze progress track: warm bone at 14% alpha.
 pub const HAZE_TRACK: Color = Color {
     r: 0.863_157_2,
@@ -984,12 +1041,13 @@ pub const HAZE_TRACK: Color = Color {
     a: 0.14,
 };
 
-/// The static grain mask tint: warm bone at 6% alpha.
+/// The static grain mask tint: warm bone at 10% alpha. Strong enough to read as
+/// a material on the page at 1x, still static and deterministic.
 pub const HAZE_GRAIN: Color = Color {
     r: 0.863_157_2,
     g: 0.846_873_2,
     b: 0.806_952_3,
-    a: 0.06,
+    a: 0.10,
 };
 
 /// The repeating grain tile side in points.
@@ -998,6 +1056,8 @@ pub const HAZE_GRAIN_TILE: f32 = 16.0;
 pub const HAZE_PANEL_PADDING: f32 = 16.0;
 /// Gap between the content and the tab footer, and between bento rows.
 pub const HAZE_GAP: f32 = 12.0;
+/// Gap between the rail, the header and the bento content band.
+pub const HAZE_SECTION_GAP: f32 = 8.0;
 /// The dense panel title height: a title line over a caption line.
 pub const HAZE_HEADER_HEIGHT: f32 = 34.0;
 /// One bento column tile width in points.
@@ -1008,24 +1068,24 @@ pub const HAZE_TILE_HEIGHT: f32 = 57.0;
 pub const HAZE_TILE_RADIUS: f32 = 12.0;
 /// Inner padding of a bento tile in points.
 pub const HAZE_TILE_PADDING: f32 = 10.0;
-/// The boxy tab-footer height in points.
-pub const HAZE_FOOTER_HEIGHT: f32 = 34.0;
-/// One boxy footer tab width in points.
-pub const HAZE_TAB_WIDTH: f32 = 64.0;
-/// The footer gap between tab tiles in points.
-pub const HAZE_TAB_GAP: f32 = 8.0;
+/// The Haze tab-rail height in points: one 18 pt glyph over an 8 pt label.
+pub const HAZE_NAV_HEIGHT: f32 = 40.0;
+/// One Haze rail tab width in points, matching the iOS slot.
+pub const HAZE_NAV_WIDTH: f32 = 30.0;
+/// The gap between Haze rail tabs in points.
+pub const HAZE_NAV_GAP: f32 = 6.0;
 /// The trailing gear width in points.
-pub const HAZE_GEAR_WIDTH: f32 = 32.0;
+pub const HAZE_GEAR_WIDTH: f32 = 30.0;
 /// Glyph size inside a Haze tile.
 pub const HAZE_TILE_GLYPH: f32 = 16.0;
-/// Glyph size inside a Haze footer tab.
-pub const HAZE_RAIL_GLYPH: f32 = 15.0;
-/// Glyph size of the footer gear.
-pub const HAZE_GEAR_GLYPH: f32 = 15.0;
+/// Glyph size inside a Haze rail tab.
+pub const HAZE_NAV_GLYPH: f32 = 18.0;
+/// Glyph size inside the Haze rail gear.
+pub const HAZE_GEAR_GLYPH: f32 = 17.0;
 /// Small chip height used by Haze headers.
 pub const HAZE_CHIP_HEIGHT: f32 = 22.0;
-/// Album art size inside the Haze media tile.
-pub const HAZE_MEDIA_ART_SIZE: f32 = 45.0;
+/// Album art size inside the compact Haze media row.
+pub const HAZE_MEDIA_ART_SIZE: f32 = 64.0;
 /// Key height in the compact Haze calculator.
 pub const HAZE_CALC_KEY_HEIGHT: f32 = 32.0;
 /// Key gap in the compact Haze calculator.
@@ -1033,8 +1093,8 @@ pub const HAZE_CALC_KEY_GAP: f32 = 3.0;
 
 /// Haze dense panel title: 13 pt / 650.
 pub const HAZE_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 650.0);
-/// Haze footer tab label: 11 pt / 600.
-pub const HAZE_TAB_LABEL_TEXT: TextStyle = TextStyle::new(11.0, 600.0);
+/// Haze rail label under the glyph: 8 pt / 600, tight enough for a 30 pt slot.
+pub const HAZE_NAV_LABEL_TEXT: TextStyle = TextStyle::new(8.0, 600.0);
 /// Haze caption and status line: 11 pt / 500.
 pub const HAZE_CAPTION_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
 /// Haze tile title: 12 pt / 600.
@@ -1145,12 +1205,18 @@ pub const NOTHING_TILE_HEIGHT: f32 = 40.0;
 pub const NOTHING_RADIUS: f32 = 16.0;
 /// The Nothing grid gap in points.
 pub const NOTHING_GAP: f32 = 8.0;
-/// The Nothing rail target height in points.
-pub const NOTHING_RAIL_HEIGHT: f32 = 34.0;
-/// The Nothing rail target width in points.
-pub const NOTHING_RAIL_WIDTH: f32 = 34.0;
-/// The Nothing rail glyph size in points.
-pub const NOTHING_RAIL_GLYPH: f32 = 18.0;
+/// The Nothing rail target height in points: one 20 pt glyph over an 8 pt label.
+pub const NOTHING_RAIL_HEIGHT: f32 = 40.0;
+/// The Nothing rail target width in points, matching the iOS slot.
+pub const NOTHING_RAIL_WIDTH: f32 = 30.0;
+/// The Nothing rail glyph size in points; larger than the previous hairline pass.
+pub const NOTHING_RAIL_GLYPH: f32 = 20.0;
+/// Nothing rail label under the glyph: 8 pt mono.
+pub const NOTHING_NAV_LABEL_TEXT: TextStyle = TextStyle::new(8.0, 500.0).mono();
+/// Longest accepted Nothing name plate string, in characters.
+pub const NOTHING_NAME_MAX_CHARS: usize = 24;
+/// Height of the Nothing name plate in points.
+pub const NOTHING_NAME_PLATE_HEIGHT: f32 = 18.0;
 /// Outer gutter of the Nothing panel in points.
 pub const NOTHING_PANEL_PADDING: f32 = 16.0;
 /// Top gutter of the Nothing panel in points.
@@ -1178,7 +1244,7 @@ pub const NOTHING_METER_COLUMNS: usize = 8;
 /// Dot rows in one Nothing system meter.
 pub const NOTHING_METER_ROWS: usize = 2;
 /// Size of the album thumbnail in the Nothing media row in points.
-pub const NOTHING_MEDIA_ART: f32 = 40.0;
+pub const NOTHING_MEDIA_ART: f32 = 64.0;
 /// Height of a Nothing calculator key in points.
 pub const NOTHING_CALC_KEY_HEIGHT: f32 = 30.0;
 /// Gap between Nothing calculator keys in points.

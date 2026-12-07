@@ -1030,11 +1030,6 @@ fn material_footer(state: &NotchState) -> El {
                 .font(tokens::CAPTION_TEXT)
                 .color(palette.outline_secondary),
         )
-        .child(
-            text("Profile port not built")
-                .font(tokens::CAPTION_TEXT)
-                .color(palette.outline_faint),
-        )
 }
 
 /// The iOS power tray: one segmented Battery / Balanced / Performance tray.

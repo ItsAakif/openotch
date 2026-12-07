@@ -132,6 +132,10 @@ pub struct Settings {
         deserialize_with = "deserialize_clipboard_limit"
     )]
     pub clipboard_limit: u16,
+    /// The short custom label on the Nothing footer plate. Empty keeps the
+    /// wordmark "NOTHING".
+    #[serde(default)]
+    pub nothing_name: String,
 }
 
 impl Default for Settings {
@@ -157,6 +161,7 @@ impl Default for Settings {
             clock_seconds: false,
             media_progress: ProgressStyle::Line,
             clipboard_limit: default_clipboard_limit(),
+            nothing_name: String::new(),
         }
     }
 }
@@ -207,6 +212,7 @@ impl Settings {
         self.hover_open_delay_ms = self.hover_open_delay_ms.min(MAX_HOVER_OPEN_DELAY_MS);
         self.hover_leave_delay_ms = self.hover_leave_delay_ms.min(MAX_HOVER_LEAVE_DELAY_MS);
         self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
+        self.nothing_name = clamp_nothing_name(&self.nothing_name);
         // The iOS shell is always glass. A file that saved Black or Graphite
         // still loads, but its surface maps to glass in memory; the Material
         // shell keeps the saved preset.
@@ -255,6 +261,17 @@ pub const fn default_custom_accent() -> [u8; 3] {
 #[must_use]
 pub fn clamp_clipboard_limit(value: u16) -> u16 {
     value.clamp(MIN_CLIPBOARD_LIMIT, MAX_CLIPBOARD_LIMIT)
+}
+
+/// Trim control characters and cap a Nothing name plate at its visible limit.
+#[must_use]
+pub fn clamp_nothing_name(value: &str) -> String {
+    value
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(tokens::NOTHING_NAME_MAX_CHARS)
+        .collect()
 }
 
 /// Read a last-tool name, falling back to Timer for an unknown string.
@@ -651,6 +668,37 @@ mod tests {
         let unknown: Settings = serde_json::from_str(r#"{"schema":5,"theme":"sideways"}"#)
             .expect("an unknown theme must not fail the file");
         assert_eq!(unknown.theme, Theme::Ios);
+    }
+
+    #[test]
+    fn nothing_name_round_trips_and_clamps() {
+        let settings = Settings {
+            nothing_name: String::from("  STUDIO\n  "),
+            ..Settings::default()
+        };
+        let normalized = settings.normalize();
+        assert_eq!(normalized.nothing_name, "STUDIO");
+        let encoded = serde_json::to_string(&normalized).expect("settings serialise");
+        assert!(encoded.contains(r#""nothing_name":"STUDIO""#), "{encoded}");
+        let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+        assert_eq!(back.nothing_name, "STUDIO");
+
+        let long = Settings {
+            nothing_name: "N".repeat(64),
+            ..Settings::default()
+        }
+        .normalize();
+        assert_eq!(
+            long.nothing_name.chars().count(),
+            tokens::NOTHING_NAME_MAX_CHARS
+        );
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":6}"#).expect("a missing name defaults");
+        assert!(
+            missing.nothing_name.is_empty(),
+            "empty keeps the NOTHING wordmark"
+        );
     }
 
     #[test]

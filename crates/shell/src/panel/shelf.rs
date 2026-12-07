@@ -1,9 +1,8 @@
 //! The iOS Shelf tab: the dashed drop zone and the disabled phone handoff.
 //!
 //! There is no file-transfer or LAN port in this build, so the shelf cannot
-//! receive a drop yet. It says that plainly instead of showing fake files. The
-//! `Send to phone` pill keeps its reference position but is disabled with the
-//! missing-port reason.
+//! receive a drop yet. It shows no fake files. The `Send to phone` pill keeps
+//! its reference position but is disabled with no explanatory copy.
 
 use openotch_ui::rune::tok::type_;
 use openotch_ui::rune::{El, col, el, icon, row, text};
@@ -63,7 +62,7 @@ fn send_to_phone(state: &NotchState) -> El {
         .fill(palette.hover)
         .center()
         .role("button")
-        .label_static("Send to phone · LAN not built")
+        .label_static("Send to phone (unavailable)")
         .focusable(false)
         .disabled(true)
         .child(
@@ -170,7 +169,7 @@ fn drop_zone(state: &NotchState) -> El {
 /// The Shelf footer: the honest handoff and lifetime note.
 pub(super) fn footer() -> El {
     footer_hint().child(
-        text("File and LAN ports not built · Files clear on quit")
+        text("Files clear on quit")
             .font(tokens::STATUS_TEXT)
             .color(tokens::TEXT_SECONDARY),
     )
