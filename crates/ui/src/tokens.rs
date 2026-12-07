@@ -924,6 +924,130 @@ pub const MATERIAL_SMALL_CHIP_SIZE: f32 = 28.0;
 /// Corner radius of a small Material icon chip in points.
 pub const MATERIAL_SMALL_CHIP_RADIUS: f32 = 14.0;
 
+// Haze: the Fenn-inspired bento skin. Page, raised surface, muted teal selection,
+// 12 pt gaps, 12 pt radius and a flat static grain. Values are the documented
+// sRGB hex forms converted to linear sRGB.
+
+/// Haze page surface: `#0E0E10` in sRGB.
+pub const HAZE_PAGE: Color = Color {
+    r: 0.004_391_4,
+    g: 0.004_391_4,
+    b: 0.005_181_5,
+    a: 1.0,
+};
+
+/// Haze raised bento tile: `#1C1C1E` in sRGB.
+pub const HAZE_RAISED: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_983_0,
+    a: 1.0,
+};
+
+/// Haze hovered bento tile: `#26262A` in sRGB.
+pub const HAZE_HOVER: Color = Color {
+    r: 0.019_382_4,
+    g: 0.019_382_4,
+    b: 0.023_153_4,
+    a: 1.0,
+};
+
+/// Haze selected tab wash: muted teal `#2C424A` in sRGB.
+pub const HAZE_TEAL: Color = Color {
+    r: 0.025_186_9,
+    g: 0.054_480_3,
+    b: 0.068_478_2,
+    a: 1.0,
+};
+
+/// Haze selected tab hover: teal `#344A53` in sRGB.
+pub const HAZE_TEAL_HOVER: Color = Color {
+    r: 0.034_339_8,
+    g: 0.068_478_2,
+    b: 0.086_500_5,
+    a: 1.0,
+};
+
+/// Haze tile outline: warm bone at 6% alpha.
+pub const HAZE_BORDER: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.06,
+};
+
+/// Haze progress track: warm bone at 14% alpha.
+pub const HAZE_TRACK: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.14,
+};
+
+/// The static grain mask tint: warm bone at 6% alpha.
+pub const HAZE_GRAIN: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.06,
+};
+
+/// The repeating grain tile side in points.
+pub const HAZE_GRAIN_TILE: f32 = 16.0;
+/// Outer gutter of the Haze panel: 16 pt on every edge.
+pub const HAZE_PANEL_PADDING: f32 = 16.0;
+/// Gap between the content and the tab footer, and between bento rows.
+pub const HAZE_GAP: f32 = 12.0;
+/// The dense panel title height: a title line over a caption line.
+pub const HAZE_HEADER_HEIGHT: f32 = 34.0;
+/// One bento column tile width in points.
+pub const HAZE_TILE_WIDTH: f32 = 107.0;
+/// One bento row tile height in points.
+pub const HAZE_TILE_HEIGHT: f32 = 57.0;
+/// Bento tile corner radius in points.
+pub const HAZE_TILE_RADIUS: f32 = 12.0;
+/// Inner padding of a bento tile in points.
+pub const HAZE_TILE_PADDING: f32 = 10.0;
+/// The boxy tab-footer height in points.
+pub const HAZE_FOOTER_HEIGHT: f32 = 34.0;
+/// One boxy footer tab width in points.
+pub const HAZE_TAB_WIDTH: f32 = 64.0;
+/// The footer gap between tab tiles in points.
+pub const HAZE_TAB_GAP: f32 = 8.0;
+/// The trailing gear width in points.
+pub const HAZE_GEAR_WIDTH: f32 = 32.0;
+/// Glyph size inside a Haze tile.
+pub const HAZE_TILE_GLYPH: f32 = 16.0;
+/// Glyph size inside a Haze footer tab.
+pub const HAZE_RAIL_GLYPH: f32 = 15.0;
+/// Glyph size of the footer gear.
+pub const HAZE_GEAR_GLYPH: f32 = 15.0;
+/// Small chip height used by Haze headers.
+pub const HAZE_CHIP_HEIGHT: f32 = 22.0;
+/// Album art size inside the Haze media tile.
+pub const HAZE_MEDIA_ART_SIZE: f32 = 45.0;
+/// Key height in the compact Haze calculator.
+pub const HAZE_CALC_KEY_HEIGHT: f32 = 32.0;
+/// Key gap in the compact Haze calculator.
+pub const HAZE_CALC_KEY_GAP: f32 = 3.0;
+
+/// Haze dense panel title: 13 pt / 650.
+pub const HAZE_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 650.0);
+/// Haze footer tab label: 11 pt / 600.
+pub const HAZE_TAB_LABEL_TEXT: TextStyle = TextStyle::new(11.0, 600.0);
+/// Haze caption and status line: 11 pt / 500.
+pub const HAZE_CAPTION_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// Haze tile title: 12 pt / 600.
+pub const HAZE_TILE_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+/// Haze tile value: 16 pt / 650.
+pub const HAZE_TILE_VALUE_TEXT: TextStyle = TextStyle::new(16.0, 650.0);
+/// Haze collapsed clock: 14 pt / 650 mono.
+pub const HAZE_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 650.0).mono();
+/// Haze large numeric value: 22 pt / 650 mono.
+pub const HAZE_VALUE_TEXT: TextStyle = TextStyle::new(22.0, 650.0).mono();
+/// Haze compact numeric value: 13 pt / 650 mono.
+pub const HAZE_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(13.0, 650.0).mono();
+
 /// Blend `tint` into `base` by `fraction` in linear sRGB, keeping the base alpha.
 ///
 /// The fraction is clamped to the unit interval; a non-finite value leaves the

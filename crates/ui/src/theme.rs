@@ -2,8 +2,8 @@
 //!
 //! [`Theme`] is the persisted choice. [`ThemeTokens`] is the value the view
 //! reads instead of matching the theme at every call site. The iOS shell keeps
-//! its measured glass/token set. Material, Haze and Nothing share today's
-//! Material token set until their skins land; only the icon set changes now.
+//! its measured glass/token set, Haze has its own flat bento tokens, and
+//! Material and Nothing share the Material token set.
 
 use rune::Color;
 use rune::tok::TextStyle;
@@ -18,9 +18,7 @@ pub enum Theme {
     Ios,
     /// The historical material shell: the seven-tab rail and the plain clock.
     Material,
-    /// Reserved for the Haze skin.
-    ///
-    /// The layout is today's Material shell until the skin lands.
+    /// The Fenn-inspired Haze skin: flat page, boxy bento tiles and a tab footer.
     Haze,
     /// Reserved for the Nothing skin.
     ///
@@ -56,8 +54,10 @@ impl Theme {
 pub enum IconSet {
     /// The iOS line icons in `icons_ios`.
     Ios,
-    /// The Material glyphs in `icons`.
+    /// The Material glyphs in `icons_material`.
     Material,
+    /// The boxy Haze glyphs in `icons_haze`.
+    Haze,
 }
 
 /// The type scale a theme's surface uses.
@@ -75,9 +75,9 @@ pub struct TypeScale {
 
 /// The complete token value one theme renders with.
 ///
-/// The view reads this value instead of matching [`Theme`] per element. The
-/// three currently-skinned shells (Material, Haze and Nothing) share the
-/// Material value; the remaining fields are the seam the later skins fill in.
+/// The view reads this value instead of matching [`Theme`] per element. iOS
+/// keeps its measured glass, Haze has its own flat bento value, and Material
+/// and Nothing share the Material value.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemeTokens {
     /// The body surface.
@@ -144,7 +144,8 @@ impl ThemeTokens {
     pub const fn for_theme(theme: Theme) -> Self {
         match theme {
             Theme::Ios => Self::ios(),
-            Theme::Material | Theme::Haze | Theme::Nothing => Self::material_default(),
+            Theme::Haze => Self::haze_default(),
+            Theme::Material | Theme::Nothing => Self::material_default(),
         }
     }
 
@@ -157,9 +158,8 @@ impl ThemeTokens {
     pub fn for_accent(theme: Theme, accent: Color, wallpaper_tint: bool) -> Self {
         match theme {
             Theme::Ios => Self::ios(),
-            Theme::Material | Theme::Haze | Theme::Nothing => {
-                Self::material_tinted(accent, wallpaper_tint)
-            }
+            Theme::Haze => Self::haze_tinted(accent, wallpaper_tint),
+            Theme::Material | Theme::Nothing => Self::material_tinted(accent, wallpaper_tint),
         }
     }
 
@@ -199,6 +199,71 @@ impl ThemeTokens {
                 caption: tokens::CAPTION_TEXT,
             },
             icon_set: IconSet::Ios,
+        }
+    }
+
+    /// The Haze bento value: flat page, raised tiles, muted teal selection and a
+    /// 12 pt grid. The accent stays cyan until a live accent is supplied.
+    const fn haze_default() -> Self {
+        Self {
+            surface: tokens::HAZE_PAGE,
+            body_top: tokens::HAZE_PAGE,
+            body_bottom: tokens::HAZE_PAGE,
+            body_fill: tokens::HAZE_PAGE,
+            raised: tokens::HAZE_RAISED,
+            hover: tokens::HAZE_HOVER,
+            selected: tokens::HAZE_TEAL,
+            on_selected: tokens::TEXT_PRIMARY,
+            accent: tokens::ACCENT_CYAN,
+            outline: tokens::TEXT_PRIMARY,
+            outline_secondary: tokens::TEXT_SECONDARY,
+            outline_faint: tokens::TEXT_FAINT,
+            track: tokens::HAZE_TRACK,
+            radius: tokens::HAZE_TILE_RADIUS,
+            gap: tokens::HAZE_GAP,
+            tile_height: tokens::HAZE_TILE_HEIGHT,
+            rail_width: tokens::HAZE_TAB_WIDTH,
+            rail_height: tokens::HAZE_FOOTER_HEIGHT,
+            rail_gap: tokens::HAZE_TAB_GAP,
+            icon_size: tokens::HAZE_RAIL_GLYPH,
+            panel_padding: tokens::HAZE_PANEL_PADDING,
+            panel_padding_top: tokens::HAZE_PANEL_PADDING,
+            panel_gap: tokens::HAZE_GAP,
+            tile_radius: tokens::HAZE_TILE_RADIUS,
+            chip_radius: tokens::CONTROL_RADIUS,
+            card_radius: tokens::HAZE_TILE_RADIUS,
+            type_scale: TypeScale {
+                clock: tokens::HAZE_CLOCK_TEXT,
+                title: tokens::HAZE_TITLE_TEXT,
+                body: tokens::HAZE_CAPTION_TEXT,
+                caption: tokens::HAZE_CAPTION_TEXT,
+            },
+            icon_set: IconSet::Haze,
+        }
+    }
+
+    /// The Haze value with the live accent and optional wallpaper tint.
+    ///
+    /// The page and raised tiles take a small accent mix only when the wallpaper
+    /// tint is on; the selected tab keeps the measured teal wash. The accent
+    /// always drives live rings, progress and fills.
+    fn haze_tinted(accent: Color, wallpaper_tint: bool) -> Self {
+        let base = Self::haze_default();
+        if !wallpaper_tint {
+            return Self { accent, ..base };
+        }
+        let surface = tokens::mix(tokens::HAZE_PAGE, accent, 0.05);
+        Self {
+            surface,
+            body_top: surface,
+            body_bottom: surface,
+            body_fill: surface,
+            raised: tokens::mix(tokens::HAZE_RAISED, accent, 0.08),
+            hover: tokens::mix(tokens::HAZE_HOVER, accent, 0.10),
+            selected: tokens::mix(tokens::HAZE_TEAL, accent, 0.10),
+            accent,
+            track: tokens::mix(tokens::HAZE_TRACK, accent, 0.18),
+            ..base
         }
     }
 
@@ -293,15 +358,42 @@ mod tests {
     use super::{IconSet, Theme, ThemeTokens};
 
     #[test]
-    fn material_haze_and_nothing_share_the_material_tokens() {
+    fn material_and_nothing_share_the_material_tokens() {
         let material = ThemeTokens::for_theme(Theme::Material);
-        for theme in [Theme::Haze, Theme::Nothing] {
-            let tokens = ThemeTokens::for_theme(theme);
-            assert_eq!(tokens.icon_set, IconSet::Material, "{theme:?}");
-            assert_eq!(tokens.gap, material.gap, "{theme:?}");
-            assert_eq!(tokens.tile_height, material.tile_height, "{theme:?}");
-            assert_eq!(tokens.surface, material.surface, "{theme:?}");
-        }
+        let tokens = ThemeTokens::for_theme(Theme::Nothing);
+        assert_eq!(tokens.icon_set, IconSet::Material);
+        assert_eq!(tokens.gap, material.gap);
+        assert_eq!(tokens.tile_height, material.tile_height);
+        assert_eq!(tokens.surface, material.surface);
+    }
+
+    #[test]
+    fn haze_has_its_own_bento_tokens() {
+        let haze = ThemeTokens::for_theme(Theme::Haze);
+        let material = ThemeTokens::for_theme(Theme::Material);
+        assert_eq!(haze.icon_set, IconSet::Haze);
+        assert_eq!(haze.surface, crate::tokens::HAZE_PAGE);
+        assert_eq!(haze.raised, crate::tokens::HAZE_RAISED);
+        assert_eq!(haze.selected, crate::tokens::HAZE_TEAL);
+        assert_eq!(haze.gap, crate::tokens::HAZE_GAP);
+        assert_eq!(haze.tile_height, crate::tokens::HAZE_TILE_HEIGHT);
+        assert_eq!(haze.tile_radius, crate::tokens::HAZE_TILE_RADIUS);
+        assert_ne!(haze.surface, material.surface);
+        assert_ne!(haze.selected, material.selected);
+    }
+
+    #[test]
+    fn haze_accent_stays_live_without_moving_the_teal_selection() {
+        let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
+        let plain = ThemeTokens::for_accent(Theme::Haze, accent, false);
+        assert_eq!(plain.surface, crate::tokens::HAZE_PAGE);
+        assert_eq!(plain.selected, crate::tokens::HAZE_TEAL);
+        assert_eq!(plain.accent, accent);
+
+        let tinted = ThemeTokens::for_accent(Theme::Haze, accent, true);
+        assert_ne!(tinted.surface, plain.surface);
+        assert_ne!(tinted.selected, plain.selected);
+        assert_eq!(tinted.accent, accent);
     }
 
     #[test]

@@ -15,7 +15,7 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Orientation, col, el, icon, row, text};
-use openotch_ui::theme::{IconSet, ThemeTokens};
+use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
 use crate::calculator;
@@ -24,6 +24,9 @@ use crate::notch::{NotchState, PanelTab, metrics};
 pub mod calls;
 mod clipboard;
 mod controls;
+mod haze;
+mod haze_controls;
+mod haze_extra;
 pub mod links;
 mod media;
 mod more;
@@ -48,7 +51,7 @@ mod rail_tests;
 /// headless scene without art returns `None`, so existing snapshots are
 /// unchanged.
 pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
-    if state.panel != PanelTab::Media {
+    if state.panel != PanelTab::Media || state.theme == Theme::Haze {
         return None;
     }
     let art = state.art.as_ref()?;
@@ -78,10 +81,15 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
     let theme = ThemeTokens::for_theme(state.theme);
+    if theme.icon_set == IconSet::Haze {
+        return haze::view(state);
+    }
     let body = match state.panel {
         PanelTab::Timer => match theme.icon_set {
             IconSet::Ios => timer::ios_clock_panel(state),
-            IconSet::Material => with_footer(timer::panel(state), timer::footer(state)),
+            IconSet::Material | IconSet::Haze => {
+                with_footer(timer::panel(state), timer::footer(state))
+            }
         },
         PanelTab::Clipboard => with_footer(clipboard::panel(state), clipboard::footer()),
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
@@ -223,6 +231,8 @@ fn tab_rail(state: &NotchState) -> El {
     match theme.icon_set {
         IconSet::Material => material_rail(state),
         IconSet::Ios => ios_rail(state),
+        // The Haze rail is the boxy tab footer, drawn by `haze::view` itself.
+        IconSet::Haze => haze::footer(state),
     }
 }
 

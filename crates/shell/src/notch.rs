@@ -22,7 +22,7 @@ use openotch_ui::rune::{
     AppSpec, Color, Cx, El, Tx, WindowHandle, col, el, icon, is_headless, row, text,
 };
 use openotch_ui::theme::{IconSet, ThemeTokens};
-use openotch_ui::{components, fonts, icons_ios, tokens};
+use openotch_ui::{components, fonts, grain, icons_ios, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -971,12 +971,12 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
-/// The collapsed bar's content: the plain clock for Material, the clock and
-/// battery pill for iOS.
+/// The collapsed bar's content: the plain clock for Material and Haze, the
+/// clock and battery pill for iOS.
 fn collapsed_content(state: &NotchState) -> El {
     let theme = state.theme_tokens();
     match theme.icon_set {
-        IconSet::Material => col().child(
+        IconSet::Material | IconSet::Haze => col().child(
             text(state.clock_label.clone())
                 .key("clock")
                 .font(theme.type_scale.clock)
@@ -1083,6 +1083,13 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         }
     }
+    if state.theme == Theme::Haze {
+        // The static grain sits under the content and over the page; it never
+        // animates and adds no per-frame work. Clip it to the same silhouette
+        // as the cover and the bleed so no texel paints past a rounded corner.
+        let layer = grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+        shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
+    }
     if material {
         shape = shape.child(content);
     } else {
@@ -1144,7 +1151,7 @@ pub(crate) fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
 /// Both layers are pinned to the full shape and clipped to its silhouette, so
 /// no art leaks past the rounded bottom corners or the flat top edge.
 fn collapsed_cover(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
-    if !state.media.available {
+    if state.theme == Theme::Haze || !state.media.available {
         return None;
     }
     let art = state.art.as_ref()?;
@@ -1360,6 +1367,38 @@ fn material_scene(state: &mut NotchState, tab: PanelTab) {
     state.theme = Theme::Material;
     state.surface = Surface::Black;
     state.panel = tab;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.wallpaper_tint = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure one open Haze scene for `tab`.
+///
+/// Haze uses the same deterministic clock and accent as the other skins; the
+/// wallpaper tint starts off so the page keeps the measured `#0E0E10`.
+fn haze_scene(state: &mut NotchState, tab: PanelTab) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = Theme::Haze;
+    state.surface = Surface::Black;
+    state.panel = tab;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.wallpaper_tint = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure the collapsed Haze bar.
+fn haze_collapsed(state: &mut NotchState) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Collapsed;
+    state.pinned = false;
+    state.theme = Theme::Haze;
+    state.surface = Surface::Black;
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
@@ -1870,6 +1909,117 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-headphones-material", |s| {
                 material_scene(s, PanelTab::Headphones);
+            }),
+            // Haze bento skin scenes. The iOS and Material scenes above keep
+            // their exact bytes; these set the Haze theme explicitly.
+            ("notch-collapsed-haze", |s| {
+                haze_collapsed(s);
+            }),
+            ("notch-timer-haze", |s| {
+                haze_scene(s, PanelTab::Timer);
+            }),
+            ("notch-clipboard-haze", |s| {
+                haze_scene(s, PanelTab::Clipboard);
+                s.clipboard.clear();
+                s.clipboard_filter = ClipboardFilter::All;
+            }),
+            ("notch-clipboard-images-haze", |s| {
+                clipboard_images_scene(s, Shape::Notch);
+                s.theme = Theme::Haze;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+                s.settings.accent_source = AccentSource::Windows;
+            }),
+            ("notch-media-haze", |s| {
+                haze_scene(s, PanelTab::Media);
+                s.media = MediaState::default();
+                s.media_progress = ProgressStyle::Line;
+            }),
+            ("notch-media-playing-haze", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+                s.theme = Theme::Haze;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+                s.settings.accent_source = AccentSource::Windows;
+            }),
+            ("notch-system-haze", |s| {
+                haze_scene(s, PanelTab::System);
+                s.system = SystemState::default();
+                s.system_next_sample = 0.0;
+            }),
+            ("notch-controls-haze", |s| {
+                haze_scene(s, PanelTab::Controls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-controls-haze-tint", |s| {
+                haze_scene(s, PanelTab::Controls);
+                s.accent = tokens::ACCENT_AMBER;
+                s.settings.wallpaper_tint = true;
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-calc-haze", |s| {
+                haze_scene(s, PanelTab::Calculator);
+                s.calculator = CalculatorState::default();
+            }),
+            ("notch-more-haze", |s| {
+                haze_scene(s, PanelTab::More);
+                s.clipboard.clear();
+            }),
+            ("notch-links-haze", |s| {
+                haze_scene(s, PanelTab::Links);
+            }),
+            ("notch-shelf-haze", |s| {
+                haze_scene(s, PanelTab::Shelf);
+            }),
+            ("notch-calls-haze", |s| {
+                haze_scene(s, PanelTab::Calls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+            }),
+            ("notch-notifications-haze", |s| {
+                haze_scene(s, PanelTab::Notifications);
+                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications_clock_times = false;
+            }),
+            ("notch-headphones-haze", |s| {
+                haze_scene(s, PanelTab::Headphones);
             }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
