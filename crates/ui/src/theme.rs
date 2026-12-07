@@ -42,10 +42,19 @@ impl Theme {
     ///
     /// iOS keeps a fixed glass identity, so its accent controls stay disabled.
     /// Nothing lets the accent picker drive its single live red; it ignores the
-    /// wallpaper tint.
+    /// dynamic surface tint.
     #[must_use]
     pub const fn uses_accent_controls(self) -> bool {
         matches!(self, Theme::Material | Theme::Haze | Theme::Nothing)
+    }
+
+    /// Whether this shell can lift its body with the dynamic secondary tint.
+    ///
+    /// Material and Haze own a tonal body. iOS keeps measured glass and Nothing
+    /// keeps its monochrome page, so both ignore the persisted dynamic flag.
+    #[must_use]
+    pub const fn uses_dynamic_color(self) -> bool {
+        matches!(self, Theme::Material | Theme::Haze)
     }
 }
 
@@ -152,19 +161,19 @@ impl ThemeTokens {
         }
     }
 
-    /// The token value for `theme` with the live accent and wallpaper tint.
+    /// The token value for `theme` with the live secondary and dynamic tint.
     ///
     /// The iOS shell ignores both arguments so its glass tokens never move. The
-    /// Material and Haze shells blend the accent into their body and cards only
-    /// when the wallpaper tint is on. Nothing takes the live accent but always
-    /// ignores the wallpaper tint, keeping its body monochrome.
+    /// Material and Haze shells blend the secondary into their body and cards
+    /// only when the dynamic tint is on. Nothing takes the live secondary but
+    /// always ignores the dynamic tint, keeping its body monochrome.
     #[must_use]
-    pub fn for_accent(theme: Theme, accent: Color, wallpaper_tint: bool) -> Self {
+    pub fn for_accent(theme: Theme, accent: Color, dynamic_color: bool) -> Self {
         match theme {
             Theme::Ios => Self::ios(),
-            Theme::Haze => Self::haze_tinted(accent, wallpaper_tint),
+            Theme::Haze => Self::haze_tinted(accent, dynamic_color),
             Theme::Nothing => Self::nothing_accent(accent),
-            Theme::Material => Self::material_tinted(accent, wallpaper_tint),
+            Theme::Material => Self::material_tinted(accent, dynamic_color),
         }
     }
 
@@ -247,14 +256,14 @@ impl ThemeTokens {
         }
     }
 
-    /// The Haze value with the live accent and optional wallpaper tint.
+    /// The Haze value with the live secondary and optional dynamic tint.
     ///
-    /// The page and raised tiles take a small accent mix only when the wallpaper
+    /// The page and raised tiles take a small accent mix only when the dynamic
     /// tint is on; the selected tab keeps the measured teal wash. The accent
     /// always drives live rings, progress and fills.
-    fn haze_tinted(accent: Color, wallpaper_tint: bool) -> Self {
+    fn haze_tinted(accent: Color, dynamic_color: bool) -> Self {
         let base = Self::haze_default();
-        if !wallpaper_tint {
+        if !dynamic_color {
             return Self { accent, ..base };
         }
         let surface = tokens::mix(tokens::HAZE_PAGE, accent, 0.05);
@@ -324,21 +333,24 @@ impl ThemeTokens {
         }
     }
     /// The neutral Material value used by const callers and tests.
+    ///
+    /// The measured reference palette: a `#060606` page, dark teal containers,
+    /// pastel teal fills and light cyan selected pills.
     const fn material_default() -> Self {
         Self {
-            surface: tokens::MATERIAL_SURFACE,
-            body_top: tokens::BODY_TOP_BLACK,
-            body_bottom: tokens::BODY_BOTTOM_BLACK,
-            body_fill: tokens::MATERIAL_SURFACE,
-            raised: tokens::SURFACE_RAISED,
-            hover: tokens::SURFACE_HOVER,
+            surface: tokens::MATERIAL_PAGE,
+            body_top: tokens::MATERIAL_PAGE,
+            body_bottom: tokens::MATERIAL_PAGE,
+            body_fill: tokens::MATERIAL_PAGE,
+            raised: tokens::MATERIAL_CONTAINER,
+            hover: tokens::MATERIAL_CONTAINER_HOVER,
             selected: tokens::MATERIAL_LIGHT_CONTAINER,
-            on_selected: tokens::PILL_INK,
-            accent: tokens::ACCENT_CYAN,
-            outline: tokens::TEXT_PRIMARY,
-            outline_secondary: tokens::TEXT_SECONDARY,
-            outline_faint: tokens::TEXT_FAINT,
-            track: tokens::TRACK,
+            on_selected: tokens::MATERIAL_ON_CONTAINER,
+            accent: tokens::MATERIAL_SECONDARY,
+            outline: tokens::MATERIAL_TEXT,
+            outline_secondary: tokens::MATERIAL_TEXT_SECONDARY,
+            outline_faint: tokens::MATERIAL_TEXT_FAINT,
+            track: tokens::MATERIAL_TRACK,
             radius: tokens::CONTROL_RADIUS,
             gap: tokens::MATERIAL_RAIL_GAP,
             tile_height: tokens::MATERIAL_TILE_HEIGHT,
@@ -362,48 +374,37 @@ impl ThemeTokens {
         }
     }
 
-    /// The Material value with the live accent and wallpaper tint applied.
-    fn material_tinted(accent: Color, wallpaper_tint: bool) -> Self {
+    /// The Material value with the live secondary and dynamic tint applied.
+    ///
+    /// Dynamic colour lifts the `#060606` page and its containers with a lighter
+    /// blend of the secondary. With the toggle off every surface stays on the
+    /// measured near-black page, while the selected container always carries a
+    /// trace of the live secondary so it reads as the user's colour.
+    fn material_tinted(accent: Color, dynamic_color: bool) -> Self {
         let base = Self::material_default();
-        let surface = if wallpaper_tint {
-            tokens::mix(
-                tokens::MATERIAL_SURFACE,
-                accent,
-                tokens::MATERIAL_SURFACE_TINT,
-            )
+        let surface = if dynamic_color {
+            tokens::mix(tokens::MATERIAL_PAGE, accent, tokens::MATERIAL_SURFACE_TINT)
         } else {
-            tokens::MATERIAL_SURFACE
+            tokens::MATERIAL_PAGE
         };
         Self {
             surface,
-            body_top: if wallpaper_tint {
-                tokens::mix(
-                    tokens::BODY_TOP_BLACK,
-                    accent,
-                    tokens::MATERIAL_SURFACE_TINT,
-                )
-            } else {
-                tokens::BODY_TOP_BLACK
-            },
+            body_top: surface,
             body_bottom: surface,
             body_fill: surface,
-            raised: if wallpaper_tint {
+            raised: if dynamic_color {
                 tokens::mix(base.raised, accent, tokens::MATERIAL_RAISED_TINT)
             } else {
                 base.raised
             },
-            hover: if wallpaper_tint {
+            hover: if dynamic_color {
                 tokens::mix(base.hover, accent, tokens::MATERIAL_HOVER_TINT)
             } else {
                 base.hover
             },
-            selected: tokens::mix(
-                tokens::MATERIAL_LIGHT_CONTAINER,
-                accent,
-                tokens::MATERIAL_SELECTED_TINT,
-            ),
+            selected: tokens::lighten(accent, tokens::MATERIAL_SELECTED_TINT),
             accent,
-            track: tokens::mix(tokens::TRACK, accent, tokens::MATERIAL_TRACK_TINT),
+            track: tokens::mix(tokens::MATERIAL_TRACK, accent, tokens::MATERIAL_TRACK_TINT),
             ..base
         }
     }
@@ -475,11 +476,11 @@ mod tests {
     }
 
     #[test]
-    fn material_accent_blends_the_body_only_when_tint_is_on() {
+    fn material_accent_blends_the_body_only_when_dynamic_is_on() {
         let accent = crate::srgb8(0x5B, 0xD7, 0xE8);
         let plain = ThemeTokens::for_accent(Theme::Material, accent, false);
-        assert_eq!(plain.surface, crate::tokens::MATERIAL_SURFACE);
-        assert_eq!(plain.raised, crate::tokens::SURFACE_RAISED);
+        assert_eq!(plain.surface, crate::tokens::MATERIAL_PAGE);
+        assert_eq!(plain.raised, crate::tokens::MATERIAL_CONTAINER);
 
         let tinted = ThemeTokens::for_accent(Theme::Material, accent, true);
         assert_ne!(tinted.surface, plain.surface);
@@ -501,6 +502,24 @@ mod tests {
     }
 
     #[test]
+    fn material_uses_the_measured_teal_palette() {
+        let material = ThemeTokens::for_theme(Theme::Material);
+        assert_eq!(material.surface, crate::tokens::MATERIAL_PAGE);
+        assert_eq!(material.raised, crate::tokens::MATERIAL_CONTAINER);
+        assert_eq!(material.hover, crate::tokens::MATERIAL_CONTAINER_HOVER);
+        assert_eq!(material.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
+        assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_CONTAINER);
+        assert_eq!(material.accent, crate::tokens::MATERIAL_SECONDARY);
+        assert_eq!(material.outline, crate::tokens::MATERIAL_TEXT);
+        assert_eq!(material.track, crate::tokens::MATERIAL_TRACK);
+
+        let dynamic =
+            ThemeTokens::for_accent(Theme::Material, crate::tokens::MATERIAL_SECONDARY, true);
+        assert_ne!(dynamic.surface, material.surface);
+        assert_ne!(dynamic.raised, material.raised);
+    }
+
+    #[test]
     fn ios_keeps_glass_and_the_ios_icon_set() {
         let tokens = ThemeTokens::for_theme(Theme::Ios);
         assert_eq!(tokens.icon_set, IconSet::Ios);
@@ -519,5 +538,9 @@ mod tests {
         assert!(Theme::Haze.uses_accent_controls());
         assert!(!Theme::Ios.uses_accent_controls());
         assert!(Theme::Nothing.uses_accent_controls());
+        assert!(Theme::Material.uses_dynamic_color());
+        assert!(Theme::Haze.uses_dynamic_color());
+        assert!(!Theme::Ios.uses_dynamic_color());
+        assert!(!Theme::Nothing.uses_dynamic_color());
     }
 }

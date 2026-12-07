@@ -14,7 +14,9 @@
 //! treatment, with no explanatory copy, when its port is missing.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Color, El, Icon, Orientation, TextStyle, col, el, icon, row, text};
+use openotch_ui::rune::{
+    Color, El, Icon, Orientation, ScrollSpec, TextStyle, col, el, icon, row, text,
+};
 use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
@@ -28,6 +30,7 @@ mod haze;
 mod haze_controls;
 mod haze_extra;
 pub mod links;
+mod material_controls;
 mod media;
 mod more;
 mod nothing;
@@ -45,6 +48,8 @@ mod controls_tests;
 mod media_tests;
 #[cfg(test)]
 mod rail_tests;
+#[cfg(test)]
+mod scroll_tests;
 
 /// The open Media tab's artwork bleed, drawn behind the rail and content.
 ///
@@ -100,17 +105,28 @@ pub(crate) fn view(state: &NotchState) -> El {
                 with_footer(timer::panel(state), timer::footer(state))
             }
         },
-        PanelTab::Clipboard => with_footer(clipboard::panel(state), clipboard::footer()),
+        PanelTab::Clipboard => with_footer(
+            scroll_region(state, "clipboard-panel", clipboard::panel(state)),
+            clipboard::footer(),
+        ),
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
         PanelTab::System => with_footer(system::panel(state), system::footer(state)),
         PanelTab::Controls => with_footer(controls::panel(state), controls::footer(state)),
         PanelTab::More => with_footer(more::panel(state), more::footer()),
         // The keypad needs every point of the body, so it carries no footer.
         PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
-        PanelTab::Links => with_footer(links::panel(state), links::footer()),
-        PanelTab::Notifications => notifications::panel(state),
-        PanelTab::Shelf => with_footer(shelf::panel(state), shelf::footer()),
-        PanelTab::Calls => calls::panel(state),
+        PanelTab::Links => with_footer(
+            scroll_region(state, "links-panel", links::panel(state)),
+            links::footer(),
+        ),
+        PanelTab::Notifications => {
+            scroll_region(state, "notifications-panel", notifications::panel(state))
+        }
+        PanelTab::Shelf => with_footer(
+            scroll_region(state, "shelf-panel", shelf::panel(state)),
+            shelf::footer(),
+        ),
+        PanelTab::Calls => scroll_region(state, "calls-panel", calls::panel(state)),
     };
     let material = theme.icon_set == IconSet::Material;
     let (padding, padding_top, gap) = if material {
@@ -215,6 +231,94 @@ fn tab_rail(state: &NotchState) -> El {
         IconSet::Haze => haze_rail(state),
         IconSet::Nothing => nothing_rail(state),
     }
+}
+
+/// Make a tab body a scroll viewport with the shared chevron affordance.
+///
+/// The `key` is the body's existing stable key, so tests and accessibility keep
+/// the same node while wheel input scrolls it. A 16 pt edge fade signals hidden
+/// content and the two 18 pt chevrons page the viewport up or down. This is the
+/// one scroll treatment every theme uses for a list that can overflow.
+pub(super) fn scroll_region(state: &NotchState, key: &'static str, content: El) -> El {
+    let mut area = el()
+        .key(format!("{key}-scroll-area"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(
+            content
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(tokens::PANEL_SCROLL_FADE),
+        );
+    if scroll_buttons(state) {
+        area = area
+            .child(scroll_button(state, key, true))
+            .child(scroll_button(state, key, false));
+    }
+    area
+}
+
+/// Whether the active tab has enough rows to need the two chevrons.
+///
+/// The viewport and its edge fade are always present, so wheel input works the
+/// moment a list grows. The buttons only appear when the bounded lists actually
+/// overflow: more than three clipboard rows or notification rows. The fixed
+/// Calls, Links and Shelf layouts fit their band, so they do not draw buttons.
+fn scroll_buttons(state: &NotchState) -> bool {
+    match state.panel {
+        PanelTab::Clipboard => state.clipboard.filtered(state.clipboard_filter, 4).count() > 3,
+        PanelTab::Notifications => state.notifications.entries().len() > 3,
+        _ => false,
+    }
+}
+
+/// One panel scroll chevron: the down glyph, rotated for the up direction.
+fn scroll_button(state: &NotchState, viewport: &'static str, up: bool) -> El {
+    let palette = state.palette();
+    let glyph = icon(&icons_ios::CHEVRON_DOWN_ICON, tokens::PANEL_SCROLL_GLYPH)
+        .color(palette.outline_secondary);
+    let glyph = if up {
+        glyph.rotate(std::f32::consts::PI)
+    } else {
+        glyph
+    };
+    let target = viewport.to_string();
+    let positioning = if up {
+        (None, Some(tokens::PANEL_SCROLL_BUTTON_TOP_INSET))
+    } else {
+        (None, None)
+    };
+    el().key(format!(
+        "{viewport}-scroll-{}",
+        if up { "up" } else { "down" }
+    ))
+    .size(
+        tokens::PANEL_SCROLL_BUTTON_SIZE,
+        tokens::PANEL_SCROLL_BUTTON_SIZE,
+    )
+    .radius(tokens::PANEL_SCROLL_BUTTON_SIZE / 2.0)
+    .fill(palette.hover)
+    .opacity(0.9)
+    .center()
+    .role("button")
+    .label_static(if up { "Scroll up" } else { "Scroll down" })
+    .focusable(true)
+    .on_press_tx(move |_s: &mut NotchState, tx| {
+        tx.scroll_page(target.clone(), if up { -1 } else { 1 });
+    })
+    .press_motion(motion::SNAPPY, motion::SNAPPY)
+    .press_scale(tokens::PRESS_SCALE)
+    .pin(
+        positioning.0,
+        positioning.1,
+        Some(tokens::PANEL_SCROLL_BUTTON_INSET),
+        if up {
+            None
+        } else {
+            Some(tokens::PANEL_SCROLL_BUTTON_INSET)
+        },
+    )
+    .child(glyph)
 }
 
 /// A content area that grows above a fixed 18 or 39 pt footer.

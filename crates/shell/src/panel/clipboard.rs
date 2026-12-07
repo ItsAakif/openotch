@@ -13,9 +13,10 @@ use crate::notch::NotchState;
 
 use super::{empty_state, footer_hint};
 
-/// Maximum clipboard rows shown in the panel. Three 32 pt tiles fit the
-/// header and the footer hint without clipping.
-const CLIPBOARD_ROWS: usize = 3;
+/// Maximum clipboard rows mounted in the panel. Three 32 pt tiles fit the
+/// header and footer; the shared scroll region handles any extra rows and
+/// reveals its chevrons once more than three match.
+const CLIPBOARD_ROWS: usize = 64;
 
 /// The Clipboard tab: four filter chips plus Clear, then the newest matching
 /// entries as tiles.

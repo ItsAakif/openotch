@@ -12,7 +12,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 6;
+pub const CURRENT_SCHEMA: u32 = 7;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -81,12 +81,23 @@ pub struct Settings {
     /// Where the Material and Haze shells take their accent from.
     #[serde(default, deserialize_with = "deserialize_accent_source")]
     pub accent_source: AccentSource,
-    /// The custom accent as straight sRGB bytes.
-    #[serde(default = "default_custom_accent")]
-    pub custom_accent: [u8; 3],
-    /// Whether the Material and Haze surfaces take a wallpaper tint.
-    #[serde(default)]
-    pub wallpaper_tint: bool,
+    /// The user-picked Material secondary as straight sRGB bytes.
+    ///
+    /// This is the colour the picker and the accent swatch read. Older files
+    /// that stored `custom_accent` still load through the alias.
+    #[serde(
+        default = "default_material_secondary",
+        rename = "material_secondary",
+        alias = "custom_accent"
+    )]
+    pub material_secondary: [u8; 3],
+    /// Whether Material and Haze lift their surfaces with a secondary tint.
+    ///
+    /// When on, the resolved secondary (the Windows accent or the picker colour)
+    /// is blended into the near-black page. Older files that stored
+    /// `wallpaper_tint` still load through the alias.
+    #[serde(default, rename = "material_dynamic", alias = "wallpaper_tint")]
+    pub material_dynamic: bool,
     /// Which monitor the notch overlay is placed on.
     #[serde(default)]
     pub display: DisplayChoice,
@@ -146,8 +157,8 @@ impl Default for Settings {
             surface: Surface::Black,
             theme: Theme::Ios,
             accent_source: AccentSource::Windows,
-            custom_accent: default_custom_accent(),
-            wallpaper_tint: false,
+            material_secondary: default_material_secondary(),
+            material_dynamic: false,
             display: DisplayChoice::Primary,
             launch_at_startup: false,
             reserve_space: false,
@@ -185,8 +196,8 @@ impl Settings {
     /// The preference is only meaningful on the accent-aware shells; iOS and
     /// Nothing keep a fixed identity even if an old file set the flag.
     #[must_use]
-    pub const fn material_wallpaper_tint(&self) -> bool {
-        self.wallpaper_tint && self.theme.uses_accent_controls()
+    pub const fn material_dynamic_enabled(&self) -> bool {
+        self.material_dynamic && self.theme.uses_dynamic_color()
     }
 
     /// The accent bytes the Material skin should use.
@@ -196,7 +207,7 @@ impl Settings {
     #[must_use]
     pub fn resolved_accent_rgb(&self, windows: [u8; 3]) -> [u8; 3] {
         match self.accent_source {
-            AccentSource::Custom => self.custom_accent,
+            AccentSource::Custom => self.material_secondary,
             AccentSource::Windows => windows,
         }
     }
@@ -253,8 +264,8 @@ pub const fn default_clipboard_limit() -> u16 {
 
 /// The default custom accent as straight sRGB bytes.
 #[must_use]
-pub const fn default_custom_accent() -> [u8; 3] {
-    tokens::ACCENT_CYAN_RGB
+pub const fn default_material_secondary() -> [u8; 3] {
+    tokens::MATERIAL_SECONDARY_RGB
 }
 
 /// Clamp a clipboard history limit into the supported 10..=200 range.
@@ -702,49 +713,62 @@ mod tests {
     }
 
     #[test]
-    fn schema_six_round_trips_the_accent_source_and_wallpaper_tint() {
-        assert_eq!(CURRENT_SCHEMA, 6);
+    fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
+        assert_eq!(CURRENT_SCHEMA, 7);
 
-        let old: Settings = serde_json::from_str(r#"{"schema":5,"theme":"material"}"#)
-            .expect("a schema-5 file must still load");
-        assert_eq!(old.accent_source, AccentSource::Windows);
-        assert_eq!(old.custom_accent, tokens::ACCENT_CYAN_RGB);
-        assert!(!old.wallpaper_tint);
+        let old: Settings = serde_json::from_str(
+            r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
+        )
+        .expect("a schema-6 file must still load");
+        assert_eq!(old.material_secondary, [0x11, 0x22, 0x33]);
+        assert!(
+            old.material_dynamic,
+            "the old tint flag is the dynamic flag"
+        );
         assert_eq!(old.normalize().schema, CURRENT_SCHEMA);
 
         let settings = Settings {
             theme: Theme::Haze,
             accent_source: AccentSource::Custom,
-            custom_accent: [0x11, 0x22, 0x33],
-            wallpaper_tint: true,
+            material_secondary: [0x11, 0x22, 0x33],
+            material_dynamic: true,
             ..Settings::default()
         };
         let encoded = serde_json::to_string(&settings).expect("settings serialise");
         assert!(encoded.contains(r#""accent_source":"custom""#), "{encoded}");
-        assert!(encoded.contains(r#""wallpaper_tint":true"#), "{encoded}");
+        assert!(
+            encoded.contains(r#""material_secondary":[17,34,51]"#),
+            "{encoded}"
+        );
+        assert!(encoded.contains(r#""material_dynamic":true"#), "{encoded}");
         let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
         assert_eq!(back, settings);
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":7}"#).expect("a missing colour defaults");
+        assert_eq!(missing.material_secondary, tokens::MATERIAL_SECONDARY_RGB);
+        assert!(!missing.material_dynamic);
     }
 
     #[test]
-    fn wallpaper_tint_is_gated_to_accent_aware_shells_and_custom_accent_wins() {
+    fn dynamic_colour_is_gated_to_accent_aware_shells_and_the_picker_wins() {
         let windows = [0x11, 0x22, 0x33];
         let mut settings = Settings {
             theme: Theme::Material,
-            wallpaper_tint: true,
+            material_dynamic: true,
             accent_source: AccentSource::Windows,
             ..Settings::default()
         };
-        assert!(settings.material_wallpaper_tint());
+        assert!(settings.material_dynamic_enabled());
         assert_eq!(settings.resolved_accent_rgb(windows), windows);
 
         settings.accent_source = AccentSource::Custom;
-        settings.custom_accent = [0xAA, 0xBB, 0xCC];
+        settings.material_secondary = [0xAA, 0xBB, 0xCC];
         assert_eq!(settings.resolved_accent_rgb(windows), [0xAA, 0xBB, 0xCC]);
 
         settings.theme = Theme::Ios;
         assert!(
-            !settings.material_wallpaper_tint(),
+            !settings.material_dynamic_enabled(),
             "iOS keeps a fixed identity even with a stale tint flag"
         );
     }

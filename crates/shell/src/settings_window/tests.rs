@@ -252,10 +252,11 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
         "theme-material",
         "theme-haze",
         "theme-nothing",
+        "secondary-0",
         "accent-windows",
         "accent-custom",
         "accent-swatch",
-        "wallpaper-tint-toggle",
+        "material-dynamic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Appearance has {key}");
     }
@@ -290,7 +291,7 @@ fn accent_controls_are_enabled_only_for_the_live_accent_shells() {
             theme,
             ..SettingsWindowState::default()
         });
-        for key in ["accent-windows", "accent-custom"] {
+        for key in ["secondary-0", "accent-windows", "accent-custom"] {
             assert_eq!(
                 element(&rt, key).focusable,
                 enabled,
@@ -298,9 +299,9 @@ fn accent_controls_are_enabled_only_for_the_live_accent_shells() {
             );
         }
         assert_eq!(
-            element(&rt, "wallpaper-tint-toggle").focusable,
-            enabled,
-            "{theme:?}: wallpaper tint focusable state"
+            element(&rt, "material-dynamic-toggle").focusable,
+            theme.uses_dynamic_color(),
+            "{theme:?}: dynamic colour focusable state"
         );
     }
 }
@@ -331,18 +332,18 @@ fn accent_source_press_persists_and_follows_the_shell() {
     assert!(rx.try_recv().is_err(), "one press sends one Settings");
 
     let (x, y) = rt
-        .find("wallpaper-tint-toggle")
-        .expect("wallpaper tint switch");
+        .find("material-dynamic-toggle")
+        .expect("dynamic colour switch");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert!(rt.state.wallpaper_tint);
+    assert!(rt.state.material_dynamic);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
             theme: Theme::Material,
             accent_source: AccentSource::Custom,
-            wallpaper_tint: true,
+            material_dynamic: true,
             ..Settings::default()
         })
     );
@@ -354,8 +355,51 @@ fn accent_source_press_persists_and_follows_the_shell() {
         "iOS does not accept an accent change"
     );
     assert!(
-        !rt.state.set_wallpaper_tint(false),
-        "iOS does not accept a wallpaper tint"
+        !rt.state.set_material_dynamic(false),
+        "iOS does not accept a dynamic tint"
+    );
+}
+
+#[test]
+fn secondary_swatch_pick_persists_the_colour_and_selects_custom() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        theme: Theme::Material,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+
+    let content = element(&rt, "settings-content");
+    let center = (
+        content.rect[0] + content.rect[2] * 0.5,
+        content.rect[1] + content.rect[3] * 0.5,
+    );
+    rt.wheel(center.0, center.1, -10_000.0);
+    rt.frame(0.2);
+
+    let (x, y) = rt.find("secondary-3").expect("the blue secondary swatch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.material_secondary, tokens::SECONDARY_PRESETS[3]);
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            theme: Theme::Material,
+            accent_source: AccentSource::Custom,
+            material_secondary: tokens::SECONDARY_PRESETS[3],
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    rt.state.theme = Theme::Ios;
+    assert!(
+        !rt.state
+            .set_material_secondary(tokens::SECONDARY_PRESETS[0]),
+        "iOS keeps its fixed identity"
     );
 }
 
@@ -1526,7 +1570,7 @@ const ALL_PAGES: [Page; 10] = [
 fn every_page_content_is_a_scrolling_bounded_column() {
     for (page, last_row) in [
         (Page::General, "settings-row-capture"),
-        (Page::Appearance, "settings-row-wallpaper-tint"),
+        (Page::Appearance, "settings-row-dynamic"),
         (Page::Motion, "settings-row-close-delay"),
         (Page::Media, "settings-row-media-volume"),
         (Page::Panels, "settings-row-files"),

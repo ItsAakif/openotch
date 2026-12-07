@@ -6,6 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
@@ -210,6 +211,60 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
     )
 }
 
+/// The secondary colour picker: six measured swatches, teal first.
+///
+/// A pick also selects the custom accent source, so the swatch and the live
+/// notch agree. iOS and Nothing keep a fixed identity, so every swatch is
+/// disabled for those shells instead of offering a choice that does nothing.
+pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
+    let enabled = state.theme.uses_accent_controls();
+    let description = if enabled {
+        "Pick the Material and Haze accent"
+    } else {
+        "Fixed by the iOS and Nothing shells"
+    };
+    let mut swatches = row()
+        .gap(tokens::CHIP_LABEL_GAP)
+        .items_center()
+        .key("secondary-swatches");
+    for (index, preset) in tokens::SECONDARY_PRESETS.into_iter().enumerate() {
+        let selected = state.material_secondary == preset;
+        let mut swatch = el()
+            .key(format!("secondary-{index}"))
+            .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
+            .radius(tokens::ACCENT_SWATCH_RADIUS)
+            .fill(openotch_ui::srgb8(preset[0], preset[1], preset[2]))
+            .border(
+                tokens::CARD_BORDER_WIDTH,
+                if selected {
+                    tokens::TEXT_PRIMARY
+                } else {
+                    tokens::CARD_BORDER
+                },
+            )
+            .role("button")
+            .label_static(SECONDARY_NAMES[index])
+            .checked(selected)
+            .focusable(enabled)
+            .press_motion(motion::SNAPPY, motion::SNAPPY)
+            .press_scale(tokens::PRESS_SCALE)
+            .on_press(move |s: &mut SettingsWindowState| {
+                s.set_material_secondary(preset);
+            });
+        if !enabled {
+            swatch = swatch.disabled(true).focusable(false);
+        }
+        swatches = swatches.child(swatch);
+    }
+    if !enabled {
+        swatches = swatches.opacity(0.5);
+    }
+    row_with_key("secondary", "Secondary colour", description, swatches)
+}
+
+/// The visible names of the six secondary presets, in picker order.
+const SECONDARY_NAMES: [&str; 6] = ["Teal", "Cyan", "Mint", "Blue", "Lilac", "Rose"];
+
 /// The accent source row: Windows or a custom colour, then the swatch.
 ///
 /// iOS and Nothing keep a fixed identity, so every control here is disabled for
@@ -262,27 +317,31 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
     row_with_key("accent", "Accent source", description, control)
 }
 
-/// The wallpaper tint row, enabled only on Material and Haze.
-pub(super) fn wallpaper_tint_row(state: &SettingsWindowState) -> El {
-    let enabled = state.theme.uses_accent_controls();
+/// The dynamic colour row, enabled only on Material and Haze.
+///
+/// Turning it on blends a lighter secondary shade into the near-black body;
+/// turning it off returns the measured `#060606` page. iOS and Nothing keep a
+/// fixed identity, so the switch is disabled there.
+pub(super) fn dynamic_color_row(state: &SettingsWindowState) -> El {
+    let enabled = state.theme.uses_dynamic_color();
     let description = if enabled {
-        "Tint the surface from the desktop wallpaper"
+        "Lift the near-black body with a lighter secondary tint"
     } else {
         "Only the Material and Haze shells tint"
     };
     let mut control = components::switch(
-        "wallpaper-tint-toggle",
-        "Wallpaper tint",
-        state.wallpaper_tint,
+        "material-dynamic-toggle",
+        "Dynamic colour",
+        state.material_dynamic,
         |s: &mut SettingsWindowState, _tx| {
-            let next = !s.wallpaper_tint;
-            s.set_wallpaper_tint(next);
+            let next = !s.material_dynamic;
+            s.set_material_dynamic(next);
         },
     );
     if !enabled {
         control = control.disabled(true).focusable(false).opacity(0.5);
     }
-    row_with_key("wallpaper-tint", "Wallpaper tint", description, control)
+    row_with_key("dynamic", "Dynamic colour", description, control)
 }
 
 /// The Monitor row: three choices, with Secondary disabled when absent.

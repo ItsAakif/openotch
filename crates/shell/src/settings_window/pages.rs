@@ -11,10 +11,10 @@ use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 use super::SettingsWindowState;
 use super::rows::{
     accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
-    close_delay_row, copy_diagnostics_row, label_gap, media_progress_style_row, monitor_row,
-    open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row, reserve_row,
-    reset_settings_row, section, shape_row, startup_row, status_row, theme_row, unavailable_row,
-    wallpaper_tint_row,
+    close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
+    monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
+    reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
+    status_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -137,14 +137,36 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         key: "accent",
         title: "Accent source",
         description: "Follow Windows or use a custom colour",
-        synonyms: &["accent", "colour", "color", "windows", "custom"],
+        synonyms: &[
+            "accent",
+            "colour",
+            "color",
+            "windows",
+            "custom",
+            "wallpaper",
+        ],
         keywords: &["theme"],
     },
     RowSpec {
-        key: "wallpaper-tint",
-        title: "Wallpaper tint",
-        description: "Tint the surface from the desktop wallpaper",
-        synonyms: &["wallpaper", "tint", "haze"],
+        key: "dynamic",
+        title: "Dynamic colour",
+        description: "Lift the near-black body with a lighter secondary tint",
+        synonyms: &["dynamic", "wallpaper", "tint", "haze", "background"],
+        keywords: &["appearance", "theme"],
+    },
+    RowSpec {
+        key: "secondary",
+        title: "Secondary colour",
+        description: "Pick the Material and Haze accent",
+        synonyms: &[
+            "secondary",
+            "accent",
+            "colour",
+            "color",
+            "teal",
+            "cyan",
+            "palette",
+        ],
         keywords: &["appearance", "theme"],
     },
 ];
@@ -487,8 +509,8 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: a live silhouette preview, then silhouette, theme, accent source
-/// and the wallpaper tint.
+/// Appearance: a live silhouette preview, then silhouette, theme, secondary
+/// colour, accent source and the dynamic surface tint.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -501,7 +523,8 @@ fn appearance(state: &SettingsWindowState) -> El {
                 shape_row(state),
                 theme_row(state),
                 accent_source_row(state),
-                wallpaper_tint_row(state),
+                dynamic_color_row(state),
+                secondary_color_row(state),
             ],
         ))
 }

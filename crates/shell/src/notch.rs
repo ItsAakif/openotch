@@ -549,9 +549,9 @@ impl NotchState {
     pub fn resolved_accent(&self) -> Color {
         match self.settings.accent_source {
             AccentSource::Custom => openotch_ui::srgb8(
-                self.settings.custom_accent[0],
-                self.settings.custom_accent[1],
-                self.settings.custom_accent[2],
+                self.settings.material_secondary[0],
+                self.settings.material_secondary[1],
+                self.settings.material_secondary[2],
             ),
             // Nothing keeps its signature red when following Windows; only an
             // explicit custom pick replaces it.
@@ -563,11 +563,8 @@ impl NotchState {
     /// The full theme tokens for this state, including the accent tint.
     #[must_use]
     pub fn theme_tokens(&self) -> ThemeTokens {
-        ThemeTokens::for_accent(
-            self.theme,
-            self.resolved_accent(),
-            self.settings.material_wallpaper_tint(),
-        )
+        let dynamic = self.settings.material_dynamic && self.theme.uses_dynamic_color();
+        ThemeTokens::for_accent(self.theme, self.resolved_accent(), dynamic)
     }
 
     /// The panel palette for this theme.
@@ -1446,6 +1443,31 @@ fn clipboard_pinned_scene(state: &mut NotchState, shape: Shape) {
     state.art_cache = Some(cache);
 }
 
+/// The deterministic Controls fixture for the Material scenes.
+///
+/// The reference shows a full brightness slab, a 52% volume slab, and both
+/// radios on, so the headless baselines exercise the same values the design was
+/// measured from.
+fn reference_controls(state: &mut NotchState) {
+    state.audio = AudioState {
+        volume_percent: 52,
+        muted: false,
+        available: true,
+        has_sample: true,
+    };
+    state.audio_next_refresh = 0.0;
+    state.brightness = BrightnessSnapshot {
+        percent: Some(100),
+        supported: true,
+        reason: None,
+    };
+    state.radios = RadioSnapshot {
+        wifi: Some(true),
+        bluetooth: Some(true),
+        reason: None,
+    };
+}
+
 /// Configure one open Material scene for `tab`.
 ///
 /// The theme switch is explicit so the same tab can be rendered by both shells;
@@ -1460,8 +1482,10 @@ fn material_scene(state: &mut NotchState, tab: PanelTab) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
-    state.settings.wallpaper_tint = false;
+    state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
+    state.settings.material_secondary = tokens::MATERIAL_SECONDARY_RGB;
+    state.accent = tokens::MATERIAL_SECONDARY;
 }
 
 /// Configure one open Haze scene for `tab`.
@@ -1478,7 +1502,7 @@ fn haze_scene(state: &mut NotchState, tab: PanelTab) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
-    state.settings.wallpaper_tint = false;
+    state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
 }
 
@@ -1492,7 +1516,7 @@ fn haze_collapsed(state: &mut NotchState) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
-    state.settings.wallpaper_tint = false;
+    state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
 }
 
@@ -1511,7 +1535,7 @@ fn nothing_scene(state: &mut NotchState, tab: PanelTab) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
-    state.settings.wallpaper_tint = false;
+    state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
 }
 
@@ -1525,7 +1549,7 @@ fn nothing_collapsed(state: &mut NotchState) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
-    state.settings.wallpaper_tint = false;
+    state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
 }
 
@@ -1920,7 +1944,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 clipboard_images_scene(s, Shape::Notch);
                 s.theme = Theme::Material;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
             }),
             ("notch-media-material", |s| {
                 material_scene(s, PanelTab::Media);
@@ -1931,7 +1955,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Material;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
             }),
             ("notch-system-material", |s| {
                 material_scene(s, PanelTab::System);
@@ -1940,66 +1964,18 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-controls-material", |s| {
                 material_scene(s, PanelTab::Controls);
-                s.audio = AudioState {
-                    volume_percent: 62,
-                    muted: false,
-                    available: true,
-                    has_sample: true,
-                };
-                s.audio_next_refresh = 0.0;
-                s.brightness = BrightnessSnapshot {
-                    percent: Some(80),
-                    supported: true,
-                    reason: None,
-                };
-                s.radios = RadioSnapshot {
-                    wifi: Some(true),
-                    bluetooth: Some(false),
-                    reason: None,
-                };
+                reference_controls(s);
             }),
             ("island-controls-material", |s| {
                 material_scene(s, PanelTab::Controls);
                 s.shape = Shape::Island;
-                s.audio = AudioState {
-                    volume_percent: 62,
-                    muted: false,
-                    available: true,
-                    has_sample: true,
-                };
-                s.audio_next_refresh = 0.0;
-                s.brightness = BrightnessSnapshot {
-                    percent: Some(80),
-                    supported: true,
-                    reason: None,
-                };
-                s.radios = RadioSnapshot {
-                    wifi: Some(true),
-                    bluetooth: Some(false),
-                    reason: None,
-                };
+                reference_controls(s);
             }),
             ("notch-controls-material-tint", |s| {
                 material_scene(s, PanelTab::Controls);
                 s.accent = tokens::ACCENT_AMBER;
-                s.settings.wallpaper_tint = true;
-                s.audio = AudioState {
-                    volume_percent: 62,
-                    muted: false,
-                    available: true,
-                    has_sample: true,
-                };
-                s.audio_next_refresh = 0.0;
-                s.brightness = BrightnessSnapshot {
-                    percent: Some(80),
-                    supported: true,
-                    reason: None,
-                };
-                s.radios = RadioSnapshot {
-                    wifi: Some(true),
-                    bluetooth: Some(false),
-                    reason: None,
-                };
+                s.settings.material_dynamic = true;
+                reference_controls(s);
             }),
             ("notch-calc-material", |s| {
                 material_scene(s, PanelTab::Calculator);
@@ -2047,7 +2023,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 clipboard_images_scene(s, Shape::Notch);
                 s.theme = Theme::Haze;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
             ("notch-media-haze", |s| {
@@ -2059,7 +2035,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Haze;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
             ("notch-system-haze", |s| {
@@ -2090,7 +2066,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-controls-haze-tint", |s| {
                 haze_scene(s, PanelTab::Controls);
                 s.accent = tokens::ACCENT_AMBER;
-                s.settings.wallpaper_tint = true;
+                s.settings.material_dynamic = true;
                 s.audio = AudioState {
                     volume_percent: 62,
                     muted: false,
@@ -2155,7 +2131,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 clipboard_images_scene(s, Shape::Notch);
                 s.theme = Theme::Nothing;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
             ("notch-media-nothing", |s| {
@@ -2167,7 +2143,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Nothing;
                 s.surface = Surface::Black;
-                s.settings.wallpaper_tint = false;
+                s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
             ("notch-system-nothing", |s| {
@@ -2198,8 +2174,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-controls-nothing-accent", |s| {
                 nothing_scene(s, PanelTab::Controls);
                 s.settings.accent_source = AccentSource::Custom;
-                s.settings.custom_accent = [0xF2, 0xB4, 0x4C];
-                s.settings.wallpaper_tint = true;
+                s.settings.material_secondary = [0xF2, 0xB4, 0x4C];
+                s.settings.material_dynamic = true;
                 s.audio = AudioState {
                     volume_percent: 62,
                     muted: false,
@@ -2448,8 +2424,8 @@ mod tests {
                 surface: Surface::Black,
                 theme: Theme::Ios,
                 accent_source: crate::config::AccentSource::Windows,
-                custom_accent: tokens::ACCENT_CYAN_RGB,
-                wallpaper_tint: false,
+                material_secondary: tokens::MATERIAL_SECONDARY_RGB,
+                material_dynamic: false,
                 display: DisplayChoice::Primary,
                 launch_at_startup: false,
                 reserve_space: false,
@@ -2990,19 +2966,19 @@ mod tests {
                 theme: Theme::Material,
                 panel: PanelTab::Controls,
                 brightness: BrightnessSnapshot {
-                    percent: Some(80),
+                    percent: Some(100),
                     supported: true,
                     reason: None,
                 },
                 audio: AudioState {
-                    volume_percent: 62,
+                    volume_percent: 52,
                     muted: false,
                     available: true,
                     has_sample: true,
                 },
                 radios: RadioSnapshot {
                     wifi: Some(true),
-                    bluetooth: Some(false),
+                    bluetooth: Some(true),
                     reason: None,
                 },
                 ..Default::default()
@@ -3020,11 +2996,20 @@ mod tests {
             "audio-volume",
             "controls-wifi",
             "controls-bluetooth",
+            "qs-wifi",
+            "qs-bluetooth",
             "controls-nightlight",
+            "qs-nightlight",
             "controls-focus",
+            "qs-focus",
             "mute-toggle",
+            "qs-mute",
+            "controls-battery",
             "qs-battery",
             "controls-powermode",
+            "qs-power-battery",
+            "qs-power-balanced",
+            "qs-power-performance",
         ] {
             assert!(
                 rt.find(key).is_some(),
@@ -3032,40 +3017,128 @@ mod tests {
             );
         }
         let brightness = element(&rt, "brightness-value").expect("brightness value");
-        assert_eq!(brightness.text.as_deref(), Some("80%"));
+        assert_eq!(brightness.text.as_deref(), Some("100%"));
         let volume = element(&rt, "audio-volume").expect("volume value");
-        assert_eq!(volume.text.as_deref(), Some("62%"));
-        assert!(has_text(&rt, "Unavailable"));
+        assert_eq!(volume.text.as_deref(), Some("52%"));
+        assert_eq!(
+            element(&rt, "controls-nightlight")
+                .expect("the night light tile")
+                .label
+                .as_deref(),
+            Some("Night light (unavailable)")
+        );
+        assert_eq!(
+            element(&rt, "controls-focus")
+                .expect("the focus tile")
+                .label
+                .as_deref(),
+            Some("Focus (unavailable)")
+        );
 
-        // The full-width sliders and the 2 x 3 tiles use the stadium geometry.
-        // The full-width brightness stadium and the 2 x 3 tiles use the brief's
-        // 30 + 8 + 88 = 126 pt body geometry.
-        let slider = element(&rt, "brightness-slider").expect("the slider lays out");
-        assert!(
-            (slider.rect[3] - tokens::MATERIAL_SLAB_HEIGHT).abs() < 0.5,
-            "brightness-slider must be 30 pt tall, got {:?}",
-            slider.rect
-        );
-        assert!(
-            (slider.rect[2] - (tokens::PANEL_WIDTH - 2.0 * tokens::MATERIAL_PANEL_PADDING)).abs()
-                < 1.0,
-            "brightness-slider must span the Material content width, got {:?}",
-            slider.rect
-        );
-        for key in [
-            "qs-wifi",
-            "qs-bluetooth",
-            "qs-nightlight",
-            "volume-slab",
-            "qs-battery",
-        ] {
-            let tile = element(&rt, key).expect("the tile lays out");
+        // The measured reference: two 73 pt tall capsules, two wide pills,
+        // four equal squircle tiles and the segmented power tray.
+        for key in ["brightness-slider", "volume-slab"] {
+            let slab = element(&rt, key).expect("the capsule lays out");
             assert!(
-                (tile.rect[3] - tokens::MATERIAL_TILE_HEIGHT).abs() < 0.5,
-                "{key} must be 40 pt tall, got {:?}",
+                (slab.rect[2] - tokens::MATERIAL_SLAB_WIDTH).abs() < 0.6,
+                "{key} width {} must be the 73 pt capsule",
+                slab.rect[2]
+            );
+            assert!(
+                slab.rect[3] >= 120.0,
+                "{key} height {} must fill the tall content band",
+                slab.rect[3]
+            );
+        }
+        for key in ["qs-wifi", "qs-bluetooth"] {
+            let pill = element(&rt, key).expect("the pill lays out");
+            assert!(
+                (pill.rect[3] - tokens::MATERIAL_PILL_HEIGHT).abs() < 0.6,
+                "{key} height {}, want {}",
+                pill.rect[3],
+                tokens::MATERIAL_PILL_HEIGHT
+            );
+        }
+        for key in [
+            "controls-nightlight",
+            "controls-focus",
+            "mute-toggle",
+            "controls-battery",
+        ] {
+            let tile = element(&rt, key).expect("the squircle lays out");
+            assert!(
+                tile.rect[2] >= 40.0 && tile.rect[3] >= 40.0,
+                "{key} must stay at least 40 x 40, got {:?}",
                 tile.rect
             );
         }
+        let wifi = element(&rt, "qs-wifi").expect("wifi pill");
+        let nightlight = element(&rt, "controls-nightlight").expect("tile row");
+        let row_gap = nightlight.rect[1] - (wifi.rect[1] + wifi.rect[3]);
+        assert!(
+            (row_gap - tokens::MATERIAL_QS_ROW_GAP).abs() < 0.6,
+            "the tile row sits {row_gap} pt under the pills, want {}",
+            tokens::MATERIAL_QS_ROW_GAP
+        );
+
+        let footer = element(&rt, "controls-powermode").expect("the power tray");
+        let content_width = tokens::PANEL_WIDTH - 2.0 * tokens::MATERIAL_PANEL_PADDING;
+        assert!(
+            (footer.rect[3] - tokens::MATERIAL_POWER_TRAY_HEIGHT).abs() < 0.6,
+            "the power tray height {}, want {}",
+            footer.rect[3],
+            tokens::MATERIAL_POWER_TRAY_HEIGHT
+        );
+        assert!(
+            (footer.rect[2] - (content_width - 2.0 * tokens::MATERIAL_POWER_TRAY_INSET)).abs()
+                < 0.6,
+            "power tray width {} must be the {content_width} pt content less {} pt each side",
+            footer.rect[2],
+            tokens::MATERIAL_POWER_TRAY_INSET
+        );
+        let tile = element(&rt, "controls-battery").expect("battery tile");
+        let gap = footer.rect[1] - (tile.rect[1] + tile.rect[3]);
+        assert!(
+            (gap - tokens::PANEL_GAP).abs() < 0.6,
+            "the power tray sits {gap} pt under the tiles, want {}",
+            tokens::PANEL_GAP
+        );
+        for key in [
+            "qs-power-battery",
+            "qs-power-balanced",
+            "qs-power-performance",
+        ] {
+            let segment = element(&rt, key).expect("power segment");
+            assert!(
+                (segment.rect[3] - tokens::MATERIAL_POWER_SEGMENT_HEIGHT).abs() < 0.6,
+                "{key} height {}, want {}",
+                segment.rect[3],
+                tokens::MATERIAL_POWER_SEGMENT_HEIGHT
+            );
+        }
+    }
+
+    #[test]
+    fn material_dynamic_uses_the_live_theme_not_the_stale_settings_copy() {
+        let state = NotchState {
+            theme: Theme::Material,
+            accent: tokens::MATERIAL_SECONDARY,
+            settings: Settings {
+                material_dynamic: true,
+                ..Settings::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            state.settings.theme,
+            Theme::Ios,
+            "the scene keeps the persisted copy at the default"
+        );
+        assert_ne!(
+            state.theme_tokens().surface,
+            tokens::MATERIAL_PAGE,
+            "the live Material theme takes the dynamic tint"
+        );
     }
 
     #[test]

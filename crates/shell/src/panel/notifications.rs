@@ -5,7 +5,7 @@
 //! The bounded list is still implemented and tested with explicit entries;
 //! nothing fabricates a notification to fill the panel.
 
-use openotch_ui::rune::{El, ScrollSpec, col, row, text};
+use openotch_ui::rune::{El, col, row, text};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
 use super::themed_glyph;
@@ -130,10 +130,7 @@ fn notification_list(state: &NotchState) -> El {
     let mut list = col()
         .key("notifications-list")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(tokens::LIST_ROW_GAP)
-        .scroll(ScrollSpec::default());
+        .gap(tokens::LIST_ROW_GAP);
     for (index, entry) in state.notifications.entries().iter().enumerate() {
         list = list.child(notification_row(
             state,

@@ -191,9 +191,9 @@ pub struct SettingsWindowState {
     /// Where the Material and Haze shells take their accent from.
     pub accent_source: AccentSource,
     /// The custom accent as straight sRGB bytes.
-    pub custom_accent: [u8; 3],
+    pub material_secondary: [u8; 3],
     /// Whether the Material and Haze surface takes a wallpaper tint.
-    pub wallpaper_tint: bool,
+    pub material_dynamic: bool,
     /// The monitor choice selected in this window.
     pub display: DisplayChoice,
     /// Whether hovering or a press opens the notch.
@@ -259,8 +259,8 @@ impl Default for SettingsWindowState {
             surface: Surface::default(),
             theme: Theme::default(),
             accent_source: AccentSource::default(),
-            custom_accent: crate::config::default_custom_accent(),
-            wallpaper_tint: false,
+            material_secondary: crate::config::default_material_secondary(),
+            material_dynamic: false,
             display: DisplayChoice::default(),
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: crate::config::default_hover_open_delay_ms(),
@@ -302,8 +302,8 @@ impl SettingsWindowState {
             surface: self.surface,
             theme: self.theme,
             accent_source: self.accent_source,
-            custom_accent: self.custom_accent,
-            wallpaper_tint: self.wallpaper_tint,
+            material_secondary: self.material_secondary,
+            material_dynamic: self.material_dynamic,
             display: self.display,
             launch_at_startup: self.launch_at_startup,
             reserve_space: self.reserve_space,
@@ -343,12 +343,12 @@ impl SettingsWindowState {
     pub fn accent_color(&self) -> openotch_ui::rune::Color {
         if self.accent_source == AccentSource::Custom {
             openotch_ui::srgb8(
-                self.custom_accent[0],
-                self.custom_accent[1],
-                self.custom_accent[2],
+                self.material_secondary[0],
+                self.material_secondary[1],
+                self.material_secondary[2],
             )
         } else {
-            tokens::ACCENT_CYAN
+            tokens::MATERIAL_SECONDARY
         }
     }
 
@@ -460,15 +460,36 @@ impl SettingsWindowState {
         true
     }
 
-    /// Toggle the Material and Haze wallpaper tint.
-    pub fn set_wallpaper_tint(&mut self, tint: bool) -> bool {
-        if !self.theme.uses_accent_controls() || self.wallpaper_tint == tint {
+    /// Pick the Material and Haze secondary colour.
+    ///
+    /// A pick also selects the custom accent source, so the swatch and the live
+    /// notch agree on the colour the user just chose. The fixed shells keep
+    /// their identity and persist nothing.
+    pub fn set_material_secondary(&mut self, rgb: [u8; 3]) -> bool {
+        if !self.theme.uses_accent_controls() || self.material_secondary == rgb {
             return false;
         }
-        self.wallpaper_tint = tint;
+        self.material_secondary = rgb;
+        self.accent_source = AccentSource::Custom;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.update(move |state, _| state.settings.wallpaper_tint = tint);
+            overlay.update(move |state, _| {
+                state.settings.material_secondary = rgb;
+                state.settings.accent_source = AccentSource::Custom;
+            });
+        }
+        true
+    }
+
+    /// Toggle the Material and Haze dynamic surface tint.
+    pub fn set_material_dynamic(&mut self, tint: bool) -> bool {
+        if !self.theme.uses_accent_controls() || self.material_dynamic == tint {
+            return false;
+        }
+        self.material_dynamic = tint;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| state.settings.material_dynamic = tint);
         }
         true
     }
@@ -772,8 +793,8 @@ impl SettingsWindowState {
         self.surface = defaults.surface;
         self.theme = defaults.theme;
         self.accent_source = defaults.accent_source;
-        self.custom_accent = defaults.custom_accent;
-        self.wallpaper_tint = defaults.wallpaper_tint;
+        self.material_secondary = defaults.material_secondary;
+        self.material_dynamic = defaults.material_dynamic;
         self.display = defaults.display;
         self.open_on = defaults.open_on;
         self.hover_open_delay_ms = defaults.hover_open_delay_ms;

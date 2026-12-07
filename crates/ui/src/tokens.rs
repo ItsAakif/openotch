@@ -897,17 +897,119 @@ pub const TRAY_ICON_RGBA: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
 // Material 3 Expressive skin
 // ---------------------------------------------------------------------------
 
-/// The near-black Material body. The wallpaper tint blends the accent into this
+/// The near-black Material page: `#060606` in sRGB.
+///
+/// This is the measured Material reference page, a shade darker than the iOS
+/// body. The dynamic tint blends a lighter secondary shade into it rather than
+/// replacing it, so the shell always reads as a dark surface.
+pub const MATERIAL_PAGE: Color = Color {
+    r: 0.001_821_2,
+    g: 0.001_821_2,
+    b: 0.001_821_2,
+    a: 1.0,
+};
+
+/// The near-black Material body. The dynamic tint blends the secondary into this
 /// value rather than replacing it, so the shell stays a dark surface.
-pub const MATERIAL_SURFACE: Color = SURFACE_BASE;
-/// The Material container used for a selected control: a bone light surface.
+pub const MATERIAL_SURFACE: Color = MATERIAL_PAGE;
+
+/// The Material raised container for pills, tiles and cards: `#152124`.
+pub const MATERIAL_CONTAINER: Color = Color {
+    r: 0.007_499_0,
+    g: 0.015_208_5,
+    b: 0.017_642_0,
+    a: 1.0,
+};
+
+/// The hovered Material container: `#182224`.
+pub const MATERIAL_CONTAINER_HOVER: Color = Color {
+    r: 0.009_134_1,
+    g: 0.015_996_3,
+    b: 0.017_642_0,
+    a: 1.0,
+};
+
+/// The light selected Material container: pastel cyan `#A9ECF0`.
 ///
 /// The selected control inverts tonally: the light container sits on the dark
-/// body and takes ink content. The accent is blended into it at
+/// body and takes ink content. The live secondary is blended into it at
 /// [`MATERIAL_SELECTED_TINT`] so it still reads as the user's colour.
-pub const MATERIAL_LIGHT_CONTAINER: Color = PILL_BONE;
-/// The accent fraction blended into the Material selected container.
-pub const MATERIAL_SELECTED_TINT: f32 = 0.18;
+pub const MATERIAL_LIGHT_CONTAINER: Color = Color {
+    r: 0.396_755_2,
+    g: 0.838_799,
+    b: 0.871_367_1,
+    a: 1.0,
+};
+
+/// The ink drawn on the light Material container: `#0E1E20`.
+pub const MATERIAL_ON_CONTAINER: Color = Color {
+    r: 0.004_391_4,
+    g: 0.012_983_0,
+    b: 0.014_443_8,
+    a: 1.0,
+};
+
+/// The default Material secondary: pastel teal `#7BBDC5`.
+///
+/// Live runs replace it with the persisted or Windows accent; this value keeps
+/// the headless baselines deterministic and gives the skin its measured palette.
+pub const MATERIAL_SECONDARY: Color = Color {
+    r: 0.198_069_3,
+    g: 0.508_881_3,
+    b: 0.558_340_4,
+    a: 1.0,
+};
+
+/// The default Material secondary as straight sRGB bytes.
+pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x7B, 0xBD, 0xC5];
+
+/// The Material primary text and outline: `#DBDEDB`.
+pub const MATERIAL_TEXT: Color = Color {
+    r: 0.708_375_8,
+    g: 0.730_460_7,
+    b: 0.708_375_8,
+    a: 1.0,
+};
+
+/// The Material secondary text: `#9FB6B8`.
+pub const MATERIAL_TEXT_SECONDARY: Color = Color {
+    r: 0.346_704_1,
+    g: 0.467_783_8,
+    b: 0.479_320_2,
+    a: 1.0,
+};
+
+/// The Material faint text and disabled glyphs: `#6C868A`.
+pub const MATERIAL_TEXT_FAINT: Color = Color {
+    r: 0.149_959_8,
+    g: 0.238_397_6,
+    b: 0.254_152_1,
+    a: 1.0,
+};
+
+/// The Material unfilled progress track: `#0F2123`.
+pub const MATERIAL_TRACK: Color = Color {
+    r: 0.004_777_0,
+    g: 0.015_208_5,
+    b: 0.016_807_4,
+    a: 1.0,
+};
+
+/// The six secondary colours the Appearance picker offers, as sRGB bytes.
+///
+/// Teal is first because it is the measured Material default. The list is the
+/// only palette the picker exposes, so the shell never accepts an arbitrary
+/// colour the tokens cannot describe.
+pub const SECONDARY_PRESETS: [[u8; 3]; 6] = [
+    MATERIAL_SECONDARY_RGB,
+    [0x5B, 0xD7, 0xE8],
+    [0x8F, 0xD6, 0xB4],
+    [0x8A, 0xB4, 0xF8],
+    [0xC6, 0xA7, 0xF0],
+    [0xF2, 0xA7, 0xB8],
+];
+/// How far the live secondary is lightened for the Material selected pill.
+pub const MATERIAL_SELECTED_TINT: f32 = 0.55;
 /// The accent fraction blended into the body when wallpaper tint is on.
 pub const MATERIAL_SURFACE_TINT: f32 = 0.04;
 /// The accent fraction blended into a raised Material card when tint is on.
@@ -957,6 +1059,42 @@ pub const MATERIAL_ICON_CHIP_RADIUS: f32 = 16.0;
 pub const MATERIAL_SMALL_CHIP_SIZE: f32 = 28.0;
 /// Corner radius of a small Material icon chip in points.
 pub const MATERIAL_SMALL_CHIP_RADIUS: f32 = 14.0;
+
+/// Width of one tall Material Controls slab in points.
+pub const MATERIAL_SLAB_WIDTH: f32 = 73.0;
+/// Gap between the two tall Material slabs and before the right column.
+pub const MATERIAL_SLAB_GAP: f32 = 18.0;
+/// Corner radius of a tall Material slab: a full capsule at 73 pt wide.
+pub const MATERIAL_TALL_SLAB_RADIUS: f32 = MATERIAL_SLAB_WIDTH / 2.0;
+/// Height of one wide Material Wi-Fi/Bluetooth pill in points.
+pub const MATERIAL_PILL_HEIGHT: f32 = 60.0;
+/// Horizontal inset inside a wide Material pill in points.
+pub const MATERIAL_PILL_PADDING: f32 = 12.0;
+/// Gap between the two wide Material pills in points.
+pub const MATERIAL_PILL_GAP: f32 = 10.0;
+/// Gap between the pill row and the four-tile row in points.
+pub const MATERIAL_QS_ROW_GAP: f32 = 10.0;
+/// Height of the Material power-mode tray in points.
+pub const MATERIAL_POWER_TRAY_HEIGHT: f32 = 44.0;
+/// Height of one Material power segment in points.
+pub const MATERIAL_POWER_SEGMENT_HEIGHT: f32 = 36.0;
+/// Inner padding of the Material power tray in points.
+pub const MATERIAL_POWER_TRAY_PADDING: f32 = 4.0;
+/// Horizontal inset of the Material power tray from the content edges.
+pub const MATERIAL_POWER_TRAY_INSET: f32 = 54.0;
+/// Corner radius of the Material power tray and its selected pill.
+pub const MATERIAL_POWER_TRAY_RADIUS: f32 = MATERIAL_POWER_TRAY_HEIGHT / 2.0;
+
+/// Height of the soft edge fade that signals a scrollable panel tab.
+pub const PANEL_SCROLL_FADE: f32 = 16.0;
+/// Size of one panel scroll chevron button in points.
+pub const PANEL_SCROLL_BUTTON_SIZE: f32 = 18.0;
+/// Inset of a panel scroll button from its viewport edge in points.
+pub const PANEL_SCROLL_BUTTON_INSET: f32 = 2.0;
+/// Top inset of the upper panel scroll button, clear of a tab header line.
+pub const PANEL_SCROLL_BUTTON_TOP_INSET: f32 = 28.0;
+/// Glyph size inside a panel scroll button in points.
+pub const PANEL_SCROLL_GLYPH: f32 = 10.0;
 
 // Haze: the Fenn-inspired bento skin. Page, raised surface, muted teal selection,
 // 12 pt gaps, 12 pt radius and a flat static grain. Values are the documented
@@ -1297,6 +1435,25 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 #[must_use]
 pub fn nothing_accent_wash(accent: Color) -> Color {
     mix(NOTHING_RAISED, accent, 0.10)
+}
+
+/// Lighten `base` toward white by `amount` in linear sRGB, keeping its alpha.
+///
+/// This derives a pastel container from the live secondary without changing its
+/// hue, so a teal scheme gets a light teal pill and an amber one a light amber.
+#[must_use]
+pub fn lighten(base: Color, amount: f32) -> Color {
+    let amount = if amount.is_finite() {
+        amount.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Color {
+        r: base.r + (1.0 - base.r) * amount,
+        g: base.g + (1.0 - base.g) * amount,
+        b: base.b + (1.0 - base.b) * amount,
+        a: base.a,
+    }
 }
 
 /// Blend `tint` into `base` by `fraction` in linear sRGB, keeping the base alpha.

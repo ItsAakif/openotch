@@ -111,6 +111,8 @@ pub static CAMERA_ICON: Icon = icon("openotch-ios-camera", CAMERA);
 pub static PLUS_ICON: Icon = icon("openotch-ios-plus", PLUS);
 /// The Shelf drop icon.
 pub static DOWNLOAD_ICON: Icon = icon("openotch-ios-download", DOWNLOAD);
+/// The panel scroll affordance chevron; the up button rotates it 180 degrees.
+pub static CHEVRON_DOWN_ICON: Icon = icon("openotch-ios-chevron-down", CHEVRON_DOWN);
 
 #[cfg(test)]
 mod tests {
