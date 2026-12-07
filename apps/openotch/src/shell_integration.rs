@@ -22,7 +22,7 @@ use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, ShortcutError, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec, WindowHandle,
+    TraySpec,
 };
 use openotch_ui::tokens;
 
@@ -107,14 +107,14 @@ impl Visibility {
 /// watcher for a live app.
 ///
 /// `overlay` must already be shown: the tracked visibility starts visible.
-/// `settings` is the separate settings window, when one was created; the tray
-/// gains a Settings item that shows and focuses it. The shortcut registers on
-/// an update turn, retrying while Rune's shortcut host has not attached yet, so
-/// a startup race cannot silently drop the hotkey.
+/// `settings` is the separate settings-window factory; the tray gains a
+/// Settings item that creates, shows and focuses it on first use. The shortcut
+/// registers on an update turn, retrying while Rune's shortcut host has not
+/// attached yet, so a startup race cannot silently drop the hotkey.
 pub fn install(
     overlay: OverlayHandle<NotchState>,
     app: AppHandle<NotchState>,
-    settings: Option<WindowHandle>,
+    settings: Option<Arc<crate::SettingsOpener>>,
     clipboard_count: ClipboardCount,
 ) {
     let visibility = Arc::new(Visibility::new());
@@ -134,7 +134,7 @@ pub fn install(
 fn install_tray(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
-    settings: Option<WindowHandle>,
+    settings: Option<Arc<crate::SettingsOpener>>,
     visibility: &Arc<Visibility>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
 ) {
@@ -153,9 +153,8 @@ fn install_tray(
         }
         TrayEvent::Menu(id) => match id.as_str() {
             MENU_SETTINGS => {
-                if let Some(window) = &settings {
-                    window.show();
-                    window.focus();
+                if let Some(opener) = &settings {
+                    opener.show();
                 }
             }
             MENU_TOGGLE => toggle(&overlay, &visibility, &slot_for_callback, has_settings),

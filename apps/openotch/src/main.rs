@@ -14,19 +14,20 @@
 
 mod shell_integration;
 
-use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use openotch_platform::instance;
 use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, radios, store};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
-    Settings, SettingsWindowState, Shape, StartupWriter, Surface, app_spec, settings_window, view,
+    Settings, SettingsWindowState, Shape, StartupWriter, Surface, Visibility, app_spec,
+    settings_window, view,
 };
 use openotch_ui::rune::{
-    AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions,
-    OverlayPlacement, OverlaySpec, RunOptions, WindowOptions, WindowSpec, WindowsWindowOptions,
-    is_headless, run_windows_with,
+    AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput,
+    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle, WindowOptions,
+    WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -161,8 +162,144 @@ fn spawn_settings_writer() -> Sender<Settings> {
     tx
 }
 
+/// The live settings-window factory, installed once by [`live_window`].
+///
+/// The window is not created at startup: the tray, the panel's gear and
+/// `--settings` create it on first request. The overlay's poll is a plain
+/// `fn` pointer and cannot capture, so the live factory lives here. Headless
+/// runs never install one and never create a window.
+static SETTINGS_OPENER: OnceLock<Arc<SettingsOpener>> = OnceLock::new();
+
+/// The shell's poll signature.
+type ShellPoll = fn(&mut NotchState, f64, &mut Tx) -> bool;
+
+/// The shell's own poll, kept so the live wrapper can add the settings factory
+/// without replacing the clock, media and settings-write timers.
+static SHELL_POLL: OnceLock<Option<ShellPoll>> = OnceLock::new();
+
+/// Builds the separate settings window on its first request.
+///
+/// Every field is captured at launch, when the old code created a hidden
+/// window; the window itself waits for a tray click, a panel open or the
+/// `--settings` flag.
+struct SettingsOpener {
+    settings: Settings,
+    last_tool: LastTool,
+    display: DisplayChoice,
+    monitors: MonitorTargets,
+    clipboard_count: ClipboardCount,
+    settings_tx: Sender<Settings>,
+    copy_tx: Option<Sender<clipboard::ClipboardWrite>>,
+    overlay: OverlayHandle<NotchState>,
+    size: (f32, f32),
+    scale: f32,
+    handle: Mutex<Option<WindowHandle>>,
+}
+
+impl SettingsOpener {
+    /// The settings window, created on first use.
+    ///
+    /// Must run on the UI thread: `open_window` queues the window for the end of
+    /// the current turn.
+    fn handle(&self) -> WindowHandle {
+        let mut slot = self
+            .handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(handle) = slot.as_ref() {
+            return handle.clone();
+        }
+        let settings = &self.settings;
+        let spec = WindowSpec::from_app(
+            "settings",
+            // No native window until the first `show()`: a queued window is
+            // created deferred, so only the handle and its state exist until a
+            // request actually opens it. Closing hides instead of ending the
+            // window, so the tray can reopen the same state.
+            App::new(settings_window::app_spec()).windowless(),
+        )
+        .state(SettingsWindowState {
+            shape: settings.shape,
+            surface: settings.surface,
+            theme: settings.theme,
+            accent_source: settings.accent_source,
+            custom_accent: settings.custom_accent,
+            wallpaper_tint: settings.wallpaper_tint,
+            display: self.display,
+            open_on: settings.open_on,
+            hover_open_delay_ms: settings.hover_open_delay_ms,
+            hover_leave_delay_ms: settings.hover_leave_delay_ms,
+            reduce_motion: settings.reduce_motion,
+            remember_last_tool: settings.remember_last_tool,
+            last_tool: self.last_tool.clone(),
+            clock_seconds: settings.clock_seconds,
+            media_progress: settings.media_progress,
+            clipboard_limit: settings.clipboard_limit,
+            clipboard_count: Some(self.clipboard_count.clone()),
+            monitors: self.monitors.clone(),
+            launch_at_startup: settings.launch_at_startup,
+            reserve_space: settings.reserve_space,
+            exclude_from_capture: settings.exclude_from_capture,
+            settings_tx: Some(self.settings_tx.clone()),
+            copy_tx: self.copy_tx.clone(),
+            overlay: Some(self.overlay.clone()),
+            startup: Some(StartupWriter),
+            appbar: Some(Arc::new(LiveAppBarWriter)),
+            ..SettingsWindowState::default()
+        })
+        .options(WindowOptions {
+            visible: false,
+            borderless: false,
+            resizable: false,
+            physical_size: Some((
+                (self.size.0 * self.scale).round() as u32,
+                (self.size.1 * self.scale).round() as u32,
+            )),
+            min_size: Some((self.size.0, self.size.1)),
+            max_size: Some((self.size.0, self.size.1)),
+            ..Default::default()
+        });
+        let handle = open_window(spec);
+        *slot = Some(handle.clone());
+        handle
+    }
+
+    /// Show and focus the settings window, creating it on first request.
+    fn show(&self) {
+        let handle = self.handle();
+        handle.show();
+        handle.focus();
+    }
+}
+
+/// The shell's poll plus the live-only lazy settings window.
+///
+/// The panel's Settings gear reads `NotchState::settings_window` and does
+/// nothing when it is empty, so the handle is filled when the panel first
+/// opens: the gear can only be pressed after that.
+fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
+    let changed = SHELL_POLL
+        .get()
+        .copied()
+        .flatten()
+        .is_some_and(|poll| poll(state, t, tx));
+    let created = match SETTINGS_OPENER.get() {
+        Some(opener) if state.visibility == Visibility::Open && state.settings_window.is_none() => {
+            state.settings_window = Some(opener.handle());
+            true
+        }
+        _ => false,
+    };
+    changed || created
+}
+
 fn app(state: NotchState) -> App<NotchState> {
-    App::new(app_spec()).init(move || state.clone())
+    let mut spec = app_spec();
+    // Headless runs share this wrapper; with no opener installed it creates
+    // nothing, so their scenes stay deterministic.
+    let _ = SHELL_POLL.set(spec.poll);
+    spec.poll = Some(poll);
+    App::new(spec).init(move || state.clone())
 }
 
 /// Headless export path: a full-display transparent window carrying the same view.
@@ -329,9 +466,13 @@ fn live_window(
             input: OverlayInput::Regions,
             keys: KeyPolicy::None,
             exclude_from_capture: settings.exclude_from_capture,
-            prewarm: true,
             ..Default::default()
         })
+        // No hidden prewarm at startup: the full-display surface exists only
+        // while the notch is shown, and hiding gives it back. Content sizing
+        // cannot shrink this overlay because its root is the full-display
+        // canvas the shape is centred in.
+        .release_gpu_when_hidden()
         // Live-only: the overlay owns the artwork image cache. Headless window
         // specs never install this, so their scenes use the detached cache.
         .setup(|state: &mut NotchState, waker| {
@@ -356,9 +497,10 @@ fn live_window(
         shell_integration::install_radios(overlay.clone(), snapshots);
     }
 
-    // A second, ordinary window for settings. It is hidden at launch and opens
-    // from the tray, the panel button, or the live-only `--settings` flag. It
-    // keeps OS chrome and focus: it is not an overlay and never click-through.
+    // The separate settings window is created on first request - a tray click,
+    // the panel's gear or the live-only `--settings` flag - so startup holds
+    // no hidden window and no second GPU surface. It keeps OS chrome and focus:
+    // it is not an overlay and never click-through.
     let ((_, _), (work_w, work_h)) = display.work_area();
     let scale = if display.scale > 0.0 {
         display.scale as f32
@@ -367,63 +509,26 @@ fn live_window(
     };
     let (settings_w, settings_h) =
         settings_window::clamped_size(work_w as f32 / scale, work_h as f32 / scale);
-    let (_, settings_handle) = app.window(
-        WindowSpec::new("settings", settings_window::app_spec())
-            .state(SettingsWindowState {
-                shape: settings.shape,
-                surface: settings.surface,
-                theme: settings.theme,
-                accent_source: settings.accent_source,
-                custom_accent: settings.custom_accent,
-                wallpaper_tint: settings.wallpaper_tint,
-                display: display_choice,
-                open_on: settings.open_on,
-                hover_open_delay_ms: settings.hover_open_delay_ms,
-                hover_leave_delay_ms: settings.hover_leave_delay_ms,
-                reduce_motion: settings.reduce_motion,
-                remember_last_tool: settings.remember_last_tool,
-                last_tool: last_tool.clone(),
-                clock_seconds: settings.clock_seconds,
-                media_progress: settings.media_progress,
-                clipboard_limit: settings.clipboard_limit,
-                clipboard_count: Some(clipboard_count.clone()),
-                monitors: MonitorTargets {
-                    primary: primary_target,
-                    secondary: secondary_target,
-                    follow: follow_target,
-                },
-                launch_at_startup: settings.launch_at_startup,
-                reserve_space: settings.reserve_space,
-                exclude_from_capture: settings.exclude_from_capture,
-                settings_tx: Some(settings_tx),
-                copy_tx: settings_copy_tx,
-                overlay: Some(overlay.clone()),
-                startup: Some(StartupWriter),
-                appbar: Some(Arc::new(LiveAppBarWriter)),
-                ..SettingsWindowState::default()
-            })
-            .options(WindowOptions {
-                visible: false,
-                borderless: false,
-                resizable: false,
-                physical_size: Some((
-                    (settings_w * scale).round() as u32,
-                    (settings_h * scale).round() as u32,
-                )),
-                min_size: Some((settings_w, settings_h)),
-                max_size: Some((settings_w, settings_h)),
-                ..Default::default()
-            }),
-    );
-
-    // The open panel mounts its Settings entry point only when this handle is
-    // present. Assign the field directly instead of calling `set_shape`.
-    let notch_window = settings_handle.clone();
-    overlay.update(move |state, _| state.settings_window = Some(notch_window));
+    let opener = Arc::new(SettingsOpener {
+        settings,
+        last_tool,
+        display: display_choice,
+        monitors: MonitorTargets {
+            primary: primary_target,
+            secondary: secondary_target,
+            follow: follow_target,
+        },
+        clipboard_count: clipboard_count.clone(),
+        settings_tx,
+        copy_tx: settings_copy_tx,
+        overlay: overlay.clone(),
+        size: (settings_w, settings_h),
+        scale,
+        handle: Mutex::new(None),
+    });
 
     if open_settings {
-        settings_handle.show();
-        settings_handle.focus();
+        opener.show();
     }
 
     // Live-only shell integration: the tray icon, its Settings item and the
@@ -431,9 +536,11 @@ fn live_window(
     shell_integration::install(
         overlay.clone(),
         app.handle(),
-        Some(settings_handle),
+        Some(Arc::clone(&opener)),
         clipboard_count,
     );
+    // The panel's gear is filled by `poll` once the panel first opens.
+    let _ = SETTINGS_OPENER.set(opener);
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

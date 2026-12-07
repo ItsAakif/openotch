@@ -7,10 +7,11 @@
 //!
 //! Each entry carries a monotonic id, so a pin press keeps targeting the same
 //! entry after a newer copy arrives. The history keeps at most the configured
-//! entry count and at most [`IMAGE_BYTES_BUDGET`] of image bytes. Eviction drops
-//! the oldest unpinned entry or image first and only drops pinned entries when
-//! nothing unpinned is left. It never touches the disk or network; it is cleared
-//! when the process exits.
+//! entry count and at most [`IMAGE_BYTES_BUDGET`] of image bytes: the DIB needed
+//! for copy-back plus the uploaded 128 px thumbnail, never a second raw
+//! thumbnail buffer. Eviction drops the oldest unpinned entry or image first and
+//! only drops pinned entries when nothing unpinned is left. It never touches the
+//! disk or network; it is cleared when the process exits.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -21,8 +22,9 @@ use openotch_ui::art::Artwork;
 use crate::config::{DEFAULT_CLIPBOARD_LIMIT, clamp_clipboard_limit};
 
 /// Most image bytes kept across all entries, before the oldest unpinned images
-/// are dropped.
-pub const IMAGE_BYTES_BUDGET: usize = 64 * 1024 * 1024;
+/// are dropped. A 1920 x 1080 RGBA DIB is about 8 MiB, so the budget keeps
+/// roughly two full-screen captures or many smaller ones.
+pub const IMAGE_BYTES_BUDGET: usize = 16 * 1024 * 1024;
 
 /// The slice of the history the Clipboard tab shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,11 +146,14 @@ impl ClipboardEntry {
         }
     }
 
-    /// Bytes this entry adds to the image budget.
+    /// Bytes this entry adds to the image budget: the DIB kept for copy-back
+    /// and the uploaded 128 px thumbnail.
     fn image_bytes(&self) -> usize {
         match self {
             Self::Text { .. } => 0,
-            Self::Image { dib, .. } => dib.len(),
+            Self::Image { dib, thumb, .. } => dib
+                .len()
+                .saturating_add(thumb.as_ref().map_or(0, Artwork::byte_len)),
         }
     }
 
@@ -254,7 +259,8 @@ impl ClipboardHistory {
     /// Fill the uploaded thumbnail on the image entry with `hash`.
     ///
     /// A missing entry is a no-op, so a thumbnail that arrives after Clear never
-    /// resurrects an image.
+    /// resurrects an image. The upload counts toward the image budget, so the
+    /// oldest unpinned image can go once its thumbnail is in.
     pub fn attach_thumb(&mut self, hash: u64, thumb: Artwork) {
         for entry in &mut self.entries {
             if let ClipboardEntry::Image {
@@ -265,6 +271,7 @@ impl ClipboardHistory {
                 && *entry_hash == hash
             {
                 *slot = Some(thumb);
+                self.trim_images(IMAGE_BYTES_BUDGET);
                 return;
             }
         }
@@ -583,14 +590,14 @@ mod tests {
 
     #[test]
     fn image_budget_drops_the_oldest_image_and_keeps_text() {
-        assert_eq!(IMAGE_BYTES_BUDGET, 64 * 1024 * 1024);
+        assert_eq!(IMAGE_BYTES_BUDGET, 16 * 1024 * 1024);
         let mut history = ClipboardHistory::default();
         history.push(String::from("keep me"));
         let oldest = history.push_image(10, 10, image(10, 10, 3, 10));
         let newest = history.push_image(20, 20, image(20, 20, 4, 10));
         assert_eq!(history.len(), 3);
 
-        // A smaller budget makes the eviction visible without a 64 MiB test.
+        // A smaller budget makes the eviction visible without a 16 MiB test.
         history.trim_images(10);
         assert_eq!(history.len(), 2, "the oldest image is dropped");
         let hashes = history

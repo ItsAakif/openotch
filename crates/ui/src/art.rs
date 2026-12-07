@@ -7,7 +7,7 @@
 //! larger decode finishes. Headless snapshots and tests use [`ArtworkCache::detached`],
 //! whose waker does nothing.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use rune::{Color, El, SurfaceFit, Waker, el};
 
@@ -21,9 +21,13 @@ pub struct ArtworkCache {
 }
 
 /// The cache's owned state: the Rune image cache and the last uploaded handle.
+///
+/// The last upload's source buffer is held only weakly. The cache keeps the
+/// uploaded pixels, not a second copy of the raw RGBA bytes; the weak is enough
+/// to recognise the same shared buffer again while its owner still holds it.
 struct CacheInner {
     images: rune::ImageCache,
-    last: Mutex<Option<(Arc<[u8]>, Artwork)>>,
+    last: Mutex<Option<(Weak<[u8]>, Artwork)>>,
 }
 
 impl ArtworkCache {
@@ -53,23 +57,25 @@ impl ArtworkCache {
     /// Upload straight-alpha sRGB RGBA bytes and return the drawable handle.
     ///
     /// When `rgba` is the same shared buffer as the previous upload, this returns
-    /// a clone of the previous handle and does no cache work. The previous
-    /// buffer is held in the slot so its address cannot be reused by a different
-    /// track, making the pointer check sound.
+    /// a clone of the previous handle and does no cache work. The slot holds a
+    /// `Weak` to the previous buffer, so the cache never keeps the raw pixels
+    /// alive: while the weak exists its allocation cannot be reused, which keeps
+    /// the pointer check sound without retaining the bytes.
     pub fn upload(&self, width: u32, height: u32, rgba: Arc<[u8]>) -> Artwork {
         let mut last = self
             .inner
             .last
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let weak = Arc::downgrade(&rgba);
         if let Some((previous, artwork)) = last.as_ref()
-            && Arc::ptr_eq(previous, &rgba)
+            && Weak::ptr_eq(previous, &weak)
         {
             return artwork.clone();
         }
-        let image = self.inner.images.rgba(width, height, rgba.clone());
+        let image = self.inner.images.rgba(width, height, rgba);
         let artwork = Artwork(image.pixels().clone());
-        *last = Some((rgba, artwork.clone()));
+        *last = Some((weak, artwork.clone()));
         artwork
     }
 }
@@ -79,6 +85,15 @@ impl ArtworkCache {
 pub struct Artwork(rune::Pixels);
 
 impl Artwork {
+    /// Bytes the uploaded pixels occupy as RGBA8.
+    #[must_use]
+    pub fn byte_len(&self) -> usize {
+        let (width, height) = self.0.size();
+        (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4)
+    }
+
     /// An element showing the pixels, covering its rect and cropping overflow.
     ///
     /// The caller adds the size, radius and clip. `SurfaceFit::Fill` is Rune's
@@ -129,6 +144,14 @@ mod tests {
             first.0.signature() == second.0.signature(),
             "the same shared buffer must not upload twice"
         );
+    }
+
+    #[test]
+    fn byte_len_counts_rgba_bytes() {
+        let cache = ArtworkCache::detached();
+        let bytes: Arc<[u8]> = Arc::from(vec![0u8; 3 * 5 * 4]);
+        let artwork = cache.upload(3, 5, bytes);
+        assert_eq!(artwork.byte_len(), 60);
     }
 
     #[test]
