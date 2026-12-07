@@ -74,6 +74,35 @@ pub(super) fn progress(fraction: f32, accent: Color) -> El {
     bar
 }
 
+/// The boxy Nothing media progress: equal blocks, no round knob.
+///
+/// The blocks grow to fill the row, so the meter follows the content width and
+/// stays sharp at every DPI. Only the filled blocks take the state accent.
+#[must_use]
+pub(super) fn media_meter(fraction: f32, accent: Color) -> El {
+    let count = tokens::NOTHING_MEDIA_SEGMENTS;
+    let filled = super::media::filled_segments(fraction, count);
+    let mut bar = row()
+        .key("media-progress")
+        .w_full()
+        .h(tokens::NOTHING_MEDIA_BLOCK_HEIGHT)
+        .gap(tokens::NOTHING_MEDIA_BLOCK_GAP);
+    for index in 0..count {
+        bar = bar.child(
+            el().grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .radius(tokens::NOTHING_MEDIA_BLOCK_RADIUS)
+                .fill(if index < filled {
+                    accent
+                } else {
+                    tokens::NOTHING_TRACK
+                }),
+        );
+    }
+    bar
+}
+
 /// A two-row dot meter: 16 dots, the first `fraction` lit.
 #[must_use]
 pub(super) fn dot_meter(fraction: f32, accent: Option<Color>) -> El {
@@ -395,8 +424,12 @@ pub(super) fn action_button(
         .child(text(label).font(tokens::NOTHING_TITLE_TEXT).color(color))
 }
 
-/// The Media tab: a 64 pt art and title row, the red progress row and the
-/// transport row. The art stays sharp; no blur or dimming scrim.
+/// The Media tab: the cover is the panel backdrop, with the track, the boxy
+/// block meter and the transport anchored to the bottom edge.
+///
+/// The hairline track row and keys sit over a monochrome scrim; only the
+/// progress blocks and live states take the Nothing red. There is no extra
+/// bottom gutter, so the stack ends on the footer line like the reference.
 fn media(state: &NotchState) -> El {
     if !state.media.available {
         return empty(
@@ -455,7 +488,7 @@ fn media(state: &NotchState) -> El {
                 .h_full()
                 .justify_center()
                 .gap(6.0)
-                .child(progress(fraction, palette.accent))
+                .child(media_meter(fraction, palette.accent))
                 .child(
                     row()
                         .w_full()
@@ -500,14 +533,15 @@ fn media(state: &NotchState) -> El {
     col()
         .w_full()
         .h_full()
+        .justify_end()
         .gap(tokens::NOTHING_GAP)
         .child(track)
         .child(progress_row)
         .child(transport)
 }
 
-/// The 64 pt monochrome album square. The artwork is shown as-is; there is no
-/// dimming scrim and no blur.
+/// The 64 pt monochrome album square. The artwork stays sharp; the scrim lives
+/// on the panel backdrop, not on this tile.
 fn media_art(state: &NotchState) -> El {
     let palette = state.palette();
     let art = el()
@@ -879,6 +913,49 @@ mod tests {
             (footer.rect[1] + footer.rect[3] - tokens::PANEL_HEIGHT).abs() < 0.5,
             "the footer sits on the bottom edge, got {:?}",
             footer.rect
+        );
+    }
+
+    #[test]
+    fn media_content_ends_on_the_footer_line_with_a_boxy_progress() {
+        let state = NotchState {
+            theme: Theme::Nothing,
+            panel: PanelTab::Media,
+            visibility: crate::notch::Visibility::Open,
+            media: crate::media::MediaState {
+                title: String::from("Track"),
+                artist: String::from("Artist"),
+                playing: true,
+                position_secs: 46,
+                duration_secs: 180,
+                available: true,
+            },
+            ..NotchState::default()
+        };
+        let mut runtime = Runtime::new(
+            state,
+            |state: &NotchState, _cx| view(state),
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let find = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let transport = find("media-next");
+        let footer = find("nothing-footer");
+        assert!(
+            (transport[1] + transport[3] - (footer[1] - tokens::NOTHING_PANEL_GAP)).abs() < 0.5,
+            "the media stack ends on the footer line, got transport {transport:?} footer {footer:?}"
+        );
+        assert!(
+            runtime.find("media-progress").is_some(),
+            "the Nothing media meter is drawn"
         );
     }
 

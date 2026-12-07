@@ -1,11 +1,12 @@
-//! The Haze bento panel: a flat page, raised 107 x 57 tiles and a boxy footer.
+//! The Haze bento panel: a grain page, a segmented power row, one 4 x 2 grid of
+//! 107 x 57 pt squircle tiles and the labelled tab rail along the bottom.
 //!
-//! The skin keeps the measured Fenn-inspired geometry: a 16 pt page gutter, a
-//! 34 pt header, a 12 pt gap, a 4 x 2 bento grid of 107 x 57 pt tiles with 12 pt
-//! gaps and 12 pt radii, then a 34 pt tab footer. The calculator drops the
-//! header so its five 32 pt key rows fit the 172 pt content band. Every action
-//! is wired to the same state the other skins use; the skin only changes the
-//! geometry and the Haze token set.
+//! The skin follows the Haze reference: the power row sits above the grid and
+//! the shaded rail is the footer. Every tile shares one base cell, one 12 pt
+//! gap, a 16 pt squircle and a quiet bevel (a 1 pt top highlight over a soft
+//! inner bottom shadow). The calculator drops the power row so its five 32 pt
+//! key rows still fit. Every action is wired to the same state the other skins
+//! use; the skin only changes the geometry and the Haze token set.
 
 use std::time::Duration;
 
@@ -46,31 +47,40 @@ fn content_height(panel: PanelTab) -> f32 {
     }
 }
 
+/// Add the Haze bevel to an already sized and clipped control.
+///
+/// The two token layers read as a natural edge rather than a shadow: one 1 pt
+/// warm highlight along the top, then a soft low-contrast shadow that fades up
+/// from the bottom. Both are pinned, so they take no layout space.
+#[must_use]
+pub(super) fn bevel(tile: El) -> El {
+    tile.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .h(tokens::HAZE_HIGHLIGHT_WIDTH)
+            .fill(tokens::HAZE_HIGHLIGHT),
+    )
+    .child(
+        el().pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(tokens::HAZE_SHADOW_HEIGHT)
+            .gradient(tokens::TRANSPARENT, tokens::HAZE_SHADOW),
+    )
+}
+
 /// One raised Haze tile with the measured radius, border and fill.
 ///
-/// Two token layers give the tile its physical depth: a 1 pt warm highlight
-/// along the top edge and a 2 pt black shadow along the bottom edge. They are
-/// pinned, so they take no layout space and the content stays on its grid. The
-/// Material skin is flat by comparison and never draws these layers.
+/// The bevel layers sit inside the squircle clip and the content is drawn over
+/// them, so the tile keeps a subtle physical edge without a hard outline.
 #[must_use]
 pub(super) fn bento(state: &NotchState, key: impl Into<String>, columns: u16, rows: u16) -> El {
     let (width, height) = span_size(columns, rows);
-    el().key(key)
-        .size(width, height)
-        .radius(tokens::HAZE_TILE_RADIUS)
-        .clip_rounded(tokens::HAZE_TILE_RADIUS)
-        .fill(state.palette().raised)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(tokens::HAZE_HIGHLIGHT_WIDTH)
-                .fill(tokens::HAZE_HIGHLIGHT),
-        )
-        .child(
-            el().pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(tokens::HAZE_SHADOW_HEIGHT)
-                .gradient(tokens::TRANSPARENT, tokens::HAZE_SHADOW),
-        )
+    bevel(
+        el().key(key)
+            .size(width, height)
+            .radius(tokens::HAZE_TILE_RADIUS)
+            .clip_rounded(tokens::HAZE_TILE_RADIUS)
+            .fill(state.palette().raised)
+            .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
+    )
 }
 
 /// A full-band honest empty tile: an accent plate, a title and a hint.
@@ -107,92 +117,74 @@ pub(super) fn empty(
     )
 }
 
-/// The panel title for a tab, or `None` for the headerless calculator.
-fn title(panel: PanelTab) -> Option<&'static str> {
-    match panel {
-        PanelTab::Timer => Some("Timer"),
-        PanelTab::Clipboard => Some("Clipboard"),
-        PanelTab::Media => Some("Media"),
-        PanelTab::System => Some("System"),
-        PanelTab::Controls => Some("Controls"),
-        PanelTab::Calculator => None,
-        PanelTab::More => Some("Tools"),
-        PanelTab::Links => Some("Quick links"),
-        PanelTab::Notifications => Some("Notifications"),
-        PanelTab::Shelf => Some("Shelf"),
-        PanelTab::Calls => Some("Calls"),
-    }
-}
-
-/// The short right-hand status in the header. Static text keeps the view free
-/// of formatting allocations.
-fn status(state: &NotchState) -> &'static str {
-    match state.panel {
-        PanelTab::Timer => {
-            if state.timer.is_running() {
-                "Running"
-            } else {
-                "25 min"
-            }
-        }
-        PanelTab::Clipboard => "Recent",
-        PanelTab::Media => {
-            if state.media.playing {
-                "Playing"
-            } else if state.media.available {
-                "Paused"
-            } else {
-                "Idle"
-            }
-        }
-        PanelTab::System => "Live",
-        PanelTab::Controls => "Live",
-        PanelTab::Calculator => "",
-        PanelTab::More => "8 tools",
-        PanelTab::Links => "Saved in memory",
-        PanelTab::Notifications => "Bounded",
-        PanelTab::Shelf => "Drop zone",
-        PanelTab::Calls => "Local test",
-    }
-}
-
-/// The 34 pt header: the tab name on the left and its status on the right.
-fn header(state: &NotchState, title: &'static str) -> El {
+/// One segmented power mode, inert until a real power port exists.
+fn power_segment(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
     let palette = state.palette();
-    row()
-        .w_full()
-        .h(tokens::HAZE_HEADER_HEIGHT)
-        .items_center()
-        .justify_between()
-        .child(
-            text(title)
-                .font(tokens::HAZE_TITLE_TEXT)
-                .color(palette.outline),
-        )
-        .child(
-            text(status(state))
-                .font(tokens::HAZE_CAPTION_TEXT)
-                .color(palette.outline_faint),
-        )
+    let (fill, color) = if selected {
+        (palette.selected, palette.on_selected)
+    } else {
+        (palette.raised, palette.outline_secondary)
+    };
+    bevel(
+        el().key(key)
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .px(tokens::HAZE_POWER_PADDING)
+            .radius(tokens::HAZE_POWER_RADIUS)
+            .clip_rounded(tokens::HAZE_POWER_RADIUS)
+            .fill(fill),
+    )
+    .center()
+    .role("button")
+    .label_static(label)
+    .checked(selected)
+    .disabled(true)
+    .child(text(label).font(tokens::HAZE_TILE_TITLE_TEXT).color(color))
 }
 
-/// The Haze panel: header, one bento content band and the boxy tab footer.
+/// The top segmented power row from the Haze reference.
+///
+/// No power-mode port exists, so the three segments stay visible but inert;
+/// Balanced keeps the teal selected fill so the row reads as a control.
+fn power_row(state: &NotchState) -> El {
+    row()
+        .key("haze-power")
+        .w_full()
+        .h(tokens::HAZE_POWER_HEIGHT)
+        .gap(tokens::HAZE_POWER_GAP)
+        .role("group")
+        .label_static("Power mode")
+        .child(power_segment(state, "qs-power-battery", "Battery", false))
+        .child(power_segment(state, "qs-power-balanced", "Balanced", true))
+        .child(power_segment(
+            state,
+            "qs-power-performance",
+            "Performance",
+            false,
+        ))
+}
+
+/// The Haze panel: the segmented power row, one bento content band and the
+/// labelled tab rail along the bottom edge.
 pub(super) fn view(state: &NotchState) -> El {
     let mut column = col()
         .key("haze-panel")
         .w_full()
         .h_full()
         .padding(tokens::HAZE_PANEL_PADDING)
-        .pt(10.0)
+        .pt(tokens::HAZE_PANEL_PADDING_TOP)
+        .pb(tokens::HAZE_PANEL_PADDING)
         .gap(tokens::HAZE_SECTION_GAP);
-    // The tab rail is the shared iOS slot row; only the content band below it
-    // uses the raised bento material.
-    column = column.child(super::haze_rail(state));
-    if let Some(title) = title(state.panel) {
-        column = column.child(header(state, title));
-    }
     let height = content_height(state.panel);
-    column.child(content(state).w_full().h(height))
+    // The calculator keeps the full band for its five key rows; every other
+    // tab leads with the reference power row.
+    if state.panel != PanelTab::Calculator {
+        column = column.child(power_row(state));
+    }
+    column
+        .child(content(state).w_full().h(height))
+        .child(super::haze_rail(state))
 }
 
 /// The tab content. The simple tabs live here; the long-form tabs in
@@ -289,9 +281,11 @@ fn timer(state: &NotchState) -> El {
         .child(col().gap(tokens::HAZE_GAP).child(toggle).child(reset))
 }
 
-/// The Media tab: a full-bleed 2 x 2 art tile with the title over it, then a
-/// progress tile and a transport tile. The art is shown sharp and unblurred;
-/// the material is the raised bento tile, not a glass wash.
+/// The Media tab: the cover is the panel backdrop, and the content is one art
+/// tile, the track, the boxy segmented progress and the transport.
+///
+/// This mirrors the iOS/Material media reader (art bleed, wash, scrim, artwork
+/// tile) while the progress stays the Haze block bar with no round knob.
 fn media(state: &NotchState) -> El {
     if !state.media.available {
         return empty(
@@ -302,118 +296,96 @@ fn media(state: &NotchState) -> El {
         );
     }
     let palette = state.palette();
-    let tile = span_size(2, 2);
-    let art = bento(state, "media-art-tile", 2, 2)
-        .clip_rounded(tokens::HAZE_TILE_RADIUS)
-        .child(media_art(state, tile))
+    let fraction = state.media_scrub.unwrap_or_else(|| {
+        components::progress_fraction(state.media.position_secs, state.media.duration_secs)
+    });
+    let status = row()
+        .h(tokens::HAZE_CHIP_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::TAB_DOT_GAP)
+        .radius(tokens::HAZE_CHIP_HEIGHT / 2.0)
+        .fill(tokens::PILL_INK.alpha(0.55))
+        .items_center()
         .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(tokens::HAZE_TILE_RADIUS)
-                .gradient(
-                    tokens::TRANSPARENT,
-                    tokens::PILL_INK.alpha(tokens::MEDIA_TILE_SCRIM_ALPHA),
-                ),
+            el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
+                .radius(tokens::TAB_DOT_SIZE / 2.0)
+                .fill(if state.media.playing {
+                    palette.accent
+                } else {
+                    tokens::TEXT_FAINT
+                }),
         )
         .child(
-            col()
-                .pin(Some(12.0), None, Some(12.0), Some(10.0))
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    text(state.media.title.clone())
-                        .key("media-title")
-                        .w_full()
-                        .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
-                        .truncate(),
-                )
-                .child(
-                    text(state.media.artist.clone())
-                        .key("media-artist")
-                        .w_full()
-                        .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(tokens::TEXT_SECONDARY)
-                        .truncate(),
-                ),
-        )
-        .child(
-            el().pin(None, Some(10.0), Some(10.0), None)
-                .h(18.0)
-                .px(8.0)
-                .radius(9.0)
-                .fill(tokens::PILL_INK.alpha(0.55))
-                .center()
-                .child(
-                    row()
-                        .gap(4.0)
-                        .items_center()
-                        .child(
-                            el().size(4.0, 4.0)
-                                .radius(2.0)
-                                .fill(if state.media.playing {
-                                    palette.accent
-                                } else {
-                                    tokens::TEXT_FAINT
-                                }),
-                        )
-                        .child(
-                            text(if state.media.playing {
-                                "Playing"
-                            } else {
-                                "Paused"
-                            })
-                            .font(tokens::HAZE_CAPTION_TEXT)
-                            .color(tokens::TEXT_SECONDARY),
-                        ),
-                ),
+            text(if state.media.playing {
+                "Playing"
+            } else {
+                "Paused"
+            })
+            .font(tokens::HAZE_CAPTION_TEXT)
+            .color(tokens::TEXT_SECONDARY),
         );
-    let width = span_size(2, 1).0 - 2.0 * tokens::HAZE_TILE_PADDING;
-    let fraction =
-        components::progress_fraction(state.media.position_secs, state.media.duration_secs);
-    let progress = bento(state, "media-progress-tile", 2, 1)
-        .padding(tokens::HAZE_TILE_PADDING)
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .justify_center()
-                .gap(tokens::CARD_GAP)
-                .child(components::progress_bar(
-                    fraction,
-                    width,
-                    palette.accent,
-                    tokens::PROGRESS_KNOB_SIZE,
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            text(state.media.position_label())
-                                .key("media-position")
-                                .font(tokens::MEDIA_TIME_TEXT)
-                                .color(palette.outline_secondary),
-                        )
-                        .child(
-                            text(if state.media.playing {
-                                "Playing"
-                            } else {
-                                "Paused"
-                            })
-                            .font(tokens::HAZE_CAPTION_TEXT)
-                            .color(palette.outline_faint),
-                        ),
-                ),
-        );
-    let transport = bento(state, "media-transport-tile", 2, 1)
-        .padding(tokens::HAZE_TILE_PADDING)
+    let track = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .justify_center()
+        .gap(tokens::CARD_GAP)
         .child(
             row()
                 .w_full()
-                .h_full()
-                .items_center()
+                .items_end()
                 .justify_between()
+                .gap(tokens::CARD_GAP)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(tokens::TAB_DOT_GAP)
+                        .child(
+                            text(state.media.title.clone())
+                                .key("media-title")
+                                .w_full()
+                                .font(tokens::HAZE_TILE_VALUE_TEXT)
+                                .color(tokens::TEXT_PRIMARY)
+                                .truncate(),
+                        )
+                        .child(
+                            text(state.media.artist.clone())
+                                .key("media-artist")
+                                .w_full()
+                                .font(tokens::HAZE_CAPTION_TEXT)
+                                .color(tokens::TEXT_SECONDARY)
+                                .truncate(),
+                        ),
+                )
+                .child(status),
+        )
+        .child(segmented_progress(fraction, palette.accent))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(
+                    text(state.media.position_label())
+                        .key("media-position")
+                        .font(tokens::MEDIA_TIME_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
+                )
+                .child(
+                    text(if state.media.playing {
+                        "Playing"
+                    } else {
+                        "Paused"
+                    })
+                    .font(tokens::HAZE_CAPTION_TEXT)
+                    .color(tokens::TEXT_FAINT),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(tokens::CONTROL_HEIGHT)
+                .gap(tokens::HAZE_GAP)
                 .child(transport_button(
                     state,
                     "media-prev",
@@ -434,32 +406,61 @@ fn media(state: &NotchState) -> El {
         .w_full()
         .h_full()
         .gap(tokens::HAZE_GAP)
-        .child(art)
-        .child(col().gap(tokens::HAZE_GAP).child(progress).child(transport))
+        .items_center()
+        .child(media_art(state))
+        .child(track)
 }
 
-/// The full-bleed art layer, or a raised placeholder with the Haze glyph.
-fn media_art(state: &NotchState, tile: (f32, f32)) -> El {
-    let palette = state.palette();
-    let (width, height) = tile;
-    if let Some(art) = &state.art {
-        return art.el().size(width, height);
+/// The boxy segmented media progress: equal blocks, no round knob.
+fn segmented_progress(fraction: f32, accent: Color) -> El {
+    let count = tokens::HAZE_PROGRESS_SEGMENTS;
+    let filled = super::media::filled_segments(fraction, count);
+    let mut bar = row()
+        .key("media-progress")
+        .w_full()
+        .h(tokens::HAZE_PROGRESS_HEIGHT)
+        .gap(tokens::HAZE_PROGRESS_GAP);
+    for index in 0..count {
+        bar = bar.child(
+            el().grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .radius(tokens::HAZE_PROGRESS_RADIUS)
+                .fill(if index < filled {
+                    accent
+                } else {
+                    tokens::HAZE_TRACK
+                }),
+        );
     }
-    el().size(width, height)
+    bar
+}
+
+/// The 88 pt art tile, or a raised placeholder with the Haze glyph.
+fn media_art(state: &NotchState) -> El {
+    let palette = state.palette();
+    let size = tokens::HAZE_MEDIA_ART_SIZE;
+    let tile = el()
+        .key("media-art")
+        .size(size, size)
         .radius(tokens::HAZE_TILE_RADIUS)
+        .clip_rounded(tokens::HAZE_TILE_RADIUS)
         .fill(palette.hover)
-        .center()
-        .child(
-            col()
-                .items_center()
-                .gap(tokens::CARD_GAP)
-                .child(icon(&icons_haze::MUSIC, 34.0).color(palette.accent))
-                .child(
-                    text("No artwork")
-                        .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline_secondary),
-                ),
-        )
+        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER);
+    if let Some(art) = &state.art {
+        return tile.child(art.el().size(size, size));
+    }
+    tile.center().child(
+        col()
+            .items_center()
+            .gap(tokens::CARD_GAP)
+            .child(icon(&icons_haze::MUSIC, tokens::HAZE_ART_GLYPH).color(palette.accent))
+            .child(
+                text("No artwork")
+                    .font(tokens::HAZE_CAPTION_TEXT)
+                    .color(palette.outline_secondary),
+            ),
+    )
 }
 
 /// One 32 pt transport button.
@@ -472,7 +473,9 @@ fn transport_button(
 ) -> El {
     let palette = state.palette();
     el().key(key)
-        .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(tokens::CONTROL_HEIGHT)
         .radius(tokens::CONTROL_RADIUS)
         .fill(tokens::TRANSPARENT)
         .hover(tokens::HAZE_HOVER)
@@ -501,12 +504,15 @@ fn media_toggle(state: &NotchState) -> El {
     };
     row()
         .key("media-toggle")
+        .grow(1.0)
+        .min_w(0.0)
         .h(tokens::CONTROL_HEIGHT)
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::TAB_DOT_GAP)
         .radius(tokens::CONTROL_RADIUS)
         .fill(palette.selected)
         .items_center()
+        .justify_center()
         .role("button")
         .label_static(label)
         .focusable(true)
@@ -729,6 +735,60 @@ mod tests {
     fn the_shared_ten_tab_rail_fits_the_464_pt_band() {
         let width = 10.0 * tokens::HAZE_NAV_WIDTH + 9.0 * tokens::HAZE_NAV_GAP;
         assert!(width <= 500.0 - 2.0 * tokens::HAZE_PANEL_PADDING);
+    }
+
+    #[test]
+    fn the_reference_layout_puts_the_power_row_above_the_grid_and_the_rail_below() {
+        let state = NotchState {
+            theme: Theme::Haze,
+            panel: PanelTab::Controls,
+            visibility: crate::notch::Visibility::Open,
+            ..NotchState::default()
+        };
+        let mut runtime = Runtime::new(
+            state,
+            |state: &NotchState, _cx| view(state),
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let find = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let power = find("haze-power");
+        let rail = find("theme-rail");
+        let first_row = find("volume-slab");
+        let second_row = find("qs-nightlight");
+        assert!(
+            power[1] + power[3] < first_row[1],
+            "the power row sits above the grid"
+        );
+        assert!(
+            rail[1] > second_row[1] + second_row[3],
+            "the labelled rail is the bottom edge"
+        );
+        for key in [
+            "volume-slab",
+            "brightness-slider",
+            "qs-wifi",
+            "qs-bluetooth",
+            "qs-nightlight",
+            "qs-battery",
+            "mute-toggle",
+            "qs-focus",
+        ] {
+            let rect = find(key);
+            assert!(
+                (rect[2] - tokens::HAZE_TILE_WIDTH).abs() < 0.5
+                    && (rect[3] - tokens::HAZE_TILE_HEIGHT).abs() < 0.5,
+                "{key} must be one equal 107 x 57 tile, got {rect:?}"
+            );
+        }
     }
 
     #[test]

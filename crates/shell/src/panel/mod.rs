@@ -60,7 +60,7 @@ mod scroll_tests;
 /// headless scene without art returns `None`, so existing snapshots are
 /// unchanged.
 pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
-    if state.panel != PanelTab::Media || matches!(state.theme, Theme::Haze | Theme::Nothing) {
+    if state.panel != PanelTab::Media {
         return None;
     }
     let art = state.art.as_ref()?;
@@ -72,19 +72,22 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
         state.shape,
         radius,
-    );
-    Some(
-        bleed
-            .child(pinned(art.el()))
-            .child(pinned(el().fill(openotch_ui::art::accent_tint(
-                palette,
-                tokens::MEDIA_WASH_ALPHA,
-            ))))
-            .child(pinned(el().gradient(
-                tokens::MEDIA_BLEED_SCRIM_TOP,
-                tokens::MEDIA_BLEED_SCRIM_BOTTOM,
-            ))),
     )
+    .child(pinned(art.el()));
+    // Nothing stays monochrome: the scrim carries the contrast, with no colour
+    // wash over the album cover. Haze keeps the accent wash like iOS/Material.
+    let bleed = if state.theme == Theme::Nothing {
+        bleed
+    } else {
+        bleed.child(pinned(el().fill(openotch_ui::art::accent_tint(
+            palette,
+            tokens::MEDIA_WASH_ALPHA,
+        ))))
+    };
+    Some(bleed.child(pinned(el().gradient(
+        tokens::MEDIA_BLEED_SCRIM_TOP,
+        tokens::MEDIA_BLEED_SCRIM_BOTTOM,
+    ))))
 }
 
 /// Build the open panel: a full-width rail above the active tab's content.
@@ -717,10 +720,12 @@ pub(super) fn haze_rail(state: &NotchState) -> El {
         height: theme.rail_height,
         gap: tokens::HAZE_NAV_GAP,
         glyph: tokens::HAZE_NAV_GLYPH,
-        radius: tokens::CONTROL_RADIUS,
+        radius: tokens::HAZE_POWER_RADIUS,
         idle: theme.outline_secondary,
-        selected_text: theme.on_selected,
-        selected_fill: theme.selected,
+        selected_text: theme.outline,
+        // The reference marks the bottom-rail selection with a quiet raised
+        // pill, not the teal power fill.
+        selected_fill: theme.hover,
         hover: theme.hover,
         dot: false,
         underline: false,

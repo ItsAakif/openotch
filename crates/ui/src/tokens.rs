@@ -1157,19 +1157,20 @@ pub const HAZE_HIGHLIGHT: Color = Color {
     a: 0.16,
 };
 
-/// Haze raised-tile drop shadow: black at 45% alpha. A 2 pt strip inside the
-/// bottom edge reads as depth on the dark page.
+/// Haze raised-tile inner shadow: black at 20% alpha. A soft strip inside
+/// the bottom edge reads as natural depth on the dark page, never as a hard
+/// drop shadow.
 pub const HAZE_SHADOW: Color = Color {
     r: 0.0,
     g: 0.0,
     b: 0.0,
-    a: 0.55,
+    a: 0.20,
 };
 
 /// Height of the Haze bevel highlight in points.
 pub const HAZE_HIGHLIGHT_WIDTH: f32 = 1.0;
 /// Height of the Haze inner drop shadow in points.
-pub const HAZE_SHADOW_HEIGHT: f32 = 5.0;
+pub const HAZE_SHADOW_HEIGHT: f32 = 7.0;
 
 /// Haze progress track: warm bone at 14% alpha.
 pub const HAZE_TRACK: Color = Color {
@@ -1192,18 +1193,28 @@ pub const HAZE_GRAIN: Color = Color {
 pub const HAZE_GRAIN_TILE: f32 = 16.0;
 /// Outer gutter of the Haze panel: 16 pt on every edge.
 pub const HAZE_PANEL_PADDING: f32 = 16.0;
+/// Top gutter of the Haze panel, tight enough for the power row and the grid.
+pub const HAZE_PANEL_PADDING_TOP: f32 = 14.0;
 /// Gap between the content and the tab footer, and between bento rows.
 pub const HAZE_GAP: f32 = 12.0;
-/// Gap between the rail, the header and the bento content band.
+/// Gap between the power row, the content band and the tab footer.
 pub const HAZE_SECTION_GAP: f32 = 8.0;
 /// The dense panel title height: a title line over a caption line.
 pub const HAZE_HEADER_HEIGHT: f32 = 34.0;
+/// The segmented power row height in points.
+pub const HAZE_POWER_HEIGHT: f32 = 34.0;
+/// Gap between the three power segments in points.
+pub const HAZE_POWER_GAP: f32 = 6.0;
+/// Corner radius of a power segment in points.
+pub const HAZE_POWER_RADIUS: f32 = 10.0;
+/// Horizontal padding inside a power segment in points.
+pub const HAZE_POWER_PADDING: f32 = 8.0;
 /// One bento column tile width in points.
 pub const HAZE_TILE_WIDTH: f32 = 107.0;
 /// One bento row tile height in points.
 pub const HAZE_TILE_HEIGHT: f32 = 57.0;
 /// Bento tile corner radius in points.
-pub const HAZE_TILE_RADIUS: f32 = 12.0;
+pub const HAZE_TILE_RADIUS: f32 = 16.0;
 /// Inner padding of a bento tile in points.
 pub const HAZE_TILE_PADDING: f32 = 10.0;
 /// The Haze tab-rail height in points: one 18 pt glyph over an 8 pt label.
@@ -1223,7 +1234,17 @@ pub const HAZE_GEAR_GLYPH: f32 = 17.0;
 /// Small chip height used by Haze headers.
 pub const HAZE_CHIP_HEIGHT: f32 = 22.0;
 /// Album art size inside the compact Haze media row.
-pub const HAZE_MEDIA_ART_SIZE: f32 = 64.0;
+pub const HAZE_MEDIA_ART_SIZE: f32 = 88.0;
+/// Music glyph inside the empty Haze artwork tile in points.
+pub const HAZE_ART_GLYPH: f32 = 34.0;
+/// Number of blocks in the boxy Haze media progress bar.
+pub const HAZE_PROGRESS_SEGMENTS: usize = 16;
+/// Height of one Haze media progress block in points.
+pub const HAZE_PROGRESS_HEIGHT: f32 = 6.0;
+/// Gap between Haze media progress blocks in points.
+pub const HAZE_PROGRESS_GAP: f32 = 3.0;
+/// Corner radius of one Haze media progress block in points.
+pub const HAZE_PROGRESS_RADIUS: f32 = 1.0;
 /// Key height in the compact Haze calculator.
 pub const HAZE_CALC_KEY_HEIGHT: f32 = 32.0;
 /// Key gap in the compact Haze calculator.
@@ -1383,6 +1404,14 @@ pub const NOTHING_METER_COLUMNS: usize = 8;
 pub const NOTHING_METER_ROWS: usize = 2;
 /// Size of the album thumbnail in the Nothing media row in points.
 pub const NOTHING_MEDIA_ART: f32 = 64.0;
+/// Number of blocks in the boxy Nothing media progress bar.
+pub const NOTHING_MEDIA_SEGMENTS: usize = 24;
+/// Height of one Nothing media progress block in points.
+pub const NOTHING_MEDIA_BLOCK_HEIGHT: f32 = 4.0;
+/// Gap between Nothing media progress blocks in points.
+pub const NOTHING_MEDIA_BLOCK_GAP: f32 = 3.0;
+/// Corner radius of one Nothing media progress block in points.
+pub const NOTHING_MEDIA_BLOCK_RADIUS: f32 = 1.0;
 /// Height of a Nothing calculator key in points.
 pub const NOTHING_CALC_KEY_HEIGHT: f32 = 30.0;
 /// Gap between Nothing calculator keys in points.

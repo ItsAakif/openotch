@@ -241,7 +241,7 @@ impl ThemeTokens {
             rail_gap: tokens::HAZE_NAV_GAP,
             icon_size: tokens::HAZE_NAV_GLYPH,
             panel_padding: tokens::HAZE_PANEL_PADDING,
-            panel_padding_top: tokens::HAZE_PANEL_PADDING,
+            panel_padding_top: tokens::HAZE_PANEL_PADDING_TOP,
             panel_gap: tokens::HAZE_GAP,
             tile_radius: tokens::HAZE_TILE_RADIUS,
             chip_radius: tokens::CONTROL_RADIUS,

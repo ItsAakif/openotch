@@ -49,11 +49,11 @@ pub const MORE: Icon = Icon {
     body: r#"<rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
-/// Settings.
+/// Settings: a clean eight-tooth cog with a centred ring.
 pub const GEAR: Icon = Icon {
     name: "openotch-haze-gear",
     view: 24.0,
-    body: r#"<path d="M9.2 3.5h5.6l.8 2.4 2.5 1.4 2.4-.7 2.8 4.8-1.8 1.8v2.9l1.8 1.8-2.8 4.8-2.4-.7-2.5 1.4-.8 2.4H9.2l-.8-2.4-2.5-1.4-2.4.7L.7 19l1.8-1.8v-2.9L.7 12.5l2.8-4.8 2.4.7L8.4 5.9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="miter"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
+    body: r#"<path d="M12 5v-2.2M12 21.2V19M5 12H2.8M21.2 12H19M7.05 7.05 5.5 5.5M18.5 18.5l-1.55-1.55M16.95 7.05 18.5 5.5M5.5 18.5l1.55-1.55" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/><circle cx="12" cy="12" r="6.7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
 /// Play.

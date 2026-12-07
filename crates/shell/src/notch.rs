@@ -1149,6 +1149,13 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         };
     }
 
+    // The static Haze grain sits under every other layer; it never animates and
+    // adds no per-frame work. Keep it beneath the media cover so the bleed stays
+    // a clean image, and clip it to the same silhouette as the content.
+    if state.theme == Theme::Haze {
+        let layer = grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+        shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
+    }
     // Artwork sits under the edge band and the content: the collapsed cover on
     // the bar, the Media bleed in the open panel. Both are absent without art,
     // so the previous surfaces stay byte-identical.
@@ -1163,13 +1170,6 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 shape = shape.child(backdrop);
             }
         }
-    }
-    if state.theme == Theme::Haze {
-        // The static grain sits under the content and over the page; it never
-        // animates and adds no per-frame work. Clip it to the same silhouette
-        // as the cover and the bleed so no texel paints past a rounded corner.
-        let layer = grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-        shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
     }
     if material {
         shape = shape.child(content);
@@ -1238,7 +1238,7 @@ pub(crate) fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
 /// Both layers are pinned to the full shape and clipped to its silhouette, so
 /// no art leaks past the rounded bottom corners or the flat top edge.
 fn collapsed_cover(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
-    if matches!(state.theme, Theme::Haze | Theme::Nothing) || !state.media.available {
+    if !state.media.available {
         return None;
     }
     let art = state.art.as_ref()?;
