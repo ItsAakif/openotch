@@ -47,7 +47,8 @@ windows-sys = { version = "0.61", features = [
 # audio worker adds Core Audio's `IAudioEndpointVolume`; the endpoint `Activate`
 # signature needs COM structured storage and the variant types it references.
 # Launch at login writes the current user's Run value through the registry
-# module.
+# module. The brightness worker adds the WMI locator/service and method objects
+# plus `VARIANT` input parameters (Wmi + Ole) for the internal-panel fallback.
 windows = { version = "0.62", features = [
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
     "Devices_Radios",
@@ -60,9 +61,12 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio_Endpoints",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
     "Win32_System_Registry",
+    "Win32_System_Rpc",
     "Win32_System_Variant",
     "Win32_System_WinRT",
+    "Win32_System_Wmi",
 ] }
 
 [lints]
