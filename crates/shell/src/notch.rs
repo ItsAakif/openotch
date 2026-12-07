@@ -551,6 +551,9 @@ impl NotchState {
                 self.settings.custom_accent[1],
                 self.settings.custom_accent[2],
             ),
+            // Nothing keeps its signature red when following Windows; only an
+            // explicit custom pick replaces it.
+            AccentSource::Windows if self.theme == Theme::Nothing => tokens::NOTHING_ACCENT,
             AccentSource::Windows => self.accent,
         }
     }
@@ -982,6 +985,21 @@ fn collapsed_content(state: &NotchState) -> El {
                 .font(theme.type_scale.clock)
                 .color(theme.outline),
         ),
+        IconSet::Nothing => {
+            let clock = text(state.clock_label.clone())
+                .key("clock")
+                .font(tokens::NOTHING_CLOCK_TEXT)
+                .color(tokens::NOTHING_TEXT);
+            if state.media.available && state.media.playing {
+                row()
+                    .gap(6.0)
+                    .items_center()
+                    .child(el().size(5.0, 5.0).radius(2.5).fill(tokens::NOTHING_ACCENT))
+                    .child(clock)
+            } else {
+                col().child(clock)
+            }
+        }
         IconSet::Ios => ios_collapsed_bar(state),
     }
 }
@@ -1039,6 +1057,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
 
     let (body_fill, body_top, body_bottom) = state.body_colors();
     let material = state.theme != Theme::Ios;
+    let nothing = state.theme == Theme::Nothing;
     let mut shape = el()
         .key("notch")
         .size(metrics.width, metrics.height)
@@ -1065,7 +1084,17 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         });
     if !reduce_motion {
-        shape = shape.motion(tokens::SHAPE_OPEN_SPRING);
+        // Nothing is deliberately springless: the silhouette and its opacity
+        // share one 120 ms eased fade. Every other shell keeps the measured
+        // opening spring.
+        shape = if nothing {
+            shape
+                .frame_motion(tokens::NOTHING_FADE)
+                .opacity_motion(tokens::NOTHING_FADE)
+                .transition_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        } else {
+            shape.motion(tokens::SHAPE_OPEN_SPRING)
+        };
     }
 
     // Artwork sits under the edge band and the content: the collapsed cover on
@@ -1103,10 +1132,16 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     }
 
     let shape = match state.shape {
+        Shape::Notch if nothing => shape
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch if material => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Island if nothing => shape
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .radius(metrics.radius),
         Shape::Island if material => shape.radius(metrics.radius),
         Shape::Island => shape
             .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
@@ -1151,7 +1186,7 @@ pub(crate) fn clip_to_shape(layer: El, shape: Shape, radius: f32) -> El {
 /// Both layers are pinned to the full shape and clipped to its silhouette, so
 /// no art leaks past the rounded bottom corners or the flat top edge.
 fn collapsed_cover(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
-    if state.theme == Theme::Haze || !state.media.available {
+    if matches!(state.theme, Theme::Haze | Theme::Nothing) || !state.media.available {
         return None;
     }
     let art = state.art.as_ref()?;
@@ -1398,6 +1433,39 @@ fn haze_collapsed(state: &mut NotchState) {
     state.visibility = Visibility::Collapsed;
     state.pinned = false;
     state.theme = Theme::Haze;
+    state.surface = Surface::Black;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.wallpaper_tint = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure one open Nothing scene for `tab`.
+///
+/// The scene is deterministic: the legacy black body, the fixed `9:41` clock,
+/// the Windows accent and no wallpaper tint. The Nothing skin ignores the tint
+/// flag anyway, so this also pins the "no tint" contract.
+fn nothing_scene(state: &mut NotchState, tab: PanelTab) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = Theme::Nothing;
+    state.surface = Surface::Black;
+    state.panel = tab;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.wallpaper_tint = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure the collapsed Nothing bar.
+fn nothing_collapsed(state: &mut NotchState) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Collapsed;
+    state.pinned = false;
+    state.theme = Theme::Nothing;
     state.surface = Surface::Black;
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
@@ -2021,7 +2089,118 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-headphones-haze", |s| {
                 haze_scene(s, PanelTab::Headphones);
             }),
-            // Older scene names keep working as Notch aliases.
+            // Nothing skin scenes. The iOS, Material and Haze scenes above keep
+            // their exact bytes; these set the Nothing theme explicitly.
+            ("notch-collapsed-nothing", |s| {
+                nothing_collapsed(s);
+            }),
+            ("notch-timer-nothing", |s| {
+                nothing_scene(s, PanelTab::Timer);
+            }),
+            ("notch-clipboard-nothing", |s| {
+                nothing_scene(s, PanelTab::Clipboard);
+                s.clipboard.clear();
+                s.clipboard_filter = ClipboardFilter::All;
+            }),
+            ("notch-clipboard-images-nothing", |s| {
+                clipboard_images_scene(s, Shape::Notch);
+                s.theme = Theme::Nothing;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+                s.settings.accent_source = AccentSource::Windows;
+            }),
+            ("notch-media-nothing", |s| {
+                nothing_scene(s, PanelTab::Media);
+                s.media = MediaState::default();
+                s.media_progress = ProgressStyle::Line;
+            }),
+            ("notch-media-playing-nothing", |s| {
+                media_scene(s, Shape::Notch, Visibility::Open);
+                s.theme = Theme::Nothing;
+                s.surface = Surface::Black;
+                s.settings.wallpaper_tint = false;
+                s.settings.accent_source = AccentSource::Windows;
+            }),
+            ("notch-system-nothing", |s| {
+                nothing_scene(s, PanelTab::System);
+                s.system = SystemState::default();
+                s.system_next_sample = 0.0;
+            }),
+            ("notch-controls-nothing", |s| {
+                nothing_scene(s, PanelTab::Controls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-controls-nothing-accent", |s| {
+                nothing_scene(s, PanelTab::Controls);
+                s.settings.accent_source = AccentSource::Custom;
+                s.settings.custom_accent = [0xF2, 0xB4, 0x4C];
+                s.settings.wallpaper_tint = true;
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+                s.brightness = BrightnessSnapshot {
+                    percent: Some(80),
+                    supported: true,
+                    reason: None,
+                };
+                s.radios = RadioSnapshot {
+                    wifi: Some(true),
+                    bluetooth: Some(false),
+                    reason: None,
+                };
+            }),
+            ("notch-calc-nothing", |s| {
+                nothing_scene(s, PanelTab::Calculator);
+                s.calculator = CalculatorState::default();
+            }),
+            ("notch-more-nothing", |s| {
+                nothing_scene(s, PanelTab::More);
+                s.clipboard.clear();
+            }),
+            ("notch-links-nothing", |s| {
+                nothing_scene(s, PanelTab::Links);
+            }),
+            ("notch-shelf-nothing", |s| {
+                nothing_scene(s, PanelTab::Shelf);
+            }),
+            ("notch-calls-nothing", |s| {
+                nothing_scene(s, PanelTab::Calls);
+                s.audio = AudioState {
+                    volume_percent: 62,
+                    muted: false,
+                    available: true,
+                    has_sample: true,
+                };
+                s.audio_next_refresh = 0.0;
+            }),
+            ("notch-notifications-nothing", |s| {
+                nothing_scene(s, PanelTab::Notifications);
+                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications_clock_times = false;
+            }),
+            ("notch-headphones-nothing", |s| {
+                nothing_scene(s, PanelTab::Headphones);
+            }), // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
@@ -2062,7 +2241,11 @@ mod tests {
     #[test]
     fn app_spec_registers_the_bundled_geist_families() {
         let spec = app_spec();
-        assert_eq!(spec.fonts.len(), 2, "the sans and mono faces are bundled");
+        assert_eq!(
+            spec.fonts.len(),
+            3,
+            "the sans, mono and Nothing display faces are bundled"
+        );
         assert_eq!(spec.families, ("Geist", "Geist Mono"));
         for font in spec.fonts {
             assert_eq!(

@@ -13,6 +13,7 @@ pub mod icons;
 pub mod icons_haze;
 pub mod icons_ios;
 pub mod icons_material;
+pub mod icons_nothing;
 pub mod theme;
 pub mod tokens;
 

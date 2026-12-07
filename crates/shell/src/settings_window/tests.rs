@@ -245,12 +245,12 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
 }
 
 #[test]
-fn accent_controls_are_enabled_only_for_material_and_haze() {
+fn accent_controls_are_enabled_only_for_the_live_accent_shells() {
     for (theme, enabled) in [
         (Theme::Ios, false),
         (Theme::Material, true),
         (Theme::Haze, true),
-        (Theme::Nothing, false),
+        (Theme::Nothing, true),
     ] {
         let rt = render(SettingsWindowState {
             page: Page::Appearance,

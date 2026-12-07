@@ -2,8 +2,8 @@
 //!
 //! [`Theme`] is the persisted choice. [`ThemeTokens`] is the value the view
 //! reads instead of matching the theme at every call site. The iOS shell keeps
-//! its measured glass/token set, Haze has its own flat bento tokens, and
-//! Material and Nothing share the Material token set.
+//! its measured glass/token set, Haze has its own flat bento tokens, Material
+//! keeps its tonal surfaces, and Nothing has its own monochrome hairline set.
 
 use rune::Color;
 use rune::tok::TextStyle;
@@ -38,14 +38,14 @@ impl Theme {
         }
     }
 
-    /// Whether this shell exposes a user-selectable accent source and wallpaper
-    /// tint.
+    /// Whether this shell exposes a user-selectable accent source.
     ///
-    /// iOS and Nothing keep a fixed identity until their skins land, so their
-    /// accent controls stay disabled rather than pretending to work.
+    /// iOS keeps a fixed glass identity, so its accent controls stay disabled.
+    /// Nothing lets the accent picker drive its single live red; it ignores the
+    /// wallpaper tint.
     #[must_use]
     pub const fn uses_accent_controls(self) -> bool {
-        matches!(self, Theme::Material | Theme::Haze)
+        matches!(self, Theme::Material | Theme::Haze | Theme::Nothing)
     }
 }
 
@@ -58,6 +58,8 @@ pub enum IconSet {
     Material,
     /// The boxy Haze glyphs in `icons_haze`.
     Haze,
+    /// The monochrome Nothing glyphs in `icons_nothing`.
+    Nothing,
 }
 
 /// The type scale a theme's surface uses.
@@ -76,8 +78,8 @@ pub struct TypeScale {
 /// The complete token value one theme renders with.
 ///
 /// The view reads this value instead of matching [`Theme`] per element. iOS
-/// keeps its measured glass, Haze has its own flat bento value, and Material
-/// and Nothing share the Material value.
+/// keeps its measured glass, Haze has its flat bento value, Material keeps its
+/// tonal surfaces, and Nothing has its monochrome hairline value.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemeTokens {
     /// The body surface.
@@ -145,21 +147,24 @@ impl ThemeTokens {
         match theme {
             Theme::Ios => Self::ios(),
             Theme::Haze => Self::haze_default(),
-            Theme::Material | Theme::Nothing => Self::material_default(),
+            Theme::Nothing => Self::nothing_default(),
+            Theme::Material => Self::material_default(),
         }
     }
 
     /// The token value for `theme` with the live accent and wallpaper tint.
     ///
     /// The iOS shell ignores both arguments so its glass tokens never move. The
-    /// Material-family shells blend the accent into their body and cards only
-    /// when the wallpaper tint is on.
+    /// Material and Haze shells blend the accent into their body and cards only
+    /// when the wallpaper tint is on. Nothing takes the live accent but always
+    /// ignores the wallpaper tint, keeping its body monochrome.
     #[must_use]
     pub fn for_accent(theme: Theme, accent: Color, wallpaper_tint: bool) -> Self {
         match theme {
             Theme::Ios => Self::ios(),
             Theme::Haze => Self::haze_tinted(accent, wallpaper_tint),
-            Theme::Material | Theme::Nothing => Self::material_tinted(accent, wallpaper_tint),
+            Theme::Nothing => Self::nothing_accent(accent),
+            Theme::Material => Self::material_tinted(accent, wallpaper_tint),
         }
     }
 
@@ -267,6 +272,57 @@ impl ThemeTokens {
         }
     }
 
+    /// The Nothing monochrome value: a flat near-black body, transparent
+    /// controls, 1 px hairlines, 16 pt squircles and the single red live accent.
+    const fn nothing_default() -> Self {
+        Self {
+            surface: tokens::NOTHING_BODY,
+            body_top: tokens::NOTHING_BODY,
+            body_bottom: tokens::NOTHING_BODY,
+            body_fill: tokens::NOTHING_BODY,
+            raised: tokens::NOTHING_RAISED,
+            hover: tokens::NOTHING_HOVER,
+            selected: tokens::TRANSPARENT,
+            on_selected: tokens::NOTHING_TEXT,
+            accent: tokens::NOTHING_ACCENT,
+            outline: tokens::NOTHING_TEXT,
+            outline_secondary: tokens::NOTHING_TEXT_SECONDARY,
+            outline_faint: tokens::NOTHING_TEXT_FAINT,
+            track: tokens::NOTHING_TRACK,
+            radius: tokens::NOTHING_RADIUS,
+            gap: tokens::NOTHING_GAP,
+            tile_height: tokens::NOTHING_TILE_HEIGHT,
+            rail_width: tokens::NOTHING_RAIL_WIDTH,
+            rail_height: tokens::NOTHING_RAIL_HEIGHT,
+            rail_gap: tokens::NOTHING_GAP,
+            icon_size: tokens::NOTHING_RAIL_GLYPH,
+            panel_padding: tokens::NOTHING_PANEL_PADDING,
+            panel_padding_top: tokens::NOTHING_PANEL_PADDING_TOP,
+            panel_gap: tokens::NOTHING_PANEL_GAP,
+            tile_radius: tokens::NOTHING_RADIUS,
+            chip_radius: tokens::NOTHING_RADIUS,
+            card_radius: tokens::NOTHING_RADIUS,
+            type_scale: TypeScale {
+                clock: tokens::NOTHING_CLOCK_TEXT,
+                title: tokens::NOTHING_TITLE_TEXT,
+                body: tokens::NOTHING_BODY_TEXT,
+                caption: tokens::NOTHING_CAPTION_TEXT,
+            },
+            icon_set: IconSet::Nothing,
+        }
+    }
+
+    /// The Nothing value with the live accent and no wallpaper tint.
+    ///
+    /// The accent drives the selected rail dots, live states and progress
+    /// fills. Every surface stays on the monochrome body regardless of the
+    /// persisted wallpaper-tint flag.
+    fn nothing_accent(accent: Color) -> Self {
+        Self {
+            accent,
+            ..Self::nothing_default()
+        }
+    }
     /// The neutral Material value used by const callers and tests.
     const fn material_default() -> Self {
         Self {
@@ -358,15 +414,37 @@ mod tests {
     use super::{IconSet, Theme, ThemeTokens};
 
     #[test]
-    fn material_and_nothing_share_the_material_tokens() {
+    fn nothing_has_its_own_monochrome_hairline_tokens() {
+        let nothing = ThemeTokens::for_theme(Theme::Nothing);
         let material = ThemeTokens::for_theme(Theme::Material);
-        let tokens = ThemeTokens::for_theme(Theme::Nothing);
-        assert_eq!(tokens.icon_set, IconSet::Material);
-        assert_eq!(tokens.gap, material.gap);
-        assert_eq!(tokens.tile_height, material.tile_height);
-        assert_eq!(tokens.surface, material.surface);
+        assert_eq!(nothing.icon_set, IconSet::Nothing);
+        assert_eq!(nothing.surface, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.accent, crate::tokens::NOTHING_ACCENT);
+        assert_eq!(nothing.selected, crate::tokens::TRANSPARENT);
+        assert_eq!(nothing.gap, crate::tokens::NOTHING_GAP);
+        assert_eq!(nothing.tile_height, crate::tokens::NOTHING_TILE_HEIGHT);
+        assert_eq!(nothing.tile_radius, crate::tokens::NOTHING_RADIUS);
+        assert_ne!(nothing.tile_radius, material.tile_radius);
+        assert_ne!(nothing.selected, material.selected);
     }
 
+    #[test]
+    fn nothing_takes_the_live_accent_and_ignores_wallpaper_tint() {
+        let accent = crate::srgb8(0x5B, 0xD7, 0xE8);
+        let plain = ThemeTokens::for_accent(Theme::Nothing, accent, false);
+        let tinted = ThemeTokens::for_accent(Theme::Nothing, accent, true);
+        assert_eq!(plain.accent, accent);
+        assert_eq!(tinted.accent, accent);
+        assert_eq!(plain.surface, crate::tokens::NOTHING_BODY);
+        assert_eq!(
+            tinted.surface, plain.surface,
+            "Nothing never takes a wallpaper tint"
+        );
+        assert_eq!(tinted.body_top, plain.body_top);
+        assert_eq!(tinted.raised, plain.raised);
+    }
     #[test]
     fn haze_has_its_own_bento_tokens() {
         let haze = ThemeTokens::for_theme(Theme::Haze);
@@ -440,6 +518,6 @@ mod tests {
         assert!(Theme::Material.uses_accent_controls());
         assert!(Theme::Haze.uses_accent_controls());
         assert!(!Theme::Ios.uses_accent_controls());
-        assert!(!Theme::Nothing.uses_accent_controls());
+        assert!(Theme::Nothing.uses_accent_controls());
     }
 }

@@ -30,6 +30,10 @@ mod haze_extra;
 pub mod links;
 mod media;
 mod more;
+mod nothing;
+mod nothing_calc;
+mod nothing_controls;
+mod nothing_extra;
 pub mod notifications;
 pub mod shelf;
 mod system;
@@ -51,7 +55,7 @@ mod rail_tests;
 /// headless scene without art returns `None`, so existing snapshots are
 /// unchanged.
 pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
-    if state.panel != PanelTab::Media || state.theme == Theme::Haze {
+    if state.panel != PanelTab::Media || matches!(state.theme, Theme::Haze | Theme::Nothing) {
         return None;
     }
     let art = state.art.as_ref()?;
@@ -84,10 +88,15 @@ pub(crate) fn view(state: &NotchState) -> El {
     if theme.icon_set == IconSet::Haze {
         return haze::view(state);
     }
+    if theme.icon_set == IconSet::Nothing {
+        return nothing::view(state);
+    }
     let body = match state.panel {
         PanelTab::Timer => match theme.icon_set {
             IconSet::Ios => timer::ios_clock_panel(state),
-            IconSet::Material | IconSet::Haze => {
+            // Nothing returns from its own view above; this arm keeps the
+            // shared Material body exhaustive.
+            IconSet::Material | IconSet::Haze | IconSet::Nothing => {
                 with_footer(timer::panel(state), timer::footer(state))
             }
         },
@@ -233,6 +242,8 @@ fn tab_rail(state: &NotchState) -> El {
         IconSet::Ios => ios_rail(state),
         // The Haze rail is the boxy tab footer, drawn by `haze::view` itself.
         IconSet::Haze => haze::footer(state),
+        // The Nothing rail is drawn by `nothing::view`; this arm is never hit.
+        IconSet::Nothing => el(),
     }
 }
 

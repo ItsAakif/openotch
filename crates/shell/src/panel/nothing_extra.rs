@@ -1,0 +1,802 @@
+//! The long-form Nothing tabs: Clipboard, Quick links, Notifications, Shelf,
+//! Calls and the Headphones placeholder. Every tab is a hairline row list or a
+//! single hairline frame; no row takes a fill.
+
+use openotch_ui::rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
+use openotch_ui::{icons_nothing, tokens};
+
+use openotch_platform::clipboard::ClipboardWrite;
+
+use crate::clipboard::{ClipboardEntry, ClipboardFilter};
+use crate::notch::{NotchState, PanelTab};
+
+use super::nothing::{control, dot, empty, squircle};
+
+/// Maximum clipboard rows shown in the Nothing list.
+const CLIPBOARD_ROWS: usize = 3;
+
+/// The content of one long-form Nothing tab.
+pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
+    match panel {
+        PanelTab::Clipboard => clipboard(state),
+        PanelTab::Links => links(state),
+        PanelTab::Notifications => notifications(state),
+        PanelTab::Shelf => shelf(state),
+        PanelTab::Calls => calls(state),
+        PanelTab::Headphones => empty(
+            state,
+            &icons_nothing::HEADPHONES,
+            "NOT BUILT",
+            "Audio output port not built",
+        ),
+        _ => empty(state, &icons_nothing::MORE, "Not built", "No port yet"),
+    }
+}
+
+/// A small text action with no fill; the selected state is red.
+fn text_action(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
+    let palette = state.palette();
+    el().key(key)
+        .h(20.0)
+        .px(6.0)
+        .radius(10.0)
+        .fill(tokens::TRANSPARENT)
+        .hover(tokens::NOTHING_HOVER)
+        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .center()
+        .role("button")
+        .label_static(label)
+        .checked(selected)
+        .focusable(true)
+        .child(
+            text(label)
+                .font(tokens::NOTHING_CAPTION_TEXT)
+                .color(if selected {
+                    palette.accent
+                } else {
+                    palette.outline_secondary
+                }),
+        )
+}
+
+/// The Clipboard tab: filter actions over three hairline rows.
+fn clipboard(state: &NotchState) -> El {
+    if state.clipboard.is_empty() {
+        return empty(
+            state,
+            &icons_nothing::CLIPBOARD,
+            "NOTHING COPIED YET",
+            "Copy text in any app",
+        );
+    }
+    let mut filters = row().gap(2.0).items_center();
+    for (key, label, filter) in [
+        ("clipboard-filter-all", "ALL", ClipboardFilter::All),
+        ("clipboard-filter-text", "TEXT", ClipboardFilter::Text),
+        ("clipboard-filter-images", "IMAGES", ClipboardFilter::Images),
+        ("clipboard-filter-pinned", "PINNED", ClipboardFilter::Pinned),
+    ] {
+        filters = filters.child(filter_action(
+            state,
+            key,
+            label,
+            filter,
+            state.clipboard_filter == filter,
+        ));
+    }
+    let header = row()
+        .w_full()
+        .h(24.0)
+        .items_center()
+        .justify_between()
+        .child(filters)
+        .child(
+            text_action(state, "clipboard-clear", "CLEAR", false)
+                .on_press(|s: &mut NotchState| s.clipboard.clear()),
+        );
+    let mut list = col().w_full().grow(1.0).min_h(0.0);
+    let mut matched = false;
+    for (index, entry) in state
+        .clipboard
+        .filtered(state.clipboard_filter, CLIPBOARD_ROWS)
+        .enumerate()
+    {
+        matched = true;
+        list = list.child(clipboard_row(state, index, entry));
+    }
+    let body = if matched {
+        list
+    } else {
+        squircle("nothing-clipboard-empty", tokens::NOTHING_TILE_HEIGHT)
+            .w_full()
+            .grow(1.0)
+            .center()
+            .child(
+                text("NOTHING IN THIS FILTER")
+                    .font(tokens::NOTHING_CAPTION_TEXT)
+                    .color(state.palette().outline_faint),
+            )
+    };
+    col()
+        .w_full()
+        .h_full()
+        .gap(tokens::NOTHING_GAP)
+        .child(header)
+        .child(body)
+}
+
+/// One Clipboard filter action. The selected filter carries a red dot.
+fn filter_action(
+    state: &NotchState,
+    key: &'static str,
+    label: &'static str,
+    filter: ClipboardFilter,
+    selected: bool,
+) -> El {
+    let palette = state.palette();
+    let mut action = text_action(state, key, label, selected)
+        .on_press(move |s: &mut NotchState| s.clipboard_filter = filter);
+    if selected {
+        action = action.child(dot(palette.accent, 3.0));
+    }
+    action
+}
+
+/// One hairline clipboard row.
+fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    let write = match entry {
+        ClipboardEntry::Text { text, .. } => ClipboardWrite::Text(text.clone()),
+        ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
+    };
+    row()
+        .key(format!("clipboard-row-{index}"))
+        .w_full()
+        .h(tokens::NOTHING_TILE_HEIGHT)
+        .px(8.0)
+        .gap(8.0)
+        .border_sides(
+            [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .items_center()
+        .role("button")
+        .label_static("Copy")
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.clipboard_copy_tx {
+                let _ = tx.send(write.clone());
+            }
+        })
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .child(clipboard_leading(state, entry, index))
+        .child(clipboard_label(entry, index))
+        .child(clipboard_pin(state, index, entry))
+}
+
+/// The leading glyph or 24 pt thumbnail.
+fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text { .. } => {
+            icon(&icons_nothing::CLIPBOARD, 14.0).color(state.palette().outline_secondary)
+        }
+        ClipboardEntry::Image {
+            thumb: Some(art), ..
+        } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(24.0, 24.0)
+            .radius(8.0)
+            .clip_rounded(8.0)
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .child(art.el().size(24.0, 24.0))
+            .child(
+                el().absolute(0.0, 0.0)
+                    .size(24.0, 24.0)
+                    .radius(8.0)
+                    .fill(tokens::PILL_INK.alpha(0.45)),
+            ),
+        ClipboardEntry::Image { thumb: None, .. } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(24.0, 24.0)
+            .radius(8.0)
+            .fill(tokens::TRANSPARENT)
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .center()
+            .child(icon(&icons_nothing::CLIPBOARD, 12.0).color(tokens::NOTHING_TEXT_FAINT)),
+    }
+}
+
+/// The one-line title of a clipboard row.
+fn clipboard_label(entry: &ClipboardEntry, index: usize) -> El {
+    match entry {
+        ClipboardEntry::Text {
+            text: entry_text, ..
+        } => text(entry_text.clone())
+            .key(format!("clipboard-{index}"))
+            .grow(1.0)
+            .min_w(0.0)
+            .font(tokens::NOTHING_BODY_TEXT)
+            .color(tokens::NOTHING_TEXT)
+            .truncate(),
+        ClipboardEntry::Image { width, height, .. } => text(format!("Image {width} x {height}"))
+            .key(format!("clipboard-{index}"))
+            .grow(1.0)
+            .min_w(0.0)
+            .font(tokens::NOTHING_BODY_TEXT)
+            .color(tokens::NOTHING_TEXT)
+            .truncate(),
+    }
+}
+
+/// The pin toggle at the right of a row.
+fn clipboard_pin(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    let pinned = entry.is_pinned();
+    let id = entry.id();
+    let palette = state.palette();
+    el().key(format!("clipboard-pin-{index}"))
+        .size(24.0, 24.0)
+        .radius(12.0)
+        .fill(tokens::TRANSPARENT)
+        .border(
+            tokens::NOTHING_HAIRLINE_WIDTH,
+            if pinned {
+                palette.accent
+            } else {
+                tokens::NOTHING_HAIRLINE_FAINT
+            },
+        )
+        .hover(tokens::NOTHING_HOVER)
+        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .center()
+        .role("button")
+        .label_static(if pinned { "Unpin" } else { "Pin" })
+        .checked(pinned)
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| s.clipboard.toggle_pin(id))
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .child(icon(&icons_nothing::PIN, 12.0).color(if pinned {
+            palette.accent
+        } else {
+            palette.outline_secondary
+        }))
+}
+
+/// The Quick links tab: three hairline rows, or the inline address editor.
+fn links(state: &NotchState) -> El {
+    if state.links.editing {
+        return link_editor(state);
+    }
+    if state.links.links.is_empty() {
+        let palette = state.palette();
+        return squircle("links-add", tokens::NOTHING_TILE_HEIGHT)
+            .w_full()
+            .grow(1.0)
+            .center()
+            .role("button")
+            .label_static("Add a site")
+            .focusable(true)
+            .hover(tokens::NOTHING_HOVER)
+            .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+            .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+            .on_press_tx(|s: &mut NotchState, tx| {
+                s.links.begin();
+                tx.focus_when_shown("links-input", true);
+            })
+            .child(
+                col()
+                    .items_center()
+                    .justify_center()
+                    .gap(tokens::NOTHING_GAP)
+                    .child(icon(&icons_nothing::PLUS, 20.0).color(palette.accent))
+                    .child(
+                        text("NO SAVED PAGES")
+                            .font(tokens::NOTHING_TITLE_TEXT)
+                            .color(palette.outline),
+                    )
+                    .child(
+                        text("ADD A SITE TO KEEP IT CLOSE")
+                            .font(tokens::NOTHING_CAPTION_TEXT)
+                            .color(palette.outline_secondary),
+                    ),
+            );
+    }
+    let mut list = col().w_full().grow(1.0).min_h(0.0);
+    list = list.child(
+        row()
+            .w_full()
+            .h(24.0)
+            .items_center()
+            .justify_between()
+            .child(
+                text("SAVED")
+                    .font(tokens::NOTHING_CAPTION_TEXT)
+                    .color(state.palette().outline_faint),
+            )
+            .child(text_action(state, "links-add", "ADD", false).on_press_tx(
+                |s: &mut NotchState, tx| {
+                    s.links.begin();
+                    tx.focus_when_shown("links-input", true);
+                },
+            )),
+    );
+    for (index, link) in state.links.links.iter().take(3).enumerate() {
+        list = list.child(link_row(state, index, link));
+    }
+    list
+}
+
+/// One hairline saved-page row.
+fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickLink) -> El {
+    let palette = state.palette();
+    row()
+        .key(format!("link-card-{index}"))
+        .w_full()
+        .h(tokens::NOTHING_TILE_HEIGHT)
+        .px(8.0)
+        .gap(8.0)
+        .border_sides(
+            [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .items_center()
+        .child(
+            el().size(24.0, 24.0)
+                .radius(12.0)
+                .fill(tokens::TRANSPARENT)
+                .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                .center()
+                .child(
+                    text(link.mark.clone())
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline),
+                ),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text(link.title.clone())
+                        .key(format!("link-title-{index}"))
+                        .font(tokens::NOTHING_BODY_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(link.url.clone())
+                        .key(format!("link-url-{index}"))
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_secondary)
+                        .truncate(),
+                ),
+        )
+        .child(dot(palette.outline_faint, 4.0))
+}
+
+/// The full-band inline address editor.
+fn link_editor(state: &NotchState) -> El {
+    let palette = state.palette();
+    let placeholder = if state.links.error {
+        "ENTER A PAGE ADDRESS LIKE EXAMPLE.COM"
+    } else {
+        "PASTE A PAGE ADDRESS"
+    };
+    col()
+        .w_full()
+        .h_full()
+        .justify_center()
+        .gap(tokens::NOTHING_GAP)
+        .child(
+            text_input(&state.links.draft, tokens::NOTHING_BODY_TEXT)
+                .key("links-input")
+                .w_full()
+                .h(tokens::NOTHING_TILE_HEIGHT)
+                .radius(tokens::NOTHING_RADIUS)
+                .fill(tokens::TRANSPARENT)
+                .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                .px(12.0)
+                .single_line()
+                .placeholder(placeholder, tokens::NOTHING_TEXT_FAINT)
+                .label_static("Page address")
+                .on_edit(|state: &mut NotchState| &mut state.links.draft)
+                .on_input_key(|state: &mut NotchState, event, tx| {
+                    if event.key != Key::Escape {
+                        return false;
+                    }
+                    state.links.cancel();
+                    tx.focus_when_shown("links-add", true);
+                    true
+                })
+                .on_submit(|state: &mut NotchState, tx| {
+                    if state.links.submit() {
+                        tx.blur();
+                    }
+                }),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(tokens::NOTHING_TILE_HEIGHT)
+                .gap(tokens::NOTHING_GAP)
+                .child(
+                    control("links-add-site", tokens::NOTHING_TILE_HEIGHT)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .center()
+                        .role("button")
+                        .label_static("Add")
+                        .focusable(true)
+                        .on_press(|state: &mut NotchState| {
+                            state.links.submit();
+                        })
+                        .child(
+                            text("ADD")
+                                .font(tokens::NOTHING_TITLE_TEXT)
+                                .color(palette.accent),
+                        ),
+                )
+                .child(
+                    control("links-cancel", tokens::NOTHING_TILE_HEIGHT)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .center()
+                        .role("button")
+                        .label_static("Cancel")
+                        .focusable(true)
+                        .on_press(|state: &mut NotchState| {
+                            state.links.cancel();
+                        })
+                        .child(
+                            text("CANCEL")
+                                .font(tokens::NOTHING_TITLE_TEXT)
+                                .color(palette.outline),
+                        ),
+                ),
+        )
+}
+
+/// The Notifications tab: the clock-times hairline switch and the row list.
+fn notifications(state: &NotchState) -> El {
+    if state.notifications.is_empty() {
+        return empty(
+            state,
+            &icons_nothing::BELL,
+            "NO NOTIFICATIONS YET",
+            "Notification port not built",
+        );
+    }
+    let palette = state.palette();
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
+    for (index, entry) in state.notifications.entries().iter().enumerate() {
+        list = list.child(notification_row(state, index, entry));
+    }
+    col()
+        .w_full()
+        .h_full()
+        .gap(tokens::NOTHING_GAP)
+        .child(
+            row()
+                .w_full()
+                .h(24.0)
+                .items_center()
+                .justify_between()
+                .child(
+                    text("NOTIFICATIONS")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint),
+                )
+                .child(
+                    row()
+                        .gap(6.0)
+                        .items_center()
+                        .child(
+                            text("CLOCK TIMES")
+                                .font(tokens::NOTHING_CAPTION_TEXT)
+                                .color(palette.outline_secondary),
+                        )
+                        .child(notification_switch(state)),
+                ),
+        )
+        .child(list)
+}
+
+/// A hairline switch: a transparent track and a red knob when on.
+fn notification_switch(state: &NotchState) -> El {
+    let palette = state.palette();
+    let checked = state.notifications_clock_times;
+    let knob_x = if checked { 14.0 } else { 0.0 };
+    el().key("notifications-clock-toggle")
+        .size(34.0, 20.0)
+        .radius(10.0)
+        .fill(tokens::TRANSPARENT)
+        .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+        .role("switch")
+        .label_static("Clock times")
+        .checked(checked)
+        .focusable(true)
+        .on_press(|state: &mut NotchState| {
+            state.notifications_clock_times = !state.notifications_clock_times;
+        })
+        .child(
+            el().size(12.0, 12.0)
+                .radius(6.0)
+                .fill(if checked {
+                    palette.accent
+                } else {
+                    palette.outline_secondary
+                })
+                .absolute(3.0, 3.0)
+                .offset(knob_x, 0.0)
+                .offset_motion(tokens::NOTHING_FADE),
+        )
+}
+
+/// One hairline notification row.
+fn notification_row(
+    state: &NotchState,
+    index: usize,
+    entry: &crate::panel::notifications::NotificationEntry,
+) -> El {
+    let palette = state.palette();
+    row()
+        .key(format!("notification-row-{index}"))
+        .w_full()
+        .h(tokens::NOTHING_TILE_HEIGHT)
+        .px(8.0)
+        .gap(8.0)
+        .border_sides(
+            [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .items_center()
+        .child(icon(&icons_nothing::BELL, 13.0).color(palette.accent))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text(entry.title.clone())
+                        .font(tokens::NOTHING_BODY_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(entry.detail.clone())
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_secondary)
+                        .truncate(),
+                ),
+        )
+        .child(
+            text(entry.time_label(state.notifications_clock_times))
+                .key(format!("notification-time-{index}"))
+                .font(tokens::NOTHING_CAPTION_TEXT)
+                .color(palette.outline_faint),
+        )
+}
+
+/// The Shelf tab: the honest drop frame and the disabled phone handoff.
+fn shelf(state: &NotchState) -> El {
+    let palette = state.palette();
+    col()
+        .w_full()
+        .h_full()
+        .gap(tokens::NOTHING_GAP)
+        .child(
+            squircle("nothing-shelf", tokens::NOTHING_TILE_HEIGHT)
+                .w_full()
+                .grow(1.0)
+                .center()
+                .child(
+                    col()
+                        .items_center()
+                        .justify_center()
+                        .gap(tokens::NOTHING_GAP)
+                        .child(
+                            el().size(40.0, 40.0)
+                                .radius(20.0)
+                                .fill(tokens::TRANSPARENT)
+                                .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                                .center()
+                                .child(icon(&icons_nothing::FOLDER, 18.0).color(palette.outline)),
+                        )
+                        .child(
+                            text("DROP FILES HERE")
+                                .font(tokens::NOTHING_TITLE_TEXT)
+                                .color(palette.outline),
+                        )
+                        .child(
+                            text("THEY WAIT HERE UNTIL YOU NEED THEM")
+                                .font(tokens::NOTHING_CAPTION_TEXT)
+                                .color(palette.outline_secondary),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(tokens::NOTHING_TILE_HEIGHT)
+                .px(10.0)
+                .gap(8.0)
+                .radius(tokens::NOTHING_RADIUS)
+                .border(
+                    tokens::NOTHING_HAIRLINE_WIDTH,
+                    tokens::NOTHING_HAIRLINE_FAINT,
+                )
+                .items_center()
+                .role("button")
+                .label_static("Send to phone · LAN not built")
+                .focusable(false)
+                .disabled(true)
+                .child(icon(&icons_nothing::PHONE, 14.0).color(palette.outline_faint))
+                .child(
+                    text("SEND TO PHONE")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    text("LAN NOT BUILT")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint),
+                ),
+        )
+}
+
+/// The Calls tab: the local mic test and two device rows as a hairline list.
+fn calls(state: &NotchState) -> El {
+    let palette = state.palette();
+    let (label, hint, color) = if state.calls.muted {
+        ("MIC OFF", "CLICK TO UNMUTE", palette.outline_faint)
+    } else {
+        ("MIC ON", "CLICK TO MUTE", palette.accent)
+    };
+    col()
+        .w_full()
+        .h_full()
+        .child(
+            row()
+                .w_full()
+                .h(tokens::NOTHING_TILE_HEIGHT)
+                .px(8.0)
+                .gap(8.0)
+                .border_sides(
+                    [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+                    tokens::NOTHING_HAIRLINE_FAINT,
+                )
+                .items_center()
+                .child(
+                    el().key("calls-mic")
+                        .size(24.0, 24.0)
+                        .radius(12.0)
+                        .fill(tokens::TRANSPARENT)
+                        .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                        .hover(tokens::NOTHING_HOVER)
+                        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+                        .center()
+                        .role("button")
+                        .label_static(if state.calls.muted {
+                            "Microphone test off"
+                        } else {
+                            "Microphone test on"
+                        })
+                        .checked(state.calls.muted)
+                        .focusable(true)
+                        .on_press(|state: &mut NotchState| state.calls.muted = !state.calls.muted)
+                        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+                        .child(icon(&icons_nothing::MIC, 12.0).color(color)),
+                )
+                .child(
+                    text("MIC TEST")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    text(label)
+                        .key("calls-mic-label")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(color),
+                )
+                .child(
+                    text(hint)
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint),
+                ),
+        )
+        .child(device_row(
+            state,
+            "calls-output",
+            &icons_nothing::HEADPHONES,
+            "SYSTEM OUTPUT",
+            output_status(state),
+        ))
+        .child(device_row(
+            state,
+            "calls-input",
+            &icons_nothing::MIC,
+            "DEFAULT MICROPHONE",
+            String::from("INPUT PORT NOT BUILT"),
+        ))
+}
+
+/// One hairline device row with a disabled Test action.
+fn device_row(
+    state: &NotchState,
+    key: &'static str,
+    glyph: &'static openotch_ui::rune::Icon,
+    name: &'static str,
+    detail: String,
+) -> El {
+    let palette = state.palette();
+    row()
+        .key(key)
+        .w_full()
+        .h(tokens::NOTHING_TILE_HEIGHT)
+        .px(8.0)
+        .gap(8.0)
+        .border_sides(
+            [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .items_center()
+        .child(icon(glyph, 13.0).color(palette.outline_secondary))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text(name)
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(detail)
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint)
+                        .truncate(),
+                ),
+        )
+        .child(
+            el().key(format!("{key}-test"))
+                .h(20.0)
+                .px(8.0)
+                .radius(10.0)
+                .fill(tokens::TRANSPARENT)
+                .border(
+                    tokens::NOTHING_HAIRLINE_WIDTH,
+                    tokens::NOTHING_HAIRLINE_FAINT,
+                )
+                .center()
+                .role("button")
+                .label_static("Test · sound test not built")
+                .focusable(false)
+                .disabled(true)
+                .child(
+                    text("TEST")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_faint),
+                ),
+        )
+}
+
+/// The real output endpoint status, or its honest absence.
+fn output_status(state: &NotchState) -> String {
+    if state.audio.available {
+        format!(
+            "{} · {} · TEST NOT BUILT",
+            state.audio.volume_label(),
+            state.audio.state_label().to_ascii_uppercase()
+        )
+    } else {
+        String::from("UNAVAILABLE · TEST NOT BUILT")
+    }
+}

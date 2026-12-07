@@ -4,7 +4,7 @@
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
 
 use rune::tok::TextStyle;
-use rune::{Color, Spring};
+use rune::{Color, Curve, Easing, Family, Spring};
 
 /// Base surface behind the notch content: `#0B0B0C` in sRGB.
 pub const SURFACE_BASE: Color = Color {
@@ -1047,6 +1047,191 @@ pub const HAZE_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 650.0).mono();
 pub const HAZE_VALUE_TEXT: TextStyle = TextStyle::new(22.0, 650.0).mono();
 /// Haze compact numeric value: 13 pt / 650 mono.
 pub const HAZE_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(13.0, 650.0).mono();
+
+// ---------------------------------------------------------------------------
+// Nothing skin
+// ---------------------------------------------------------------------------
+
+/// The Nothing body: a flat monochrome near-black, `#0B0B0C` in sRGB.
+pub const NOTHING_BODY: Color = SURFACE_BASE;
+
+/// A slightly lifted Nothing surface for the few placeholders that need one:
+/// `#101011` in sRGB.
+pub const NOTHING_RAISED: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_605_4,
+    a: 1.0,
+};
+
+/// Nothing primary text: near-white `#F4F4F1`.
+pub const NOTHING_TEXT: Color = Color {
+    r: 0.904_661_2,
+    g: 0.904_661_2,
+    b: 0.879_622_4,
+    a: 1.0,
+};
+
+/// Nothing secondary text: white at 58%.
+pub const NOTHING_TEXT_SECONDARY: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.58,
+};
+
+/// Nothing faint text and disabled labels: white at 32%.
+pub const NOTHING_TEXT_FAINT: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.32,
+};
+
+/// The 1 px hairline every Nothing tile and row draws: white at 20%.
+pub const NOTHING_HAIRLINE: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.20,
+};
+
+/// A quieter 1 px separator between hairline rows: white at 10%.
+pub const NOTHING_HAIRLINE_FAINT: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.10,
+};
+
+/// The barely-there hover wash Nothing allows on a control.
+pub const NOTHING_HOVER: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.05,
+};
+
+/// Nothing progress and slider track: white at 14%.
+pub const NOTHING_TRACK: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.14,
+};
+
+/// The single Nothing state accent, an estimated Nothing red: `#D7191F` in sRGB.
+pub const NOTHING_ACCENT: Color = Color {
+    r: 0.679_542_5,
+    g: 0.009_721_2,
+    b: 0.013_702_1,
+    a: 1.0,
+};
+
+/// The Nothing red as straight sRGB bytes.
+pub const NOTHING_ACCENT_RGB: [u8; 3] = [0xD7, 0x19, 0x1F];
+
+/// A live dot: the accent at 100% with a soft 28% halo.
+pub const NOTHING_LIVE_HALO: Color = Color {
+    r: 0.679_542_5,
+    g: 0.009_721_2,
+    b: 0.013_702_1,
+    a: 0.28,
+};
+
+/// One Nothing content row or tile height in points.
+pub const NOTHING_TILE_HEIGHT: f32 = 40.0;
+/// The Nothing squircle corner radius in points.
+pub const NOTHING_RADIUS: f32 = 16.0;
+/// The Nothing grid gap in points.
+pub const NOTHING_GAP: f32 = 8.0;
+/// The Nothing rail target height in points.
+pub const NOTHING_RAIL_HEIGHT: f32 = 34.0;
+/// The Nothing rail target width in points.
+pub const NOTHING_RAIL_WIDTH: f32 = 34.0;
+/// The Nothing rail glyph size in points.
+pub const NOTHING_RAIL_GLYPH: f32 = 18.0;
+/// Outer gutter of the Nothing panel in points.
+pub const NOTHING_PANEL_PADDING: f32 = 16.0;
+/// Top gutter of the Nothing panel in points.
+pub const NOTHING_PANEL_PADDING_TOP: f32 = 12.0;
+/// Gap between the rail, content and footer in points.
+pub const NOTHING_PANEL_GAP: f32 = 8.0;
+/// Height of the Nothing header line in points.
+pub const NOTHING_HEADER_HEIGHT: f32 = 24.0;
+/// Height of the Nothing footer line in points.
+pub const NOTHING_FOOTER_HEIGHT: f32 = 18.0;
+/// Width of a Nothing hairline in points.
+pub const NOTHING_HAIRLINE_WIDTH: f32 = 1.0;
+/// Diameter of a Nothing dot in points.
+pub const NOTHING_DOT: f32 = 4.0;
+/// Gap between Nothing dots in points.
+pub const NOTHING_DOT_GAP: f32 = 3.0;
+/// Diameter of the selected rail's underline dot in points.
+pub const NOTHING_UNDERLINE_DOT: f32 = 2.0;
+/// Gap between selected rail underline dots in points.
+pub const NOTHING_UNDERLINE_GAP: f32 = 2.0;
+/// Dots in the selected rail underline.
+pub const NOTHING_UNDERLINE_DOTS: usize = 3;
+/// Dots across one Nothing system meter row.
+pub const NOTHING_METER_COLUMNS: usize = 8;
+/// Dot rows in one Nothing system meter.
+pub const NOTHING_METER_ROWS: usize = 2;
+/// Size of the album thumbnail in the Nothing media row in points.
+pub const NOTHING_MEDIA_ART: f32 = 40.0;
+/// Height of a Nothing calculator key in points.
+pub const NOTHING_CALC_KEY_HEIGHT: f32 = 30.0;
+/// Gap between Nothing calculator keys in points.
+pub const NOTHING_CALC_KEY_GAP: f32 = 2.0;
+/// Width of the Nothing calculator keypad in points.
+pub const NOTHING_CALC_KEYPAD_WIDTH: f32 = 220.0;
+
+/// The Nothing 120 ms eased fade, used instead of a spring.
+pub const NOTHING_FADE: Curve = Curve::tween(0.12, Easing::EASE_OUT);
+
+/// Nothing collapsed clock: 22 pt Doto at 500 weight.
+pub const NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(22.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(24.0);
+/// Nothing large clock face: 54 pt Doto at 500 weight.
+pub const NOTHING_CLOCK_FACE_TEXT: TextStyle = TextStyle::new(54.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(58.0);
+/// Nothing timer value: 34 pt Doto at 500 weight.
+pub const NOTHING_TIMER_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(38.0);
+/// Nothing calculator value: 34 pt Doto at 500 weight.
+pub const NOTHING_CALC_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(38.0);
+/// Nothing panel title and tab labels: 13 pt Doto at 500 weight.
+pub const NOTHING_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(16.0);
+/// Nothing readout value: 20 pt Doto at 500 weight.
+pub const NOTHING_VALUE_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(22.0);
+/// Nothing compact value: 15 pt Doto at 500 weight.
+pub const NOTHING_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(15.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(18.0);
+/// Nothing body and row text: 11 pt Geist Mono at 500 weight.
+pub const NOTHING_BODY_TEXT: TextStyle = TextStyle::new(11.0, 500.0).mono();
+/// Nothing label: 10 pt Geist Mono at 500 weight.
+pub const NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0).mono();
+/// Nothing caption and status: 9 pt Geist Mono at 500 weight.
+pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
+
+/// Mix a fractional accent into a Nothing surface without ever tinting the body.
+///
+/// Nothing ignores the wallpaper tint; this helper exists only for the few
+/// interactive washes that need a trace of the live accent.
+#[must_use]
+pub fn nothing_accent_wash(accent: Color) -> Color {
+    mix(NOTHING_RAISED, accent, 0.10)
+}
 
 /// Blend `tint` into `base` by `fraction` in linear sRGB, keeping the base alpha.
 ///
