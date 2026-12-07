@@ -310,6 +310,8 @@ pub enum NotchEvent {
     Hover(bool),
     /// A click on the shape toggles the pin.
     Press,
+    /// The global shortcut asks for the opposite of the current open/collapsed state.
+    Toggle,
 }
 
 /// Current notch state.
@@ -747,7 +749,8 @@ pub struct NotchMetrics {
 /// Apply one input event to `state` and report whether the visible shape changed.
 ///
 /// Pure: it never reads the clock or performs I/O. Rune supplies the hover
-/// delays and its own virtual clock.
+/// delays and its own virtual clock. The global shortcut sends
+/// [`NotchEvent::Toggle`], which never leaves the notch hidden.
 pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
     let before = state.visibility;
     match event {
@@ -766,8 +769,34 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
                 state.visibility = Visibility::Open;
             }
         }
+        // The shortcut is an explicit open/collapse, not a pin: it always
+        // produces a visible change and clears a stale pin so a collapsed
+        // notch cannot be held open by one.
+        NotchEvent::Toggle => {
+            state.pinned = false;
+            state.visibility = match state.visibility {
+                Visibility::Collapsed => Visibility::Open,
+                Visibility::Open => Visibility::Collapsed,
+            };
+        }
     }
     state.visibility != before
+}
+
+/// Collapse an unpinned notch because its overlay is no longer on screen.
+///
+/// A hidden overlay never receives the hover leave that would collapse the
+/// notch, so the visibility policy calls this before hiding. A pinned notch
+/// keeps its open state: the pin is an explicit user choice, and hiding the
+/// overlay (a fullscreen app or the tray) must not silently unpin it. Returns
+/// whether the visible shape changed.
+#[must_use]
+pub fn collapse_unpinned(state: &mut NotchState) -> bool {
+    if state.pinned || state.visibility == Visibility::Collapsed {
+        return false;
+    }
+    state.visibility = Visibility::Collapsed;
+    true
 }
 
 /// Point the collapsed clock at `hour:minute` (24-hour) and report whether the
@@ -2595,6 +2624,53 @@ mod tests {
         step(&mut state, NotchEvent::Press);
         assert!(!state.pinned);
         assert_eq!(state.visibility, Visibility::Open);
+    }
+
+    #[test]
+    fn toggle_opens_a_collapsed_notch_and_collapses_an_open_one() {
+        let mut state = NotchState::default();
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert_eq!(state.visibility, Visibility::Open, "toggle opens");
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert_eq!(state.visibility, Visibility::Collapsed, "toggle collapses");
+    }
+
+    #[test]
+    fn toggle_clears_a_pin_before_changing_visibility() {
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            pinned: true,
+            ..Default::default()
+        };
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert!(!state.pinned, "the shortcut never leaves a stale pin");
+        assert_eq!(state.visibility, Visibility::Collapsed);
+
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert!(!state.pinned, "opening from the shortcut is not a pin");
+        assert_eq!(state.visibility, Visibility::Open);
+    }
+
+    #[test]
+    fn collapse_unpinned_handles_hide_and_respects_a_pin() {
+        let mut collapsed = NotchState::default();
+        assert!(!collapse_unpinned(&mut collapsed), "already collapsed");
+        assert_eq!(collapsed.visibility, Visibility::Collapsed);
+
+        let mut open = NotchState {
+            visibility: Visibility::Open,
+            ..Default::default()
+        };
+        assert!(collapse_unpinned(&mut open), "an unpinned open notch hides");
+        assert_eq!(open.visibility, Visibility::Collapsed);
+
+        let mut pinned = NotchState {
+            visibility: Visibility::Open,
+            pinned: true,
+            ..Default::default()
+        };
+        assert!(!collapse_unpinned(&mut pinned), "a pin wins over hide");
+        assert_eq!(pinned.visibility, Visibility::Open);
     }
 
     /// The text of the element keyed `timer-value`, if it is mounted.

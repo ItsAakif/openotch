@@ -19,9 +19,10 @@ use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::radios::RadioSnapshot;
 use openotch_platform::{appbar, clipboard, foreground};
-use openotch_shell::{ClipboardCount, NotchState};
+use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
 use openotch_ui::rune::{
-    AppHandle, OverlayHandle, Shortcut, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowHandle,
+    AppHandle, OverlayHandle, Shortcut, ShortcutError, Tray, TrayEvent, TrayIcon, TrayItem,
+    TraySpec, WindowHandle,
 };
 use openotch_ui::tokens;
 
@@ -61,10 +62,29 @@ impl Visibility {
         }
     }
 
-    /// Flip the tray/hotkey intent and return the new user-visible value.
+    /// Flip the tray intent and return the new user-visible value.
+    ///
+    /// Showing is an explicit user request, so it clears a stale fullscreen
+    /// bit. The watcher only reports transitions; a missed transition must not
+    /// leave the overlay hidden with no way back. The watcher reasserts itself
+    /// on the next real foreground change.
     fn toggle_user(&self) -> bool {
         // `fetch_xor` returns the previous value, so this flips exactly once.
-        !self.user_visible.fetch_xor(true, Ordering::Relaxed)
+        let next = !self.user_visible.fetch_xor(true, Ordering::Relaxed);
+        if next {
+            self.fullscreen.store(false, Ordering::Relaxed);
+        }
+        next
+    }
+
+    /// Record an explicit show/hide intent, clearing a stale fullscreen hide on
+    /// a show. Returns the stored user-visible value.
+    fn set_user_visible(&self, visible: bool) -> bool {
+        self.user_visible.store(visible, Ordering::Relaxed);
+        if visible {
+            self.fullscreen.store(false, Ordering::Relaxed);
+        }
+        visible
     }
 
     /// Record the foreground fullscreen state.
@@ -88,9 +108,9 @@ impl Visibility {
 ///
 /// `overlay` must already be shown: the tracked visibility starts visible.
 /// `settings` is the separate settings window, when one was created; the tray
-/// gains a Settings item that shows and focuses it. The shortcut is registered
-/// on the app thread after the window host starts, because Rune's shortcut host
-/// attaches when the window starts running, after the window factory returns.
+/// gains a Settings item that shows and focuses it. The shortcut registers on
+/// an update turn, retrying while Rune's shortcut host has not attached yet, so
+/// a startup race cannot silently drop the hotkey.
 pub fn install(
     overlay: OverlayHandle<NotchState>,
     app: AppHandle<NotchState>,
@@ -161,7 +181,18 @@ fn install_tray(
     }
 }
 
+/// Number of update turns the shortcut registration retries while Rune's
+/// shortcut host has not attached yet.
+const SHORTCUT_REGISTER_ATTEMPTS: u8 = 8;
+
 /// Register the global shortcut on the app thread, where Rune's host lives.
+///
+/// A startup update can run before the host's shortcut guard attaches and fail
+/// with `NotRunning`; that is a race, not a real failure, so the registration
+/// is retried on later update turns. A conflict or backend error is reported at
+/// once on stderr and, when the tray exists, in its tooltip: the shortcut is
+/// the only path that can recover a hidden notch, so it must never fail
+/// silently.
 fn install_shortcut(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
@@ -176,20 +207,79 @@ fn install_shortcut(
             return;
         }
     };
-    let overlay = overlay.clone();
-    let visibility = Arc::clone(visibility);
-    let tray_slot = Arc::clone(tray_slot);
-    let app_for_registration = app.clone();
-    // Startup updates are drained once the host has attached its shortcut
-    // guard, so this is the earliest point a runtime registration can succeed.
+    schedule_shortcut(
+        overlay,
+        app,
+        visibility,
+        tray_slot,
+        has_settings,
+        shortcut,
+        SHORTCUT_REGISTER_ATTEMPTS,
+    );
+}
+
+/// Queue one registration attempt, retrying the startup `NotRunning` race.
+fn schedule_shortcut(
+    overlay: &OverlayHandle<NotchState>,
+    app: &AppHandle<NotchState>,
+    visibility: &Arc<Visibility>,
+    tray_slot: &Arc<Mutex<Option<Tray>>>,
+    has_settings: bool,
+    shortcut: Shortcut,
+    attempts_left: u8,
+) {
+    let app_for_register = app.clone();
+    let overlay_for_handler = overlay.clone();
+    let visibility_for_handler = Arc::clone(visibility);
+    let tray_for_handler = Arc::clone(tray_slot);
+    let retry_overlay = overlay.clone();
+    let retry_app = app.clone();
+    let retry_visibility = Arc::clone(visibility);
+    let retry_tray = Arc::clone(tray_slot);
+    let retry_shortcut = shortcut.clone();
+    let owner_shortcut = shortcut.clone();
+    let report_tray = Arc::clone(tray_slot);
     app.update(move |_, _| {
-        let registered = app_for_registration.register_shortcut(shortcut, move |_, _| {
-            toggle(&overlay, &visibility, &tray_slot, has_settings);
+        let registered = app_for_register.register_shortcut(shortcut, move |_, _| {
+            hotkey(
+                &overlay_for_handler,
+                &visibility_for_handler,
+                &tray_for_handler,
+                has_settings,
+            );
         });
-        if let Err(error) = registered {
-            eprintln!("openotch: could not register {TOGGLE_SHORTCUT}: {error}");
+        match registered {
+            Ok(_) => {}
+            Err(ShortcutError::NotRunning) if attempts_left > 1 => schedule_shortcut(
+                &retry_overlay,
+                &retry_app,
+                &retry_visibility,
+                &retry_tray,
+                has_settings,
+                retry_shortcut,
+                attempts_left - 1,
+            ),
+            Err(error) => report_shortcut_failure(&retry_app, &report_tray, &owner_shortcut, error),
         }
     });
+}
+
+/// Record why the global shortcut is unavailable, on stderr and in the tray.
+fn report_shortcut_failure(
+    app: &AppHandle<NotchState>,
+    tray_slot: &Mutex<Option<Tray>>,
+    shortcut: &Shortcut,
+    error: ShortcutError,
+) {
+    eprintln!("openotch: could not register {TOGGLE_SHORTCUT}: {error}");
+    if let Some(owner) = app.shortcut_owner(shortcut) {
+        eprintln!("openotch: {TOGGLE_SHORTCUT} is already held by {owner}");
+    }
+    if let Ok(slot) = tray_slot.lock()
+        && let Some(tray) = slot.as_ref()
+    {
+        tray.set_tooltip(format!("Openotch - {TOGGLE_SHORTCUT} unavailable: {error}"));
+    }
 }
 
 /// Start the fullscreen watcher and pump its changes into the policy.
@@ -352,7 +442,8 @@ pub fn install_radios(overlay: OverlayHandle<NotchState>, snapshots: Receiver<Ra
     }
 }
 
-/// Flip the user's visibility intent, apply the policy, and refresh the tray.
+/// Flip the tray's overlay-visibility intent, apply the policy, and refresh
+/// the tray.
 fn toggle(
     overlay: &OverlayHandle<NotchState>,
     visibility: &Visibility,
@@ -364,11 +455,41 @@ fn toggle(
     update_tray(tray_slot, user_visible, has_settings);
 }
 
+/// Toggle the notch itself from the global shortcut.
+///
+/// The shortcut never hides the whole overlay: a collapsed notch opens and an
+/// open one collapses, while a hidden overlay is explicitly shown so the notch
+/// can always be reached again. Clearing the stale fullscreen bit makes that
+/// show robust when the watcher missed a transition; the watcher reasserts
+/// itself on the next real foreground change.
+fn hotkey(
+    overlay: &OverlayHandle<NotchState>,
+    visibility: &Visibility,
+    tray_slot: &Mutex<Option<Tray>>,
+    has_settings: bool,
+) {
+    visibility.set_user_visible(true);
+    overlay.update(|state, tx| {
+        if step(state, NotchEvent::Toggle) && !state.reduce_motion {
+            tx.animated();
+        }
+    });
+    apply(overlay, visibility);
+    update_tray(tray_slot, true, has_settings);
+}
+
 /// Show or hide the overlay from the current visibility policy.
+///
+/// Hiding also collapses an unpinned notch: a hidden overlay hears no hover
+/// leave, so leaving the notch open would strand it open the next time the
+/// overlay appears. A pin still wins.
 fn apply(overlay: &OverlayHandle<NotchState>, visibility: &Visibility) {
     if visibility.effective() {
         overlay.show();
     } else {
+        overlay.update(|state, _| {
+            let _ = collapse_unpinned(state);
+        });
         overlay.hide();
     }
 }
@@ -464,6 +585,42 @@ mod tests {
 
         assert!(visibility.toggle_user(), "user shows the notch again");
         assert!(visibility.effective(), "visible when nothing hides it");
+    }
+
+    #[test]
+    fn explicit_show_recovers_from_a_stale_fullscreen_hide() {
+        let visibility = Visibility::new();
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective(), "the watcher hides the overlay");
+
+        assert!(
+            visibility.set_user_visible(true),
+            "the hotkey asks for the overlay"
+        );
+        assert!(
+            visibility.effective(),
+            "an explicit show must not stay hidden by a stale watcher bit"
+        );
+
+        // The watcher still owns the next real transition.
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective(), "a live fullscreen still hides");
+    }
+
+    #[test]
+    fn tray_show_clears_a_stale_fullscreen_hide() {
+        let visibility = Visibility::new();
+        visibility.set_user_visible(false);
+        visibility.set_fullscreen(true);
+
+        assert!(
+            visibility.toggle_user(),
+            "the tray turns the overlay back on"
+        );
+        assert!(
+            visibility.effective(),
+            "turning the overlay on is an explicit show"
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub use config::{AccentSource, OpenTrigger, ProgressStyle, Settings, Theme};
 pub use media::{MediaState, format_position};
 pub use notch::{
     DisplayChoice, LastTool, NotchEvent, NotchMetrics, NotchState, PanelTab, Shape, Surface,
-    Visibility, app_spec, metrics, poll, set_clock, step, view,
+    Visibility, app_spec, collapse_unpinned, metrics, poll, set_clock, step, view,
 };
 pub use settings_window::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, SettingsWindowState, StartupWriter,
