@@ -239,7 +239,7 @@ fn radio_pills(state: &NotchState) -> El {
         ))
 }
 
-/// One wide pill: a 32 pt pastel chip, the title and the live state.
+/// One wide pill: a dark raised slab with a bright teal glyph, title and state.
 fn radio_pill(
     state: &NotchState,
     key: &'static str,
@@ -257,13 +257,14 @@ fn radio_pill(
     let Some(on) = radio_state else {
         return unavailable_pill(state, key, icon_key, glyph, label);
     };
-    let chip = if on {
+    // The pill stays a dark raised slab; the glyph, title and state carry the
+    // bright teal accent, so a live accent never turns the radio row into a
+    // muted dark-teal chip.
+    let chip = palette.accent.alpha(tokens::CHIP_TINT_ALPHA);
+    let chip_ink = palette.accent;
+    let label_ink = palette.accent;
+    let state_ink = if on {
         palette.accent
-    } else {
-        palette.outline_secondary.alpha(tokens::CHIP_TINT_ALPHA)
-    };
-    let chip_ink = if on {
-        palette.on_selected
     } else {
         palette.outline_secondary
     };
@@ -311,13 +312,13 @@ fn radio_pill(
                         .child(
                             text(label)
                                 .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                                .color(palette.outline)
+                                .color(label_ink)
                                 .truncate(),
                         )
                         .child(
                             text(if on { "On" } else { "Off" })
                                 .font(tokens::CONTROL_TILE_STATE_TEXT)
-                                .color(palette.outline_secondary),
+                                .color(state_ink),
                         ),
                 ),
         )
@@ -383,9 +384,12 @@ fn unavailable_pill(
 }
 
 /// The four equal squircle tiles: Night light, Focus, Mute and Battery.
+///
+/// Every tile is a bright primary container with ink content, matching the
+/// reference. Unavailable ports keep their honest disabled label but never
+/// fall back to a muted dark-teal fill.
 fn squircle_tiles(state: &NotchState) -> El {
     let palette = state.palette();
-    let dim_fill = tokens::mix(palette.raised, palette.accent, 0.35);
     let mute_available = state.audio.available;
     let mute_glyph = if state.audio.muted {
         &icons_material::VOLUME_UP
@@ -403,7 +407,7 @@ fn squircle_tiles(state: &NotchState) -> El {
             "qs-nightlight",
             &icons_material::MOON,
             "Night light (unavailable)",
-            dim_fill,
+            palette.accent,
         ))
         .child(unavailable_squircle(
             state,
@@ -411,7 +415,7 @@ fn squircle_tiles(state: &NotchState) -> El {
             "qs-focus",
             &icons_material::FOCUS,
             "Focus (unavailable)",
-            dim_fill,
+            palette.accent,
         ))
         .child(squircle_tile(
             state,
@@ -420,11 +424,7 @@ fn squircle_tiles(state: &NotchState) -> El {
             mute_glyph,
             if state.audio.muted { "Unmute" } else { "Mute" },
             mute_available,
-            if mute_available {
-                palette.accent
-            } else {
-                palette.raised
-            },
+            palette.accent,
             |s: &mut NotchState| {
                 if let Some(tx) = &s.audio_tx {
                     let _ = tx.send(AudioCommand::ToggleMute);
@@ -459,18 +459,14 @@ fn squircle_tile(
     press: impl Fn(&mut NotchState) + 'static,
 ) -> El {
     let palette = state.palette();
-    let ink = if fill == palette.accent {
-        palette.on_selected
-    } else {
-        palette.outline_secondary
-    };
+    let ink = palette.on_selected;
     el().key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .radius(tokens::MATERIAL_TILE_RADIUS)
         .fill(fill)
-        .hover(palette.hover)
+        .hover(tokens::lighten(palette.accent, 0.10))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
         .role("button")
@@ -509,7 +505,7 @@ fn unavailable_squircle(
         .child(
             icon(glyph, tokens::MATERIAL_TILE_GLYPH)
                 .key(icon_key)
-                .color(state.palette().outline_secondary),
+                .color(state.palette().on_selected),
         )
 }
 

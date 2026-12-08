@@ -915,15 +915,16 @@ pub const TRAY_ICON_RGBA: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
 // Material 3 Expressive skin
 // ---------------------------------------------------------------------------
 
-/// The near-black Material page: `#060606` in sRGB.
+/// The near-black Material page: `#05090B` in sRGB.
 ///
-/// This is the measured Material reference page, a shade darker than the iOS
-/// body. The dynamic tint blends a lighter secondary shade into it rather than
+/// This is the measured Material quick-settings page: a near-black with a
+/// trace of blue so the bright teal fills read as material on a dark sheet.
+/// The dynamic tint blends a lighter secondary shade into it rather than
 /// replacing it, so the shell always reads as a dark surface.
 pub const MATERIAL_PAGE: Color = Color {
-    r: 0.001_821_2,
-    g: 0.001_821_2,
-    b: 0.001_821_2,
+    r: 0.001_517_6,
+    g: 0.002_731_7,
+    b: 0.003_346_5,
     a: 1.0,
 };
 
@@ -931,35 +932,36 @@ pub const MATERIAL_PAGE: Color = Color {
 /// value rather than replacing it, so the shell stays a dark surface.
 pub const MATERIAL_SURFACE: Color = MATERIAL_PAGE;
 
-/// The Material raised container for pills, tiles and cards: `#1A3033`.
+/// The Material raised container for pills, tiles and cards: `#152124`.
 ///
-/// The container carries a visible step of the vivid secondary over the
-/// near-black page, so a tile reads as lifted material instead of a near-black
-/// shape on black.
+/// The raised surface is deliberately darker than the bright primary fills: a
+/// Wi-Fi or Bluetooth pill and the segmented footer tray read as dark raised
+/// material, while the capsules and squricle tiles carry the vivid accent.
 pub const MATERIAL_CONTAINER: Color = Color {
-    r: 0.010_329_8,
-    g: 0.029_556_8,
-    b: 0.033_104_8,
+    r: 0.007_499_0,
+    g: 0.015_208_5,
+    b: 0.017_642_0,
     a: 1.0,
 };
 
-/// The hovered Material container: `#214043`.
+/// The hovered Material container: `#182224`.
 pub const MATERIAL_CONTAINER_HOVER: Color = Color {
-    r: 0.015_208_5,
-    g: 0.051_269_5,
-    b: 0.056_128_5,
+    r: 0.009_134_1,
+    g: 0.015_996_3,
+    b: 0.017_642_0,
     a: 1.0,
 };
 
-/// The light selected Material container: pastel cyan `#A8F0E8`.
+/// The selected Material container: the vivid primary `#8FE3DC`.
 ///
-/// The selected control inverts tonally: the light accent sits on the dark
-/// body and takes ink content. The live secondary is blended into it at
-/// [`MATERIAL_SELECTED_TINT`] so it still reads as the user's colour.
+/// Selections are the bright accent with ink content, never a lifted
+/// near-white pill. Keeping the selected fill on the accent path is what makes
+/// the footer pill, filters and primary actions read as the same material as
+/// the quick-settings fills.
 pub const MATERIAL_LIGHT_CONTAINER: Color = Color {
-    r: 0.391_572_5,
-    g: 0.871_367_1,
-    b: 0.806_952_3,
+    r: 0.274_677_3,
+    g: 0.768_151_1,
+    b: 0.715_693_5,
     a: 1.0,
 };
 
@@ -1032,9 +1034,10 @@ pub const SECONDARY_PRESETS: [[u8; 3]; 6] = [
 ];
 /// How far the live secondary is lightened for the Material selected pill.
 ///
-/// A small lift keeps the pill in the accent family; a large one turns it into
-/// near-white bone, which the expanded accent palette no longer wants.
-pub const MATERIAL_SELECTED_TINT: f32 = 0.12;
+/// Kept at zero: the selected control is the vivid primary itself with ink
+/// content, not a near-white lift. The token stays so a future skin can reintroduce
+/// a tonal step without changing the selection contract.
+pub const MATERIAL_SELECTED_TINT: f32 = 0.0;
 /// The accent fraction blended into the body when wallpaper tint is on.
 pub const MATERIAL_SURFACE_TINT: f32 = 0.04;
 /// The accent fraction blended into a raised Material card when tint is on.
@@ -1148,6 +1151,22 @@ pub const HAZE_HOVER: Color = Color {
     b: 0.028_426_0,
     a: 1.0,
 };
+
+/// The definitive Haze controls accent: bright cyan `#7FE2DE` in sRGB.
+///
+/// The bento grid fills every quick-settings tile with this value and draws
+/// its glyphs in ink. A live accent only rotates the hue; the skin keeps this
+/// saturation and lightness so a muted Windows accent can never flatten the
+/// grid into dark cards.
+pub const HAZE_ACCENT: Color = Color {
+    r: 0.212_230_8,
+    g: 0.760_524_5,
+    b: 0.730_460_7,
+    a: 1.0,
+};
+
+/// The bright Haze controls accent as straight sRGB bytes.
+pub const HAZE_ACCENT_RGB: [u8; 3] = [0x7F, 0xE2, 0xDE];
 
 /// Haze selected control wash: saturated teal `#2F555C` in sRGB.
 pub const HAZE_TEAL: Color = Color {
@@ -1489,6 +1508,126 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 #[must_use]
 pub fn nothing_accent_wash(accent: Color) -> Color {
     mix(NOTHING_RAISED, accent, 0.10)
+}
+
+/// The lowest HSL saturation that still carries a usable hue.
+///
+/// Below this, a Windows or custom accent reads as grey; the skin falls back to
+/// its bright default rather than letting the grey dull the fills.
+pub const ACCENT_MIN_SATURATION: f32 = 0.15;
+
+/// The bright accent a Material or Haze skin renders with.
+///
+/// A saturated `accent` only shifts the hue of `base`: the default's HSL
+/// saturation and lightness are always kept, so a muted Windows accent or a
+/// desaturated custom pick cannot flatten the skin into dark teal. A grey
+/// accent has no usable hue and falls back to `base` itself. The deterministic
+/// cyan default maps to `base` so the headless Haze scene renders the exact
+/// reference teal.
+#[must_use]
+pub fn bright_accent(accent: Color, base: Color) -> Color {
+    if accent == base || accent == ACCENT_CYAN {
+        return base;
+    }
+    let (hue, saturation, _) = rgb_to_hsl(
+        linear_to_srgb(accent.r),
+        linear_to_srgb(accent.g),
+        linear_to_srgb(accent.b),
+    );
+    if !saturation.is_finite() || saturation < ACCENT_MIN_SATURATION {
+        return base;
+    }
+    let (_, base_saturation, base_lightness) = rgb_to_hsl(
+        linear_to_srgb(base.r),
+        linear_to_srgb(base.g),
+        linear_to_srgb(base.b),
+    );
+    let (r, g, b) = hsl_to_rgb(hue, base_saturation, base_lightness);
+    Color {
+        r: srgb_to_linear(r),
+        g: srgb_to_linear(g),
+        b: srgb_to_linear(b),
+        a: base.a,
+    }
+}
+
+/// Convert one linear sRGB channel to its gamma-encoded sRGB value.
+fn linear_to_srgb(channel: f32) -> f32 {
+    if channel <= 0.003_130_8 {
+        12.92 * channel
+    } else {
+        1.055 * channel.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Convert one gamma-encoded sRGB channel back to linear sRGB.
+fn srgb_to_linear(channel: f32) -> f32 {
+    if channel <= 0.040_45 {
+        channel / 12.92
+    } else {
+        ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Split gamma-encoded RGB into hue (0..1), saturation and lightness.
+fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let lightness = (max + min) / 2.0;
+    let delta = max - min;
+    if delta <= f32::EPSILON {
+        return (0.0, 0.0, lightness);
+    }
+    let saturation = if lightness > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    };
+    let hue = if (max - r).abs() <= f32::EPSILON {
+        (g - b) / delta + if g < b { 6.0 } else { 0.0 }
+    } else if (max - g).abs() <= f32::EPSILON {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    };
+    (hue / 6.0, saturation, lightness)
+}
+
+/// Join hue (0..1), saturation and lightness into gamma-encoded RGB.
+fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> (f32, f32, f32) {
+    if saturation <= 0.0 {
+        return (lightness, lightness, lightness);
+    }
+    let q = if lightness < 0.5 {
+        lightness * (1.0 + saturation)
+    } else {
+        lightness + saturation - lightness * saturation
+    };
+    let p = 2.0 * lightness - q;
+    (
+        hue_channel(p, q, hue + 1.0 / 3.0),
+        hue_channel(p, q, hue),
+        hue_channel(p, q, hue - 1.0 / 3.0),
+    )
+}
+
+/// Convert one hue offset to an RGB channel.
+fn hue_channel(p: f32, q: f32, mut t: f32) -> f32 {
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < 1.0 / 6.0 {
+        p + (q - p) * 6.0 * t
+    } else if t < 0.5 {
+        q
+    } else if t < 2.0 / 3.0 {
+        p + (q - p) * (2.0 / 3.0 - t) * 6.0
+    } else {
+        p
+    }
 }
 
 /// Lighten `base` toward white by `amount` in linear sRGB, keeping its alpha.

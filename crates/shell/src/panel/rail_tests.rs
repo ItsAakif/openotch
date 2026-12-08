@@ -179,9 +179,10 @@ fn material_and_haze_mark_the_active_tab_with_the_accent() {
             ..Default::default()
         });
         let active = element(&rt, "tab-controls");
+        let bright = rt.state.theme_tokens().accent;
         assert_eq!(
-            active.fill, accent,
-            "{theme:?} must fill the active tab with the theme accent"
+            active.fill, bright,
+            "{theme:?} must fill the active tab with the bright theme accent"
         );
         assert_ne!(
             active.fill,

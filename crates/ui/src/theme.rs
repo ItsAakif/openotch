@@ -217,8 +217,8 @@ impl ThemeTokens {
     }
 
     /// The Haze bento value: a lifted page, raised tiles, a saturated teal
-    /// selection and a 12 pt grid. The accent stays cyan until a live accent is
-    /// supplied.
+    /// selection and a 12 pt grid. The accent is the bright reference cyan
+    /// until a live accent supplies a hue.
     const fn haze_default() -> Self {
         Self {
             surface: tokens::HAZE_PAGE,
@@ -229,7 +229,7 @@ impl ThemeTokens {
             hover: tokens::HAZE_HOVER,
             selected: tokens::HAZE_TEAL,
             on_selected: tokens::TEXT_PRIMARY,
-            accent: tokens::ACCENT_CYAN,
+            accent: tokens::HAZE_ACCENT,
             outline: tokens::TEXT_PRIMARY,
             outline_secondary: tokens::TEXT_SECONDARY,
             outline_faint: tokens::TEXT_FAINT,
@@ -259,11 +259,14 @@ impl ThemeTokens {
 
     /// The Haze value with the live secondary and optional dynamic tint.
     ///
-    /// The page and raised tiles take a small accent mix only when the dynamic
-    /// tint is on; the selected control keeps the teal wash. The accent always
-    /// drives live rings, progress, the active tab and the power selection.
+    /// The accent is always lifted to the bright Haze floor, so a muted Windows
+    /// accent only rotates the hue of the reference cyan. The page and raised
+    /// tiles take a small accent mix only when the dynamic tint is on; the
+    /// selected control keeps the teal wash. The accent always drives live
+    /// rings, progress, the active tab and the power selection.
     fn haze_tinted(accent: Color, dynamic_color: bool) -> Self {
         let base = Self::haze_default();
+        let accent = tokens::bright_accent(accent, tokens::HAZE_ACCENT);
         if !dynamic_color {
             return Self { accent, ..base };
         }
@@ -335,8 +338,8 @@ impl ThemeTokens {
     }
     /// The neutral Material value used by const callers and tests.
     ///
-    /// The measured reference palette: a `#060606` page, teal-lifted
-    /// containers, vivid pastel cyan fills and a light accent selected pill.
+    /// The measured reference palette: a `#05090B` page, dark raised pills,
+    /// vivid pastel teal fills and an accent selected pill with ink content.
     const fn material_default() -> Self {
         Self {
             surface: tokens::MATERIAL_PAGE,
@@ -377,11 +380,14 @@ impl ThemeTokens {
 
     /// The Material value with the live secondary and dynamic tint applied.
     ///
-    /// Dynamic colour lifts the `#060606` page and its containers with a lighter
-    /// blend of the secondary. With the toggle off every surface stays on the
-    /// measured near-black page, while the selected container always carries a
-    /// light lift of the live secondary so it reads as the user's colour.
+    /// The accent is lifted to the bright Material floor first, so a muted
+    /// Windows accent only rotates the hue of the reference teal. Dynamic
+    /// colour lifts the near-black page and its containers with a blend of the
+    /// secondary. With the toggle off every surface stays on the measured page,
+    /// while the selected container and the quick-settings fills stay on the
+    /// vivid accent with ink content.
     fn material_tinted(accent: Color, dynamic_color: bool) -> Self {
+        let accent = tokens::bright_accent(accent, tokens::MATERIAL_SECONDARY);
         let base = Self::material_default();
         let surface = if dynamic_color {
             tokens::mix(tokens::MATERIAL_PAGE, accent, tokens::MATERIAL_SURFACE_TINT)
@@ -403,7 +409,7 @@ impl ThemeTokens {
             } else {
                 base.hover
             },
-            selected: tokens::lighten(accent, tokens::MATERIAL_SELECTED_TINT),
+            selected: accent,
             accent,
             track: tokens::mix(tokens::MATERIAL_TRACK, accent, tokens::MATERIAL_TRACK_TINT),
             ..base
@@ -455,6 +461,7 @@ mod tests {
         assert_eq!(haze.surface, crate::tokens::HAZE_PAGE);
         assert_eq!(haze.raised, crate::tokens::HAZE_RAISED);
         assert_eq!(haze.selected, crate::tokens::HAZE_TEAL);
+        assert_eq!(haze.accent, crate::tokens::HAZE_ACCENT);
         assert_eq!(haze.gap, crate::tokens::HAZE_GAP);
         assert_eq!(haze.tile_height, crate::tokens::HAZE_TILE_HEIGHT);
         assert_eq!(haze.tile_radius, crate::tokens::HAZE_TILE_RADIUS);
@@ -463,17 +470,36 @@ mod tests {
     }
 
     #[test]
-    fn haze_accent_stays_live_without_moving_the_teal_selection() {
+    fn haze_accent_keeps_the_bright_floor_and_rotates_the_hue() {
         let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
         let plain = ThemeTokens::for_accent(Theme::Haze, accent, false);
         assert_eq!(plain.surface, crate::tokens::HAZE_PAGE);
         assert_eq!(plain.selected, crate::tokens::HAZE_TEAL);
-        assert_eq!(plain.accent, accent);
+        assert_ne!(
+            plain.accent, accent,
+            "the accent takes the bright Haze floor"
+        );
+        assert!(
+            plain.accent.r > plain.accent.g && plain.accent.g > plain.accent.b,
+            "the custom amber hue survives the floor, got {:?}",
+            plain.accent
+        );
 
         let tinted = ThemeTokens::for_accent(Theme::Haze, accent, true);
         assert_ne!(tinted.surface, plain.surface);
         assert_ne!(tinted.selected, plain.selected);
-        assert_eq!(tinted.accent, accent);
+        assert_eq!(tinted.accent, plain.accent);
+    }
+
+    #[test]
+    fn muted_accents_fall_back_to_the_bright_theme_default() {
+        let muted = crate::srgb8(0x7A, 0x7A, 0x7A);
+        let material = ThemeTokens::for_accent(Theme::Material, muted, false);
+        assert_eq!(material.accent, crate::tokens::MATERIAL_SECONDARY);
+        assert_eq!(material.selected, crate::tokens::MATERIAL_SECONDARY);
+
+        let haze = ThemeTokens::for_accent(Theme::Haze, muted, false);
+        assert_eq!(haze.accent, crate::tokens::HAZE_ACCENT);
     }
 
     #[test]
@@ -488,13 +514,13 @@ mod tests {
         assert_ne!(tinted.raised, plain.raised);
         assert_eq!(
             tinted.selected, plain.selected,
-            "the selected container is always accent-tinted, even without wallpaper tint"
+            "the selected container is always the accent, even without wallpaper tint"
         );
-        assert_ne!(tinted.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
-        assert_eq!(tinted.accent, accent);
+        assert_eq!(tinted.selected, tinted.accent);
+        assert_eq!(tinted.accent, plain.accent);
         assert!(
             tinted.selected.r > tinted.surface.r,
-            "the selected container stays lighter than the body"
+            "the selected container stays brighter than the body"
         );
 
         let ios = ThemeTokens::for_accent(Theme::Ios, accent, true);
@@ -509,6 +535,7 @@ mod tests {
         assert_eq!(material.raised, crate::tokens::MATERIAL_CONTAINER);
         assert_eq!(material.hover, crate::tokens::MATERIAL_CONTAINER_HOVER);
         assert_eq!(material.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
+        assert_eq!(material.selected, material.accent);
         assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_CONTAINER);
         assert_eq!(material.accent, crate::tokens::MATERIAL_SECONDARY);
         assert_eq!(material.outline, crate::tokens::MATERIAL_TEXT);

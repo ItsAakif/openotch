@@ -1,8 +1,14 @@
-//! The Haze Controls tab: real volume and brightness sliders over four 1 x 1
-//! quick-settings tiles, all on the same 107 x 57 bento grid.
+//! The Haze Controls tab: eight equal bright primary tiles, with the real
+//! volume and brightness shown as a value over a visible ink meter.
+//!
+//! Every tile shares the same 107 x 57 pt bright cyan primary container, the
+//! 16 pt squircle and the bevel's 1 pt top light over a soft bottom inner
+//! shadow. The volume and brightness tiles keep their real ports and add a
+//! clearly visible percentage plus a bottom fill meter; the remaining six tiles
+//! are the honest radios, night light, battery, mute and focus controls.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, Icon, Phase, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
 use openotch_ui::{icons_haze, tokens};
 
 use openotch_platform::audio::AudioCommand;
@@ -13,8 +19,11 @@ use crate::notch::NotchState;
 
 use super::haze::bento;
 
-/// The Controls tab: eight equal 1 x 1 squircle tiles, with volume and
-/// brightness filled as slabs inside the grid.
+/// The ink for a glyph, title or value drawn on a bright Haze tile.
+const TILE_INK: Color = tokens::PILL_INK;
+
+/// The Controls tab: eight equal 1 x 1 bright primary tiles, with volume and
+/// brightness carrying their live value and a visible fill meter.
 pub(super) fn controls(state: &NotchState) -> El {
     col()
         .w_full()
@@ -62,35 +71,45 @@ pub(super) fn controls(state: &NotchState) -> El {
         )
 }
 
-/// One 1 x 1 tile with a horizontal fill slab behind its content.
-fn fill_tile(state: &NotchState, key: &'static str, fill_key: &'static str, fraction: f32) -> El {
-    let palette = state.palette();
+/// One bright primary tile: the solid accent fill, the 16 pt squircle and the
+/// same bevel every Haze bento tile uses.
+fn bright_tile(state: &NotchState, key: &'static str) -> El {
+    bento(state, key, 1, 1).fill(state.palette().accent)
+}
+
+/// The bright hover step for an enabled tile; it lifts the accent instead of
+/// dropping the tile onto the dark raised surface.
+fn bright_hover(state: &NotchState) -> Color {
+    tokens::lighten(state.palette().accent, 0.10)
+}
+
+/// The dark ink meter pinned to the bottom edge of a value tile.
+///
+/// The filled portion is the live percentage, so the tile shows both the number
+/// and a clear fill without turning the card dark.
+fn value_meter(fraction: f32, fill_key: &'static str) -> El {
     let fraction = clamp_fraction(fraction);
-    let mut tile = el()
-        .key(key)
-        .size(tokens::HAZE_TILE_WIDTH, tokens::HAZE_TILE_HEIGHT)
-        .radius(tokens::HAZE_TILE_RADIUS)
-        .clip_rounded(tokens::HAZE_TILE_RADIUS)
-        .fill(palette.raised)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER);
-    if fraction > 0.0 {
-        tile = tile.child(
-            el().key(fill_key)
-                .absolute(0.0, 0.0)
-                .w(tokens::HAZE_TILE_WIDTH * fraction)
-                .h_full()
-                .fill(palette.selected),
-        );
+    let width = tokens::HAZE_TILE_WIDTH * fraction;
+    let mut meter = el()
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .w_full()
+        .h(tokens::HAZE_PROGRESS_HEIGHT)
+        .fill(TILE_INK.alpha(0.16));
+    if width > 0.0 {
+        meter = meter.child(el().key(fill_key).w(width).h_full().fill(TILE_INK));
     }
-    super::haze::bevel(tile)
+    meter
 }
 
 /// The real 0-100% volume tile. A horizontal release sets the master volume;
 /// the speaker key in the second row toggles mute.
 fn volume_tile(state: &NotchState) -> El {
-    let palette = state.palette();
     let fraction = f32::from(state.audio.volume_percent) / tokens::VOLUME_MAX_PERCENT;
-    fill_tile(state, "volume-slab", "volume-fill", fraction)
+    let value = state.audio.volume_label();
+    let state_label = state.audio.state_label();
+    bright_tile(state, "volume-slab")
+        .hover(bright_hover(state))
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
@@ -105,7 +124,8 @@ fn volume_tile(state: &NotchState) -> El {
                 .w_full()
                 .h_full()
                 .px(tokens::HAZE_TILE_PADDING)
-                .py(tokens::HAZE_POWER_PADDING)
+                .pt(tokens::HAZE_POWER_PADDING)
+                .pb(tokens::HAZE_POWER_PADDING + tokens::HAZE_PROGRESS_HEIGHT)
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
                 .child(
@@ -113,13 +133,12 @@ fn volume_tile(state: &NotchState) -> El {
                         .gap(tokens::TAB_DOT_GAP)
                         .items_center()
                         .child(
-                            icon(&icons_haze::VOLUME_UP, tokens::HAZE_TILE_GLYPH)
-                                .color(palette.on_selected),
+                            icon(&icons_haze::VOLUME_UP, tokens::HAZE_TILE_GLYPH).color(TILE_INK),
                         )
                         .child(
                             text("Volume")
                                 .font(tokens::HAZE_TILE_TITLE_TEXT)
-                                .color(palette.on_selected),
+                                .color(TILE_INK),
                         ),
                 )
                 .child(
@@ -127,36 +146,43 @@ fn volume_tile(state: &NotchState) -> El {
                         .items_center()
                         .gap(tokens::TAB_DOT_GAP)
                         .child(
-                            text(state.audio.volume_label())
+                            text(value)
                                 .key("audio-volume")
-                                .font(tokens::HAZE_TILE_VALUE_TEXT)
-                                .color(palette.on_selected),
+                                .font(tokens::HAZE_SMALL_VALUE_TEXT)
+                                .color(TILE_INK),
                         )
                         .child(
-                            text(state.audio.state_label())
+                            text(state_label)
                                 .key("audio-state")
                                 .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(palette.on_selected),
+                                .color(TILE_INK.alpha(0.70)),
                         ),
                 ),
         )
+        .child(value_meter(fraction, "volume-fill"))
 }
 
 /// The real brightness tile, or an honest reason when DDC/CI does not answer.
+/// The unavailable face still keeps the bright primary fill; only its copy
+/// lowers to the disabled ink.
 fn brightness_tile(state: &NotchState) -> El {
-    let palette = state.palette();
     if !state.brightness.supported {
         let reason = state
             .brightness
             .reason
             .as_deref()
             .unwrap_or("Not available");
-        return bento(state, "brightness-slider", 1, 1)
-            .padding(tokens::HAZE_TILE_PADDING)
+        return bright_tile(state, "brightness-slider")
+            .role("button")
+            .label_static("Brightness unavailable")
+            .disabled(true)
             .child(
                 col()
+                    .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()
+                    .px(tokens::HAZE_TILE_PADDING)
+                    .py(tokens::HAZE_POWER_PADDING)
                     .justify_center()
                     .gap(tokens::TAB_DOT_GAP)
                     .child(
@@ -165,19 +191,19 @@ fn brightness_tile(state: &NotchState) -> El {
                             .items_center()
                             .child(
                                 icon(&icons_haze::BRIGHTNESS, tokens::HAZE_TILE_GLYPH)
-                                    .color(palette.outline_faint),
+                                    .color(TILE_INK),
                             )
                             .child(
                                 text("Brightness")
                                     .font(tokens::HAZE_TILE_TITLE_TEXT)
-                                    .color(palette.outline_secondary),
+                                    .color(TILE_INK),
                             ),
                     )
                     .child(
                         text(reason.to_string())
                             .key("brightness-note")
                             .font(tokens::HAZE_CAPTION_TEXT)
-                            .color(palette.outline_faint)
+                            .color(TILE_INK.alpha(0.70))
                             .truncate(),
                     ),
             );
@@ -187,7 +213,9 @@ fn brightness_tile(state: &NotchState) -> El {
         Some(percent) => format!("{percent}%"),
         None => String::from("--"),
     };
-    fill_tile(state, "brightness-slider", "brightness-fill", fraction)
+    bright_tile(state, "brightness-slider")
+        .hover(bright_hover(state))
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
@@ -204,7 +232,8 @@ fn brightness_tile(state: &NotchState) -> El {
                 .w_full()
                 .h_full()
                 .px(tokens::HAZE_TILE_PADDING)
-                .py(tokens::HAZE_POWER_PADDING)
+                .pt(tokens::HAZE_POWER_PADDING)
+                .pb(tokens::HAZE_POWER_PADDING + tokens::HAZE_PROGRESS_HEIGHT)
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
                 .child(
@@ -212,25 +241,26 @@ fn brightness_tile(state: &NotchState) -> El {
                         .gap(tokens::TAB_DOT_GAP)
                         .items_center()
                         .child(
-                            icon(&icons_haze::BRIGHTNESS, tokens::HAZE_TILE_GLYPH)
-                                .color(palette.on_selected),
+                            icon(&icons_haze::BRIGHTNESS, tokens::HAZE_TILE_GLYPH).color(TILE_INK),
                         )
                         .child(
                             text("Brightness")
                                 .font(tokens::HAZE_TILE_TITLE_TEXT)
-                                .color(palette.on_selected),
+                                .color(TILE_INK),
                         ),
                 )
                 .child(
                     text(value)
                         .key("brightness-value")
-                        .font(tokens::HAZE_TILE_VALUE_TEXT)
-                        .color(palette.on_selected),
+                        .font(tokens::HAZE_SMALL_VALUE_TEXT)
+                        .color(TILE_INK),
                 ),
         )
+        .child(value_meter(fraction, "brightness-fill"))
 }
 
-/// One 1 x 1 radio tile, or the honest unavailable face when the port is absent.
+/// One bright 1 x 1 radio tile, or the honest unavailable face when the port is
+/// absent.
 fn radio_tile(
     state: &NotchState,
     key: &'static str,
@@ -246,15 +276,8 @@ fn radio_tile(
     let Some(on) = radio_state else {
         return unavailable_tile(state, key, glyph, label);
     };
-    let palette = state.palette();
-    let tint = if on {
-        palette.accent
-    } else {
-        palette.outline_secondary
-    };
-    bento(state, key, 1, 1)
-        .fill(if on { palette.hover } else { palette.raised })
-        .hover(tokens::HAZE_HOVER)
+    bright_tile(state, key)
+        .hover(bright_hover(state))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(radio_label(wifi, on))
@@ -273,36 +296,30 @@ fn radio_tile(
                 .items_center()
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
-                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(tint))
+                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(TILE_INK))
                 .child(
                     text(label)
                         .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(palette.outline),
+                        .color(TILE_INK),
                 )
                 .child(
                     text(if on { "On" } else { "Off" })
                         .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(tint),
+                        .color(TILE_INK.alpha(0.70)),
                 ),
         )
 }
 
 /// The mute tile: the same live endpoint as the volume slab.
 fn mute_tile(state: &NotchState) -> El {
-    let palette = state.palette();
     let muted = state.audio.muted;
     let (glyph, label) = if muted {
         (&icons_haze::MUTE, "Unmute")
     } else {
         (&icons_haze::VOLUME_UP, "Mute")
     };
-    bento(state, "mute-toggle", 1, 1)
-        .fill(if muted {
-            palette.selected
-        } else {
-            palette.raised
-        })
-        .hover(tokens::HAZE_HOVER)
+    bright_tile(state, "mute-toggle")
+        .hover(bright_hover(state))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(label)
@@ -322,20 +339,16 @@ fn mute_tile(state: &NotchState) -> El {
                 .items_center()
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
-                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(if muted {
-                    palette.on_selected
-                } else {
-                    palette.outline
-                }))
+                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(TILE_INK))
                 .child(
                     text(if muted { "Muted" } else { "Sound" })
                         .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(palette.outline),
+                        .color(TILE_INK),
                 )
                 .child(
                     text(state.audio.state_label())
                         .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline_secondary),
+                        .color(TILE_INK.alpha(0.70)),
                 ),
         )
 }
@@ -350,15 +363,14 @@ fn radio_label(wifi: bool, on: bool) -> &'static str {
     }
 }
 
-/// One honest 1 x 1 unavailable toggle.
+/// One honest 1 x 1 unavailable toggle on the bright primary fill.
 fn unavailable_tile(
     state: &NotchState,
     key: &'static str,
     glyph: &'static Icon,
     label: &'static str,
 ) -> El {
-    let palette = state.palette();
-    bento(state, key, 1, 1)
+    bright_tile(state, key)
         .on_background_press(|_s: &mut NotchState| {})
         .role("button")
         .label_static(label)
@@ -370,40 +382,39 @@ fn unavailable_tile(
                 .items_center()
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
-                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(tokens::TEXT_FAINT))
+                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(TILE_INK))
                 .child(
                     text(label)
                         .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(palette.outline_faint),
+                        .color(TILE_INK),
                 )
                 .child(
                     text("Unavailable")
                         .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline_faint),
+                        .color(TILE_INK.alpha(0.70)),
                 ),
         )
 }
 
 /// The Battery readout closes the Controls row.
 fn battery_tile(state: &NotchState) -> El {
-    let palette = state.palette();
-    bento(state, "qs-battery", 1, 1).child(
+    bright_tile(state, "qs-battery").child(
         col()
             .w_full()
             .h_full()
             .items_center()
             .justify_center()
             .gap(tokens::TAB_DOT_GAP)
-            .child(icon(&icons_haze::BATTERY, tokens::HAZE_TILE_GLYPH).color(tokens::ACCENT_GREEN))
+            .child(icon(&icons_haze::BATTERY, tokens::HAZE_TILE_GLYPH).color(TILE_INK))
             .child(
                 text("Battery")
                     .font(tokens::HAZE_TILE_TITLE_TEXT)
-                    .color(palette.outline),
+                    .color(TILE_INK),
             )
             .child(
                 text(state.system.battery_label())
                     .font(tokens::HAZE_CAPTION_TEXT)
-                    .color(palette.outline_secondary)
+                    .color(TILE_INK.alpha(0.70))
                     .truncate(),
             ),
     )
