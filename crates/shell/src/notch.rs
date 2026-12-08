@@ -16,6 +16,7 @@ use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{
@@ -402,6 +403,10 @@ pub struct NotchState {
     pub notifications: crate::panel::notifications::NotificationFeed,
     /// Whether the Notifications tab shows wall-clock times instead of ages.
     pub notifications_clock_times: bool,
+    /// Forwards notification refreshes to the worker; `None` in headless runs.
+    pub notifications_tx: Option<Sender<NotificationCommand>>,
+    /// Clock time of the next notification refresh; `0.0` refreshes on the first poll.
+    pub notifications_next_refresh: f64,
     /// The in-progress text in the Nothing footer name plate.
     pub nothing_name: TextEdit,
     /// Whether the Nothing footer name plate is in edit mode.
@@ -481,6 +486,8 @@ impl Default for NotchState {
             calls: crate::panel::calls::CallsState::default(),
             notifications: crate::panel::notifications::NotificationFeed::default(),
             notifications_clock_times: false,
+            notifications_tx: None,
+            notifications_next_refresh: 0.0,
             nothing_name: TextEdit::default(),
             nothing_name_editing: false,
             settings: Settings::default(),
@@ -735,6 +742,15 @@ impl NotchState {
         self.media_scrub = None;
     }
 
+    /// Apply one notification snapshot, reusing app-logo uploads by buffer.
+    ///
+    /// The platform shares one `Arc` per app logo, so a repeat refresh uploads
+    /// nothing. Denied or unspecified access keeps the exact reason for the
+    /// panel's honest empty state. Returns whether a visible row changed.
+    pub fn apply_notifications(&mut self, snapshot: NotificationSnapshot) -> bool {
+        self.notifications.apply(snapshot, self.art_cache.as_ref())
+    }
+
     /// Record the system battery for the iOS collapsed bar.
     ///
     /// Called on the clock's minute wake, so the bar never samples the battery
@@ -935,6 +951,23 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_secs_f64(
             (state.media_next_refresh - t).max(0.001),
         ));
+    }
+    let notifications_open =
+        state.visibility == Visibility::Open && state.panel == PanelTab::Notifications;
+    if notifications_open && let Some(notifications_tx) = &state.notifications_tx {
+        if t >= state.notifications_next_refresh {
+            // The worker may have exited; the last snapshot still stands.
+            let _ = notifications_tx.send(NotificationCommand::Refresh);
+            state.notifications_next_refresh = t + 2.0;
+        }
+        tx.wake_after(Duration::from_secs_f64(
+            (state.notifications_next_refresh - t).max(0.001),
+        ));
+    }
+    if !notifications_open {
+        // Leaving the bell marks its rows read, so the rail badge counts only
+        // notifications that arrived since the last visit.
+        changed |= state.notifications.mark_all_seen();
     }
     if state.visibility == Visibility::Open && state.panel == PanelTab::System {
         if t >= state.system_next_sample {
@@ -1553,6 +1586,13 @@ fn nothing_collapsed(state: &mut NotchState) {
     state.settings.accent_source = AccentSource::Windows;
 }
 
+/// The honest reason shown by the headless notification scenes.
+///
+/// No worker runs in a snapshot render, so the scene shows the denied state
+/// instead of a fabricated list.
+const HEADLESS_NOTIFICATIONS: &str =
+    "Windows notification access is unavailable in this headless scene";
+
 /// The Rune application specification, including every snapshot scene.
 pub fn app_spec() -> AppSpec<NotchState> {
     AppSpec {
@@ -1906,8 +1946,11 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Open;
                 s.pinned = false;
                 s.panel = PanelTab::Notifications;
-                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications =
+                    crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
                 s.notifications_clock_times = false;
+                s.notifications_tx = None;
+                s.notifications_next_refresh = 0.0;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -1916,8 +1959,11 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.visibility = Visibility::Open;
                 s.pinned = false;
                 s.panel = PanelTab::Notifications;
-                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications =
+                    crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
                 s.notifications_clock_times = false;
+                s.notifications_tx = None;
+                s.notifications_next_refresh = 0.0;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
@@ -2003,8 +2049,11 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-notifications-material", |s| {
                 material_scene(s, PanelTab::Notifications);
-                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications =
+                    crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
                 s.notifications_clock_times = false;
+                s.notifications_tx = None;
+                s.notifications_next_refresh = 0.0;
             }),
             // Haze bento skin scenes. The iOS and Material scenes above keep
             // their exact bytes; these set the Haze theme explicitly.
@@ -2111,8 +2160,11 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-notifications-haze", |s| {
                 haze_scene(s, PanelTab::Notifications);
-                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications =
+                    crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
                 s.notifications_clock_times = false;
+                s.notifications_tx = None;
+                s.notifications_next_refresh = 0.0;
             }),
             // Nothing skin scenes. The iOS, Material and Haze scenes above keep
             // their exact bytes; these set the Nothing theme explicitly.
@@ -2220,8 +2272,11 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-notifications-nothing", |s| {
                 nothing_scene(s, PanelTab::Notifications);
-                s.notifications = crate::panel::notifications::NotificationFeed::default();
+                s.notifications =
+                    crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
                 s.notifications_clock_times = false;
+                s.notifications_tx = None;
+                s.notifications_next_refresh = 0.0;
             }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
@@ -4578,19 +4633,22 @@ mod tests {
         std::sync::mpsc::Receiver<MediaCommand>,
         std::sync::mpsc::Receiver<AudioCommand>,
         std::sync::mpsc::Receiver<BrightnessCommand>,
+        std::sync::mpsc::Receiver<NotificationCommand>,
     ) {
         let (media_tx, media_rx) = std::sync::mpsc::channel();
         let (audio_tx, audio_rx) = std::sync::mpsc::channel();
         let (brightness_tx, brightness_rx) = std::sync::mpsc::channel();
+        let (notifications_tx, notifications_rx) = std::sync::mpsc::channel();
         let state = NotchState {
             visibility,
             panel,
             media_tx: Some(media_tx),
             audio_tx: Some(audio_tx),
             brightness_tx: Some(brightness_tx),
+            notifications_tx: Some(notifications_tx),
             ..Default::default()
         };
-        (state, media_rx, audio_rx, brightness_rx)
+        (state, media_rx, audio_rx, brightness_rx, notifications_rx)
     }
 
     #[test]
@@ -4601,7 +4659,7 @@ mod tests {
             PanelTab::Controls,
             PanelTab::Calls,
         ] {
-            let (mut state, media_rx, audio_rx, brightness_rx) =
+            let (mut state, media_rx, audio_rx, brightness_rx, notifications_rx) =
                 reader_state(Visibility::Collapsed, panel);
             let mut tx = Tx::default();
             poll(&mut state, 0.0, &mut tx);
@@ -4618,6 +4676,10 @@ mod tests {
                 brightness_rx.try_recv().is_err(),
                 "{panel:?} collapsed must not wake the brightness worker"
             );
+            assert!(
+                notifications_rx.try_recv().is_err(),
+                "{panel:?} collapsed must not wake the notification worker"
+            );
             assert_eq!(
                 state.media_next_refresh, 0.0,
                 "{panel:?} collapsed must not move the media deadline"
@@ -4629,6 +4691,10 @@ mod tests {
             assert_eq!(
                 state.brightness_next_refresh, 0.0,
                 "{panel:?} collapsed must not move the brightness deadline"
+            );
+            assert_eq!(
+                state.notifications_next_refresh, 0.0,
+                "{panel:?} collapsed must not move the notification deadline"
             );
             assert_eq!(
                 state.system_next_sample, 0.0,
@@ -4647,7 +4713,7 @@ mod tests {
 
     #[test]
     fn open_tabs_send_the_expected_reader_command() {
-        let (mut state, media_rx, _, _) = reader_state(Visibility::Open, PanelTab::Media);
+        let (mut state, media_rx, _, _, _) = reader_state(Visibility::Open, PanelTab::Media);
         let mut tx = Tx::default();
         poll(&mut state, 0.0, &mut tx);
         assert_eq!(
@@ -4661,7 +4727,7 @@ mod tests {
         );
         assert_eq!(state.media_next_refresh, 1.0);
 
-        let (mut state, _, audio_rx, brightness_rx) =
+        let (mut state, _, audio_rx, brightness_rx, _) =
             reader_state(Visibility::Open, PanelTab::Controls);
         let mut tx = Tx::default();
         poll(&mut state, 0.0, &mut tx);
@@ -4688,7 +4754,7 @@ mod tests {
 
         // Calls reads the same real output endpoint once a second, but never
         // wakes the brightness worker.
-        let (mut state, media_rx, audio_rx, brightness_rx) =
+        let (mut state, media_rx, audio_rx, brightness_rx, _) =
             reader_state(Visibility::Open, PanelTab::Calls);
         let mut tx = Tx::default();
         poll(&mut state, 0.0, &mut tx);
@@ -4703,7 +4769,7 @@ mod tests {
             "the Calls tab must not wake the media or brightness worker"
         );
 
-        let (mut state, media_rx, audio_rx, brightness_rx) =
+        let (mut state, media_rx, audio_rx, brightness_rx, _) =
             reader_state(Visibility::Open, PanelTab::System);
         let mut tx = Tx::default();
         poll(&mut state, 0.0, &mut tx);
@@ -4721,8 +4787,60 @@ mod tests {
     }
 
     #[test]
+    fn only_the_open_notifications_tab_refreshes_the_notification_worker() {
+        let (mut state, _, _, _, notifications_rx) =
+            reader_state(Visibility::Open, PanelTab::Notifications);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            notifications_rx.try_recv(),
+            Ok(NotificationCommand::Refresh),
+            "the open Notifications tab refreshes once"
+        );
+        assert!(
+            notifications_rx.try_recv().is_err(),
+            "one poll sends one notification refresh"
+        );
+        assert_eq!(state.notifications_next_refresh, 2.0);
+
+        let (mut state, _, _, _, notifications_rx) =
+            reader_state(Visibility::Open, PanelTab::Timer);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert!(
+            notifications_rx.try_recv().is_err(),
+            "another open tab must not wake the notification worker"
+        );
+        assert_eq!(state.notifications_next_refresh, 0.0);
+    }
+
+    #[test]
+    fn leaving_the_notifications_tab_marks_rows_read() {
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Notifications,
+            ..Default::default()
+        };
+        state
+            .notifications
+            .push(crate::panel::notifications::NotificationEntry::new(
+                9,
+                "App",
+                "Title",
+                "Body",
+                60,
+                String::from("14:32"),
+            ));
+        assert_eq!(state.notifications.unread_count(), 1);
+        state.panel = PanelTab::Timer;
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(state.notifications.unread_count(), 0);
+    }
+
+    #[test]
     fn a_pending_scrub_suppresses_the_media_refresh() {
-        let (mut state, media_rx, _, _) = reader_state(Visibility::Open, PanelTab::Media);
+        let (mut state, media_rx, _, _, _) = reader_state(Visibility::Open, PanelTab::Media);
         state.media_scrub = Some(0.5);
         let mut tx = Tx::default();
         poll(&mut state, 0.0, &mut tx);

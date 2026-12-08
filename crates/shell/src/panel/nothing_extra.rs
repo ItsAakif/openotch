@@ -452,6 +452,9 @@ fn link_editor(state: &NotchState) -> El {
 
 /// The Notifications tab: the clock-times hairline switch and the row list.
 fn notifications(state: &NotchState) -> El {
+    if let Some((title, hint)) = crate::panel::notifications::unavailable_copy(state) {
+        return empty(state, &icons_nothing::BELL, title.to_uppercase(), hint);
+    }
     if state.notifications.is_empty() {
         return empty(
             state,

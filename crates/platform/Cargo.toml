@@ -49,13 +49,18 @@ windows-sys = { version = "0.61", features = [
 # Launch at login writes the current user's Run value through the registry
 # module. The brightness worker adds the WMI locator/service and method objects
 # plus `VARIANT` input parameters (Wmi + Ole) for the internal-panel fallback.
+# The notification worker adds the WinRT user notification listener, its app
+# metadata (`ApplicationModel`) and toast text bindings.
 windows = { version = "0.62", features = [
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
+    "ApplicationModel",
     "Devices_Radios",
     "Foundation",
     "Graphics_Imaging",
     "Media_Control",
     "Storage_Streams",
+    "UI_Notifications",
+    "UI_Notifications_Management",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",

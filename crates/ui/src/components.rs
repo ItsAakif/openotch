@@ -354,8 +354,8 @@ pub fn dashed_card() -> El {
 pub fn empty_card(
     glyph: &'static Icon,
     tint: Color,
-    title: &'static str,
-    hint: &'static str,
+    title: impl Into<String>,
+    hint: impl Into<String>,
 ) -> El {
     dashed_card().w_full().grow(1.0).center().child(
         col()

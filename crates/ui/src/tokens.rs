@@ -620,6 +620,18 @@ pub const TAB_DOT_SIZE: f32 = 3.0;
 pub const TAB_DOT_BOTTOM: f32 = 2.0;
 /// Gap between a tab glyph and its dot in points.
 pub const TAB_DOT_GAP: f32 = 2.0;
+/// Height of the unread-count badge on the notification rail target.
+pub const NOTIFICATION_BADGE_HEIGHT: f32 = 14.0;
+/// Minimum width of the unread-count badge, keeping one digit circular.
+pub const NOTIFICATION_BADGE_MIN_WIDTH: f32 = 14.0;
+/// Horizontal padding inside a two-digit unread badge.
+pub const NOTIFICATION_BADGE_PADDING: f32 = 4.0;
+/// Inset of the unread badge from the rail target's top-right corner.
+pub const NOTIFICATION_BADGE_INSET: f32 = 1.0;
+/// Corner radius of the unread badge; fully round at the 14 pt height.
+pub const NOTIFICATION_BADGE_RADIUS: f32 = 7.0;
+/// The unread-count label: 9 pt Geist Mono at 600 weight for tabular digits.
+pub const NOTIFICATION_BADGE_TEXT: TextStyle = TextStyle::new(9.0, 600.0).mono();
 
 /// Width of one iOS rail target in points.
 ///
@@ -884,6 +896,12 @@ pub const LIST_ROW_INSET: f32 = 2.0;
 pub const LIST_ROW_IMAGE_PADDING: f32 = 2.0;
 /// Corner radius of a clipboard list row in points.
 pub const LIST_ROW_RADIUS: f32 = 10.0;
+/// Height of one notification row in points: enough for two body lines.
+pub const NOTIFICATION_ROW_HEIGHT: f32 = 44.0;
+/// Size of an app icon or initial badge in a notification row.
+pub const NOTIFICATION_ICON_SIZE: f32 = 28.0;
+/// Corner radius of a notification app icon or initial badge.
+pub const NOTIFICATION_ICON_RADIUS: f32 = 8.0;
 /// Corner radius of a clipboard list chip in points.
 pub const CHIP_RADIUS: f32 = 6.0;
 

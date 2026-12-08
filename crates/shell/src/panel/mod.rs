@@ -191,8 +191,8 @@ pub(super) fn empty_state(
     state: &NotchState,
     glyph: &'static Icon,
     tint: Color,
-    title: &'static str,
-    hint: &'static str,
+    title: impl Into<String>,
+    hint: impl Into<String>,
 ) -> El {
     let palette = state.palette();
     if !palette.no_border {
@@ -472,7 +472,7 @@ pub(super) fn shared_rail(
             RAIL_SHORT[index],
             name,
             tab,
-            state.panel == tab,
+            state,
             style,
         ));
     }
@@ -505,9 +505,15 @@ fn rail_tab(
     short: &'static str,
     name: &'static str,
     tab: PanelTab,
-    selected: bool,
+    state: &NotchState,
     style: RailStyle,
 ) -> El {
+    let selected = state.panel == tab;
+    let unread = if tab == PanelTab::Notifications {
+        state.notifications.unread_count()
+    } else {
+        0
+    };
     let fill = if selected {
         style.selected_fill
     } else {
@@ -576,7 +582,41 @@ fn rail_tab(
         };
         content = content.child(underline);
     }
+    if unread > 0 {
+        button = button.child(unread_badge(unread, style.width));
+    }
     button.child(content)
+}
+
+/// The unread-count badge at the rail target's top-right corner.
+fn unread_badge(count: usize, target_width: f32) -> El {
+    let label = if count > 9 {
+        String::from("9+")
+    } else {
+        count.to_string()
+    };
+    el().key("tab-notifications-badge")
+        .size(
+            tokens::NOTIFICATION_BADGE_MIN_WIDTH,
+            tokens::NOTIFICATION_BADGE_HEIGHT,
+        )
+        .radius(tokens::NOTIFICATION_BADGE_RADIUS)
+        // Red reads as an alert on every theme, including an accent-filled
+        // selected target where the theme accent would disappear.
+        .fill(tokens::ACCENT_RED)
+        .center()
+        .absolute(
+            target_width
+                - tokens::NOTIFICATION_BADGE_MIN_WIDTH
+                - tokens::NOTIFICATION_BADGE_INSET,
+            tokens::NOTIFICATION_BADGE_INSET,
+        )
+        .child(
+            text(label)
+                .key("tab-notifications-badge-count")
+                .font(tokens::NOTIFICATION_BADGE_TEXT)
+                .color(tokens::PILL_BONE),
+        )
 }
 
 /// The gear at the right end of the rail: the same target size as a tab, with

@@ -138,8 +138,8 @@ pub(super) fn dot_meter(fraction: f32, accent: Option<Color>) -> El {
 pub(super) fn empty(
     state: &NotchState,
     glyph: &'static Icon,
-    title: &'static str,
-    hint: &'static str,
+    title: impl Into<String>,
+    hint: impl Into<String>,
 ) -> El {
     let palette = state.palette();
     squircle("nothing-empty", tokens::NOTHING_TILE_HEIGHT)

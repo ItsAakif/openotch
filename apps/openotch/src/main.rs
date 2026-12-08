@@ -18,7 +18,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use openotch_platform::instance;
-use openotch_platform::{accent, appbar, audio, brightness, clipboard, media, radios, store};
+use openotch_platform::{
+    accent, appbar, audio, brightness, clipboard, media, notifications, radios, store,
+};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, Surface, Visibility, app_spec,
@@ -395,6 +397,15 @@ fn live_window(
             None
         }
     };
+    // Live-only toast-notification worker. Headless runs start nothing, so a
+    // snapshot never requests Windows notification access.
+    let notification_service = match notifications::NotificationService::start() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: notification service unavailable: {error}");
+            None
+        }
+    };
     // Live-only output mute worker. Headless runs start nothing, so snapshots
     // stay deterministic and no test touches the real endpoint.
     let audio_service = match audio::AudioService::start() {
@@ -447,6 +458,7 @@ fn live_window(
         audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
         brightness_tx: brightness_service.as_ref().map(|(tx, _)| tx.clone()),
         radios_tx: radio_service.as_ref().map(|(tx, _)| tx.clone()),
+        notifications_tx: notification_service.as_ref().map(|(tx, _)| tx.clone()),
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
         clipboard_copy_tx,
@@ -497,6 +509,9 @@ fn live_window(
     }
     if let Some((_command_tx, snapshots)) = radio_service {
         shell_integration::install_radios(overlay.clone(), snapshots);
+    }
+    if let Some((_command_tx, snapshots)) = notification_service {
+        shell_integration::install_notifications(overlay.clone(), snapshots);
     }
 
     // The separate settings window is created on first request - a tray click,

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
+use openotch_platform::notifications::NotificationSnapshot;
 use openotch_platform::radios::RadioSnapshot;
 use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
@@ -438,6 +439,29 @@ pub fn install_radios(overlay: OverlayHandle<NotchState>, snapshots: Receiver<Ra
         });
     if let Err(error) = spawned {
         eprintln!("openotch: radios apply thread unavailable: {error}");
+    }
+}
+
+/// Forward toast-notification snapshots from the worker into the overlay.
+///
+/// The worker owns the blocking WinRT calls and the access request; this thread
+/// only hands each snapshot to the overlay, so the UI thread never touches
+/// WinRT. `overlay.update` wakes the view; the shell maps rows and icons.
+pub fn install_notifications(
+    overlay: OverlayHandle<NotchState>,
+    snapshots: Receiver<NotificationSnapshot>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-notifications-apply"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |s, _| {
+                    s.apply_notifications(snapshot);
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: notification apply thread unavailable: {error}");
     }
 }
 

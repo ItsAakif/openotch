@@ -88,8 +88,8 @@ pub(super) fn bento(state: &NotchState, key: impl Into<String>, columns: u16, ro
 pub(super) fn empty(
     state: &NotchState,
     glyph: &'static Icon,
-    title: &'static str,
-    hint: &'static str,
+    title: impl Into<String>,
+    hint: impl Into<String>,
 ) -> El {
     let palette = state.palette();
     bento(state, "haze-empty", BENTO_COLUMNS, 2).center().child(

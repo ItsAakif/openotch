@@ -14,7 +14,8 @@
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
-//! accent reader returns the current Windows accent colour.
+//! accent reader returns the current Windows accent colour; the notification
+//! worker reads Windows toast notifications when the user grants access.
 
 #![deny(unsafe_code)]
 
@@ -27,6 +28,7 @@ pub mod clock;
 pub mod foreground;
 pub mod instance;
 pub mod media;
+pub mod notifications;
 pub mod paths;
 pub mod radios;
 pub mod startup;

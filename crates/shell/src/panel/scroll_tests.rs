@@ -25,12 +25,14 @@ fn element(rt: &Runtime<NotchState>, key: &str) -> openotch_ui::rune::ElementInf
 fn filled_notifications() -> NotificationFeed {
     let mut feed = NotificationFeed::default();
     for index in 0..18 {
-        feed.push(NotificationEntry {
-            title: format!("Alert {index}"),
-            detail: String::from("Detail"),
-            age_minutes: index,
-            clock: String::from("14:32"),
-        });
+        feed.push(NotificationEntry::new(
+            index,
+            "App",
+            format!("Alert {index}"),
+            String::from("Detail"),
+            u64::from(index) * 60,
+            String::from("14:32"),
+        ));
     }
     feed
 }

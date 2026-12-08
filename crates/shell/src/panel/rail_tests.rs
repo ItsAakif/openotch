@@ -385,12 +385,14 @@ fn ios_notifications_tab_is_empty_and_the_clock_toggle_switches() {
     };
     state
         .notifications
-        .push(crate::panel::notifications::NotificationEntry {
-            title: String::from("Build finished"),
-            detail: String::from("Openotch release"),
-            age_minutes: 22,
-            clock: String::from("14:32"),
-        });
+        .push(crate::panel::notifications::NotificationEntry::new(
+            1,
+            "Build",
+            "Build finished",
+            "Openotch release",
+            22 * 60,
+            String::from("14:32"),
+        ));
     let rt = render(state.clone());
     assert_eq!(
         element(&rt, "notification-time-0").text.as_deref(),
@@ -401,6 +403,53 @@ fn ios_notifications_tab_is_empty_and_the_clock_toggle_switches() {
     assert_eq!(
         element(&rt, "notification-time-0").text.as_deref(),
         Some("14:32")
+    );
+}
+
+#[test]
+fn the_bell_tab_shows_an_unread_count_and_caps_at_nine_plus() {
+    let mut state = NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Notifications,
+        ..Default::default()
+    };
+    state
+        .notifications
+        .push(crate::panel::notifications::NotificationEntry::new(
+            1,
+            "App",
+            "One",
+            "Body",
+            60,
+            String::from("14:32"),
+        ));
+    let rt = render(state.clone());
+    assert_eq!(
+        element(&rt, "tab-notifications-badge-count")
+            .text
+            .as_deref(),
+        Some("1")
+    );
+
+    for id in 2..=12 {
+        state
+            .notifications
+            .push(crate::panel::notifications::NotificationEntry::new(
+                id,
+                "App",
+                "Many",
+                "Body",
+                60,
+                String::from("14:32"),
+            ));
+    }
+    let rt = render(state);
+    assert_eq!(
+        element(&rt, "tab-notifications-badge-count")
+            .text
+            .as_deref(),
+        Some("9+"),
+        "more than nine unread notifications show a capped badge"
     );
 }
 

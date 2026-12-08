@@ -490,6 +490,9 @@ fn link_tint(index: usize) -> openotch_ui::rune::Color {
 
 /// The Notifications tab: the clock-times switch and the bounded row list.
 fn notifications(state: &NotchState) -> El {
+    if let Some((title, hint)) = crate::panel::notifications::unavailable_copy(state) {
+        return empty(state, &icons_haze::BELL, title, hint);
+    }
     if state.notifications.is_empty() {
         return empty(
             state,
