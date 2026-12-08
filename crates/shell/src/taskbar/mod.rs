@@ -1,0 +1,176 @@
+//! The floating bottom bar: a second, augmenting surface (ADR-0002 Stage B).
+//!
+//! The native taskbar is untouched. This slice owns the bar's one visibility
+//! state machine, its pinned-first app model, four theme views (iOS, Material,
+//! Haze and Nothing), the deterministic snapshot scenes and the minute clock.
+//! The view is pure: it reads state and returns an element tree with no I/O and
+//! no Win32 call. Activation is a short worker command, exactly as the panel's
+//! Apps tab does it.
+
+use std::sync::mpsc::{Sender, SyncSender};
+
+use openotch_platform::clock;
+use openotch_platform::taskbar::AppsCommand;
+use openotch_ui::rune::{Color, Tx, is_headless};
+use openotch_ui::theme::{Theme, ThemeTokens};
+use openotch_ui::tokens;
+
+pub mod model;
+pub mod scenes;
+mod state;
+#[cfg(test)]
+mod tests;
+mod view;
+
+pub use model::BarApps;
+pub use scenes::app_spec;
+pub use state::{Event, State, step};
+pub use view::view;
+
+/// A native shell action the bar can ask for; Start opens the app list and
+/// Search opens the native search surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellAction {
+    /// The native shell's app folder (the Start affordance).
+    Start,
+    /// The native shell's search surface.
+    Search,
+}
+
+/// Everything the bar view and poll read.
+#[derive(Clone)]
+pub struct BarState {
+    /// Hidden, interactive or peeked.
+    pub visibility: State,
+    /// Which of the four theme views draws the bar.
+    pub theme: Theme,
+    /// The live accent for underlines and Start glyphs.
+    pub accent: Color,
+    /// Whether leaving the bar rests it in peek.
+    pub auto_hide: bool,
+    /// Whether motion is instant.
+    pub reduce_motion: bool,
+    /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
+    pub acrylic: bool,
+    /// The app roster and uploaded icons.
+    pub apps: BarApps,
+    /// Forwards refresh and activation commands to the app worker.
+    pub apps_tx: Option<SyncSender<AppsCommand>>,
+    /// Forwards Start/Search to the native shell worker.
+    pub shell_tx: Option<Sender<ShellAction>>,
+    /// The 12-hour clock label.
+    pub clock_label: String,
+    /// The same time with an AM/PM suffix for the iOS tray.
+    pub clock_ampm: String,
+    /// The local date under the clock.
+    pub date_label: String,
+    /// Packed `hour << 8 | minute`; `u16::MAX` forces the first poll to read.
+    pub clock_hhmm: u16,
+    /// The hovered app index, used for the magnify scale.
+    pub hovered: Option<usize>,
+    /// The last honest failure shown by the view.
+    pub notice: Option<String>,
+    /// Space below the body inside the window. The live Edge overlay supplies
+    /// its own margin, so this stays zero; headless scenes place the bar inside
+    /// the full display with the same margin.
+    pub edge_inset: f32,
+}
+
+impl Default for BarState {
+    fn default() -> Self {
+        Self {
+            visibility: State::default(),
+            theme: Theme::Ios,
+            accent: tokens::ACCENT_CYAN,
+            auto_hide: false,
+            reduce_motion: false,
+            acrylic: false,
+            apps: BarApps::default(),
+            apps_tx: None,
+            shell_tx: None,
+            clock_label: String::from("9:41"),
+            clock_ampm: String::from("9:41 AM"),
+            date_label: String::from("Sunday, December 6"),
+            clock_hhmm: u16::MAX,
+            hovered: None,
+            notice: None,
+            edge_inset: 0.0,
+        }
+    }
+}
+
+impl BarState {
+    /// The theme tokens for the bar's live accent.
+    #[must_use]
+    pub fn tokens(&self) -> ThemeTokens {
+        ThemeTokens::for_accent(self.theme, self.accent, false)
+    }
+
+    /// Whether the bar paints a surface at all.
+    #[must_use]
+    pub fn visible(&self) -> bool {
+        self.visibility != State::Off
+    }
+
+    /// Point the clock at `hour:minute` and report whether the visible text
+    /// changed. A repeated minute allocates nothing.
+    pub fn set_clock(&mut self, hour: u8, minute: u8) -> bool {
+        let packed = (u16::from(hour) << 8) | u16::from(minute);
+        if self.clock_hhmm == packed {
+            return false;
+        }
+        let label = clock::format_hhmm(hour, minute);
+        let changed = label != self.clock_label;
+        self.clock_label = label;
+        self.clock_ampm = clock::format_hm_ampm(hour, minute);
+        self.clock_hhmm = packed;
+        changed
+    }
+}
+
+/// Read the local clock once a minute and ask for the app roster once.
+///
+/// A hidden bar returns before reading anything and arms no wake, so idle means
+/// zero frames and zero worker traffic. A visible bar wakes on the next whole
+/// minute, never on a fixed polling grid, and asks the app worker once per
+/// showing.
+pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
+    if is_headless() {
+        return false;
+    }
+    if !state.visible() {
+        // A hidden bar arms no wake and forgets the last showing, so the next
+        // show asks the worker exactly once more.
+        state.apps.requested = false;
+        state.hovered = None;
+        return false;
+    }
+    let (hour, minute, second) = clock::now_hms();
+    let mut changed = state.set_clock(hour, minute);
+    if changed {
+        state.date_label = clock::today_label();
+    }
+    if !state.apps.requested {
+        state.apps.requested = true;
+        match &state.apps_tx {
+            Some(apps_tx) => {
+                if apps_tx.send(AppsCommand::Refresh).is_err() {
+                    changed |= state.apps.set_unavailable("The app worker has stopped");
+                }
+            }
+            None if state.apps.snapshot.is_empty() && state.apps.snapshot.unavailable.is_none() => {
+                changed |= state
+                    .apps
+                    .set_unavailable("App enumeration is unavailable in this run");
+            }
+            None => {}
+        }
+    }
+    let wait_seconds = if second == 0 {
+        60
+    } else {
+        60 - u64::from(second)
+    };
+    tx.wake_after(std::time::Duration::from_secs(wait_seconds));
+    changed
+}

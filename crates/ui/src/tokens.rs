@@ -1632,6 +1632,206 @@ pub const NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0).mono();
 /// Nothing caption and status: 9 pt Geist Mono at 500 weight.
 pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
+// ---------------------------------------------------------------------------
+// Bottom bar (ADR-0002 Stage B)
+// ---------------------------------------------------------------------------
+//
+// The floating bar is a second surface that augments the native taskbar. Every
+// value below is measured from the four reference languages (Material, Haze,
+// iOS, Nothing): a 44-52 pt body, 24-26 pt icons, 10-23 pt radii and a glass
+// rim. The native taskbar stays untouched.
+
+/// Widest floating body; Material fills it, the other themes centre inside it.
+pub const BAR_WIDTH: f32 = 720.0;
+/// Tallest body across the four themes; the overlay is created at this size.
+pub const BAR_MAX_HEIGHT: f32 = 52.0;
+/// Distance from the work-area bottom edge to the floating body.
+pub const BAR_BOTTOM_MARGIN: f32 = 10.0;
+/// Inner gutter of a bar body or a nested segment.
+pub const BAR_PADDING: f32 = 6.0;
+/// Gap between the bar's pill clusters.
+pub const BAR_GAP: f32 = 8.0;
+/// Gap between app targets inside one cluster.
+pub const BAR_ITEM_GAP: f32 = 4.0;
+/// Vertical gap between an app tile and its name or underline.
+pub const BAR_LABEL_GAP: f32 = 2.0;
+/// Hairline divider width between Haze segments.
+pub const BAR_DIVIDER_WIDTH: f32 = 1.0;
+/// Running-state dot diameter.
+pub const BAR_DOT: f32 = 4.0;
+/// Active-app underline width.
+pub const BAR_UNDERLINE_WIDTH: f32 = 14.0;
+/// Active-app underline height.
+pub const BAR_UNDERLINE_HEIGHT: f32 = 2.0;
+/// Distance from the app target's bottom edge to its underline.
+pub const BAR_UNDERLINE_INSET: f32 = 3.0;
+/// Hover magnify factor for one app target.
+pub const BAR_MAGNIFY: f32 = 1.12;
+/// Opacity of a peeked (auto-hidden) bar.
+pub const BAR_PEEK_OPACITY: f32 = 0.62;
+/// Logical thickness reserved from the work area when the bar reserves space.
+pub const BAR_APPBAR_THICKNESS: f32 = 60.0;
+
+/// iOS body height: a 46 pt floating capsule.
+pub const BAR_IOS_HEIGHT: f32 = 46.0;
+/// iOS body radius: a 23 pt capsule.
+pub const BAR_IOS_RADIUS: f32 = 23.0;
+/// iOS app target: a 38 pt square.
+pub const BAR_IOS_TILE: f32 = 38.0;
+/// iOS app-target radius.
+pub const BAR_IOS_TILE_RADIUS: f32 = 19.0;
+/// iOS program icon size.
+pub const BAR_IOS_ICON: f32 = 24.0;
+
+/// Material body height: a 52 pt bar.
+pub const BAR_MATERIAL_HEIGHT: f32 = 52.0;
+/// Material body radius: a 20 pt rounded bar.
+pub const BAR_MATERIAL_RADIUS: f32 = 20.0;
+/// Material nested-pill radius.
+pub const BAR_MATERIAL_SEGMENT_RADIUS: f32 = 16.0;
+/// Material app target: a 40 pt square.
+pub const BAR_MATERIAL_TILE: f32 = 40.0;
+/// Material app-target radius.
+pub const BAR_MATERIAL_TILE_RADIUS: f32 = 12.0;
+/// Material program icon size.
+pub const BAR_MATERIAL_ICON: f32 = 26.0;
+
+/// Haze body height: a 48 pt flat pill.
+pub const BAR_HAZE_HEIGHT: f32 = 48.0;
+/// Haze body radius: a 10 pt boxy pill.
+pub const BAR_HAZE_RADIUS: f32 = 10.0;
+/// Haze coloured app tile: a 32 pt square.
+pub const BAR_HAZE_TILE: f32 = 32.0;
+/// Haze app-tile radius.
+pub const BAR_HAZE_TILE_RADIUS: f32 = 8.0;
+/// Haze program icon size.
+pub const BAR_HAZE_ICON: f32 = 26.0;
+
+/// Nothing body height: a 44 pt row of chips.
+pub const BAR_NOTHING_HEIGHT: f32 = 44.0;
+/// Nothing chip radius.
+pub const BAR_NOTHING_RADIUS: f32 = 14.0;
+/// Nothing chip height: a 32 pt black chip.
+pub const BAR_NOTHING_CHIP: f32 = 32.0;
+/// Nothing chip radius.
+pub const BAR_NOTHING_CHIP_RADIUS: f32 = 12.0;
+/// Nothing monochrome glyph size.
+pub const BAR_NOTHING_ICON: f32 = 24.0;
+
+/// Monogram fallback radius as a fraction of the icon slot.
+pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
+
+/// The system glyph size in a bar target (Start, Search).
+pub const BAR_SYSTEM_GLYPH: f32 = 18.0;
+/// Width of one system target.
+pub const BAR_SYSTEM_TARGET: f32 = 36.0;
+
+/// iOS glass body: `#0B0B0C` at 74% over the desktop, no blur.
+pub const BAR_GLASS_BODY: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.74,
+};
+/// The same body at 35% for the opt-in acrylic path, where DWM blurs behind it.
+pub const BAR_ACRYLIC_BODY: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.35,
+};
+/// iOS glass rim: primary text at 22% alpha, a 1 pt bone edge.
+pub const BAR_GLASS_RIM: Color = Color {
+    r: 0.863_157_2,
+    g: 0.846_873_2,
+    b: 0.806_952_3,
+    a: 0.22,
+};
+/// Width of the glass rim in points.
+pub const BAR_GLASS_RIM_WIDTH: f32 = 1.0;
+
+/// Inner padding of a tray or clock cluster.
+pub const BAR_TRAY_PADDING: f32 = 12.0;
+/// Gap inside a tray cluster.
+pub const BAR_TRAY_GAP: f32 = 10.0;
+/// Inner padding of a nested Material pill.
+pub const BAR_NESTED_PADDING: f32 = 4.0;
+/// Widest app strip before it scrolls.
+pub const BAR_APPS_MAX_WIDTH: f32 = 460.0;
+/// Smallest gap between a pinned group and the running group.
+pub const BAR_PINNED_DIVIDER_HEIGHT: f32 = 20.0;
+/// iOS glass raised fill (app target): the Black raised at 80%.
+pub const BAR_GLASS_RAISED: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_286_5,
+    a: 0.80,
+};
+
+/// Material tonal body: `#05090B` at 96% so the desktop reads through faintly.
+pub const BAR_MATERIAL_BODY: Color = Color {
+    r: 0.001_517_4,
+    g: 0.002_712_4,
+    b: 0.003_676_5,
+    a: 0.96,
+};
+
+/// Haze flat body: `#0E0E10` at 95%.
+pub const BAR_HAZE_BODY: Color = Color {
+    r: 0.004_777_0,
+    g: 0.004_777_0,
+    b: 0.006_048_8,
+    a: 0.95,
+};
+
+/// Nothing chip: the near-black body at 94%.
+pub const BAR_NOTHING_CHIP_FILL: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.94,
+};
+
+/// The floating body's contact shadow: black at 35%, 10 pt down, 8 pt inset.
+pub const BAR_DROP_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: 10.0,
+    blur: 0.0,
+    spread: -8.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.35,
+    },
+};
+
+/// Bar clock: 14 pt mono at 600 weight.
+pub const BAR_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 600.0).mono();
+/// Bar date and secondary tray line: 10 pt at 500 weight.
+pub const BAR_DATE_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
+/// Bar app label: 10 pt at 500 weight.
+pub const BAR_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
+/// Nothing bar label: 9 pt mono at 500 weight.
+pub const BAR_NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
+
+/// The six deterministic tint slots Haze paints app tiles with.
+///
+/// The tiles take a stable slot from the app's index, so a fixture renders the
+/// same colours on every run and no tint depends on the live accent.
+pub const BAR_TILE_TINTS: [Color; 6] = [
+    ACCENT_CYAN,
+    ACCENT_AMBER,
+    ACCENT_GREEN,
+    ACCENT_PURPLE,
+    ACCENT_BLUE,
+    ACCENT_RED,
+];
+
+/// Haze app-tile tint alpha over the near-black body.
+pub const BAR_HAZE_TILE_TINT: f32 = 0.22;
+
 /// Mix a fractional accent into a Nothing surface without ever tinting the body.
 ///
 /// Nothing ignores the wallpaper tint; this helper exists only for the few

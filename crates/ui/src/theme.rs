@@ -5,8 +5,8 @@
 //! its measured glass/token set, Haze has its own flat bento tokens, Material
 //! keeps its tonal surfaces, and Nothing has its own monochrome hairline set.
 
-use rune::Color;
 use rune::tok::TextStyle;
+use rune::{Color, Shadow};
 
 use crate::tokens;
 
@@ -147,6 +147,188 @@ pub struct ThemeTokens {
     pub type_scale: TypeScale,
     /// The theme's icon family.
     pub icon_set: IconSet,
+}
+
+/// The measured values the floating bottom bar renders with.
+///
+/// One value per theme keeps the four bar anatomies on the same token path:
+/// the view reads heights, radii, fills and type from here instead of matching
+/// the theme at every element. Glass describes a tint-and-rim body, not a blur;
+/// acrylic is an explicit opt-in on top.
+#[derive(Clone, Copy, Debug)]
+pub struct BarTokens {
+    /// Body height in points.
+    pub height: f32,
+    /// Body corner radius in points.
+    pub radius: f32,
+    /// Program icon size in points.
+    pub icon_size: f32,
+    /// App target (tile or chip) size in points.
+    pub tile_size: f32,
+    /// App target radius in points.
+    pub tile_radius: f32,
+    /// Inner gutter of the body in points.
+    pub padding: f32,
+    /// Gap between pill clusters in points.
+    pub gap: f32,
+    /// Preferred body width in points.
+    pub width: f32,
+    /// Body fill.
+    pub body: Color,
+    /// Body rim or hairline.
+    pub rim: Color,
+    /// Nested segment fill.
+    pub segment: Color,
+    /// App chip fill (Nothing) or raised app target fill.
+    pub chip: Color,
+    /// Hovered app-target fill.
+    pub hover: Color,
+    /// Primary bar text and glyphs.
+    pub text: Color,
+    /// Secondary bar text (date, window counts).
+    pub text_secondary: Color,
+    /// Live accent: active underline, Start glyph and custom Nothing red.
+    pub accent: Color,
+    /// Running-state dot.
+    pub live: Color,
+    /// Deterministic Haze tile tints.
+    pub tile_tints: [Color; 6],
+    /// Whether the body paints as glass (tint plus rim) by default.
+    pub glass: bool,
+    /// Whether to paint the static Haze grain over the body.
+    pub grain: bool,
+    /// Whether app glyphs render as monograms instead of program icons.
+    pub monochrome: bool,
+    /// Floating contact shadow.
+    pub shadow: Shadow,
+    /// Clock face type.
+    pub clock_text: TextStyle,
+    /// App and tray label type.
+    pub label_text: TextStyle,
+}
+
+impl BarTokens {
+    /// The bar value for the theme those theme tokens belong to.
+    ///
+    /// The live accent flows into the accent field; the fixed palettes keep
+    /// every other fill stable, so no bar element matches on the theme.
+    #[must_use]
+    pub fn from_theme_tokens(tokens: &ThemeTokens) -> Self {
+        match tokens.icon_set {
+            IconSet::Ios => Self {
+                height: tokens::BAR_IOS_HEIGHT,
+                radius: tokens::BAR_IOS_RADIUS,
+                icon_size: tokens::BAR_IOS_ICON,
+                tile_size: tokens::BAR_IOS_TILE,
+                tile_radius: tokens::BAR_IOS_TILE_RADIUS,
+                padding: tokens::BAR_PADDING,
+                gap: tokens::BAR_GAP,
+                width: tokens::BAR_WIDTH,
+                body: tokens::BAR_GLASS_BODY,
+                rim: tokens::BAR_GLASS_RIM,
+                segment: tokens::BAR_GLASS_RAISED,
+                chip: tokens::BAR_GLASS_RAISED,
+                hover: tokens::GLASS_HOVER,
+                text: tokens::TEXT_PRIMARY,
+                text_secondary: tokens::TEXT_SECONDARY,
+                accent: tokens.accent,
+                live: tokens::ACCENT_GREEN,
+                tile_tints: tokens::BAR_TILE_TINTS,
+                glass: true,
+                grain: false,
+                monochrome: false,
+                shadow: tokens::BAR_DROP_SHADOW,
+                clock_text: tokens::BAR_CLOCK_TEXT,
+                label_text: tokens::BAR_LABEL_TEXT,
+            },
+            IconSet::Material => Self {
+                height: tokens::BAR_MATERIAL_HEIGHT,
+                radius: tokens::BAR_MATERIAL_RADIUS,
+                icon_size: tokens::BAR_MATERIAL_ICON,
+                tile_size: tokens::BAR_MATERIAL_TILE,
+                tile_radius: tokens::BAR_MATERIAL_TILE_RADIUS,
+                padding: tokens::BAR_PADDING,
+                gap: tokens::BAR_GAP,
+                width: tokens::BAR_WIDTH,
+                body: tokens::BAR_MATERIAL_BODY,
+                rim: tokens::PANEL_EDGE_TOP,
+                segment: tokens::MATERIAL_CONTAINER,
+                chip: tokens::MATERIAL_CONTAINER_HOVER,
+                hover: tokens::MATERIAL_CONTAINER_HOVER,
+                text: tokens::MATERIAL_TEXT,
+                text_secondary: tokens::MATERIAL_TEXT_SECONDARY,
+                accent: tokens.accent,
+                live: tokens::ACCENT_GREEN,
+                tile_tints: tokens::BAR_TILE_TINTS,
+                glass: false,
+                grain: false,
+                monochrome: false,
+                shadow: tokens::BAR_DROP_SHADOW,
+                clock_text: tokens::BAR_CLOCK_TEXT,
+                label_text: tokens::BAR_LABEL_TEXT,
+            },
+            IconSet::Haze => Self {
+                height: tokens::BAR_HAZE_HEIGHT,
+                radius: tokens::BAR_HAZE_RADIUS,
+                icon_size: tokens::BAR_HAZE_ICON,
+                tile_size: tokens::BAR_HAZE_TILE,
+                tile_radius: tokens::BAR_HAZE_TILE_RADIUS,
+                padding: tokens::BAR_PADDING,
+                gap: tokens::BAR_ITEM_GAP,
+                width: tokens::BAR_WIDTH,
+                body: tokens::BAR_HAZE_BODY,
+                rim: tokens::HAZE_BORDER,
+                segment: tokens::HAZE_RAISED,
+                chip: tokens::HAZE_RAISED,
+                hover: tokens::HAZE_HOVER,
+                text: tokens::TEXT_PRIMARY,
+                text_secondary: tokens::TEXT_SECONDARY,
+                accent: tokens.accent,
+                live: tokens::HAZE_ACCENT,
+                tile_tints: tokens::BAR_TILE_TINTS,
+                glass: false,
+                grain: true,
+                monochrome: false,
+                shadow: tokens::BAR_DROP_SHADOW,
+                clock_text: tokens::BAR_CLOCK_TEXT,
+                label_text: tokens::BAR_LABEL_TEXT,
+            },
+            IconSet::Nothing => Self {
+                height: tokens::BAR_NOTHING_HEIGHT,
+                radius: tokens::BAR_NOTHING_RADIUS,
+                icon_size: tokens::BAR_NOTHING_ICON,
+                tile_size: tokens::BAR_NOTHING_CHIP,
+                tile_radius: tokens::BAR_NOTHING_CHIP_RADIUS,
+                padding: tokens::BAR_PADDING,
+                gap: tokens::BAR_ITEM_GAP,
+                width: tokens::BAR_WIDTH,
+                body: tokens::TRANSPARENT,
+                rim: tokens::NOTHING_HAIRLINE,
+                segment: tokens::BAR_NOTHING_CHIP_FILL,
+                chip: tokens::BAR_NOTHING_CHIP_FILL,
+                hover: tokens::NOTHING_HOVER,
+                text: tokens::NOTHING_TEXT,
+                text_secondary: tokens::NOTHING_TEXT_SECONDARY,
+                accent: tokens.accent,
+                live: tokens::NOTHING_ACCENT,
+                tile_tints: tokens::BAR_TILE_TINTS,
+                glass: false,
+                grain: false,
+                monochrome: true,
+                shadow: tokens::BAR_DROP_SHADOW,
+                clock_text: tokens::BAR_CLOCK_TEXT,
+                label_text: tokens::BAR_NOTHING_LABEL_TEXT,
+            },
+        }
+    }
+}
+
+impl ThemeTokens {
+    /// The floating bar values for this theme.
+    #[must_use]
+    pub fn bar(&self) -> BarTokens {
+        BarTokens::from_theme_tokens(self)
+    }
 }
 
 impl ThemeTokens {
@@ -647,5 +829,68 @@ mod tests {
         assert!(Theme::Haze.uses_dynamic_color());
         assert!(!Theme::Ios.uses_dynamic_color());
         assert!(!Theme::Nothing.uses_dynamic_color());
+    }
+
+    #[test]
+    fn bar_tokens_keep_the_four_measured_anatomies() {
+        let ios = ThemeTokens::for_theme(Theme::Ios).bar();
+        let material = ThemeTokens::for_theme(Theme::Material).bar();
+        let haze = ThemeTokens::for_theme(Theme::Haze).bar();
+        let nothing = ThemeTokens::for_theme(Theme::Nothing).bar();
+
+        for bar in [ios, material, haze, nothing] {
+            assert!(
+                (44.0..=52.0).contains(&bar.height),
+                "the bar stays in the 44-52 pt band, got {}",
+                bar.height
+            );
+            assert!(
+                (24.0..=32.0).contains(&bar.icon_size),
+                "icons stay in the 24-32 pt band, got {}",
+                bar.icon_size
+            );
+        }
+
+        assert_eq!(ios.height, crate::tokens::BAR_IOS_HEIGHT);
+        assert_eq!(material.height, crate::tokens::BAR_MATERIAL_HEIGHT);
+        assert_eq!(haze.height, crate::tokens::BAR_HAZE_HEIGHT);
+        assert_eq!(nothing.height, crate::tokens::BAR_NOTHING_HEIGHT);
+
+        assert!(ios.glass, "iOS is the glass theme");
+        assert!(!ios.grain && !ios.monochrome);
+        assert_eq!(ios.body, crate::tokens::BAR_GLASS_BODY);
+
+        assert!(!material.glass && !material.grain);
+        assert_eq!(material.body, crate::tokens::BAR_MATERIAL_BODY);
+        assert_eq!(material.segment, crate::tokens::MATERIAL_CONTAINER);
+
+        assert!(haze.grain, "Haze draws its static grain");
+        assert!(!haze.monochrome);
+        assert_eq!(haze.body, crate::tokens::BAR_HAZE_BODY);
+        assert_eq!(haze.tile_tints, crate::tokens::BAR_TILE_TINTS);
+
+        assert!(nothing.monochrome, "Nothing draws monogram glyphs");
+        assert_eq!(nothing.chip, crate::tokens::BAR_NOTHING_CHIP_FILL);
+        assert_eq!(nothing.live, crate::tokens::NOTHING_ACCENT);
+        assert_ne!(nothing.body, material.body);
+    }
+
+    #[test]
+    fn bar_accent_is_the_live_accent_and_nothing_keeps_its_red() {
+        let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
+        let haze = ThemeTokens::for_accent(Theme::Haze, accent, false).bar();
+        assert_eq!(
+            haze.accent,
+            ThemeTokens::for_accent(Theme::Haze, accent, false).accent
+        );
+        assert_ne!(haze.accent, crate::tokens::HAZE_ACCENT);
+
+        let nothing = ThemeTokens::for_accent(Theme::Nothing, accent, false).bar();
+        assert_eq!(nothing.accent, accent, "a custom red drives Nothing");
+        assert_eq!(
+            nothing.live,
+            crate::tokens::NOTHING_ACCENT,
+            "the live dot keeps the signature red"
+        );
     }
 }

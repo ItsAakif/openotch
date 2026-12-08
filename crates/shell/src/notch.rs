@@ -2573,6 +2573,11 @@ mod tests {
                 media_progress: ProgressStyle::Line,
                 clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
                 nothing_name: String::new(),
+                taskbar_enabled: false,
+                taskbar_theme: crate::config::BarTheme::FollowNotch,
+                taskbar_reserve_space: false,
+                taskbar_auto_hide: false,
+                taskbar_acrylic: false,
             }
         );
         assert_eq!(

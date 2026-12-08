@@ -216,6 +216,17 @@ pub struct SettingsWindowState {
     pub clipboard_limit: u16,
     /// The short Nothing footer name plate, preserved across settings writes.
     pub nothing_name: String,
+    /// Whether the floating bottom bar is enabled. This page does not edit the
+    /// bar yet, but it must preserve the saved choice when any other row writes.
+    pub taskbar_enabled: bool,
+    /// Which theme the floating bar draws.
+    pub taskbar_theme: crate::config::BarTheme,
+    /// Whether the bar reserves its own work-area strip.
+    pub taskbar_reserve_space: bool,
+    /// Whether the bar rests in peek after the pointer leaves.
+    pub taskbar_auto_hide: bool,
+    /// Beta acrylic opt-in for the glass bar.
+    pub taskbar_acrylic: bool,
     /// The live clipboard entry count shared with the panel; `None` headless.
     pub clipboard_count: Option<ClipboardCount>,
     /// The live display targets built from the displays list.
@@ -272,6 +283,11 @@ impl Default for SettingsWindowState {
             media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             nothing_name: String::new(),
+            taskbar_enabled: false,
+            taskbar_theme: crate::config::BarTheme::default(),
+            taskbar_reserve_space: false,
+            taskbar_auto_hide: false,
+            taskbar_acrylic: false,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
             launch_at_startup: false,
@@ -318,6 +334,11 @@ impl SettingsWindowState {
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
             nothing_name: self.nothing_name.clone(),
+            taskbar_enabled: self.taskbar_enabled,
+            taskbar_theme: self.taskbar_theme,
+            taskbar_reserve_space: self.taskbar_reserve_space,
+            taskbar_auto_hide: self.taskbar_auto_hide,
+            taskbar_acrylic: self.taskbar_acrylic,
         }
     }
 

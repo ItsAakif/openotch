@@ -1,8 +1,8 @@
 //! Openotch's shell.
 //!
-//! Stage 1 owns exactly one surface, the notch, and exposes both silhouettes,
-//! their hover/pin state, metrics and the Rune app specification to the
-//! composition root.
+//! The notch is the primary surface: both silhouettes, their hover/pin state,
+//! metrics and the Rune app specification. Stage B adds an optional floating
+//! bottom bar slice beside it; the composition root decides whether it exists.
 
 pub mod audio;
 pub mod calculator;
@@ -13,6 +13,7 @@ pub mod notch;
 pub mod panel;
 pub mod settings_window;
 pub mod system;
+pub mod taskbar;
 pub mod timer;
 
 pub use audio::AudioState;
@@ -28,4 +29,8 @@ pub use settings_window::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, SettingsWindowState, StartupWriter,
 };
 pub use system::SystemState;
+pub use taskbar::{
+    BarApps, BarState, ShellAction, State as BarVisibility, app_spec as bar_app_spec,
+    poll as bar_poll, step as bar_step, view as bar_view,
+};
 pub use timer::{TimerState, format_mmss};

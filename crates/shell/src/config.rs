@@ -12,7 +12,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 7;
+pub const CURRENT_SCHEMA: u32 = 8;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -59,6 +59,61 @@ pub enum AccentSource {
     Windows,
     /// Use the stored custom colour.
     Custom,
+}
+
+/// Which theme the bottom bar draws.
+///
+/// `FollowNotch` is the default: the bar takes the notch's current shell, so a
+/// user who never opens the bar settings gets the same identity in both
+/// surfaces. The four explicit choices survive a notch theme change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarTheme {
+    /// The bar follows the notch's shell.
+    #[default]
+    FollowNotch,
+    /// The full-width tonal Material bar.
+    Material,
+    /// The flat grained Haze pill.
+    Haze,
+    /// The two floating glass iOS pills.
+    Ios,
+    /// The monochrome Nothing chips.
+    Nothing,
+}
+
+impl serde::Serialize for BarTheme {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl BarTheme {
+    /// The stable lower-case key written to the settings file.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::FollowNotch => "follow",
+            Self::Material => "material",
+            Self::Haze => "haze",
+            Self::Ios => "ios",
+            Self::Nothing => "nothing",
+        }
+    }
+
+    /// The shell the bar draws when the notch uses `notch`.
+    #[must_use]
+    pub const fn resolve(self, notch: Theme) -> Theme {
+        match self {
+            Self::FollowNotch => notch,
+            Self::Material => Theme::Material,
+            Self::Haze => Theme::Haze,
+            Self::Ios => Theme::Ios,
+            Self::Nothing => Theme::Nothing,
+        }
+    }
 }
 
 /// The persisted shell settings.
@@ -110,6 +165,22 @@ pub struct Settings {
     /// Whether screen captures and recordings leave the notch out.
     #[serde(default)]
     pub exclude_from_capture: bool,
+    /// Whether the floating bottom bar exists. Off by default: the bar augments
+    /// the native taskbar, never replaces it.
+    #[serde(default)]
+    pub taskbar_enabled: bool,
+    /// Which of the four bar themes draws, or the notch's shell.
+    #[serde(default, deserialize_with = "deserialize_bar_theme")]
+    pub taskbar_theme: BarTheme,
+    /// Whether the bar reserves its strip from the selected monitor's work area.
+    #[serde(default)]
+    pub taskbar_reserve_space: bool,
+    /// Whether the bar rests in peek when the pointer leaves it.
+    #[serde(default)]
+    pub taskbar_auto_hide: bool,
+    /// Beta: ask DWM for acrylic behind the glass bar. Falls back to the tint.
+    #[serde(default)]
+    pub taskbar_acrylic: bool,
     /// Whether hovering or a press opens the notch.
     #[serde(default, deserialize_with = "deserialize_open_on")]
     pub open_on: OpenTrigger,
@@ -163,6 +234,11 @@ impl Default for Settings {
             launch_at_startup: false,
             reserve_space: false,
             exclude_from_capture: false,
+            taskbar_enabled: false,
+            taskbar_theme: BarTheme::FollowNotch,
+            taskbar_reserve_space: false,
+            taskbar_auto_hide: false,
+            taskbar_acrylic: false,
             open_on: OpenTrigger::Hover,
             hover_open_delay_ms: default_hover_open_delay_ms(),
             hover_leave_delay_ms: default_hover_leave_delay_ms(),
@@ -198,6 +274,12 @@ impl Settings {
     #[must_use]
     pub const fn material_dynamic_enabled(&self) -> bool {
         self.material_dynamic && self.theme.uses_dynamic_color()
+    }
+
+    /// The shell the bottom bar draws.
+    #[must_use]
+    pub const fn resolved_bar_theme(&self) -> Theme {
+        self.taskbar_theme.resolve(self.theme)
     }
 
     /// The accent bytes the Material skin should use.
@@ -390,6 +472,22 @@ mod theme_serde {
             Some(_) => Theme::Ios,
         })
     }
+}
+
+/// Read a bar theme, falling back to `FollowNotch` for an unknown string.
+fn deserialize_bar_theme<'de, D>(deserializer: D) -> Result<BarTheme, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("material") => BarTheme::Material,
+        Some("haze") => BarTheme::Haze,
+        Some("ios") => BarTheme::Ios,
+        Some("nothing") => BarTheme::Nothing,
+        Some("follow") | None => BarTheme::FollowNotch,
+        Some(_) => BarTheme::FollowNotch,
+    })
 }
 
 /// Read an accent source, falling back to Windows for an unknown string.
@@ -714,7 +812,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 7);
+        assert_eq!(CURRENT_SCHEMA, 8);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -794,5 +892,52 @@ mod tests {
         let unknown: Settings = serde_json::from_str(r#"{"schema":5,"surface":"haze"}"#)
             .expect("an unknown surface must not fail the file");
         assert_eq!(unknown.surface, Surface::Glass);
+    }
+    #[test]
+    fn schema_eight_defaults_the_bar_off_and_round_trips_the_theme() {
+        let old: Settings = serde_json::from_str(r#"{"schema":7,"shape":"island"}"#)
+            .expect("a schema-7 file must still load");
+        assert!(!old.taskbar_enabled, "the bar is off by default");
+        assert_eq!(old.taskbar_theme, BarTheme::FollowNotch);
+        assert!(!old.taskbar_reserve_space);
+        assert!(!old.taskbar_auto_hide);
+        assert!(!old.taskbar_acrylic);
+        assert_eq!(old.normalize().schema, 8);
+
+        for (theme, key, resolved) in [
+            (BarTheme::FollowNotch, "follow", Theme::Haze),
+            (BarTheme::Material, "material", Theme::Material),
+            (BarTheme::Haze, "haze", Theme::Haze),
+            (BarTheme::Ios, "ios", Theme::Ios),
+            (BarTheme::Nothing, "nothing", Theme::Nothing),
+        ] {
+            let settings = Settings {
+                taskbar_enabled: true,
+                taskbar_theme: theme,
+                taskbar_reserve_space: true,
+                taskbar_auto_hide: true,
+                taskbar_acrylic: true,
+                theme: Theme::Haze,
+                ..Settings::default()
+            };
+            assert_eq!(theme.resolve(Theme::Haze), resolved);
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""taskbar_theme":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            assert!(encoded.contains(r#""taskbar_enabled":true"#), "{encoded}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back, settings);
+        }
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":8,"taskbar_theme":"sideways"}"#)
+            .expect("an unknown bar theme must not fail the file");
+        assert_eq!(unknown.taskbar_theme, BarTheme::FollowNotch);
+
+        let follows = Settings {
+            taskbar_theme: BarTheme::FollowNotch,
+            theme: Theme::Material,
+            ..Settings::default()
+        };
+        assert_eq!(follows.resolved_bar_theme(), Theme::Material);
     }
 }

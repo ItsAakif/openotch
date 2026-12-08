@@ -14,22 +14,25 @@
 
 mod shell_integration;
 
-use std::sync::mpsc::{self, Sender};
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
+use openotch_shell::taskbar as bar;
 use openotch_shell::{
-    ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
-    Settings, SettingsWindowState, Shape, StartupWriter, Surface, Visibility, app_spec,
-    settings_window, view,
+    AccentSource, ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets,
+    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility,
+    app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
-    AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput,
-    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle, WindowOptions,
-    WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
+    Align, AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput,
+    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ScreenEdge, Tx, WindowBackdrop,
+    WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window,
+    run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -37,6 +40,8 @@ use openotch_ui::{srgb8, tokens};
 const ISLAND_FLAG: &str = "--island";
 /// Show the separate settings window at launch (live verification only).
 const SETTINGS_FLAG: &str = "--settings";
+/// Enable the floating bottom bar for this launch (live verification only).
+const TASKBAR_FLAG: &str = "--taskbar";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
 /// Write a JSON app snapshot and exit without a window (Stage A evidence).
@@ -59,11 +64,18 @@ fn main() {
     }
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
     let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
+    let taskbar_at_launch = std::env::args().any(|arg| arg == TASKBAR_FLAG);
     let headless = is_headless();
     // A settings scene renders the settings window instead of the notch. It is
     // headless-only, so a live `--scene` never changes what the tray opens.
     let settings_scene = if headless {
         argument_value("--scene").filter(|name| name.starts_with("settings-"))
+    } else {
+        None
+    };
+    // The four bottom-bar scenes render the second surface headlessly.
+    let bar_scene = if headless {
+        argument_value("--scene").filter(|name| name.starts_with("taskbar-"))
     } else {
         None
     };
@@ -93,7 +105,7 @@ fn main() {
     let settings = if headless {
         headless_settings(island)
     } else {
-        live_settings(island)
+        live_settings(island, taskbar_at_launch)
     };
     run_windows_with(RunOptions { accessory: true }, move |displays| {
         let Some(display) = displays
@@ -106,6 +118,8 @@ fn main() {
         if headless {
             if settings_scene.is_some() {
                 vec![headless_settings_window(display, settings)]
+            } else if bar_scene.is_some() {
+                vec![headless_bar_window(display)]
             } else {
                 vec![headless_window(display, settings)]
             }
@@ -146,8 +160,8 @@ fn argument_value(flag: &str) -> Option<String> {
     args.next()
 }
 
-/// Live runs start from the saved settings; `--island` overrides the shape.
-fn live_settings(island: bool) -> Settings {
+/// Live runs start from the saved settings; `--island` and `--taskbar` override.
+fn live_settings(island: bool, taskbar_at_launch: bool) -> Settings {
     // A missing, unreadable, or malformed file falls back to defaults; the next
     // shape change writes a clean file. A v1 file is normalized in memory and
     // rewritten on the first change.
@@ -159,7 +173,51 @@ fn live_settings(island: bool) -> Settings {
     if island {
         settings.shape = Shape::Island;
     }
+    if taskbar_at_launch {
+        settings.taskbar_enabled = true;
+    }
     settings
+}
+
+/// Forward bar app snapshots from the second worker into the bar overlay.
+///
+/// The worker owns enumeration and icon extraction; this thread only hands each
+/// immutable snapshot to the overlay, so the UI thread never touches Win32.
+fn install_bar_apps(overlay: OverlayHandle<bar::BarState>, events: Receiver<taskbar::AppsEvent>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-apps-apply"))
+        .spawn(move || {
+            for event in events {
+                overlay.update(move |state, _| state.apps.apply_event(event));
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar app apply thread unavailable: {error}");
+    }
+}
+
+/// Run Start and Search requests off the UI thread.
+///
+/// Opening a native shell surface is a process launch, never a frame-loop call.
+/// A failure is reported on stderr; the bar keeps its honest disabled notice
+/// when no worker is connected.
+fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-shell"))
+        .spawn(move || {
+            for action in actions {
+                let argument = match action {
+                    bar::ShellAction::Start => "shell:AppsFolder",
+                    bar::ShellAction::Search => "search-ms:",
+                };
+                if let Err(error) = Command::new("explorer.exe").arg(argument).spawn() {
+                    eprintln!("openotch: could not open the native shell: {error}");
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar shell thread unavailable: {error}");
+    }
 }
 
 /// Receive shape changes on a background thread and persist each one.
@@ -252,6 +310,11 @@ impl SettingsOpener {
             media_progress: settings.media_progress,
             clipboard_limit: settings.clipboard_limit,
             nothing_name: settings.nothing_name.clone(),
+            taskbar_enabled: settings.taskbar_enabled,
+            taskbar_theme: settings.taskbar_theme,
+            taskbar_reserve_space: settings.taskbar_reserve_space,
+            taskbar_auto_hide: settings.taskbar_auto_hide,
+            taskbar_acrylic: settings.taskbar_acrylic,
             clipboard_count: Some(self.clipboard_count.clone()),
             monitors: self.monitors.clone(),
             launch_at_startup: settings.launch_at_startup,
@@ -328,6 +391,17 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
         .into()
 }
 
+/// Headless export for the four `taskbar-*` scenes.
+///
+/// The window is the full display, exactly like the notch export, so the bar
+/// lands at the bottom edge with its real margin and the same view the live
+/// overlay draws. Rune's `--scale` renders the same scene at 100% or 150%.
+fn headless_bar_window(display: &Display) -> AnyWindowSpec {
+    WindowSpec::from_app("taskbar", App::new(bar::app_spec()))
+        .configured_options(WindowOptions::overlay(display).into())
+        .into()
+}
+
 /// Headless settings export: the real 720 x 560 window and its scenes.
 ///
 /// `--scene settings-general` (or another `settings-*` name) selects this path
@@ -352,6 +426,11 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         media_progress: settings.media_progress,
         clipboard_limit: settings.clipboard_limit,
         nothing_name: settings.nothing_name.clone(),
+        taskbar_enabled: settings.taskbar_enabled,
+        taskbar_theme: settings.taskbar_theme,
+        taskbar_reserve_space: settings.taskbar_reserve_space,
+        taskbar_auto_hide: settings.taskbar_auto_hide,
+        taskbar_acrylic: settings.taskbar_acrylic,
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
         exclude_from_capture: settings.exclude_from_capture,
@@ -393,6 +472,9 @@ fn live_window(
         DisplayChoice::FollowCursor => follow_target.clone(),
     };
     let follow_pointer = matches!(display_choice, DisplayChoice::FollowCursor);
+    // The bar shares the notch's display choice; the clone survives the notch
+    // overlay's move of its own target.
+    let bar_display = display_target.clone();
 
     // The reservation is live-only: headless exports never touch the work area.
     // A failure is logged and leaves the work area untouched.
@@ -540,6 +622,98 @@ fn live_window(
     }
     if let Some((_command_tx, snapshots)) = notification_service {
         shell_integration::install_notifications(overlay.clone(), snapshots);
+    }
+
+    // Stage B: the optional floating bottom bar. Creating the overlay only when
+    // enabled means an off bar owns no surface, no GPU and no worker; hiding it
+    // releases the surface, so an idle bar presents zero frames.
+    if settings.taskbar_enabled {
+        if settings.taskbar_reserve_space {
+            let monitor = appbar::Monitor {
+                left: display.position.0,
+                top: display.position.1,
+                right: display.position.0.saturating_add(display.size.0 as i32),
+                bottom: display.position.1.saturating_add(display.size.1 as i32),
+                dpi: (display.scale * 96.0).round() as u32,
+            };
+            if let Err(error) = appbar::set_reserved(
+                appbar::AppBarKey::BottomBar,
+                appbar::Edge::Bottom,
+                monitor,
+                tokens::BAR_APPBAR_THICKNESS,
+                true,
+            ) {
+                eprintln!("openotch: could not reserve bottom space: {error}");
+            }
+        }
+        let (bar_apps_tx, bar_events) = match taskbar::spawn() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar app worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        let (shell_tx, shell_rx) = mpsc::channel();
+        install_bar_shell(shell_rx);
+        let bar_theme = settings.resolved_bar_theme();
+        let bar_accent = match settings.accent_source {
+            AccentSource::Custom => srgb8(
+                settings.material_secondary[0],
+                settings.material_secondary[1],
+                settings.material_secondary[2],
+            ),
+            AccentSource::Windows if bar_theme == Theme::Nothing => tokens::NOTHING_ACCENT,
+            AccentSource::Windows => accent_color,
+        };
+        let bar_state = bar::BarState {
+            visibility: if settings.taskbar_auto_hide {
+                bar::State::Peek
+            } else {
+                bar::State::Shown
+            },
+            theme: bar_theme,
+            accent: bar_accent,
+            auto_hide: settings.taskbar_auto_hide,
+            reduce_motion: settings.reduce_motion,
+            acrylic: settings.taskbar_acrylic,
+            apps_tx: bar_apps_tx,
+            shell_tx: Some(shell_tx),
+            ..bar::BarState::default()
+        };
+        // The bar never takes keys and only its marked regions take the
+        // pointer, so the desktop outside the bar stays click-through.
+        let mut configured = OverlaySpec::new(
+            "OpenotchBar",
+            (tokens::BAR_WIDTH, tokens::BAR_MAX_HEIGHT),
+            bar::view,
+        )
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::Edge {
+                edge: ScreenEdge::Bottom,
+                margin: tokens::BAR_BOTTOM_MARGIN,
+                align: Align::Center,
+                inset: 0.0,
+            }),
+            display: bar_display,
+            follow_pointer,
+            input: OverlayInput::Regions,
+            keys: KeyPolicy::None,
+            exclude_from_capture: settings.exclude_from_capture,
+            ..Default::default()
+        })
+        .release_gpu_when_hidden()
+        .poll(bar::poll);
+        // The acrylic opt-in is beta: Rune falls back to the measured glass
+        // tint on a Windows build without DWM system backdrops, and the view
+        // also checks support before thinning the body.
+        if settings.taskbar_acrylic {
+            configured = configured.window_backdrop(WindowBackdrop::Acrylic);
+        }
+        let bar_overlay = app.overlay(configured, bar_state);
+        bar_overlay.show();
+        if let Some(events) = bar_events {
+            install_bar_apps(bar_overlay.clone(), events);
+        }
     }
 
     // The separate settings window is created on first request - a tray click,
