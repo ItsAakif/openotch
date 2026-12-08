@@ -1261,6 +1261,28 @@ pub const HAZE_TILE_HEIGHT: f32 = 57.0;
 pub const HAZE_TILE_RADIUS: f32 = 16.0;
 /// Inner padding of a bento tile in points.
 pub const HAZE_TILE_PADDING: f32 = 10.0;
+/// Width of one square icon tile in the Haze Controls row, in points.
+///
+/// The Controls row is a five-cell grid: one two-cell slider plus three one-cell
+/// icon tiles across the 468 pt content band with four 12 pt gaps, so one cell
+/// measures `(468 - 4 * 12) / 5 = 84` and the slider measures 180.
+pub const HAZE_CONTROL_TILE_WIDTH: f32 = 84.0;
+/// Width of the wide Haze slider tile: two cells and the gap between them.
+pub const HAZE_SLIDER_WIDTH: f32 = 2.0 * HAZE_CONTROL_TILE_WIDTH + HAZE_GAP;
+/// Corner radius of a Haze Controls tile in points: tighter than a bento cell.
+pub const HAZE_CONTROL_RADIUS: f32 = 8.0;
+/// Glyph size inside a Haze Controls icon tile in points.
+pub const HAZE_CONTROL_GLYPH: f32 = 20.0;
+/// Horizontal inset inside a Haze Controls icon tile in points.
+pub const HAZE_CONTROL_TILE_PADDING: f32 = 6.0;
+/// Opacity of an off or unavailable Haze Controls glyph and caption.
+pub const HAZE_CONTROL_IDLE_OPACITY: f32 = 0.55;
+/// The accent fraction in a slider's unfilled track.
+///
+/// The track is the accent blended back into the page, so the bright fill still
+/// reads from the bottom edge while the ink value and glyph stay legible at
+/// every percentage instead of vanishing over a dark remainder.
+pub const HAZE_SLIDER_TRACK_MIX: f32 = 0.35;
 /// The Haze tab-rail height in points: one 18 pt glyph over an 8 pt label.
 pub const HAZE_NAV_HEIGHT: f32 = 40.0;
 /// One Haze rail tab width in points, matching the iOS slot.
@@ -1310,6 +1332,8 @@ pub const HAZE_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 650.0).mono();
 pub const HAZE_VALUE_TEXT: TextStyle = TextStyle::new(22.0, 650.0).mono();
 /// Haze compact numeric value: 13 pt / 650 mono.
 pub const HAZE_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(13.0, 650.0).mono();
+/// Haze icon-tile state caption: 9 pt / 650 mono, so On/Off and readouts align.
+pub const HAZE_TILE_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 650.0).mono();
 
 // ---------------------------------------------------------------------------
 // Nothing skin

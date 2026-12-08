@@ -1,12 +1,14 @@
-//! The Haze bento panel: a grain page, a segmented power row, one 4 x 2 grid of
-//! 107 x 57 pt squircle tiles and the labelled tab rail along the bottom.
+//! The Haze bento panel: a grain page, a segmented power row, one bento content
+//! band and the labelled tab rail along the bottom.
 //!
-//! The skin follows the Haze reference: the power row sits above the grid and
-//! the shaded rail is the footer. Every tile shares one base cell, one 12 pt
-//! gap, a 16 pt squircle and a quiet bevel (a 1 pt top highlight over a soft
-//! inner bottom shadow). The calculator drops the power row so its five 32 pt
-//! key rows still fit. Every action is wired to the same state the other skins
-//! use; the skin only changes the geometry and the Haze token set.
+//! The skin follows the Haze reference: the power row sits above the band and
+//! the shaded rail is the footer. Controls takes the band as two live rows - a
+//! wide slider beside three icon tiles each - while every other tab keeps the
+//! 4 x 2 grid of 107 x 57 pt squircle tiles. Every tile shares one 12 pt gap, a
+//! 16 pt squircle and a quiet bevel (a 1 pt top highlight over a soft inner
+//! bottom shadow). The calculator drops the power row so its five 32 pt key
+//! rows still fit. Every action is wired to the same state the other skins use;
+//! the skin only changes the geometry and the Haze token set.
 
 use std::time::Duration;
 
@@ -731,6 +733,11 @@ mod tests {
     use openotch_ui::rune::{Env, Runtime};
     use openotch_ui::theme::Theme;
 
+    use openotch_platform::brightness::BrightnessSnapshot;
+    use openotch_platform::radios::RadioSnapshot;
+
+    use crate::audio::AudioState;
+
     #[test]
     fn the_bento_grid_uses_107_by_57_tiles_on_a_12_pt_grid() {
         assert_eq!(span_size(4, 1), (464.0, 57.0));
@@ -746,15 +753,9 @@ mod tests {
     }
 
     #[test]
-    fn the_reference_layout_puts_the_power_row_above_the_grid_and_the_rail_below() {
-        let state = NotchState {
-            theme: Theme::Haze,
-            panel: PanelTab::Controls,
-            visibility: crate::notch::Visibility::Open,
-            ..NotchState::default()
-        };
+    fn the_reference_layout_puts_the_power_row_above_two_slider_rows_and_the_rail_below() {
         let mut runtime = Runtime::new(
-            state,
+            controls_state(),
             |state: &NotchState, _cx| view(state),
             (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
             Env::new(true, 1.0),
@@ -769,36 +770,153 @@ mod tests {
                 .rect
         };
         let power = find("haze-power");
+        let brightness = find("brightness-slider");
+        let volume = find("volume-slab");
+        let clock = find("qs-clock");
         let rail = find("theme-rail");
-        let first_row = find("volume-slab");
-        let second_row = find("qs-nightlight");
         assert!(
-            power[1] + power[3] < first_row[1],
-            "the power row sits above the grid"
+            power[1] + power[3] < brightness[1],
+            "the power row sits above the first slider row"
         );
         assert!(
-            rail[1] > second_row[1] + second_row[3],
+            (brightness[1] + brightness[3] + tokens::HAZE_GAP - volume[1]).abs() < 0.5,
+            "the two slider rows share one 12 pt gap"
+        );
+        assert!(
+            rail[1] > volume[1] + volume[3],
             "the labelled rail is the bottom edge"
         );
+        for key in ["brightness-slider", "volume-slab"] {
+            let rect = find(key);
+            assert!(
+                (rect[2] - tokens::HAZE_SLIDER_WIDTH).abs() < 0.5
+                    && (rect[3] - tokens::HAZE_TILE_HEIGHT).abs() < 0.5,
+                "{key} must be the wide two-cell slider, got {rect:?}"
+            );
+        }
         for key in [
-            "volume-slab",
-            "brightness-slider",
             "qs-wifi",
             "qs-bluetooth",
-            "qs-nightlight",
+            "qs-clock",
             "qs-battery",
             "mute-toggle",
             "qs-focus",
         ] {
             let rect = find(key);
             assert!(
-                (rect[2] - tokens::HAZE_TILE_WIDTH).abs() < 0.5
+                (rect[2] - tokens::HAZE_CONTROL_TILE_WIDTH).abs() < 0.5
                     && (rect[3] - tokens::HAZE_TILE_HEIGHT).abs() < 0.5,
-                "{key} must be one equal 107 x 57 tile, got {rect:?}"
+                "{key} must be one 84 x 57 icon tile, got {rect:?}"
             );
         }
+        // Row 1 closes on Clock and row 2 on Volume, so both rows span the same
+        // content band and no leftover cell is left over.
+        let content_right = power[0] + power[2];
+        assert!(
+            (clock[0] + clock[2] - content_right).abs() < 0.5,
+            "Clock closes the first row"
+        );
+        assert!(
+            (volume[0] + volume[2] - content_right).abs() < 0.5,
+            "Volume closes the second row"
+        );
+        assert!(
+            (find("qs-battery")[0] - brightness[0]).abs() < 0.5,
+            "both rows share the content left edge"
+        );
+        assert!(
+            (find("qs-wifi")[0] - (brightness[0] + brightness[2] + tokens::HAZE_GAP)).abs() < 0.5,
+            "the icon tiles sit one 12 pt gap after the slider"
+        );
     }
 
+    #[test]
+    fn the_controls_sliders_fill_from_the_bottom_edge_and_keep_honest_faces() {
+        let mut runtime = Runtime::new(
+            controls_state(),
+            |state: &NotchState, _cx| view(state),
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let find = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let text_of = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .and_then(|element| element.text.clone())
+        };
+        let brightness = find("brightness-slider");
+        let brightness_fill = find("brightness-fill");
+        assert!(
+            (brightness_fill[1] + brightness_fill[3] - (brightness[1] + brightness[3])).abs() < 0.6,
+            "the brightness fill is pinned to the bottom edge"
+        );
+        assert!(
+            (brightness_fill[3] - brightness[3] * 0.8).abs() < 0.6,
+            "the brightness fill is the reported 80%, got {}",
+            brightness_fill[3]
+        );
+        let volume = find("volume-slab");
+        let volume_fill = find("volume-fill");
+        assert!(
+            (volume_fill[1] + volume_fill[3] - (volume[1] + volume[3])).abs() < 0.6,
+            "the volume fill is pinned to the bottom edge"
+        );
+        assert!(
+            (volume_fill[3] - volume[3] * 0.62).abs() < 0.6,
+            "the volume fill is the live 62%, got {}",
+            volume_fill[3]
+        );
+        assert_eq!(text_of("brightness-value").as_deref(), Some("80%"));
+        assert_eq!(text_of("audio-volume").as_deref(), Some("62%"));
+        // The unported Focus tile and the off Bluetooth tile stay honest.
+        assert!(
+            elements
+                .iter()
+                .any(|element| element.text.as_deref() == Some("Unavailable")),
+            "the Focus tile says Unavailable"
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|element| element.text.as_deref() == Some("Off")),
+            "the Bluetooth tile shows Off"
+        );
+    }
+
+    /// The scenes' Controls state: a live brightness, volume and radio set.
+    fn controls_state() -> NotchState {
+        NotchState {
+            theme: Theme::Haze,
+            panel: PanelTab::Controls,
+            visibility: crate::notch::Visibility::Open,
+            brightness: BrightnessSnapshot {
+                percent: Some(80),
+                supported: true,
+                reason: None,
+            },
+            audio: AudioState {
+                volume_percent: 62,
+                muted: false,
+                available: true,
+                has_sample: true,
+            },
+            radios: RadioSnapshot {
+                wifi: Some(true),
+                bluetooth: Some(false),
+                reason: None,
+            },
+            ..NotchState::default()
+        }
+    }
     #[test]
     fn every_tab_builds_a_haze_panel_with_the_shared_rail() {
         for panel in [
