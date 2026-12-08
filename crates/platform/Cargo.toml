@@ -20,8 +20,10 @@ serde_json = "1"
 # DDC/CI brightness reads and writes (Devices_Display). The named-mutex guard
 # needs Security for `CreateMutexW`'s attribute pointer. The appbar controller
 # needs the Shell message and HiDpi
-# scaling calls. The accent reader adds the DWM colourization call. Only the
-# used modules are enabled.
+# scaling calls. The accent reader adds the DWM colourization call. The taskbar
+# port adds window enumeration, foreground activation, monitor names and
+# process image paths; its Shell property store reads the packaged-app AUMID.
+# Only the used modules are enabled.
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
@@ -62,6 +64,7 @@ windows = { version = "0.62", features = [
     "UI_Notifications",
     "UI_Notifications_Management",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_System_Com",
@@ -72,6 +75,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_System_Wmi",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
 ] }
 
 [lints]

@@ -178,6 +178,14 @@ pub(super) fn view(state: &NotchState) -> El {
         .pb(tokens::HAZE_PANEL_PADDING)
         .gap(tokens::HAZE_SECTION_GAP);
     let height = content_height(state.panel);
+    // Apps is a live list rather than a fixed bento band: it takes the whole
+    // band between the padding and the rail so its scroll viewport is bounded
+    // by the panel, not by one row of content.
+    if state.panel == PanelTab::Apps {
+        return column
+            .child(content(state).w_full().grow(1.0).min_h(0.0))
+            .child(super::haze_rail(state));
+    }
     // Only Controls owns the power row. The other tabs centre their bento band
     // in the freed space and keep the rail on the bottom edge.
     let controls = state.panel == PanelTab::Controls;
@@ -207,6 +215,7 @@ fn content(state: &NotchState) -> El {
             calculator::view::<NotchState>(&state.calculator, state.palette().accent)
         }
         PanelTab::More => more(state),
+        PanelTab::Apps => super::apps::panel(state),
         PanelTab::Clipboard
         | PanelTab::Links
         | PanelTab::Notifications
@@ -674,12 +683,7 @@ fn more(state: &NotchState) -> El {
             PanelTab::Calculator,
         ),
         ("more-links", &icons_haze::GLOBE, "Links", PanelTab::Links),
-        (
-            "more-notifications",
-            &icons_haze::NOTIFICATIONS,
-            "Alerts",
-            PanelTab::Notifications,
-        ),
+        ("more-apps", &icons_haze::MORE, "Apps", PanelTab::Apps),
     ]
     .chunks(4)
     {

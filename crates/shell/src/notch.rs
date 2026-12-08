@@ -18,6 +18,7 @@ use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
+use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{
     AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, icon, is_headless, row, text,
@@ -65,6 +66,8 @@ pub enum PanelTab {
     Shelf,
     /// The iOS Calls tab: the mic test and device checks.
     Calls,
+    /// Running windows enumerated from the Windows shell.
+    Apps,
 }
 
 impl PanelTab {
@@ -82,6 +85,7 @@ impl PanelTab {
             PanelTab::Notifications => "notifications",
             PanelTab::Shelf => "shelf",
             PanelTab::Calls => "calls",
+            PanelTab::Apps => "apps",
         }
     }
 
@@ -101,6 +105,7 @@ impl PanelTab {
             "notifications" => Some(PanelTab::Notifications),
             "shelf" | "folder" => Some(PanelTab::Shelf),
             "calls" => Some(PanelTab::Calls),
+            "apps" => Some(PanelTab::Apps),
             _ => None,
         }
     }
@@ -119,6 +124,7 @@ impl PanelTab {
             PanelTab::Notifications => 8,
             PanelTab::Shelf => 9,
             PanelTab::Calls => 10,
+            PanelTab::Apps => 11,
         }
     }
 
@@ -136,6 +142,7 @@ impl PanelTab {
             8 => Some(PanelTab::Notifications),
             9 => Some(PanelTab::Shelf),
             10 => Some(PanelTab::Calls),
+            11 => Some(PanelTab::Apps),
             _ => None,
         }
     }
@@ -407,6 +414,10 @@ pub struct NotchState {
     pub notifications_tx: Option<Sender<NotificationCommand>>,
     /// Clock time of the next notification refresh; `0.0` refreshes on the first poll.
     pub notifications_next_refresh: f64,
+    /// Running windows shown by the Apps tab, with their uploaded icons.
+    pub apps: crate::panel::apps::AppsState,
+    /// Forwards refresh and activation requests to the app worker; `None` headless.
+    pub apps_tx: Option<std::sync::mpsc::SyncSender<AppsCommand>>,
     /// The in-progress text in the Nothing footer name plate.
     pub nothing_name: TextEdit,
     /// Whether the Nothing footer name plate is in edit mode.
@@ -488,6 +499,8 @@ impl Default for NotchState {
             notifications_clock_times: false,
             notifications_tx: None,
             notifications_next_refresh: 0.0,
+            apps: crate::panel::apps::AppsState::default(),
+            apps_tx: None,
             nothing_name: TextEdit::default(),
             nothing_name_editing: false,
             settings: Settings::default(),
@@ -925,6 +938,31 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     changed |= state.timer.tick(t);
     // A committed tab change is recorded once here, never from hover or view.
     state.record_last_tool();
+    // The Apps tab asks the worker once per open. There is no refresh timer:
+    // activation and the next open are the only things that wake the worker.
+    let apps_open = state.visibility == Visibility::Open && state.panel == PanelTab::Apps;
+    if apps_open {
+        if !state.apps.requested {
+            state.apps.requested = true;
+            match &state.apps_tx {
+                Some(tx) => {
+                    if tx.send(AppsCommand::Refresh).is_err() {
+                        changed |= state.apps.set_unavailable("The app worker has stopped");
+                    }
+                }
+                None if state.apps.snapshot.is_empty()
+                    && state.apps.snapshot.unavailable.is_none() =>
+                {
+                    changed |= state
+                        .apps
+                        .set_unavailable("App enumeration is unavailable in this run");
+                }
+                None => {}
+            }
+        }
+    } else if state.apps.requested {
+        state.apps.requested = false;
+    }
     if let Some(started_at) = state.timer.started_at
         && state.timer.is_running()
     {
@@ -2292,6 +2330,32 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.notifications_tx = None;
                 s.notifications_next_refresh = 0.0;
             }),
+            // Stage A Apps scenes: the same deterministic fixture under every
+            // theme, so the four baselines differ only by the theme language.
+            ("notch-apps-ios", |s| {
+                s.shape = Shape::Notch;
+                s.visibility = Visibility::Open;
+                s.pinned = false;
+                s.theme = Theme::Ios;
+                s.surface = Surface::Black;
+                s.panel = PanelTab::Apps;
+                s.apps = crate::panel::apps::AppsState::fixture();
+                s.clock_label = "9:41".to_string();
+                s.clock_ampm = "9:41 AM".to_string();
+                s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-apps-material", |s| {
+                material_scene(s, PanelTab::Apps);
+                s.apps = crate::panel::apps::AppsState::fixture();
+            }),
+            ("notch-apps-haze", |s| {
+                haze_scene(s, PanelTab::Apps);
+                s.apps = crate::panel::apps::AppsState::fixture();
+            }),
+            ("notch-apps-nothing", |s| {
+                nothing_scene(s, PanelTab::Apps);
+                s.apps = crate::panel::apps::AppsState::fixture();
+            }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
                 s.shape = Shape::Notch;
@@ -3385,7 +3449,7 @@ mod tests {
         );
         rt.frame(0.0);
 
-        // The six shipped tools are pressable buttons, 148 x 40 each.
+        // The seven shipped tools are pressable buttons, 148 x 40 each.
         for (key, label) in [
             ("more-timer", "Timer"),
             ("more-clipboard", "Clipboard"),
@@ -3393,6 +3457,7 @@ mod tests {
             ("more-system", "System"),
             ("more-controls", "Controls"),
             ("more-calculator", "Calculator"),
+            ("more-apps", "Apps"),
         ] {
             let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
             assert_eq!(tile.role, "button", "{key} must be a button");
@@ -3411,13 +3476,9 @@ mod tests {
             assert!(!text.text_cut, "{key} label must not be clipped");
         }
 
-        // The three planned tools are muted, keep their accessible name and
+        // The two planned tools are muted, keep their accessible name and
         // show no explanatory copy.
-        for (key, label) in [
-            ("more-files", "Files"),
-            ("more-calendar", "Calendar"),
-            ("more-notifications", "Notifications"),
-        ] {
+        for (key, label) in [("more-files", "Files"), ("more-calendar", "Calendar")] {
             let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
             assert_eq!(tile.role, "button", "{key} keeps an accessible role");
             assert_eq!(tile.label.as_deref(), Some(label));
@@ -3440,6 +3501,12 @@ mod tests {
         press(&mut rt, "more-timer");
         assert_eq!(rt.state.panel, PanelTab::Timer);
         assert!(rt.find("timer-value").is_some());
+
+        // Apps is reachable from the More grid, not from the ten-tab rail.
+        press(&mut rt, "tab-more");
+        press(&mut rt, "more-apps");
+        assert_eq!(rt.state.panel, PanelTab::Apps);
+        assert!(rt.find("apps-empty").is_some());
     }
 
     #[test]
@@ -3457,7 +3524,7 @@ mod tests {
         );
         rt.frame(0.0);
 
-        for key in ["more-files", "more-calendar", "more-notifications"] {
+        for key in ["more-files", "more-calendar"] {
             let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
             assert!(
                 (tile.rect[3] - 40.0).abs() < 0.5,
@@ -4826,6 +4893,38 @@ mod tests {
             "another open tab must not wake the notification worker"
         );
         assert_eq!(state.notifications_next_refresh, 0.0);
+    }
+
+    #[test]
+    fn only_the_open_apps_tab_asks_the_app_worker_once() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Apps,
+            apps_tx: Some(tx),
+            ..Default::default()
+        };
+        let mut wake = Tx::default();
+        poll(&mut state, 0.0, &mut wake);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(AppsCommand::Refresh),
+            "opening Apps asks once"
+        );
+        assert!(state.apps.requested);
+        poll(&mut state, 0.5, &mut wake);
+        assert!(
+            rx.try_recv().is_err(),
+            "an already-open Apps tab arms no extra refresh"
+        );
+
+        state.visibility = Visibility::Collapsed;
+        poll(&mut state, 1.0, &mut wake);
+        assert!(!state.apps.requested, "closing resets the one-shot request");
+        assert!(
+            rx.try_recv().is_err(),
+            "a collapsed Apps tab never wakes the worker"
+        );
     }
 
     #[test]

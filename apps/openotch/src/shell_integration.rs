@@ -19,6 +19,7 @@ use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::notifications::NotificationSnapshot;
 use openotch_platform::radios::RadioSnapshot;
+use openotch_platform::taskbar::AppsEvent;
 use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
 use openotch_ui::rune::{
@@ -355,6 +356,26 @@ fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>, count: Clipboa
         });
     if let Err(error) = spawned {
         eprintln!("openotch: clipboard apply thread unavailable: {error}");
+    }
+}
+
+/// Forward app snapshots and activation results from the taskbar worker.
+///
+/// The worker owns every Win32 enumeration and Shell icon call; this thread
+/// only hands immutable snapshots to the overlay, so the UI thread never
+/// enumerates a window or loads an icon.
+pub fn install_apps(overlay: OverlayHandle<NotchState>, events: Receiver<AppsEvent>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-apps-apply"))
+        .spawn(move || {
+            for event in events {
+                overlay.update(move |s, _| {
+                    s.apps.apply_event(event);
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: app apply thread unavailable: {error}");
     }
 }
 

@@ -267,8 +267,10 @@ fn name_plate(state: &NotchState) -> El {
 
 /// Whether the active tab is showing live data.
 fn live(state: &NotchState) -> bool {
-    matches!(state.panel, PanelTab::System | PanelTab::Controls)
-        || (state.panel == PanelTab::Media && state.media.playing)
+    matches!(
+        state.panel,
+        PanelTab::System | PanelTab::Controls | PanelTab::Apps
+    ) || (state.panel == PanelTab::Media && state.media.playing)
         || (state.panel == PanelTab::Timer && state.timer.is_running())
 }
 
@@ -300,6 +302,7 @@ fn status(state: &NotchState) -> &'static str {
         PanelTab::Notifications => "BOUNDED",
         PanelTab::Shelf => "DROP",
         PanelTab::Calls => "LOCAL",
+        PanelTab::Apps => "OPEN",
     }
 }
 
@@ -312,6 +315,7 @@ fn content(state: &NotchState) -> El {
         PanelTab::Controls => nothing_controls::controls(state),
         PanelTab::Calculator => nothing_calc::calculator(state),
         PanelTab::More => more(state),
+        PanelTab::Apps => super::apps::panel(state),
         PanelTab::Clipboard
         | PanelTab::Links
         | PanelTab::Notifications
@@ -828,6 +832,7 @@ fn more(state: &NotchState) -> El {
             "CALLS",
             PanelTab::Calls,
         ),
+        ("more-apps", &icons_nothing::MORE, "APPS", PanelTab::Apps),
         ("more-more", &icons_nothing::MORE, "TOOLS", PanelTab::More),
     ];
     let mut rows = col()
@@ -1017,6 +1022,7 @@ mod tests {
             PanelTab::Notifications,
             PanelTab::Shelf,
             PanelTab::Calls,
+            PanelTab::Apps,
         ] {
             let state = NotchState {
                 theme: Theme::Nothing,

@@ -49,6 +49,7 @@ fn the_power_row_is_controls_only() {
         PanelTab::Notifications,
         PanelTab::Shelf,
         PanelTab::Calls,
+        PanelTab::Apps,
     ] {
         let state = NotchState {
             theme: Theme::Haze,

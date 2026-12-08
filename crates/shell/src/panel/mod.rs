@@ -23,6 +23,7 @@ use openotch_ui::{components, icons_ios, icons_material, tokens};
 use crate::calculator;
 use crate::notch::{NotchState, PanelTab, metrics};
 
+pub mod apps;
 pub mod calls;
 mod clipboard;
 mod controls;
@@ -178,6 +179,7 @@ pub(crate) fn view(state: &NotchState) -> El {
             shelf::footer(),
         ),
         PanelTab::Calls => scroll_region(state, "calls-panel", calls::panel(state)),
+        PanelTab::Apps => with_footer(apps::panel(state), apps::footer(state)),
     };
     let material = theme.icon_set == IconSet::Material;
     let (padding, padding_top, gap) = if material {

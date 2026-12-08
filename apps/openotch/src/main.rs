@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use openotch_platform::instance;
 use openotch_platform::{
-    accent, appbar, audio, brightness, clipboard, media, notifications, radios, store,
+    accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
@@ -39,10 +39,24 @@ const ISLAND_FLAG: &str = "--island";
 const SETTINGS_FLAG: &str = "--settings";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
+/// Write a JSON app snapshot and exit without a window (Stage A evidence).
+const APPS_DUMP_FLAG: &str = "--apps-dump";
 /// Per-session named mutex that makes a second live launch exit immediately.
 const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
 
 fn main() {
+    // `--apps-dump` is a headless evidence verb: it enumerates on the taskbar
+    // worker thread, prints JSON and never creates a window, tray or worker.
+    if std::env::args().any(|arg| arg == APPS_DUMP_FLAG) {
+        match taskbar::dump_json() {
+            Ok(json) => println!("{json}"),
+            Err(error) => {
+                eprintln!("openotch: could not dump running apps: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
     let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
     let headless = is_headless();
@@ -447,6 +461,16 @@ fn live_window(
     // The settings window's Advanced page uses the same live copy worker for
     // its diagnostics block; headless runs keep both handles at `None`.
     let settings_copy_tx = clipboard_copy_tx.clone();
+    // Live-only running-app worker. Headless runs never start it, so snapshots
+    // stay deterministic and no test enumerates the real desktop.
+    let apps_service = match taskbar::spawn() {
+        Ok(service) => Some(service),
+        Err(error) => {
+            eprintln!("openotch: app worker unavailable: {error}");
+            None
+        }
+    };
+    let apps_tx = apps_service.as_ref().map(|(tx, _)| tx.clone());
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
@@ -462,6 +486,7 @@ fn live_window(
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
         clipboard_copy_tx,
+        apps_tx,
         ..NotchState::default()
     };
     state.apply_settings(&settings);
@@ -496,6 +521,9 @@ fn live_window(
     );
     overlay.show();
 
+    if let Some((_commands, events)) = apps_service {
+        shell_integration::install_apps(overlay.clone(), events);
+    }
     if let Some((_command_tx, snapshots)) = media_service {
         // The overlay state already holds its own command sender, so this local
         // handle can be dropped once the snapshot bridge owns the receiver.

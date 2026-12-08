@@ -12,9 +12,10 @@ use super::footer_hint;
 
 /// The More drawer: a 3 x 3 grid of tool tiles filling the content band.
 ///
-/// Rows 1-2 are shipped, pressable tools; row 3 is the honest planned set. The
-/// grid uses fixed 40 pt rows and 10 pt gaps, so three rows plus two gaps total
-/// 140 pt inside the 142 pt band above the 18 pt footer hint.
+/// Rows 1-2 and the first tile of row 3 are shipped, pressable tools; the last
+/// two tiles are the honest planned set. The grid uses fixed 40 pt rows and
+/// 10 pt gaps, so three rows plus two gaps total 140 pt inside the 142 pt band
+/// above the 18 pt footer hint.
 pub(super) fn panel(state: &NotchState) -> El {
     col()
         .w_full()
@@ -67,7 +68,7 @@ pub(super) fn panel(state: &NotchState) -> El {
                 ),
             ],
         ))
-        .child(more_planned_row(state))
+        .child(more_third_row(state))
 }
 
 /// One row of three pressable More tiles.
@@ -118,6 +119,7 @@ fn more_tile(
             row()
                 .w_full()
                 .h_full()
+                .min_w(0.0)
                 .gap(tokens::CHIP_LABEL_GAP)
                 .items_center()
                 .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(palette.outline))
@@ -131,12 +133,30 @@ fn more_tile(
     tile
 }
 
-/// The planned row: Files, Calendar and Notifications, muted and inert.
-fn more_planned_row(state: &NotchState) -> El {
+/// The third row: the shipped Apps drawer followed by the two planned tools.
+///
+/// Apps deliberately lives here rather than in the ten-slot rail: an eleventh
+/// rail target does not fit every theme at 200% DPI without clipping.
+fn more_third_row(state: &NotchState) -> El {
+    // The mixed row caps every tile at the same 148 pt width the two shipped
+    // rows resolve to, so the disabled tiles' intrinsic text cannot widen the
+    // row past the 464 pt content band.
+    const TILE_WIDTH: f32 =
+        (tokens::PANEL_WIDTH - 2.0 * tokens::PANEL_PADDING - 2.0 * tokens::PANEL_GAP) / 3.0;
     let mut row = row()
         .w_full()
         .h(tokens::MORE_TILE_HEIGHT)
         .gap(tokens::PANEL_GAP);
+    row = row.child(
+        more_tile(
+            state,
+            "more-apps",
+            themed_glyph(state, &icons_material::MORE, &icons::MORE),
+            "Apps",
+            PanelTab::Apps,
+        )
+        .max_w(TILE_WIDTH),
+    );
     for (key, glyph, label) in [
         (
             "more-files",
@@ -148,13 +168,8 @@ fn more_planned_row(state: &NotchState) -> El {
             themed_glyph(state, &icons_material::GLOBE, &icons::CALENDAR),
             "Calendar",
         ),
-        (
-            "more-notifications",
-            themed_glyph(state, &icons_material::BELL, &icons::NOTIFICATIONS),
-            "Notifications",
-        ),
     ] {
-        row = row.child(more_unavailable_tile(state, key, glyph, label));
+        row = row.child(more_unavailable_tile(state, key, glyph, label).max_w(TILE_WIDTH));
     }
     row
 }
@@ -189,6 +204,7 @@ fn more_unavailable_tile(
             col()
                 .w_full()
                 .h_full()
+                .min_w(0.0)
                 .justify_center()
                 .gap(tokens::TAB_DOT_GAP)
                 .child(
@@ -218,7 +234,7 @@ pub(super) fn footer() -> El {
                 .color(tokens::TEXT_SECONDARY),
         )
         .child(
-            text("6 available · 3 planned")
+            text("7 available · 2 planned")
                 .font(tokens::STATUS_TEXT)
                 .color(tokens::TEXT_FAINT),
         )

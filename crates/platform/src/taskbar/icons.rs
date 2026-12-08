@@ -1,0 +1,227 @@
+//! Program icon extraction at 64 px and the per-thread COM guard.
+//!
+//! Enumeration resolves an [`IconSource`] from the app identity. The Shell
+//! image factory renders that source at 64 spatial pixels; the result is copied
+//! out of a 32-bit top-down DIB into straight-alpha RGBA. Every call stays on
+//! the worker thread, and the in-memory/disk caches live beside this module.
+
+#![allow(unsafe_code)]
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows::Win32::Foundation::SIZE;
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
+    GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
+};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
+use windows::Win32::UI::Shell::{
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+};
+use windows::core::HSTRING;
+
+use super::IconImage;
+
+/// The requested icon edge, in spatial pixels.
+pub const ICON_SIZE: u32 = 64;
+/// Guard against a malformed bitmap from a shell extension.
+const MAX_ICON_EDGE: i32 = 256;
+
+/// A COINIT apartment held for the worker thread's lifetime.
+///
+/// A failed or already-initialised call still returns a guard: the reason is
+/// ignored on purpose because a missing Shell property store degrades to a
+/// process-path identity and a monogram icon, never a panic.
+pub(crate) struct ComGuard {
+    /// Whether this guard owns the uninitialise call.
+    uninit: bool,
+}
+
+impl ComGuard {
+    /// Enter a single-threaded apartment for this thread.
+    pub(crate) fn new() -> Self {
+        // SAFETY: no reserved argument is passed; the call initialises COM for
+        // the calling thread. S_FALSE and RPC_E_CHANGED_MODE both mean COM is
+        // already available, so only S_OK owns the matching CoUninitialize.
+        let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self {
+            uninit: result.is_ok(),
+        }
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.uninit {
+            // SAFETY: this guard owns the successful CoInitializeEx on this
+            // thread and no other guard is alive for the same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Where an app's icon comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum IconSource {
+    /// A normal executable or file path.
+    Path(PathBuf),
+    /// A Shell parsing name, such as `shell:AppsFolder\\<AUMID>`.
+    ParsingName(String),
+    /// No source was resolvable; the view shows a monogram.
+    None,
+}
+
+impl IconSource {
+    /// The cache key, stable per app identity.
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Self::Path(path) => path.to_string_lossy().to_lowercase(),
+            Self::ParsingName(name) => name.to_lowercase(),
+            Self::None => String::from("<none>"),
+        }
+    }
+
+    /// A cheap stamp that changes when the source changes.
+    ///
+    /// Normal apps use the file's modification time; packaged apps use the
+    /// current day, because their Shell item has no single file to stat.
+    pub(crate) fn stamp(&self) -> u64 {
+        match self {
+            Self::Path(path) => std::fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_secs()),
+            Self::ParsingName(_) => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_secs() / 86_400),
+            Self::None => 0,
+        }
+    }
+}
+
+/// Render an icon source as straight-alpha RGBA at [`ICON_SIZE`].
+///
+/// Returns `None` for a missing source or a Shell refusal; the view then draws
+/// the monogram tile instead of an empty row.
+pub(crate) fn extract(source: &IconSource) -> Option<IconImage> {
+    let parsing_name = match source {
+        IconSource::Path(path) => path.to_string_lossy().to_string(),
+        IconSource::ParsingName(name) => name.clone(),
+        IconSource::None => return None,
+    };
+    let hstring = HSTRING::from(parsing_name);
+    // SAFETY: `hstring` outlives the call, no bind context is needed, and the
+    // requested interface is inferred from the local type.
+    let factory: IShellItemImageFactory =
+        unsafe { SHCreateItemFromParsingName(&hstring, None) }.ok()?;
+    // SAFETY: the factory is live on this COM-initialised thread.
+    let bitmap = unsafe {
+        factory.GetImage(
+            SIZE {
+                cx: ICON_SIZE as i32,
+                cy: ICON_SIZE as i32,
+            },
+            SIIGBF_ICONONLY,
+        )
+    }
+    .ok()?;
+    let image = bitmap_to_rgba(bitmap);
+    // SAFETY: the bitmap came from the factory and is not used afterwards.
+    let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+    image
+}
+
+/// Copy an HBITMAP into straight-alpha RGBA, cropping nothing and flipping the
+/// DIB's bottom-up rows.
+fn bitmap_to_rgba(bitmap: HBITMAP) -> Option<IconImage> {
+    let mut info = BITMAP::default();
+    // SAFETY: `info` is writable and the handle is a live bitmap.
+    if unsafe {
+        GetObjectW(
+            HGDIOBJ(bitmap.0),
+            size_of::<BITMAP>() as i32,
+            Some(&mut info as *mut BITMAP as *mut c_void),
+        )
+    } == 0
+    {
+        return None;
+    }
+    let width = info.bmWidth.clamp(1, MAX_ICON_EDGE);
+    let height = info.bmHeight.clamp(1, MAX_ICON_EDGE);
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    let mut buffer = vec![0u8; pixels.checked_mul(4)?];
+    let mut bitmap_info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            // Negative height requests a top-down DIB.
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..BITMAPINFOHEADER::default()
+        },
+        ..BITMAPINFO::default()
+    };
+    // SAFETY: a desktop DC is only needed as a GDI reference; `GetDIBits` reads
+    // the bitmap into the buffer sized above.
+    let dc = unsafe { GetDC(None) };
+    if dc.0.is_null() {
+        return None;
+    }
+    // SAFETY: `dc`, `bitmap`, `buffer` and `bitmap_info` are valid for the call.
+    let lines = unsafe {
+        GetDIBits(
+            dc,
+            bitmap,
+            0,
+            height as u32,
+            Some(buffer.as_mut_ptr() as *mut c_void),
+            &mut bitmap_info,
+            DIB_RGB_COLORS,
+        )
+    };
+    // SAFETY: the DC came from GetDC and is released once.
+    unsafe {
+        ReleaseDC(None, dc);
+    }
+    if lines == 0 {
+        return None;
+    }
+    let mut has_alpha = false;
+    for pixel in buffer.as_chunks::<4>().0 {
+        if pixel[3] != 0 {
+            has_alpha = true;
+            break;
+        }
+    }
+    // BGRA -> RGBA. Some legacy icon bitmaps carry no alpha at all; in that
+    // case black is treated as the transparent mask and everything else is
+    // opaque. A Shell factory bitmap normally keeps real alpha.
+    for pixel in buffer.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+        if !has_alpha {
+            pixel[3] = if pixel[0] | pixel[1] | pixel[2] == 0 {
+                0
+            } else {
+                255
+            };
+        }
+    }
+    IconImage::new(width as u32, height as u32, buffer)
+}
+
+/// Release a task-allocated string returned by the Shell property store.
+pub(crate) fn free_shell_string(pointer: windows::core::PWSTR) {
+    if !pointer.0.is_null() {
+        // SAFETY: `pointer` came from a Windows API that allocates with
+        // CoTaskMemAlloc, and ownership is transferred exactly once here.
+        unsafe { CoTaskMemFree(Some(pointer.0 as *const c_void)) };
+    }
+}

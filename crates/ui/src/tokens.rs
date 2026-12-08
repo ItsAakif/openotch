@@ -787,6 +787,20 @@ pub const MORE_TILE_LABEL_TEXT: TextStyle = TextStyle::new(13.0, 600.0).lh(15.0)
 /// An unavailable tile's reason: 11 pt at 500 weight with a tight 12 pt line.
 pub const MORE_TILE_REASON_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(12.0);
 
+/// Height of one app row in the Apps grid in points.
+///
+/// Three rows plus two [`APP_TILE_GAP`] gaps fit the 142 pt content band on the
+/// iOS and Material rails; the Haze band scrolls the same rows.
+pub const APP_TILE_HEIGHT: f32 = 40.0;
+/// Gap between app rows and between the two app columns in points.
+pub const APP_TILE_GAP: f32 = 8.0;
+/// Edge of a program icon inside an app row in points.
+pub const APP_ICON_SIZE: f32 = 28.0;
+/// Corner radius of the monogram fallback tile in points.
+pub const APP_MONOGRAM_RADIUS: f32 = 8.0;
+/// Columns in the Apps grid.
+pub const APP_GRID_COLUMNS: usize = 2;
+
 /// Size of a coloured icon chip in points.
 pub const ICON_CHIP_SIZE: f32 = 28.0;
 /// Corner radius of a coloured icon chip in points.
