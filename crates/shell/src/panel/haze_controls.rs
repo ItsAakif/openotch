@@ -1,13 +1,13 @@
-//! The Haze Controls tab: a segmented power row over two rows, each one wide
-//! slider beside three 84 x 57 pt icon tiles.
+//! The Haze Controls tab: two rows, each one wide horizontal slider beside
+//! three 84 x 57 pt icon tiles.
 //!
 //! Row 1 is Brightness with Wi-Fi, Bluetooth and Clock; row 2 is Battery, Sound
 //! and Focus with Volume trailing, so the two sliders sit on opposite corners of
-//! the grid like the Haze reference. Every tile is the bright accent with ink
-//! content and the tighter 8 pt Controls radius. A slider fills from its bottom
-//! edge in the accent over a deep accent track, so its percentage stays legible
-//! at every value. A control with no port keeps its honest face: an absent radio
-//! or the unported Focus tile says so instead of pretending to work.
+//! the grid like the Haze reference. A live tile is the bright accent with ink
+//! content; an off or unavailable tile keeps a visible raised fill with a light
+//! glyph. A slider fills from its left edge in the accent over a pale tint of the
+//! same accent, so the ink value and glyph stay legible at every percentage. A
+//! drag release maps its horizontal position into one `SetPercent`.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
@@ -19,7 +19,6 @@ use openotch_platform::radios::RadioCommand;
 
 use crate::notch::{NotchState, PanelTab};
 
-use super::controls::percent_from_slider;
 use super::haze::bevel;
 
 /// The ink for a glyph, caption or value drawn on a bright Haze tile.
@@ -65,23 +64,23 @@ pub(super) fn controls(state: &NotchState) -> El {
         )
 }
 
-/// The deep accent track behind a slider's bright fill.
-fn slider_track(state: &NotchState) -> Color {
-    tokens::mix(
-        tokens::HAZE_PAGE,
-        state.palette().accent,
-        tokens::HAZE_SLIDER_TRACK_MIX,
-    )
+/// The bright hover step for a live tile; the off tiles keep the raised hover.
+fn tile_hover(state: &NotchState, active: bool) -> Color {
+    if active {
+        tokens::lighten(state.palette().accent, 0.10)
+    } else {
+        state.palette().hover
+    }
 }
 
-/// The bright hover step for an enabled tile; it lifts the accent instead of
-/// dropping the tile onto the dark raised surface.
-fn bright_hover(state: &NotchState) -> Color {
-    tokens::lighten(state.palette().accent, 0.10)
+/// The hover step for a slider stays on the pale track rather than turning the
+/// empty half bright and hiding the fill edge.
+fn slider_hover(state: &NotchState) -> Color {
+    tokens::lighten(state.theme_tokens().slider_track(), 0.08)
 }
 
-/// One wide slider tile: the accent track, the accent fill rising from the
-/// bottom edge for `fraction` of the height, and the shared Haze bevel.
+/// One wide slider tile: the pale accent track, the bright accent fill growing
+/// from the left edge for `fraction` of the width, and the shared Haze bevel.
 ///
 /// The caller adds the ink row and the drag gesture, so the shell is the same
 /// for Brightness and Volume.
@@ -98,14 +97,14 @@ fn slider_shell(
         .size(tokens::HAZE_SLIDER_WIDTH, tokens::HAZE_TILE_HEIGHT)
         .radius(radius)
         .clip_rounded(radius)
-        .fill(slider_track(state))
+        .fill(state.theme_tokens().slider_track())
         .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER);
     let filled = if fraction > 0.0 {
         track.child(
             el().key(fill_key)
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .w_full()
-                .h(tokens::HAZE_TILE_HEIGHT * fraction)
+                .pin(Some(0.0), Some(0.0), None, None)
+                .w(tokens::HAZE_SLIDER_WIDTH * fraction)
+                .h(tokens::HAZE_TILE_HEIGHT)
                 .fill(state.palette().accent),
         )
     } else {
@@ -115,7 +114,7 @@ fn slider_shell(
 }
 
 /// The slider's ink row: the glyph on the leading edge and the live value on the
-/// trailing edge, both in ink so they read over the deep track and the fill.
+/// trailing edge, both in ink so they read over the pale track and the fill.
 fn slider_row(glyph: &'static Icon, value: String, value_key: &'static str) -> El {
     row()
         .absolute(0.0, 0.0)
@@ -135,10 +134,6 @@ fn slider_row(glyph: &'static Icon, value: String, value_key: &'static str) -> E
 
 /// The real brightness slider, or an honest face when DDC/CI and WMI both
 /// refuse the display.
-///
-/// A drag release maps its vertical position into one `SetPercent`, so the
-/// worker's next snapshot stays the source of truth. The gesture matches the
-/// fill: the top of the tile is 100% and the bottom is 0%.
 fn brightness_slider(state: &NotchState) -> El {
     if !state.brightness.supported {
         return brightness_unavailable(state);
@@ -149,14 +144,16 @@ fn brightness_slider(state: &NotchState) -> El {
         None => String::from("--"),
     };
     slider_shell(state, "brightness-slider", fraction, "brightness-fill")
-        .hover(bright_hover(state))
+        .hover(slider_hover(state))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
                 && let Some(tx) = &s.brightness_tx
             {
-                let _ = tx.send(BrightnessCommand::SetPercent(percent_from_slider(d.y, d.h)));
+                let _ = tx.send(BrightnessCommand::SetPercent(percent_from_slider_x(
+                    d.x, d.w,
+                )));
             }
         })
         .child(slider_row(
@@ -221,14 +218,14 @@ fn volume_slider(state: &NotchState) -> El {
         &icons_haze::MUSIC
     };
     slider_shell(state, "volume-slab", fraction, "volume-fill")
-        .hover(bright_hover(state))
+        .hover(slider_hover(state))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
                 && let Some(tx) = &s.audio_tx
             {
-                let _ = tx.send(AudioCommand::SetPercent(percent_from_slider(d.y, d.h)));
+                let _ = tx.send(AudioCommand::SetPercent(percent_from_slider_x(d.x, d.w)));
             }
         })
         .child(slider_row(
@@ -238,23 +235,37 @@ fn volume_slider(state: &NotchState) -> El {
         ))
 }
 
-/// The bright 84 x 57 icon tile: the accent fill, the 8 pt Controls radius and
-/// the shared Haze bevel.
-fn icon_tile(state: &NotchState, key: &'static str) -> El {
+/// One 84 x 57 icon tile: the bright accent when live, the visible raised
+/// surface when off, and the shared Haze bevel.
+fn icon_tile(state: &NotchState, key: &'static str, active: bool) -> El {
     let radius = tokens::HAZE_CONTROL_RADIUS;
     bevel(
         el().key(key)
             .size(tokens::HAZE_CONTROL_TILE_WIDTH, tokens::HAZE_TILE_HEIGHT)
             .radius(radius)
             .clip_rounded(radius)
-            .fill(state.palette().accent)
+            .fill(if active {
+                state.palette().accent
+            } else {
+                state.palette().raised
+            })
             .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
     )
 }
 
-/// The centred glyph over its state caption, both dimmed together when the
-/// control is off or unavailable.
-fn tile_body(glyph: &'static Icon, caption: impl Into<String>, opacity: f32) -> El {
+/// The ink pair for an icon tile: ink on the bright fill, a light glyph and
+/// caption on the raised surface.
+fn tile_ink(state: &NotchState, active: bool) -> (Color, Color) {
+    let palette = state.palette();
+    if active {
+        (TILE_INK, TILE_INK)
+    } else {
+        (palette.accent, palette.outline)
+    }
+}
+
+/// The centred glyph over its state caption.
+fn tile_body(glyph: &'static Icon, caption: impl Into<String>, glyph_ink: Color, ink: Color) -> El {
     col()
         .w_full()
         .h_full()
@@ -262,18 +273,16 @@ fn tile_body(glyph: &'static Icon, caption: impl Into<String>, opacity: f32) -> 
         .items_center()
         .justify_center()
         .gap(tokens::TAB_DOT_GAP)
-        .opacity(opacity)
-        .child(icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(TILE_INK))
+        .child(icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(glyph_ink))
         .child(
             text(caption)
                 .font(tokens::HAZE_TILE_CAPTION_TEXT)
-                .color(TILE_INK)
+                .color(ink)
                 .truncate(),
         )
 }
 
-/// One bright radio tile, or the honest unavailable face when the port is
-/// absent. The glyph and the caption dim together while the radio is off.
+/// One live radio tile, or the honest unavailable face when the port is absent.
 fn radio_tile(
     state: &NotchState,
     key: &'static str,
@@ -289,13 +298,9 @@ fn radio_tile(
     let Some(on) = radio_state else {
         return unavailable_tile(state, key, glyph, label);
     };
-    let opacity = if on {
-        1.0
-    } else {
-        tokens::HAZE_CONTROL_IDLE_OPACITY
-    };
-    icon_tile(state, key)
-        .hover(bright_hover(state))
+    let (glyph_ink, ink) = tile_ink(state, on);
+    icon_tile(state, key, on)
+        .hover(tile_hover(state, on))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(radio_label(wifi, on))
@@ -307,13 +312,19 @@ fn radio_tile(
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(tile_body(glyph, if on { "On" } else { "Off" }, opacity))
+        .child(tile_body(
+            glyph,
+            if on { "On" } else { "Off" },
+            glyph_ink,
+            ink,
+        ))
 }
 
 /// The Clock tile: the live 12-hour label, and a press opens the clock tab.
 fn clock_tile(state: &NotchState) -> El {
-    icon_tile(state, "qs-clock")
-        .hover(bright_hover(state))
+    let (glyph_ink, ink) = tile_ink(state, true);
+    icon_tile(state, "qs-clock", true)
+        .hover(tile_hover(state, true))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static("Clock")
@@ -324,43 +335,44 @@ fn clock_tile(state: &NotchState) -> El {
         .child(tile_body(
             &icons_haze::TIMER,
             state.clock_label.clone(),
-            1.0,
+            glyph_ink,
+            ink,
         ))
 }
 
 /// The Battery readout: `87%`, `Plugged in` or an honest `No battery`.
 fn battery_tile(state: &NotchState) -> El {
-    icon_tile(state, "qs-battery")
+    let (glyph_ink, ink) = tile_ink(state, true);
+    icon_tile(state, "qs-battery", true)
         .role("group")
         .label_static("Battery")
         .child(tile_body(
             &icons_haze::BATTERY,
             state.system.battery_label(),
-            1.0,
+            glyph_ink,
+            ink,
         ))
 }
 
 /// The Sound tile on the same live endpoint as the volume slider: the bell reads
 /// as the sound control while it is on and the mute glyph takes over when muted.
+/// A muted or unavailable endpoint is an off tile.
 fn sound_tile(state: &NotchState) -> El {
     let muted = state.audio.muted;
+    let active = state.audio.available && !muted;
     let (glyph, action) = if muted {
         (&icons_haze::MUTE, "Unmute")
     } else {
         (&icons_haze::BELL, "Mute")
     };
-    let opacity = if state.audio.available {
-        1.0
-    } else {
-        tokens::HAZE_CONTROL_IDLE_OPACITY
-    };
-    icon_tile(state, "mute-toggle")
-        .hover(bright_hover(state))
+    let (glyph_ink, ink) = tile_ink(state, active);
+    icon_tile(state, "mute-toggle", active)
+        .hover(tile_hover(state, active))
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(action)
         .checked(muted)
-        .focusable(true)
+        .focusable(state.audio.available)
         .on_press(|s: &mut NotchState| {
             if let Some(tx) = &s.audio_tx {
                 let _ = tx.send(AudioCommand::ToggleMute);
@@ -368,7 +380,7 @@ fn sound_tile(state: &NotchState) -> El {
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(tile_body(glyph, state.audio.state_label(), opacity))
+        .child(tile_body(glyph, state.audio.state_label(), glyph_ink, ink))
 }
 
 /// The Focus tile: no focus-assist port exists in this build, so it stays a
@@ -384,7 +396,8 @@ fn unavailable_tile(
     glyph: &'static Icon,
     label: &'static str,
 ) -> El {
-    icon_tile(state, key)
+    let palette = state.palette();
+    icon_tile(state, key, false)
         // Consume the press so a disabled tile never bubbles to the notch pin.
         .on_background_press(|_s: &mut NotchState| {})
         .role("button")
@@ -393,7 +406,8 @@ fn unavailable_tile(
         .child(tile_body(
             glyph,
             "Unavailable",
-            tokens::HAZE_CONTROL_IDLE_OPACITY,
+            palette.outline_secondary,
+            palette.outline_secondary,
         ))
 }
 
@@ -405,6 +419,19 @@ fn radio_label(wifi: bool, on: bool) -> &'static str {
         (false, true) => "Bluetooth on",
         (false, false) => "Bluetooth off",
     }
+}
+
+/// Map a horizontal release on the slider track to a whole percent.
+///
+/// The fill grows from the left, so `x == 0` is 0% and `x == width` is 100%.
+/// A zero or non-finite width is treated as 0%.
+#[must_use]
+pub(super) fn percent_from_slider_x(x: f32, width: f32) -> u8 {
+    if !width.is_finite() || width <= 0.0 || !x.is_finite() {
+        return 0;
+    }
+    let fraction = (x / width).clamp(0.0, 1.0);
+    (fraction * 100.0).round() as u8
 }
 
 /// Clamp a fill fraction to `0.0..=1.0`, treating NaN as zero.

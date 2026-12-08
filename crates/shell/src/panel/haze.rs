@@ -831,52 +831,75 @@ mod tests {
     }
 
     #[test]
-    fn the_controls_sliders_fill_from_the_bottom_edge_and_keep_honest_faces() {
+    fn the_controls_sliders_fill_from_the_left_and_keep_honest_faces() {
+        let state = controls_state();
+        let palette = state.palette();
+        let accent = palette.accent;
         let mut runtime = Runtime::new(
-            controls_state(),
+            state,
             |state: &NotchState, _cx| view(state),
             (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
             Env::new(true, 1.0),
         );
         runtime.frame(0.0);
         let elements = runtime.elements();
-        let find = |key: &str| {
+        let element = |key: &str| {
             elements
                 .iter()
                 .find(|element| element.key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing {key}"))
-                .rect
         };
-        let text_of = |key: &str| {
-            elements
-                .iter()
-                .find(|element| element.key.as_deref() == Some(key))
-                .and_then(|element| element.text.clone())
-        };
+        let find = |key: &str| element(key).rect;
+        let text_of = |key: &str| element(key).text.clone();
         let brightness = find("brightness-slider");
         let brightness_fill = find("brightness-fill");
         assert!(
-            (brightness_fill[1] + brightness_fill[3] - (brightness[1] + brightness[3])).abs() < 0.6,
-            "the brightness fill is pinned to the bottom edge"
+            (brightness_fill[0] - brightness[0]).abs() < 0.6,
+            "the brightness fill starts at the left edge"
         );
         assert!(
-            (brightness_fill[3] - brightness[3] * 0.8).abs() < 0.6,
+            (brightness_fill[2] - brightness[2] * 0.8).abs() < 0.6,
             "the brightness fill is the reported 80%, got {}",
-            brightness_fill[3]
+            brightness_fill[2]
+        );
+        assert!(
+            (brightness_fill[3] - brightness[3]).abs() < 0.6,
+            "the brightness fill keeps the full track height"
         );
         let volume = find("volume-slab");
         let volume_fill = find("volume-fill");
         assert!(
-            (volume_fill[1] + volume_fill[3] - (volume[1] + volume[3])).abs() < 0.6,
-            "the volume fill is pinned to the bottom edge"
+            (volume_fill[0] - volume[0]).abs() < 0.6,
+            "the volume fill starts at the left edge"
         );
         assert!(
-            (volume_fill[3] - volume[3] * 0.62).abs() < 0.6,
+            (volume_fill[2] - volume[2] * 0.62).abs() < 0.6,
             "the volume fill is the live 62%, got {}",
-            volume_fill[3]
+            volume_fill[2]
         );
         assert_eq!(text_of("brightness-value").as_deref(), Some("80%"));
         assert_eq!(text_of("audio-volume").as_deref(), Some("62%"));
+        // The pale empty track, the bright fill and the tonal tile contrast.
+        assert_eq!(
+            element("brightness-slider").fill,
+            tokens::lighten(accent, tokens::SLIDER_TRACK_LIGHTEN),
+            "the empty track is a pale tint of the same accent"
+        );
+        assert_eq!(element("brightness-fill").fill, accent);
+        assert_eq!(element("qs-wifi").fill, accent, "Wi-Fi is a live tile");
+        assert_eq!(
+            element("qs-bluetooth").fill,
+            palette.raised,
+            "Bluetooth is off and keeps the raised surface"
+        );
+        assert_ne!(element("qs-wifi").fill, element("qs-bluetooth").fill);
+        assert_eq!(element("qs-focus").fill, palette.raised);
+        assert_eq!(
+            element("brightness-value").text_color,
+            Some(tokens::PILL_INK),
+            "the value is ink on the pale track and the bright fill"
+        );
+        assert_eq!(element("audio-volume").text_color, Some(tokens::PILL_INK));
         // The unported Focus tile and the off Bluetooth tile stay honest.
         assert!(
             elements

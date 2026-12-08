@@ -212,6 +212,13 @@ pub const TRACK: Color = Color {
     a: 0.12,
 };
 
+/// How far the live accent is lifted toward white for an unfilled slider track.
+///
+/// The empty part of a capsule is a pale tint of the same accent, never the
+/// dark page, so the bright fill still reads as progress while the ink value
+/// and glyph stay legible over both halves.
+pub const SLIDER_TRACK_LIGHTEN: f32 = 0.70;
+
 /// Subtle hover wash for icon buttons and rail targets: `#EFEDE8` at 6% alpha.
 pub const RAIL_HOVER: Color = Color {
     r: 0.863_157_2,
@@ -1275,14 +1282,6 @@ pub const HAZE_CONTROL_RADIUS: f32 = 8.0;
 pub const HAZE_CONTROL_GLYPH: f32 = 20.0;
 /// Horizontal inset inside a Haze Controls icon tile in points.
 pub const HAZE_CONTROL_TILE_PADDING: f32 = 6.0;
-/// Opacity of an off or unavailable Haze Controls glyph and caption.
-pub const HAZE_CONTROL_IDLE_OPACITY: f32 = 0.55;
-/// The accent fraction in a slider's unfilled track.
-///
-/// The track is the accent blended back into the page, so the bright fill still
-/// reads from the bottom edge while the ink value and glyph stay legible at
-/// every percentage instead of vanishing over a dark remainder.
-pub const HAZE_SLIDER_TRACK_MIX: f32 = 0.35;
 /// The Haze tab-rail height in points: one 18 pt glyph over an 8 pt label.
 pub const HAZE_NAV_HEIGHT: f32 = 40.0;
 /// One Haze rail tab width in points, matching the iOS slot.

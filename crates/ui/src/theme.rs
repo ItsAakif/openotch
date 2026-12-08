@@ -177,6 +177,16 @@ impl ThemeTokens {
         }
     }
 
+    /// The pale accent tint behind an unfilled slider or capsule track.
+    ///
+    /// The empty part of a capsule is a light version of the same accent, never
+    /// the dark page, so the bright fill still reads as progress while the ink
+    /// value and glyph stay legible over both halves.
+    #[must_use]
+    pub fn slider_track(&self) -> Color {
+        tokens::lighten(self.accent, tokens::SLIDER_TRACK_LIGHTEN)
+    }
+
     /// The measured iOS glass tokens.
     const fn ios() -> Self {
         Self {

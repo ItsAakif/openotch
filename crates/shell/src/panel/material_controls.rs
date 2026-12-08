@@ -8,7 +8,7 @@
 //! work.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Color, El, Phase, col, el, icon, row, text};
+use openotch_ui::rune::{El, Phase, col, el, icon, row, text};
 use openotch_ui::{icons_material, tokens};
 
 use openotch_platform::audio::AudioCommand;
@@ -50,8 +50,8 @@ fn tall_slabs(state: &NotchState) -> El {
         .child(volume_slab(state))
 }
 
-/// One tall Material capsule: a raised track with an accent fill from the bottom
-/// and the value near the top, the glyph inside the bottom.
+/// One tall Material capsule: a pale accent track with an accent fill from the
+/// bottom and the value near the top, the glyph inside the bottom.
 fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
     let palette = state.palette();
     let fraction = if fraction.is_finite() {
@@ -76,28 +76,9 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
         .h_full()
         .min_w(0.0)
         .radius(tokens::MATERIAL_TALL_SLAB_RADIUS)
-        .fill(palette.raised)
+        .fill(state.theme_tokens().slider_track())
         .clip_rounded(tokens::MATERIAL_TALL_SLAB_RADIUS)
         .child(fill)
-}
-
-/// The ink for the value in the top of a capsule: dark once the fill reaches it.
-fn value_ink(state: &NotchState, fraction: f32) -> Color {
-    if fraction.is_finite() && fraction >= 0.85 {
-        state.palette().on_selected
-    } else {
-        state.palette().outline
-    }
-}
-
-/// The ink for the glyph inside the bottom of a capsule: dark once the fill
-/// covers the bottom edge.
-fn glyph_ink(state: &NotchState, fraction: f32) -> Color {
-    if fraction.is_finite() && fraction >= 0.12 {
-        state.palette().on_selected
-    } else {
-        state.palette().outline
-    }
 }
 
 /// The brightness capsule, bound to the real DDC/CI percentage.
@@ -117,6 +98,7 @@ fn brightness_slab(state: &NotchState) -> El {
         Some(percent) => format!("{percent}%"),
         None => String::from("--"),
     };
+    let ink = state.palette().on_selected;
     slab_shell(state, fraction, "brightness-fill")
         .key("brightness-slider")
         .on_drag(|s: &mut NotchState, d, _tx| {
@@ -140,12 +122,9 @@ fn brightness_slab(state: &NotchState) -> El {
                     text(value)
                         .key("brightness-value")
                         .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                        .color(value_ink(state, fraction)),
+                        .color(ink),
                 )
-                .child(
-                    icon(&icons_material::SUN, tokens::CONTROL_SLAB_GLYPH)
-                        .color(glyph_ink(state, fraction)),
-                ),
+                .child(icon(&icons_material::SUN, tokens::CONTROL_SLAB_GLYPH).color(ink)),
         )
 }
 
@@ -158,6 +137,7 @@ fn volume_slab(state: &NotchState) -> El {
     } else {
         &icons_material::MUSIC
     };
+    let ink = state.palette().on_selected;
     slab_shell(state, fraction, "volume-fill")
         .key("volume-slab")
         .on_drag(|s: &mut NotchState, d, _tx| {
@@ -181,9 +161,9 @@ fn volume_slab(state: &NotchState) -> El {
                     text(state.audio.volume_label())
                         .key("audio-volume")
                         .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                        .color(value_ink(state, fraction)),
+                        .color(ink),
                 )
-                .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(glyph_ink(state, fraction))),
+                .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(ink)),
         )
 }
 
@@ -239,7 +219,8 @@ fn radio_pills(state: &NotchState) -> El {
         ))
 }
 
-/// One wide pill: a dark raised slab with a bright teal glyph, title and state.
+/// One wide pill: the bright accent with ink content when on, the visible
+/// raised surface with a light chip and label when off.
 fn radio_pill(
     state: &NotchState,
     key: &'static str,
@@ -257,24 +238,32 @@ fn radio_pill(
     let Some(on) = radio_state else {
         return unavailable_pill(state, key, icon_key, glyph, label);
     };
-    // The pill stays a dark raised slab; the glyph, title and state carry the
-    // bright teal accent, so a live accent never turns the radio row into a
-    // muted dark-teal chip.
-    let chip = palette.accent.alpha(tokens::CHIP_TINT_ALPHA);
-    let chip_ink = palette.accent;
-    let label_ink = palette.accent;
-    let state_ink = if on {
-        palette.accent
+    let (fill, hover, chip, chip_ink, label_ink, state_ink) = if on {
+        (
+            palette.accent,
+            tokens::lighten(palette.accent, 0.08),
+            palette.on_selected.alpha(tokens::CHIP_TINT_ALPHA),
+            palette.on_selected,
+            palette.on_selected,
+            palette.on_selected,
+        )
     } else {
-        palette.outline_secondary
+        (
+            palette.raised,
+            palette.hover,
+            palette.accent,
+            palette.on_selected,
+            palette.outline,
+            palette.outline_secondary,
+        )
     };
     el().key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .radius(tokens::MATERIAL_PILL_HEIGHT / 2.0)
-        .fill(palette.raised)
-        .hover(palette.hover)
+        .fill(fill)
+        .hover(hover)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label_static(radio_label(wifi, on))
@@ -385,12 +374,11 @@ fn unavailable_pill(
 
 /// The four equal squircle tiles: Night light, Focus, Mute and Battery.
 ///
-/// Every tile is a bright primary container with ink content, matching the
-/// reference. Unavailable ports keep their honest disabled label but never
-/// fall back to a muted dark-teal fill.
+/// A live tile is the bright accent with ink content; an off, muted or
+/// unavailable tile keeps the visible raised surface with a light glyph, so the
+/// row always shows which controls are actually carrying state.
 fn squircle_tiles(state: &NotchState) -> El {
-    let palette = state.palette();
-    let mute_available = state.audio.available;
+    let mute_active = state.audio.available && !state.audio.muted;
     let mute_glyph = if state.audio.muted {
         &icons_material::VOLUME_UP
     } else {
@@ -407,7 +395,6 @@ fn squircle_tiles(state: &NotchState) -> El {
             "qs-nightlight",
             &icons_material::MOON,
             "Night light (unavailable)",
-            palette.accent,
         ))
         .child(unavailable_squircle(
             state,
@@ -415,7 +402,6 @@ fn squircle_tiles(state: &NotchState) -> El {
             "qs-focus",
             &icons_material::FOCUS,
             "Focus (unavailable)",
-            palette.accent,
         ))
         .child(squircle_tile(
             state,
@@ -423,8 +409,8 @@ fn squircle_tiles(state: &NotchState) -> El {
             "qs-mute",
             mute_glyph,
             if state.audio.muted { "Unmute" } else { "Mute" },
-            mute_available,
-            palette.accent,
+            state.audio.available,
+            mute_active,
             |s: &mut NotchState| {
                 if let Some(tx) = &s.audio_tx {
                     let _ = tx.send(AudioCommand::ToggleMute);
@@ -438,12 +424,13 @@ fn squircle_tiles(state: &NotchState) -> El {
             &icons_material::BATTERY,
             "Battery",
             false,
-            palette.accent,
+            true,
             |_s: &mut NotchState| {},
         ))
 }
 
-/// One enabled squircle tile with a dark glyph on the pastel fill.
+/// One squircle tile: ink on the bright accent when active, a light glyph on
+/// the raised surface when off.
 #[expect(
     clippy::too_many_arguments,
     reason = "a declarative view helper: each argument is one visual field"
@@ -455,18 +442,26 @@ fn squircle_tile(
     glyph: &'static openotch_ui::rune::Icon,
     label: &'static str,
     focusable: bool,
-    fill: Color,
+    active: bool,
     press: impl Fn(&mut NotchState) + 'static,
 ) -> El {
     let palette = state.palette();
-    let ink = palette.on_selected;
+    let (fill, glyph_ink) = if active {
+        (palette.accent, palette.on_selected)
+    } else {
+        (palette.raised, palette.accent)
+    };
     el().key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .radius(tokens::MATERIAL_TILE_RADIUS)
         .fill(fill)
-        .hover(tokens::lighten(palette.accent, 0.10))
+        .hover(if active {
+            tokens::lighten(palette.accent, 0.10)
+        } else {
+            palette.hover
+        })
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
         .role("button")
@@ -478,25 +473,26 @@ fn squircle_tile(
         .child(
             icon(glyph, tokens::MATERIAL_TILE_GLYPH)
                 .key(icon_key)
-                .color(ink),
+                .color(glyph_ink),
         )
 }
 
-/// One honest dim squircle: visible but disabled, with no fake state.
+/// One honest off squircle: the raised surface with a light glyph, visible but
+/// disabled, and no fake state.
 fn unavailable_squircle(
     state: &NotchState,
     key: &'static str,
     icon_key: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
     label: &'static str,
-    fill: Color,
 ) -> El {
+    let palette = state.palette();
     el().key(key)
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .radius(tokens::MATERIAL_TILE_RADIUS)
-        .fill(fill)
+        .fill(palette.raised)
         .center()
         .on_background_press(|_s: &mut NotchState| {})
         .role("button")
@@ -505,7 +501,7 @@ fn unavailable_squircle(
         .child(
             icon(glyph, tokens::MATERIAL_TILE_GLYPH)
                 .key(icon_key)
-                .color(state.palette().on_selected),
+                .color(palette.outline_secondary),
         )
 }
 

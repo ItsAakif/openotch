@@ -7,6 +7,33 @@ use openotch_ui::tokens;
 use crate::notch::{NotchState, PanelTab, Visibility};
 
 use super::haze::view;
+use super::haze_controls::percent_from_slider_x;
+
+#[test]
+fn the_horizontal_slider_maps_left_to_right() {
+    assert_eq!(
+        percent_from_slider_x(0.0, 180.0),
+        0,
+        "the left edge is empty"
+    );
+    assert_eq!(
+        percent_from_slider_x(180.0, 180.0),
+        100,
+        "the right edge is full"
+    );
+    assert_eq!(percent_from_slider_x(90.0, 180.0), 50, "the middle is half");
+    assert_eq!(
+        percent_from_slider_x(-5.0, 180.0),
+        0,
+        "left of the track clamps"
+    );
+    assert_eq!(
+        percent_from_slider_x(200.0, 180.0),
+        100,
+        "right of the track clamps"
+    );
+    assert_eq!(percent_from_slider_x(10.0, 0.0), 0, "a zero width is inert");
+}
 
 #[test]
 fn the_power_row_is_controls_only() {

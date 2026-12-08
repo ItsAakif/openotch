@@ -2102,7 +2102,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 };
                 s.audio_next_refresh = 0.0;
                 s.brightness = BrightnessSnapshot {
-                    percent: Some(80),
+                    percent: Some(100),
                     supported: true,
                     reason: None,
                 };
@@ -2124,7 +2124,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 };
                 s.audio_next_refresh = 0.0;
                 s.brightness = BrightnessSnapshot {
-                    percent: Some(80),
+                    percent: Some(100),
                     supported: true,
                     reason: None,
                 };
