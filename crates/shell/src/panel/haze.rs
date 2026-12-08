@@ -5,10 +5,11 @@
 //! the shaded rail is the footer. Controls takes the band as two live rows - a
 //! wide slider beside three icon tiles each - while every other tab keeps the
 //! 4 x 2 grid of 107 x 57 pt squircle tiles. Every tile shares one 12 pt gap, a
-//! 16 pt squircle and a quiet bevel (a 1 pt top highlight over a soft inner
-//! bottom shadow). The calculator drops the power row so its five 32 pt key
-//! rows still fit. Every action is wired to the same state the other skins use;
-//! the skin only changes the geometry and the Haze token set.
+//! continuous 16 pt squircle and the Material/Haze light model: a subtle top-lit
+//! gradient, a 1 pt inset crown light and a soft inner bottom shadow. The
+//! calculator drops the power row so its five 32 pt key rows still fit. Every
+//! action is wired to the same state the other skins use; the skin only changes
+//! the geometry and the Haze token set.
 
 use std::time::Duration;
 
@@ -49,40 +50,36 @@ fn content_height(panel: PanelTab) -> f32 {
     }
 }
 
-/// Add the Haze bevel to an already sized and clipped control.
+/// Add the shared Material/Haze light model to a sized and clipped tile.
 ///
-/// The two token layers read as a natural edge rather than a shadow: one 1 pt
-/// warm highlight along the top, then a soft low-contrast shadow that fades up
-/// from the bottom. Both are pinned, so they take no layout space.
+/// The tile's fill relative to `base` becomes a subtle vertical gradient, and
+/// two inset layers read as a natural edge: a 1 pt crown light along the top and
+/// a soft inner shadow at the bottom. `continuous_corners` gives the fill Rune's
+/// Apple-style curve instead of a circular arc.
 #[must_use]
-pub(super) fn bevel(tile: El) -> El {
-    tile.child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), None)
-            .h(tokens::HAZE_HIGHLIGHT_WIDTH)
-            .fill(tokens::HAZE_HIGHLIGHT),
-    )
-    .child(
-        el().pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .h(tokens::HAZE_SHADOW_HEIGHT)
-            .gradient(tokens::TRANSPARENT, tokens::HAZE_SHADOW),
-    )
+pub(super) fn bevel(tile: El, base: Color) -> El {
+    super::lit_tile(tile, base)
 }
 
 /// One raised Haze tile with the measured radius, border and fill.
 ///
-/// The bevel layers sit inside the squircle clip and the content is drawn over
-/// them, so the tile keeps a subtle physical edge without a hard outline.
+/// The light model sits inside the squircle clip and the content is drawn over
+/// it, so the tile keeps a subtle physical edge without a hard outline.
 #[must_use]
 pub(super) fn bento(state: &NotchState, key: impl Into<String>, columns: u16, rows: u16) -> El {
+    let base = state.palette().raised;
+    bevel(bento_shell(state, key, columns, rows), base)
+}
+
+/// The unlit Haze tile shell, for controls that need their own fill.
+fn bento_shell(state: &NotchState, key: impl Into<String>, columns: u16, rows: u16) -> El {
     let (width, height) = span_size(columns, rows);
-    bevel(
-        el().key(key)
-            .size(width, height)
-            .radius(tokens::HAZE_TILE_RADIUS)
-            .clip_rounded(tokens::HAZE_TILE_RADIUS)
-            .fill(state.palette().raised)
-            .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
-    )
+    el().key(key)
+        .size(width, height)
+        .radius(tokens::HAZE_TILE_RADIUS)
+        .clip_rounded(tokens::HAZE_TILE_RADIUS)
+        .fill(state.palette().raised)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER)
 }
 
 /// A full-band honest empty tile: an accent plate, a title and a hint.
@@ -136,6 +133,7 @@ fn power_segment(state: &NotchState, key: &'static str, label: &'static str, sel
             .radius(tokens::HAZE_POWER_RADIUS)
             .clip_rounded(tokens::HAZE_POWER_RADIUS)
             .fill(fill),
+        fill,
     )
     .center()
     .role("button")
@@ -232,8 +230,7 @@ fn action_tile(
     } else {
         (palette.raised, palette.outline)
     };
-    bento(state, key, columns, rows)
-        .fill(fill)
+    bevel(bento_shell(state, key, columns, rows).fill(fill), fill)
         .hover(tokens::HAZE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
@@ -450,13 +447,15 @@ fn segmented_progress(fraction: f32, accent: Color) -> El {
 fn media_art(state: &NotchState) -> El {
     let palette = state.palette();
     let size = tokens::HAZE_MEDIA_ART_SIZE;
-    let tile = el()
-        .key("media-art")
-        .size(size, size)
-        .radius(tokens::HAZE_TILE_RADIUS)
-        .clip_rounded(tokens::HAZE_TILE_RADIUS)
-        .fill(palette.hover)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER);
+    let tile = bevel(
+        el().key("media-art")
+            .size(size, size)
+            .radius(tokens::HAZE_TILE_RADIUS)
+            .clip_rounded(tokens::HAZE_TILE_RADIUS)
+            .fill(palette.hover)
+            .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
+        palette.hover,
+    );
     if let Some(art) = &state.art {
         return tile.child(art.el().size(size, size));
     }
@@ -835,6 +834,7 @@ mod tests {
         let state = controls_state();
         let palette = state.palette();
         let accent = palette.accent;
+        let track = state.theme_tokens().slider_track();
         let mut runtime = Runtime::new(
             state,
             |state: &NotchState, _cx| view(state),
@@ -879,11 +879,15 @@ mod tests {
         );
         assert_eq!(text_of("brightness-value").as_deref(), Some("80%"));
         assert_eq!(text_of("audio-volume").as_deref(), Some("62%"));
-        // The pale empty track, the bright fill and the tonal tile contrast.
+        // The dark grey empty track, the bright fill and the grey off tile.
         assert_eq!(
             element("brightness-slider").fill,
-            tokens::lighten(accent, tokens::SLIDER_TRACK_LIGHTEN),
-            "the empty track is a pale tint of the same accent"
+            track,
+            "the empty track is a page-and-raised grey, never a pale accent tint"
+        );
+        assert_ne!(
+            track, accent,
+            "the empty track must not be the accent colour"
         );
         assert_eq!(element("brightness-fill").fill, accent);
         assert_eq!(element("qs-wifi").fill, accent, "Wi-Fi is a live tile");
@@ -896,10 +900,10 @@ mod tests {
         assert_eq!(element("qs-focus").fill, palette.raised);
         assert_eq!(
             element("brightness-value").text_color,
-            Some(tokens::PILL_INK),
-            "the value is ink on the pale track and the bright fill"
+            Some(palette.outline),
+            "the value is light ink on its page-coloured chip"
         );
-        assert_eq!(element("audio-volume").text_color, Some(tokens::PILL_INK));
+        assert_eq!(element("audio-volume").text_color, Some(palette.outline));
         // The unported Focus tile and the off Bluetooth tile stay honest.
         assert!(
             elements

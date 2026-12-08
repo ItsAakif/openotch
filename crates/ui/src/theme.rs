@@ -177,14 +177,14 @@ impl ThemeTokens {
         }
     }
 
-    /// The pale accent tint behind an unfilled slider or capsule track.
+    /// The dark grey behind an unfilled slider or capsule track.
     ///
-    /// The empty part of a capsule is a light version of the same accent, never
-    /// the dark page, so the bright fill still reads as progress while the ink
-    /// value and glyph stay legible over both halves.
+    /// The empty part of a slider is a mix of the page and the raised surface,
+    /// never a pale tint of the accent, so the bright fill stays the only accent
+    /// half. The value and glyph sit in page-coloured chips over either half.
     #[must_use]
     pub fn slider_track(&self) -> Color {
-        tokens::lighten(self.accent, tokens::SLIDER_TRACK_LIGHTEN)
+        tokens::mix(self.surface, self.raised, tokens::SLIDER_TRACK_RAISED_MIX)
     }
 
     /// The measured iOS glass tokens.
@@ -232,8 +232,8 @@ impl ThemeTokens {
     const fn haze_default() -> Self {
         Self {
             surface: tokens::HAZE_PAGE,
-            body_top: tokens::HAZE_PAGE,
-            body_bottom: tokens::HAZE_PAGE,
+            body_top: tokens::HAZE_BODY_TOP,
+            body_bottom: tokens::HAZE_BODY_BOTTOM,
             body_fill: tokens::HAZE_PAGE,
             raised: tokens::HAZE_RAISED,
             hover: tokens::HAZE_HOVER,
@@ -283,7 +283,7 @@ impl ThemeTokens {
         let surface = tokens::mix(tokens::HAZE_PAGE, accent, 0.05);
         Self {
             surface,
-            body_top: surface,
+            body_top: tokens::mix(tokens::HAZE_BODY_TOP, accent, 0.05),
             body_bottom: surface,
             body_fill: surface,
             raised: tokens::mix(tokens::HAZE_RAISED, accent, 0.08),
@@ -353,8 +353,8 @@ impl ThemeTokens {
     const fn material_default() -> Self {
         Self {
             surface: tokens::MATERIAL_PAGE,
-            body_top: tokens::MATERIAL_PAGE,
-            body_bottom: tokens::MATERIAL_PAGE,
+            body_top: tokens::MATERIAL_BODY_TOP,
+            body_bottom: tokens::MATERIAL_BODY_BOTTOM,
             body_fill: tokens::MATERIAL_PAGE,
             raised: tokens::MATERIAL_CONTAINER,
             hover: tokens::MATERIAL_CONTAINER_HOVER,
@@ -404,9 +404,18 @@ impl ThemeTokens {
         } else {
             tokens::MATERIAL_PAGE
         };
+        let body_top = if dynamic_color {
+            tokens::mix(
+                tokens::MATERIAL_BODY_TOP,
+                accent,
+                tokens::MATERIAL_SURFACE_TINT,
+            )
+        } else {
+            tokens::MATERIAL_BODY_TOP
+        };
         Self {
             surface,
-            body_top: surface,
+            body_top,
             body_bottom: surface,
             body_fill: surface,
             raised: if dynamic_color {
@@ -469,6 +478,9 @@ mod tests {
         let material = ThemeTokens::for_theme(Theme::Material);
         assert_eq!(haze.icon_set, IconSet::Haze);
         assert_eq!(haze.surface, crate::tokens::HAZE_PAGE);
+        assert_eq!(haze.body_top, crate::tokens::HAZE_BODY_TOP);
+        assert_eq!(haze.body_bottom, crate::tokens::HAZE_BODY_BOTTOM);
+        assert_ne!(haze.body_top, haze.body_bottom);
         assert_eq!(haze.raised, crate::tokens::HAZE_RAISED);
         assert_eq!(haze.selected, crate::tokens::HAZE_TEAL);
         assert_eq!(haze.accent, crate::tokens::HAZE_ACCENT);
@@ -498,6 +510,10 @@ mod tests {
         let tinted = ThemeTokens::for_accent(Theme::Haze, accent, true);
         assert_ne!(tinted.surface, plain.surface);
         assert_ne!(tinted.selected, plain.selected);
+        assert_ne!(
+            tinted.body_top, tinted.body_bottom,
+            "the tinted Haze body keeps its gradient"
+        );
         assert_eq!(tinted.accent, plain.accent);
     }
 
@@ -522,6 +538,10 @@ mod tests {
         let tinted = ThemeTokens::for_accent(Theme::Material, accent, true);
         assert_ne!(tinted.surface, plain.surface);
         assert_ne!(tinted.raised, plain.raised);
+        assert_ne!(
+            tinted.body_top, tinted.body_bottom,
+            "the tinted Material body keeps its gradient"
+        );
         assert_eq!(
             tinted.selected, plain.selected,
             "the selected container is always the accent, even without wallpaper tint"
@@ -542,6 +562,9 @@ mod tests {
     fn material_uses_the_measured_teal_palette() {
         let material = ThemeTokens::for_theme(Theme::Material);
         assert_eq!(material.surface, crate::tokens::MATERIAL_PAGE);
+        assert_eq!(material.body_top, crate::tokens::MATERIAL_BODY_TOP);
+        assert_eq!(material.body_bottom, crate::tokens::MATERIAL_BODY_BOTTOM);
+        assert_ne!(material.body_top, material.body_bottom);
         assert_eq!(material.raised, crate::tokens::MATERIAL_CONTAINER);
         assert_eq!(material.hover, crate::tokens::MATERIAL_CONTAINER_HOVER);
         assert_eq!(material.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
@@ -555,6 +578,50 @@ mod tests {
             ThemeTokens::for_accent(Theme::Material, crate::tokens::MATERIAL_SECONDARY, true);
         assert_ne!(dynamic.surface, material.surface);
         assert_ne!(dynamic.raised, material.raised);
+    }
+
+    #[test]
+    fn material_and_haze_get_a_lit_body_while_ios_and_nothing_stay_flat() {
+        for theme in [Theme::Material, Theme::Haze] {
+            let tokens = ThemeTokens::for_theme(theme);
+            assert_ne!(
+                tokens.body_top, tokens.body_bottom,
+                "{theme:?} must use a real vertical body gradient"
+            );
+            assert_eq!(
+                tokens.body_bottom, tokens.surface,
+                "{theme:?} lands its gradient on the body page"
+            );
+        }
+        let ios = ThemeTokens::for_theme(Theme::Ios);
+        assert_eq!(ios.body_top, crate::tokens::BODY_TOP_BLACK);
+        assert_eq!(ios.body_bottom, crate::tokens::BODY_BOTTOM_BLACK);
+
+        let nothing = ThemeTokens::for_theme(Theme::Nothing);
+        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY);
+    }
+
+    #[test]
+    fn the_empty_slider_track_is_a_dark_page_raised_mix() {
+        for theme in [Theme::Material, Theme::Haze] {
+            let tokens = ThemeTokens::for_theme(theme);
+            let track = tokens.slider_track();
+            assert_eq!(
+                track,
+                crate::tokens::mix(
+                    tokens.surface,
+                    tokens.raised,
+                    crate::tokens::SLIDER_TRACK_RAISED_MIX
+                ),
+                "{theme:?} track is the page-and-raised grey"
+            );
+            assert_ne!(track, tokens.accent, "{theme:?} track is not accent");
+            assert!(
+                track.r < tokens.accent.r,
+                "{theme:?} empty track must be darker than the bright fill"
+            );
+        }
     }
 
     #[test]

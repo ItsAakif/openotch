@@ -4,10 +4,11 @@
 //! Row 1 is Brightness with Wi-Fi, Bluetooth and Clock; row 2 is Battery, Sound
 //! and Focus with Volume trailing, so the two sliders sit on opposite corners of
 //! the grid like the Haze reference. A live tile is the bright accent with ink
-//! content; an off or unavailable tile keeps a visible raised fill with a light
-//! glyph. A slider fills from its left edge in the accent over a pale tint of the
-//! same accent, so the ink value and glyph stay legible at every percentage. A
-//! drag release maps its horizontal position into one `SetPercent`.
+//! content; an off or unavailable tile is a grey raised component with a light
+//! grey glyph, never the accent. A slider fills from its left edge in the accent
+//! over a dark page-and-raised grey; the value and glyph sit in page-coloured
+//! chips with light ink so they read at every percentage. A drag release maps
+//! its horizontal position into one `SetPercent`.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
@@ -20,6 +21,7 @@ use openotch_platform::radios::RadioCommand;
 use crate::notch::{NotchState, PanelTab};
 
 use super::haze::bevel;
+use super::{slider_icon_chip, slider_value_chip};
 
 /// The ink for a glyph, caption or value drawn on a bright Haze tile.
 const TILE_INK: Color = tokens::PILL_INK;
@@ -73,16 +75,16 @@ fn tile_hover(state: &NotchState, active: bool) -> Color {
     }
 }
 
-/// The hover step for a slider stays on the pale track rather than turning the
-/// empty half bright and hiding the fill edge.
+/// The hover step for a slider stays on the dark grey track rather than turning
+/// the empty half bright and hiding the fill edge.
 fn slider_hover(state: &NotchState) -> Color {
     tokens::lighten(state.theme_tokens().slider_track(), 0.08)
 }
 
-/// One wide slider tile: the pale accent track, the bright accent fill growing
-/// from the left edge for `fraction` of the width, and the shared Haze bevel.
+/// One wide slider tile: the dark grey track, the bright accent fill growing
+/// from the left edge for `fraction` of the width, and the shared light model.
 ///
-/// The caller adds the ink row and the drag gesture, so the shell is the same
+/// The caller adds the chip row and the drag gesture, so the shell is the same
 /// for Brightness and Volume.
 fn slider_shell(
     state: &NotchState,
@@ -92,12 +94,13 @@ fn slider_shell(
 ) -> El {
     let fraction = clamp_fraction(fraction);
     let radius = tokens::HAZE_CONTROL_RADIUS;
+    let track_color = state.theme_tokens().slider_track();
     let track = el()
         .key(key)
         .size(tokens::HAZE_SLIDER_WIDTH, tokens::HAZE_TILE_HEIGHT)
         .radius(radius)
         .clip_rounded(radius)
-        .fill(state.theme_tokens().slider_track())
+        .fill(track_color)
         .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER);
     let filled = if fraction > 0.0 {
         track.child(
@@ -110,12 +113,18 @@ fn slider_shell(
     } else {
         track
     };
-    bevel(filled)
+    bevel(filled, track_color)
 }
 
-/// The slider's ink row: the glyph on the leading edge and the live value on the
-/// trailing edge, both in ink so they read over the pale track and the fill.
-fn slider_row(glyph: &'static Icon, value: String, value_key: &'static str) -> El {
+/// The slider's chip row: the glyph on the leading edge and the live value on
+/// the trailing edge, each in a page-coloured chip with light ink so both read
+/// over the dark track and the bright fill.
+fn slider_row(
+    state: &NotchState,
+    glyph: &'static Icon,
+    value: String,
+    value_key: &'static str,
+) -> El {
     row()
         .absolute(0.0, 0.0)
         .w_full()
@@ -123,13 +132,13 @@ fn slider_row(glyph: &'static Icon, value: String, value_key: &'static str) -> E
         .px(tokens::HAZE_TILE_PADDING)
         .items_center()
         .justify_between()
-        .child(icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(TILE_INK))
-        .child(
-            text(value)
-                .key(value_key)
-                .font(tokens::HAZE_SMALL_VALUE_TEXT)
-                .color(TILE_INK),
-        )
+        .child(slider_icon_chip(state, glyph, tokens::HAZE_CONTROL_GLYPH))
+        .child(slider_value_chip(
+            state,
+            value,
+            value_key,
+            tokens::HAZE_SMALL_VALUE_TEXT,
+        ))
 }
 
 /// The real brightness slider, or an honest face when DDC/CI and WMI both
@@ -157,6 +166,7 @@ fn brightness_slider(state: &NotchState) -> El {
             }
         })
         .child(slider_row(
+            state,
             &icons_haze::BRIGHTNESS,
             value,
             "brightness-value",
@@ -229,38 +239,41 @@ fn volume_slider(state: &NotchState) -> El {
             }
         })
         .child(slider_row(
+            state,
             glyph,
             state.audio.volume_label(),
             "audio-volume",
         ))
 }
 
-/// One 84 x 57 icon tile: the bright accent when live, the visible raised
-/// surface when off, and the shared Haze bevel.
+/// One 84 x 57 icon tile: the bright accent when live, the grey raised
+/// component when off, and the shared light model.
 fn icon_tile(state: &NotchState, key: &'static str, active: bool) -> El {
     let radius = tokens::HAZE_CONTROL_RADIUS;
+    let fill = if active {
+        state.palette().accent
+    } else {
+        state.palette().raised
+    };
     bevel(
         el().key(key)
             .size(tokens::HAZE_CONTROL_TILE_WIDTH, tokens::HAZE_TILE_HEIGHT)
             .radius(radius)
             .clip_rounded(radius)
-            .fill(if active {
-                state.palette().accent
-            } else {
-                state.palette().raised
-            })
+            .fill(fill)
             .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
+        fill,
     )
 }
 
-/// The ink pair for an icon tile: ink on the bright fill, a light glyph and
-/// caption on the raised surface.
+/// The ink pair for an icon tile: ink on the bright fill, a light grey glyph and
+/// caption on the grey raised component.
 fn tile_ink(state: &NotchState, active: bool) -> (Color, Color) {
     let palette = state.palette();
     if active {
         (TILE_INK, TILE_INK)
     } else {
-        (palette.accent, palette.outline)
+        (palette.outline_secondary, palette.outline_secondary)
     }
 }
 
@@ -440,5 +453,29 @@ fn clamp_fraction(fraction: f32) -> f32 {
         fraction.clamp(0.0, 1.0)
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_ink;
+    use crate::notch::NotchState;
+    use openotch_ui::theme::Theme;
+    use openotch_ui::tokens;
+
+    #[test]
+    fn off_haze_tiles_use_the_light_grey_glyph_not_the_accent() {
+        let state = NotchState {
+            theme: Theme::Haze,
+            ..NotchState::default()
+        };
+        let palette = state.palette();
+        assert_eq!(
+            tile_ink(&state, false),
+            (palette.outline_secondary, palette.outline_secondary),
+            "an off tile is a grey component with a light grey glyph"
+        );
+        assert_ne!(tile_ink(&state, false).0, palette.accent);
+        assert_eq!(tile_ink(&state, true), (tokens::PILL_INK, tokens::PILL_INK));
     }
 }

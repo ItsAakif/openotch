@@ -4,7 +4,7 @@
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
 
 use rune::tok::TextStyle;
-use rune::{Color, Curve, Easing, Family, Spring};
+use rune::{Color, Curve, Easing, Family, Shadow, Spring};
 
 /// Base surface behind the notch content: `#0B0B0C` in sRGB.
 pub const SURFACE_BASE: Color = Color {
@@ -212,12 +212,105 @@ pub const TRACK: Color = Color {
     a: 0.12,
 };
 
-/// How far the live accent is lifted toward white for an unfilled slider track.
+/// How much of the raised surface is mixed into the page for an unfilled
+/// slider track.
 ///
-/// The empty part of a capsule is a pale tint of the same accent, never the
-/// dark page, so the bright fill still reads as progress while the ink value
-/// and glyph stay legible over both halves.
-pub const SLIDER_TRACK_LIGHTEN: f32 = 0.70;
+/// The empty half of a slider reads as a dark grey component, not a pale tint
+/// of the accent: the bright fill stays the only accent-coloured half. The value
+/// and glyph sit in page-coloured chips, so they read over track and fill alike.
+pub const SLIDER_TRACK_RAISED_MIX: f32 = 0.55;
+
+/// Corner radius of the small page-coloured chip carrying a slider value or glyph.
+pub const SLIDER_CHIP_RADIUS: f32 = 6.0;
+/// Fixed height of the slider value/glyph chip in points.
+pub const SLIDER_CHIP_HEIGHT: f32 = 22.0;
+/// Horizontal padding inside the slider value/glyph chip in points.
+pub const SLIDER_CHIP_PADDING: f32 = 6.0;
+
+/// The Material/Haze sheet's 1 pt top rim: white at 10% alpha.
+pub const PANEL_EDGE_TOP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.10,
+};
+
+/// The Material/Haze sheet's 1 pt bottom rim: white at 2% alpha.
+pub const PANEL_EDGE_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.02,
+};
+
+/// The width of the Material/Haze sheet rim in points.
+pub const PANEL_EDGE_WIDTH: f32 = 1.0;
+
+/// The Material/Haze sheet's outer contact shadow: black at 45% alpha, offset
+/// 14 pt down and inset 10 pt by its negative spread so only a soft contact
+/// strip shows under the body.
+pub const PANEL_DROP_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: 14.0,
+    blur: 0.0,
+    spread: -10.0,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.45,
+    },
+    inset: false,
+};
+
+/// The sheet's inset crown light: a 1 pt white line at 10% alpha along the top
+/// inner edge, so the panel reads as lit from above.
+pub const PANEL_CROWN_LIGHT: Shadow = Shadow {
+    x: 0.0,
+    y: 1.0,
+    blur: 0.0,
+    spread: 0.0,
+    color: Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.10,
+    },
+    inset: true,
+};
+
+/// How far a raised tile's fill is lifted toward white at its top edge.
+pub const TILE_TOP_LIGHTEN: f32 = 0.05;
+
+/// A raised tile's inset crown light: a 1 pt white line at 10% alpha.
+pub const TILE_CROWN_LIGHT: Shadow = Shadow {
+    x: 0.0,
+    y: 1.0,
+    blur: 0.0,
+    spread: 0.0,
+    color: Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.10,
+    },
+    inset: true,
+};
+
+/// A raised tile's soft inner bottom shadow: black at 22% alpha.
+pub const TILE_INNER_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: -2.0,
+    blur: 6.0,
+    spread: 0.0,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.22,
+    },
+    inset: true,
+};
 
 /// Subtle hover wash for icon buttons and rail targets: `#EFEDE8` at 6% alpha.
 pub const RAIL_HOVER: Color = Color {
@@ -935,6 +1028,20 @@ pub const MATERIAL_PAGE: Color = Color {
     a: 1.0,
 };
 
+/// Top of the Material body's vertical gradient: `#0A1214` in sRGB.
+///
+/// The body is not a flat fill: the sheet lifts slightly at the crown and lands
+/// on the near-black page at the bottom.
+pub const MATERIAL_BODY_TOP: Color = Color {
+    r: 0.003_035_3,
+    g: 0.006_048_8,
+    b: 0.006_995_4,
+    a: 1.0,
+};
+
+/// Bottom of the Material body's vertical gradient: the measured page.
+pub const MATERIAL_BODY_BOTTOM: Color = MATERIAL_PAGE;
+
 /// The near-black Material body. The dynamic tint blends the secondary into this
 /// value rather than replacing it, so the shell stays a dark surface.
 pub const MATERIAL_SURFACE: Color = MATERIAL_PAGE;
@@ -1143,6 +1250,17 @@ pub const HAZE_PAGE: Color = Color {
     a: 1.0,
 };
 
+/// Top of the Haze body's vertical gradient: `#17171C` in sRGB.
+pub const HAZE_BODY_TOP: Color = Color {
+    r: 0.008_568_1,
+    g: 0.008_568_1,
+    b: 0.011_612_2,
+    a: 1.0,
+};
+
+/// Bottom of the Haze body's vertical gradient: the measured page.
+pub const HAZE_BODY_BOTTOM: Color = HAZE_PAGE;
+
 /// Haze raised bento tile: `#202025` in sRGB.
 pub const HAZE_RAISED: Color = Color {
     r: 0.014_443_8,
@@ -1198,30 +1316,6 @@ pub const HAZE_BORDER: Color = Color {
     b: 0.806_952_3,
     a: 0.06,
 };
-
-/// Haze raised-tile top highlight: warm bone at 12% alpha. One 1 pt inner line
-/// on the top edge reads as a lit bevel without a shadow blur.
-pub const HAZE_HIGHLIGHT: Color = Color {
-    r: 0.863_157_2,
-    g: 0.846_873_2,
-    b: 0.806_952_3,
-    a: 0.16,
-};
-
-/// Haze raised-tile inner shadow: black at 20% alpha. A soft strip inside
-/// the bottom edge reads as natural depth on the dark page, never as a hard
-/// drop shadow.
-pub const HAZE_SHADOW: Color = Color {
-    r: 0.0,
-    g: 0.0,
-    b: 0.0,
-    a: 0.20,
-};
-
-/// Height of the Haze bevel highlight in points.
-pub const HAZE_HIGHLIGHT_WIDTH: f32 = 1.0;
-/// Height of the Haze inner drop shadow in points.
-pub const HAZE_SHADOW_HEIGHT: f32 = 7.0;
 
 /// Haze progress track: warm bone at 14% alpha.
 pub const HAZE_TRACK: Color = Color {

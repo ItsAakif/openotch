@@ -53,6 +53,52 @@ mod rail_tests;
 #[cfg(test)]
 mod scroll_tests;
 
+/// Add the shared Material/Haze light model to a raised tile.
+///
+/// The tile's fill relative to `base` becomes a subtle vertical gradient, with a
+/// 1 pt inset crown light along the top and a soft inner shadow at the bottom.
+/// `continuous_corners` gives the fill Rune's Apple-style curve instead of a
+/// circular arc. Only Material and Haze call this; iOS and Nothing stay on their
+/// measured paints.
+pub(super) fn lit_tile(tile: El, base: Color) -> El {
+    tile.gradient(tokens::lighten(base, tokens::TILE_TOP_LIGHTEN), base)
+        .box_shadow(tokens::TILE_CROWN_LIGHT)
+        .box_shadow(tokens::TILE_INNER_SHADOW)
+        .continuous_corners()
+}
+
+/// The page-coloured chip that carries a slider value or glyph over track/fill.
+///
+/// The fill is the page surface, never the accent or the raised track, so the
+/// light ink keeps the same contrast whether the slider is full or empty.
+pub(super) fn slider_chip(state: &NotchState) -> El {
+    el().h(tokens::SLIDER_CHIP_HEIGHT)
+        .px(tokens::SLIDER_CHIP_PADDING)
+        .radius(tokens::SLIDER_CHIP_RADIUS)
+        .fill(state.palette().surface)
+        .center()
+}
+
+/// A slider value in its page-coloured chip, with the theme's light outline ink.
+pub(super) fn slider_value_chip(
+    state: &NotchState,
+    value: String,
+    key: &'static str,
+    font: TextStyle,
+) -> El {
+    slider_chip(state).child(
+        text(value)
+            .key(key)
+            .font(font)
+            .color(state.palette().outline),
+    )
+}
+
+/// A slider glyph in the same page-coloured chip, using the light outline ink.
+pub(super) fn slider_icon_chip(state: &NotchState, glyph: &'static Icon, size: f32) -> El {
+    slider_chip(state).child(icon(glyph, size).color(state.palette().outline))
+}
+
 /// The open Media tab's artwork bleed, drawn behind the rail and content.
 ///
 /// Only the Media tab with uploaded art gets a bleed. The full-panel cover is

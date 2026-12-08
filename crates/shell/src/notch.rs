@@ -620,9 +620,9 @@ impl NotchState {
 
     /// The body fill and gradient this theme renders with.
     ///
-    /// The iOS shell keeps the per-run [`Surface`]; the Material shell takes the
-    /// accent-tinted near-black body from its tokens. No border or shadow is
-    /// added for Material.
+    /// The iOS shell keeps the per-run [`Surface`]; Material and Haze take the
+    /// accent-tinted near-black body from their tokens and add the shared sheet
+    /// light model in [`view`]. Nothing keeps its flat hairline body.
     #[must_use]
     pub fn body_colors(&self) -> (Color, Color, Color) {
         if self.theme == Theme::Ios {
@@ -1143,6 +1143,9 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let (body_fill, body_top, body_bottom) = state.body_colors();
     let material = state.theme != Theme::Ios;
     let nothing = state.theme == Theme::Nothing;
+    // Material and Haze share the sheet light model. iOS keeps its measured
+    // glass rim and Nothing its hairline, so both stay untouched.
+    let lit = matches!(state.theme, Theme::Material | Theme::Haze);
     let mut shape = el()
         .key("notch")
         .size(metrics.width, metrics.height)
@@ -1151,7 +1154,8 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .hit()
         .fill(body_fill)
         // A vertical body gradient carries the surface. iOS adds its measured
-        // rim and inner band; Material is flat, with no border or shadow.
+        // rim and inner band; Material and Haze add the shared sheet light
+        // model below, while Nothing keeps its flat hairline body.
         .gradient(body_top, body_bottom)
         .center()
         .hover_delays(
@@ -1168,6 +1172,16 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 tx.animated();
             }
         });
+    if lit {
+        shape = shape
+            .border_gradient(
+                tokens::PANEL_EDGE_WIDTH,
+                tokens::PANEL_EDGE_TOP,
+                tokens::PANEL_EDGE_BOTTOM,
+            )
+            .box_shadow(tokens::PANEL_DROP_SHADOW)
+            .box_shadow(tokens::PANEL_CROWN_LIGHT);
+    }
     if !reduce_motion {
         // Nothing is deliberately springless: the silhouette and its opacity
         // share one 120 ms eased fade. Every other shell keeps the measured
@@ -1220,14 +1234,14 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         Shape::Notch if nothing => shape
             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
-        Shape::Notch if material => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Notch if lit => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Island if nothing => shape
             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
             .radius(metrics.radius),
-        Shape::Island if material => shape.radius(metrics.radius),
+        Shape::Island if lit => shape.radius(metrics.radius),
         Shape::Island => shape
             .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
             .radius(metrics.radius),

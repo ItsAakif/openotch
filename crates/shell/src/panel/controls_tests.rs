@@ -3,7 +3,9 @@
 use crate::audio::AudioState;
 use crate::notch::{NotchState, PanelTab, Visibility, view};
 use openotch_platform::brightness::BrightnessSnapshot;
+use openotch_platform::radios::RadioSnapshot;
 use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
 use super::controls::{percent_from_slider, slab_glyph_ink, slab_ink, slab_step_ink};
@@ -168,6 +170,75 @@ fn controls_layout_meets_the_panel_targets() {
         (gap - tokens::PANEL_GAP).abs() < 0.6,
         "the power tray sits {gap} pt under the tiles, want {}",
         tokens::PANEL_GAP
+    );
+}
+
+#[test]
+fn material_off_radios_use_the_grey_component_not_the_accent() {
+    let state = NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Material,
+        panel: PanelTab::Controls,
+        radios: RadioSnapshot {
+            wifi: Some(true),
+            bluetooth: Some(false),
+            reason: None,
+        },
+        ..Default::default()
+    };
+    let palette = state.palette();
+    let mut rt = controls_runtime(state);
+    rt.frame(0.0);
+
+    let wifi = element(&rt, "qs-wifi");
+    let bluetooth = element(&rt, "qs-bluetooth");
+    assert_eq!(wifi.fill, palette.accent, "Wi-Fi stays the bright accent");
+    assert_eq!(
+        bluetooth.fill, palette.raised,
+        "off Bluetooth is the grey raised component"
+    );
+    assert_ne!(bluetooth.fill, palette.accent);
+
+    let chip = element(&rt, "controls-bluetooth");
+    assert_eq!(
+        chip.fill, palette.hover,
+        "the off pill's icon chip is grey, not the accent"
+    );
+    assert_ne!(chip.fill, palette.accent);
+}
+
+#[test]
+fn material_capsule_values_use_light_ink_on_their_page_chip() {
+    let state = NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Material,
+        panel: PanelTab::Controls,
+        audio: AudioState {
+            volume_percent: 52,
+            muted: false,
+            available: true,
+            has_sample: true,
+        },
+        brightness: BrightnessSnapshot {
+            percent: Some(80),
+            supported: true,
+            reason: None,
+        },
+        ..Default::default()
+    };
+    let light = state.palette().outline;
+    let mut rt = controls_runtime(state);
+    rt.frame(0.0);
+
+    assert_eq!(
+        element(&rt, "brightness-value").text_color,
+        Some(light),
+        "the brightness value reads on its page-coloured chip"
+    );
+    assert_eq!(
+        element(&rt, "audio-volume").text_color,
+        Some(light),
+        "the volume value reads on its page-coloured chip"
     );
 }
 

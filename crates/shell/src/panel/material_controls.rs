@@ -18,6 +18,7 @@ use openotch_platform::radios::RadioCommand;
 use crate::notch::NotchState;
 
 use super::controls::{percent_from_slider, radio_label};
+use super::{lit_tile, slider_icon_chip, slider_value_chip};
 
 /// The Material Controls body: a fixed capsule pair on the left and the growing
 /// pill/tile column on the right.
@@ -50,7 +51,7 @@ fn tall_slabs(state: &NotchState) -> El {
         .child(volume_slab(state))
 }
 
-/// One tall Material capsule: a pale accent track with an accent fill from the
+/// One tall Material capsule: a dark grey track with an accent fill from the
 /// bottom and the value near the top, the glyph inside the bottom.
 fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
     let palette = state.palette();
@@ -72,13 +73,17 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
                 .fill(palette.accent),
         );
     }
-    el().w(tokens::MATERIAL_SLAB_WIDTH)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_TALL_SLAB_RADIUS)
-        .fill(state.theme_tokens().slider_track())
-        .clip_rounded(tokens::MATERIAL_TALL_SLAB_RADIUS)
-        .child(fill)
+    let track = state.theme_tokens().slider_track();
+    lit_tile(
+        el().w(tokens::MATERIAL_SLAB_WIDTH)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_TALL_SLAB_RADIUS)
+            .fill(track)
+            .clip_rounded(tokens::MATERIAL_TALL_SLAB_RADIUS)
+            .child(fill),
+        track,
+    )
 }
 
 /// The brightness capsule, bound to the real DDC/CI percentage.
@@ -98,7 +103,6 @@ fn brightness_slab(state: &NotchState) -> El {
         Some(percent) => format!("{percent}%"),
         None => String::from("--"),
     };
-    let ink = state.palette().on_selected;
     slab_shell(state, fraction, "brightness-fill")
         .key("brightness-slider")
         .on_drag(|s: &mut NotchState, d, _tx| {
@@ -118,13 +122,17 @@ fn brightness_slab(state: &NotchState) -> El {
                 .padding(tokens::CONTROL_SLAB_PADDING)
                 .justify_between()
                 .items_center()
-                .child(
-                    text(value)
-                        .key("brightness-value")
-                        .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                        .color(ink),
-                )
-                .child(icon(&icons_material::SUN, tokens::CONTROL_SLAB_GLYPH).color(ink)),
+                .child(slider_value_chip(
+                    state,
+                    value,
+                    "brightness-value",
+                    tokens::CONTROL_TILE_TITLE_TEXT,
+                ))
+                .child(slider_icon_chip(
+                    state,
+                    &icons_material::SUN,
+                    tokens::CONTROL_SLAB_GLYPH,
+                )),
         )
 }
 
@@ -137,7 +145,6 @@ fn volume_slab(state: &NotchState) -> El {
     } else {
         &icons_material::MUSIC
     };
-    let ink = state.palette().on_selected;
     slab_shell(state, fraction, "volume-fill")
         .key("volume-slab")
         .on_drag(|s: &mut NotchState, d, _tx| {
@@ -157,13 +164,13 @@ fn volume_slab(state: &NotchState) -> El {
                 .padding(tokens::CONTROL_SLAB_PADDING)
                 .justify_between()
                 .items_center()
-                .child(
-                    text(state.audio.volume_label())
-                        .key("audio-volume")
-                        .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                        .color(ink),
-                )
-                .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(ink)),
+                .child(slider_value_chip(
+                    state,
+                    state.audio.volume_label(),
+                    "audio-volume",
+                    tokens::CONTROL_TILE_TITLE_TEXT,
+                ))
+                .child(slider_icon_chip(state, glyph, tokens::CONTROL_SLAB_GLYPH)),
         )
 }
 
@@ -176,23 +183,26 @@ fn unavailable_slab(
     reason: Option<&str>,
 ) -> El {
     let palette = state.palette();
-    el().key(key)
-        .w(tokens::MATERIAL_SLAB_WIDTH)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_TALL_SLAB_RADIUS)
-        .fill(palette.raised)
-        .padding(tokens::CONTROL_SLAB_PADDING)
-        .justify_between()
-        .items_center()
-        .child(
-            text(reason.unwrap_or("Unavailable"))
-                .key(note_key)
-                .font(tokens::CONTROL_TILE_STATE_TEXT)
-                .color(palette.outline_faint)
-                .wrap(),
-        )
-        .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(palette.outline_faint))
+    lit_tile(
+        el().key(key)
+            .w(tokens::MATERIAL_SLAB_WIDTH)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_TALL_SLAB_RADIUS)
+            .fill(palette.raised)
+            .padding(tokens::CONTROL_SLAB_PADDING)
+            .justify_between()
+            .items_center()
+            .child(
+                text(reason.unwrap_or("Unavailable"))
+                    .key(note_key)
+                    .font(tokens::CONTROL_TILE_STATE_TEXT)
+                    .color(palette.outline_faint)
+                    .wrap(),
+            )
+            .child(icon(glyph, tokens::CONTROL_SLAB_GLYPH).color(palette.outline_faint)),
+        palette.raised,
+    )
 }
 
 /// The two wide labelled radio pills.
@@ -251,66 +261,69 @@ fn radio_pill(
         (
             palette.raised,
             palette.hover,
-            palette.accent,
-            palette.on_selected,
+            palette.hover,
+            palette.outline_secondary,
             palette.outline,
             palette.outline_secondary,
         )
     };
-    el().key(key)
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_PILL_HEIGHT / 2.0)
-        .fill(fill)
-        .hover(hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .role("button")
-        .label_static(radio_label(wifi, on))
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| {
-            if let Some(tx) = &s.radios_tx {
-                let _ = tx.send(RadioCommand::Set { wifi, on: !on });
-            }
-        })
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(
-            row()
-                .w_full()
-                .h_full()
-                .px(tokens::MATERIAL_PILL_PADDING)
-                .gap(tokens::MATERIAL_PILL_GAP)
-                .items_center()
-                .child(
-                    el().key(icon_key)
-                        .size(
-                            tokens::MATERIAL_ICON_CHIP_SIZE,
-                            tokens::MATERIAL_ICON_CHIP_SIZE,
-                        )
-                        .radius(tokens::MATERIAL_ICON_CHIP_RADIUS)
-                        .fill(chip)
-                        .center()
-                        .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(chip_ink)),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(tokens::CONTROL_TILE_ICON_GAP)
-                        .child(
-                            text(label)
-                                .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                                .color(label_ink)
-                                .truncate(),
-                        )
-                        .child(
-                            text(if on { "On" } else { "Off" })
-                                .font(tokens::CONTROL_TILE_STATE_TEXT)
-                                .color(state_ink),
-                        ),
-                ),
-        )
+    lit_tile(
+        el().key(key)
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_PILL_HEIGHT / 2.0)
+            .fill(fill),
+        fill,
+    )
+    .hover(hover)
+    .hover_motion(motion::SNAPPY, motion::SNAPPY)
+    .role("button")
+    .label_static(radio_label(wifi, on))
+    .focusable(true)
+    .on_press(move |s: &mut NotchState| {
+        if let Some(tx) = &s.radios_tx {
+            let _ = tx.send(RadioCommand::Set { wifi, on: !on });
+        }
+    })
+    .press_motion(motion::SNAPPY, motion::SNAPPY)
+    .press_scale(tokens::PRESS_SCALE)
+    .child(
+        row()
+            .w_full()
+            .h_full()
+            .px(tokens::MATERIAL_PILL_PADDING)
+            .gap(tokens::MATERIAL_PILL_GAP)
+            .items_center()
+            .child(
+                el().key(icon_key)
+                    .size(
+                        tokens::MATERIAL_ICON_CHIP_SIZE,
+                        tokens::MATERIAL_ICON_CHIP_SIZE,
+                    )
+                    .radius(tokens::MATERIAL_ICON_CHIP_RADIUS)
+                    .fill(chip)
+                    .center()
+                    .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(chip_ink)),
+            )
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(tokens::CONTROL_TILE_ICON_GAP)
+                    .child(
+                        text(label)
+                            .font(tokens::CONTROL_TILE_TITLE_TEXT)
+                            .color(label_ink)
+                            .truncate(),
+                    )
+                    .child(
+                        text(if on { "On" } else { "Off" })
+                            .font(tokens::CONTROL_TILE_STATE_TEXT)
+                            .color(state_ink),
+                    ),
+            ),
+    )
 }
 
 /// One honest unavailable pill: no press, faint chip and a faint reason.
@@ -322,54 +335,55 @@ fn unavailable_pill(
     label: &'static str,
 ) -> El {
     let palette = state.palette();
-    el().key(key)
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_PILL_HEIGHT / 2.0)
-        .fill(palette.raised)
-        .on_background_press(|_s: &mut NotchState| {})
-        .role("button")
-        .label_static(label)
-        .disabled(true)
-        .child(
-            row()
-                .w_full()
-                .h_full()
-                .px(tokens::MATERIAL_PILL_PADDING)
-                .gap(tokens::MATERIAL_PILL_GAP)
-                .items_center()
-                .child(
-                    el().key(icon_key)
-                        .size(
-                            tokens::MATERIAL_ICON_CHIP_SIZE,
-                            tokens::MATERIAL_ICON_CHIP_SIZE,
-                        )
-                        .radius(tokens::MATERIAL_ICON_CHIP_RADIUS)
-                        .fill(palette.outline_faint.alpha(tokens::CHIP_TINT_ALPHA))
-                        .center()
-                        .child(
-                            icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(palette.outline_faint),
-                        ),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(tokens::CONTROL_TILE_ICON_GAP)
-                        .child(
-                            text(label)
-                                .font(tokens::CONTROL_TILE_TITLE_TEXT)
-                                .color(palette.outline_faint)
-                                .truncate(),
-                        )
-                        .child(
-                            text("Unavailable")
-                                .font(tokens::CONTROL_TILE_STATE_TEXT)
-                                .color(palette.outline_faint),
-                        ),
-                ),
-        )
+    lit_tile(
+        el().key(key)
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_PILL_HEIGHT / 2.0)
+            .fill(palette.raised),
+        palette.raised,
+    )
+    .on_background_press(|_s: &mut NotchState| {})
+    .role("button")
+    .label_static(label)
+    .disabled(true)
+    .child(
+        row()
+            .w_full()
+            .h_full()
+            .px(tokens::MATERIAL_PILL_PADDING)
+            .gap(tokens::MATERIAL_PILL_GAP)
+            .items_center()
+            .child(
+                el().key(icon_key)
+                    .size(
+                        tokens::MATERIAL_ICON_CHIP_SIZE,
+                        tokens::MATERIAL_ICON_CHIP_SIZE,
+                    )
+                    .radius(tokens::MATERIAL_ICON_CHIP_RADIUS)
+                    .fill(palette.outline_faint.alpha(tokens::CHIP_TINT_ALPHA))
+                    .center()
+                    .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(palette.outline_faint)),
+            )
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(tokens::CONTROL_TILE_ICON_GAP)
+                    .child(
+                        text(label)
+                            .font(tokens::CONTROL_TILE_TITLE_TEXT)
+                            .color(palette.outline_faint)
+                            .truncate(),
+                    )
+                    .child(
+                        text("Unavailable")
+                            .font(tokens::CONTROL_TILE_STATE_TEXT)
+                            .color(palette.outline_faint),
+                    ),
+            ),
+    )
 }
 
 /// The four equal squircle tiles: Night light, Focus, Mute and Battery.
@@ -449,32 +463,35 @@ fn squircle_tile(
     let (fill, glyph_ink) = if active {
         (palette.accent, palette.on_selected)
     } else {
-        (palette.raised, palette.accent)
+        (palette.raised, palette.outline_secondary)
     };
-    el().key(key)
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_TILE_RADIUS)
-        .fill(fill)
-        .hover(if active {
-            tokens::lighten(palette.accent, 0.10)
-        } else {
-            palette.hover
-        })
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .center()
-        .role("button")
-        .label_static(label)
-        .focusable(focusable)
-        .on_press(move |s: &mut NotchState| press(s))
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(
-            icon(glyph, tokens::MATERIAL_TILE_GLYPH)
-                .key(icon_key)
-                .color(glyph_ink),
-        )
+    lit_tile(
+        el().key(key)
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_TILE_RADIUS)
+            .fill(fill),
+        fill,
+    )
+    .hover(if active {
+        tokens::lighten(palette.accent, 0.10)
+    } else {
+        palette.hover
+    })
+    .hover_motion(motion::SNAPPY, motion::SNAPPY)
+    .center()
+    .role("button")
+    .label_static(label)
+    .focusable(focusable)
+    .on_press(move |s: &mut NotchState| press(s))
+    .press_motion(motion::SNAPPY, motion::SNAPPY)
+    .press_scale(tokens::PRESS_SCALE)
+    .child(
+        icon(glyph, tokens::MATERIAL_TILE_GLYPH)
+            .key(icon_key)
+            .color(glyph_ink),
+    )
 }
 
 /// One honest off squircle: the raised surface with a light glyph, visible but
@@ -487,61 +504,75 @@ fn unavailable_squircle(
     label: &'static str,
 ) -> El {
     let palette = state.palette();
-    el().key(key)
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .radius(tokens::MATERIAL_TILE_RADIUS)
-        .fill(palette.raised)
-        .center()
-        .on_background_press(|_s: &mut NotchState| {})
-        .role("button")
-        .label_static(label)
-        .disabled(true)
-        .child(
-            icon(glyph, tokens::MATERIAL_TILE_GLYPH)
-                .key(icon_key)
-                .color(palette.outline_secondary),
-        )
+    lit_tile(
+        el().key(key)
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .radius(tokens::MATERIAL_TILE_RADIUS)
+            .fill(palette.raised),
+        palette.raised,
+    )
+    .center()
+    .on_background_press(|_s: &mut NotchState| {})
+    .role("button")
+    .label_static(label)
+    .disabled(true)
+    .child(
+        icon(glyph, tokens::MATERIAL_TILE_GLYPH)
+            .key(icon_key)
+            .color(palette.outline_secondary),
+    )
 }
 
 /// The Material power footer: one segmented tray with a light selected pill.
 pub(super) fn footer(state: &NotchState) -> El {
     let palette = state.palette();
-    row()
-        .key("controls-powermode")
-        .mx(tokens::MATERIAL_POWER_TRAY_INSET)
-        .h(tokens::MATERIAL_POWER_TRAY_HEIGHT)
-        .padding(tokens::MATERIAL_POWER_TRAY_PADDING)
-        .gap(tokens::POWER_SEGMENT_GAP)
-        .radius(tokens::MATERIAL_POWER_TRAY_RADIUS)
-        .fill(palette.raised)
-        .role("group")
-        .label_static("Power mode")
-        .child(power_segment(state, "qs-power-battery", "Battery", false))
-        .child(power_segment(state, "qs-power-balanced", "Balanced", true))
-        .child(power_segment(
-            state,
-            "qs-power-performance",
-            "Performance",
-            false,
-        ))
+    lit_tile(
+        row()
+            .key("controls-powermode")
+            .mx(tokens::MATERIAL_POWER_TRAY_INSET)
+            .h(tokens::MATERIAL_POWER_TRAY_HEIGHT)
+            .padding(tokens::MATERIAL_POWER_TRAY_PADDING)
+            .gap(tokens::POWER_SEGMENT_GAP)
+            .radius(tokens::MATERIAL_POWER_TRAY_RADIUS)
+            .fill(palette.raised),
+        palette.raised,
+    )
+    .role("group")
+    .label_static("Power mode")
+    .child(power_segment(state, "qs-power-battery", "Battery", false))
+    .child(power_segment(state, "qs-power-balanced", "Balanced", true))
+    .child(power_segment(
+        state,
+        "qs-power-performance",
+        "Performance",
+        false,
+    ))
 }
 
 /// One power segment: the selected pill is the accent with ink text, every
 /// segment stays disabled because no power-mode port exists.
 fn power_segment(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
     let palette = state.palette();
-    el().key(key)
+    let fill = if selected {
+        palette.accent
+    } else {
+        tokens::TRANSPARENT
+    };
+    let segment = el()
+        .key(key)
         .grow(1.0)
         .h(tokens::MATERIAL_POWER_SEGMENT_HEIGHT)
         .px(tokens::POWER_SEGMENT_PADDING)
         .radius(tokens::MATERIAL_POWER_SEGMENT_HEIGHT / 2.0)
-        .fill(if selected {
-            palette.accent
-        } else {
-            tokens::TRANSPARENT
-        })
+        .fill(fill);
+    let segment = if selected {
+        lit_tile(segment, fill)
+    } else {
+        segment
+    };
+    segment
         .center()
         .role("button")
         .label_static(label)
