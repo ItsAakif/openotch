@@ -536,8 +536,8 @@ pub(super) fn footer(state: &NotchState) -> El {
         ))
 }
 
-/// One power segment: the selected pill is the light container with ink text,
-/// every segment stays disabled because no power-mode port exists.
+/// One power segment: the selected pill is the accent with ink text, every
+/// segment stays disabled because no power-mode port exists.
 fn power_segment(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
     let palette = state.palette();
     el().key(key)
@@ -546,7 +546,7 @@ fn power_segment(state: &NotchState, key: &'static str, label: &'static str, sel
         .px(tokens::POWER_SEGMENT_PADDING)
         .radius(tokens::MATERIAL_POWER_SEGMENT_HEIGHT / 2.0)
         .fill(if selected {
-            palette.selected
+            palette.accent
         } else {
             tokens::TRANSPARENT
         })

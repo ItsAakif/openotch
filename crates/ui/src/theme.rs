@@ -216,8 +216,9 @@ impl ThemeTokens {
         }
     }
 
-    /// The Haze bento value: flat page, raised tiles, muted teal selection and a
-    /// 12 pt grid. The accent stays cyan until a live accent is supplied.
+    /// The Haze bento value: a lifted page, raised tiles, a saturated teal
+    /// selection and a 12 pt grid. The accent stays cyan until a live accent is
+    /// supplied.
     const fn haze_default() -> Self {
         Self {
             surface: tokens::HAZE_PAGE,
@@ -259,8 +260,8 @@ impl ThemeTokens {
     /// The Haze value with the live secondary and optional dynamic tint.
     ///
     /// The page and raised tiles take a small accent mix only when the dynamic
-    /// tint is on; the selected tab keeps the measured teal wash. The accent
-    /// always drives live rings, progress and fills.
+    /// tint is on; the selected control keeps the teal wash. The accent always
+    /// drives live rings, progress, the active tab and the power selection.
     fn haze_tinted(accent: Color, dynamic_color: bool) -> Self {
         let base = Self::haze_default();
         if !dynamic_color {
@@ -334,8 +335,8 @@ impl ThemeTokens {
     }
     /// The neutral Material value used by const callers and tests.
     ///
-    /// The measured reference palette: a `#060606` page, dark teal containers,
-    /// pastel teal fills and light cyan selected pills.
+    /// The measured reference palette: a `#060606` page, teal-lifted
+    /// containers, vivid pastel cyan fills and a light accent selected pill.
     const fn material_default() -> Self {
         Self {
             surface: tokens::MATERIAL_PAGE,
@@ -379,7 +380,7 @@ impl ThemeTokens {
     /// Dynamic colour lifts the `#060606` page and its containers with a lighter
     /// blend of the secondary. With the toggle off every surface stays on the
     /// measured near-black page, while the selected container always carries a
-    /// trace of the live secondary so it reads as the user's colour.
+    /// light lift of the live secondary so it reads as the user's colour.
     fn material_tinted(accent: Color, dynamic_color: bool) -> Self {
         let base = Self::material_default();
         let surface = if dynamic_color {

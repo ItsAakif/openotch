@@ -166,6 +166,32 @@ fn material_haze_and_nothing_label_every_tab() {
 }
 
 #[test]
+fn material_and_haze_mark_the_active_tab_with_the_accent() {
+    for (theme, accent) in [
+        (Theme::Material, tokens::MATERIAL_SECONDARY),
+        (Theme::Haze, tokens::ACCENT_CYAN),
+    ] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme,
+            panel: PanelTab::Controls,
+            accent,
+            ..Default::default()
+        });
+        let active = element(&rt, "tab-controls");
+        assert_eq!(
+            active.fill, accent,
+            "{theme:?} must fill the active tab with the theme accent"
+        );
+        assert_ne!(
+            active.fill,
+            tokens::PILL_BONE,
+            "{theme:?} must not fall back to bone"
+        );
+    }
+}
+
+#[test]
 fn ios_open_starts_on_music() {
     let rt = render(NotchState {
         visibility: Visibility::Open,

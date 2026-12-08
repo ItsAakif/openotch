@@ -3142,7 +3142,7 @@ mod tests {
     }
 
     #[test]
-    fn material_rail_selects_with_a_light_stadium_and_no_dot() {
+    fn material_rail_selects_with_an_accent_stadium_and_no_dot() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
@@ -3160,8 +3160,13 @@ mod tests {
         let selected = element(&rt, "tab-timer").expect("the selected tab lays out");
         let theme = rt.state.theme_tokens();
         assert_eq!(
-            selected.fill, theme.selected,
-            "the selected Material tab is a light tonal container"
+            selected.fill, theme.accent,
+            "the selected Material tab takes the theme accent"
+        );
+        assert_ne!(
+            selected.fill,
+            tokens::PILL_BONE,
+            "the selected Material tab is not bone"
         );
         assert!(
             (selected.rect[2] - tokens::MATERIAL_RAIL_WIDTH).abs() < 0.5

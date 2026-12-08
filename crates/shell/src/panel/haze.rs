@@ -121,7 +121,7 @@ pub(super) fn empty(
 fn power_segment(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
     let palette = state.palette();
     let (fill, color) = if selected {
-        (palette.selected, palette.on_selected)
+        (palette.accent, tokens::PILL_INK)
     } else {
         (palette.raised, palette.outline_secondary)
     };
@@ -145,8 +145,9 @@ fn power_segment(state: &NotchState, key: &'static str, label: &'static str, sel
 
 /// The top segmented power row from the Haze reference.
 ///
-/// No power-mode port exists, so the three segments stay visible but inert;
-/// Balanced keeps the teal selected fill so the row reads as a control.
+/// It belongs to the Controls tab only. No power-mode port exists, so the three
+/// segments stay visible but inert; Balanced keeps the accent selected fill so
+/// the row reads as a control.
 fn power_row(state: &NotchState) -> El {
     row()
         .key("haze-power")
@@ -165,7 +166,7 @@ fn power_row(state: &NotchState) -> El {
         ))
 }
 
-/// The Haze panel: the segmented power row, one bento content band and the
+/// The Haze panel: the Controls power row, one bento content band and the
 /// labelled tab rail along the bottom edge.
 pub(super) fn view(state: &NotchState) -> El {
     let mut column = col()
@@ -177,14 +178,21 @@ pub(super) fn view(state: &NotchState) -> El {
         .pb(tokens::HAZE_PANEL_PADDING)
         .gap(tokens::HAZE_SECTION_GAP);
     let height = content_height(state.panel);
-    // The calculator keeps the full band for its five key rows; every other
-    // tab leads with the reference power row.
-    if state.panel != PanelTab::Calculator {
+    // Only Controls owns the power row. The other tabs centre their bento band
+    // in the freed space and keep the rail on the bottom edge.
+    let controls = state.panel == PanelTab::Controls;
+    if controls {
         column = column.child(power_row(state));
     }
-    column
-        .child(content(state).w_full().h(height))
-        .child(super::haze_rail(state))
+    let column = if controls || state.panel == PanelTab::Calculator {
+        column.child(content(state).w_full().h(height))
+    } else {
+        column
+            .child(el().grow(1.0).min_h(0.0))
+            .child(content(state).w_full().h(height))
+            .child(el().grow(1.0).min_h(0.0))
+    };
+    column.child(super::haze_rail(state))
 }
 
 /// The tab content. The simple tabs live here; the long-form tabs in

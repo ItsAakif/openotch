@@ -45,6 +45,8 @@ mod timer;
 #[cfg(test)]
 mod controls_tests;
 #[cfg(test)]
+mod haze_tests;
+#[cfg(test)]
 mod media_tests;
 #[cfg(test)]
 mod rail_tests;
@@ -651,8 +653,8 @@ fn ios_rail(state: &NotchState) -> El {
     )
 }
 
-/// The Material rail: the iOS slots and order, Material glyphs, tonal selection
-/// and a label under every glyph.
+/// The Material rail: the iOS slots and order, Material glyphs, an accent
+/// selection and a label under every glyph.
 pub(super) fn material_rail(state: &NotchState) -> El {
     let theme = state.theme_tokens();
     let style = RailStyle {
@@ -663,7 +665,7 @@ pub(super) fn material_rail(state: &NotchState) -> El {
         radius: tokens::MATERIAL_RAIL_HEIGHT / 2.0,
         idle: theme.outline_secondary,
         selected_text: theme.on_selected,
-        selected_fill: theme.selected,
+        selected_fill: theme.accent,
         hover: theme.hover,
         dot: false,
         underline: false,
@@ -722,10 +724,9 @@ pub(super) fn haze_rail(state: &NotchState) -> El {
         glyph: tokens::HAZE_NAV_GLYPH,
         radius: tokens::HAZE_POWER_RADIUS,
         idle: theme.outline_secondary,
-        selected_text: theme.outline,
-        // The reference marks the bottom-rail selection with a quiet raised
-        // pill, not the teal power fill.
-        selected_fill: theme.hover,
+        // The active tab is an accent pill with ink content, matching Material.
+        selected_text: tokens::PILL_INK,
+        selected_fill: theme.accent,
         hover: theme.hover,
         dot: false,
         underline: false,

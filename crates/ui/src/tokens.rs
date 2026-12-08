@@ -913,31 +913,35 @@ pub const MATERIAL_PAGE: Color = Color {
 /// value rather than replacing it, so the shell stays a dark surface.
 pub const MATERIAL_SURFACE: Color = MATERIAL_PAGE;
 
-/// The Material raised container for pills, tiles and cards: `#152124`.
-pub const MATERIAL_CONTAINER: Color = Color {
-    r: 0.007_499_0,
-    g: 0.015_208_5,
-    b: 0.017_642_0,
-    a: 1.0,
-};
-
-/// The hovered Material container: `#182224`.
-pub const MATERIAL_CONTAINER_HOVER: Color = Color {
-    r: 0.009_134_1,
-    g: 0.015_996_3,
-    b: 0.017_642_0,
-    a: 1.0,
-};
-
-/// The light selected Material container: pastel cyan `#A9ECF0`.
+/// The Material raised container for pills, tiles and cards: `#1A3033`.
 ///
-/// The selected control inverts tonally: the light container sits on the dark
+/// The container carries a visible step of the vivid secondary over the
+/// near-black page, so a tile reads as lifted material instead of a near-black
+/// shape on black.
+pub const MATERIAL_CONTAINER: Color = Color {
+    r: 0.010_329_8,
+    g: 0.029_556_8,
+    b: 0.033_104_8,
+    a: 1.0,
+};
+
+/// The hovered Material container: `#214043`.
+pub const MATERIAL_CONTAINER_HOVER: Color = Color {
+    r: 0.015_208_5,
+    g: 0.051_269_5,
+    b: 0.056_128_5,
+    a: 1.0,
+};
+
+/// The light selected Material container: pastel cyan `#A8F0E8`.
+///
+/// The selected control inverts tonally: the light accent sits on the dark
 /// body and takes ink content. The live secondary is blended into it at
 /// [`MATERIAL_SELECTED_TINT`] so it still reads as the user's colour.
 pub const MATERIAL_LIGHT_CONTAINER: Color = Color {
-    r: 0.396_755_2,
-    g: 0.838_799,
-    b: 0.871_367_1,
+    r: 0.391_572_5,
+    g: 0.871_367_1,
+    b: 0.806_952_3,
     a: 1.0,
 };
 
@@ -949,19 +953,19 @@ pub const MATERIAL_ON_CONTAINER: Color = Color {
     a: 1.0,
 };
 
-/// The default Material secondary: pastel teal `#7BBDC5`.
+/// The default Material secondary: vivid pastel cyan `#8FE3DC`.
 ///
 /// Live runs replace it with the persisted or Windows accent; this value keeps
-/// the headless baselines deterministic and gives the skin its measured palette.
+/// the headless baselines deterministic and gives the skin its vivid accent.
 pub const MATERIAL_SECONDARY: Color = Color {
-    r: 0.198_069_3,
-    g: 0.508_881_3,
-    b: 0.558_340_4,
+    r: 0.274_677_3,
+    g: 0.768_151_1,
+    b: 0.715_693_5,
     a: 1.0,
 };
 
 /// The default Material secondary as straight sRGB bytes.
-pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x7B, 0xBD, 0xC5];
+pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x8F, 0xE3, 0xDC];
 
 /// The Material primary text and outline: `#DBDEDB`.
 pub const MATERIAL_TEXT: Color = Color {
@@ -987,11 +991,11 @@ pub const MATERIAL_TEXT_FAINT: Color = Color {
     a: 1.0,
 };
 
-/// The Material unfilled progress track: `#0F2123`.
+/// The Material unfilled progress track: `#122A2D`.
 pub const MATERIAL_TRACK: Color = Color {
-    r: 0.004_777_0,
-    g: 0.015_208_5,
-    b: 0.016_807_4,
+    r: 0.006_048_8,
+    g: 0.023_153_4,
+    b: 0.026_241_2,
     a: 1.0,
 };
 
@@ -1009,7 +1013,10 @@ pub const SECONDARY_PRESETS: [[u8; 3]; 6] = [
     [0xF2, 0xA7, 0xB8],
 ];
 /// How far the live secondary is lightened for the Material selected pill.
-pub const MATERIAL_SELECTED_TINT: f32 = 0.55;
+///
+/// A small lift keeps the pill in the accent family; a large one turns it into
+/// near-white bone, which the expanded accent palette no longer wants.
+pub const MATERIAL_SELECTED_TINT: f32 = 0.12;
 /// The accent fraction blended into the body when wallpaper tint is on.
 pub const MATERIAL_SURFACE_TINT: f32 = 0.04;
 /// The accent fraction blended into a raised Material card when tint is on.
@@ -1100,43 +1107,43 @@ pub const PANEL_SCROLL_GLYPH: f32 = 10.0;
 // 12 pt gaps, 12 pt radius and a flat static grain. Values are the documented
 // sRGB hex forms converted to linear sRGB.
 
-/// Haze page surface: `#0E0E10` in sRGB.
+/// Haze page surface: `#101014` in sRGB.
 pub const HAZE_PAGE: Color = Color {
-    r: 0.004_391_4,
-    g: 0.004_391_4,
-    b: 0.005_181_5,
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.006_995_4,
     a: 1.0,
 };
 
-/// Haze raised bento tile: `#1C1C1E` in sRGB.
+/// Haze raised bento tile: `#202025` in sRGB.
 pub const HAZE_RAISED: Color = Color {
-    r: 0.011_612_2,
-    g: 0.011_612_2,
-    b: 0.012_983_0,
+    r: 0.014_443_8,
+    g: 0.014_443_8,
+    b: 0.018_500_2,
     a: 1.0,
 };
 
-/// Haze hovered bento tile: `#26262A` in sRGB.
+/// Haze hovered bento tile: `#2A2A2F` in sRGB.
 pub const HAZE_HOVER: Color = Color {
-    r: 0.019_382_4,
-    g: 0.019_382_4,
-    b: 0.023_153_4,
+    r: 0.023_153_4,
+    g: 0.023_153_4,
+    b: 0.028_426_0,
     a: 1.0,
 };
 
-/// Haze selected tab wash: muted teal `#2C424A` in sRGB.
+/// Haze selected control wash: saturated teal `#2F555C` in sRGB.
 pub const HAZE_TEAL: Color = Color {
-    r: 0.025_186_9,
-    g: 0.054_480_3,
-    b: 0.068_478_2,
+    r: 0.028_426_0,
+    g: 0.090_841_7,
+    b: 0.107_023_1,
     a: 1.0,
 };
 
-/// Haze selected tab hover: teal `#344A53` in sRGB.
+/// Haze selected control hover: brighter teal `#35636B` in sRGB.
 pub const HAZE_TEAL_HOVER: Color = Color {
-    r: 0.034_339_8,
-    g: 0.068_478_2,
-    b: 0.086_500_5,
+    r: 0.035_601_3,
+    g: 0.124_771_8,
+    b: 0.147_027_3,
     a: 1.0,
 };
 
