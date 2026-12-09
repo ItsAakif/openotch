@@ -1211,14 +1211,18 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         });
     if lit {
-        shape = shape
-            .border_gradient(
-                tokens::PANEL_EDGE_WIDTH,
-                tokens::PANEL_EDGE_TOP,
-                tokens::PANEL_EDGE_BOTTOM,
-            )
-            .box_shadow(tokens::PANEL_DROP_SHADOW)
-            .box_shadow(tokens::PANEL_CROWN_LIGHT);
+        shape = shape.border_gradient(
+            tokens::PANEL_EDGE_WIDTH,
+            tokens::PANEL_EDGE_TOP,
+            tokens::PANEL_EDGE_BOTTOM,
+        );
+        // The contact shadow reads as a plate/step under the 28 pt collapsed
+        // bar, so only the open sheet casts it. Collapsed keeps the rim and
+        // crown light, leaving the pill silhouette and nothing below it.
+        if state.visibility == Visibility::Open {
+            shape = shape.box_shadow(tokens::PANEL_DROP_SHADOW);
+        }
+        shape = shape.box_shadow(tokens::PANEL_CROWN_LIGHT);
     }
     if !reduce_motion {
         // Nothing is deliberately springless: the silhouette and its opacity
@@ -2577,6 +2581,7 @@ mod tests {
                 taskbar_theme: crate::config::BarTheme::FollowNotch,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: false,
+                taskbar_search_bar: false,
                 taskbar_acrylic: false,
             }
         );

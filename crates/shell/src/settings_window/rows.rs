@@ -730,19 +730,37 @@ pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The auto-hide row: rest the bar in peek once the pointer leaves.
+/// The auto-hide row: slide the bar away once the pointer leaves.
 pub(super) fn taskbar_auto_hide_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "taskbar-autohide",
-        "Auto-hide to peek",
-        "Rest the bar in peek after the pointer leaves",
+        "Auto-hide",
+        "Slide the bar away; move to the bottom edge to bring it back",
         components::switch(
             "taskbar-autohide-toggle",
-            "Auto-hide to peek",
+            "Auto-hide",
             state.taskbar_auto_hide,
             |s: &mut SettingsWindowState, _tx| {
                 let next = !s.taskbar_auto_hide;
                 s.set_taskbar_auto_hide(next);
+            },
+        ),
+    )
+}
+
+/// The search-field row: one icon or the inline search field.
+pub(super) fn taskbar_search_bar_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "taskbar-search-bar",
+        "Search field",
+        "Show an inline search field instead of the Search icon",
+        components::switch(
+            "taskbar-search-bar-toggle",
+            "Search field",
+            state.taskbar_search_bar,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.taskbar_search_bar;
+                s.set_taskbar_search_bar(next);
             },
         ),
     )

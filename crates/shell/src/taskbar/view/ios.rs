@@ -11,18 +11,18 @@ use openotch_ui::tokens;
 use super::super::BarState;
 use super::{
     app_button, controls_row, entry, glass_body, ordered, program_icon, roster_empty, roster_note,
-    tray_row,
+    tray_row, windows_row,
 };
 
 /// The three-pill iOS body: controls, app dock, tray.
 pub(super) fn body(state: &BarState, bar: &BarTokens, acrylic: bool) -> El {
     let fill = glass_body(bar, acrylic);
-    row()
-        .gap(bar.gap)
-        .items_center()
-        .child(pill(fill, bar.height).child(controls_row(state, bar, bar.segment)))
-        .child(apps_pill(state, bar, fill))
-        .child(pill(fill, bar.height).child(tray_row(state, bar, bar.segment)))
+    row().w_full().items_center().child(windows_row(
+        pill(fill, bar.height).child(controls_row(state, bar, bar.segment)),
+        apps_pill(state, bar, fill),
+        pill(fill, bar.height).child(tray_row(state, bar, bar.segment)),
+        bar.gap,
+    ))
 }
 
 /// One floating glass pill.
@@ -62,10 +62,10 @@ fn apps_pill(state: &BarState, bar: &BarTokens, fill: Color) -> El {
                 );
             }
             previous_pinned = Some(entry.pinned);
+            // iOS shows the full-colour icon directly on the glass; there is
+            // no tile behind it.
             let tile = el()
                 .size(bar.tile_size, bar.tile_size)
-                .radius(bar.tile_radius)
-                .fill(bar.segment)
                 .center()
                 .child(program_icon(state, index, entry, bar));
             strip = strip.child(app_button(state, index, entry, bar, tile));

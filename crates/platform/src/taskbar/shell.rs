@@ -1,0 +1,193 @@
+//! Native Start and Search entry points.
+//!
+//! The floating bar does not build a Start menu or a search index. Its two
+//! shell buttons simulate the same keyboard chords a user presses: the Windows
+//! key opens Start and Win+S opens Search. Typed search text is injected with
+//! `SendInput` Unicode events after the Search surface has had a moment to
+//! appear. Every call runs on the shell worker thread, never in the frame loop.
+
+#![allow(unsafe_code)]
+
+use std::mem::size_of;
+
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
+    VK_LWIN, VK_S, keybd_event,
+};
+
+use super::TaskbarError;
+
+/// Delay after Win+S before typed text is injected, in milliseconds.
+const SEARCH_SETTLE_MS: u64 = 800;
+
+/// Open the real Windows Start menu by tapping the Windows key.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused. The caller reports the failure; the bar never pretends Start opened.
+pub fn open_start_menu() -> Result<(), TaskbarError> {
+    tap(VK_LWIN);
+    Ok(())
+}
+
+/// Open the real Windows Search surface with Win+S.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn open_search() -> Result<(), TaskbarError> {
+    chord(VK_LWIN, VK_S);
+    Ok(())
+}
+
+/// Open Search with Win+S and inject `text` into the focused search field.
+///
+/// An empty string is exactly [`open_search`]. The text is sent after a short
+/// settle so the Search surface owns the keyboard when the characters arrive.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses either the chord
+/// or the Unicode injection.
+pub fn open_search_with_text(text: &str) -> Result<(), TaskbarError> {
+    open_search()?;
+    if text.is_empty() {
+        return Ok(());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(SEARCH_SETTLE_MS));
+    type_text(text)
+}
+
+/// Inject `text` as Unicode keyboard input.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when `SendInput` accepts fewer events
+/// than requested, which usually means another process owns the input desktop.
+pub fn type_text(text: &str) -> Result<(), TaskbarError> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if units.is_empty() {
+        return Ok(());
+    }
+    let mut inputs: Vec<INPUT> = Vec::with_capacity(units.len() * 2);
+    for unit in units {
+        inputs.push(unicode_input(unit, false));
+        inputs.push(unicode_input(unit, true));
+    }
+    // SAFETY: `inputs` is a contiguous slice of initialised `INPUT` values and
+    // `size_of::<INPUT>()` is exactly the structure size Windows expects.
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
+    if sent as usize == inputs.len() {
+        Ok(())
+    } else {
+        Err(TaskbarError::unavailable(
+            "Windows refused the typed search text",
+        ))
+    }
+}
+
+/// One Unicode key event.
+fn unicode_input(unit: u16, up: bool) -> INPUT {
+    // SAFETY: `INPUT` is a C union; zero is a valid all-zero variant before the
+    // keyboard variant is written.
+    let mut input: INPUT = unsafe { std::mem::zeroed() };
+    input.r#type = INPUT_KEYBOARD;
+    input.Anonymous = INPUT_0 {
+        ki: KEYBDINPUT {
+            wVk: 0,
+            wScan: unit,
+            dwFlags: if up {
+                KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+            } else {
+                KEYEVENTF_UNICODE
+            },
+            time: 0,
+            dwExtraInfo: 0,
+        },
+    };
+    input
+}
+
+/// Tap one virtual key down and up.
+fn tap(key: u16) {
+    // SAFETY: `keybd_event` takes plain integer arguments and injects one
+    // down/up pair; no window or device state is held.
+    unsafe {
+        keybd_event(key as u8, 0, 0, 0);
+        keybd_event(key as u8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
+/// Hold the modifier, tap the second key, then release the modifier.
+fn chord(modifier: u16, key: u16) {
+    // SAFETY: as [`tap`]; the modifier is released even on the no-op path.
+    unsafe {
+        keybd_event(modifier as u8, 0, 0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        keybd_event(key as u8, 0, 0, 0);
+        keybd_event(key as u8, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(modifier as u8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_text_is_a_no_op() {
+        assert!(type_text("").is_ok());
+    }
+
+    #[test]
+    fn unicode_events_are_pairs_of_down_and_up() {
+        let down = unicode_input(u16::from(b'a'), false);
+        let up = unicode_input(u16::from(b'a'), true);
+        // SAFETY: both values were built as the keyboard variant above.
+        unsafe {
+            assert_eq!(down.Anonymous.ki.wScan, u16::from(b'a'));
+            assert_eq!(down.Anonymous.ki.dwFlags, KEYEVENTF_UNICODE);
+            assert_eq!(up.Anonymous.ki.dwFlags, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+        }
+    }
+
+    /// Live evidence, not part of the normal gate. It exercises the real input
+    /// path and leaves the shell closed again.
+    ///
+    /// Run with `cargo test -p openotch-platform live_open_start -- --ignored
+    /// --nocapture` on an interactive desktop.
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn live_open_start_and_search() {
+        open_start_menu().expect("the Windows key must inject");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        println!("start-foreground={:?}", foreground_class());
+        tap(0x1B); // Escape closes Start.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+
+        open_search_with_text("notepad").expect("Win+S and text must inject");
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        println!("search-foreground={:?}", foreground_class());
+        tap(0x1B); // Escape closes Search.
+    }
+
+    /// The foreground window's class name, for the live probe's output only.
+    fn foreground_class() -> Option<String> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_null() {
+            return None;
+        }
+        let mut buffer = [0u16; 128];
+        let length = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+        (length > 0).then(|| String::from_utf16_lossy(&buffer[..length as usize]))
+    }
+}

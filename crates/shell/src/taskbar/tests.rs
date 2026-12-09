@@ -9,6 +9,7 @@ use openotch_ui::tokens;
 
 use super::model::{BarApps, BarTray};
 use super::state::Event;
+use super::view::slide_offset;
 use super::{BarState, ShellAction, State, app_spec, step, view};
 
 /// A deterministic state for one theme.
@@ -188,6 +189,82 @@ fn pressing_start_asks_the_native_shell_once() {
         rt.find("bar-search").is_some(),
         "Search stays a visible affordance"
     );
+    assert!(
+        rt.find("bar-taskview").is_none(),
+        "the removed Task View target never comes back"
+    );
+}
+
+#[test]
+fn the_search_field_submits_its_text_once() {
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.shell_tx = Some(tx);
+    state.search_bar = true;
+    state.search_text = String::from("notepad");
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-search").is_none(),
+        "the icon is replaced by the field"
+    );
+    press(&mut rt, "bar-search-field");
+    assert_eq!(
+        rx.try_recv(),
+        Ok(ShellAction::SearchText(String::from("notepad")))
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one action");
+}
+
+#[test]
+fn auto_hide_slides_the_body_below_an_edge_trigger() {
+    let mut state = bar(Theme::Ios);
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+    state.reduce_motion = true;
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let body = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("bar-body"))
+        .expect("body");
+    assert_eq!(body.opacity, 1.0, "peek slides, it does not dim");
+    assert!(
+        rt.find("bar-edge").is_some(),
+        "a peeked bar keeps a bottom-edge trigger"
+    );
+    assert!(slide_offset(true, State::Peek, 46.0, 0.0) > 0.0);
+    assert_eq!(slide_offset(true, State::Shown, 46.0, 0.0), 0.0);
+    assert_eq!(slide_offset(false, State::Peek, 46.0, 0.0), 0.0);
+
+    let mut shown = bar(Theme::Ios);
+    shown.auto_hide = false;
+    let mut rt = runtime(shown);
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-edge").is_none(),
+        "a static bar owns the whole body and needs no edge trigger"
+    );
+}
+
+#[test]
+fn a_static_bar_centres_the_app_strip_like_windows() {
+    let mut rt = runtime(bar(Theme::Material));
+    rt.frame(0.0);
+    let body = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("bar-body"))
+        .expect("body");
+    let first = rt.find("bar-app-1").expect("first app");
+    let last = rt.find("bar-app-5").expect("last app");
+    let centre = (first.0 + last.0) / 2.0;
+    let body_centre = body.rect[0] + body.rect[2] / 2.0;
+    assert!(
+        (centre - body_centre).abs() < 24.0,
+        "the app strip centre {centre} must sit on the bar centre {body_centre}"
+    );
 }
 
 #[test]
@@ -198,7 +275,6 @@ fn every_theme_draws_windows_controls_and_the_tray_cluster() {
         for key in [
             "bar-start",
             "bar-search",
-            "bar-taskview",
             "bar-wifi",
             "bar-volume",
             "bar-battery",

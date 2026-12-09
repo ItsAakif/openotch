@@ -11,28 +11,22 @@ use openotch_ui::tokens;
 use super::super::BarState;
 use super::{
     app_button, controls_row, entry, ordered, program_icon, roster_empty, roster_note, tray_row,
-    underline,
+    underline, windows_row,
 };
 
-/// The Material body.
+/// The Material body: three tonal pills on the desktop, never one black plate.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     row()
-        .w(bar.width)
+        .w_full()
         .h(bar.height)
-        .radius(bar.radius)
-        .fill(bar.body)
-        .border_gradient(
-            tokens::PANEL_EDGE_WIDTH,
-            tokens::PANEL_EDGE_TOP,
-            tokens::PANEL_EDGE_BOTTOM,
-        )
-        .box_shadow(bar.shadow)
         .px(bar.padding)
-        .gap(bar.padding)
         .items_center()
-        .child(system_pill(state, bar))
-        .child(apps_pill(state, bar))
-        .child(tray_pill(state, bar))
+        .child(windows_row(
+            system_pill(state, bar),
+            apps_pill(state, bar),
+            tray_pill(state, bar),
+            bar.padding,
+        ))
 }
 
 /// A nested pill surface.
@@ -77,10 +71,12 @@ fn apps_pill(state: &BarState, bar: &BarTokens) -> El {
                 );
             }
             previous_pinned = Some(entry.pinned);
+            // Material keeps the colour icon on a tonal squircle tile; the
+            // accent-derived wash is what separates it from iOS's bare icon.
             let mut tile = el()
                 .size(bar.tile_size, bar.tile_size)
                 .radius(bar.tile_radius)
-                .fill(bar.chip)
+                .fill(bar.accent.alpha(tokens::CHIP_TINT_ALPHA))
                 .center()
                 .child(program_icon(state, index, entry, bar));
             if active == Some(index) {
@@ -93,7 +89,7 @@ fn apps_pill(state: &BarState, bar: &BarTokens) -> El {
         }
     }
     pill(bar)
-        .grow(1.0)
+        .max_w(tokens::BAR_APPS_MAX_WIDTH)
         .min_w(0.0)
         .px(tokens::BAR_NESTED_PADDING)
         .gap(tokens::BAR_ITEM_GAP)

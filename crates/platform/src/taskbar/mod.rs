@@ -22,9 +22,11 @@ mod enumerate;
 mod icon_cache;
 mod icons;
 pub mod native;
+pub mod shell;
 pub mod takeover;
 
 pub use native::NativeTaskbar;
+pub use shell::{open_search, open_search_with_text, open_start_menu, type_text};
 
 /// Longest app roster sent to the shell, including pinned entries.
 pub const MAX_APPS: usize = 48;

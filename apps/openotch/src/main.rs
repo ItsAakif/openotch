@@ -234,20 +234,25 @@ fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
         .name(String::from("openotch-bar-shell"))
         .spawn(move || {
             for action in actions {
-                let result = match action {
+                let result: Result<(), String> = match action {
                     bar::ShellAction::Start => {
-                        Command::new("explorer.exe").arg("shell:AppsFolder").spawn()
+                        taskbar::open_start_menu().map_err(|error| error.to_string())
                     }
                     bar::ShellAction::Search => {
-                        Command::new("explorer.exe").arg("search-ms:").spawn()
+                        taskbar::open_search().map_err(|error| error.to_string())
                     }
-                    bar::ShellAction::TaskView => Command::new("explorer.exe")
-                        .arg("shell:::{3080F90E-D7AD-11D9-BD98-0000947B0257}")
-                        .spawn(),
-                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe").spawn(),
+                    bar::ShellAction::SearchText(text) => {
+                        taskbar::open_search_with_text(&text).map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe")
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
                     bar::ShellAction::TaskbarSettings => Command::new("explorer.exe")
                         .arg("ms-settings:taskbar")
-                        .spawn(),
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
                 };
                 if let Err(error) = result {
                     eprintln!("openotch: could not open the native shell surface: {error}");
@@ -353,6 +358,7 @@ fn install_bar_notifications(
 struct BarPrefs {
     resolved: Theme,
     auto_hide: bool,
+    search_bar: bool,
     acrylic: bool,
     reduce_motion: bool,
     exclude_from_capture: bool,
@@ -369,6 +375,7 @@ struct LiveTaskbarWriter {
     display: DisplayTarget,
     follow_pointer: bool,
     monitor: appbar::Monitor,
+    bar_width: f32,
     accent: Color,
     accent_source: AccentSource,
     material_secondary: [u8; 3],
@@ -383,6 +390,7 @@ impl LiveTaskbarWriter {
         display: DisplayTarget,
         follow_pointer: bool,
         monitor: appbar::Monitor,
+        bar_width: f32,
         accent: Color,
         settings: &Settings,
     ) -> Self {
@@ -391,12 +399,14 @@ impl LiveTaskbarWriter {
             display,
             follow_pointer,
             monitor,
+            bar_width,
             accent,
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
             prefs: Mutex::new(BarPrefs {
                 resolved: settings.resolved_bar_theme(),
                 auto_hide: settings.taskbar_auto_hide,
+                search_bar: settings.taskbar_search_bar,
                 acrylic: settings.taskbar_acrylic,
                 reduce_motion: settings.reduce_motion,
                 exclude_from_capture: settings.exclude_from_capture,
@@ -434,6 +444,7 @@ impl LiveTaskbarWriter {
     fn show(&self) {
         let prefs = *self.prefs();
         let accent = self.accent_for(prefs.resolved);
+        let bar_width = self.bar_width;
         let mut slot = self.overlay();
         if let Some(overlay) = slot.as_ref() {
             overlay.update(move |state, _| {
@@ -445,7 +456,9 @@ impl LiveTaskbarWriter {
                 state.theme = prefs.resolved;
                 state.accent = accent;
                 state.auto_hide = prefs.auto_hide;
+                state.search_bar = prefs.search_bar;
                 state.acrylic = prefs.acrylic;
+                state.bar_width = bar_width;
             });
             overlay.show();
             return;
@@ -505,8 +518,10 @@ impl LiveTaskbarWriter {
             theme: prefs.resolved,
             accent,
             auto_hide: prefs.auto_hide,
+            search_bar: prefs.search_bar,
             reduce_motion: prefs.reduce_motion,
             acrylic: prefs.acrylic,
+            bar_width,
             apps_tx,
             shell_tx: Some(shell_tx),
             tray,
@@ -531,10 +546,11 @@ impl LiveTaskbarWriter {
             ..Default::default()
         };
         let acrylic = prefs.acrylic;
+        let bar_width = self.bar_width;
         let overlay = self.app.overlay(move || {
             let mut configured = OverlaySpec::new(
                 "OpenotchBar",
-                (tokens::BAR_WIDTH, tokens::BAR_WINDOW_HEIGHT),
+                (bar_width, tokens::BAR_WINDOW_HEIGHT),
                 bar::view,
             )
             .options(options)
@@ -660,6 +676,13 @@ impl TaskbarWriter for LiveTaskbarWriter {
                     state.visibility = bar::State::Shown;
                 }
             });
+        }
+    }
+
+    fn set_search_bar(&self, enabled: bool) {
+        self.prefs().search_bar = enabled;
+        if let Some(overlay) = self.overlay().as_ref() {
+            overlay.update(move |state, _| state.search_bar = enabled);
         }
     }
 
@@ -799,6 +822,7 @@ impl SettingsOpener {
             taskbar_theme: settings.taskbar_theme,
             taskbar_reserve_space: settings.taskbar_reserve_space,
             taskbar_auto_hide: settings.taskbar_auto_hide,
+            taskbar_search_bar: settings.taskbar_search_bar,
             taskbar_acrylic: settings.taskbar_acrylic,
             clipboard_count: Some(self.clipboard_count.clone()),
             monitors: self.monitors.clone(),
@@ -916,6 +940,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         taskbar_theme: settings.taskbar_theme,
         taskbar_reserve_space: settings.taskbar_reserve_space,
         taskbar_auto_hide: settings.taskbar_auto_hide,
+        taskbar_search_bar: settings.taskbar_search_bar,
         taskbar_acrylic: settings.taskbar_acrylic,
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
@@ -1125,11 +1150,18 @@ fn live_window(
         bottom: display.position.1.saturating_add(display.size.1 as i32),
         dpi: (display.scale * 96.0).round() as u32,
     };
+    let bar_width = if bar_monitor.dpi >= 48 {
+        (bar_monitor.right - bar_monitor.left) as f32 * 96.0 / bar_monitor.dpi as f32
+    } else {
+        tokens::BAR_WIDTH
+    }
+    .max(tokens::BAR_WIDTH);
     let taskbar = Arc::new(LiveTaskbarWriter::new(
         app.handle(),
         bar_display,
         follow_pointer,
         bar_monitor,
+        bar_width,
         accent_color,
         &settings,
     ));

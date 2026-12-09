@@ -29,16 +29,16 @@ pub use view::view;
 
 /// A native shell action the bar can ask for.
 ///
-/// The bar shows the native shells; it never builds a Start menu, a search
+/// The bar calls the native shells; it never builds a Start menu, a search
 /// index or a Task View of its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellAction {
-    /// The native shell's app folder (the Start affordance).
+    /// The real Windows Start menu, opened by simulating the Windows key.
     Start,
-    /// The native shell's search surface.
+    /// The real Windows Search surface, opened by simulating Win+S.
     Search,
-    /// The native Task View surface.
-    TaskView,
+    /// The real Windows Search surface with typed text (Win+S then SendInput).
+    SearchText(String),
     /// Windows Task Manager.
     TaskManager,
     /// Settings > Personalization > Taskbar.
@@ -54,8 +54,12 @@ pub struct BarState {
     pub theme: Theme,
     /// The live accent for underlines and Start glyphs.
     pub accent: Color,
-    /// Whether leaving the bar rests it in peek.
+    /// Whether the bar slides away on leave and returns on a bottom-edge hover.
     pub auto_hide: bool,
+    /// Whether the search affordance is a field instead of a single icon.
+    pub search_bar: bool,
+    /// The text a search-field press submits to the native shell.
+    pub search_text: String,
     /// Whether motion is instant.
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
@@ -87,6 +91,9 @@ pub struct BarState {
     /// its own margin, so this stays zero; headless scenes place the bar inside
     /// the full display with the same margin.
     pub edge_inset: f32,
+    /// The full width the live bar overlay occupies, used to keep the context
+    /// menu inside the surface. Headless scenes keep the token default.
+    pub bar_width: f32,
 }
 
 impl Default for BarState {
@@ -96,6 +103,8 @@ impl Default for BarState {
             theme: Theme::Ios,
             accent: tokens::ACCENT_CYAN,
             auto_hide: false,
+            search_bar: false,
+            search_text: String::new(),
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
@@ -110,6 +119,7 @@ impl Default for BarState {
             hovered: None,
             notice: None,
             edge_inset: 0.0,
+            bar_width: tokens::BAR_WIDTH,
         }
     }
 }
@@ -121,10 +131,13 @@ impl BarState {
         ThemeTokens::for_accent(self.theme, self.accent, false)
     }
 
-    /// Whether the bar paints a surface at all.
+    /// Whether the bar's interactive surface is on screen.
+    ///
+    /// A `Peek` bar has slid below the bottom edge, so it keeps no clock wake
+    /// and no worker traffic until the edge trigger brings it back.
     #[must_use]
     pub fn visible(&self) -> bool {
-        self.visibility != State::Off
+        self.visibility == State::Shown
     }
 
     /// Point the clock at `hour:minute` and report whether the visible text

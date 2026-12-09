@@ -162,8 +162,10 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_enabled(&self, enabled: bool);
     /// Re-skin the bar and resolve its accent.
     fn set_theme(&self, theme: BarTheme, resolved: Theme);
-    /// Turn the pointer-leave peek on or off.
+    /// Turn the pointer-leave slide-away on or off.
     fn set_auto_hide(&self, enabled: bool);
+    /// Show a search field instead of the single search icon.
+    fn set_search_bar(&self, enabled: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
     /// Apply a bottom work-area reservation change on a worker.
@@ -179,6 +181,7 @@ pub trait TaskbarWriter: Send + Sync {
         self.shutdown();
         self.set_theme(BarTheme::default(), Theme::default());
         self.set_auto_hide(false);
+        self.set_search_bar(false);
         self.set_acrylic(false);
         self.set_reserve_hint(false);
     }
@@ -263,8 +266,10 @@ pub struct SettingsWindowState {
     pub taskbar_theme: crate::config::BarTheme,
     /// Whether the bar reserves its own work-area strip.
     pub taskbar_reserve_space: bool,
-    /// Whether the bar rests in peek after the pointer leaves.
+    /// Whether the bar slides away after the pointer leaves.
     pub taskbar_auto_hide: bool,
+    /// Whether the bar shows a search field instead of the search icon.
+    pub taskbar_search_bar: bool,
     /// Beta acrylic opt-in for the glass bar.
     pub taskbar_acrylic: bool,
     /// The live clipboard entry count shared with the panel; `None` headless.
@@ -331,6 +336,7 @@ impl Default for SettingsWindowState {
             taskbar_theme: crate::config::BarTheme::default(),
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
+            taskbar_search_bar: false,
             taskbar_acrylic: false,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
@@ -384,6 +390,7 @@ impl SettingsWindowState {
             taskbar_theme: self.taskbar_theme,
             taskbar_reserve_space: self.taskbar_reserve_space,
             taskbar_auto_hide: self.taskbar_auto_hide,
+            taskbar_search_bar: self.taskbar_search_bar,
             taskbar_acrylic: self.taskbar_acrylic,
         }
     }
@@ -883,6 +890,7 @@ impl SettingsWindowState {
         self.taskbar_theme = defaults.taskbar_theme;
         self.taskbar_reserve_space = defaults.taskbar_reserve_space;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
+        self.taskbar_search_bar = defaults.taskbar_search_bar;
         self.taskbar_acrylic = defaults.taskbar_acrylic;
         self.persist();
         if let Some(overlay) = &self.overlay {
@@ -1006,6 +1014,19 @@ impl SettingsWindowState {
         self.persist();
         if let Some(taskbar) = &self.taskbar {
             taskbar.set_auto_hide(enabled);
+        }
+        true
+    }
+
+    /// Switch the search affordance between one icon and an inline field.
+    pub fn set_taskbar_search_bar(&mut self, enabled: bool) -> bool {
+        if self.taskbar_search_bar == enabled {
+            return false;
+        }
+        self.taskbar_search_bar = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_search_bar(enabled);
         }
         true
     }

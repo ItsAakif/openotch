@@ -14,7 +14,8 @@ pub enum State {
     Off,
     /// The bar is visible and every target is interactive.
     Shown,
-    /// The auto-hidden bar rests dimmed until the pointer arrives.
+    /// The auto-hidden bar has slid below the bottom edge until the pointer
+    /// reaches the edge trigger.
     Peek,
 }
 
@@ -42,9 +43,9 @@ pub struct Effects {
 
 /// Apply one event and return the next state with its effects.
 ///
-/// `auto_hide` turns a pointer leave into `Peek` instead of keeping the bar
-/// `Shown`. A peeked bar promotes back to `Shown` on entry, so the resting dim
-/// and the interactive bar share one transition path.
+/// `auto_hide` turns a pointer leave into `Peek` (slid below the edge) instead
+/// of keeping the bar `Shown`. The bottom-edge trigger promotes back to `Shown`,
+/// so the hidden and interactive bar share one transition path.
 #[must_use]
 pub fn step(state: State, event: Event, auto_hide: bool) -> (State, Effects) {
     let next = match (state, event) {

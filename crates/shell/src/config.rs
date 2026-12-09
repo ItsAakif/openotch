@@ -175,9 +175,12 @@ pub struct Settings {
     /// Whether the bar reserves its strip from the selected monitor's work area.
     #[serde(default)]
     pub taskbar_reserve_space: bool,
-    /// Whether the bar rests in peek when the pointer leaves it.
+    /// Whether the bar slides away when the pointer leaves it.
     #[serde(default)]
     pub taskbar_auto_hide: bool,
+    /// Whether the bar's search affordance is a field instead of one icon.
+    #[serde(default)]
+    pub taskbar_search_bar: bool,
     /// Beta: ask DWM for acrylic behind the glass bar. Falls back to the tint.
     #[serde(default)]
     pub taskbar_acrylic: bool,
@@ -238,6 +241,7 @@ impl Default for Settings {
             taskbar_theme: BarTheme::FollowNotch,
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
+            taskbar_search_bar: false,
             taskbar_acrylic: false,
             open_on: OpenTrigger::Hover,
             hover_open_delay_ms: default_hover_open_delay_ms(),
@@ -901,6 +905,7 @@ mod tests {
         assert_eq!(old.taskbar_theme, BarTheme::FollowNotch);
         assert!(!old.taskbar_reserve_space);
         assert!(!old.taskbar_auto_hide);
+        assert!(!old.taskbar_search_bar);
         assert!(!old.taskbar_acrylic);
         assert_eq!(old.normalize().schema, 8);
 

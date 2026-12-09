@@ -34,14 +34,21 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         Theme::Haze => haze::body(state, &bar),
         Theme::Nothing => nothing::body(state, &bar),
     };
+    // Auto-hide slides the whole body below the bottom edge and leaves a thin
+    // bottom-edge trigger. The body and the trigger share the same step path, so
+    // the pointer can never land in a state with neither surface.
+    let slid = state.auto_hide && state.visibility == State::Peek;
+    let slide = slide_offset(
+        state.auto_hide,
+        state.visibility,
+        bar.height,
+        state.edge_inset,
+    );
     let mut body = body
         .key("bar-body")
         .hit()
-        .opacity(if state.visibility == State::Peek {
-            tokens::BAR_PEEK_OPACITY
-        } else {
-            1.0
-        })
+        .offset(0.0, slide)
+        .offset_motion(motion::SMOOTH)
         .on_hover_change(move |s: &mut BarState, inside, tx| {
             let (next, effects) = step(s.visibility, Event::Hover(inside), s.auto_hide);
             if effects.changed {
@@ -70,6 +77,36 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .justify_end()
         .pb(state.edge_inset)
         .child(body);
+    if slid {
+        root = root.child(
+            row()
+                .w_full()
+                .h(tokens::BAR_PADDING)
+                .key("bar-edge")
+                .hit()
+                .role("button")
+                .label_static("Show taskbar")
+                .focusable(true)
+                .on_hover_change(move |s: &mut BarState, inside, tx| {
+                    if !inside {
+                        return;
+                    }
+                    let (next, effects) = step(s.visibility, Event::Hover(true), true);
+                    if effects.changed {
+                        s.visibility = next;
+                        if !s.reduce_motion {
+                            tx.animated();
+                        }
+                    }
+                })
+                .on_press(|s: &mut BarState| {
+                    let (next, effects) = step(s.visibility, Event::Show, true);
+                    if effects.changed {
+                        s.visibility = next;
+                    }
+                }),
+        );
+    }
     if let Some(menu) = context_menu(state, &bar) {
         root = root.child(menu);
     }
@@ -86,11 +123,56 @@ pub(super) fn glass_body(bar: &BarTokens, acrylic: bool) -> openotch_ui::rune::C
     }
 }
 
+/// Lay out the bar the Windows way: system controls at the leading edge, the
+/// app strip centred, the tray at the trailing edge.
+///
+/// The two side sections grow by the same amount, so the app strip stays on
+/// the bar's centre line even when the two side clusters are different widths.
+pub(super) fn windows_row(left: El, center: El, right: El, gap: f32) -> El {
+    row()
+        .w_full()
+        .h_full()
+        .justify_center()
+        .items_center()
+        .child(
+            row()
+                .pin(Some(gap), Some(0.0), None, Some(0.0))
+                .justify_start()
+                .items_center()
+                .child(left),
+        )
+        .child(center)
+        .child(
+            row()
+                .pin(None, Some(0.0), Some(gap), Some(0.0))
+                .justify_end()
+                .items_center()
+                .child(right),
+        )
+}
+
+/// The distance the body has slid below the bottom edge.
+///
+/// `Peek` with auto-hide on is the only state that moves; a static bar and a
+/// shown bar both rest at zero.
+#[must_use]
+pub(super) fn slide_offset(
+    auto_hide: bool,
+    visibility: State,
+    bar_height: f32,
+    edge_inset: f32,
+) -> f32 {
+    if auto_hide && visibility == State::Peek {
+        bar_height + edge_inset + tokens::BAR_PADDING
+    } else {
+        0.0
+    }
+}
+
 /// The icons one theme's bar draws.
 pub(super) struct BarGlyphs {
     pub start: &'static Icon,
     pub search: &'static Icon,
-    pub task_view: &'static Icon,
     pub wifi: &'static Icon,
     pub volume_up: &'static Icon,
     pub volume_down: &'static Icon,
@@ -106,7 +188,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Ios => BarGlyphs {
             start: &icons_ios::GRID_ICON,
             search: &icons_ios::GLOBE_ICON,
-            task_view: &icons_ios::TASK_VIEW_ICON,
             wifi: &icons_ios::WIFI_ICON,
             volume_up: &icons_ios::VOLUME_UP_ICON,
             volume_down: &icons_ios::VOLUME_DOWN_ICON,
@@ -118,7 +199,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Material => BarGlyphs {
             start: &icons_material::MORE,
             search: &icons_material::GLOBE,
-            task_view: &icons_material::TASK_VIEW,
             wifi: &icons_material::WIFI,
             volume_up: &icons_material::VOLUME_UP,
             volume_down: &icons_material::VOLUME_DOWN,
@@ -130,7 +210,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Haze => BarGlyphs {
             start: &icons_haze::MORE,
             search: &icons_haze::GLOBE,
-            task_view: &icons_haze::TASK_VIEW,
             wifi: &icons_haze::WIFI,
             volume_up: &icons_haze::VOLUME_UP,
             volume_down: &icons_haze::VOLUME_DOWN,
@@ -142,7 +221,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Nothing => BarGlyphs {
             start: &icons_nothing::MORE,
             search: &icons_nothing::GLOBE,
-            task_view: &icons_nothing::TASK_VIEW,
             wifi: &icons_nothing::WIFI,
             volume_up: &icons_nothing::VOLUME_UP,
             volume_down: &icons_nothing::VOLUME_DOWN,
@@ -271,11 +349,11 @@ fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: 
 }
 
 /// The stable key for a control or menu action.
-pub(super) const fn shell_key(action: ShellAction) -> &'static str {
+pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
     match action {
         ShellAction::Start => "bar-start",
         ShellAction::Search => "bar-search",
-        ShellAction::TaskView => "bar-taskview",
+        ShellAction::SearchText(_) => "bar-search-field",
         ShellAction::TaskManager => "bar-menu-taskmgr",
         ShellAction::TaskbarSettings => "bar-menu-taskbar",
     }
@@ -290,7 +368,7 @@ pub(super) fn control_target(
     action: ShellAction,
 ) -> El {
     el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_SYSTEM_TARGET)
-        .key(shell_key(action))
+        .key(shell_key(&action))
         .radius(bar.tile_radius)
         .fill(surface)
         .hit()
@@ -302,37 +380,86 @@ pub(super) fn control_target(
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .on_press(move |s: &mut BarState| request_shell(s, action))
+        .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text))
 }
 
-/// The three Windows controls: Start, Search and Task View.
+/// The two Windows controls: the real Start menu and the real Search surface.
+///
+/// When `search_bar` is on, Search is a field instead of one icon. Pressing the
+/// field submits its text; Win+S with no text is the honest fallback.
 pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
-    row()
+    let mut row = row()
         .gap(tokens::BAR_ITEM_GAP)
         .items_center()
         .child(control_target(
             bar,
             surface,
             glyph.start,
-            "Start apps",
+            "Start",
             ShellAction::Start,
-        ))
-        .child(control_target(
+        ));
+    if state.search_bar {
+        row = row.child(search_field_target(state, bar, surface, glyph.search));
+    } else {
+        row = row.child(control_target(
             bar,
             surface,
             glyph.search,
-            "Search files",
+            "Search",
             ShellAction::Search,
-        ))
-        .child(control_target(
-            bar,
-            surface,
-            glyph.task_view,
-            "Task View",
-            ShellAction::TaskView,
-        ))
+        ));
+    }
+    row
+}
+
+/// The compact search field: a magnifier, the typed text or its placeholder.
+fn search_field_target(
+    state: &BarState,
+    bar: &BarTokens,
+    surface: Color,
+    glyph: &'static Icon,
+) -> El {
+    let typed = state.search_text.clone();
+    let label = if typed.is_empty() {
+        String::from("Search")
+    } else {
+        typed.clone()
+    };
+    row()
+        .key("bar-search-field")
+        .w(tokens::BAR_MENU_WIDTH)
+        .h(tokens::BAR_SYSTEM_TARGET)
+        .radius(bar.tile_radius)
+        .fill(surface)
+        .px(tokens::BAR_PADDING)
+        .gap(tokens::BAR_LABEL_GAP)
+        .items_center()
+        .hit()
+        .role("textbox")
+        .label(format!("Search Windows: {label}"))
+        .help(label.clone())
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .on_press(|s: &mut BarState| {
+            let text = s.search_text.clone();
+            request_shell(s, ShellAction::SearchText(text));
+        })
+        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text_secondary))
+        .child(
+            text(label)
+                .font(bar.label_text)
+                .color(if typed.is_empty() {
+                    bar.text_secondary
+                } else {
+                    bar.text
+                })
+                .truncate(),
+        )
 }
 
 /// The four read-only tray indicators plus the clock over date.
@@ -471,7 +598,7 @@ pub(super) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
     let height = tokens::BAR_MENU_ITEM_HEIGHT * 2.0
         + tokens::BAR_MENU_ITEM_GAP
         + tokens::BAR_MENU_PADDING * 2.0;
-    let x = (menu.x - width / 2.0).clamp(0.0, (tokens::BAR_WIDTH - width).max(0.0));
+    let x = (menu.x - width / 2.0).clamp(0.0, (state.bar_width - width).max(0.0));
     let y = (menu.y - height - tokens::BAR_MENU_GAP).max(0.0);
     Some(
         col()
@@ -509,14 +636,14 @@ fn menu_item(bar: &BarTokens, title: &'static str, action: ShellAction) -> El {
         .radius(tokens::CONTROL_RADIUS)
         .items_center()
         .px(tokens::BAR_MENU_PADDING * 2.0)
-        .key(shell_key(action))
+        .key(shell_key(&action))
         .hit()
         .role("button")
         .label_static(title)
         .focusable(true)
         .hover(bar.hover)
         .press_scale(tokens::PRESS_SCALE)
-        .on_press(move |s: &mut BarState| request_shell(s, action))
+        .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(text(title).font(tokens::BAR_MENU_TEXT).color(bar.text))
 }
 

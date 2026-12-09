@@ -15,7 +15,7 @@ use super::rows::{
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
     status_row, taskbar_acrylic_row, taskbar_auto_hide_row, taskbar_enable_row,
-    taskbar_reserve_row, taskbar_theme_row, theme_row, unavailable_row,
+    taskbar_reserve_row, taskbar_search_bar_row, taskbar_theme_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -279,10 +279,17 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     },
     RowSpec {
         key: "taskbar-autohide",
-        title: "Auto-hide to peek",
-        description: "Rest the bar in peek after the pointer leaves",
-        synonyms: &["auto hide", "peek", "hover", "edge"],
+        title: "Auto-hide",
+        description: "Slide the bar away; move to the bottom edge to bring it back",
+        synonyms: &["auto hide", "slide", "hover", "edge", "bottom"],
         keywords: &["taskbar", "motion"],
+    },
+    RowSpec {
+        key: "taskbar-search-bar",
+        title: "Search field",
+        description: "Show an inline search field instead of the Search icon",
+        synonyms: &["search", "field", "icon", "start search", "win s"],
+        keywords: &["taskbar", "search"],
     },
     RowSpec {
         key: "taskbar-acrylic",
@@ -787,7 +794,11 @@ fn taskbar(state: &SettingsWindowState) -> El {
         ))
         .child(section(
             "Window",
-            vec![taskbar_reserve_row(state), taskbar_auto_hide_row(state)],
+            vec![
+                taskbar_reserve_row(state),
+                taskbar_auto_hide_row(state),
+                taskbar_search_bar_row(state),
+            ],
         ))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }

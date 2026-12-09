@@ -12,25 +12,26 @@ use openotch_ui::tokens;
 use super::super::BarState;
 use super::{
     active, app_button, controls_row, entry, live_dot, ordered, program_icon, roster_empty,
-    roster_note, tray_row,
+    roster_note, tray_row, windows_row,
 };
 
 /// The Nothing body: controls, the app dock, then one tray chip.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     row()
+        .w_full()
         .h(bar.height)
-        .gap(tokens::BAR_ITEM_GAP)
         .items_center()
-        .child(controls_row(state, bar, bar.chip))
-        .child(apps_strip(state, bar))
-        .child(
+        .child(windows_row(
+            controls_row(state, bar, bar.chip),
+            apps_strip(state, bar),
             el().h(bar.tile_size)
                 .radius(bar.tile_radius)
                 .fill(bar.chip)
                 .px(tokens::BAR_TRAY_PADDING)
                 .center()
                 .child(tray_row(state, bar, bar.chip)),
-        )
+            tokens::BAR_ITEM_GAP,
+        ))
 }
 
 /// The app chips, pinned-first and horizontally scrollable.

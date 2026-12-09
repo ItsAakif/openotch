@@ -641,7 +641,7 @@ fn search_finds_the_taskbar_rows_and_their_theme_words() {
     for (query, title) in [
         ("taskbar", "Enable taskbar"),
         ("acrylic", "Beta acrylic"),
-        ("peek", "Auto-hide to peek"),
+        ("hide", "Auto-hide"),
         ("nothing", "Theme"),
     ] {
         let hits = search(query, &index);
@@ -692,6 +692,7 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         "taskbar-theme-nothing",
         "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
+        "taskbar-search-bar-toggle",
         "taskbar-acrylic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
@@ -1221,6 +1222,7 @@ struct FakeTaskbar {
     enabled: std::sync::Mutex<Vec<bool>>,
     themes: std::sync::Mutex<Vec<(BarTheme, Theme)>>,
     auto_hide: std::sync::Mutex<Vec<bool>>,
+    search_bars: std::sync::Mutex<Vec<bool>>,
     acrylic: std::sync::Mutex<Vec<bool>>,
     reserves: std::sync::Mutex<Vec<bool>>,
     hints: std::sync::Mutex<Vec<bool>>,
@@ -1233,6 +1235,7 @@ impl FakeTaskbar {
             enabled: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
             auto_hide: std::sync::Mutex::new(Vec::new()),
+            search_bars: std::sync::Mutex::new(Vec::new()),
             acrylic: std::sync::Mutex::new(Vec::new()),
             reserves: std::sync::Mutex::new(Vec::new()),
             hints: std::sync::Mutex::new(Vec::new()),
@@ -1260,6 +1263,13 @@ impl FakeTaskbar {
             .map(|calls| calls.clone())
             .unwrap_or_default()
     }
+
+    fn search_bar_calls(&self) -> Vec<bool> {
+        self.search_bars
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl TaskbarWriter for FakeTaskbar {
@@ -1277,6 +1287,12 @@ impl TaskbarWriter for FakeTaskbar {
 
     fn set_auto_hide(&self, enabled: bool) {
         if let Ok(mut calls) = self.auto_hide.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn set_search_bar(&self, enabled: bool) {
+        if let Ok(mut calls) = self.search_bars.lock() {
             calls.push(enabled);
         }
     }
@@ -1389,6 +1405,33 @@ fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
         })
     );
     assert!(rx.try_recv().is_err(), "one write per real change");
+}
+
+#[test]
+fn taskbar_search_field_switch_live_applies_and_persists_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(!state.taskbar_search_bar, "the icon is the default");
+    assert!(state.set_taskbar_search_bar(true));
+    assert_eq!(fake.search_bar_calls(), vec![true]);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_search_bar: true,
+            ..Settings::default()
+        })
+    );
+    assert!(
+        !state.set_taskbar_search_bar(true),
+        "a repeated switch is a no-op"
+    );
 }
 
 #[test]

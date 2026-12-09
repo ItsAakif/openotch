@@ -12,29 +12,38 @@ use openotch_ui::{grain, tokens};
 use super::super::BarState;
 use super::{
     active, app_button, controls_row, entry, live_dot, ordered, program_icon, roster_empty,
-    roster_note, tray_row, underline,
+    roster_note, tray_row, underline, windows_row,
 };
 
 /// The Haze body.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     let mut body = row()
+        .w_full()
         .h(bar.height)
         .radius(bar.radius)
         .fill(bar.body)
         .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
         .box_shadow(bar.shadow)
         .px(bar.padding)
-        .gap(bar.gap)
         .items_center()
         .clip_rounded(bar.radius);
     if bar.grain {
         body = body.child(grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     }
-    body.child(controls_segment(state, bar))
-        .child(divider(bar))
-        .child(apps_segment(state, bar))
-        .child(divider(bar))
-        .child(tray_segment(state, bar))
+    body.child(windows_row(
+        row()
+            .items_center()
+            .gap(bar.gap)
+            .child(controls_segment(state, bar))
+            .child(divider(bar)),
+        apps_segment(state, bar),
+        row()
+            .items_center()
+            .gap(bar.gap)
+            .child(divider(bar))
+            .child(tray_segment(state, bar)),
+        bar.gap,
+    ))
 }
 
 /// A 1 pt segment divider.
