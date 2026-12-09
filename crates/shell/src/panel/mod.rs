@@ -115,7 +115,7 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
     .child(pinned(art.el()));
     // Nothing stays monochrome: the scrim carries the contrast, with no colour
     // wash over the album cover. Haze keeps the accent wash like iOS/Material.
-    let bleed = if state.theme == Theme::Nothing {
+    let bleed = if state.theme == Theme::Nthing {
         bleed
     } else {
         bleed.child(pinned(el().fill(openotch_ui::art::accent_tint(

@@ -1,74 +1,43 @@
 //! The Nothing bar: individual black chips with white monochrome glyphs.
 //!
-//! No shared body: every chip is its own near-black target. App chips carry a
-//! white monogram (the reference is monochrome, so program icons are not
-//! painted) and the live app carries the single red dot. Red never appears as
-//! decoration.
+//! `Centered` keeps Start, Search and the app chips in one centred run;
+//! `Split` puts the controls at the leading edge. The tray chip is flush right.
+//! App chips use the shared 44 x 48 Windows button and a monochrome monogram.
 
-use openotch_ui::rune::{El, ScrollSpec, el, row, text};
+use openotch_ui::rune::{El, el, row};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
 
+use crate::config::TaskbarLayout;
+
 use super::super::BarState;
-use super::{
-    active, app_button, controls_row, entry, live_dot, ordered, program_icon, roster_empty,
-    roster_note, tray_row, windows_row,
-};
+use super::{app_strip, controls_row, tray_row, windows_row};
 
 /// The Nothing body: controls, the app dock, then one tray chip.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
+    let controls = controls_row(state, bar, bar.chip);
+    let apps = app_strip(state, bar);
+    let tray = el()
+        .h(bar.height)
+        .radius(bar.tile_radius)
+        .fill(bar.chip)
+        .px(tokens::BAR_TRAY_PADDING)
+        .center()
+        .child(tray_row(state, bar, bar.chip));
+    let (left, center) = match state.layout {
+        TaskbarLayout::Centered => (
+            row(),
+            row()
+                .items_center()
+                .gap(tokens::BAR_APP_GAP)
+                .child(controls)
+                .child(apps),
+        ),
+        TaskbarLayout::Split => (controls, apps),
+    };
     row()
         .w_full()
         .h(bar.height)
         .items_center()
-        .child(windows_row(
-            controls_row(state, bar, bar.chip),
-            apps_strip(state, bar),
-            el().h(bar.tile_size)
-                .radius(bar.tile_radius)
-                .fill(bar.chip)
-                .px(tokens::BAR_TRAY_PADDING)
-                .center()
-                .child(tray_row(state, bar, bar.chip)),
-            tokens::BAR_ITEM_GAP,
-        ))
-}
-
-/// The app chips, pinned-first and horizontally scrollable.
-fn apps_strip(state: &BarState, bar: &BarTokens) -> El {
-    let mut strip = row().gap(tokens::BAR_ITEM_GAP).items_center();
-    if roster_empty(state) {
-        strip = strip.child(
-            text(roster_note(state))
-                .font(bar.label_text)
-                .color(bar.text_secondary)
-                .truncate(),
-        );
-    } else {
-        let active = active(state);
-        for index in ordered(state) {
-            let Some(entry) = entry(state, index) else {
-                continue;
-            };
-            let mut chip = row()
-                .h(bar.tile_size)
-                .radius(bar.tile_radius)
-                .fill(bar.chip)
-                .px(tokens::BAR_TRAY_PADDING)
-                .gap(tokens::BAR_LABEL_GAP)
-                .items_center()
-                .child(program_icon(state, index, entry, bar));
-            if active == Some(index) {
-                chip = chip.child(live_dot(bar));
-            }
-            strip = strip.child(app_button(state, index, entry, bar, chip));
-        }
-    }
-    row()
-        .max_w(tokens::BAR_APPS_MAX_WIDTH)
-        .min_w(0.0)
-        .clip_soft(0.0)
-        .child(strip)
-        .scroll(ScrollSpec::default())
-        .scroll_x()
+        .child(windows_row(left, center, tray, tokens::BAR_ITEM_GAP))
 }

@@ -1,0 +1,6 @@
+dotmatrix.otf - family "Nothing Font (5x7)"
+
+This font file was supplied by the Openotch project owner, who states it is
+free for any use. No separate licence text was provided with the file. This
+notice records the owner's statement only; it does not restate or invent a
+licence.

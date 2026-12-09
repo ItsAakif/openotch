@@ -11,7 +11,7 @@ use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
 use openotch_ui::theme::{BarTokens, Theme};
-use openotch_ui::{icons_haze, icons_ios, icons_material, icons_nothing, tokens};
+use openotch_ui::{icons, icons_haze, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::state::{Event, State, step};
 use super::{BarState, ShellAction};
@@ -32,7 +32,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         Theme::Ios => ios::body(state, &bar, acrylic),
         Theme::Material => material::body(state, &bar),
         Theme::Haze => haze::body(state, &bar),
-        Theme::Nothing => nothing::body(state, &bar),
+        Theme::Nthing => nothing::body(state, &bar),
     };
     // Auto-hide slides the whole body below the bottom edge and leaves a thin
     // bottom-edge trigger. The body and the trigger share the same step path, so
@@ -54,12 +54,16 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             if effects.changed {
                 s.visibility = next;
                 s.hovered = None;
+                s.overflow_open = false;
                 if !s.reduce_motion {
                     tx.animated();
                 }
             }
         })
-        .on_press(|s: &mut BarState| s.menu = None)
+        .on_press(|s: &mut BarState| {
+            s.menu = None;
+            s.overflow_open = false;
+        })
         .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
             s.menu = Some(super::MenuState {
                 x: press.x,
@@ -75,8 +79,14 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .h_full()
         .items_center()
         .justify_end()
-        .pb(state.edge_inset)
-        .child(body);
+        .pb(state.edge_inset);
+    if state.overflow_open
+        && !slid
+        && let Some(flyout) = overflow_flyout(state, &bar)
+    {
+        root = root.child(flyout);
+    }
+    root = root.child(body);
     if slid {
         root = root.child(
             row()
@@ -123,32 +133,28 @@ pub(super) fn glass_body(bar: &BarTokens, acrylic: bool) -> openotch_ui::rune::C
     }
 }
 
-/// Lay out the bar the Windows way: system controls at the leading edge, the
-/// app strip centred, the tray at the trailing edge.
+/// Lay out the bar the Windows way: optional leading controls, one cluster
+/// centred in the space the tray leaves, and the tray flush right.
 ///
-/// The two side sections grow by the same amount, so the app strip stays on
-/// the bar's centre line even when the two side clusters are different widths.
+/// The middle section grows into the free space rather than being pinned to the
+/// absolute window centre, so a wide tray can never cover the app cluster on a
+/// narrow or high-DPI bar.
 pub(super) fn windows_row(left: El, center: El, right: El, gap: f32) -> El {
     row()
         .w_full()
         .h_full()
-        .justify_center()
         .items_center()
+        .gap(gap)
+        .child(left)
         .child(
             row()
-                .pin(Some(gap), Some(0.0), None, Some(0.0))
-                .justify_start()
+                .grow(1.0)
+                .min_w(0.0)
+                .justify_center()
                 .items_center()
-                .child(left),
+                .child(center),
         )
-        .child(center)
-        .child(
-            row()
-                .pin(None, Some(0.0), Some(gap), Some(0.0))
-                .justify_end()
-                .items_center()
-                .child(right),
-        )
+        .child(right)
 }
 
 /// The distance the body has slid below the bottom edge.
@@ -186,8 +192,8 @@ pub(super) struct BarGlyphs {
 pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
     match theme {
         Theme::Ios => BarGlyphs {
-            start: &icons_ios::GRID_ICON,
-            search: &icons_ios::GLOBE_ICON,
+            start: &icons::WINDOWS,
+            search: &icons::SEARCH,
             wifi: &icons_ios::WIFI_ICON,
             volume_up: &icons_ios::VOLUME_UP_ICON,
             volume_down: &icons_ios::VOLUME_DOWN_ICON,
@@ -197,8 +203,8 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             bell: &icons_ios::BELL_ICON,
         },
         Theme::Material => BarGlyphs {
-            start: &icons_material::MORE,
-            search: &icons_material::GLOBE,
+            start: &icons::WINDOWS,
+            search: &icons::SEARCH,
             wifi: &icons_material::WIFI,
             volume_up: &icons_material::VOLUME_UP,
             volume_down: &icons_material::VOLUME_DOWN,
@@ -208,8 +214,8 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             bell: &icons_material::BELL,
         },
         Theme::Haze => BarGlyphs {
-            start: &icons_haze::MORE,
-            search: &icons_haze::GLOBE,
+            start: &icons::WINDOWS,
+            search: &icons::SEARCH,
             wifi: &icons_haze::WIFI,
             volume_up: &icons_haze::VOLUME_UP,
             volume_down: &icons_haze::VOLUME_DOWN,
@@ -218,9 +224,9 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             battery_charging: &icons_haze::BATTERY_CHARGING,
             bell: &icons_haze::BELL,
         },
-        Theme::Nothing => BarGlyphs {
-            start: &icons_nothing::MORE,
-            search: &icons_nothing::GLOBE,
+        Theme::Nthing => BarGlyphs {
+            start: &icons::WINDOWS,
+            search: &icons_nothing::SEARCH,
             wifi: &icons_nothing::WIFI,
             volume_up: &icons_nothing::VOLUME_UP,
             volume_down: &icons_nothing::VOLUME_DOWN,
@@ -331,6 +337,7 @@ pub(super) fn app_button(
 /// Send one activation command to the app worker.
 fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
     state.menu = None;
+    state.overflow_open = false;
     if hwnd == 0 {
         state.notice = Some(String::from("This app has no window to activate"));
         return;
@@ -356,6 +363,10 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::SearchText(_) => "bar-search-field",
         ShellAction::TaskManager => "bar-menu-taskmgr",
         ShellAction::TaskbarSettings => "bar-menu-taskbar",
+        ShellAction::QuickSettings => "bar-quick-settings",
+        ShellAction::NotificationCenter => "bar-notifications-centre",
+        ShellAction::HiddenIcons => "bar-hidden-icons",
+        ShellAction::ShowDesktop => "bar-show-desktop",
     }
 }
 
@@ -367,7 +378,7 @@ pub(super) fn control_target(
     label: &'static str,
     action: ShellAction,
 ) -> El {
-    el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_SYSTEM_TARGET)
+    el().size(tokens::BAR_CONTROL_WIDTH, tokens::BAR_APP_BUTTON_HEIGHT)
         .key(shell_key(&action))
         .radius(bar.tile_radius)
         .fill(surface)
@@ -381,7 +392,7 @@ pub(super) fn control_target(
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text))
+        .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text))
 }
 
 /// The two Windows controls: the real Start menu and the real Search surface.
@@ -391,7 +402,7 @@ pub(super) fn control_target(
 pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
     let mut row = row()
-        .gap(tokens::BAR_ITEM_GAP)
+        .gap(tokens::BAR_APP_GAP)
         .items_center()
         .child(control_target(
             bar,
@@ -430,7 +441,7 @@ fn search_field_target(
     row()
         .key("bar-search-field")
         .w(tokens::BAR_MENU_WIDTH)
-        .h(tokens::BAR_SYSTEM_TARGET)
+        .h(tokens::BAR_APP_BUTTON_HEIGHT)
         .radius(bar.tile_radius)
         .fill(surface)
         .px(tokens::BAR_PADDING)
@@ -449,7 +460,7 @@ fn search_field_target(
             let text = s.search_text.clone();
             request_shell(s, ShellAction::SearchText(text));
         })
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text_secondary))
+        .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text_secondary))
         .child(
             text(label)
                 .font(bar.label_text)
@@ -498,67 +509,106 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
         .child(tray_target(
             bar,
             surface,
-            glyph.wifi,
-            tray.wifi_label(),
-            "bar-wifi",
-            wifi_color,
-            None,
+            TrayItem {
+                glyph: &icons::CHEVRON_DOWN,
+                label: String::from("Show hidden icons"),
+                action: ShellAction::HiddenIcons,
+                key: "bar-hidden-icons",
+                color: bar.text_secondary,
+                dot: None,
+            },
         ))
         .child(tray_target(
             bar,
             surface,
-            volume_glyph,
-            tray.audio_label(),
-            "bar-volume",
-            volume_color,
-            None,
+            TrayItem {
+                glyph: glyph.wifi,
+                label: tray.wifi_label(),
+                action: ShellAction::QuickSettings,
+                key: "bar-wifi",
+                color: wifi_color,
+                dot: None,
+            },
         ))
         .child(tray_target(
             bar,
             surface,
-            battery_glyph,
-            tray.battery_label(),
-            "bar-battery",
-            battery_color,
-            None,
+            TrayItem {
+                glyph: volume_glyph,
+                label: tray.audio_label(),
+                action: ShellAction::QuickSettings,
+                key: "bar-volume",
+                color: volume_color,
+                dot: None,
+            },
+        ))
+        .child(tray_target(
+            bar,
+            surface,
+            TrayItem {
+                glyph: battery_glyph,
+                label: tray.battery_label(),
+                action: ShellAction::QuickSettings,
+                key: "bar-battery",
+                color: battery_color,
+                dot: None,
+            },
         ));
     let unread = tray.unread_notifications();
     let dot = (unread > 0).then_some(tokens::ACCENT_RED);
     tray_row = tray_row.child(tray_target(
         bar,
         surface,
-        glyph.bell,
-        tray.notifications_label(),
-        "bar-notifications",
-        notification_color,
-        dot,
+        TrayItem {
+            glyph: glyph.bell,
+            label: tray.notifications_label(),
+            action: ShellAction::NotificationCenter,
+            key: "bar-notifications",
+            color: notification_color,
+            dot,
+        },
     ));
     tray_row
         .gap(tokens::BAR_TRAY_GAP)
-        .child(clock_column(state, bar, state.theme == Theme::Ios))
+        .child(clock_column(
+            state,
+            bar,
+            state.theme == Theme::Ios,
+            ShellAction::NotificationCenter,
+        ))
+        .child(show_desktop_sliver(bar))
 }
 
-/// One read-only 32 pt tray indicator, optionally with an unread dot.
-pub(super) fn tray_target(
-    bar: &BarTokens,
-    surface: Color,
-    glyph: &'static Icon,
-    label: String,
-    key: &'static str,
-    color: Color,
-    dot: Option<Color>,
-) -> El {
+/// One tray affordance's glyph, label, action and tone.
+pub(super) struct TrayItem {
+    pub glyph: &'static Icon,
+    pub label: String,
+    pub action: ShellAction,
+    pub key: &'static str,
+    pub color: Color,
+    pub dot: Option<Color>,
+}
+
+/// One tray indicator that opens the real Windows surface it names.
+pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El {
     let mut target = el()
-        .size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_SYSTEM_TARGET)
-        .key(key)
+        .size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_APP_BUTTON_HEIGHT)
+        .key(item.key)
         .radius(bar.tile_radius)
         .fill(surface)
         .center()
-        .role("image")
-        .label(label.clone())
-        .help(label)
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(color));
-    if let Some(dot) = dot {
+        .hit()
+        .role("button")
+        .label(item.label.clone())
+        .help(item.label)
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .on_press(move |s: &mut BarState| request_shell(s, item.action.clone()))
+        .child(icon(item.glyph, tokens::BAR_SYSTEM_GLYPH).color(item.color));
+    if let Some(dot) = item.dot {
         target = target.child(
             el().size(tokens::BAR_UNREAD_DOT, tokens::BAR_UNREAD_DOT)
                 .radius(tokens::BAR_UNREAD_DOT / 2.0)
@@ -574,9 +624,25 @@ pub(super) fn tray_target(
     target
 }
 
+/// The trailing sliver that minimizes every window, exactly like the Windows
+/// show-desktop button.
+pub(super) fn show_desktop_sliver(bar: &BarTokens) -> El {
+    el().w(tokens::BAR_SHOW_DESKTOP_WIDTH)
+        .h_full()
+        .key("bar-show-desktop")
+        .hit()
+        .role("button")
+        .label_static("Show desktop")
+        .focusable(true)
+        .hover(bar.hover)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press(|s: &mut BarState| request_shell(s, ShellAction::ShowDesktop))
+}
+
 /// Ask the native shell worker for one action, or name why it is unavailable.
 pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     state.menu = None;
+    state.overflow_open = false;
     match &state.shell_tx {
         Some(shell_tx) => {
             if shell_tx.send(action).is_err() {
@@ -647,17 +713,33 @@ fn menu_item(bar: &BarTokens, title: &'static str, action: ShellAction) -> El {
         .child(text(title).font(tokens::BAR_MENU_TEXT).color(bar.text))
 }
 
-/// The clock plus date column used by every tray.
-pub(super) fn clock_column(state: &BarState, bar: &BarTokens, ampm: bool) -> El {
+/// The clock plus date column used by every tray; a press opens the real
+/// Windows notification centre (Win+N).
+pub(super) fn clock_column(
+    state: &BarState,
+    bar: &BarTokens,
+    ampm: bool,
+    action: ShellAction,
+) -> El {
     let time = if ampm {
         state.clock_ampm.clone()
     } else {
         state.clock_label.clone()
     };
     col()
+        .key("bar-clock-target")
         .items_start()
         .justify_center()
         .gap(tokens::BAR_LABEL_GAP)
+        .hit()
+        .role("button")
+        .label_static("Open notification centre")
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(
             text(time)
                 .key("bar-clock")
@@ -673,21 +755,6 @@ pub(super) fn clock_column(state: &BarState, bar: &BarTokens, ampm: bool) -> El 
         )
 }
 
-/// A running-state dot; Nothing keeps the only red.
-pub(super) fn live_dot(bar: &BarTokens) -> El {
-    el().size(tokens::BAR_DOT, tokens::BAR_DOT)
-        .radius(tokens::BAR_DOT / 2.0)
-        .fill(bar.live)
-}
-
-/// A short accent underline under the focused or running app.
-pub(super) fn underline(fill: openotch_ui::rune::Color) -> El {
-    el().w(tokens::BAR_UNDERLINE_WIDTH)
-        .h(tokens::BAR_UNDERLINE_HEIGHT)
-        .radius(tokens::BAR_UNDERLINE_HEIGHT / 2.0)
-        .fill(fill)
-}
-
 /// The app roster summary for an empty or unavailable bar.
 pub(super) fn roster_note(state: &BarState) -> String {
     if let Some(reason) = state.apps.error.as_deref() {
@@ -701,20 +768,6 @@ pub(super) fn roster_empty(state: &BarState) -> bool {
     state.apps.snapshot.apps.is_empty()
 }
 
-/// The snapshot index of the active app: the first entry with a window.
-///
-/// Stage A sorts entries by first-seen z-order and each app's windows by
-/// foreground order, so the first app with a window is the most recently
-/// focused one. The bar draws a short accent underline under it.
-pub(super) fn active(state: &BarState) -> Option<usize> {
-    state
-        .apps
-        .snapshot
-        .apps
-        .iter()
-        .position(|app| !app.windows.is_empty())
-}
-
 /// The snapshot indices the bar draws, in pinned-first order.
 pub(super) fn ordered(state: &BarState) -> Vec<usize> {
     state.apps.ordered()
@@ -723,4 +776,172 @@ pub(super) fn ordered(state: &BarState) -> Vec<usize> {
 /// The app entry at a snapshot index.
 pub(super) fn entry(state: &BarState, index: usize) -> Option<&AppEntry> {
     state.apps.snapshot.apps.get(index)
+}
+
+/// How many app slots the current bar width fits beside Start, Search and the
+/// reserved tray, bounded by [`tokens::BAR_APP_CAPACITY_MAX`].
+#[must_use]
+pub(super) fn app_capacity(state: &BarState) -> usize {
+    let fixed =
+        tokens::BAR_TRAY_RESERVED + tokens::BAR_CONTROL_WIDTH * 2.0 + tokens::BAR_PADDING * 2.0;
+    let available = (state.bar_width - fixed).max(tokens::BAR_APP_BUTTON_WIDTH);
+    ((available / tokens::BAR_APP_BUTTON_WIDTH).floor() as usize)
+        .clamp(1, tokens::BAR_APP_CAPACITY_MAX)
+}
+
+/// The visible app slots and the overflow slots.
+///
+/// The bar draws as many buttons as the width fits. When the roster is larger,
+/// the last slot becomes the `...` button, so the pill always shrinks to the
+/// number of apps instead of scrolling sideways.
+#[must_use]
+pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
+    let mut order = ordered(state);
+    let capacity = app_capacity(state);
+    if order.len() <= capacity {
+        return (order, Vec::new());
+    }
+    let visible = capacity.saturating_sub(1);
+    let overflow = order.split_off(visible);
+    (order, overflow)
+}
+
+/// The shared app cluster: Start and Search are appended by the caller, this
+/// returns the app buttons plus the `...` overflow button.
+pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
+    let mut strip = row()
+        .gap(tokens::BAR_APP_GAP)
+        .items_center()
+        .max_w(tokens::BAR_APPS_MAX_WIDTH)
+        .min_w(0.0);
+    if roster_empty(state) {
+        return strip.child(
+            text(roster_note(state))
+                .font(bar.label_text)
+                .color(bar.text_secondary)
+                .truncate(),
+        );
+    }
+    let (visible, overflow) = app_plan(state);
+    for index in visible {
+        if let Some(entry) = entry(state, index) {
+            let target = app_target(state, index, entry, bar);
+            strip = strip.child(app_button(state, index, entry, bar, target));
+        }
+    }
+    if !overflow.is_empty() {
+        strip = strip.child(overflow_button(state, bar));
+    }
+    strip
+}
+
+/// One Windows-fidelity app button: 44 x 48, a 24 DIP icon, a 40 x 40
+/// foreground highlight and a 6 or 16 pt state pill at the bottom.
+pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
+    let width = tokens::BAR_APP_BUTTON_WIDTH;
+    let height = tokens::BAR_APP_BUTTON_HEIGHT;
+    let mut target = el().size(width, height).center();
+    if entry.foreground {
+        target = target.child(
+            el().size(
+                tokens::BAR_FOREGROUND_HIGHLIGHT,
+                tokens::BAR_FOREGROUND_HIGHLIGHT,
+            )
+            .radius(tokens::BAR_FOREGROUND_HIGHLIGHT_RADIUS)
+            .fill(bar.text.alpha(tokens::BAR_FOREGROUND_WASH_ALPHA))
+            .absolute(
+                (width - tokens::BAR_FOREGROUND_HIGHLIGHT) / 2.0,
+                (height - tokens::BAR_FOREGROUND_HIGHLIGHT) / 2.0,
+            ),
+        );
+    }
+    target = target.child(program_icon(state, index, entry, bar));
+    if entry.foreground {
+        target = target.child(state_pill(
+            tokens::BAR_STATE_FOREGROUND_WIDTH,
+            tokens::BAR_STATE_FOREGROUND_HEIGHT,
+            bar.accent,
+        ));
+    } else if entry.running {
+        target = target.child(state_pill(
+            tokens::BAR_STATE_RUNNING_WIDTH,
+            tokens::BAR_STATE_RUNNING_HEIGHT,
+            bar.text_secondary,
+        ));
+    }
+    target
+}
+
+/// One state pill, absolutely placed on the app button's bottom edge.
+fn state_pill(width: f32, height: f32, fill: Color) -> El {
+    el().w(width)
+        .h(height)
+        .radius(height / 2.0)
+        .fill(fill)
+        .absolute(
+            (tokens::BAR_APP_BUTTON_WIDTH - width) / 2.0,
+            tokens::BAR_APP_BUTTON_HEIGHT - tokens::BAR_STATE_PILL_BOTTOM - height,
+        )
+}
+
+/// The `...` overflow affordance; a press opens the second-row flyout.
+pub(super) fn overflow_button(state: &BarState, bar: &BarTokens) -> El {
+    row()
+        .size(tokens::BAR_OVERFLOW_WIDTH, tokens::BAR_APP_BUTTON_HEIGHT)
+        .key("bar-overflow")
+        .center()
+        .radius(bar.tile_radius)
+        .hit()
+        .role("button")
+        .label_static("More apps")
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .on_press(|s: &mut BarState| {
+            s.menu = None;
+            s.overflow_open = !s.overflow_open;
+        })
+        .child(
+            text(String::from("..."))
+                .font(bar.label_text)
+                .color(if state.overflow_open {
+                    bar.accent
+                } else {
+                    bar.text_secondary
+                }),
+        )
+}
+
+/// The second row of apps that did not fit, drawn above the bar.
+pub(super) fn overflow_flyout(state: &BarState, bar: &BarTokens) -> Option<El> {
+    let (_, overflow) = app_plan(state);
+    if overflow.is_empty() {
+        return None;
+    }
+    let mut rows = col().gap(tokens::BAR_OVERFLOW_ROW_GAP).items_center();
+    for chunk in overflow.chunks(app_capacity(state).max(1)) {
+        let mut line = row().gap(tokens::BAR_APP_GAP).items_center();
+        for &index in chunk {
+            let Some(entry) = entry(state, index) else {
+                continue;
+            };
+            let target = app_target(state, index, entry, bar);
+            line = line.child(app_button(state, index, entry, bar, target));
+        }
+        rows = rows.child(line);
+    }
+    Some(
+        col()
+            .key("bar-overflow-panel")
+            .radius(tokens::BAR_OVERFLOW_RADIUS)
+            .fill(menu_fill(bar))
+            .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
+            .box_shadow(bar.shadow)
+            .padding(tokens::BAR_OVERFLOW_PADDING)
+            .mb(tokens::BAR_OVERFLOW_GAP)
+            .hit()
+            .child(rows),
+    )
 }

@@ -194,8 +194,8 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
                 },
                 components::Segment {
                     key: "theme-nothing",
-                    label: "Nothing",
-                    selected: state.theme == Theme::Nothing,
+                    label: "Nthing",
+                    selected: state.theme == Theme::Nthing,
                     enabled: true,
                 },
             ],
@@ -204,7 +204,7 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
                     0 => Theme::Ios,
                     1 => Theme::Material,
                     2 => Theme::Haze,
-                    _ => Theme::Nothing,
+                    _ => Theme::Nthing,
                 });
             },
         ),
@@ -221,7 +221,7 @@ pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
     let description = if enabled {
         "Pick the Material and Haze accent"
     } else {
-        "Fixed by the iOS and Nothing shells"
+        "Fixed by the iOS and Nthing shells"
     };
     let mut swatches = row()
         .gap(tokens::CHIP_LABEL_GAP)
@@ -274,7 +274,7 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
     let description = if enabled {
         "Follow Windows or use a custom colour"
     } else {
-        "Fixed by the iOS and Nothing shells"
+        "Fixed by the iOS and Nthing shells"
     };
     let mut control = row()
         .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
@@ -683,8 +683,8 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                 },
                 components::Segment {
                     key: "taskbar-theme-nothing",
-                    label: "Nothing",
-                    selected: state.taskbar_theme == BarTheme::Nothing,
+                    label: "Nthing",
+                    selected: state.taskbar_theme == BarTheme::Nthing,
                     enabled: true,
                 },
             ],
@@ -694,7 +694,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                     1 => BarTheme::Ios,
                     2 => BarTheme::Material,
                     3 => BarTheme::Haze,
-                    _ => BarTheme::Nothing,
+                    _ => BarTheme::Nthing,
                 });
             },
         ),

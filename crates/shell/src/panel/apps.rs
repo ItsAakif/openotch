@@ -147,6 +147,7 @@ fn fixture_entry(
         name: String::from(name),
         pinned,
         running: true,
+        foreground: false,
         windows: windows
             .iter()
             .map(
@@ -248,12 +249,12 @@ fn app_tile(state: &NotchState, index: usize, entry: &AppEntry) -> El {
     let label = format!("{}: {status}", entry.name);
     let app = entry.id.clone();
     let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
-    let name_font = if state.theme == Theme::Nothing {
+    let name_font = if state.theme == Theme::Nthing {
         tokens::NOTHING_NAV_LABEL_TEXT
     } else {
         tokens::SETTINGS_ROW_TITLE_TEXT
     };
-    let status_font = if state.theme == Theme::Nothing {
+    let status_font = if state.theme == Theme::Nthing {
         tokens::NOTHING_CAPTION_TEXT
     } else {
         tokens::CAPTION_TEXT
@@ -542,7 +543,7 @@ mod tests {
 
     #[test]
     fn every_theme_draws_the_same_five_apps() {
-        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
             let mut rt = runtime(apps_state(theme));
             rt.frame(0.0);
             for index in 0..5 {

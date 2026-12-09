@@ -32,8 +32,8 @@ use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::taskbar as bar;
 use openotch_shell::{
     AccentSource, ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets,
-    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility,
-    app_spec, settings_window, view,
+    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, Surface, TaskbarLayout, Theme,
+    Visibility, app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
     Align, AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
@@ -164,6 +164,7 @@ fn main() {
                 settings,
                 settings_at_launch,
                 secondary,
+                taskbar_at_launch,
             )]
         }
     });
@@ -253,6 +254,18 @@ fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
                         .spawn()
                         .map(|_| ())
                         .map_err(|error| error.to_string()),
+                    bar::ShellAction::QuickSettings => {
+                        taskbar::open_quick_settings().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::NotificationCenter => {
+                        taskbar::open_notification_center().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::HiddenIcons => {
+                        taskbar::show_hidden_icons().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::ShowDesktop => {
+                        taskbar::show_desktop().map_err(|error| error.to_string())
+                    }
                 };
                 if let Err(error) = result {
                     eprintln!("openotch: could not open the native shell surface: {error}");
@@ -357,6 +370,7 @@ fn install_bar_notifications(
 #[derive(Clone, Copy, Debug)]
 struct BarPrefs {
     resolved: Theme,
+    layout: TaskbarLayout,
     auto_hide: bool,
     search_bar: bool,
     acrylic: bool,
@@ -380,6 +394,8 @@ struct LiveTaskbarWriter {
     accent_source: AccentSource,
     material_secondary: [u8; 3],
     prefs: Mutex<BarPrefs>,
+    /// Session permission to hide the native taskbar. Closed on a normal launch.
+    gate: Mutex<taskbar::takeover::TakeoverGate>,
     overlay: Mutex<Option<OverlayHandle<bar::BarState>>>,
 }
 
@@ -405,6 +421,7 @@ impl LiveTaskbarWriter {
             material_secondary: settings.material_secondary,
             prefs: Mutex::new(BarPrefs {
                 resolved: settings.resolved_bar_theme(),
+                layout: settings.taskbar_layout,
                 auto_hide: settings.taskbar_auto_hide,
                 search_bar: settings.taskbar_search_bar,
                 acrylic: settings.taskbar_acrylic,
@@ -412,8 +429,16 @@ impl LiveTaskbarWriter {
                 exclude_from_capture: settings.exclude_from_capture,
                 reserve_space: settings.taskbar_reserve_space,
             }),
+            // A normal launch starts closed; only `set_enabled(true)` opens it.
+            gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
             overlay: Mutex::new(None),
         }
+    }
+
+    fn gate(&self) -> std::sync::MutexGuard<'_, taskbar::takeover::TakeoverGate> {
+        self.gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn prefs(&self) -> std::sync::MutexGuard<'_, BarPrefs> {
@@ -435,13 +460,21 @@ impl LiveTaskbarWriter {
                 self.material_secondary[1],
                 self.material_secondary[2],
             ),
-            AccentSource::Windows if resolved == Theme::Nothing => tokens::NOTHING_ACCENT,
+            AccentSource::Windows if resolved == Theme::Nthing => tokens::NOTHING_ACCENT,
             AccentSource::Windows => self.accent,
         }
     }
 
     /// Create the overlay on first use, or show an existing one, without restart.
     fn show(&self) {
+        // A persisted setting is not permission. Refuse to hide anything until
+        // the user explicitly enables the bar in this run.
+        if !self.gate().granted() {
+            eprintln!(
+                "openotch: refusing to hide the native taskbar without an explicit enable in this run"
+            );
+            return;
+        }
         let prefs = *self.prefs();
         let accent = self.accent_for(prefs.resolved);
         let bar_width = self.bar_width;
@@ -454,7 +487,9 @@ impl LiveTaskbarWriter {
                     bar::State::Shown
                 };
                 state.theme = prefs.resolved;
+                state.layout = prefs.layout;
                 state.accent = accent;
+                state.overflow_open = false;
                 state.auto_hide = prefs.auto_hide;
                 state.search_bar = prefs.search_bar;
                 state.acrylic = prefs.acrylic;
@@ -516,6 +551,7 @@ impl LiveTaskbarWriter {
                 bar::State::Shown
             },
             theme: prefs.resolved,
+            layout: prefs.layout,
             accent,
             auto_hide: prefs.auto_hide,
             search_bar: prefs.search_bar,
@@ -650,8 +686,14 @@ impl LiveTaskbarWriter {
 impl TaskbarWriter for LiveTaskbarWriter {
     fn set_enabled(&self, enabled: bool) {
         if enabled {
+            // The settings row or the deliberate launch flag is the only path
+            // that grants permission to hide the native bar.
+            self.gate().enable();
             self.show();
         } else {
+            // Revoke first: a restore that has to be retried must never be
+            // followed by another hide in this run.
+            self.gate().disable();
             self.hide();
         }
     }
@@ -820,6 +862,7 @@ impl SettingsOpener {
             nothing_name: settings.nothing_name.clone(),
             taskbar_enabled: settings.taskbar_enabled,
             taskbar_theme: settings.taskbar_theme,
+            taskbar_layout: settings.taskbar_layout,
             taskbar_reserve_space: settings.taskbar_reserve_space,
             taskbar_auto_hide: settings.taskbar_auto_hide,
             taskbar_search_bar: settings.taskbar_search_bar,
@@ -938,6 +981,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         nothing_name: settings.nothing_name.clone(),
         taskbar_enabled: settings.taskbar_enabled,
         taskbar_theme: settings.taskbar_theme,
+        taskbar_layout: settings.taskbar_layout,
         taskbar_reserve_space: settings.taskbar_reserve_space,
         taskbar_auto_hide: settings.taskbar_auto_hide,
         taskbar_search_bar: settings.taskbar_search_bar,
@@ -966,6 +1010,7 @@ fn live_window(
     settings: Settings,
     open_settings: bool,
     secondary_target: Option<DisplayTarget>,
+    deliberate_takeover: bool,
 ) -> AnyWindowSpec {
     // Resolve the saved monitor choice against this session's displays. A stale
     // Secondary choice on a single-monitor machine falls back to Primary.
@@ -987,10 +1032,18 @@ fn live_window(
     // overlay's move of its own target.
     let bar_display = display_target.clone();
 
-    // A crash can leave the native taskbar hidden with a backup file. Reveal it
-    // before this run decides whether to take over again, so enabling always
-    // starts from a known visible baseline.
-    restore_stale_taskbar();
+    // A persisted on setting is a preference, not permission: a normal launch
+    // must never hide the native taskbar. Only the deliberate `--taskbar` flag
+    // (or an in-session enable later) may take over. A crash can leave the bar
+    // hidden with a backup file, so reveal it first and delete the backup.
+    let launch = taskbar::takeover::plan_launch(
+        settings.taskbar_enabled,
+        deliberate_takeover,
+        taskbar::takeover::has_backup(),
+    );
+    if launch.restore_stale {
+        restore_stale_taskbar();
+    }
 
     // The reservation is live-only: headless exports never touch the work area.
     // A failure is logged and leaves the work area untouched.
@@ -1165,7 +1218,9 @@ fn live_window(
         accent_color,
         &settings,
     ));
-    if settings.taskbar_enabled {
+    // Only the deliberate launch flag takes over at startup. A saved setting
+    // alone stays off until the user enables the bar in this run.
+    if launch.take_over {
         taskbar.set_enabled(true);
     }
 

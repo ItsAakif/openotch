@@ -183,6 +183,13 @@ pub const PIN: Icon = Icon {
     body: r#"<path d="M9 3h6l-1 6 3 2v3H7v-3l3-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="miter"/><path d="M12 14v7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>"#,
 };
 
+/// Search: a magnifier.
+pub const SEARCH: Icon = Icon {
+    name: "openotch-nothing-search",
+    view: 24.0,
+    body: r#"<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.2 15.2 21 21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>"#,
+};
+
 /// Quick links globe.
 pub const GLOBE: Icon = Icon {
     name: "openotch-nothing-globe",
@@ -264,6 +271,7 @@ mod tests {
             &CPU,
             &MEMORY,
             &PIN,
+            &SEARCH,
             &GLOBE,
             &PLUS,
             &FOLDER,

@@ -26,7 +26,10 @@ pub mod shell;
 pub mod takeover;
 
 pub use native::NativeTaskbar;
-pub use shell::{open_search, open_search_with_text, open_start_menu, type_text};
+pub use shell::{
+    open_notification_center, open_quick_settings, open_search, open_search_with_text,
+    open_start_menu, show_desktop, show_hidden_icons, type_text,
+};
 
 /// Longest app roster sent to the shell, including pinned entries.
 pub const MAX_APPS: usize = 48;
@@ -89,6 +92,9 @@ pub struct AppEntry {
     pub pinned: bool,
     /// Whether the app has at least one open window.
     pub running: bool,
+    /// Whether one of this app's windows is the true Win32 foreground window
+    /// (`GetForegroundWindow`) at enumeration time.
+    pub foreground: bool,
     /// Open windows, most recent first.
     pub windows: Vec<AppWindow>,
     /// The extracted 64 px program icon, or `None` for the monogram fallback.
@@ -181,6 +187,12 @@ impl AppsSnapshot {
     #[must_use]
     pub fn pinned_count(&self) -> usize {
         self.apps.iter().filter(|app| app.pinned).count()
+    }
+
+    /// The app that owns the true foreground window, when one is present.
+    #[must_use]
+    pub fn foreground_app(&self) -> Option<&AppEntry> {
+        self.apps.iter().find(|app| app.foreground)
     }
 }
 

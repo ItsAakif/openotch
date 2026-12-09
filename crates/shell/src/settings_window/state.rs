@@ -264,6 +264,8 @@ pub struct SettingsWindowState {
     pub taskbar_enabled: bool,
     /// Which theme the floating bar draws.
     pub taskbar_theme: crate::config::BarTheme,
+    /// How Start, Search, the apps and the tray are arranged.
+    pub taskbar_layout: crate::config::TaskbarLayout,
     /// Whether the bar reserves its own work-area strip.
     pub taskbar_reserve_space: bool,
     /// Whether the bar slides away after the pointer leaves.
@@ -334,6 +336,7 @@ impl Default for SettingsWindowState {
             nothing_name: String::new(),
             taskbar_enabled: false,
             taskbar_theme: crate::config::BarTheme::default(),
+            taskbar_layout: crate::config::TaskbarLayout::default(),
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
             taskbar_search_bar: false,
@@ -388,6 +391,7 @@ impl SettingsWindowState {
             nothing_name: self.nothing_name.clone(),
             taskbar_enabled: self.taskbar_enabled,
             taskbar_theme: self.taskbar_theme,
+            taskbar_layout: self.taskbar_layout,
             taskbar_reserve_space: self.taskbar_reserve_space,
             taskbar_auto_hide: self.taskbar_auto_hide,
             taskbar_search_bar: self.taskbar_search_bar,
@@ -888,6 +892,7 @@ impl SettingsWindowState {
         self.exclude_from_capture = defaults.exclude_from_capture;
         self.taskbar_enabled = defaults.taskbar_enabled;
         self.taskbar_theme = defaults.taskbar_theme;
+        self.taskbar_layout = defaults.taskbar_layout;
         self.taskbar_reserve_space = defaults.taskbar_reserve_space;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;

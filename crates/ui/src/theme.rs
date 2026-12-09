@@ -20,10 +20,10 @@ pub enum Theme {
     Material,
     /// The Fenn-inspired Haze skin: flat page, boxy bento tiles and a tab footer.
     Haze,
-    /// Reserved for the Nothing skin.
+    /// Reserved for the Nthing skin.
     ///
     /// The layout is today's Material shell until the skin lands.
-    Nothing,
+    Nthing,
 }
 
 impl Theme {
@@ -34,7 +34,7 @@ impl Theme {
             Theme::Ios => "ios",
             Theme::Material => "material",
             Theme::Haze => "haze",
-            Theme::Nothing => "nothing",
+            Theme::Nthing => "nthing",
         }
     }
 
@@ -45,7 +45,7 @@ impl Theme {
     /// dynamic surface tint.
     #[must_use]
     pub const fn uses_accent_controls(self) -> bool {
-        matches!(self, Theme::Material | Theme::Haze | Theme::Nothing)
+        matches!(self, Theme::Material | Theme::Haze | Theme::Nthing)
     }
 
     /// Whether this shell can lift its body with the dynamic secondary tint.
@@ -163,8 +163,11 @@ pub struct BarTokens {
     pub radius: f32,
     /// Program icon size in points.
     pub icon_size: f32,
-    /// App target (tile or chip) size in points.
+    /// App target (tile or chip) width in points.
     pub tile_size: f32,
+    /// App target height in points; the Windows-fidelity button is taller than
+    /// it is wide (44 x 48).
+    pub button_height: f32,
     /// App target radius in points.
     pub tile_radius: f32,
     /// Inner gutter of the body in points.
@@ -220,6 +223,7 @@ impl BarTokens {
                 radius: tokens::BAR_IOS_RADIUS,
                 icon_size: tokens::BAR_IOS_ICON,
                 tile_size: tokens::BAR_IOS_TILE,
+                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_IOS_TILE_RADIUS,
                 padding: tokens::BAR_PADDING,
                 gap: tokens::BAR_GAP,
@@ -246,6 +250,7 @@ impl BarTokens {
                 radius: tokens::BAR_MATERIAL_RADIUS,
                 icon_size: tokens::BAR_MATERIAL_ICON,
                 tile_size: tokens::BAR_MATERIAL_TILE,
+                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_MATERIAL_TILE_RADIUS,
                 padding: tokens::BAR_PADDING,
                 gap: tokens::BAR_GAP,
@@ -272,6 +277,7 @@ impl BarTokens {
                 radius: tokens::BAR_HAZE_RADIUS,
                 icon_size: tokens::BAR_HAZE_ICON,
                 tile_size: tokens::BAR_HAZE_TILE,
+                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_HAZE_TILE_RADIUS,
                 padding: tokens::BAR_PADDING,
                 gap: tokens::BAR_ITEM_GAP,
@@ -298,6 +304,7 @@ impl BarTokens {
                 radius: tokens::BAR_NOTHING_RADIUS,
                 icon_size: tokens::BAR_NOTHING_ICON,
                 tile_size: tokens::BAR_NOTHING_CHIP,
+                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_NOTHING_CHIP_RADIUS,
                 padding: tokens::BAR_PADDING,
                 gap: tokens::BAR_ITEM_GAP,
@@ -338,7 +345,7 @@ impl ThemeTokens {
         match theme {
             Theme::Ios => Self::ios(),
             Theme::Haze => Self::haze_default(),
-            Theme::Nothing => Self::nothing_default(),
+            Theme::Nthing => Self::nothing_default(),
             Theme::Material => Self::material_default(),
         }
     }
@@ -354,7 +361,7 @@ impl ThemeTokens {
         match theme {
             Theme::Ios => Self::ios(),
             Theme::Haze => Self::haze_tinted(accent, dynamic_color),
-            Theme::Nothing => Self::nothing_accent(accent),
+            Theme::Nthing => Self::nothing_accent(accent),
             Theme::Material => Self::material_tinted(accent, dynamic_color),
         }
     }
@@ -624,7 +631,7 @@ mod tests {
 
     #[test]
     fn nothing_has_its_own_monochrome_hairline_tokens() {
-        let nothing = ThemeTokens::for_theme(Theme::Nothing);
+        let nothing = ThemeTokens::for_theme(Theme::Nthing);
         let material = ThemeTokens::for_theme(Theme::Material);
         assert_eq!(nothing.icon_set, IconSet::Nothing);
         assert_eq!(nothing.surface, crate::tokens::NOTHING_BODY);
@@ -642,8 +649,8 @@ mod tests {
     #[test]
     fn nothing_takes_the_live_accent_and_ignores_wallpaper_tint() {
         let accent = crate::srgb8(0x5B, 0xD7, 0xE8);
-        let plain = ThemeTokens::for_accent(Theme::Nothing, accent, false);
-        let tinted = ThemeTokens::for_accent(Theme::Nothing, accent, true);
+        let plain = ThemeTokens::for_accent(Theme::Nthing, accent, false);
+        let tinted = ThemeTokens::for_accent(Theme::Nthing, accent, true);
         assert_eq!(plain.accent, accent);
         assert_eq!(tinted.accent, accent);
         assert_eq!(plain.surface, crate::tokens::NOTHING_BODY);
@@ -779,7 +786,7 @@ mod tests {
         assert_eq!(ios.body_top, crate::tokens::BODY_TOP_BLACK);
         assert_eq!(ios.body_bottom, crate::tokens::BODY_BOTTOM_BLACK);
 
-        let nothing = ThemeTokens::for_theme(Theme::Nothing);
+        let nothing = ThemeTokens::for_theme(Theme::Nthing);
         assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY);
         assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY);
     }
@@ -820,15 +827,15 @@ mod tests {
         assert_eq!(Theme::Ios.key(), "ios");
         assert_eq!(Theme::Material.key(), "material");
         assert_eq!(Theme::Haze.key(), "haze");
-        assert_eq!(Theme::Nothing.key(), "nothing");
+        assert_eq!(Theme::Nthing.key(), "nthing");
         assert!(Theme::Material.uses_accent_controls());
         assert!(Theme::Haze.uses_accent_controls());
         assert!(!Theme::Ios.uses_accent_controls());
-        assert!(Theme::Nothing.uses_accent_controls());
+        assert!(Theme::Nthing.uses_accent_controls());
         assert!(Theme::Material.uses_dynamic_color());
         assert!(Theme::Haze.uses_dynamic_color());
         assert!(!Theme::Ios.uses_dynamic_color());
-        assert!(!Theme::Nothing.uses_dynamic_color());
+        assert!(!Theme::Nthing.uses_dynamic_color());
     }
 
     #[test]
@@ -836,7 +843,7 @@ mod tests {
         let ios = ThemeTokens::for_theme(Theme::Ios).bar();
         let material = ThemeTokens::for_theme(Theme::Material).bar();
         let haze = ThemeTokens::for_theme(Theme::Haze).bar();
-        let nothing = ThemeTokens::for_theme(Theme::Nothing).bar();
+        let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
 
         for bar in [ios, material, haze, nothing] {
             assert!(
@@ -885,7 +892,7 @@ mod tests {
         );
         assert_ne!(haze.accent, crate::tokens::HAZE_ACCENT);
 
-        let nothing = ThemeTokens::for_accent(Theme::Nothing, accent, false).bar();
+        let nothing = ThemeTokens::for_accent(Theme::Nthing, accent, false).bar();
         assert_eq!(nothing.accent, accent, "a custom red drives Nothing");
         assert_eq!(
             nothing.live,

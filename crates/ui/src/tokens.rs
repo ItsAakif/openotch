@@ -1606,31 +1606,31 @@ pub const NOTHING_CALC_KEYPAD_WIDTH: f32 = 220.0;
 /// The Nothing 120 ms eased fade, used instead of a spring.
 pub const NOTHING_FADE: Curve = Curve::tween(0.12, Easing::EASE_OUT);
 
-/// Nothing collapsed clock: 22 pt Doto at 500 weight.
+/// Nothing collapsed clock: 22 pt dot-matrix at 500 weight.
 pub const NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(22.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(24.0);
-/// Nothing large clock face: 54 pt Doto at 500 weight.
+/// Nothing large clock face: 54 pt dot-matrix at 500 weight.
 pub const NOTHING_CLOCK_FACE_TEXT: TextStyle = TextStyle::new(54.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(58.0);
-/// Nothing timer value: 34 pt Doto at 500 weight.
+/// Nothing timer value: 34 pt dot-matrix at 500 weight.
 pub const NOTHING_TIMER_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(38.0);
-/// Nothing calculator value: 34 pt Doto at 500 weight.
+/// Nothing calculator value: 34 pt dot-matrix at 500 weight.
 pub const NOTHING_CALC_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(38.0);
-/// Nothing panel title and tab labels: 13 pt Doto at 500 weight.
+/// Nothing panel title and tab labels: 13 pt dot-matrix at 500 weight.
 pub const NOTHING_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(16.0);
-/// Nothing readout value: 20 pt Doto at 500 weight.
+/// Nothing readout value: 20 pt dot-matrix at 500 weight.
 pub const NOTHING_VALUE_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(22.0);
-/// Nothing compact value: 15 pt Doto at 500 weight.
+/// Nothing compact value: 15 pt dot-matrix at 500 weight.
 pub const NOTHING_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(15.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(18.0);
@@ -1652,8 +1652,10 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
 /// Widest floating body; Material fills it, the other themes centre inside it.
 pub const BAR_WIDTH: f32 = 720.0;
+/// The Windows-fidelity body height shared by every theme: 48 DIP.
+pub const BAR_HEIGHT: f32 = 48.0;
 /// Tallest body across the four themes; the overlay is created at this size.
-pub const BAR_MAX_HEIGHT: f32 = 52.0;
+pub const BAR_MAX_HEIGHT: f32 = BAR_HEIGHT;
 /// Distance from the work-area bottom edge to the floating body. Takeover puts
 /// the bar on the native taskbar's edge, so its live margin is flush.
 pub const BAR_BOTTOM_MARGIN: f32 = 0.0;
@@ -1682,65 +1684,115 @@ pub const BAR_PEEK_OPACITY: f32 = 0.62;
 /// Logical thickness reserved from the work area when the bar reserves space.
 pub const BAR_APPBAR_THICKNESS: f32 = 60.0;
 
-/// iOS body height: a 46 pt floating capsule.
-pub const BAR_IOS_HEIGHT: f32 = 46.0;
+/// iOS body height: the shared 48 pt Windows body.
+pub const BAR_IOS_HEIGHT: f32 = BAR_HEIGHT;
 /// iOS body radius: a 23 pt capsule.
 pub const BAR_IOS_RADIUS: f32 = 23.0;
-/// iOS app target: a 38 pt square.
-pub const BAR_IOS_TILE: f32 = 38.0;
+/// iOS app target width: the shared 44 pt Windows button.
+pub const BAR_IOS_TILE: f32 = BAR_APP_BUTTON_WIDTH;
 /// iOS app-target radius.
 pub const BAR_IOS_TILE_RADIUS: f32 = 19.0;
 /// iOS program icon size.
-pub const BAR_IOS_ICON: f32 = 24.0;
+pub const BAR_IOS_ICON: f32 = BAR_APP_ICON;
 
-/// Material body height: a 52 pt bar.
-pub const BAR_MATERIAL_HEIGHT: f32 = 52.0;
+/// Material body height: the shared 48 pt Windows body.
+pub const BAR_MATERIAL_HEIGHT: f32 = BAR_HEIGHT;
 /// Material body radius: a 20 pt rounded bar.
 pub const BAR_MATERIAL_RADIUS: f32 = 20.0;
 /// Material nested-pill radius.
 pub const BAR_MATERIAL_SEGMENT_RADIUS: f32 = 16.0;
-/// Material app target: a 40 pt square.
-pub const BAR_MATERIAL_TILE: f32 = 40.0;
+/// Material app target width: the shared 44 pt Windows button.
+pub const BAR_MATERIAL_TILE: f32 = BAR_APP_BUTTON_WIDTH;
 /// Material app-target radius.
 pub const BAR_MATERIAL_TILE_RADIUS: f32 = 12.0;
 /// Material program icon size.
-pub const BAR_MATERIAL_ICON: f32 = 26.0;
+pub const BAR_MATERIAL_ICON: f32 = BAR_APP_ICON;
 
-/// Haze body height: a 48 pt flat pill.
-pub const BAR_HAZE_HEIGHT: f32 = 48.0;
+/// Haze body height: the shared 48 pt Windows body.
+pub const BAR_HAZE_HEIGHT: f32 = BAR_HEIGHT;
 /// Haze body radius: a 10 pt boxy pill.
 pub const BAR_HAZE_RADIUS: f32 = 10.0;
-/// Haze coloured app tile: a 32 pt square.
-pub const BAR_HAZE_TILE: f32 = 32.0;
+/// Haze coloured app tile width: the shared 44 pt Windows button.
+pub const BAR_HAZE_TILE: f32 = BAR_APP_BUTTON_WIDTH;
 /// Haze app-tile radius.
 pub const BAR_HAZE_TILE_RADIUS: f32 = 8.0;
 /// Haze program icon size.
-pub const BAR_HAZE_ICON: f32 = 26.0;
+pub const BAR_HAZE_ICON: f32 = BAR_APP_ICON;
 
-/// Nothing body height: a 44 pt row of chips.
-pub const BAR_NOTHING_HEIGHT: f32 = 44.0;
+/// Nothing body height: the shared 48 pt Windows body.
+pub const BAR_NOTHING_HEIGHT: f32 = BAR_HEIGHT;
 /// Nothing chip radius.
 pub const BAR_NOTHING_RADIUS: f32 = 14.0;
-/// Nothing chip height: a 32 pt black chip.
-pub const BAR_NOTHING_CHIP: f32 = 32.0;
+/// Nothing chip width: the shared 44 pt Windows button.
+pub const BAR_NOTHING_CHIP: f32 = BAR_APP_BUTTON_WIDTH;
 /// Nothing chip radius.
 pub const BAR_NOTHING_CHIP_RADIUS: f32 = 12.0;
 /// Nothing monochrome glyph size.
-pub const BAR_NOTHING_ICON: f32 = 24.0;
+pub const BAR_NOTHING_ICON: f32 = BAR_APP_ICON;
 
 /// Monogram fallback radius as a fraction of the icon slot.
 pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
 
-/// The glyph size in a control or tray target.
+/// One Windows app or Start/Search button: 44 DIP wide.
+pub const BAR_APP_BUTTON_WIDTH: f32 = 44.0;
+/// One Windows app or Start/Search button: 48 DIP tall (the body height).
+pub const BAR_APP_BUTTON_HEIGHT: f32 = BAR_HEIGHT;
+/// Program icon inside one app button: 24 DIP.
+pub const BAR_APP_ICON: f32 = 24.0;
+/// App buttons sit flush with one another, exactly like the Windows taskbar.
+pub const BAR_APP_GAP: f32 = 0.0;
+/// The width the tray, its gaps and the body padding reserve on the trailing
+/// side. The app fit is measured against the space this leaves.
+pub const BAR_TRAY_RESERVED: f32 = 320.0;
+/// Hard ceiling on app slots, so a very wide monitor stays bounded.
+pub const BAR_APP_CAPACITY_MAX: usize = 16;
+
+/// Running app state pill: 6 x 3.
+pub const BAR_STATE_RUNNING_WIDTH: f32 = 6.0;
+/// Running app state pill height.
+pub const BAR_STATE_RUNNING_HEIGHT: f32 = 3.0;
+/// Foreground app state pill: 16 x 3.
+pub const BAR_STATE_FOREGROUND_WIDTH: f32 = 16.0;
+/// Foreground app state pill height.
+pub const BAR_STATE_FOREGROUND_HEIGHT: f32 = 3.0;
+/// Distance from the app button's bottom edge to its state pill.
+pub const BAR_STATE_PILL_BOTTOM: f32 = 3.0;
+/// The rounded square behind a foreground app's icon: 40 x 40.
+pub const BAR_FOREGROUND_HIGHLIGHT: f32 = 40.0;
+/// Foreground highlight corner radius.
+pub const BAR_FOREGROUND_HIGHLIGHT_RADIUS: f32 = 8.0;
+/// Wash alpha of the foreground highlight over the bar body.
+pub const BAR_FOREGROUND_WASH_ALPHA: f32 = 0.10;
+
+/// The `...` overflow button width.
+pub const BAR_OVERFLOW_WIDTH: f32 = BAR_APP_BUTTON_WIDTH;
+/// Gap between the overflow flyout and the bar body.
+pub const BAR_OVERFLOW_GAP: f32 = 8.0;
+/// Overflow flyout outer padding.
+pub const BAR_OVERFLOW_PADDING: f32 = 6.0;
+/// Overflow flyout corner radius.
+pub const BAR_OVERFLOW_RADIUS: f32 = 12.0;
+/// Gap between overflow flyout rows.
+pub const BAR_OVERFLOW_ROW_GAP: f32 = 4.0;
+
+/// The Start/Search button width: the same 44 pt Windows target.
+pub const BAR_CONTROL_WIDTH: f32 = BAR_APP_BUTTON_WIDTH;
+/// The glyph inside one Start or Search button: 24 DIP.
+pub const BAR_CONTROL_GLYPH: f32 = BAR_APP_ICON;
+
+/// The glyph size in a tray target.
 pub const BAR_SYSTEM_GLYPH: f32 = 18.0;
-/// Width of one Start, Search, Task View or tray target.
+/// Width of one tray target.
 pub const BAR_SYSTEM_TARGET: f32 = 32.0;
+/// Width of the show-desktop sliver at the bar's trailing edge.
+pub const BAR_SHOW_DESKTOP_WIDTH: f32 = 6.0;
 /// Diameter of the notifications unread dot.
 pub const BAR_UNREAD_DOT: f32 = 6.0;
 /// Inset of the unread dot from the tray target's top-right corner.
 pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
-/// Widest app strip before it scrolls now that controls and the tray share the body.
-pub const BAR_APPS_MAX_WIDTH: f32 = 300.0;
+/// Widest app strip before the `...` overflow button takes over. It fits the
+/// [`BAR_APP_CAPACITY_MAX`] slots at 44 pt each, with no horizontal scroll.
+pub const BAR_APPS_MAX_WIDTH: f32 = BAR_APP_BUTTON_WIDTH * BAR_APP_CAPACITY_MAX as f32;
 /// Live overlay height: the bar body plus room for the context menu above it.
 pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + 96.0;
 /// Context-menu width.

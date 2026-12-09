@@ -168,6 +168,29 @@ pub const CALENDAR: Icon = Icon {
     body: r#"<rect x="3.5" y="5" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 13h2M14 13h2M8 17h2M14 17h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
 };
 
+/// The Windows logo: four tilted panes, used by the bar's Start affordance.
+///
+/// This is an original four-pane drawing, not a copied Windows asset.
+pub const WINDOWS: Icon = Icon {
+    name: "openotch-windows",
+    view: 24.0,
+    body: r#"<path d="M3 5.4 11 4.2v7.3H3zM13 4 21 2.8v8.7h-8zM3 12.5h8v7.3l-8-1.2zM13 12.5h8v8.7l-8-1.2z" fill="currentColor"/>"#,
+};
+
+/// Search: a magnifier, never a browser globe.
+pub const SEARCH: Icon = Icon {
+    name: "openotch-search",
+    view: 24.0,
+    body: r#"<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.4 15.4 21 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Hidden notification icons: a downward chevron.
+pub const CHEVRON_DOWN: Icon = Icon {
+    name: "openotch-chevron-down",
+    view: 24.0,
+    body: r#"<path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 /// The planned Notifications tool: a bell.
 pub const NOTIFICATIONS: Icon = Icon {
     name: "openotch-notifications",

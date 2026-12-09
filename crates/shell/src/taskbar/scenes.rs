@@ -11,7 +11,7 @@ use openotch_ui::tokens;
 
 use super::model::{BarApps, BarTray};
 use super::state::State;
-use super::{BarState, view};
+use super::{BarState, TaskbarLayout, view};
 
 /// The bar application specification, including every snapshot scene.
 #[must_use]
@@ -21,7 +21,8 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-ios", |state| scene(state, Theme::Ios)),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
-            ("taskbar-nothing", |state| scene(state, Theme::Nothing)),
+            ("taskbar-nothing", |state| scene(state, Theme::Nthing)),
+            ("taskbar-overflow", overflow_scene),
         ],
         ..AppSpec::new(
             "Openotch Bar",
@@ -35,8 +36,9 @@ pub fn app_spec() -> AppSpec<BarState> {
 /// Configure one deterministic bar scene.
 fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
+    state.layout = TaskbarLayout::Centered;
     state.visibility = State::Shown;
-    state.accent = if theme == Theme::Nothing {
+    state.accent = if theme == Theme::Nthing {
         tokens::NOTHING_ACCENT
     } else {
         tokens::ACCENT_CYAN
@@ -44,6 +46,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.apps = BarApps::fixture();
     state.tray = BarTray::fixture();
     state.menu = None;
+    state.overflow_open = false;
     state.edge_inset = tokens::BAR_BOTTOM_MARGIN;
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");
@@ -51,4 +54,12 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.clock_hhmm = u16::MAX;
     state.hovered = None;
     state.notice = None;
+}
+
+/// The overflow scene: more apps than the bar can draw, with the second-row
+/// flyout open so a snapshot proves the `...` affordance.
+fn overflow_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    state.apps = BarApps::fixture_overflow();
+    state.overflow_open = true;
 }

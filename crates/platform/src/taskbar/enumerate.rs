@@ -240,6 +240,7 @@ fn group(windows: Vec<RawWindow>, cache: &mut IconCache) -> Vec<AppEntry> {
     for window in windows {
         if let Some(&position) = index.get(&window.app_id) {
             let app = &mut apps[position];
+            app.foreground |= window.foreground;
             let entry = AppWindow {
                 hwnd: window.hwnd,
                 title: window.title,
@@ -264,6 +265,7 @@ fn group(windows: Vec<RawWindow>, cache: &mut IconCache) -> Vec<AppEntry> {
             name: window.name,
             pinned: false,
             running: true,
+            foreground: window.foreground,
             windows: vec![AppWindow {
                 hwnd: window.hwnd,
                 title: window.title,

@@ -232,6 +232,61 @@ pub fn has_backup() -> bool {
     backup_path().is_file()
 }
 
+/// What a launch does with the native taskbar before the event loop starts.
+///
+/// A persisted on setting is not enough to hide anything: [`Self::take_over`]
+/// stays false unless the user also asked for the bar on this launch with the
+/// deliberate `--taskbar` flag. A backup from an earlier run is always revealed
+/// first, so a crash cannot leave the native bar hidden across launches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LaunchPlan {
+    /// Reveal a stale backup before deciding anything else.
+    pub restore_stale: bool,
+    /// Hide the native taskbar on this launch.
+    pub take_over: bool,
+}
+
+/// Plan a launch without touching Win32.
+///
+/// A saved `taskbar_enabled` describes the user's preference, not permission to
+/// hide the native bar in this process. Only the deliberate launch flag grants
+/// that permission; an in-session enable is handled by [`TakeoverGate`].
+#[must_use]
+pub const fn plan_launch(setting_enabled: bool, deliberate: bool, has_backup: bool) -> LaunchPlan {
+    LaunchPlan {
+        restore_stale: has_backup,
+        take_over: setting_enabled && deliberate,
+    }
+}
+
+/// Session permission to hide the native taskbar.
+///
+/// The gate starts closed on a normal launch. Only an explicit in-session
+/// enable (or the deliberate flag) opens it, and a disable closes it again
+/// immediately so a failed restore cannot be followed by another hide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TakeoverGate {
+    granted: bool,
+}
+
+impl TakeoverGate {
+    /// Whether a takeover may run now.
+    #[must_use]
+    pub const fn granted(self) -> bool {
+        self.granted
+    }
+
+    /// The user enabled the bar in this run.
+    pub fn enable(&mut self) {
+        self.granted = true;
+    }
+
+    /// The user disabled the bar; no later hide may run in this run.
+    pub fn disable(&mut self) {
+        self.granted = false;
+    }
+}
+
 /// Restores an owed taskbar when the value is dropped.
 ///
 /// `main` installs one before the event loop, so a normal return or an
@@ -514,5 +569,47 @@ mod tests {
         assert_eq!(ghost & WS_EX_TRANSPARENT, WS_EX_TRANSPARENT);
         assert_eq!(clear_ghost_style(ghost), original);
         assert_eq!(clear_ghost_style(original), original);
+    }
+
+    #[test]
+    fn fresh_launch_with_the_bar_off_takes_no_action() {
+        let plan = plan_launch(false, false, false);
+        assert!(!plan.restore_stale, "nothing stale to restore");
+        assert!(!plan.take_over, "a normal launch must never hide the bar");
+    }
+
+    #[test]
+    fn stale_backup_with_the_bar_off_restores_without_taking_over() {
+        let plan = plan_launch(false, false, true);
+        assert!(plan.restore_stale, "the stale backup is revealed");
+        assert!(!plan.take_over, "restoring is not a takeover");
+    }
+
+    #[test]
+    fn persisted_on_without_a_deliberate_flag_never_takes_over() {
+        let plan = plan_launch(true, false, false);
+        assert!(
+            !plan.take_over,
+            "a saved on setting is not an in-session enable"
+        );
+    }
+
+    #[test]
+    fn deliberate_flag_with_the_setting_on_takes_over() {
+        let plan = plan_launch(true, true, false);
+        assert!(plan.take_over, "the explicit flag may take over");
+    }
+
+    #[test]
+    fn enable_opens_the_gate_and_disable_closes_it() {
+        let mut gate = TakeoverGate::default();
+        assert!(!gate.granted(), "a normal launch starts closed");
+        gate.enable();
+        assert!(gate.granted(), "an explicit enable may take over");
+        gate.disable();
+        assert!(
+            !gate.granted(),
+            "a disable revokes permission, so a later show cannot hide"
+        );
     }
 }

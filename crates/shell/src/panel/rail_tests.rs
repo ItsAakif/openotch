@@ -41,7 +41,7 @@ fn every_theme_draws_the_same_ten_tab_slots() {
         "tab-more",
         "tab-calls",
     ];
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let rt = render(NotchState {
             visibility: Visibility::Open,
             theme,
@@ -127,7 +127,7 @@ fn ios_rail_keeps_the_measured_target_and_centres_the_group() {
 
 #[test]
 fn material_haze_and_nothing_label_every_tab() {
-    for theme in [Theme::Material, Theme::Haze, Theme::Nothing] {
+    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
         let rt = render(NotchState {
             visibility: Visibility::Open,
             theme,

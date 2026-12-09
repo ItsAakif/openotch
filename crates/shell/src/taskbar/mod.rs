@@ -15,6 +15,8 @@ use openotch_ui::rune::{Color, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
+pub use crate::config::TaskbarLayout;
+
 pub mod model;
 pub mod scenes;
 mod state;
@@ -43,6 +45,14 @@ pub enum ShellAction {
     TaskManager,
     /// Settings > Personalization > Taskbar.
     TaskbarSettings,
+    /// The real Windows Quick Settings surface (Win+A): Wi-Fi, volume, battery.
+    QuickSettings,
+    /// The real Windows notification centre (Win+N): the clock and the bell.
+    NotificationCenter,
+    /// Reveal the hidden notification icons (Win+B): the tray chevron.
+    HiddenIcons,
+    /// Minimize every window and show the desktop (Win+D): the trailing sliver.
+    ShowDesktop,
 }
 
 /// Everything the bar view and poll read.
@@ -52,6 +62,8 @@ pub struct BarState {
     pub visibility: State,
     /// Which of the four theme views draws the bar.
     pub theme: Theme,
+    /// Whether Start, Search and the apps share one centred cluster or split.
+    pub layout: TaskbarLayout,
     /// The live accent for underlines and Start glyphs.
     pub accent: Color,
     /// Whether the bar slides away on leave and returns on a bottom-edge hover.
@@ -75,6 +87,8 @@ pub struct BarState {
     pub shell_tx: Option<Sender<ShellAction>>,
     /// The open right-click menu's press point, if any.
     pub menu: Option<MenuState>,
+    /// Whether the `...` overflow flyout is open above the bar.
+    pub overflow_open: bool,
     /// The 12-hour clock label.
     pub clock_label: String,
     /// The same time with an AM/PM suffix for the iOS tray.
@@ -101,6 +115,7 @@ impl Default for BarState {
         Self {
             visibility: State::default(),
             theme: Theme::Ios,
+            layout: TaskbarLayout::Centered,
             accent: tokens::ACCENT_CYAN,
             auto_hide: false,
             search_bar: false,
@@ -112,6 +127,7 @@ impl Default for BarState {
             apps_tx: None,
             shell_tx: None,
             menu: None,
+            overflow_open: false,
             clock_label: String::from("9:41"),
             clock_ampm: String::from("9:41 AM"),
             date_label: String::from("Sunday, December 6"),
@@ -173,6 +189,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.tray.requested = false;
         state.hovered = None;
         state.menu = None;
+        state.overflow_open = false;
         return false;
     }
     let (hour, minute, second) = clock::now_hms();

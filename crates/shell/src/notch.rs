@@ -155,7 +155,7 @@ impl PanelTab {
     pub const fn default_for(theme: Theme) -> Self {
         match theme {
             Theme::Ios => PanelTab::Media,
-            Theme::Material | Theme::Haze | Theme::Nothing => PanelTab::Timer,
+            Theme::Material | Theme::Haze | Theme::Nthing => PanelTab::Timer,
         }
     }
 }
@@ -575,7 +575,7 @@ impl NotchState {
             ),
             // Nothing keeps its signature red when following Windows; only an
             // explicit custom pick replaces it.
-            AccentSource::Windows if self.theme == Theme::Nothing => tokens::NOTHING_ACCENT,
+            AccentSource::Windows if self.theme == Theme::Nthing => tokens::NOTHING_ACCENT,
             AccentSource::Windows => self.accent,
         }
     }
@@ -1180,7 +1180,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
 
     let (body_fill, body_top, body_bottom) = state.body_colors();
     let material = state.theme != Theme::Ios;
-    let nothing = state.theme == Theme::Nothing;
+    let nothing = state.theme == Theme::Nthing;
     // Material and Haze share the sheet light model. iOS keeps its measured
     // glass rim and Nothing its hairline, so both stay untouched.
     let lit = matches!(state.theme, Theme::Material | Theme::Haze);
@@ -1618,7 +1618,7 @@ fn nothing_scene(state: &mut NotchState, tab: PanelTab) {
     state.shape = Shape::Notch;
     state.visibility = Visibility::Open;
     state.pinned = false;
-    state.theme = Theme::Nothing;
+    state.theme = Theme::Nthing;
     state.surface = Surface::Black;
     state.panel = tab;
     state.clock_label = "9:41".to_string();
@@ -1633,7 +1633,7 @@ fn nothing_collapsed(state: &mut NotchState) {
     state.shape = Shape::Notch;
     state.visibility = Visibility::Collapsed;
     state.pinned = false;
-    state.theme = Theme::Nothing;
+    state.theme = Theme::Nthing;
     state.surface = Surface::Black;
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
@@ -2237,7 +2237,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-clipboard-images-nothing", |s| {
                 clipboard_images_scene(s, Shape::Notch);
-                s.theme = Theme::Nothing;
+                s.theme = Theme::Nthing;
                 s.surface = Surface::Black;
                 s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
@@ -2249,7 +2249,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-media-playing-nothing", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
-                s.theme = Theme::Nothing;
+                s.theme = Theme::Nthing;
                 s.surface = Surface::Black;
                 s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
@@ -2404,14 +2404,13 @@ mod tests {
         assert_eq!(
             spec.fonts.len(),
             3,
-            "the sans, mono and Nothing display faces are bundled"
+            "the sans, mono and Nthing display faces are bundled"
         );
         assert_eq!(spec.families, ("Geist", "Geist Mono"));
         for font in spec.fonts {
-            assert_eq!(
-                &font[..4],
-                &[0, 1, 0, 0],
-                "every bundled face is a TrueType file"
+            assert!(
+                font.starts_with(&[0, 1, 0, 0]) || font.starts_with(b"OTTO"),
+                "every bundled face is a TrueType or OpenType file"
             );
         }
     }
@@ -2579,6 +2578,7 @@ mod tests {
                 nothing_name: String::new(),
                 taskbar_enabled: false,
                 taskbar_theme: crate::config::BarTheme::FollowNotch,
+                taskbar_layout: crate::config::TaskbarLayout::Centered,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: false,
                 taskbar_search_bar: false,

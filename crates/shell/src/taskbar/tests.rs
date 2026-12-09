@@ -7,14 +7,16 @@ use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
+use crate::config::TaskbarLayout;
+
 use super::model::{BarApps, BarTray};
 use super::state::Event;
-use super::view::slide_offset;
+use super::view::{app_plan, slide_offset};
 use super::{BarState, ShellAction, State, app_spec, step, view};
 
 /// A deterministic state for one theme.
 fn bar(theme: Theme) -> BarState {
-    let accent = if theme == Theme::Nothing {
+    let accent = if theme == Theme::Nthing {
         tokens::NOTHING_ACCENT
     } else {
         tokens::ACCENT_CYAN
@@ -35,7 +37,7 @@ fn runtime(state: BarState) -> Runtime<BarState> {
     Runtime::new(
         state,
         view,
-        (tokens::BAR_WIDTH + 80.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+        (tokens::BAR_WIDTH * 2.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
         Env::new(true, 1.0),
     )
 }
@@ -96,7 +98,7 @@ fn pinned_apps_come_first_and_the_fixture_is_deterministic() {
 
 #[test]
 fn every_theme_draws_the_same_ordered_targets() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let expected = ThemeTokens::for_theme(theme).bar();
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
@@ -249,7 +251,7 @@ fn auto_hide_slides_the_body_below_an_edge_trigger() {
 }
 
 #[test]
-fn a_static_bar_centres_the_app_strip_like_windows() {
+fn a_centered_bar_joins_start_search_and_apps_and_flushes_the_tray_right() {
     let mut rt = runtime(bar(Theme::Material));
     rt.frame(0.0);
     let body = rt
@@ -257,30 +259,59 @@ fn a_static_bar_centres_the_app_strip_like_windows() {
         .into_iter()
         .find(|element| element.key.as_deref() == Some("bar-body"))
         .expect("body");
-    let first = rt.find("bar-app-1").expect("first app");
-    let last = rt.find("bar-app-5").expect("last app");
-    let centre = (first.0 + last.0) / 2.0;
-    let body_centre = body.rect[0] + body.rect[2] / 2.0;
+    let start = rt.find("bar-start").expect("start");
+    let search = rt.find("bar-search").expect("search");
+    let first_app = rt.find("bar-app-1").expect("first app");
     assert!(
-        (centre - body_centre).abs() < 24.0,
-        "the app strip centre {centre} must sit on the bar centre {body_centre}"
+        start.0 < search.0 && search.0 < first_app.0,
+        "Start, Search and the apps must form one contiguous cluster"
+    );
+    let show_desktop = rt.find("bar-show-desktop").expect("show desktop");
+    let body_right = body.rect[0] + body.rect[2];
+    assert!(
+        body_right - (show_desktop.0 + tokens::BAR_SHOW_DESKTOP_WIDTH / 2.0)
+            <= tokens::BAR_PADDING + tokens::BAR_TRAY_PADDING + 4.0,
+        "the show-desktop sliver must sit at the tray's trailing edge"
+    );
+}
+
+#[test]
+fn split_layout_pins_start_and_search_to_the_leading_edge() {
+    let mut state = bar(Theme::Material);
+    state.layout = TaskbarLayout::Split;
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let body = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("bar-body"))
+        .expect("body");
+    let start = rt.find("bar-start").expect("start");
+    let body_left = body.rect[0];
+    assert!(
+        start.0 - body_left < 56.0,
+        "Split must keep Start near the leading edge, got x {} in {:?}",
+        start.0,
+        body.rect
     );
 }
 
 #[test]
 fn every_theme_draws_windows_controls_and_the_tray_cluster() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
         for key in [
             "bar-start",
             "bar-search",
+            "bar-hidden-icons",
             "bar-wifi",
             "bar-volume",
             "bar-battery",
             "bar-notifications",
             "bar-clock",
             "bar-date",
+            "bar-show-desktop",
         ] {
             assert!(rt.find(key).is_some(), "{theme:?} must draw {key}");
         }
@@ -362,7 +393,7 @@ fn a_missing_port_names_the_reason_instead_of_faking_an_app() {
             .any(|element| element.text.as_deref() == Some("No open apps"))
     );
 
-    let mut state = bar(Theme::Nothing);
+    let mut state = bar(Theme::Nthing);
     state.apps = BarApps::default();
     state
         .apps
@@ -401,7 +432,8 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios",
             "taskbar-material",
             "taskbar-haze",
-            "taskbar-nothing"
+            "taskbar-nothing",
+            "taskbar-overflow"
         ]
     );
     for (_, scene) in spec.scenes {
@@ -415,5 +447,87 @@ fn every_bar_scene_is_named_and_deterministic() {
         assert_eq!(first.clock_label, "9:41");
         assert_eq!(first.edge_inset, tokens::BAR_BOTTOM_MARGIN);
         assert_eq!(first.tray.unread_notifications(), 2);
+    }
+}
+
+#[test]
+fn the_true_foreground_app_is_marked_in_the_snapshot() {
+    let apps = BarApps::fixture();
+    assert_eq!(
+        apps.foreground(),
+        Some(1),
+        "Notepad is the fixture's foreground app"
+    );
+    assert!(apps.snapshot.apps[1].foreground);
+    assert_eq!(
+        apps.snapshot.foreground_app().map(|app| app.name.as_str()),
+        Some("Notepad")
+    );
+    assert_eq!(
+        apps.snapshot
+            .apps
+            .iter()
+            .filter(|app| app.foreground)
+            .count(),
+        1,
+        "GetForegroundWindow identifies exactly one app"
+    );
+}
+
+#[test]
+fn the_overflow_button_opens_the_extra_apps_and_never_scrolls() {
+    let state = {
+        let mut state = bar(Theme::Material);
+        state.apps = BarApps::fixture_overflow();
+        state
+    };
+    let capacity = super::view::app_capacity(&state);
+    let (visible, overflow) = app_plan(&state);
+    assert_eq!(visible.len(), capacity - 1);
+    assert_eq!(
+        overflow.len(),
+        12 - (capacity - 1),
+        "twelve apps leave the rest in the flyout"
+    );
+
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(rt.find("bar-overflow").is_some(), "the ... button appears");
+    assert!(
+        rt.find("bar-overflow-panel").is_none(),
+        "the flyout is closed until pressed"
+    );
+    press(&mut rt, "bar-overflow");
+    assert!(rt.state.overflow_open);
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-overflow-panel").is_some(),
+        "a press opens the second row"
+    );
+    let last = *overflow.last().expect("the overflow roster is non-empty");
+    assert!(
+        rt.find(&format!("bar-app-{last}")).is_some(),
+        "the extra apps are drawable from the flyout"
+    );
+}
+
+#[test]
+fn tray_and_clock_targets_request_the_real_windows_surfaces() {
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.shell_tx = Some(tx);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    for (key, action) in [
+        ("bar-wifi", ShellAction::QuickSettings),
+        ("bar-volume", ShellAction::QuickSettings),
+        ("bar-battery", ShellAction::QuickSettings),
+        ("bar-notifications", ShellAction::NotificationCenter),
+        ("bar-hidden-icons", ShellAction::HiddenIcons),
+        ("bar-show-desktop", ShellAction::ShowDesktop),
+        ("bar-clock-target", ShellAction::NotificationCenter),
+    ] {
+        press(&mut rt, key);
+        assert_eq!(rx.try_recv(), Ok(action), "{key} must open its surface");
     }
 }

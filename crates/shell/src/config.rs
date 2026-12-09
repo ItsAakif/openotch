@@ -12,7 +12,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 8;
+pub const CURRENT_SCHEMA: u32 = 9;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -77,8 +77,8 @@ pub enum BarTheme {
     Haze,
     /// The two floating glass iOS pills.
     Ios,
-    /// The monochrome Nothing chips.
-    Nothing,
+    /// The monochrome Nthing chips.
+    Nthing,
 }
 
 impl serde::Serialize for BarTheme {
@@ -99,7 +99,7 @@ impl BarTheme {
             Self::Material => "material",
             Self::Haze => "haze",
             Self::Ios => "ios",
-            Self::Nothing => "nothing",
+            Self::Nthing => "nthing",
         }
     }
 
@@ -111,7 +111,41 @@ impl BarTheme {
             Self::Material => Theme::Material,
             Self::Haze => Theme::Haze,
             Self::Ios => Theme::Ios,
-            Self::Nothing => Theme::Nothing,
+            Self::Nthing => Theme::Nthing,
+        }
+    }
+}
+
+/// How the floating bar arranges Start, Search, the apps and the tray.
+///
+/// Windows 11 exposes the same two choices. `Centered` merges Start and Search
+/// into the app cluster and centres it beside the tray; `Split` pins Start and
+/// Search to the leading edge and keeps the tray at the trailing edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskbarLayout {
+    /// Start, Search and the apps form one centred cluster beside the tray.
+    #[default]
+    Centered,
+    /// Start and Search sit at the leading edge, apps centre, tray trailing.
+    Split,
+}
+
+impl serde::Serialize for TaskbarLayout {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl TaskbarLayout {
+    /// The stable lower-case key written to the settings file.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Centered => "centered",
+            Self::Split => "split",
         }
     }
 }
@@ -172,6 +206,9 @@ pub struct Settings {
     /// Which of the four bar themes draws, or the notch's shell.
     #[serde(default, deserialize_with = "deserialize_bar_theme")]
     pub taskbar_theme: BarTheme,
+    /// How Start, Search, the apps and the tray are arranged.
+    #[serde(default, deserialize_with = "deserialize_taskbar_layout")]
+    pub taskbar_layout: TaskbarLayout,
     /// Whether the bar reserves its strip from the selected monitor's work area.
     #[serde(default)]
     pub taskbar_reserve_space: bool,
@@ -239,6 +276,7 @@ impl Default for Settings {
             exclude_from_capture: false,
             taskbar_enabled: false,
             taskbar_theme: BarTheme::FollowNotch,
+            taskbar_layout: TaskbarLayout::Centered,
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
             taskbar_search_bar: false,
@@ -447,8 +485,10 @@ where
 
 /// Read a shell theme, falling back to [`Theme::Ios`] for an unknown string.
 ///
-/// The settings field uses this module through `#[serde(with = ...)]` so the
-/// persisted enum can live in `openotch-ui` without adding serde to that crate.
+/// `nothing` is kept as a load alias for files written before the theme was
+/// renamed to `nthing`. The settings field uses this module through
+/// `#[serde(with = ...)]` so the persisted enum can live in `openotch-ui`
+/// without adding serde to that crate.
 mod theme_serde {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -471,7 +511,7 @@ mod theme_serde {
         Ok(match raw.as_deref() {
             Some("material") => Theme::Material,
             Some("haze") => Theme::Haze,
-            Some("nothing") => Theme::Nothing,
+            Some("nthing") | Some("nothing") => Theme::Nthing,
             Some("ios") | None => Theme::Ios,
             Some(_) => Theme::Ios,
         })
@@ -479,6 +519,8 @@ mod theme_serde {
 }
 
 /// Read a bar theme, falling back to `FollowNotch` for an unknown string.
+///
+/// `nothing` remains a load alias for the renamed `nthing` bar theme.
 fn deserialize_bar_theme<'de, D>(deserializer: D) -> Result<BarTheme, D::Error>
 where
     D: Deserializer<'de>,
@@ -488,9 +530,23 @@ where
         Some("material") => BarTheme::Material,
         Some("haze") => BarTheme::Haze,
         Some("ios") => BarTheme::Ios,
-        Some("nothing") => BarTheme::Nothing,
+        Some("nthing") | Some("nothing") => BarTheme::Nthing,
         Some("follow") | None => BarTheme::FollowNotch,
         Some(_) => BarTheme::FollowNotch,
+    })
+}
+
+/// Read a taskbar layout, falling back to the Windows default Centered for an
+/// unknown or missing string so a hand-edited file still boots.
+fn deserialize_taskbar_layout<'de, D>(deserializer: D) -> Result<TaskbarLayout, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("split") => TaskbarLayout::Split,
+        Some("centered") | None => TaskbarLayout::Centered,
+        Some(_) => TaskbarLayout::Centered,
     })
 }
 
@@ -751,7 +807,7 @@ mod tests {
             (Theme::Ios, "ios"),
             (Theme::Material, "material"),
             (Theme::Haze, "haze"),
-            (Theme::Nothing, "nothing"),
+            (Theme::Nthing, "nthing"),
         ] {
             let settings = Settings {
                 theme,
@@ -772,11 +828,20 @@ mod tests {
             "a file without theme defaults to iOS"
         );
 
-        for key in ["ios", "material", "haze", "nothing"] {
+        for key in ["ios", "material", "haze", "nthing"] {
             let json = format!(r#"{{"schema":5,"theme":"{key}"}}"#);
             let settings: Settings = serde_json::from_str(&json).expect("a saved theme must load");
             assert_eq!(settings.theme.key(), key);
         }
+
+        let alias: Settings = serde_json::from_str(r#"{"schema":5,"theme":"nothing"}"#)
+            .expect("the old nothing key must still load");
+        assert_eq!(alias.theme, Theme::Nthing, "nothing is a load alias");
+        assert_eq!(
+            alias.theme.key(),
+            "nthing",
+            "the alias serialises as nthing"
+        );
 
         let unknown: Settings = serde_json::from_str(r#"{"schema":5,"theme":"sideways"}"#)
             .expect("an unknown theme must not fail the file");
@@ -816,7 +881,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 8);
+        assert_eq!(CURRENT_SCHEMA, 9);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -907,14 +972,15 @@ mod tests {
         assert!(!old.taskbar_auto_hide);
         assert!(!old.taskbar_search_bar);
         assert!(!old.taskbar_acrylic);
-        assert_eq!(old.normalize().schema, 8);
+        assert_eq!(old.taskbar_layout, TaskbarLayout::Centered);
+        assert_eq!(old.normalize().schema, CURRENT_SCHEMA);
 
         for (theme, key, resolved) in [
             (BarTheme::FollowNotch, "follow", Theme::Haze),
             (BarTheme::Material, "material", Theme::Material),
             (BarTheme::Haze, "haze", Theme::Haze),
             (BarTheme::Ios, "ios", Theme::Ios),
-            (BarTheme::Nothing, "nothing", Theme::Nothing),
+            (BarTheme::Nthing, "nthing", Theme::Nthing),
         ] {
             let settings = Settings {
                 taskbar_enabled: true,
@@ -934,6 +1000,14 @@ mod tests {
             assert_eq!(back, settings);
         }
 
+        let alias: Settings = serde_json::from_str(r#"{"schema":8,"taskbar_theme":"nothing"}"#)
+            .expect("the old nothing bar key must still load");
+        assert_eq!(
+            alias.taskbar_theme,
+            BarTheme::Nthing,
+            "nothing is a bar-theme load alias"
+        );
+
         let unknown: Settings = serde_json::from_str(r#"{"schema":8,"taskbar_theme":"sideways"}"#)
             .expect("an unknown bar theme must not fail the file");
         assert_eq!(unknown.taskbar_theme, BarTheme::FollowNotch);
@@ -944,5 +1018,31 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(follows.resolved_bar_theme(), Theme::Material);
+    }
+
+    #[test]
+    fn taskbar_layout_defaults_to_centered_and_round_trips_split() {
+        let old: Settings = serde_json::from_str(r#"{"schema":8,"taskbar_enabled":true}"#)
+            .expect("a schema-8 file must still load");
+        assert_eq!(old.taskbar_layout, TaskbarLayout::Centered);
+
+        for (layout, key) in [
+            (TaskbarLayout::Centered, "centered"),
+            (TaskbarLayout::Split, "split"),
+        ] {
+            let settings = Settings {
+                taskbar_layout: layout,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""taskbar_layout":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back.taskbar_layout, layout);
+        }
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":9,"taskbar_layout":"sideways"}"#)
+            .expect("an unknown layout must not fail the file");
+        assert_eq!(unknown.taskbar_layout, TaskbarLayout::Centered);
     }
 }

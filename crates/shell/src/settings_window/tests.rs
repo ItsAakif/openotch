@@ -271,7 +271,7 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
             "iOS removes the surface picker: {key} must be gone"
         );
     }
-    assert!(has_text(&rt, "Fixed by the iOS and Nothing shells"));
+    assert!(has_text(&rt, "Fixed by the iOS and Nthing shells"));
     assert!(has_text(
         &rt,
         "The shell drawn by the open panel and collapsed bar"
@@ -289,7 +289,7 @@ fn accent_controls_are_enabled_only_for_the_live_accent_shells() {
         (Theme::Ios, false),
         (Theme::Material, true),
         (Theme::Haze, true),
-        (Theme::Nothing, true),
+        (Theme::Nthing, true),
     ] {
         let rt = render(SettingsWindowState {
             page: Page::Appearance,
@@ -642,6 +642,7 @@ fn search_finds_the_taskbar_rows_and_their_theme_words() {
         ("taskbar", "Enable taskbar"),
         ("acrylic", "Beta acrylic"),
         ("hide", "Auto-hide"),
+        ("nthing", "Theme"),
         ("nothing", "Theme"),
     ] {
         let hits = search(query, &index);

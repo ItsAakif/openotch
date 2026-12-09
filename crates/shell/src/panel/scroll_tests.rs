@@ -49,7 +49,7 @@ fn list_state(theme: Theme, panel: PanelTab) -> NotchState {
 
 fn viewport_key(theme: Theme, panel: PanelTab) -> &'static str {
     match theme {
-        Theme::Haze | Theme::Nothing => "notifications-panel-scroll-area",
+        Theme::Haze | Theme::Nthing => "notifications-panel-scroll-area",
         _ => match panel {
             PanelTab::Clipboard => "clipboard-panel-scroll-area",
             PanelTab::Calls => "calls-panel-scroll-area",

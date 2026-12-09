@@ -133,8 +133,10 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "theme",
         title: "Theme",
-        description: "The iOS, Material, Haze or Nothing shell",
-        synonyms: &["ios", "material", "haze", "nothing", "shell", "theme"],
+        description: "The iOS, Material, Haze or Nthing shell",
+        synonyms: &[
+            "ios", "material", "haze", "nthing", "nothing", "shell", "theme",
+        ],
         keywords: &["appearance", "theme"],
     },
     RowSpec {
@@ -264,6 +266,7 @@ const TASKBAR_ROWS: &[RowSpec] = &[
             "ios",
             "material",
             "haze",
+            "nthing",
             "nothing",
             "bar theme",
             "shell",

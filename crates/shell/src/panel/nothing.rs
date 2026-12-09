@@ -3,7 +3,7 @@
 //! The skin keeps one 16 pt gutter, an 8 pt grid, 40 pt squircle rows and a
 //! single red live accent. Every control is transparent with a hairline; the
 //! selected rail entry is marked by a dotted underline instead of a fill. The
-//! display face is Doto, used only for the clock, titles and large values, while
+//! display face is dot-matrix, used only for the clock, titles and large values, while
 //! labels and body copy stay on the Geist Mono face. Motion is a 120 ms opacity
 //! fade, never a spring.
 
@@ -898,7 +898,7 @@ mod tests {
     #[test]
     fn the_footer_runs_to_the_bottom_edge_with_no_lower_gutter() {
         let state = NotchState {
-            theme: Theme::Nothing,
+            theme: Theme::Nthing,
             visibility: crate::notch::Visibility::Open,
             ..NotchState::default()
         };
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn media_content_ends_on_the_footer_line_with_a_boxy_progress() {
         let state = NotchState {
-            theme: Theme::Nothing,
+            theme: Theme::Nthing,
             panel: PanelTab::Media,
             visibility: crate::notch::Visibility::Open,
             media: crate::media::MediaState {
@@ -968,7 +968,7 @@ mod tests {
     fn the_name_plate_shows_the_saved_string_or_the_wordmark() {
         for (saved, wanted) in [("", "NOTHING"), ("STUDIO", "STUDIO")] {
             let state = NotchState {
-                theme: Theme::Nothing,
+                theme: Theme::Nthing,
                 visibility: crate::notch::Visibility::Open,
                 settings: crate::config::Settings {
                     nothing_name: String::from(saved),
@@ -996,7 +996,7 @@ mod tests {
     #[test]
     fn pressing_the_name_plate_mounts_the_editor_and_commit_clears_edit_mode() {
         let mut state = NotchState {
-            theme: Theme::Nothing,
+            theme: Theme::Nthing,
             visibility: crate::notch::Visibility::Open,
             ..NotchState::default()
         };
@@ -1025,7 +1025,7 @@ mod tests {
             PanelTab::Apps,
         ] {
             let state = NotchState {
-                theme: Theme::Nothing,
+                theme: Theme::Nthing,
                 panel,
                 visibility: crate::notch::Visibility::Open,
                 ..NotchState::default()

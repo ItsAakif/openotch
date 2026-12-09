@@ -12,7 +12,7 @@ use std::mem::size_of;
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    VK_LWIN, VK_S, keybd_event,
+    VK_A, VK_B, VK_D, VK_LWIN, VK_N, VK_S, keybd_event,
 };
 
 use super::TaskbarError;
@@ -39,6 +39,55 @@ pub fn open_start_menu() -> Result<(), TaskbarError> {
 /// refused.
 pub fn open_search() -> Result<(), TaskbarError> {
     chord(VK_LWIN, VK_S);
+    Ok(())
+}
+
+/// Open the real Windows Quick Settings surface with Win+A.
+///
+/// This is the same surface the Wi-Fi, volume and battery tray targets use, so
+/// the bar never builds a fake settings flyout of its own.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn open_quick_settings() -> Result<(), TaskbarError> {
+    chord(VK_LWIN, VK_A);
+    Ok(())
+}
+
+/// Open the real Windows notification centre with Win+N.
+///
+/// The clock and the notification affordance both use this entry point.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn open_notification_center() -> Result<(), TaskbarError> {
+    chord(VK_LWIN, VK_N);
+    Ok(())
+}
+
+/// Reveal the hidden notification icons with Win+B.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn show_hidden_icons() -> Result<(), TaskbarError> {
+    chord(VK_LWIN, VK_B);
+    Ok(())
+}
+
+/// Minimize every window and show the desktop with Win+D.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn show_desktop() -> Result<(), TaskbarError> {
+    chord(VK_LWIN, VK_D);
     Ok(())
 }
 

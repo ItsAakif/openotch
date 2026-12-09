@@ -1,4 +1,4 @@
-//! The Nothing calculator: a large Doto value beside five rows of hairline
+//! The Nothing calculator: a large dot-matrix value beside five rows of hairline
 //! squircle keys. Operators are red text and `=` is the one red hairline; no
 //! key takes a fill.
 

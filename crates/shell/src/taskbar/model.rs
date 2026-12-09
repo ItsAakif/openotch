@@ -101,12 +101,14 @@ impl BarApps {
                 "explorer",
                 "File Explorer",
                 false,
+                false,
                 &[(102, "Projects", false), (103, "Downloads", true)],
                 Some(fixture_icon([0xF2, 0xB4, 0x4C])),
             ),
             fixture_entry(
                 "notepad",
                 "Notepad",
+                true,
                 true,
                 &[(101, "Untitled - Notepad", false)],
                 Some(fixture_icon([0x5B, 0xD7, 0xE8])),
@@ -115,6 +117,7 @@ impl BarApps {
                 "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
                 "Calculator",
                 false,
+                false,
                 &[(104, "Calculator", false)],
                 Some(fixture_icon([0x7A, 0xD1, 0x7A])),
             ),
@@ -122,6 +125,7 @@ impl BarApps {
                 "media-player",
                 "Media Player",
                 true,
+                false,
                 &[(105, "Now playing", false)],
                 Some(fixture_icon([0xB9, 0x8A, 0xF0])),
             ),
@@ -129,12 +133,14 @@ impl BarApps {
                 "terminal",
                 "Windows Terminal",
                 false,
+                false,
                 &[(106, "Windows PowerShell", true)],
                 Some(fixture_icon([0x8F, 0xB4, 0xF2])),
             ),
             fixture_entry(
                 "design-review",
                 "Design Review Studio",
+                false,
                 false,
                 &[(107, "Weekly review", false)],
                 None,
@@ -146,6 +152,54 @@ impl BarApps {
             unavailable: None,
         });
         state
+    }
+
+    /// A wider fixture that forces the `...` overflow button: twelve apps when
+    /// the bar fits eight slots.
+    #[must_use]
+    pub fn fixture_overflow() -> Self {
+        let mut state = Self::fixture();
+        let tints = [
+            [0xF2, 0xB4, 0x4C],
+            [0x5B, 0xD7, 0xE8],
+            [0x7A, 0xD1, 0x7A],
+            [0xB9, 0x8A, 0xF0],
+            [0x8F, 0xB4, 0xF2],
+            [0xE8, 0x8A, 0x9A],
+            [0x9A, 0xE8, 0xC8],
+            [0xD7, 0xC8, 0x8A],
+            [0x8A, 0xB9, 0xE8],
+            [0xC8, 0x8A, 0xD7],
+            [0xE8, 0xC8, 0x8A],
+            [0x8A, 0xE8, 0xB4],
+        ];
+        let mut apps = state.snapshot.apps.clone();
+        for offset in 0..6 {
+            let number = offset + 7;
+            let name = format!("Extra App {number}");
+            let id = format!("extra-app-{number}");
+            let title = format!("Window {number}");
+            apps.push(fixture_entry(
+                &id,
+                &name,
+                false,
+                false,
+                &[(200 + offset as i64, title.as_str(), false)],
+                Some(fixture_icon(tints[offset % tints.len()])),
+            ));
+        }
+        state.apply(AppsSnapshot {
+            apps,
+            generated_at: 0,
+            unavailable: None,
+        });
+        state
+    }
+
+    /// The snapshot position that owns the true foreground window, if any.
+    #[must_use]
+    pub fn foreground(&self) -> Option<usize> {
+        self.snapshot.apps.iter().position(|app| app.foreground)
     }
 }
 
@@ -368,6 +422,7 @@ fn fixture_entry(
     id: &str,
     name: &str,
     pinned: bool,
+    foreground: bool,
     windows: &[(i64, &str, bool)],
     icon: Option<IconImage>,
 ) -> AppEntry {
@@ -376,6 +431,7 @@ fn fixture_entry(
         name: String::from(name),
         pinned,
         running: true,
+        foreground,
         windows: windows
             .iter()
             .map(|&(hwnd, title, minimized)| AppWindow {
