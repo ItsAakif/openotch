@@ -8,7 +8,7 @@
 //! work.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, Phase, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Phase, col, el, icon, row, text};
 use openotch_ui::{icons_material, tokens};
 
 use openotch_platform::audio::AudioCommand;
@@ -18,7 +18,7 @@ use openotch_platform::radios::RadioCommand;
 use crate::notch::NotchState;
 
 use super::controls::{percent_from_slider, radio_label};
-use super::{lit_tile, slider_icon_chip, slider_value_chip};
+use super::{lit_tile, slider_glyph, slider_value};
 
 /// The Material Controls body: a fixed capsule pair on the left and the growing
 /// pill/tile column on the right.
@@ -86,6 +86,30 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
     )
 }
 
+/// The ink for the capsule's top value at this fill fraction.
+///
+/// The value sits near the top, so it stays light ink over the dark track until
+/// the accent fill nearly reaches it, then flips to dark ink on the bright fill.
+fn slab_value_ink(state: &NotchState, fraction: f32) -> Color {
+    if fraction.is_finite() && fraction >= tokens::MATERIAL_SLAB_VALUE_INK_FRACTION {
+        state.palette().on_selected
+    } else {
+        state.palette().outline
+    }
+}
+
+/// The ink for the capsule's bottom glyph at this fill fraction.
+///
+/// The glyph sits near the bottom, so a small fill already covers it and it
+/// flips to dark ink early; an empty or near-empty capsule keeps light ink.
+fn slab_glyph_ink(state: &NotchState, fraction: f32) -> Color {
+    if fraction.is_finite() && fraction > tokens::MATERIAL_SLAB_GLYPH_INK_FRACTION {
+        state.palette().on_selected
+    } else {
+        state.palette().outline
+    }
+}
+
 /// The brightness capsule, bound to the real DDC/CI percentage.
 fn brightness_slab(state: &NotchState) -> El {
     if !state.brightness.supported {
@@ -122,16 +146,16 @@ fn brightness_slab(state: &NotchState) -> El {
                 .padding(tokens::CONTROL_SLAB_PADDING)
                 .justify_between()
                 .items_center()
-                .child(slider_value_chip(
-                    state,
+                .child(slider_value(
                     value,
                     "brightness-value",
                     tokens::CONTROL_TILE_TITLE_TEXT,
+                    slab_value_ink(state, fraction),
                 ))
-                .child(slider_icon_chip(
-                    state,
+                .child(slider_glyph(
                     &icons_material::SUN,
                     tokens::CONTROL_SLAB_GLYPH,
+                    slab_glyph_ink(state, fraction),
                 )),
         )
 }
@@ -164,13 +188,17 @@ fn volume_slab(state: &NotchState) -> El {
                 .padding(tokens::CONTROL_SLAB_PADDING)
                 .justify_between()
                 .items_center()
-                .child(slider_value_chip(
-                    state,
+                .child(slider_value(
                     state.audio.volume_label(),
                     "audio-volume",
                     tokens::CONTROL_TILE_TITLE_TEXT,
+                    slab_value_ink(state, fraction),
                 ))
-                .child(slider_icon_chip(state, glyph, tokens::CONTROL_SLAB_GLYPH)),
+                .child(slider_glyph(
+                    glyph,
+                    tokens::CONTROL_SLAB_GLYPH,
+                    slab_glyph_ink(state, fraction),
+                )),
         )
 }
 
@@ -587,4 +615,47 @@ fn power_segment(state: &NotchState, key: &'static str, label: &'static str, sel
                     palette.outline_secondary
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{slab_glyph_ink, slab_value_ink};
+    use crate::notch::NotchState;
+    use openotch_ui::theme::Theme;
+
+    #[test]
+    fn capsule_ink_follows_the_fill_edges() {
+        let state = NotchState {
+            theme: Theme::Material,
+            ..NotchState::default()
+        };
+        let dark = state.palette().on_selected;
+        let light = state.palette().outline;
+
+        assert_eq!(
+            slab_value_ink(&state, 0.84),
+            light,
+            "the top value stays light while the fill is below it"
+        );
+        assert_eq!(
+            slab_value_ink(&state, 0.85),
+            dark,
+            "the top value turns dark once the fill nearly reaches it"
+        );
+        assert_eq!(
+            slab_glyph_ink(&state, 0.15),
+            light,
+            "the bottom glyph is light at a nearly empty fill"
+        );
+        assert_eq!(
+            slab_glyph_ink(&state, 0.16),
+            dark,
+            "the bottom glyph turns dark once the fill covers it"
+        );
+        assert_eq!(
+            slab_glyph_ink(&state, f32::NAN),
+            light,
+            "a non-finite fraction is treated as an empty capsule"
+        );
+    }
 }

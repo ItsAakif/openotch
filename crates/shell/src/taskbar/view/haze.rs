@@ -9,10 +9,10 @@ use openotch_ui::rune::{El, ScrollSpec, col, el, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::{grain, tokens};
 
-use super::super::{BarState, ShellAction};
+use super::super::BarState;
 use super::{
-    active, app_button, clock_column, entry, live_dot, ordered, program_icon, roster_empty,
-    roster_note, system_glyphs, system_target, underline,
+    active, app_button, controls_row, entry, live_dot, ordered, program_icon, roster_empty,
+    roster_note, tray_row, underline,
 };
 
 /// The Haze body.
@@ -30,11 +30,11 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     if bar.grain {
         body = body.child(grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     }
-    body.child(apps_segment(state, bar))
+    body.child(controls_segment(state, bar))
         .child(divider(bar))
-        .child(clock_segment(state, bar))
+        .child(apps_segment(state, bar))
         .child(divider(bar))
-        .child(system_segment(state, bar))
+        .child(tray_segment(state, bar))
 }
 
 /// A 1 pt segment divider.
@@ -103,31 +103,14 @@ fn apps_segment(state: &BarState, bar: &BarTokens) -> El {
         .scroll_x()
 }
 
-/// The date and clock segment.
-fn clock_segment(state: &BarState, bar: &BarTokens) -> El {
-    segment(bar)
-        .px(tokens::BAR_TRAY_PADDING)
-        .gap(tokens::BAR_TRAY_GAP)
-        .child(clock_column(state, bar, false))
+/// The Start, Search and Task View segment.
+fn controls_segment(state: &BarState, bar: &BarTokens) -> El {
+    segment(bar).child(controls_row(state, bar, bar.segment))
 }
 
-/// The Start and Search segment.
-fn system_segment(state: &BarState, bar: &BarTokens) -> El {
-    let (start, search) = system_glyphs(state.theme);
+/// The tray and clock segment.
+fn tray_segment(state: &BarState, bar: &BarTokens) -> El {
     segment(bar)
-        .gap(tokens::BAR_ITEM_GAP)
-        .child(system_target(
-            bar,
-            bar.segment,
-            start,
-            "Start apps",
-            ShellAction::Start,
-        ))
-        .child(system_target(
-            bar,
-            bar.segment,
-            search,
-            "Search files",
-            ShellAction::Search,
-        ))
+        .px(tokens::BAR_TRAY_PADDING)
+        .child(tray_row(state, bar, bar.segment))
 }

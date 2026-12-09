@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(
             element("brightness-value").text_color,
             Some(palette.outline),
-            "the value is light ink on its page-coloured chip"
+            "the value stays light ink over the dark track"
         );
         assert_eq!(element("audio-volume").text_color, Some(palette.outline));
         // The unported Focus tile and the off Bluetooth tile stay honest.

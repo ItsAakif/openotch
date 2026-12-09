@@ -148,6 +148,20 @@ pub const BATTERY: Icon = Icon {
     body: r#"<rect x="3" y="7" width="16" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M21 10.5v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/><rect x="6" y="10" width="7" height="4" rx="1" fill="currentColor"/>"#,
 };
 
+/// Battery charging.
+pub const BATTERY_CHARGING: Icon = Icon {
+    name: "openotch-nothing-battery-charging",
+    view: 24.0,
+    body: r#"<rect x="3" y="7" width="16" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M21 10.5v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/><path d="M12.6 8.5L9.6 12.2h2.3L10.6 15.5l3.6-4.1h-2.3z" fill="currentColor"/>"#,
+};
+
+/// Task View: two overlapping windows.
+pub const TASK_VIEW: Icon = Icon {
+    name: "openotch-nothing-task-view",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="5" width="12" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 18.5h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>"#,
+};
+
 /// CPU.
 pub const CPU: Icon = Icon {
     name: "openotch-nothing-cpu",
@@ -245,6 +259,8 @@ mod tests {
             &MOON,
             &BRIGHTNESS,
             &BATTERY,
+            &BATTERY_CHARGING,
+            &TASK_VIEW,
             &CPU,
             &MEMORY,
             &PIN,

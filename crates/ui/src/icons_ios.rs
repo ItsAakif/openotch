@@ -49,6 +49,21 @@ pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20"
 /// Battery charging: the same battery with one clean bolt inside.
 pub static BATTERY_CHARGING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="18" height="13" rx="3.5"/><path d="M22 10v4"/><path d="M13.6 7.2 9 12.7h3.2L10.4 17l4.9-5.9h-3.2z" fill="currentColor" stroke="none"/></svg>"#;
 
+/// Wi-Fi signal: three arcs and a dot.
+pub static WIFI: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.7a13 13 0 0 1 16.8 0M6.4 12.2a9 9 0 0 1 11.2 0M9.4 15.6a4.5 4.5 0 0 1 5.2 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg>"#;
+
+/// Audio output with one wave.
+pub static VOLUME_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 10a4 4 0 0 1 0 4"/></svg>"#;
+
+/// Audio output with two waves.
+pub static VOLUME_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 9.5a4.5 4.5 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></svg>"#;
+
+/// Muted audio output.
+pub static MUTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>"#;
+
+/// Task View: two overlapping windows.
+pub static TASK_VIEW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="12" height="9.5" rx="2"/><path d="M8.5 18.5h10a2 2 0 0 0 2-2v-7"/></svg>"#;
+
 /// A thumbtack, used to pin one clipboard entry.
 pub static PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8"/><path d="M9.5 4v4l-2 3h9l-2-3V4"/><path d="M12 11v9.5"/></svg>"#;
 
@@ -103,6 +118,16 @@ pub static GEAR_ICON: Icon = icon("openotch-ios-gear", GEAR);
 pub static BATTERY_ICON: Icon = icon("openotch-ios-battery", BATTERY);
 /// The collapsed-bar charging battery icon.
 pub static BATTERY_CHARGING_ICON: Icon = icon("openotch-ios-battery-charging", BATTERY_CHARGING);
+/// The bar tray Wi-Fi icon.
+pub static WIFI_ICON: Icon = icon("openotch-ios-wifi", WIFI);
+/// The bar tray lower-volume icon.
+pub static VOLUME_DOWN_ICON: Icon = icon("openotch-ios-volume-down", VOLUME_DOWN);
+/// The bar tray higher-volume icon.
+pub static VOLUME_UP_ICON: Icon = icon("openotch-ios-volume-up", VOLUME_UP);
+/// The bar tray muted-volume icon.
+pub static MUTE_ICON: Icon = icon("openotch-ios-mute", MUTE);
+/// The bar control Task View icon.
+pub static TASK_VIEW_ICON: Icon = icon("openotch-ios-task-view", TASK_VIEW);
 /// The Calls tab microphone icon.
 pub static MIC_ICON: Icon = icon("openotch-ios-mic", MIC);
 /// The Calls tab camera icon.
@@ -135,6 +160,11 @@ mod tests {
             ("CLOCK", CLOCK),
             ("BATTERY", BATTERY),
             ("BATTERY_CHARGING", BATTERY_CHARGING),
+            ("WIFI", WIFI),
+            ("VOLUME_DOWN", VOLUME_DOWN),
+            ("VOLUME_UP", VOLUME_UP),
+            ("MUTE", MUTE),
+            ("TASK_VIEW", TASK_VIEW),
             ("PIN", PIN),
             ("PLUS", PLUS),
             ("CHEVRON_DOWN", CHEVRON_DOWN),

@@ -9,7 +9,7 @@ use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
-use super::model::BarApps;
+use super::model::{BarApps, BarTray};
 use super::state::State;
 use super::{BarState, view};
 
@@ -42,6 +42,8 @@ fn scene(state: &mut BarState, theme: Theme) {
         tokens::ACCENT_CYAN
     };
     state.apps = BarApps::fixture();
+    state.tray = BarTray::fixture();
+    state.menu = None;
     state.edge_inset = tokens::BAR_BOTTOM_MARGIN;
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");

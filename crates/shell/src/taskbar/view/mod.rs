@@ -7,7 +7,9 @@
 
 use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Cx, El, Icon, SurfaceFit, WindowBackdrop, col, el, icon, text};
+use openotch_ui::rune::{
+    Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
+};
 use openotch_ui::theme::{BarTokens, Theme};
 use openotch_ui::{icons_haze, icons_ios, icons_material, icons_nothing, tokens};
 
@@ -49,17 +51,29 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                     tx.animated();
                 }
             }
+        })
+        .on_press(|s: &mut BarState| s.menu = None)
+        .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
+            s.menu = Some(super::MenuState {
+                x: press.x,
+                y: press.y,
+            });
+            s.hovered = None;
         });
     if let Some(notice) = &state.notice {
         body = body.help(notice.clone());
     }
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .items_center()
         .justify_end()
         .pb(state.edge_inset)
-        .child(body)
+        .child(body);
+    if let Some(menu) = context_menu(state, &bar) {
+        root = root.child(menu);
+    }
+    root
 }
 
 /// The body fill for a glass theme, switching to the thinner acrylic tint when
@@ -72,13 +86,71 @@ pub(super) fn glass_body(bar: &BarTokens, acrylic: bool) -> openotch_ui::rune::C
     }
 }
 
-/// The Start and Search glyphs for the bar's theme.
-pub(super) fn system_glyphs(theme: Theme) -> (&'static Icon, &'static Icon) {
+/// The icons one theme's bar draws.
+pub(super) struct BarGlyphs {
+    pub start: &'static Icon,
+    pub search: &'static Icon,
+    pub task_view: &'static Icon,
+    pub wifi: &'static Icon,
+    pub volume_up: &'static Icon,
+    pub volume_down: &'static Icon,
+    pub mute: &'static Icon,
+    pub battery: &'static Icon,
+    pub battery_charging: &'static Icon,
+    pub bell: &'static Icon,
+}
+
+/// The Start, Search, Task View and tray glyphs for one theme.
+pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
     match theme {
-        Theme::Ios => (&icons_ios::GRID_ICON, &icons_ios::GLOBE_ICON),
-        Theme::Material => (&icons_material::MORE, &icons_material::GLOBE),
-        Theme::Haze => (&icons_haze::MORE, &icons_haze::GLOBE),
-        Theme::Nothing => (&icons_nothing::MORE, &icons_nothing::GLOBE),
+        Theme::Ios => BarGlyphs {
+            start: &icons_ios::GRID_ICON,
+            search: &icons_ios::GLOBE_ICON,
+            task_view: &icons_ios::TASK_VIEW_ICON,
+            wifi: &icons_ios::WIFI_ICON,
+            volume_up: &icons_ios::VOLUME_UP_ICON,
+            volume_down: &icons_ios::VOLUME_DOWN_ICON,
+            mute: &icons_ios::MUTE_ICON,
+            battery: &icons_ios::BATTERY_ICON,
+            battery_charging: &icons_ios::BATTERY_CHARGING_ICON,
+            bell: &icons_ios::BELL_ICON,
+        },
+        Theme::Material => BarGlyphs {
+            start: &icons_material::MORE,
+            search: &icons_material::GLOBE,
+            task_view: &icons_material::TASK_VIEW,
+            wifi: &icons_material::WIFI,
+            volume_up: &icons_material::VOLUME_UP,
+            volume_down: &icons_material::VOLUME_DOWN,
+            mute: &icons_material::MUTE,
+            battery: &icons_material::BATTERY,
+            battery_charging: &icons_material::BATTERY_CHARGING,
+            bell: &icons_material::BELL,
+        },
+        Theme::Haze => BarGlyphs {
+            start: &icons_haze::MORE,
+            search: &icons_haze::GLOBE,
+            task_view: &icons_haze::TASK_VIEW,
+            wifi: &icons_haze::WIFI,
+            volume_up: &icons_haze::VOLUME_UP,
+            volume_down: &icons_haze::VOLUME_DOWN,
+            mute: &icons_haze::MUTE,
+            battery: &icons_haze::BATTERY,
+            battery_charging: &icons_haze::BATTERY_CHARGING,
+            bell: &icons_haze::BELL,
+        },
+        Theme::Nothing => BarGlyphs {
+            start: &icons_nothing::MORE,
+            search: &icons_nothing::GLOBE,
+            task_view: &icons_nothing::TASK_VIEW,
+            wifi: &icons_nothing::WIFI,
+            volume_up: &icons_nothing::VOLUME_UP,
+            volume_down: &icons_nothing::VOLUME_DOWN,
+            mute: &icons_nothing::MUTE,
+            battery: &icons_nothing::BATTERY,
+            battery_charging: &icons_nothing::BATTERY_CHARGING,
+            bell: &icons_nothing::BELL,
+        },
     }
 }
 
@@ -180,6 +252,7 @@ pub(super) fn app_button(
 
 /// Send one activation command to the app worker.
 fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
+    state.menu = None;
     if hwnd == 0 {
         state.notice = Some(String::from("This app has no window to activate"));
         return;
@@ -197,20 +270,27 @@ fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: 
     }
 }
 
-/// A square Start or Search target.
-pub(super) fn system_target(
+/// The stable key for a control or menu action.
+pub(super) const fn shell_key(action: ShellAction) -> &'static str {
+    match action {
+        ShellAction::Start => "bar-start",
+        ShellAction::Search => "bar-search",
+        ShellAction::TaskView => "bar-taskview",
+        ShellAction::TaskManager => "bar-menu-taskmgr",
+        ShellAction::TaskbarSettings => "bar-menu-taskbar",
+    }
+}
+
+/// One 32 pt Start, Search or Task View target.
+pub(super) fn control_target(
     bar: &BarTokens,
-    surface: openotch_ui::rune::Color,
+    surface: Color,
     glyph: &'static Icon,
     label: &'static str,
     action: ShellAction,
 ) -> El {
     el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_SYSTEM_TARGET)
-        .key(if action == ShellAction::Start {
-            "bar-start"
-        } else {
-            "bar-search"
-        })
+        .key(shell_key(action))
         .radius(bar.tile_radius)
         .fill(surface)
         .hit()
@@ -226,8 +306,150 @@ pub(super) fn system_target(
         .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text))
 }
 
+/// The three Windows controls: Start, Search and Task View.
+pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
+    let glyph = glyphs(state.theme);
+    row()
+        .gap(tokens::BAR_ITEM_GAP)
+        .items_center()
+        .child(control_target(
+            bar,
+            surface,
+            glyph.start,
+            "Start apps",
+            ShellAction::Start,
+        ))
+        .child(control_target(
+            bar,
+            surface,
+            glyph.search,
+            "Search files",
+            ShellAction::Search,
+        ))
+        .child(control_target(
+            bar,
+            surface,
+            glyph.task_view,
+            "Task View",
+            ShellAction::TaskView,
+        ))
+}
+
+/// The four read-only tray indicators plus the clock over date.
+pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
+    let glyph = glyphs(state.theme);
+    let tray = &state.tray;
+    let wifi_color = if tray.radios.wifi == Some(true) {
+        bar.text
+    } else {
+        bar.text_secondary
+    };
+    let (volume_glyph, volume_color) = if !tray.audio.available || tray.audio.muted {
+        (glyph.mute, bar.text_secondary)
+    } else if tray.audio.volume_percent >= 50 {
+        (glyph.volume_up, bar.text)
+    } else {
+        (glyph.volume_down, bar.text)
+    };
+    let (battery_glyph, battery_color) = match tray.system.snapshot.battery_percent {
+        Some(_) if tray.system.snapshot.charging == Some(true) => {
+            (glyph.battery_charging, tokens::ACCENT_GREEN)
+        }
+        Some(_) => (glyph.battery, tokens::ACCENT_GREEN),
+        None => (glyph.battery, bar.text_secondary),
+    };
+    let notification_color = if tray.notifications.access
+        == openotch_platform::notifications::NotificationAccess::Allowed
+    {
+        bar.text
+    } else {
+        bar.text_secondary
+    };
+    let mut tray_row = row()
+        .gap(tokens::BAR_ITEM_GAP)
+        .items_center()
+        .child(tray_target(
+            bar,
+            surface,
+            glyph.wifi,
+            tray.wifi_label(),
+            "bar-wifi",
+            wifi_color,
+            None,
+        ))
+        .child(tray_target(
+            bar,
+            surface,
+            volume_glyph,
+            tray.audio_label(),
+            "bar-volume",
+            volume_color,
+            None,
+        ))
+        .child(tray_target(
+            bar,
+            surface,
+            battery_glyph,
+            tray.battery_label(),
+            "bar-battery",
+            battery_color,
+            None,
+        ));
+    let unread = tray.unread_notifications();
+    let dot = (unread > 0).then_some(tokens::ACCENT_RED);
+    tray_row = tray_row.child(tray_target(
+        bar,
+        surface,
+        glyph.bell,
+        tray.notifications_label(),
+        "bar-notifications",
+        notification_color,
+        dot,
+    ));
+    tray_row
+        .gap(tokens::BAR_TRAY_GAP)
+        .child(clock_column(state, bar, state.theme == Theme::Ios))
+}
+
+/// One read-only 32 pt tray indicator, optionally with an unread dot.
+pub(super) fn tray_target(
+    bar: &BarTokens,
+    surface: Color,
+    glyph: &'static Icon,
+    label: String,
+    key: &'static str,
+    color: Color,
+    dot: Option<Color>,
+) -> El {
+    let mut target = el()
+        .size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_SYSTEM_TARGET)
+        .key(key)
+        .radius(bar.tile_radius)
+        .fill(surface)
+        .center()
+        .role("image")
+        .label(label.clone())
+        .help(label)
+        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(color));
+    if let Some(dot) = dot {
+        target = target.child(
+            el().size(tokens::BAR_UNREAD_DOT, tokens::BAR_UNREAD_DOT)
+                .radius(tokens::BAR_UNREAD_DOT / 2.0)
+                .fill(dot)
+                .absolute(
+                    tokens::BAR_SYSTEM_TARGET
+                        - tokens::BAR_UNREAD_DOT
+                        - tokens::BAR_UNREAD_DOT_INSET,
+                    tokens::BAR_UNREAD_DOT_INSET,
+                ),
+        );
+    }
+    target
+}
+
 /// Ask the native shell worker for one action, or name why it is unavailable.
-fn request_shell(state: &mut BarState, action: ShellAction) {
+pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
+    state.menu = None;
     match &state.shell_tx {
         Some(shell_tx) => {
             if shell_tx.send(action).is_err() {
@@ -240,6 +462,62 @@ fn request_shell(state: &mut BarState, action: ShellAction) {
             ));
         }
     }
+}
+
+/// The themed right-click menu above the bar body.
+pub(super) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
+    let menu = state.menu?;
+    let width = tokens::BAR_MENU_WIDTH;
+    let height = tokens::BAR_MENU_ITEM_HEIGHT * 2.0
+        + tokens::BAR_MENU_ITEM_GAP
+        + tokens::BAR_MENU_PADDING * 2.0;
+    let x = (menu.x - width / 2.0).clamp(0.0, (tokens::BAR_WIDTH - width).max(0.0));
+    let y = (menu.y - height - tokens::BAR_MENU_GAP).max(0.0);
+    Some(
+        col()
+            .absolute(x, y)
+            .w(width)
+            .radius(tokens::BAR_MENU_RADIUS)
+            .fill(menu_fill(bar))
+            .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
+            .box_shadow(bar.shadow)
+            .padding(tokens::BAR_MENU_PADDING)
+            .gap(tokens::BAR_MENU_ITEM_GAP)
+            .child(menu_item(bar, "Task Manager", ShellAction::TaskManager))
+            .child(menu_item(
+                bar,
+                "Taskbar settings",
+                ShellAction::TaskbarSettings,
+            )),
+    )
+}
+
+/// The menu surface: the body where it is opaque, the chip where it is not.
+fn menu_fill(bar: &BarTokens) -> Color {
+    if bar.body.a >= 0.5 {
+        bar.body
+    } else {
+        bar.chip
+    }
+}
+
+/// One themed context-menu row.
+fn menu_item(bar: &BarTokens, title: &'static str, action: ShellAction) -> El {
+    row()
+        .h(tokens::BAR_MENU_ITEM_HEIGHT)
+        .w_full()
+        .radius(tokens::CONTROL_RADIUS)
+        .items_center()
+        .px(tokens::BAR_MENU_PADDING * 2.0)
+        .key(shell_key(action))
+        .hit()
+        .role("button")
+        .label_static(title)
+        .focusable(true)
+        .hover(bar.hover)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press(move |s: &mut BarState| request_shell(s, action))
+        .child(text(title).font(tokens::BAR_MENU_TEXT).color(bar.text))
 }
 
 /// The clock plus date column used by every tray.

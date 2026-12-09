@@ -716,7 +716,7 @@ fn taskbar_page_has_the_five_stage_b_rows() {
     );
     assert!(has_text(
         &rt,
-        "A floating bar above the native taskbar, off by default"
+        "Take over the native taskbar and replace it with the floating bar"
     ));
     assert!(has_text(
         &rt,

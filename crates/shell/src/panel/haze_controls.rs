@@ -6,9 +6,9 @@
 //! the grid like the Haze reference. A live tile is the bright accent with ink
 //! content; an off or unavailable tile is a grey raised component with a light
 //! grey glyph, never the accent. A slider fills from its left edge in the accent
-//! over a dark page-and-raised grey; the value and glyph sit in page-coloured
-//! chips with light ink so they read at every percentage. A drag release maps
-//! its horizontal position into one `SetPercent`.
+//! over a dark page-and-raised grey; the value and glyph are drawn directly with
+//! ink chosen from their position over the fill, so they read at every
+//! percentage. A drag release maps its horizontal position into one `SetPercent`.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
@@ -21,7 +21,7 @@ use openotch_platform::radios::RadioCommand;
 use crate::notch::{NotchState, PanelTab};
 
 use super::haze::bevel;
-use super::{slider_icon_chip, slider_value_chip};
+use super::{slider_glyph, slider_value};
 
 /// The ink for a glyph, caption or value drawn on a bright Haze tile.
 const TILE_INK: Color = tokens::PILL_INK;
@@ -116,15 +116,17 @@ fn slider_shell(
     bevel(filled, track_color)
 }
 
-/// The slider's chip row: the glyph on the leading edge and the live value on
-/// the trailing edge, each in a page-coloured chip with light ink so both read
-/// over the dark track and the bright fill.
+/// The slider's content row: the glyph on the leading edge and the live value on
+/// the trailing edge, each drawn directly on the track/fill.
 fn slider_row(
     state: &NotchState,
     glyph: &'static Icon,
     value: String,
     value_key: &'static str,
+    fraction: f32,
 ) -> El {
+    let icon_ink = slider_ink(state, fraction, tokens::HAZE_SLIDER_ICON_INK_FRACTION);
+    let value_ink = slider_ink(state, fraction, tokens::HAZE_SLIDER_VALUE_INK_FRACTION);
     row()
         .absolute(0.0, 0.0)
         .w_full()
@@ -132,13 +134,26 @@ fn slider_row(
         .px(tokens::HAZE_TILE_PADDING)
         .items_center()
         .justify_between()
-        .child(slider_icon_chip(state, glyph, tokens::HAZE_CONTROL_GLYPH))
-        .child(slider_value_chip(
-            state,
+        .child(slider_glyph(glyph, tokens::HAZE_CONTROL_GLYPH, icon_ink))
+        .child(slider_value(
             value,
             value_key,
             tokens::HAZE_SMALL_VALUE_TEXT,
+            value_ink,
         ))
+}
+
+/// The ink for a slider glyph or value at this fill fraction.
+///
+/// Dark ink reads on the bright accent once the fill reaches the element; light
+/// ink reads on the dark track before it does. A non-finite fraction is treated
+/// as empty.
+fn slider_ink(state: &NotchState, fraction: f32, threshold: f32) -> Color {
+    if fraction.is_finite() && fraction > threshold {
+        tokens::PILL_INK
+    } else {
+        state.palette().outline
+    }
 }
 
 /// The real brightness slider, or an honest face when DDC/CI and WMI both
@@ -170,6 +185,7 @@ fn brightness_slider(state: &NotchState) -> El {
             &icons_haze::BRIGHTNESS,
             value,
             "brightness-value",
+            clamp_fraction(fraction),
         ))
 }
 
@@ -243,6 +259,7 @@ fn volume_slider(state: &NotchState) -> El {
             glyph,
             state.audio.volume_label(),
             "audio-volume",
+            clamp_fraction(fraction),
         ))
 }
 
@@ -458,10 +475,44 @@ fn clamp_fraction(fraction: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::tile_ink;
+    use super::{slider_ink, tile_ink};
     use crate::notch::NotchState;
     use openotch_ui::theme::Theme;
     use openotch_ui::tokens;
+
+    #[test]
+    fn slider_ink_flips_when_the_fill_reaches_the_glyph_or_value() {
+        let state = NotchState {
+            theme: Theme::Haze,
+            ..NotchState::default()
+        };
+        let light = state.palette().outline;
+        assert_eq!(
+            slider_ink(&state, 0.05, tokens::HAZE_SLIDER_ICON_INK_FRACTION),
+            light,
+            "the leading glyph is light ink over the dark track"
+        );
+        assert_eq!(
+            slider_ink(&state, 0.11, tokens::HAZE_SLIDER_ICON_INK_FRACTION),
+            tokens::PILL_INK,
+            "the leading glyph turns dark once the fill covers it"
+        );
+        assert_eq!(
+            slider_ink(&state, 0.85, tokens::HAZE_SLIDER_VALUE_INK_FRACTION),
+            light,
+            "the trailing value stays light until the fill nearly reaches it"
+        );
+        assert_eq!(
+            slider_ink(&state, 0.95, tokens::HAZE_SLIDER_VALUE_INK_FRACTION),
+            tokens::PILL_INK,
+            "the trailing value turns dark at the full end of the track"
+        );
+        assert_eq!(
+            slider_ink(&state, f32::NAN, tokens::HAZE_SLIDER_VALUE_INK_FRACTION),
+            light,
+            "a non-finite fraction is treated as an empty track"
+        );
+    }
 
     #[test]
     fn off_haze_tiles_use_the_light_grey_glyph_not_the_accent() {

@@ -4,8 +4,18 @@
 //! roster, uploads each program icon once and draws the deterministic order the
 //! model returns: pinned apps first, then running apps in snapshot order.
 
+use std::sync::mpsc::Sender;
+
+use openotch_platform::audio::{AudioCommand, AudioSnapshot};
+use openotch_platform::notifications::{
+    NotificationAccess, NotificationCommand, NotificationItem, NotificationSnapshot,
+};
+use openotch_platform::radios::{RadioCommand, RadioSnapshot};
+use openotch_platform::system::SystemSnapshot;
 use openotch_platform::taskbar::{AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, IconImage};
 use openotch_ui::rune::Pixels;
+
+use crate::system::SystemState;
 
 /// Longest roster whose program icons are uploaded once. The platform caps the
 /// roster at 48; later entries fall back to a monogram, so the GPU cache stays
@@ -136,6 +146,220 @@ impl BarApps {
             unavailable: None,
         });
         state
+    }
+}
+
+/// The right-click menu's press point in window points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuState {
+    /// Horizontal press point.
+    pub x: f32,
+    /// Vertical press point.
+    pub y: f32,
+}
+
+/// The read-only tray indicators and their worker channels.
+///
+/// The four snapshots are the same values the notch panel reads; the bar never
+/// invents a percentage. A missing endpoint or listener leaves its snapshot in
+/// the honest unavailable state and the view names the reason instead of
+/// drawing a fake value.
+#[derive(Clone)]
+pub struct BarTray {
+    /// Wi-Fi and Bluetooth radio state.
+    pub radios: RadioSnapshot,
+    /// Output volume and mute state.
+    pub audio: AudioSnapshot,
+    /// CPU, memory and battery sample.
+    pub system: SystemState,
+    /// Toast notification history and listener access.
+    pub notifications: NotificationSnapshot,
+    /// Requests an audio refresh while the bar is visible.
+    pub audio_tx: Option<Sender<AudioCommand>>,
+    /// Requests a radio refresh while the bar is visible.
+    pub radios_tx: Option<Sender<RadioCommand>>,
+    /// Requests a notification refresh while the bar is visible.
+    pub notifications_tx: Option<Sender<NotificationCommand>>,
+    /// Whether this showing has already asked the workers once.
+    pub requested: bool,
+}
+
+impl Default for BarTray {
+    fn default() -> Self {
+        Self {
+            radios: RadioSnapshot::empty(),
+            audio: AudioSnapshot::unavailable(),
+            system: SystemState::default(),
+            notifications: NotificationSnapshot::empty(),
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            requested: false,
+        }
+    }
+}
+
+impl BarTray {
+    /// Ask every live worker once and sample the machine.
+    ///
+    /// Returns whether the synchronous battery sample changed a visible value;
+    /// worker snapshots wake the view themselves. A stopped worker leaves the
+    /// loud state at its honest unavailable value.
+    pub fn request_refresh(&mut self) -> bool {
+        let mut changed = self.system.sample();
+        if let Some(tx) = &self.audio_tx
+            && tx.send(AudioCommand::Refresh).is_err()
+        {
+            self.audio = AudioSnapshot::unavailable();
+            changed = true;
+        }
+        if let Some(tx) = &self.radios_tx
+            && tx.send(RadioCommand::Refresh).is_err()
+        {
+            self.radios = RadioSnapshot::empty();
+            changed = true;
+        }
+        if let Some(tx) = &self.notifications_tx
+            && tx.send(NotificationCommand::Refresh).is_err()
+        {
+            self.notifications = NotificationSnapshot::empty();
+            changed = true;
+        }
+        changed
+    }
+
+    /// The number of toasts that count as unread for the dot.
+    ///
+    /// A listener without access has no rows and therefore no dot; the caller
+    /// still shows the bell in its unavailable tone.
+    #[must_use]
+    pub fn unread_notifications(&self) -> usize {
+        if self.notifications.access == NotificationAccess::Allowed {
+            self.notifications.items.len()
+        } else {
+            0
+        }
+    }
+
+    /// The Wi-Fi tray label.
+    #[must_use]
+    pub fn wifi_label(&self) -> String {
+        match self.radios.wifi {
+            Some(true) => String::from("Wi-Fi on"),
+            Some(false) => String::from("Wi-Fi off"),
+            None => String::from("Wi-Fi unavailable"),
+        }
+    }
+
+    /// The output-volume tray label.
+    #[must_use]
+    pub fn audio_label(&self) -> String {
+        if !self.audio.available {
+            String::from("Volume unavailable")
+        } else if self.audio.muted {
+            String::from("Volume muted")
+        } else {
+            format!("Volume {} percent", self.audio.volume_percent)
+        }
+    }
+
+    /// The battery tray label, including the charging suffix.
+    #[must_use]
+    pub fn battery_label(&self) -> String {
+        match (
+            self.system.snapshot.battery_percent,
+            self.system.snapshot.charging,
+        ) {
+            (Some(percent), Some(true)) => format!("Battery {percent} percent, charging"),
+            (Some(percent), _) => format!("Battery {percent} percent"),
+            (None, Some(true)) => String::from("Battery charging"),
+            (None, _) => String::from("Battery unavailable"),
+        }
+    }
+
+    /// The notifications tray label.
+    #[must_use]
+    pub fn notifications_label(&self) -> String {
+        if self.notifications.access != NotificationAccess::Allowed {
+            return String::from("Notifications unavailable");
+        }
+        match self.unread_notifications() {
+            0 => String::from("No unread notifications"),
+            count => format!("{count} unread notifications"),
+        }
+    }
+
+    /// The most specific honest reason a tray port is unavailable.
+    #[must_use]
+    pub fn reason(&self) -> Option<&str> {
+        if let Some(reason) = self.radios.reason.as_deref() {
+            return Some(reason);
+        }
+        if !self.audio.available {
+            return Some("The default output endpoint is unavailable");
+        }
+        if self.system.snapshot.battery_percent.is_none() && self.system.snapshot.charging.is_none()
+        {
+            return Some("Windows reports no battery on this machine");
+        }
+        self.notifications.reason.as_deref()
+    }
+
+    /// The deterministic fixture shared by the four headless scenes.
+    #[must_use]
+    pub fn fixture() -> Self {
+        Self {
+            radios: RadioSnapshot {
+                wifi: Some(true),
+                bluetooth: Some(true),
+                reason: None,
+            },
+            audio: AudioSnapshot {
+                volume_percent: 62,
+                muted: false,
+                available: true,
+            },
+            system: SystemState {
+                snapshot: SystemSnapshot {
+                    cpu_percent: 12.0,
+                    memory_used_bytes: 0,
+                    memory_total_bytes: 0,
+                    battery_percent: Some(87),
+                    charging: Some(true),
+                },
+                ..SystemState::default()
+            },
+            notifications: NotificationSnapshot {
+                access: NotificationAccess::Allowed,
+                items: vec![
+                    fixture_notification(
+                        2,
+                        "Design review",
+                        "Weekly review starts in 10 minutes",
+                        41,
+                    ),
+                    fixture_notification(1, "Downloads", "Windows Terminal finished copying", 8),
+                ],
+                reason: None,
+            },
+            ..Self::default()
+        }
+    }
+}
+
+/// One deterministic toast fixture.
+fn fixture_notification(id: u32, app: &str, title: &str, minute: u8) -> NotificationItem {
+    NotificationItem {
+        id,
+        app_id: String::from(app),
+        app_name: String::from(app),
+        title: String::from(title),
+        detail: String::new(),
+        created_unix_secs: 0,
+        age_secs: 0,
+        clock_hour: 9,
+        clock_minute: minute,
+        icon: None,
     }
 }
 

@@ -17,6 +17,11 @@ mod shell_integration;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use openotch_platform::audio::AudioSnapshot;
+use openotch_platform::notifications::NotificationSnapshot;
+use openotch_platform::radios::RadioSnapshot;
 
 use openotch_platform::instance;
 use openotch_platform::{
@@ -46,12 +51,30 @@ const SETTINGS_FLAG: &str = "--settings";
 const TASKBAR_FLAG: &str = "--taskbar";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
+/// Reveal the native taskbar without reading settings, taking the single
+/// instance lock or creating a GPU window.
+const RESTORE_TASKBAR_FLAG: &str = "--restore-taskbar";
 /// Write a JSON app snapshot and exit without a window (Stage A evidence).
 const APPS_DUMP_FLAG: &str = "--apps-dump";
 /// Per-session named mutex that makes a second live launch exit immediately.
 const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
 
 fn main() {
+    // The kill switch runs before the single-instance lock, settings, the GPU
+    // and every shell integration. It never reads the bar setting.
+    if std::env::args().any(|arg| arg == RESTORE_TASKBAR_FLAG) {
+        match taskbar::takeover::restore() {
+            Ok(()) => {}
+            Err(error) => {
+                eprintln!(
+                    "openotch: --restore-taskbar failed: {error}. The backup is kept for a retry."
+                );
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    taskbar::takeover::install_panic_restore();
     // `--apps-dump` is a headless evidence verb: it enumerates on the taskbar
     // worker thread, prints JSON and never creates a window, tray or worker.
     if std::env::args().any(|arg| arg == APPS_DUMP_FLAG) {
@@ -109,6 +132,9 @@ fn main() {
     } else {
         live_settings(island, taskbar_at_launch)
     };
+    // A normal return or an unwinding panic runs the verified restore. A hard
+    // abort bypasses this; `--restore-taskbar` is the safety net.
+    let _takeover_guard = taskbar::takeover::ExitGuard::install();
     run_windows_with(RunOptions { accessory: true }, move |displays| {
         let Some(display) = displays
             .iter()
@@ -208,17 +234,117 @@ fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
         .name(String::from("openotch-bar-shell"))
         .spawn(move || {
             for action in actions {
-                let argument = match action {
-                    bar::ShellAction::Start => "shell:AppsFolder",
-                    bar::ShellAction::Search => "search-ms:",
+                let result = match action {
+                    bar::ShellAction::Start => {
+                        Command::new("explorer.exe").arg("shell:AppsFolder").spawn()
+                    }
+                    bar::ShellAction::Search => {
+                        Command::new("explorer.exe").arg("search-ms:").spawn()
+                    }
+                    bar::ShellAction::TaskView => Command::new("explorer.exe")
+                        .arg("shell:::{3080F90E-D7AD-11D9-BD98-0000947B0257}")
+                        .spawn(),
+                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe").spawn(),
+                    bar::ShellAction::TaskbarSettings => Command::new("explorer.exe")
+                        .arg("ms-settings:taskbar")
+                        .spawn(),
                 };
-                if let Err(error) = Command::new("explorer.exe").arg(argument).spawn() {
-                    eprintln!("openotch: could not open the native shell: {error}");
+                if let Err(error) = result {
+                    eprintln!("openotch: could not open the native shell surface: {error}");
                 }
             }
         });
     if let Err(error) = spawned {
         eprintln!("openotch: bar shell thread unavailable: {error}");
+    }
+}
+
+/// Run one blocking takeover step on a short worker.
+///
+/// The file write and the Win32 calls stay off the UI thread; the caller waits
+/// at most three seconds so a hung shell cannot freeze the frame loop forever.
+fn takeover_on_worker(
+    name: &'static str,
+    operation: fn() -> Result<(), taskbar::takeover::TakeoverError>,
+) -> Result<(), taskbar::takeover::TakeoverError> {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name(String::from(name))
+        .spawn(move || {
+            let _ = tx.send(operation());
+        });
+    if spawned.is_err() {
+        return Err(taskbar::takeover::TakeoverError::Timeout);
+    }
+    match rx.recv_timeout(Duration::from_secs(3)) {
+        Ok(result) => result,
+        Err(_) => Err(taskbar::takeover::TakeoverError::Timeout),
+    }
+}
+
+/// Enter takeover, off the UI thread.
+fn takeover_enable() -> Result<(), taskbar::takeover::TakeoverError> {
+    takeover_on_worker("openotch-takeover-on", taskbar::takeover::enable)
+}
+
+/// Restore the native taskbar, off the UI thread.
+fn takeover_restore() -> Result<(), taskbar::takeover::TakeoverError> {
+    takeover_on_worker("openotch-takeover-off", taskbar::takeover::restore)
+}
+
+/// Normalize a taskbar left hidden by an earlier crash before this launch.
+fn restore_stale_taskbar() {
+    if taskbar::takeover::has_backup()
+        && let Err(error) = takeover_restore()
+    {
+        eprintln!(
+            "openotch: a stale taskbar takeover could not be restored: {error}. Run `openotch --restore-taskbar`."
+        );
+    }
+}
+
+/// Forward audio snapshots to the floating bar's tray.
+fn install_bar_audio(overlay: OverlayHandle<bar::BarState>, snapshots: Receiver<AudioSnapshot>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-audio"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |state, _| state.tray.audio = snapshot);
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar audio thread unavailable: {error}");
+    }
+}
+
+/// Forward radio snapshots to the floating bar's tray.
+fn install_bar_radios(overlay: OverlayHandle<bar::BarState>, snapshots: Receiver<RadioSnapshot>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-radios"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |state, _| state.tray.radios = snapshot);
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar radio thread unavailable: {error}");
+    }
+}
+
+/// Forward notification snapshots to the floating bar's tray.
+fn install_bar_notifications(
+    overlay: OverlayHandle<bar::BarState>,
+    snapshots: Receiver<NotificationSnapshot>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-notifications"))
+        .spawn(move || {
+            for snapshot in snapshots {
+                overlay.update(move |state, _| state.tray.notifications = snapshot);
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar notifications thread unavailable: {error}");
     }
 }
 
@@ -325,6 +451,14 @@ impl LiveTaskbarWriter {
             return;
         }
 
+        // Real takeover: hide the native shell first. A refusal shows no bar,
+        // because two taskbars are worse than an honest failure.
+        if let Err(error) = takeover_enable() {
+            eprintln!(
+                "openotch: taskbar takeover unavailable: {error}; the floating bar was not shown"
+            );
+            return;
+        }
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -334,6 +468,34 @@ impl LiveTaskbarWriter {
         };
         let (shell_tx, shell_rx) = mpsc::channel();
         install_bar_shell(shell_rx);
+        let (audio_tx, audio_rx) = match audio::AudioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar audio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        let (radios_tx, radios_rx) = match radios::RadioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar radio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        let (notifications_tx, notifications_rx) = match notifications::NotificationService::start()
+        {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar notification worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        let tray = bar::BarTray {
+            audio_tx,
+            radios_tx,
+            notifications_tx,
+            ..bar::BarTray::default()
+        };
         let state = bar::BarState {
             visibility: if prefs.auto_hide {
                 bar::State::Peek
@@ -347,6 +509,7 @@ impl LiveTaskbarWriter {
             acrylic: prefs.acrylic,
             apps_tx,
             shell_tx: Some(shell_tx),
+            tray,
             ..bar::BarState::default()
         };
         // The bar never takes keys and only its marked regions take the pointer,
@@ -371,7 +534,7 @@ impl LiveTaskbarWriter {
         let overlay = self.app.overlay(move || {
             let mut configured = OverlaySpec::new(
                 "OpenotchBar",
-                (tokens::BAR_WIDTH, tokens::BAR_MAX_HEIGHT),
+                (tokens::BAR_WIDTH, tokens::BAR_WINDOW_HEIGHT),
                 bar::view,
             )
             .options(options)
@@ -387,6 +550,15 @@ impl LiveTaskbarWriter {
         if let Some(events) = apps_rx {
             install_bar_apps(overlay.clone(), events);
         }
+        if let Some(snapshots) = audio_rx {
+            install_bar_audio(overlay.clone(), snapshots);
+        }
+        if let Some(snapshots) = radios_rx {
+            install_bar_radios(overlay.clone(), snapshots);
+        }
+        if let Some(snapshots) = notifications_rx {
+            install_bar_notifications(overlay.clone(), snapshots);
+        }
         overlay.show();
         *slot = Some(overlay);
         drop(slot);
@@ -395,10 +567,26 @@ impl LiveTaskbarWriter {
         }
     }
 
-    /// Close the overlay and remove its work area; re-enabling creates it again.
+    /// Restore the native taskbar, then close the overlay and remove its work area.
     fn hide(&self) {
-        let overlay = self.overlay().take();
-        if let Some(overlay) = overlay {
+        // Restore the native taskbar before closing our surface. If it fails,
+        // keep the floating bar on screen: one working bar is better than two
+        // hidden ones, and the backup stays for a retry or the kill switch.
+        if let Err(error) = takeover_restore() {
+            eprintln!(
+                "openotch: could not restore the native taskbar: {error}. The floating bar stays visible; run `openotch --restore-taskbar`."
+            );
+            if let Some(overlay) = self.overlay().as_ref() {
+                overlay.update(|state, _| {
+                    state.notice = Some(String::from(
+                        "The native taskbar could not be restored. Run openotch --restore-taskbar.",
+                    ));
+                });
+                overlay.show();
+            }
+            return;
+        }
+        if let Some(overlay) = self.overlay().take() {
             overlay.close();
         }
         self.spawn_reservation(false, None);
@@ -495,6 +683,13 @@ impl TaskbarWriter for LiveTaskbarWriter {
     fn shutdown(&self) {
         if let Some(overlay) = self.overlay().take() {
             overlay.close();
+        }
+        // Reveal the native shell first; the reserved strip goes after it so
+        // quitting never leaves a work-area gap with neither bar.
+        if let Err(error) = takeover_restore() {
+            eprintln!(
+                "openotch: could not restore the native taskbar on quit: {error}. Run `openotch --restore-taskbar`."
+            );
         }
         // Release synchronously so quitting never leaves the taskbar shifted.
         if let Err(error) = appbar::set_reserved(
@@ -766,6 +961,11 @@ fn live_window(
     // The bar shares the notch's display choice; the clone survives the notch
     // overlay's move of its own target.
     let bar_display = display_target.clone();
+
+    // A crash can leave the native taskbar hidden with a backup file. Reveal it
+    // before this run decides whether to take over again, so enabling always
+    // starts from a known visible baseline.
+    restore_stale_taskbar();
 
     // The reservation is live-only: headless exports never touch the work area.
     // A failure is logged and leaves the work area untouched.

@@ -251,7 +251,7 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "taskbar-enable",
         title: "Enable taskbar",
-        description: "A floating bar above the native taskbar, off by default",
+        description: "Take over the native taskbar and replace it with the floating bar",
         synonyms: &["taskbar", "bar", "enable", "floating", "augment"],
         keywords: &["taskbar", "window"],
     },

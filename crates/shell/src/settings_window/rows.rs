@@ -636,7 +636,7 @@ pub(super) fn taskbar_enable_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "taskbar-enable",
         "Enable taskbar",
-        "A floating bar above the native taskbar, off by default",
+        "Take over the native taskbar and replace it with the floating bar",
         components::switch(
             "taskbar-enable-toggle",
             "Enable taskbar",

@@ -22,19 +22,27 @@ mod state;
 mod tests;
 mod view;
 
-pub use model::BarApps;
+pub use model::{BarApps, BarTray, MenuState};
 pub use scenes::app_spec;
 pub use state::{Event, State, step};
 pub use view::view;
 
-/// A native shell action the bar can ask for; Start opens the app list and
-/// Search opens the native search surface.
+/// A native shell action the bar can ask for.
+///
+/// The bar shows the native shells; it never builds a Start menu, a search
+/// index or a Task View of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAction {
     /// The native shell's app folder (the Start affordance).
     Start,
     /// The native shell's search surface.
     Search,
+    /// The native Task View surface.
+    TaskView,
+    /// Windows Task Manager.
+    TaskManager,
+    /// Settings > Personalization > Taskbar.
+    TaskbarSettings,
 }
 
 /// Everything the bar view and poll read.
@@ -54,10 +62,15 @@ pub struct BarState {
     pub acrylic: bool,
     /// The app roster and uploaded icons.
     pub apps: BarApps,
+    /// The read-only tray snapshots and their workers.
+    pub tray: BarTray,
     /// Forwards refresh and activation commands to the app worker.
     pub apps_tx: Option<SyncSender<AppsCommand>>,
-    /// Forwards Start/Search to the native shell worker.
+    /// Forwards Start/Search/Task View and the context-menu actions to the
+    /// native shell worker.
     pub shell_tx: Option<Sender<ShellAction>>,
+    /// The open right-click menu's press point, if any.
+    pub menu: Option<MenuState>,
     /// The 12-hour clock label.
     pub clock_label: String,
     /// The same time with an AM/PM suffix for the iOS tray.
@@ -86,8 +99,10 @@ impl Default for BarState {
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
+            tray: BarTray::default(),
             apps_tx: None,
             shell_tx: None,
+            menu: None,
             clock_label: String::from("9:41"),
             clock_ampm: String::from("9:41 AM"),
             date_label: String::from("Sunday, December 6"),
@@ -140,15 +155,23 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
     }
     if !state.visible() {
         // A hidden bar arms no wake and forgets the last showing, so the next
-        // show asks the worker exactly once more.
+        // show asks the workers exactly once more.
         state.apps.requested = false;
+        state.tray.requested = false;
         state.hovered = None;
+        state.menu = None;
         return false;
     }
     let (hour, minute, second) = clock::now_hms();
     let mut changed = state.set_clock(hour, minute);
     if changed {
         state.date_label = clock::today_label();
+    }
+    // The tray is read once on the first showing and again when the minute
+    // changes; it never adds a per-second wake.
+    if !state.tray.requested || changed {
+        state.tray.requested = true;
+        changed |= state.tray.request_refresh();
     }
     if !state.apps.requested {
         state.apps.requested = true;

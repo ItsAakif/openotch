@@ -217,7 +217,8 @@ pub const TRACK: Color = Color {
 ///
 /// The empty half of a slider reads as a dark grey component, not a pale tint
 /// of the accent: the bright fill stays the only accent-coloured half. The value
-/// and glyph sit in page-coloured chips, so they read over track and fill alike.
+/// and glyph are drawn directly with per-position ink, dark on the bright fill
+/// and light on the dark track.
 pub const SLIDER_TRACK_RAISED_MIX: f32 = 0.55;
 
 /// Corner radius of the small page-coloured chip carrying a slider value or glyph.
@@ -1222,6 +1223,10 @@ pub const MATERIAL_SLAB_WIDTH: f32 = 73.0;
 pub const MATERIAL_SLAB_GAP: f32 = 18.0;
 /// Corner radius of a tall Material slab: a full capsule at 73 pt wide.
 pub const MATERIAL_TALL_SLAB_RADIUS: f32 = MATERIAL_SLAB_WIDTH / 2.0;
+/// Fill fraction at which the top Material slab value flips to dark ink.
+pub const MATERIAL_SLAB_VALUE_INK_FRACTION: f32 = 0.85;
+/// Fill fraction at which the bottom Material slab glyph flips to dark ink.
+pub const MATERIAL_SLAB_GLYPH_INK_FRACTION: f32 = 0.15;
 /// Height of one wide Material Wi-Fi/Bluetooth pill in points.
 pub const MATERIAL_PILL_HEIGHT: f32 = 60.0;
 /// Horizontal inset inside a wide Material pill in points.
@@ -1439,6 +1444,10 @@ pub const HAZE_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 650.0).mono();
 pub const HAZE_VALUE_TEXT: TextStyle = TextStyle::new(22.0, 650.0).mono();
 /// Haze compact numeric value: 13 pt / 650 mono.
 pub const HAZE_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(13.0, 650.0).mono();
+/// Fill fraction at which the leading Haze slider glyph flips to dark ink.
+pub const HAZE_SLIDER_ICON_INK_FRACTION: f32 = 0.10;
+/// Fill fraction at which the trailing Haze slider value flips to dark ink.
+pub const HAZE_SLIDER_VALUE_INK_FRACTION: f32 = 0.90;
 /// Haze icon-tile state caption: 9 pt / 650 mono, so On/Off and readouts align.
 pub const HAZE_TILE_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 650.0).mono();
 
@@ -1645,8 +1654,9 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 pub const BAR_WIDTH: f32 = 720.0;
 /// Tallest body across the four themes; the overlay is created at this size.
 pub const BAR_MAX_HEIGHT: f32 = 52.0;
-/// Distance from the work-area bottom edge to the floating body.
-pub const BAR_BOTTOM_MARGIN: f32 = 10.0;
+/// Distance from the work-area bottom edge to the floating body. Takeover puts
+/// the bar on the native taskbar's edge, so its live margin is flush.
+pub const BAR_BOTTOM_MARGIN: f32 = 0.0;
 /// Inner gutter of a bar body or a nested segment.
 pub const BAR_PADDING: f32 = 6.0;
 /// Gap between the bar's pill clusters.
@@ -1721,10 +1731,32 @@ pub const BAR_NOTHING_ICON: f32 = 24.0;
 /// Monogram fallback radius as a fraction of the icon slot.
 pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
 
-/// The system glyph size in a bar target (Start, Search).
+/// The glyph size in a control or tray target.
 pub const BAR_SYSTEM_GLYPH: f32 = 18.0;
-/// Width of one system target.
-pub const BAR_SYSTEM_TARGET: f32 = 36.0;
+/// Width of one Start, Search, Task View or tray target.
+pub const BAR_SYSTEM_TARGET: f32 = 32.0;
+/// Diameter of the notifications unread dot.
+pub const BAR_UNREAD_DOT: f32 = 6.0;
+/// Inset of the unread dot from the tray target's top-right corner.
+pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
+/// Widest app strip before it scrolls now that controls and the tray share the body.
+pub const BAR_APPS_MAX_WIDTH: f32 = 300.0;
+/// Live overlay height: the bar body plus room for the context menu above it.
+pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + 96.0;
+/// Context-menu width.
+pub const BAR_MENU_WIDTH: f32 = 188.0;
+/// Context-menu item height.
+pub const BAR_MENU_ITEM_HEIGHT: f32 = 34.0;
+/// Gap between two context-menu items.
+pub const BAR_MENU_ITEM_GAP: f32 = 2.0;
+/// Context-menu outer padding.
+pub const BAR_MENU_PADDING: f32 = 4.0;
+/// Context-menu gap above the bar body.
+pub const BAR_MENU_GAP: f32 = 8.0;
+/// Context-menu corner radius.
+pub const BAR_MENU_RADIUS: f32 = 12.0;
+/// Context-menu item text.
+pub const BAR_MENU_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 
 /// iOS glass body: `#0B0B0C` at 74% over the desktop, no blur.
 pub const BAR_GLASS_BODY: Color = Color {
@@ -1756,8 +1788,6 @@ pub const BAR_TRAY_PADDING: f32 = 12.0;
 pub const BAR_TRAY_GAP: f32 = 10.0;
 /// Inner padding of a nested Material pill.
 pub const BAR_NESTED_PADDING: f32 = 4.0;
-/// Widest app strip before it scrolls.
-pub const BAR_APPS_MAX_WIDTH: f32 = 460.0;
 /// Smallest gap between a pinned group and the running group.
 pub const BAR_PINNED_DIVIDER_HEIGHT: f32 = 20.0;
 /// iOS glass raised fill (app target): the Black raised at 80%.

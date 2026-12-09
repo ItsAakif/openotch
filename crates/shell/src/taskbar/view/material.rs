@@ -8,10 +8,10 @@ use openotch_ui::rune::{El, ScrollSpec, el, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
 
-use super::super::{BarState, ShellAction};
+use super::super::BarState;
 use super::{
-    app_button, clock_column, entry, ordered, program_icon, roster_empty, roster_note,
-    system_glyphs, system_target, underline,
+    app_button, controls_row, entry, ordered, program_icon, roster_empty, roster_note, tray_row,
+    underline,
 };
 
 /// The Material body.
@@ -44,26 +44,11 @@ fn pill(bar: &BarTokens) -> El {
         .items_center()
 }
 
-/// The left system pill.
+/// The left system pill: Start, Search and Task View.
 fn system_pill(state: &BarState, bar: &BarTokens) -> El {
-    let (start, search) = system_glyphs(state.theme);
     pill(bar)
         .px(tokens::BAR_NESTED_PADDING)
-        .gap(tokens::BAR_ITEM_GAP)
-        .child(system_target(
-            bar,
-            bar.hover,
-            start,
-            "Start apps",
-            ShellAction::Start,
-        ))
-        .child(system_target(
-            bar,
-            bar.hover,
-            search,
-            "Search files",
-            ShellAction::Search,
-        ))
+        .child(controls_row(state, bar, bar.hover))
 }
 
 /// The centre app pill, pinned-first and horizontally scrollable.
@@ -118,10 +103,9 @@ fn apps_pill(state: &BarState, bar: &BarTokens) -> El {
         .scroll_x()
 }
 
-/// The right tray pill: clock and date on the tonal surface.
+/// The right tray pill: Wi-Fi, volume, battery, notifications, clock and date.
 fn tray_pill(state: &BarState, bar: &BarTokens) -> El {
     pill(bar)
         .px(tokens::BAR_TRAY_PADDING)
-        .gap(tokens::BAR_TRAY_GAP)
-        .child(clock_column(state, bar, false))
+        .child(tray_row(state, bar, bar.segment))
 }

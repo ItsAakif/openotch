@@ -147,6 +147,20 @@ pub const BATTERY: Icon = Icon {
     body: r#"<rect x="2.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="21" y="10" width="2" height="4" fill="currentColor"/><rect x="5.5" y="9" width="8" height="6" rx="1" fill="currentColor"/>"#,
 };
 
+/// Battery charging.
+pub const BATTERY_CHARGING: Icon = Icon {
+    name: "openotch-haze-battery-charging",
+    view: 24.0,
+    body: r#"<rect x="2.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="21" y="10" width="2" height="4" fill="currentColor"/><path d="M12.6 8L9.5 12.2h2.4L10.8 16l3.7-4.4h-2.4z" fill="currentColor"/>"#,
+};
+
+/// Task View: two overlapping windows.
+pub const TASK_VIEW: Icon = Icon {
+    name: "openotch-haze-task-view",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="5" width="12" height="9.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 18.5h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"/>"#,
+};
+
 /// CPU.
 pub const CPU: Icon = Icon {
     name: "openotch-haze-cpu",

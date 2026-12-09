@@ -208,7 +208,7 @@ fn material_off_radios_use_the_grey_component_not_the_accent() {
 }
 
 #[test]
-fn material_capsule_values_use_light_ink_on_their_page_chip() {
+fn material_capsule_values_use_light_ink_over_the_track() {
     let state = NotchState {
         visibility: Visibility::Open,
         theme: Theme::Material,
@@ -233,12 +233,12 @@ fn material_capsule_values_use_light_ink_on_their_page_chip() {
     assert_eq!(
         element(&rt, "brightness-value").text_color,
         Some(light),
-        "the brightness value reads on its page-coloured chip"
+        "the brightness value reads light ink over the dark track"
     );
     assert_eq!(
         element(&rt, "audio-volume").text_color,
         Some(light),
-        "the volume value reads on its page-coloured chip"
+        "the volume value reads light ink over the dark track"
     );
 }
 

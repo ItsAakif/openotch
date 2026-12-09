@@ -68,36 +68,26 @@ pub(super) fn lit_tile(tile: El, base: Color) -> El {
         .continuous_corners()
 }
 
-/// The page-coloured chip that carries a slider value or glyph over track/fill.
+/// The transparent slot that keeps a slider value or glyph in its old position.
 ///
-/// The fill is the page surface, never the accent or the raised track, so the
-/// light ink keeps the same contrast whether the slider is full or empty.
-pub(super) fn slider_chip(state: &NotchState) -> El {
+/// The page-coloured chip is gone: the slot keeps the same height and padding so
+/// the value and glyph lay out exactly as before, but the ink is drawn directly
+/// over the track or the bright fill.
+pub(super) fn slider_slot() -> El {
     el().h(tokens::SLIDER_CHIP_HEIGHT)
         .px(tokens::SLIDER_CHIP_PADDING)
         .radius(tokens::SLIDER_CHIP_RADIUS)
-        .fill(state.palette().surface)
         .center()
 }
 
-/// A slider value in its page-coloured chip, with the theme's light outline ink.
-pub(super) fn slider_value_chip(
-    state: &NotchState,
-    value: String,
-    key: &'static str,
-    font: TextStyle,
-) -> El {
-    slider_chip(state).child(
-        text(value)
-            .key(key)
-            .font(font)
-            .color(state.palette().outline),
-    )
+/// A slider value drawn directly over the track/fill with caller-chosen ink.
+pub(super) fn slider_value(value: String, key: &'static str, font: TextStyle, ink: Color) -> El {
+    slider_slot().child(text(value).key(key).font(font).color(ink))
 }
 
-/// A slider glyph in the same page-coloured chip, using the light outline ink.
-pub(super) fn slider_icon_chip(state: &NotchState, glyph: &'static Icon, size: f32) -> El {
-    slider_chip(state).child(icon(glyph, size).color(state.palette().outline))
+/// A slider glyph drawn directly over the track/fill with caller-chosen ink.
+pub(super) fn slider_glyph(glyph: &'static Icon, size: f32, ink: Color) -> El {
+    slider_slot().child(icon(glyph, size).color(ink))
 }
 
 /// The open Media tab's artwork bleed, drawn behind the rail and content.

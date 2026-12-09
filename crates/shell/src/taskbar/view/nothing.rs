@@ -5,74 +5,32 @@
 //! painted) and the live app carries the single red dot. Red never appears as
 //! decoration.
 
-use openotch_ui::rune::{El, Icon, ScrollSpec, el, icon, row, text};
+use openotch_ui::rune::{El, ScrollSpec, el, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
 
-use super::super::{BarState, ShellAction};
+use super::super::BarState;
 use super::{
-    active, app_button, clock_column, entry, live_dot, ordered, program_icon, roster_empty,
-    roster_note, system_glyphs,
+    active, app_button, controls_row, entry, live_dot, ordered, program_icon, roster_empty,
+    roster_note, tray_row,
 };
 
-/// The Nothing body: a row of independent chips.
+/// The Nothing body: controls, the app dock, then one tray chip.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
-    let (start, search) = system_glyphs(state.theme);
-    let mut row = row()
+    row()
         .h(bar.height)
         .gap(tokens::BAR_ITEM_GAP)
         .items_center()
-        .child(system_chip(bar, start, "Start apps", ShellAction::Start));
-    row = row.child(apps_strip(state, bar));
-    row.child(clock_chip(state, bar)).child(system_chip(
-        bar,
-        search,
-        "Search files",
-        ShellAction::Search,
-    ))
-}
-
-/// One 36 x 32 black system chip.
-fn system_chip(
-    bar: &BarTokens,
-    glyph: &'static Icon,
-    label: &'static str,
-    action: ShellAction,
-) -> El {
-    el().w(tokens::BAR_SYSTEM_TARGET)
-        .h(bar.tile_size)
-        .key(if action == ShellAction::Start {
-            "bar-start"
-        } else {
-            "bar-search"
-        })
-        .radius(bar.tile_radius)
-        .fill(bar.chip)
-        .hit()
-        .center()
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .hover(bar.hover)
-        .press_scale(tokens::PRESS_SCALE)
-        .on_press(move |s: &mut BarState| request(s, action))
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(bar.text))
-}
-
-/// Ask the native shell worker for one action, or name why it is unavailable.
-fn request(state: &mut BarState, action: ShellAction) {
-    match &state.shell_tx {
-        Some(shell_tx) => {
-            if shell_tx.send(action).is_err() {
-                state.notice = Some(String::from("The shell action worker has stopped"));
-            }
-        }
-        None => {
-            state.notice = Some(String::from(
-                "The native shell action is unavailable in this run",
-            ));
-        }
-    }
+        .child(controls_row(state, bar, bar.chip))
+        .child(apps_strip(state, bar))
+        .child(
+            el().h(bar.tile_size)
+                .radius(bar.tile_radius)
+                .fill(bar.chip)
+                .px(tokens::BAR_TRAY_PADDING)
+                .center()
+                .child(tray_row(state, bar, bar.chip)),
+        )
 }
 
 /// The app chips, pinned-first and horizontally scrollable.
@@ -112,14 +70,4 @@ fn apps_strip(state: &BarState, bar: &BarTokens) -> El {
         .child(strip)
         .scroll(ScrollSpec::default())
         .scroll_x()
-}
-
-/// The clock and date chip.
-fn clock_chip(state: &BarState, bar: &BarTokens) -> El {
-    el().h(bar.tile_size)
-        .radius(bar.tile_radius)
-        .fill(bar.chip)
-        .px(tokens::BAR_TRAY_PADDING)
-        .center()
-        .child(clock_column(state, bar, false))
 }

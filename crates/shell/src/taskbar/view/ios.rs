@@ -8,20 +8,33 @@ use openotch_ui::rune::{Color, El, ScrollSpec, el, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
 
-use super::super::{BarState, ShellAction};
+use super::super::BarState;
 use super::{
-    app_button, clock_column, entry, glass_body, ordered, program_icon, roster_empty, roster_note,
-    system_glyphs, system_target,
+    app_button, controls_row, entry, glass_body, ordered, program_icon, roster_empty, roster_note,
+    tray_row,
 };
 
-/// The two-pill iOS body.
+/// The three-pill iOS body: controls, app dock, tray.
 pub(super) fn body(state: &BarState, bar: &BarTokens, acrylic: bool) -> El {
     let fill = glass_body(bar, acrylic);
     row()
         .gap(bar.gap)
         .items_center()
+        .child(pill(fill, bar.height).child(controls_row(state, bar, bar.segment)))
         .child(apps_pill(state, bar, fill))
-        .child(tray_pill(state, bar, fill))
+        .child(pill(fill, bar.height).child(tray_row(state, bar, bar.segment)))
+}
+
+/// One floating glass pill.
+fn pill(fill: Color, height: f32) -> El {
+    row()
+        .h(height)
+        .radius(tokens::BAR_IOS_RADIUS)
+        .fill(fill)
+        .border(tokens::BAR_GLASS_RIM_WIDTH, tokens::BAR_GLASS_RIM)
+        .box_shadow(tokens::BAR_DROP_SHADOW)
+        .px(tokens::BAR_TRAY_PADDING)
+        .items_center()
 }
 
 /// The apps capsule.
@@ -73,33 +86,4 @@ fn apps_pill(state: &BarState, bar: &BarTokens, fill: Color) -> El {
         .child(strip)
         .scroll(ScrollSpec::default())
         .scroll_x()
-}
-
-/// The tray capsule: Start, clock and date, Search.
-fn tray_pill(state: &BarState, bar: &BarTokens, fill: Color) -> El {
-    let (start, search) = system_glyphs(state.theme);
-    row()
-        .h(bar.height)
-        .radius(bar.radius)
-        .fill(fill)
-        .border(tokens::BAR_GLASS_RIM_WIDTH, tokens::BAR_GLASS_RIM)
-        .box_shadow(bar.shadow)
-        .px(tokens::BAR_TRAY_PADDING)
-        .gap(tokens::BAR_TRAY_GAP)
-        .items_center()
-        .child(system_target(
-            bar,
-            bar.segment,
-            start,
-            "Start apps",
-            ShellAction::Start,
-        ))
-        .child(clock_column(state, bar, true))
-        .child(system_target(
-            bar,
-            bar.segment,
-            search,
-            "Search files",
-            ShellAction::Search,
-        ))
 }

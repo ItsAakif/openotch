@@ -7,7 +7,7 @@ use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
-use super::model::BarApps;
+use super::model::{BarApps, BarTray};
 use super::state::Event;
 use super::{BarState, ShellAction, State, app_spec, step, view};
 
@@ -23,17 +23,18 @@ fn bar(theme: Theme) -> BarState {
         accent,
         visibility: State::Shown,
         apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
         edge_inset: tokens::BAR_BOTTOM_MARGIN,
         ..BarState::default()
     }
 }
 
-/// A runtime sized for the bar canvas.
+/// A runtime sized for the bar canvas and its context menu.
 fn runtime(state: BarState) -> Runtime<BarState> {
     Runtime::new(
         state,
         view,
-        (tokens::BAR_WIDTH + 80.0, tokens::BAR_MAX_HEIGHT + 40.0),
+        (tokens::BAR_WIDTH + 80.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
         Env::new(true, 1.0),
     )
 }
@@ -190,6 +191,90 @@ fn pressing_start_asks_the_native_shell_once() {
 }
 
 #[test]
+fn every_theme_draws_windows_controls_and_the_tray_cluster() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nothing] {
+        let mut rt = runtime(bar(theme));
+        rt.frame(0.0);
+        for key in [
+            "bar-start",
+            "bar-search",
+            "bar-taskview",
+            "bar-wifi",
+            "bar-volume",
+            "bar-battery",
+            "bar-notifications",
+            "bar-clock",
+            "bar-date",
+        ] {
+            assert!(rt.find(key).is_some(), "{theme:?} must draw {key}");
+        }
+        let notification = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("bar-notifications"))
+            .expect("notifications target");
+        assert_eq!(
+            notification.label.as_deref(),
+            Some("2 unread notifications"),
+            "{theme:?} must read the fixture's unread count"
+        );
+        let wifi = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("bar-wifi"))
+            .expect("Wi-Fi target");
+        assert_eq!(wifi.label.as_deref(), Some("Wi-Fi on"));
+    }
+}
+
+#[test]
+fn an_unavailable_tray_names_every_missing_port() {
+    let mut state = bar(Theme::Material);
+    state.tray = BarTray::default();
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    for (key, label) in [
+        ("bar-wifi", "Wi-Fi unavailable"),
+        ("bar-volume", "Volume unavailable"),
+        ("bar-battery", "Battery unavailable"),
+        ("bar-notifications", "Notifications unavailable"),
+    ] {
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert_eq!(element.label.as_deref(), Some(label), "{key}");
+    }
+}
+
+#[test]
+fn a_right_click_opens_the_themed_menu_and_choosing_an_action_closes_it() {
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Haze);
+    state.shell_tx = Some(tx);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let (x, y) = rt.find("bar-body").expect("bar body");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.find("bar-menu-taskmgr").is_some(), "the menu opens");
+    assert!(rt.find("bar-menu-taskbar").is_some());
+
+    let (x, y) = rt.find("bar-menu-taskmgr").expect("task manager row");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rx.try_recv(), Ok(ShellAction::TaskManager));
+    assert!(rx.try_recv().is_err(), "one press sends one action");
+    assert!(
+        rt.find("bar-menu-taskmgr").is_none(),
+        "choosing an action closes the menu"
+    );
+}
+
+#[test]
 fn a_missing_port_names_the_reason_instead_of_faking_an_app() {
     let mut state = bar(Theme::Haze);
     state.apps = BarApps::default();
@@ -252,6 +337,7 @@ fn every_bar_scene_is_named_and_deterministic() {
         assert_eq!(first.apps.snapshot, second.apps.snapshot);
         assert_eq!(first.visibility, State::Shown);
         assert_eq!(first.clock_label, "9:41");
-        assert!(first.edge_inset > 0.0);
+        assert_eq!(first.edge_inset, tokens::BAR_BOTTOM_MARGIN);
+        assert_eq!(first.tray.unread_notifications(), 2);
     }
 }

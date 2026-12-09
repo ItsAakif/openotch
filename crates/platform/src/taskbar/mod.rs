@@ -21,6 +21,10 @@ mod activate;
 mod enumerate;
 mod icon_cache;
 mod icons;
+pub mod native;
+pub mod takeover;
+
+pub use native::NativeTaskbar;
 
 /// Longest app roster sent to the shell, including pinned entries.
 pub const MAX_APPS: usize = 48;
