@@ -11,7 +11,7 @@ use openotch_ui::rune::{
 
 use super::*;
 use crate::clipboard::ClipboardCount;
-use crate::config::{AccentSource, OpenTrigger, ProgressStyle, Settings, Theme};
+use crate::config::{AccentSource, BarTheme, OpenTrigger, ProgressStyle, Settings, Theme};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// The two iOS shapes and their visible preview captions. iOS always renders
@@ -163,7 +163,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_ten_shipped_pages_in_order() {
+fn nav_mounts_the_eleven_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -171,6 +171,7 @@ fn nav_mounts_the_ten_shipped_pages_in_order() {
         ("settings-nav-motion", "Motion"),
         ("settings-nav-media", "Media"),
         ("settings-nav-panels", "Panels"),
+        ("settings-nav-taskbar", "Taskbar"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
         ("settings-nav-shortcuts", "Shortcuts"),
@@ -206,10 +207,14 @@ fn nav_mounts_the_ten_shipped_pages_in_order() {
     );
 
     let nav = element(&rt, "settings-nav");
-    let about = element(&rt, "settings-nav-about");
+    let taskbar = element(&rt, "settings-nav-taskbar");
     assert!(
-        about.rect[1] + about.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
-        "all ten nav rows fit the window"
+        taskbar.rect[1] + taskbar.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
+        "the new Taskbar row is visible without scrolling"
+    );
+    assert!(
+        nav.scroll_axes[1],
+        "eleven nav rows make the navigation column scroll"
     );
 }
 
@@ -631,6 +636,25 @@ fn search_finds_the_media_progress_and_source_rows() {
 }
 
 #[test]
+fn search_finds_the_taskbar_rows_and_their_theme_words() {
+    let index = SearchIndex::default();
+    for (query, title) in [
+        ("taskbar", "Enable taskbar"),
+        ("acrylic", "Beta acrylic"),
+        ("peek", "Auto-hide to peek"),
+        ("nothing", "Theme"),
+    ] {
+        let hits = search(query, &index);
+        assert!(!hits.is_empty(), "{query} must return a hit");
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == Page::Taskbar && hit.title == title),
+            "{query} ranked {hits:?}, expected the Taskbar {title} row"
+        );
+    }
+}
+
+#[test]
 fn panels_page_has_remember_clock_and_the_files_unavailable_row() {
     let rt = render(SettingsWindowState {
         page: Page::Panels,
@@ -651,6 +675,54 @@ fn panels_page_has_remember_clock_and_the_files_unavailable_row() {
     );
     assert!(has_text(&rt, "File shelf port not built"));
     assert!(has_text(&rt, "Unavailable"));
+}
+
+#[test]
+fn taskbar_page_has_the_five_stage_b_rows() {
+    let rt = render(SettingsWindowState {
+        page: Page::Taskbar,
+        ..SettingsWindowState::default()
+    });
+    for key in [
+        "taskbar-enable-toggle",
+        "taskbar-theme-follow",
+        "taskbar-theme-ios",
+        "taskbar-theme-material",
+        "taskbar-theme-haze",
+        "taskbar-theme-nothing",
+        "taskbar-reserve-toggle",
+        "taskbar-autohide-toggle",
+        "taskbar-acrylic-toggle",
+    ] {
+        assert!(rt.find(key).is_some(), "Taskbar has {key}");
+    }
+    assert_eq!(
+        element(&rt, "taskbar-enable-toggle").label.as_deref(),
+        Some("Enable taskbar")
+    );
+    assert_eq!(
+        element(&rt, "taskbar-theme-follow").label.as_deref(),
+        Some("Follow notch")
+    );
+    assert_eq!(
+        element(&rt, "taskbar-theme-follow").fill,
+        tokens::PILL_BONE,
+        "Follow notch is selected by default"
+    );
+    assert!(!rt.state.taskbar_enabled, "the floating bar starts off");
+    assert!(
+        !element(&rt, "taskbar-reserve-toggle").focusable,
+        "reservation is disabled until the bar is on"
+    );
+    assert!(has_text(
+        &rt,
+        "A floating bar above the native taskbar, off by default"
+    ));
+    assert!(has_text(
+        &rt,
+        "Uses Windows acrylic when supported; otherwise the glass tint"
+    ));
+    assert!(has_text(&rt, "Beta acrylic"));
 }
 
 #[test]
@@ -1144,6 +1216,235 @@ fn theme_button_press_keeps_ios_on_glass() {
     assert!(rx.try_recv().is_err(), "no message for a no-op");
 }
 
+/// Fake taskbar writer that records every live request without a GPU or OS.
+struct FakeTaskbar {
+    enabled: std::sync::Mutex<Vec<bool>>,
+    themes: std::sync::Mutex<Vec<(BarTheme, Theme)>>,
+    auto_hide: std::sync::Mutex<Vec<bool>>,
+    acrylic: std::sync::Mutex<Vec<bool>>,
+    reserves: std::sync::Mutex<Vec<bool>>,
+    hints: std::sync::Mutex<Vec<bool>>,
+    result: Result<(), AppBarError>,
+}
+
+impl FakeTaskbar {
+    fn new(result: Result<(), AppBarError>) -> Arc<Self> {
+        Arc::new(Self {
+            enabled: std::sync::Mutex::new(Vec::new()),
+            themes: std::sync::Mutex::new(Vec::new()),
+            auto_hide: std::sync::Mutex::new(Vec::new()),
+            acrylic: std::sync::Mutex::new(Vec::new()),
+            reserves: std::sync::Mutex::new(Vec::new()),
+            hints: std::sync::Mutex::new(Vec::new()),
+            result,
+        })
+    }
+
+    fn enabled_calls(&self) -> Vec<bool> {
+        self.enabled
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn theme_calls(&self) -> Vec<(BarTheme, Theme)> {
+        self.themes
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn reserve_calls(&self) -> Vec<bool> {
+        self.reserves
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+}
+
+impl TaskbarWriter for FakeTaskbar {
+    fn set_enabled(&self, enabled: bool) {
+        if let Ok(mut calls) = self.enabled.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn set_theme(&self, theme: BarTheme, resolved: Theme) {
+        if let Ok(mut calls) = self.themes.lock() {
+            calls.push((theme, resolved));
+        }
+    }
+
+    fn set_auto_hide(&self, enabled: bool) {
+        if let Ok(mut calls) = self.auto_hide.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn set_acrylic(&self, enabled: bool) {
+        if let Ok(mut calls) = self.acrylic.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn reserve(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>) {
+        if let Ok(mut calls) = self.reserves.lock() {
+            calls.push(enabled);
+        }
+        let _ = reply.send(self.result);
+    }
+
+    fn set_reserve_hint(&self, enabled: bool) {
+        if let Ok(mut calls) = self.hints.lock() {
+            calls.push(enabled);
+        }
+    }
+}
+
+#[test]
+fn taskbar_enable_persists_and_drives_the_live_bar_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(!state.taskbar_enabled, "the bar starts off");
+    assert!(state.set_taskbar_enabled(true));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_enabled: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one enable writes one Settings");
+    assert_eq!(fake.enabled_calls(), vec![true]);
+
+    assert!(
+        !state.set_taskbar_enabled(true),
+        "a repeated enable is a no-op"
+    );
+    assert_eq!(fake.enabled_calls(), vec![true]);
+    assert!(state.set_taskbar_enabled(false));
+    assert_eq!(fake.enabled_calls(), vec![true, false]);
+}
+
+#[test]
+fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        theme: Theme::Ios,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(state.set_taskbar_theme(BarTheme::Material));
+    assert_eq!(
+        fake.theme_calls(),
+        vec![(BarTheme::Material, Theme::Material)]
+    );
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_theme: BarTheme::Material,
+            ..Settings::default()
+        })
+    );
+
+    assert!(state.set_taskbar_theme(BarTheme::FollowNotch));
+    assert_eq!(
+        fake.theme_calls(),
+        vec![
+            (BarTheme::Material, Theme::Material),
+            (BarTheme::FollowNotch, Theme::Ios),
+        ],
+        "Follow notch resolves against the current shell"
+    );
+    assert!(rx.try_recv().is_ok());
+
+    assert!(state.set_taskbar_auto_hide(true));
+    assert!(state.set_taskbar_acrylic(true));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_theme: BarTheme::FollowNotch,
+            taskbar_auto_hide: true,
+            ..Settings::default()
+        })
+    );
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_theme: BarTheme::FollowNotch,
+            taskbar_auto_hide: true,
+            taskbar_acrylic: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one write per real change");
+}
+
+#[test]
+fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        taskbar_enabled: true,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(!state.taskbar_reserve_space, "reservation starts off");
+    assert!(state.begin_toggle_taskbar_reserve());
+    assert!(
+        !state.begin_toggle_taskbar_reserve(),
+        "a second press is ignored while the worker runs"
+    );
+    assert!(!state.taskbar_reserve_space);
+    assert!(rx.try_recv().is_err(), "nothing persists before the result");
+
+    assert!(state.settle_taskbar_reserve());
+    assert!(state.taskbar_reserve_space);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_enabled: true,
+            taskbar_reserve_space: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "exactly one settings message");
+    assert_eq!(fake.reserve_calls(), vec![true]);
+}
+
+#[test]
+fn taskbar_reserve_failure_keeps_the_setting_off() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Err(AppBarError::SetPos));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        taskbar_enabled: true,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(state.begin_toggle_taskbar_reserve());
+    assert!(!state.settle_taskbar_reserve());
+    assert!(!state.taskbar_reserve_space, "the setting stays off");
+    assert!(rx.try_recv().is_err(), "a failed request persists nothing");
+    assert_eq!(fake.reserve_calls(), vec![true]);
+}
+
 /// Fake writer that records each requested value and reports a fixed result.
 struct FakeAppBar {
     calls: std::sync::Mutex<Vec<bool>>,
@@ -1553,12 +1854,13 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 10] = [
+const ALL_PAGES: [Page; 11] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
     Page::Media,
     Page::Panels,
+    Page::Taskbar,
     Page::Clipboard,
     Page::Accessibility,
     Page::Shortcuts,
@@ -1574,6 +1876,7 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::Motion, "settings-row-close-delay"),
         (Page::Media, "settings-row-media-volume"),
         (Page::Panels, "settings-row-files"),
+        (Page::Taskbar, "settings-row-taskbar-acrylic"),
         (Page::Clipboard, "settings-row-clipboard-pins"),
         (Page::Accessibility, "settings-row-text-size"),
         (Page::Shortcuts, "settings-row-change-shortcut"),

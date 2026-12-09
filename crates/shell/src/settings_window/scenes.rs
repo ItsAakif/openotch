@@ -25,6 +25,9 @@ pub const SCENES: &[Scene] = &[
     ("settings-panels", |state| {
         state.page = Page::Panels;
     }),
+    ("settings-taskbar", |state| {
+        state.page = Page::Taskbar;
+    }),
     ("settings-clipboard", |state| {
         state.page = Page::Clipboard;
     }),

@@ -21,6 +21,7 @@ use openotch_platform::notifications::NotificationSnapshot;
 use openotch_platform::radios::RadioSnapshot;
 use openotch_platform::taskbar::AppsEvent;
 use openotch_platform::{appbar, clipboard, foreground};
+use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
 use openotch_ui::rune::{
     AppHandle, OverlayHandle, Shortcut, ShortcutError, Tray, TrayEvent, TrayIcon, TrayItem,
@@ -118,6 +119,7 @@ pub fn install(
     app: AppHandle<NotchState>,
     settings: Option<Arc<crate::SettingsOpener>>,
     clipboard_count: ClipboardCount,
+    taskbar: Option<Arc<dyn TaskbarWriter>>,
 ) {
     let visibility = Arc::new(Visibility::new());
     let has_settings = settings.is_some();
@@ -126,7 +128,7 @@ pub fn install(
     // process instead of dropping it when `install` returns.
     let tray_slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
 
-    install_tray(&overlay, &app, settings, &visibility, &tray_slot);
+    install_tray(&overlay, &app, settings, taskbar, &visibility, &tray_slot);
     install_shortcut(&overlay, &app, &visibility, &tray_slot, has_settings);
     install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings);
     install_clipboard_watcher(&overlay, clipboard_count);
@@ -137,11 +139,13 @@ fn install_tray(
     overlay: &OverlayHandle<NotchState>,
     app: &AppHandle<NotchState>,
     settings: Option<Arc<crate::SettingsOpener>>,
+    taskbar: Option<Arc<dyn TaskbarWriter>>,
     visibility: &Arc<Visibility>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
 ) {
     let overlay = overlay.clone();
     let app = app.clone();
+    let taskbar = taskbar.clone();
     let visibility = Arc::clone(visibility);
     let slot_for_callback = Arc::clone(tray_slot);
     let has_settings = settings.is_some();
@@ -161,10 +165,13 @@ fn install_tray(
             }
             MENU_TOGGLE => toggle(&overlay, &visibility, &slot_for_callback, has_settings),
             MENU_QUIT => {
-                // Release a reserved top strip so quitting never leaves the work
-                // area shifted. A no-op when the setting was off.
+                // Release the keyed strips so quitting never leaves the work
+                // area shifted. Both are no-ops when the setting was off.
                 if let Err(error) = appbar::set_enabled(false, tokens::NOTCH_COLLAPSED_HEIGHT) {
                     eprintln!("openotch: could not release top space: {error}");
+                }
+                if let Some(taskbar) = &taskbar {
+                    taskbar.shutdown();
                 }
                 app.quit();
             }

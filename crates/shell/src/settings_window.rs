@@ -1,8 +1,9 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Ten pages ship: General, Appearance, Motion,
-//! Media, Panels, Clipboard, Accessibility, Shortcuts, Advanced and About.
+//! a scrolling content column. Eleven pages ship: General, Appearance, Motion,
+//! Media, Panels, Taskbar, Clipboard, Accessibility, Shortcuts, Advanced and
+//! About.
 //! Search is a pure function over a static index built from the same page
 //! registry.
 //!
@@ -31,7 +32,7 @@ pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, ResetState,
-    SettingsWindowState, StartupWriter, clamped_size,
+    SettingsWindowState, StartupWriter, TaskbarReservePending, TaskbarWriter, clamped_size,
 };
 
 /// Settle a pending top-space worker result, clear an expired search highlight
@@ -41,6 +42,12 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
     if state.reserve_pending.is_some() {
         changed |= state.settle_reserve();
         if state.reserve_pending.is_some() {
+            tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
+        }
+    }
+    if state.taskbar_reserve_pending.is_some() {
+        changed |= state.settle_taskbar_reserve();
+        if state.taskbar_reserve_pending.is_some() {
             tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
         }
     }
@@ -119,8 +126,8 @@ pub fn view(state: &SettingsWindowState, _cx: &mut Cx<SettingsWindowState>) -> E
         )
 }
 
-/// The 188 pt navigation column. It scrolls on a short work area so every
-/// page stays reachable; the ten rows fit at the default 560 pt height.
+/// The 188 pt navigation column. It scrolls so every page stays reachable;
+/// the last rows sit just below the fold at the default 560 pt height.
 fn nav(state: &SettingsWindowState) -> El {
     let mut items = col()
         .w_full()

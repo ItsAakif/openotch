@@ -10,7 +10,7 @@ use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::{AccentSource, OpenTrigger, ProgressStyle, Theme};
+use crate::config::{AccentSource, BarTheme, OpenTrigger, ProgressStyle, Theme};
 use crate::notch::{DisplayChoice, Shape};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
@@ -626,6 +626,141 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
             |s: &mut SettingsWindowState, _tx| {
                 let next = !s.clock_seconds;
                 s.set_clock_seconds(next);
+            },
+        ),
+    )
+}
+
+/// The Taskbar switch: create or close the floating `OpenotchBar` overlay.
+pub(super) fn taskbar_enable_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "taskbar-enable",
+        "Enable taskbar",
+        "A floating bar above the native taskbar, off by default",
+        components::switch(
+            "taskbar-enable-toggle",
+            "Enable taskbar",
+            state.taskbar_enabled,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.taskbar_enabled;
+                s.set_taskbar_enabled(next);
+            },
+        ),
+    )
+}
+
+/// The Taskbar theme row: follow the notch or pick one of the four bar shells.
+pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "taskbar-theme",
+        "Theme",
+        "Which shell the floating bar draws",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "taskbar-theme-follow",
+                    label: "Follow notch",
+                    selected: state.taskbar_theme == BarTheme::FollowNotch,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-theme-ios",
+                    label: "iOS",
+                    selected: state.taskbar_theme == BarTheme::Ios,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-theme-material",
+                    label: "Material",
+                    selected: state.taskbar_theme == BarTheme::Material,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-theme-haze",
+                    label: "Haze",
+                    selected: state.taskbar_theme == BarTheme::Haze,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-theme-nothing",
+                    label: "Nothing",
+                    selected: state.taskbar_theme == BarTheme::Nothing,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_taskbar_theme(match index {
+                    0 => BarTheme::FollowNotch,
+                    1 => BarTheme::Ios,
+                    2 => BarTheme::Material,
+                    3 => BarTheme::Haze,
+                    _ => BarTheme::Nothing,
+                });
+            },
+        ),
+    )
+}
+
+/// The bottom work-area row. It is only meaningful while the bar is enabled.
+pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
+    let enabled = state.taskbar_enabled;
+    let description = if enabled {
+        "Maximized windows stop above the floating bar"
+    } else {
+        "Turn on the taskbar first"
+    };
+    let mut control = components::switch(
+        "taskbar-reserve-toggle",
+        "Reserve bottom space",
+        state.taskbar_reserve_space,
+        |s: &mut SettingsWindowState, tx| {
+            if s.begin_toggle_taskbar_reserve() {
+                tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
+            }
+        },
+    );
+    if !enabled {
+        control = control.disabled(true).focusable(false).opacity(0.5);
+    }
+    row_with_key(
+        "taskbar-reserve",
+        "Reserve bottom space",
+        description,
+        control,
+    )
+}
+
+/// The auto-hide row: rest the bar in peek once the pointer leaves.
+pub(super) fn taskbar_auto_hide_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "taskbar-autohide",
+        "Auto-hide to peek",
+        "Rest the bar in peek after the pointer leaves",
+        components::switch(
+            "taskbar-autohide-toggle",
+            "Auto-hide to peek",
+            state.taskbar_auto_hide,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.taskbar_auto_hide;
+                s.set_taskbar_auto_hide(next);
+            },
+        ),
+    )
+}
+
+/// The beta acrylic row, with the honest fallback written into its description.
+pub(super) fn taskbar_acrylic_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "taskbar-acrylic",
+        "Beta acrylic",
+        "Uses Windows acrylic when supported; otherwise the glass tint",
+        components::switch(
+            "taskbar-acrylic-toggle",
+            "Beta acrylic",
+            state.taskbar_acrylic,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.taskbar_acrylic;
+                s.set_taskbar_acrylic(next);
             },
         ),
     )

@@ -22,6 +22,8 @@ use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
+use openotch_shell::config::BarTheme;
+use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::taskbar as bar;
 use openotch_shell::{
     AccentSource, ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets,
@@ -29,10 +31,10 @@ use openotch_shell::{
     app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
-    Align, AnyWindowSpec, App, Display, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput,
-    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ScreenEdge, Tx, WindowBackdrop,
-    WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window,
-    run_windows_with,
+    Align, AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ScreenEdge, Tx,
+    WindowBackdrop, WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless,
+    open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -220,6 +222,293 @@ fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
     }
 }
 
+/// The live preferences the floating bar reads when it is created or re-skinned.
+#[derive(Clone, Copy, Debug)]
+struct BarPrefs {
+    resolved: Theme,
+    auto_hide: bool,
+    acrylic: bool,
+    reduce_motion: bool,
+    exclude_from_capture: bool,
+    reserve_space: bool,
+}
+
+/// Owns the optional `OpenotchBar` overlay and its bottom work-area reservation.
+///
+/// The overlay is created on the first enable and closed on disable, so an off
+/// bar owns no surface, worker or GPU. The settings window drives this through
+/// the [`TaskbarWriter`] trait, and the tray Quit path calls [`shutdown`].
+struct LiveTaskbarWriter {
+    app: AppHandle<NotchState>,
+    display: DisplayTarget,
+    follow_pointer: bool,
+    monitor: appbar::Monitor,
+    accent: Color,
+    accent_source: AccentSource,
+    material_secondary: [u8; 3],
+    prefs: Mutex<BarPrefs>,
+    overlay: Mutex<Option<OverlayHandle<bar::BarState>>>,
+}
+
+impl LiveTaskbarWriter {
+    /// Capture the launch-time display and appearance for the bar.
+    fn new(
+        app: AppHandle<NotchState>,
+        display: DisplayTarget,
+        follow_pointer: bool,
+        monitor: appbar::Monitor,
+        accent: Color,
+        settings: &Settings,
+    ) -> Self {
+        Self {
+            app,
+            display,
+            follow_pointer,
+            monitor,
+            accent,
+            accent_source: settings.accent_source,
+            material_secondary: settings.material_secondary,
+            prefs: Mutex::new(BarPrefs {
+                resolved: settings.resolved_bar_theme(),
+                auto_hide: settings.taskbar_auto_hide,
+                acrylic: settings.taskbar_acrylic,
+                reduce_motion: settings.reduce_motion,
+                exclude_from_capture: settings.exclude_from_capture,
+                reserve_space: settings.taskbar_reserve_space,
+            }),
+            overlay: Mutex::new(None),
+        }
+    }
+
+    fn prefs(&self) -> std::sync::MutexGuard<'_, BarPrefs> {
+        self.prefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn overlay(&self) -> std::sync::MutexGuard<'_, Option<OverlayHandle<bar::BarState>>> {
+        self.overlay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn accent_for(&self, resolved: Theme) -> Color {
+        match self.accent_source {
+            AccentSource::Custom => srgb8(
+                self.material_secondary[0],
+                self.material_secondary[1],
+                self.material_secondary[2],
+            ),
+            AccentSource::Windows if resolved == Theme::Nothing => tokens::NOTHING_ACCENT,
+            AccentSource::Windows => self.accent,
+        }
+    }
+
+    /// Create the overlay on first use, or show an existing one, without restart.
+    fn show(&self) {
+        let prefs = *self.prefs();
+        let accent = self.accent_for(prefs.resolved);
+        let mut slot = self.overlay();
+        if let Some(overlay) = slot.as_ref() {
+            overlay.update(move |state, _| {
+                state.visibility = if prefs.auto_hide {
+                    bar::State::Peek
+                } else {
+                    bar::State::Shown
+                };
+                state.theme = prefs.resolved;
+                state.accent = accent;
+                state.auto_hide = prefs.auto_hide;
+                state.acrylic = prefs.acrylic;
+            });
+            overlay.show();
+            return;
+        }
+
+        let (apps_tx, apps_rx) = match taskbar::spawn() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar app worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        let (shell_tx, shell_rx) = mpsc::channel();
+        install_bar_shell(shell_rx);
+        let state = bar::BarState {
+            visibility: if prefs.auto_hide {
+                bar::State::Peek
+            } else {
+                bar::State::Shown
+            },
+            theme: prefs.resolved,
+            accent,
+            auto_hide: prefs.auto_hide,
+            reduce_motion: prefs.reduce_motion,
+            acrylic: prefs.acrylic,
+            apps_tx,
+            shell_tx: Some(shell_tx),
+            ..bar::BarState::default()
+        };
+        // The bar never takes keys and only its marked regions take the pointer,
+        // so the desktop outside the bar stays click-through. The configured
+        // overlay is built inside the queued closure because its optional
+        // callbacks are not `Send`; only the plain options cross threads.
+        let options = OverlayOptions {
+            placement: Some(OverlayPlacement::Edge {
+                edge: ScreenEdge::Bottom,
+                margin: tokens::BAR_BOTTOM_MARGIN,
+                align: Align::Center,
+                inset: 0.0,
+            }),
+            display: self.display.clone(),
+            follow_pointer: self.follow_pointer,
+            input: OverlayInput::Regions,
+            keys: KeyPolicy::None,
+            exclude_from_capture: prefs.exclude_from_capture,
+            ..Default::default()
+        };
+        let acrylic = prefs.acrylic;
+        let overlay = self.app.overlay(move || {
+            let mut configured = OverlaySpec::new(
+                "OpenotchBar",
+                (tokens::BAR_WIDTH, tokens::BAR_MAX_HEIGHT),
+                bar::view,
+            )
+            .options(options)
+            .release_gpu_when_hidden()
+            .poll(bar::poll);
+            // The acrylic opt-in is beta: Rune falls back to the measured glass
+            // tint when DWM does not support a system backdrop.
+            if acrylic {
+                configured = configured.window_backdrop(WindowBackdrop::Acrylic);
+            }
+            (configured, state)
+        });
+        if let Some(events) = apps_rx {
+            install_bar_apps(overlay.clone(), events);
+        }
+        overlay.show();
+        *slot = Some(overlay);
+        drop(slot);
+        if prefs.reserve_space {
+            self.spawn_reservation(true, None);
+        }
+    }
+
+    /// Close the overlay and remove its work area; re-enabling creates it again.
+    fn hide(&self) {
+        let overlay = self.overlay().take();
+        if let Some(overlay) = overlay {
+            overlay.close();
+        }
+        self.spawn_reservation(false, None);
+    }
+
+    /// Ask the platform controller for a bottom strip, optionally reporting back.
+    fn spawn_reservation(
+        &self,
+        enabled: bool,
+        reply: Option<Sender<Result<(), appbar::AppBarError>>>,
+    ) {
+        let monitor = self.monitor;
+        let worker_reply = reply.clone();
+        let spawned = std::thread::Builder::new()
+            .name(String::from("openotch-bar-appbar"))
+            .spawn(move || {
+                let result = appbar::set_reserved(
+                    appbar::AppBarKey::BottomBar,
+                    appbar::Edge::Bottom,
+                    monitor,
+                    tokens::BAR_APPBAR_THICKNESS,
+                    enabled,
+                );
+                match worker_reply {
+                    Some(reply) => {
+                        // The settings window may have closed; the OS result stands.
+                        let _ = reply.send(result);
+                    }
+                    None => {
+                        if let Err(error) = result {
+                            eprintln!("openotch: could not update bottom space: {error}");
+                        }
+                    }
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("openotch: bottom-space worker unavailable: {error}");
+            if let Some(reply) = reply {
+                let _ = reply.send(Err(appbar::AppBarError::Spawn));
+            }
+        }
+    }
+}
+
+impl TaskbarWriter for LiveTaskbarWriter {
+    fn set_enabled(&self, enabled: bool) {
+        if enabled {
+            self.show();
+        } else {
+            self.hide();
+        }
+    }
+
+    fn set_theme(&self, _theme: BarTheme, resolved: Theme) {
+        self.prefs().resolved = resolved;
+        let accent = self.accent_for(resolved);
+        if let Some(overlay) = self.overlay().as_ref() {
+            overlay.update(move |state, _| {
+                state.theme = resolved;
+                state.accent = accent;
+            });
+        }
+    }
+
+    fn set_auto_hide(&self, enabled: bool) {
+        self.prefs().auto_hide = enabled;
+        if let Some(overlay) = self.overlay().as_ref() {
+            overlay.update(move |state, _| {
+                state.auto_hide = enabled;
+                if !enabled && state.visibility == bar::State::Peek {
+                    state.visibility = bar::State::Shown;
+                }
+            });
+        }
+    }
+
+    fn set_acrylic(&self, enabled: bool) {
+        self.prefs().acrylic = enabled;
+        if let Some(overlay) = self.overlay().as_ref() {
+            overlay.update(move |state, _| {
+                state.acrylic = enabled;
+            });
+        }
+    }
+
+    fn reserve(&self, enabled: bool, reply: Sender<Result<(), appbar::AppBarError>>) {
+        self.spawn_reservation(enabled, Some(reply));
+    }
+
+    fn set_reserve_hint(&self, enabled: bool) {
+        self.prefs().reserve_space = enabled;
+    }
+
+    fn shutdown(&self) {
+        if let Some(overlay) = self.overlay().take() {
+            overlay.close();
+        }
+        // Release synchronously so quitting never leaves the taskbar shifted.
+        if let Err(error) = appbar::set_reserved(
+            appbar::AppBarKey::BottomBar,
+            appbar::Edge::Bottom,
+            self.monitor,
+            tokens::BAR_APPBAR_THICKNESS,
+            false,
+        ) {
+            eprintln!("openotch: could not release bottom space: {error}");
+        }
+    }
+}
+
 /// Receive shape changes on a background thread and persist each one.
 ///
 /// The unbounded channel is non-blocking for the UI. A failed save is reported
@@ -265,6 +554,7 @@ struct SettingsOpener {
     settings_tx: Sender<Settings>,
     copy_tx: Option<Sender<clipboard::ClipboardWrite>>,
     overlay: OverlayHandle<NotchState>,
+    taskbar: Option<Arc<dyn TaskbarWriter>>,
     size: (f32, f32),
     scale: f32,
     handle: Mutex<Option<WindowHandle>>,
@@ -325,6 +615,7 @@ impl SettingsOpener {
             overlay: Some(self.overlay.clone()),
             startup: Some(StartupWriter),
             appbar: Some(Arc::new(LiveAppBarWriter)),
+            taskbar: self.taskbar.clone(),
             ..SettingsWindowState::default()
         })
         .options(WindowOptions {
@@ -624,96 +915,26 @@ fn live_window(
         shell_integration::install_notifications(overlay.clone(), snapshots);
     }
 
-    // Stage B: the optional floating bottom bar. Creating the overlay only when
-    // enabled means an off bar owns no surface, no GPU and no worker; hiding it
-    // releases the surface, so an idle bar presents zero frames.
+    // Stage B: the optional floating bottom bar. The controller creates the
+    // overlay on the first enable and closes it on disable, so an off bar owns
+    // no surface, worker or GPU and enabling never needs a restart.
+    let bar_monitor = appbar::Monitor {
+        left: display.position.0,
+        top: display.position.1,
+        right: display.position.0.saturating_add(display.size.0 as i32),
+        bottom: display.position.1.saturating_add(display.size.1 as i32),
+        dpi: (display.scale * 96.0).round() as u32,
+    };
+    let taskbar = Arc::new(LiveTaskbarWriter::new(
+        app.handle(),
+        bar_display,
+        follow_pointer,
+        bar_monitor,
+        accent_color,
+        &settings,
+    ));
     if settings.taskbar_enabled {
-        if settings.taskbar_reserve_space {
-            let monitor = appbar::Monitor {
-                left: display.position.0,
-                top: display.position.1,
-                right: display.position.0.saturating_add(display.size.0 as i32),
-                bottom: display.position.1.saturating_add(display.size.1 as i32),
-                dpi: (display.scale * 96.0).round() as u32,
-            };
-            if let Err(error) = appbar::set_reserved(
-                appbar::AppBarKey::BottomBar,
-                appbar::Edge::Bottom,
-                monitor,
-                tokens::BAR_APPBAR_THICKNESS,
-                true,
-            ) {
-                eprintln!("openotch: could not reserve bottom space: {error}");
-            }
-        }
-        let (bar_apps_tx, bar_events) = match taskbar::spawn() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar app worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        let (shell_tx, shell_rx) = mpsc::channel();
-        install_bar_shell(shell_rx);
-        let bar_theme = settings.resolved_bar_theme();
-        let bar_accent = match settings.accent_source {
-            AccentSource::Custom => srgb8(
-                settings.material_secondary[0],
-                settings.material_secondary[1],
-                settings.material_secondary[2],
-            ),
-            AccentSource::Windows if bar_theme == Theme::Nothing => tokens::NOTHING_ACCENT,
-            AccentSource::Windows => accent_color,
-        };
-        let bar_state = bar::BarState {
-            visibility: if settings.taskbar_auto_hide {
-                bar::State::Peek
-            } else {
-                bar::State::Shown
-            },
-            theme: bar_theme,
-            accent: bar_accent,
-            auto_hide: settings.taskbar_auto_hide,
-            reduce_motion: settings.reduce_motion,
-            acrylic: settings.taskbar_acrylic,
-            apps_tx: bar_apps_tx,
-            shell_tx: Some(shell_tx),
-            ..bar::BarState::default()
-        };
-        // The bar never takes keys and only its marked regions take the
-        // pointer, so the desktop outside the bar stays click-through.
-        let mut configured = OverlaySpec::new(
-            "OpenotchBar",
-            (tokens::BAR_WIDTH, tokens::BAR_MAX_HEIGHT),
-            bar::view,
-        )
-        .options(OverlayOptions {
-            placement: Some(OverlayPlacement::Edge {
-                edge: ScreenEdge::Bottom,
-                margin: tokens::BAR_BOTTOM_MARGIN,
-                align: Align::Center,
-                inset: 0.0,
-            }),
-            display: bar_display,
-            follow_pointer,
-            input: OverlayInput::Regions,
-            keys: KeyPolicy::None,
-            exclude_from_capture: settings.exclude_from_capture,
-            ..Default::default()
-        })
-        .release_gpu_when_hidden()
-        .poll(bar::poll);
-        // The acrylic opt-in is beta: Rune falls back to the measured glass
-        // tint on a Windows build without DWM system backdrops, and the view
-        // also checks support before thinning the body.
-        if settings.taskbar_acrylic {
-            configured = configured.window_backdrop(WindowBackdrop::Acrylic);
-        }
-        let bar_overlay = app.overlay(configured, bar_state);
-        bar_overlay.show();
-        if let Some(events) = bar_events {
-            install_bar_apps(bar_overlay.clone(), events);
-        }
+        taskbar.set_enabled(true);
     }
 
     // The separate settings window is created on first request - a tray click,
@@ -741,6 +962,7 @@ fn live_window(
         settings_tx,
         copy_tx: settings_copy_tx,
         overlay: overlay.clone(),
+        taskbar: Some(taskbar.clone() as Arc<dyn TaskbarWriter>),
         size: (settings_w, settings_h),
         scale,
         handle: Mutex::new(None),
@@ -757,6 +979,7 @@ fn live_window(
         app.handle(),
         Some(Arc::clone(&opener)),
         clipboard_count,
+        Some(taskbar as Arc<dyn TaskbarWriter>),
     );
     // The panel's gear is filled by `poll` once the panel first opens.
     let _ = SETTINGS_OPENER.set(opener);

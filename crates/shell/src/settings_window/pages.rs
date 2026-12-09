@@ -14,7 +14,8 @@ use super::rows::{
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
-    status_row, theme_row, unavailable_row,
+    status_row, taskbar_acrylic_row, taskbar_auto_hide_row, taskbar_enable_row,
+    taskbar_reserve_row, taskbar_theme_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -31,6 +32,8 @@ pub enum Page {
     Media,
     /// Last tool, clock and the planned Files shelf.
     Panels,
+    /// The floating bottom bar and its work-area reservation.
+    Taskbar,
     /// In-memory text history.
     Clipboard,
     /// Motion and readability preferences.
@@ -52,6 +55,7 @@ impl Page {
             Page::Motion => "motion",
             Page::Media => "media",
             Page::Panels => "panels",
+            Page::Taskbar => "taskbar",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
             Page::Shortcuts => "shortcuts",
@@ -243,6 +247,52 @@ const PANELS_ROWS: &[RowSpec] = &[
     },
 ];
 
+const TASKBAR_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "taskbar-enable",
+        title: "Enable taskbar",
+        description: "A floating bar above the native taskbar, off by default",
+        synonyms: &["taskbar", "bar", "enable", "floating", "augment"],
+        keywords: &["taskbar", "window"],
+    },
+    RowSpec {
+        key: "taskbar-theme",
+        title: "Theme",
+        description: "Which shell the floating bar draws",
+        synonyms: &[
+            "follow notch",
+            "ios",
+            "material",
+            "haze",
+            "nothing",
+            "bar theme",
+            "shell",
+        ],
+        keywords: &["taskbar", "appearance", "theme"],
+    },
+    RowSpec {
+        key: "taskbar-reserve",
+        title: "Reserve bottom space",
+        description: "Maximized windows stop above the floating bar",
+        synonyms: &["bottom strip", "work area", "appbar"],
+        keywords: &["taskbar", "window"],
+    },
+    RowSpec {
+        key: "taskbar-autohide",
+        title: "Auto-hide to peek",
+        description: "Rest the bar in peek after the pointer leaves",
+        synonyms: &["auto hide", "peek", "hover", "edge"],
+        keywords: &["taskbar", "motion"],
+    },
+    RowSpec {
+        key: "taskbar-acrylic",
+        title: "Beta acrylic",
+        description: "Windows acrylic when supported; otherwise the glass tint",
+        synonyms: &["acrylic", "blur", "material", "beta", "fallback", "glass"],
+        keywords: &["taskbar", "appearance"],
+    },
+];
+
 const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-limit",
@@ -403,6 +453,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: PANELS_ROWS,
     },
     PageSpec {
+        page: Page::Taskbar,
+        title: "Taskbar",
+        subtitle: "The optional floating bar above the native taskbar.",
+        rows: TASKBAR_ROWS,
+    },
+    PageSpec {
         page: Page::Clipboard,
         title: "Clipboard",
         subtitle: "The in-memory clipboard history.",
@@ -450,6 +506,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::Motion => motion(state),
         Page::Media => media(state),
         Page::Panels => panels(state),
+        Page::Taskbar => taskbar(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
         Page::Shortcuts => shortcuts(),
@@ -716,6 +773,23 @@ fn panels(state: &SettingsWindowState) -> El {
                 "File shelf port not built",
             )],
         ))
+}
+
+/// Taskbar: the opt-in floating bar, its theme, work area and beta acrylic.
+fn taskbar(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Taskbar))
+        .child(section(
+            "Bar",
+            vec![taskbar_enable_row(state), taskbar_theme_row(state)],
+        ))
+        .child(section(
+            "Window",
+            vec![taskbar_reserve_row(state), taskbar_auto_hide_row(state)],
+        ))
+        .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
 
 /// Clipboard: the retained-entry limit, Clear and the image status.

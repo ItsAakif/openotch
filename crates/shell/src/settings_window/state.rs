@@ -15,8 +15,8 @@ use openotch_ui::tokens;
 
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    AccentSource, MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger, ProgressStyle,
-    Settings, Theme, clamp_clipboard_limit,
+    AccentSource, BarTheme, MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger,
+    ProgressStyle, Settings, Theme, clamp_clipboard_limit,
 };
 use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
 
@@ -152,6 +152,46 @@ pub struct ReservePending {
     pub reply: Receiver<Result<(), AppBarError>>,
 }
 
+/// Applies the Taskbar page to the live [`crate::taskbar`] overlay and work area.
+///
+/// The window only holds this trait object, so its unit tests never need an
+/// `AppHandle`, a GPU surface or the real AppBar. The live implementation owns
+/// the optional `OpenotchBar` overlay and starts or closes it without a restart.
+pub trait TaskbarWriter: Send + Sync {
+    /// Create, show or close the floating bar.
+    fn set_enabled(&self, enabled: bool);
+    /// Re-skin the bar and resolve its accent.
+    fn set_theme(&self, theme: BarTheme, resolved: Theme);
+    /// Turn the pointer-leave peek on or off.
+    fn set_auto_hide(&self, enabled: bool);
+    /// Turn the beta acrylic opt-in on or off.
+    fn set_acrylic(&self, enabled: bool);
+    /// Apply a bottom work-area reservation change on a worker.
+    fn reserve(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>);
+    /// Remember the reservation so disabling and re-enabling the bar restores it.
+    fn set_reserve_hint(&self, enabled: bool);
+    /// Remove every live taskbar effect, used by the tray Quit path.
+    fn shutdown(&self) {
+        self.set_enabled(false);
+    }
+    /// Return the writer to the settings defaults after a Reset.
+    fn reset(&self) {
+        self.shutdown();
+        self.set_theme(BarTheme::default(), Theme::default());
+        self.set_auto_hide(false);
+        self.set_acrylic(false);
+        self.set_reserve_hint(false);
+    }
+}
+
+/// A bottom-space request already handed to a worker.
+pub struct TaskbarReservePending {
+    /// The value the user asked for.
+    pub next: bool,
+    /// The worker's result, settled by [`super::poll`].
+    pub reply: Receiver<Result<(), AppBarError>>,
+}
+
 /// Writes launch-at-login changes on a short worker thread.
 ///
 /// Present only in a live run. Keeping the OS write out of the view handler
@@ -259,8 +299,12 @@ pub struct SettingsWindowState {
     pub startup: Option<StartupWriter>,
     /// Applies a top-space change to the OS; `None` in headless runs and tests.
     pub appbar: Option<Arc<dyn AppBarWriter>>,
+    /// Applies the Taskbar page to the live bar; `None` in headless runs and tests.
+    pub taskbar: Option<Arc<dyn TaskbarWriter>>,
     /// A top-space request whose worker result has not arrived yet.
     pub reserve_pending: Option<ReservePending>,
+    /// A bottom-space request whose worker result has not arrived yet.
+    pub taskbar_reserve_pending: Option<TaskbarReservePending>,
 }
 
 impl Default for SettingsWindowState {
@@ -304,7 +348,9 @@ impl Default for SettingsWindowState {
             overlay: None,
             startup: None,
             appbar: None,
+            taskbar: None,
             reserve_pending: None,
+            taskbar_reserve_pending: None,
         }
     }
 }
@@ -461,6 +507,9 @@ impl SettingsWindowState {
                 state.settings.theme = theme;
                 state.settings.surface = surface;
             });
+        }
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_theme(self.taskbar_theme, self.taskbar_theme.resolve(theme));
         }
         true
     }
@@ -830,12 +879,20 @@ impl SettingsWindowState {
         self.launch_at_startup = defaults.launch_at_startup;
         self.reserve_space = defaults.reserve_space;
         self.exclude_from_capture = defaults.exclude_from_capture;
+        self.taskbar_enabled = defaults.taskbar_enabled;
+        self.taskbar_theme = defaults.taskbar_theme;
+        self.taskbar_reserve_space = defaults.taskbar_reserve_space;
+        self.taskbar_auto_hide = defaults.taskbar_auto_hide;
+        self.taskbar_acrylic = defaults.taskbar_acrylic;
         self.persist();
         if let Some(overlay) = &self.overlay {
             overlay.set_display(self.monitors.target_for(defaults.display));
             overlay.set_follow_pointer(false);
             overlay.set_exclude_from_capture(defaults.exclude_from_capture);
             overlay.update(move |state, _| state.apply_settings(&defaults));
+        }
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.reset();
         }
     }
 
@@ -903,6 +960,113 @@ impl SettingsWindowState {
             }
             Err(error) => {
                 eprintln!("openotch: could not update top-space reservation: {error}");
+                false
+            }
+        }
+    }
+
+    /// Create, show or close the bottom bar without restarting the overlay.
+    ///
+    /// The switch state persists even when no live writer exists, so a headless
+    /// export or a test still reads the saved choice.
+    pub fn set_taskbar_enabled(&mut self, enabled: bool) -> bool {
+        if self.taskbar_enabled == enabled {
+            return false;
+        }
+        self.taskbar_enabled = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_enabled(enabled);
+        }
+        true
+    }
+
+    /// Select the bar theme, persist once, and re-skin a running bar.
+    ///
+    /// `FollowNotch` resolves against the notch theme at this moment; changing
+    /// the notch theme later re-resolves it through [`Self::set_theme`].
+    pub fn set_taskbar_theme(&mut self, theme: BarTheme) -> bool {
+        if self.taskbar_theme == theme {
+            return false;
+        }
+        self.taskbar_theme = theme;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_theme(theme, theme.resolve(self.theme));
+        }
+        true
+    }
+
+    /// Turn the bar's pointer-leave peek on or off and persist it once.
+    pub fn set_taskbar_auto_hide(&mut self, enabled: bool) -> bool {
+        if self.taskbar_auto_hide == enabled {
+            return false;
+        }
+        self.taskbar_auto_hide = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_auto_hide(enabled);
+        }
+        true
+    }
+
+    /// Turn the beta acrylic opt-in on or off and persist it once.
+    pub fn set_taskbar_acrylic(&mut self, enabled: bool) -> bool {
+        if self.taskbar_acrylic == enabled {
+            return false;
+        }
+        self.taskbar_acrylic = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_acrylic(enabled);
+        }
+        true
+    }
+
+    /// Start one bottom-space change on the writer and park its result for `poll`.
+    ///
+    /// The row is disabled while the bar is off, and a second press while a
+    /// worker is running is ignored.
+    pub fn begin_toggle_taskbar_reserve(&mut self) -> bool {
+        if !self.taskbar_enabled || self.taskbar_reserve_pending.is_some() {
+            return false;
+        }
+        let Some(writer) = self.taskbar.as_ref() else {
+            return false;
+        };
+        let next = !self.taskbar_reserve_space;
+        let (tx, rx) = mpsc::channel();
+        writer.reserve(next, tx);
+        self.taskbar_reserve_pending = Some(TaskbarReservePending { next, reply: rx });
+        true
+    }
+
+    /// Apply a bottom-space worker result that has arrived.
+    ///
+    /// A success flips the setting, records the hint for a later re-enable and
+    /// persists once; a failure is logged and leaves both untouched.
+    pub(super) fn settle_taskbar_reserve(&mut self) -> bool {
+        let Some(pending) = self.taskbar_reserve_pending.as_ref() else {
+            return false;
+        };
+        let next = pending.next;
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err(AppBarError::Worker),
+        };
+        self.taskbar_reserve_pending = None;
+        match result {
+            Ok(()) => {
+                self.taskbar_reserve_space = next;
+                if let Some(writer) = &self.taskbar {
+                    writer.set_reserve_hint(next);
+                }
+                self.persist();
+                true
+            }
+            Err(error) => {
+                eprintln!("openotch: could not update bottom-space reservation: {error}");
                 false
             }
         }
