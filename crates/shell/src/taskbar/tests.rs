@@ -9,6 +9,7 @@ use openotch_ui::tokens;
 
 use crate::config::TaskbarLayout;
 
+use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
 use super::state::Event;
 use super::view::{app_plan, slide_offset};
@@ -37,7 +38,7 @@ fn runtime(state: BarState) -> Runtime<BarState> {
     Runtime::new(
         state,
         view,
-        (tokens::BAR_WIDTH * 2.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+        (tokens::BAR_WIDTH, tokens::BAR_WINDOW_HEIGHT + 40.0),
         Env::new(true, 1.0),
     )
 }
@@ -100,7 +101,9 @@ fn pinned_apps_come_first_and_the_fixture_is_deterministic() {
 fn every_theme_draws_the_same_ordered_targets() {
     for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let expected = ThemeTokens::for_theme(theme).bar();
-        let mut rt = runtime(bar(theme));
+        let state = bar(theme);
+        let (visible, _) = super::view::app_plan(&state);
+        let mut rt = runtime(state);
         rt.frame(0.0);
 
         let body = rt
@@ -115,7 +118,7 @@ fn every_theme_draws_the_same_ordered_targets() {
             body.rect
         );
 
-        for index in 0..6 {
+        for index in visible {
             let key = format!("bar-app-{index}");
             let target = rt
                 .elements()
@@ -276,6 +279,33 @@ fn a_centered_bar_joins_start_search_and_apps_and_flushes_the_tray_right() {
 }
 
 #[test]
+fn the_rendered_cluster_is_centred_and_never_touches_the_tray() {
+    let mut centred = bar(Theme::Material);
+    centred.bar_width = 1280.0;
+    let tokens = centred.tokens().bar();
+    let frame = super::view::frame(&centred, &tokens);
+    assert!(
+        (frame.cluster.center_x() - 640.0).abs() <= 0.5,
+        "a roster that fits is monitor-centred, got {:?}",
+        frame.cluster
+    );
+
+    let mut crowded = bar(Theme::Material);
+    crowded.bar_width = 1280.0;
+    crowded.apps = BarApps::fixture_overflow();
+    let tokens = crowded.tokens().bar();
+    let frame = super::view::frame(&crowded, &tokens);
+    assert!(
+        !frame.apps.overlaps(frame.tray),
+        "the capacity must shrink before the app run reaches the tray"
+    );
+    assert_eq!(
+        frame.visible_slots + frame.overflow_slots,
+        crowded.apps.snapshot.apps.len()
+    );
+}
+
+#[test]
 fn split_layout_pins_start_and_search_to_the_leading_edge() {
     let mut state = bar(Theme::Material);
     state.layout = TaskbarLayout::Split;
@@ -429,6 +459,10 @@ fn every_bar_scene_is_named_and_deterministic() {
     assert_eq!(
         names,
         vec![
+            "taskbar-off",
+            "taskbar-augment",
+            "taskbar-augment-split",
+            "taskbar-takeover-disabled",
             "taskbar-ios",
             "taskbar-material",
             "taskbar-haze",
@@ -442,11 +476,14 @@ fn every_bar_scene_is_named_and_deterministic() {
         let mut second = BarState::default();
         scene(&mut second);
         assert_eq!(first.theme, second.theme);
+        assert_eq!(first.mode, second.mode);
         assert_eq!(first.apps.snapshot, second.apps.snapshot);
-        assert_eq!(first.visibility, State::Shown);
         assert_eq!(first.clock_label, "9:41");
         assert_eq!(first.edge_inset, tokens::BAR_BOTTOM_MARGIN);
-        assert_eq!(first.tray.unread_notifications(), 2);
+        if first.visibility != State::Off {
+            assert_eq!(first.visibility, State::Shown);
+            assert_eq!(first.tray.unread_notifications(), 2);
+        }
     }
 }
 
@@ -498,7 +535,7 @@ fn the_overflow_button_opens_the_extra_apps_and_never_scrolls() {
         "the flyout is closed until pressed"
     );
     press(&mut rt, "bar-overflow");
-    assert!(rt.state.overflow_open);
+    assert!(matches!(rt.state.flyout, FlyoutState::Overflow { .. }));
     rt.frame(0.0);
     assert!(
         rt.find("bar-overflow-panel").is_some(),

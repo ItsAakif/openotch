@@ -39,5 +39,5 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
         .w_full()
         .h(bar.height)
         .items_center()
-        .child(windows_row(left, center, tray, tokens::BAR_ITEM_GAP))
+        .child(windows_row(state, bar, left, center, tray))
 }

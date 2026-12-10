@@ -14,8 +14,8 @@ use super::rows::{
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
-    status_row, taskbar_acrylic_row, taskbar_auto_hide_row, taskbar_enable_row,
-    taskbar_reserve_row, taskbar_search_bar_row, taskbar_theme_row, theme_row, unavailable_row,
+    status_row, taskbar_acrylic_row, taskbar_auto_hide_row, taskbar_mode_row, taskbar_reserve_row,
+    taskbar_search_bar_row, taskbar_theme_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -251,10 +251,12 @@ const PANELS_ROWS: &[RowSpec] = &[
 
 const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
-        key: "taskbar-enable",
-        title: "Enable taskbar",
-        description: "Take over the native taskbar and replace it with the floating bar",
-        synonyms: &["taskbar", "bar", "enable", "floating", "augment"],
+        key: "taskbar-mode",
+        title: "Mode",
+        description: "Off, Augment or the gated Takeover",
+        synonyms: &[
+            "taskbar", "bar", "enable", "floating", "augment", "takeover", "off", "replace",
+        ],
         keywords: &["taskbar", "window"],
     },
     RowSpec {
@@ -793,7 +795,7 @@ fn taskbar(state: &SettingsWindowState) -> El {
         .child(page_head(Page::Taskbar))
         .child(section(
             "Bar",
-            vec![taskbar_enable_row(state), taskbar_theme_row(state)],
+            vec![taskbar_mode_row(state), taskbar_theme_row(state)],
         ))
         .child(section(
             "Window",

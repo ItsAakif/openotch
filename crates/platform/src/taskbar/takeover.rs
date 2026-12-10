@@ -248,14 +248,20 @@ pub struct LaunchPlan {
 
 /// Plan a launch without touching Win32.
 ///
-/// A saved `taskbar_enabled` describes the user's preference, not permission to
-/// hide the native bar in this process. Only the deliberate launch flag grants
-/// that permission; an in-session enable is handled by [`TakeoverGate`].
+/// A saved takeover choice describes the user's preference, not permission to
+/// hide the native bar in this process. Only an explicitly acknowledged
+/// takeover choice plus the deliberate launch flag grants that permission; an
+/// in-session enable is handled by [`TakeoverGate`]. `Augment` never reaches
+/// this path.
 #[must_use]
-pub const fn plan_launch(setting_enabled: bool, deliberate: bool, has_backup: bool) -> LaunchPlan {
+pub const fn plan_launch(
+    takeover_selected: bool,
+    deliberate: bool,
+    has_backup: bool,
+) -> LaunchPlan {
     LaunchPlan {
         restore_stale: has_backup,
-        take_over: setting_enabled && deliberate,
+        take_over: takeover_selected && deliberate,
     }
 }
 
@@ -586,18 +592,21 @@ mod tests {
     }
 
     #[test]
-    fn persisted_on_without_a_deliberate_flag_never_takes_over() {
+    fn persisted_takeover_without_a_deliberate_flag_never_takes_over() {
         let plan = plan_launch(true, false, false);
-        assert!(
-            !plan.take_over,
-            "a saved on setting is not an in-session enable"
-        );
+        assert!(!plan.take_over, "a saved mode is not an in-session enable");
     }
 
     #[test]
-    fn deliberate_flag_with_the_setting_on_takes_over() {
+    fn deliberate_flag_with_the_takeover_mode_takes_over() {
         let plan = plan_launch(true, true, false);
         assert!(plan.take_over, "the explicit flag may take over");
+    }
+
+    #[test]
+    fn an_augment_choice_never_takes_over_even_with_the_flag() {
+        let plan = plan_launch(false, true, false);
+        assert!(!plan.take_over, "augment is always non-mutating");
     }
 
     #[test]

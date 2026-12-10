@@ -22,7 +22,6 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
         .fill(bar.body)
         .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
         .box_shadow(bar.shadow)
-        .px(bar.padding)
         .items_center()
         .clip_rounded(bar.radius);
     if bar.grain {
@@ -52,7 +51,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
             apps_segment(bar, apps),
         ),
     };
-    body.child(windows_row(left, center, tray, bar.gap))
+    body.child(windows_row(state, bar, left, center, tray))
 }
 
 /// A 1 pt segment divider.

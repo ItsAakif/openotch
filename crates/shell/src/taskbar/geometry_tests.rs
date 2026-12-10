@@ -1,0 +1,225 @@
+//! Property-style tests for the pure bar geometry.
+
+use super::geometry::{
+    BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect, Size, capacity,
+    layout, magnify,
+};
+
+fn metrics() -> BarMetrics {
+    BarMetrics {
+        band: 48.0,
+        tile: Size {
+            width: 44.0,
+            height: 48.0,
+        },
+        icon: 24.0,
+        radius: 10.0,
+        gutter: 6.0,
+        bottom_margin: 0.0,
+        control_widths: ControlWidths {
+            start: 44.0,
+            search: 44.0,
+            gap: 0.0,
+        },
+        tray_width: 229.6,
+        app_gap: 0.0,
+        state: Default::default(),
+    }
+}
+
+fn monitor(width: f32) -> MonitorFrame {
+    MonitorFrame {
+        bounds: Rect::new(0.0, 0.0, width, 720.0),
+        work_area: Rect::new(0.0, 0.0, width, 720.0),
+        scale: 1.0,
+        primary: true,
+    }
+}
+
+fn input(width: f32, roster: usize, layout: ClusterLayout) -> LayoutInput {
+    LayoutInput {
+        monitor: monitor(width),
+        metrics: metrics(),
+        layout,
+        roster,
+        tray: true,
+    }
+}
+
+#[test]
+fn every_rect_is_finite_and_inside_the_display() {
+    for width in [320.0, 720.0, 960.0, 1280.0, 1920.0] {
+        for roster in [0, 1, 4, 12, 32] {
+            for cluster in [ClusterLayout::Centered, ClusterLayout::Split] {
+                let frame = layout(&input(width, roster, cluster));
+                for rect in [
+                    frame.body,
+                    frame.controls,
+                    frame.cluster,
+                    frame.apps,
+                    frame.tray,
+                    frame.overflow.unwrap_or_default(),
+                ] {
+                    assert!(rect.is_finite(), "{rect:?} must be finite");
+                    assert!(rect.x >= -0.5, "{rect:?} left of the display");
+                    assert!(rect.y >= -0.5, "{rect:?} above the display");
+                    assert!(
+                        rect.right() <= width + 0.5,
+                        "{rect:?} right of {width} display"
+                    );
+                    assert!(rect.bottom() <= 720.5, "{rect:?} below the display");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn controls_apps_and_tray_never_overlap() {
+    for width in [320.0, 480.0, 720.0, 960.0, 1280.0, 1920.0] {
+        // A display narrower than the tray plus the two controls cannot hold
+        // every run; only the physically possible widths assert no overlap.
+        let possible = width >= 229.6 + 88.0 + 12.0;
+        if !possible {
+            continue;
+        }
+
+        for roster in [0, 1, 2, 6, 12, 40] {
+            for cluster in [ClusterLayout::Centered, ClusterLayout::Split] {
+                let frame = layout(&input(width, roster, cluster));
+                assert!(
+                    !frame.apps.overlaps(frame.tray),
+                    "{width} {roster} {cluster:?}: apps {:?} hit tray {:?}",
+                    frame.apps,
+                    frame.tray
+                );
+                assert!(
+                    !frame.controls.overlaps(frame.tray),
+                    "{width} {roster} {cluster:?}: controls hit tray"
+                );
+                if cluster == ClusterLayout::Split {
+                    assert!(
+                        !frame.controls.overlaps(frame.apps),
+                        "{width} {roster}: split controls hit apps"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cluster_is_centred_when_there_is_room() {
+    for width in [960.0, 1280.0, 1920.0] {
+        for roster in [0, 6] {
+            for cluster in [ClusterLayout::Centered, ClusterLayout::Split] {
+                let frame = layout(&input(width, roster, cluster));
+                let delta = (frame.cluster.center_x() - width / 2.0).abs();
+                assert!(
+                    delta <= 0.5,
+                    "{width} {roster} {cluster:?}: cluster {:?} is {delta} from centre",
+                    frame.cluster
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn capacity_is_monotonic_in_width_and_reduces_before_overlap() {
+    let mut previous = 0;
+    for width in (320..=1920).step_by(40) {
+        let slots = capacity(&input(width as f32, 40, ClusterLayout::Centered));
+        assert!(
+            slots >= previous,
+            "capacity fell from {previous} to {slots} at {width}"
+        );
+        previous = slots;
+    }
+    assert!(previous > 0, "a wide display fits at least one slot");
+
+    for width in [360.0, 480.0, 720.0] {
+        let request = input(width, 40, ClusterLayout::Centered);
+        let frame = layout(&request);
+        assert_eq!(
+            frame.visible_slots + frame.overflow_slots,
+            request.roster,
+            "every roster entry is either visible or in the flyout"
+        );
+        assert!(
+            frame.visible_slots <= capacity(&request),
+            "the visible slots never exceed the free band"
+        );
+        assert!(
+            !frame.apps.overlaps(frame.tray),
+            "capacity must shrink before the app run reaches the tray at {width}: apps {:?} tray {:?}",
+            frame.apps,
+            frame.tray
+        );
+    }
+}
+
+#[test]
+fn one_slot_fits_at_the_smallest_usable_band() {
+    let request = input(420.0, 9, ClusterLayout::Split);
+    assert!(capacity(&request) >= 1);
+    let frame = layout(&request);
+    assert_eq!(frame.visible_slots + frame.overflow_slots, 9);
+    assert!(frame.visible_slots >= 1);
+}
+
+#[test]
+fn the_same_dip_layout_holds_at_every_scale() {
+    let base = layout(&input(1280.0, 12, ClusterLayout::Centered));
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut request = input(1280.0, 12, ClusterLayout::Centered);
+        request.monitor.scale = scale;
+        let frame = layout(&request);
+        assert_eq!(frame, base, "DIP layout must not depend on scale {scale}");
+    }
+}
+
+#[test]
+fn magnification_is_symmetric_flat_and_bounded() {
+    for tile in [48.0, 44.0, 52.0] {
+        let influence = 2.0 * tile;
+        let max = 1.5;
+        assert!((magnify(0.0, tile, max) - max).abs() < 1e-6);
+        assert!((magnify(influence, tile, max) - 1.0).abs() < 1e-6);
+        assert!((magnify(-influence, tile, max) - 1.0).abs() < 1e-6);
+        assert_eq!(magnify(influence + 0.01, tile, max), 1.0);
+        assert_eq!(magnify(-influence - 0.01, tile, max), 1.0);
+
+        let center = magnify(0.0, tile, max);
+        let near = magnify(0.5, tile, max);
+        let edge = magnify(influence - 0.5, tile, max);
+        assert!(center >= near && near >= edge, "the falloff is monotonic");
+        assert!((magnify(10.0, tile, max) - magnify(-10.0, tile, max)).abs() < 1e-6);
+        assert!((magnify(20.0, tile, max) - magnify(-20.0, tile, max)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn invalid_metrics_never_panic_or_produce_nan() {
+    let request = LayoutInput {
+        monitor: monitor(1280.0),
+        metrics: BarMetrics {
+            band: f32::NAN,
+            tile: Size {
+                width: f32::NAN,
+                height: -4.0,
+            },
+            tray_width: f32::INFINITY,
+            gutter: -2.0,
+            ..metrics()
+        },
+        layout: ClusterLayout::Centered,
+        roster: 7,
+        tray: true,
+    };
+    let frame = layout(&request);
+    assert!(frame.body.is_finite());
+    assert!(frame.tray.is_finite());
+    assert_eq!(frame.visible_slots + frame.overflow_slots, 7);
+    assert_eq!(magnify(f32::NAN, 48.0, 1.5), 1.0);
+}

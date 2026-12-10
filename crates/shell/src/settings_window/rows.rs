@@ -631,19 +631,45 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The Taskbar switch: create or close the floating `OpenotchBar` overlay.
-pub(super) fn taskbar_enable_row(state: &SettingsWindowState) -> El {
+/// The Taskbar mode row: Off, Augment or the gated Takeover.
+pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
+    let description = if state.takeover_selectable() {
+        "Augment adds the floating bar; Takeover hides the native taskbar"
+    } else {
+        "Takeover is disabled: Requires the takeover safety gate"
+    };
+    let takeover = state.takeover_selectable();
     row_with_key(
-        "taskbar-enable",
-        "Enable taskbar",
-        "Take over the native taskbar and replace it with the floating bar",
-        components::switch(
-            "taskbar-enable-toggle",
-            "Enable taskbar",
-            state.taskbar_enabled,
-            |s: &mut SettingsWindowState, _tx| {
-                let next = !s.taskbar_enabled;
-                s.set_taskbar_enabled(next);
+        "taskbar-mode",
+        "Mode",
+        description,
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "taskbar-mode-off",
+                    label: "Off",
+                    selected: state.taskbar_mode == crate::config::BarMode::Off,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-mode-augment",
+                    label: "Augment",
+                    selected: state.taskbar_mode == crate::config::BarMode::Augment,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "taskbar-mode-takeover",
+                    label: "Takeover",
+                    selected: state.taskbar_mode == crate::config::BarMode::Takeover,
+                    enabled: takeover,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_taskbar_mode(match index {
+                    0 => crate::config::BarMode::Off,
+                    1 => crate::config::BarMode::Augment,
+                    _ => crate::config::BarMode::Takeover,
+                });
             },
         ),
     )
@@ -703,7 +729,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
 
 /// The bottom work-area row. It is only meaningful while the bar is enabled.
 pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
-    let enabled = state.taskbar_enabled;
+    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
     let description = if enabled {
         "Maximized windows stop above the floating bar"
     } else {

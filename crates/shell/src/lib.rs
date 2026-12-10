@@ -19,7 +19,9 @@ pub mod timer;
 pub use audio::AudioState;
 pub use calculator::{CalculatorState, Operator};
 pub use clipboard::{ClipboardCount, ClipboardEntry, ClipboardHistory};
-pub use config::{AccentSource, OpenTrigger, ProgressStyle, Settings, TaskbarLayout, Theme};
+pub use config::{
+    AccentSource, BarMode, OpenTrigger, ProgressStyle, Settings, TaskbarLayout, Theme,
+};
 pub use media::{MediaState, format_position};
 pub use notch::{
     DisplayChoice, LastTool, NotchEvent, NotchMetrics, NotchState, PanelTab, Shape, Surface,

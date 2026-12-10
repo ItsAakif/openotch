@@ -13,7 +13,12 @@ use openotch_ui::rune::{
 use openotch_ui::theme::{BarTokens, Theme};
 use openotch_ui::{icons, icons_haze, icons_ios, icons_material, icons_nothing, tokens};
 
-use super::state::{Event, State, step};
+use super::flyout::{FlyoutEvent, FlyoutState, step};
+use super::geometry::{
+    self, BarFrame, BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect,
+    Size, StateMetrics,
+};
+use super::state::{Event, State, step as visibility_step};
 use super::{BarState, ShellAction};
 
 mod haze;
@@ -24,6 +29,9 @@ mod nothing;
 /// Build the bar view for the full overlay canvas.
 pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     cx.reduced_motion(state.reduce_motion);
+    if state.visibility == State::Off {
+        return col().w_full().h_full();
+    }
     let bar = state.tokens().bar();
     // Acrylic is an explicit beta opt-in and only when DWM reports support;
     // otherwise the theme's measured tint-and-rim glass is the fallback.
@@ -50,11 +58,10 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .offset(0.0, slide)
         .offset_motion(motion::SMOOTH)
         .on_hover_change(move |s: &mut BarState, inside, tx| {
-            let (next, effects) = step(s.visibility, Event::Hover(inside), s.auto_hide);
+            let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
             if effects.changed {
                 s.visibility = next;
                 s.hovered = None;
-                s.overflow_open = false;
                 if !s.reduce_motion {
                     tx.animated();
                 }
@@ -62,7 +69,8 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         })
         .on_press(|s: &mut BarState| {
             s.menu = None;
-            s.overflow_open = false;
+            let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
+            s.flyout = next;
         })
         .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
             s.menu = Some(super::MenuState {
@@ -70,6 +78,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                 y: press.y,
             });
             s.hovered = None;
+            s.flyout.close();
         });
     if let Some(notice) = &state.notice {
         body = body.help(notice.clone());
@@ -80,11 +89,14 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .items_center()
         .justify_end()
         .pb(state.edge_inset);
-    if state.overflow_open
+    if matches!(state.flyout, FlyoutState::Overflow { .. })
         && !slid
         && let Some(flyout) = overflow_flyout(state, &bar)
     {
         root = root.child(flyout);
+    }
+    if let Some(notice) = &state.notice {
+        root = root.child(notice_banner(&bar, notice));
     }
     root = root.child(body);
     if slid {
@@ -101,7 +113,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                     if !inside {
                         return;
                     }
-                    let (next, effects) = step(s.visibility, Event::Hover(true), true);
+                    let (next, effects) = visibility_step(s.visibility, Event::Hover(true), true);
                     if effects.changed {
                         s.visibility = next;
                         if !s.reduce_motion {
@@ -110,7 +122,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                     }
                 })
                 .on_press(|s: &mut BarState| {
-                    let (next, effects) = step(s.visibility, Event::Show, true);
+                    let (next, effects) = visibility_step(s.visibility, Event::Show, true);
                     if effects.changed {
                         s.visibility = next;
                     }
@@ -133,28 +145,139 @@ pub(super) fn glass_body(bar: &BarTokens, acrylic: bool) -> openotch_ui::rune::C
     }
 }
 
-/// Lay out the bar the Windows way: optional leading controls, one cluster
-/// centred in the space the tray leaves, and the tray flush right.
+/// The measured metrics the pure layout consumes for this theme and state.
+#[must_use]
+pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
+    let search_width = if state.search_bar {
+        tokens::BAR_MENU_WIDTH
+    } else {
+        tokens::BAR_CONTROL_WIDTH
+    };
+    BarMetrics {
+        band: bar.height,
+        tile: Size {
+            width: bar.tile_size,
+            height: bar.button_height,
+        },
+        icon: bar.icon_size,
+        radius: bar.radius,
+        gutter: bar.padding,
+        bottom_margin: state.edge_inset,
+        control_widths: ControlWidths {
+            start: tokens::BAR_CONTROL_WIDTH,
+            search: search_width,
+            gap: tokens::BAR_APP_GAP,
+        },
+        tray_width: tray_width(),
+        app_gap: bar.gap,
+        state: StateMetrics {
+            running_width: tokens::BAR_STATE_RUNNING_WIDTH,
+            running_height: tokens::BAR_STATE_RUNNING_HEIGHT,
+            inset: tokens::BAR_STATE_PILL_BOTTOM,
+        },
+    }
+}
+
+/// The tray run's measured content width.
 ///
-/// The middle section grows into the free space rather than being pinned to the
-/// absolute window centre, so a wide tray can never cover the app cluster on a
-/// narrow or high-DPI bar.
-pub(super) fn windows_row(left: El, center: El, right: El, gap: f32) -> El {
-    row()
-        .w_full()
-        .h_full()
-        .items_center()
-        .gap(gap)
-        .child(left)
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .justify_center()
-                .items_center()
-                .child(center),
-        )
-        .child(right)
+/// The old capacity used a hardcoded 320 pt reserve. This sums the actual
+/// targets, gaps, clock column and trailing sliver so capacity follows the real
+/// content.
+#[must_use]
+fn tray_width() -> f32 {
+    let targets = 5.0 * tokens::BAR_SYSTEM_TARGET;
+    let gaps = 6.0 * tokens::BAR_TRAY_GAP;
+    let clock = tokens::BAR_CLOCK_WIDTH;
+    let sliver = tokens::BAR_SHOW_DESKTOP_WIDTH;
+    targets + gaps + clock + sliver + tokens::BAR_TRAY_PADDING * 2.0
+}
+
+/// The pure frame for this state. The display width is the live overlay width
+/// or the headless scene width, never a flex guess.
+#[must_use]
+pub(super) fn frame(state: &BarState, bar: &BarTokens) -> BarFrame {
+    let width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        bar.width
+    };
+    let bounds = Rect::new(0.0, 0.0, width, bar.height);
+    let input = LayoutInput {
+        monitor: MonitorFrame {
+            bounds,
+            work_area: bounds,
+            scale: 1.0,
+            primary: true,
+        },
+        metrics: metrics(state, bar),
+        layout: match state.layout {
+            super::TaskbarLayout::Centered => ClusterLayout::Centered,
+            super::TaskbarLayout::Split => ClusterLayout::Split,
+        },
+        roster: state.apps.snapshot.apps.len(),
+        tray: true,
+    };
+    geometry::layout(&input)
+}
+
+/// The app slots the free band fits, bounded by the token maximum.
+#[must_use]
+pub(super) fn capacity(state: &BarState, bar: &BarTokens) -> usize {
+    geometry::capacity(&LayoutInput {
+        monitor: MonitorFrame {
+            bounds: Rect::new(0.0, 0.0, state.bar_width.max(bar.width), bar.height),
+            work_area: Rect::new(0.0, 0.0, state.bar_width.max(bar.width), bar.height),
+            scale: 1.0,
+            primary: true,
+        },
+        metrics: metrics(state, bar),
+        layout: match state.layout {
+            super::TaskbarLayout::Centered => ClusterLayout::Centered,
+            super::TaskbarLayout::Split => ClusterLayout::Split,
+        },
+        roster: state.apps.snapshot.apps.len(),
+        tray: true,
+    })
+    .min(tokens::BAR_APP_CAPACITY_MAX)
+}
+
+/// Lay out the bar from [`frame`]: controls leading in `Split`, one cluster
+/// centred on the display, tray flush right.
+///
+/// The middle spacer grows instead of the cluster, so the cluster keeps its
+/// monitor-centred x even when the body is wider than the preferred bar.
+pub(super) fn windows_row(
+    state: &BarState,
+    bar: &BarTokens,
+    left: El,
+    center: El,
+    right: El,
+) -> El {
+    let frame = frame(state, bar);
+    let trailing = el().w(bar.padding);
+    let mut row = row().w_full().h_full().items_center();
+    match state.layout {
+        super::TaskbarLayout::Centered => {
+            row = row
+                .child(el().w(frame.cluster.x))
+                .child(center.w(frame.cluster.width).justify_center())
+                .child(el().grow(1.0))
+                .child(right.w(frame.tray.width))
+                .child(trailing);
+        }
+        super::TaskbarLayout::Split => {
+            let after_controls = (frame.cluster.x - frame.controls.right()).max(0.0);
+            row = row
+                .child(el().w(frame.controls.x))
+                .child(left.w(frame.controls.width))
+                .child(el().w(after_controls))
+                .child(center.w(frame.cluster.width).justify_center())
+                .child(el().grow(1.0))
+                .child(right.w(frame.tray.width))
+                .child(trailing);
+        }
+    }
+    row
 }
 
 /// The distance the body has slid below the bottom edge.
@@ -337,7 +460,7 @@ pub(super) fn app_button(
 /// Send one activation command to the app worker.
 fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
     state.menu = None;
-    state.overflow_open = false;
+    state.flyout.close();
     if hwnd == 0 {
         state.notice = Some(String::from("This app has no window to activate"));
         return;
@@ -642,7 +765,7 @@ pub(super) fn show_desktop_sliver(bar: &BarTokens) -> El {
 /// Ask the native shell worker for one action, or name why it is unavailable.
 pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     state.menu = None;
-    state.overflow_open = false;
+    state.flyout.close();
     match &state.shell_tx {
         Some(shell_tx) => {
             if shell_tx.send(action).is_err() {
@@ -692,6 +815,27 @@ fn menu_fill(bar: &BarTokens) -> Color {
     } else {
         bar.chip
     }
+}
+
+/// The visible honest notice above the bar.
+///
+/// A mode or restore failure must be readable, not hidden in a tooltip. The
+/// banner names the reason and sits above the body without becoming a target.
+fn notice_banner(bar: &BarTokens, notice: &str) -> El {
+    row()
+        .key("bar-notice")
+        .mb(tokens::BAR_OVERFLOW_GAP)
+        .radius(tokens::BAR_OVERFLOW_RADIUS)
+        .fill(menu_fill(bar))
+        .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
+        .padding(tokens::BAR_NESTED_PADDING)
+        .role("alert")
+        .label(notice.to_owned())
+        .child(
+            text(notice.to_owned())
+                .font(bar.label_text)
+                .color(bar.text_secondary),
+        )
 }
 
 /// One themed context-menu row.
@@ -779,14 +923,11 @@ pub(super) fn entry(state: &BarState, index: usize) -> Option<&AppEntry> {
 }
 
 /// How many app slots the current bar width fits beside Start, Search and the
-/// reserved tray, bounded by [`tokens::BAR_APP_CAPACITY_MAX`].
+/// measured tray, bounded by [`tokens::BAR_APP_CAPACITY_MAX`].
 #[must_use]
 pub(super) fn app_capacity(state: &BarState) -> usize {
-    let fixed =
-        tokens::BAR_TRAY_RESERVED + tokens::BAR_CONTROL_WIDTH * 2.0 + tokens::BAR_PADDING * 2.0;
-    let available = (state.bar_width - fixed).max(tokens::BAR_APP_BUTTON_WIDTH);
-    ((available / tokens::BAR_APP_BUTTON_WIDTH).floor() as usize)
-        .clamp(1, tokens::BAR_APP_CAPACITY_MAX)
+    let bar = state.tokens().bar();
+    capacity(state, &bar).max(1)
 }
 
 /// The visible app slots and the overflow slots.
@@ -810,7 +951,7 @@ pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
 /// returns the app buttons plus the `...` overflow button.
 pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
     let mut strip = row()
-        .gap(tokens::BAR_APP_GAP)
+        .gap(bar.gap)
         .items_center()
         .max_w(tokens::BAR_APPS_MAX_WIDTH)
         .min_w(0.0);
@@ -899,19 +1040,30 @@ pub(super) fn overflow_button(state: &BarState, bar: &BarTokens) -> El {
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .on_press(|s: &mut BarState| {
-            s.menu = None;
-            s.overflow_open = !s.overflow_open;
-        })
-        .child(
-            text(String::from("..."))
-                .font(bar.label_text)
-                .color(if state.overflow_open {
-                    bar.accent
+        .on_press({
+            let bar = *bar;
+            move |s: &mut BarState| {
+                s.menu = None;
+                let (next, _) = if matches!(s.flyout, FlyoutState::Overflow { .. }) {
+                    step(&s.flyout, FlyoutEvent::Close)
                 } else {
-                    bar.text_secondary
-                }),
-        )
+                    let frame = frame(s, &bar);
+                    let anchor = frame.overflow.unwrap_or(frame.apps);
+                    step(
+                        &s.flyout,
+                        FlyoutEvent::Open(super::FlyoutKind::Overflow, anchor),
+                    )
+                };
+                s.flyout = next;
+            }
+        })
+        .child(text(String::from("...")).font(bar.label_text).color(
+            if matches!(state.flyout, FlyoutState::Overflow { .. }) {
+                bar.accent
+            } else {
+                bar.text_secondary
+            },
+        ))
 }
 
 /// The second row of apps that did not fit, drawn above the bar.

@@ -9,15 +9,20 @@ use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
+use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
 use super::state::State;
-use super::{BarState, TaskbarLayout, view};
+use super::{BarMode, BarState, TaskbarLayout, view};
 
 /// The bar application specification, including every snapshot scene.
 #[must_use]
 pub fn app_spec() -> AppSpec<BarState> {
     AppSpec {
         scenes: &[
+            ("taskbar-off", off_scene),
+            ("taskbar-augment", augment_scene),
+            ("taskbar-augment-split", augment_split_scene),
+            ("taskbar-takeover-disabled", takeover_disabled_scene),
             ("taskbar-ios", |state| scene(state, Theme::Ios)),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
@@ -36,6 +41,7 @@ pub fn app_spec() -> AppSpec<BarState> {
 /// Configure one deterministic bar scene.
 fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
+    state.mode = BarMode::Augment;
     state.layout = TaskbarLayout::Centered;
     state.visibility = State::Shown;
     state.accent = if theme == Theme::Nthing {
@@ -46,7 +52,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.apps = BarApps::fixture();
     state.tray = BarTray::fixture();
     state.menu = None;
-    state.overflow_open = false;
+    state.flyout = FlyoutState::None;
     state.edge_inset = tokens::BAR_BOTTOM_MARGIN;
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");
@@ -56,10 +62,40 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.notice = None;
 }
 
+/// The off scene: no surface, no workers, zero frames.
+fn off_scene(state: &mut BarState) {
+    state.visibility = State::Off;
+    state.mode = BarMode::Off;
+}
+
+/// The Windows-baseline augment scene: the safe default enabled mode.
+fn augment_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+}
+
+/// The augment split scene: controls leading, apps centred, tray right.
+fn augment_split_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    state.layout = TaskbarLayout::Split;
+}
+
+/// The gated takeover scene: disabled copy instead of a hidden native bar.
+fn takeover_disabled_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    state.mode = BarMode::Takeover;
+    state.notice = Some(String::from(
+        "Takeover requires the safety gate and the restore watchdog",
+    ));
+}
+
 /// The overflow scene: more apps than the bar can draw, with the second-row
 /// flyout open so a snapshot proves the `...` affordance.
 fn overflow_scene(state: &mut BarState) {
     scene(state, Theme::Material);
     state.apps = BarApps::fixture_overflow();
-    state.overflow_open = true;
+    let bar = state.tokens().bar();
+    let frame = super::view::frame(state, &bar);
+    state.flyout = FlyoutState::Overflow {
+        anchor: frame.overflow.unwrap_or(frame.apps),
+    };
 }

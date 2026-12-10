@@ -1891,6 +1891,9 @@ pub const BAR_DROP_SHADOW: Shadow = Shadow {
 
 /// Bar clock: 14 pt mono at 600 weight.
 pub const BAR_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 600.0).mono();
+
+/// The clock-and-date column width used by the pure tray measure.
+pub const BAR_CLOCK_WIDTH: f32 = 92.0;
 /// Bar date and secondary tray line: 10 pt at 500 weight.
 pub const BAR_DATE_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
 /// Bar app label: 10 pt at 500 weight.

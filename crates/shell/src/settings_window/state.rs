@@ -158,8 +158,8 @@ pub struct ReservePending {
 /// `AppHandle`, a GPU surface or the real AppBar. The live implementation owns
 /// the optional `OpenotchBar` overlay and starts or closes it without a restart.
 pub trait TaskbarWriter: Send + Sync {
-    /// Create, show or close the floating bar.
-    fn set_enabled(&self, enabled: bool);
+    /// Create, show or close the floating bar for `mode`.
+    fn set_mode(&self, mode: crate::config::BarMode);
     /// Re-skin the bar and resolve its accent.
     fn set_theme(&self, theme: BarTheme, resolved: Theme);
     /// Turn the pointer-leave slide-away on or off.
@@ -174,7 +174,7 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_reserve_hint(&self, enabled: bool);
     /// Remove every live taskbar effect, used by the tray Quit path.
     fn shutdown(&self) {
-        self.set_enabled(false);
+        self.set_mode(crate::config::BarMode::Off);
     }
     /// Return the writer to the settings defaults after a Reset.
     fn reset(&self) {
@@ -261,7 +261,11 @@ pub struct SettingsWindowState {
     pub nothing_name: String,
     /// Whether the floating bottom bar is enabled. This page does not edit the
     /// bar yet, but it must preserve the saved choice when any other row writes.
-    pub taskbar_enabled: bool,
+    pub taskbar_mode: crate::config::BarMode,
+    /// Whether the bar asks for one surface per connected display.
+    pub taskbar_all_displays: bool,
+    /// Whether the user acknowledged the takeover safety gate.
+    pub takeover_ack: bool,
     /// Which theme the floating bar draws.
     pub taskbar_theme: crate::config::BarTheme,
     /// How Start, Search, the apps and the tray are arranged.
@@ -334,7 +338,9 @@ impl Default for SettingsWindowState {
             media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             nothing_name: String::new(),
-            taskbar_enabled: false,
+            taskbar_mode: crate::config::BarMode::Off,
+            taskbar_all_displays: true,
+            takeover_ack: false,
             taskbar_theme: crate::config::BarTheme::default(),
             taskbar_layout: crate::config::TaskbarLayout::default(),
             taskbar_reserve_space: false,
@@ -389,7 +395,10 @@ impl SettingsWindowState {
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
             nothing_name: self.nothing_name.clone(),
-            taskbar_enabled: self.taskbar_enabled,
+            taskbar_enabled: !matches!(self.taskbar_mode, crate::config::BarMode::Off),
+            taskbar_mode: self.taskbar_mode,
+            taskbar_all_displays: self.taskbar_all_displays,
+            takeover_ack: self.takeover_ack,
             taskbar_theme: self.taskbar_theme,
             taskbar_layout: self.taskbar_layout,
             taskbar_reserve_space: self.taskbar_reserve_space,
@@ -890,7 +899,9 @@ impl SettingsWindowState {
         self.launch_at_startup = defaults.launch_at_startup;
         self.reserve_space = defaults.reserve_space;
         self.exclude_from_capture = defaults.exclude_from_capture;
-        self.taskbar_enabled = defaults.taskbar_enabled;
+        self.taskbar_mode = defaults.taskbar_mode;
+        self.taskbar_all_displays = defaults.taskbar_all_displays;
+        self.takeover_ack = defaults.takeover_ack;
         self.taskbar_theme = defaults.taskbar_theme;
         self.taskbar_layout = defaults.taskbar_layout;
         self.taskbar_reserve_space = defaults.taskbar_reserve_space;
@@ -978,20 +989,34 @@ impl SettingsWindowState {
         }
     }
 
-    /// Create, show or close the bottom bar without restarting the overlay.
+    /// Select one of the three bar modes and apply it without a restart.
     ///
-    /// The switch state persists even when no live writer exists, so a headless
+    /// `Takeover` stays unselectable until the watchdog and the restore matrix
+    /// exist; the row shows that reason and this method refuses the mode. The
+    /// switch state persists even when no live writer exists, so a headless
     /// export or a test still reads the saved choice.
-    pub fn set_taskbar_enabled(&mut self, enabled: bool) -> bool {
-        if self.taskbar_enabled == enabled {
+    pub fn set_taskbar_mode(&mut self, mode: crate::config::BarMode) -> bool {
+        if self.taskbar_mode == mode {
             return false;
         }
-        self.taskbar_enabled = enabled;
+        if mode == crate::config::BarMode::Takeover && !self.takeover_selectable() {
+            return false;
+        }
+        self.taskbar_mode = mode;
         self.persist();
         if let Some(taskbar) = &self.taskbar {
-            taskbar.set_enabled(enabled);
+            taskbar.set_mode(mode);
         }
         true
+    }
+
+    /// Whether the takeover mode may be selected from this build.
+    ///
+    /// The watchdog and the restore matrix are not part of this slice, so the
+    /// gate stays closed and the reason is shown on the row.
+    #[must_use]
+    pub const fn takeover_selectable(&self) -> bool {
+        false
     }
 
     /// Select the bar theme, persist once, and re-skin a running bar.
@@ -1054,7 +1079,9 @@ impl SettingsWindowState {
     /// The row is disabled while the bar is off, and a second press while a
     /// worker is running is ignored.
     pub fn begin_toggle_taskbar_reserve(&mut self) -> bool {
-        if !self.taskbar_enabled || self.taskbar_reserve_pending.is_some() {
+        if self.taskbar_mode == crate::config::BarMode::Off
+            || self.taskbar_reserve_pending.is_some()
+        {
             return false;
         }
         let Some(writer) = self.taskbar.as_ref() else {

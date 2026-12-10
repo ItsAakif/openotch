@@ -49,6 +49,9 @@ const ISLAND_FLAG: &str = "--island";
 const SETTINGS_FLAG: &str = "--settings";
 /// Enable the floating bottom bar for this launch (live verification only).
 const TASKBAR_FLAG: &str = "--taskbar";
+/// The only launch flag that may ask the gated takeover path to hide the native
+/// taskbar.
+const TAKEOVER_FLAG: &str = "--takeover";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
 /// Reveal the native taskbar without reading settings, taking the single
@@ -90,6 +93,7 @@ fn main() {
     let island = std::env::args().any(|arg| arg == ISLAND_FLAG);
     let settings_at_launch = std::env::args().any(|arg| arg == SETTINGS_FLAG);
     let taskbar_at_launch = std::env::args().any(|arg| arg == TASKBAR_FLAG);
+    let takeover_at_launch = std::env::args().any(|arg| arg == TAKEOVER_FLAG);
     let headless = is_headless();
     // A settings scene renders the settings window instead of the notch. It is
     // headless-only, so a live `--scene` never changes what the tray opens.
@@ -130,7 +134,7 @@ fn main() {
     let settings = if headless {
         headless_settings(island)
     } else {
-        live_settings(island, taskbar_at_launch)
+        live_settings(island, taskbar_at_launch, takeover_at_launch)
     };
     // A normal return or an unwinding panic runs the verified restore. A hard
     // abort bypasses this; `--restore-taskbar` is the safety net.
@@ -164,7 +168,7 @@ fn main() {
                 settings,
                 settings_at_launch,
                 secondary,
-                taskbar_at_launch,
+                takeover_at_launch,
             )]
         }
     });
@@ -190,7 +194,7 @@ fn argument_value(flag: &str) -> Option<String> {
 }
 
 /// Live runs start from the saved settings; `--island` and `--taskbar` override.
-fn live_settings(island: bool, taskbar_at_launch: bool) -> Settings {
+fn live_settings(island: bool, taskbar_at_launch: bool, takeover_at_launch: bool) -> Settings {
     // A missing, unreadable, or malformed file falls back to defaults; the next
     // shape change writes a clean file. A v1 file is normalized in memory and
     // rewritten on the first change.
@@ -203,7 +207,13 @@ fn live_settings(island: bool, taskbar_at_launch: bool) -> Settings {
         settings.shape = Shape::Island;
     }
     if taskbar_at_launch {
-        settings.taskbar_enabled = true;
+        settings.taskbar_mode = openotch_shell::config::BarMode::Augment;
+    }
+    if takeover_at_launch {
+        // The explicit flag is the only launch path that may hide the native
+        // taskbar, and it carries the acknowledgement with it.
+        settings.taskbar_mode = openotch_shell::config::BarMode::Takeover;
+        settings.takeover_ack = true;
     }
     settings
 }
@@ -310,6 +320,31 @@ fn takeover_restore() -> Result<(), taskbar::takeover::TakeoverError> {
     takeover_on_worker("openotch-takeover-off", taskbar::takeover::restore)
 }
 
+/// The three ordered ports a takeover needs.
+///
+/// A reservation lands before the native bar may be hidden, and a failed hide
+/// must remove the reservation again. Keeping the order in one small function
+/// makes it unit-testable with a fake that never touches Windows.
+trait TakeoverPorts {
+    /// Reserve the bottom strip.
+    fn reserve(&mut self) -> Result<(), String>;
+    /// Hide the native taskbar.
+    fn hide(&mut self) -> Result<(), String>;
+    /// Remove the reservation.
+    fn release(&mut self) -> Result<(), String>;
+}
+
+/// Run the reserve -> hide sequence, rolling the reservation back on a hide
+/// failure. A failed reservation never hides anything.
+fn run_takeover(ports: &mut impl TakeoverPorts) -> Result<(), String> {
+    ports.reserve()?;
+    if let Err(error) = ports.hide() {
+        let _ = ports.release();
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Normalize a taskbar left hidden by an earlier crash before this launch.
 fn restore_stale_taskbar() {
     if taskbar::takeover::has_backup()
@@ -377,6 +412,8 @@ struct BarPrefs {
     reduce_motion: bool,
     exclude_from_capture: bool,
     reserve_space: bool,
+    mode: openotch_shell::config::BarMode,
+    takeover_ack: bool,
 }
 
 /// Owns the optional `OpenotchBar` overlay and its bottom work-area reservation.
@@ -428,8 +465,11 @@ impl LiveTaskbarWriter {
                 reduce_motion: settings.reduce_motion,
                 exclude_from_capture: settings.exclude_from_capture,
                 reserve_space: settings.taskbar_reserve_space,
+                mode: openotch_shell::config::BarMode::Off,
+                takeover_ack: settings.takeover_ack,
             }),
-            // A normal launch starts closed; only `set_enabled(true)` opens it.
+            // The writer starts with no surface; the launch path selects the
+            // saved safe mode (Augment) or the deliberate gated Takeover.
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
             overlay: Mutex::new(None),
         }
@@ -466,16 +506,22 @@ impl LiveTaskbarWriter {
     }
 
     /// Create the overlay on first use, or show an existing one, without restart.
+    ///
+    /// `Off` never owns a surface. `Augment` creates and closes the overlay with
+    /// no native-taskbar call, no backup and no watchdog. `Takeover` is only
+    /// reached after [`Self::set_mode`] has reserved the strip and hidden the
+    /// native taskbar.
     fn show(&self) {
-        // A persisted setting is not permission. Refuse to hide anything until
-        // the user explicitly enables the bar in this run.
-        if !self.gate().granted() {
-            eprintln!(
-                "openotch: refusing to hide the native taskbar without an explicit enable in this run"
-            );
+        let prefs = *self.prefs();
+        if prefs.mode == openotch_shell::config::BarMode::Off {
             return;
         }
-        let prefs = *self.prefs();
+        if prefs.mode == openotch_shell::config::BarMode::Takeover
+            && (!prefs.takeover_ack || !self.gate().granted())
+        {
+            eprintln!("openotch: refusing takeover without the safety gate and acknowledgement");
+            return;
+        }
         let accent = self.accent_for(prefs.resolved);
         let bar_width = self.bar_width;
         let mut slot = self.overlay();
@@ -486,10 +532,11 @@ impl LiveTaskbarWriter {
                 } else {
                     bar::State::Shown
                 };
+                state.mode = prefs.mode;
                 state.theme = prefs.resolved;
                 state.layout = prefs.layout;
                 state.accent = accent;
-                state.overflow_open = false;
+                state.flyout.close();
                 state.auto_hide = prefs.auto_hide;
                 state.search_bar = prefs.search_bar;
                 state.acrylic = prefs.acrylic;
@@ -499,14 +546,6 @@ impl LiveTaskbarWriter {
             return;
         }
 
-        // Real takeover: hide the native shell first. A refusal shows no bar,
-        // because two taskbars are worse than an honest failure.
-        if let Err(error) = takeover_enable() {
-            eprintln!(
-                "openotch: taskbar takeover unavailable: {error}; the floating bar was not shown"
-            );
-            return;
-        }
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -550,6 +589,7 @@ impl LiveTaskbarWriter {
             } else {
                 bar::State::Shown
             },
+            mode: prefs.mode,
             theme: prefs.resolved,
             layout: prefs.layout,
             accent,
@@ -619,29 +659,48 @@ impl LiveTaskbarWriter {
         }
     }
 
-    /// Restore the native taskbar, then close the overlay and remove its work area.
-    fn hide(&self) {
-        // Restore the native taskbar before closing our surface. If it fails,
-        // keep the floating bar on screen: one working bar is better than two
-        // hidden ones, and the backup stays for a retry or the kill switch.
-        if let Err(error) = takeover_restore() {
-            eprintln!(
-                "openotch: could not restore the native taskbar: {error}. The floating bar stays visible; run `openotch --restore-taskbar`."
-            );
-            if let Some(overlay) = self.overlay().as_ref() {
-                overlay.update(|state, _| {
-                    state.notice = Some(String::from(
-                        "The native taskbar could not be restored. Run openotch --restore-taskbar.",
-                    ));
-                });
-                overlay.show();
-            }
-            return;
-        }
+    /// Close the overlay without touching the native taskbar.
+    fn close_overlay(&self) {
         if let Some(overlay) = self.overlay().take() {
             overlay.close();
         }
-        self.spawn_reservation(false, None);
+    }
+
+    /// Reserve the bottom strip and hide the native taskbar, in that order.
+    ///
+    /// A refused reservation leaves the native taskbar visible. A refused hide
+    /// removes the reservation again, so there is never a hidden taskbar without
+    /// a bar or a reservation without a bar.
+    fn setup_takeover(&self) -> Result<(), String> {
+        struct Ports<'a>(&'a LiveTaskbarWriter);
+        impl TakeoverPorts for Ports<'_> {
+            fn reserve(&mut self) -> Result<(), String> {
+                self.0
+                    .reserve_bottom(true)
+                    .map_err(|error| format!("the bottom reservation failed: {error}"))
+            }
+
+            fn hide(&mut self) -> Result<(), String> {
+                takeover_enable().map_err(|error| format!("taskbar takeover unavailable: {error}"))
+            }
+
+            fn release(&mut self) -> Result<(), String> {
+                self.0
+                    .reserve_bottom(false)
+                    .map_err(|error| format!("could not release the bottom strip: {error}"))
+            }
+        }
+        run_takeover(&mut Ports(self))
+    }
+
+    /// Remove the bottom strip synchronously, returning its typed result.
+    fn reserve_bottom(&self, enabled: bool) -> Result<(), appbar::AppBarError> {
+        let (tx, rx) = mpsc::channel();
+        self.spawn_reservation(enabled, Some(tx));
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(result) => result,
+            Err(_) => Err(appbar::AppBarError::Worker),
+        }
     }
 
     /// Ask the platform controller for a bottom strip, optionally reporting back.
@@ -684,17 +743,47 @@ impl LiveTaskbarWriter {
 }
 
 impl TaskbarWriter for LiveTaskbarWriter {
-    fn set_enabled(&self, enabled: bool) {
-        if enabled {
-            // The settings row or the deliberate launch flag is the only path
-            // that grants permission to hide the native bar.
-            self.gate().enable();
-            self.show();
-        } else {
-            // Revoke first: a restore that has to be retried must never be
-            // followed by another hide in this run.
+    fn set_mode(&self, mode: openotch_shell::config::BarMode) {
+        use openotch_shell::config::BarMode;
+        let previous = self.prefs().mode;
+        if previous == mode {
+            return;
+        }
+        if mode == BarMode::Takeover && !self.prefs().takeover_ack {
+            eprintln!("openotch: takeover needs an explicit acknowledgement; staying off");
+            return;
+        }
+        // Leaving takeover always restores the native taskbar before the surface
+        // changes. A failed restore keeps the current mode and the bar visible.
+        if previous == BarMode::Takeover && mode != BarMode::Takeover {
+            if taskbar::takeover::active()
+                && let Err(error) = takeover_restore()
+            {
+                eprintln!(
+                    "openotch: could not leave takeover: {error}. The floating bar stays visible; run `openotch --restore-taskbar`."
+                );
+                return;
+            }
+            let _ = self.reserve_bottom(false);
             self.gate().disable();
-            self.hide();
+        }
+        if mode == BarMode::Takeover {
+            self.gate().enable();
+            if let Err(reason) = self.setup_takeover() {
+                self.gate().disable();
+                eprintln!("openotch: {reason}; the native taskbar was left visible");
+                return;
+            }
+        } else {
+            self.gate().disable();
+        }
+        self.prefs().mode = mode;
+        match mode {
+            BarMode::Off => {
+                self.close_overlay();
+                let _ = self.reserve_bottom(false);
+            }
+            BarMode::Augment | BarMode::Takeover => self.show(),
         }
     }
 
@@ -746,26 +835,21 @@ impl TaskbarWriter for LiveTaskbarWriter {
     }
 
     fn shutdown(&self) {
-        if let Some(overlay) = self.overlay().take() {
-            overlay.close();
-        }
-        // Reveal the native shell first; the reserved strip goes after it so
-        // quitting never leaves a work-area gap with neither bar.
-        if let Err(error) = takeover_restore() {
+        // Contract order on exit: restore the native taskbar, close the overlay,
+        // then remove the reservation.
+        if taskbar::takeover::active()
+            && let Err(error) = takeover_restore()
+        {
             eprintln!(
                 "openotch: could not restore the native taskbar on quit: {error}. Run `openotch --restore-taskbar`."
             );
         }
-        // Release synchronously so quitting never leaves the taskbar shifted.
-        if let Err(error) = appbar::set_reserved(
-            appbar::AppBarKey::BottomBar,
-            appbar::Edge::Bottom,
-            self.monitor,
-            tokens::BAR_APPBAR_THICKNESS,
-            false,
-        ) {
+        self.close_overlay();
+        if let Err(error) = self.reserve_bottom(false) {
             eprintln!("openotch: could not release bottom space: {error}");
         }
+        self.prefs().mode = openotch_shell::config::BarMode::Off;
+        self.gate().disable();
     }
 }
 
@@ -860,7 +944,9 @@ impl SettingsOpener {
             media_progress: settings.media_progress,
             clipboard_limit: settings.clipboard_limit,
             nothing_name: settings.nothing_name.clone(),
-            taskbar_enabled: settings.taskbar_enabled,
+            taskbar_mode: settings.taskbar_mode,
+            taskbar_all_displays: settings.taskbar_all_displays,
+            takeover_ack: settings.takeover_ack,
             taskbar_theme: settings.taskbar_theme,
             taskbar_layout: settings.taskbar_layout,
             taskbar_reserve_space: settings.taskbar_reserve_space,
@@ -950,7 +1036,19 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 /// lands at the bottom edge with its real margin and the same view the live
 /// overlay draws. Rune's `--scale` renders the same scene at 100% or 150%.
 fn headless_bar_window(display: &Display) -> AnyWindowSpec {
-    WindowSpec::from_app("taskbar", App::new(bar::app_spec()))
+    let scale = if display.scale > 0.0 {
+        display.scale as f32
+    } else {
+        1.0
+    };
+    let width = (display.size.0 as f32 / scale).max(tokens::BAR_WIDTH);
+    let state = bar::BarState {
+        bar_width: width,
+        edge_inset: tokens::BAR_BOTTOM_MARGIN,
+        ..bar::BarState::default()
+    };
+    let app = App::new(bar::app_spec()).init(move || state.clone());
+    WindowSpec::from_app("taskbar", app)
         .configured_options(WindowOptions::overlay(display).into())
         .into()
 }
@@ -979,7 +1077,9 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         media_progress: settings.media_progress,
         clipboard_limit: settings.clipboard_limit,
         nothing_name: settings.nothing_name.clone(),
-        taskbar_enabled: settings.taskbar_enabled,
+        taskbar_mode: settings.taskbar_mode,
+        taskbar_all_displays: settings.taskbar_all_displays,
+        takeover_ack: settings.takeover_ack,
         taskbar_theme: settings.taskbar_theme,
         taskbar_layout: settings.taskbar_layout,
         taskbar_reserve_space: settings.taskbar_reserve_space,
@@ -1032,12 +1132,15 @@ fn live_window(
     // overlay's move of its own target.
     let bar_display = display_target.clone();
 
-    // A persisted on setting is a preference, not permission: a normal launch
-    // must never hide the native taskbar. Only the deliberate `--taskbar` flag
-    // (or an in-session enable later) may take over. A crash can leave the bar
-    // hidden with a backup file, so reveal it first and delete the backup.
+    // A saved mode is a preference, not permission: only an acknowledged
+    // Takeover plus the deliberate `--takeover` flag may hide the native bar.
+    // A crash can leave the bar hidden with a backup file, so reveal it first.
+    let takeover_selected = matches!(
+        settings.taskbar_mode,
+        openotch_shell::config::BarMode::Takeover
+    ) && settings.takeover_ack;
     let launch = taskbar::takeover::plan_launch(
-        settings.taskbar_enabled,
+        takeover_selected,
         deliberate_takeover,
         taskbar::takeover::has_backup(),
     );
@@ -1218,10 +1321,18 @@ fn live_window(
         accent_color,
         &settings,
     ));
-    // Only the deliberate launch flag takes over at startup. A saved setting
-    // alone stays off until the user enables the bar in this run.
-    if launch.take_over {
-        taskbar.set_enabled(true);
+    // Startup: a saved Augment is the safe default and opens without touching
+    // the native taskbar. Takeover only runs when the deliberate flag planned
+    // it; a saved Takeover without the flag leaves the bar off.
+    let startup_mode = if launch.take_over {
+        openotch_shell::config::BarMode::Takeover
+    } else if settings.taskbar_mode == openotch_shell::config::BarMode::Augment {
+        openotch_shell::config::BarMode::Augment
+    } else {
+        openotch_shell::config::BarMode::Off
+    };
+    if startup_mode != openotch_shell::config::BarMode::Off {
+        taskbar.set_mode(startup_mode);
     }
 
     // The separate settings window is created on first request - a tray click,
@@ -1291,4 +1402,72 @@ fn live_window(
     WindowSpec::from_app("host", app)
         .configured_options(host)
         .into()
+}
+
+#[cfg(test)]
+mod takeover_order_tests {
+    use super::{TakeoverPorts, run_takeover};
+
+    struct Fake {
+        calls: Vec<&'static str>,
+        reserve: Result<(), String>,
+        hide: Result<(), String>,
+        release: Result<(), String>,
+    }
+
+    impl Default for Fake {
+        fn default() -> Self {
+            Self {
+                calls: Vec::new(),
+                reserve: Ok(()),
+                hide: Ok(()),
+                release: Ok(()),
+            }
+        }
+    }
+
+    impl TakeoverPorts for Fake {
+        fn reserve(&mut self) -> Result<(), String> {
+            self.calls.push("reserve");
+            self.reserve.clone()
+        }
+
+        fn hide(&mut self) -> Result<(), String> {
+            self.calls.push("hide");
+            self.hide.clone()
+        }
+
+        fn release(&mut self) -> Result<(), String> {
+            self.calls.push("release");
+            self.release.clone()
+        }
+    }
+
+    #[test]
+    fn a_takeover_reserves_before_it_hides() {
+        let mut fake = Fake::default();
+        assert_eq!(run_takeover(&mut fake), Ok(()));
+        assert_eq!(fake.calls, vec!["reserve", "hide"]);
+    }
+
+    #[test]
+    fn a_failed_reservation_never_hides_and_keeps_the_native_taskbar() {
+        let mut fake = Fake {
+            reserve: Err(String::from("refused")),
+            ..Fake::default()
+        };
+        assert_eq!(run_takeover(&mut fake), Err(String::from("refused")));
+        assert_eq!(fake.calls, vec!["reserve"]);
+        assert!(!fake.calls.contains(&"hide"));
+    }
+
+    #[test]
+    fn a_failed_hide_removes_the_reservation() {
+        let mut fake = Fake {
+            hide: Err(String::from("hide refused")),
+            ..Fake::default()
+        };
+        assert_eq!(run_takeover(&mut fake), Err(String::from("hide refused")));
+        assert_eq!(fake.calls, vec!["reserve", "hide", "release"]);
+    }
 }

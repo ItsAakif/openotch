@@ -639,7 +639,7 @@ fn search_finds_the_media_progress_and_source_rows() {
 fn search_finds_the_taskbar_rows_and_their_theme_words() {
     let index = SearchIndex::default();
     for (query, title) in [
-        ("taskbar", "Enable taskbar"),
+        ("taskbar", "Mode"),
         ("acrylic", "Beta acrylic"),
         ("hide", "Auto-hide"),
         ("nthing", "Theme"),
@@ -685,7 +685,9 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         ..SettingsWindowState::default()
     });
     for key in [
-        "taskbar-enable-toggle",
+        "taskbar-mode-off",
+        "taskbar-mode-augment",
+        "taskbar-mode-takeover",
         "taskbar-theme-follow",
         "taskbar-theme-ios",
         "taskbar-theme-material",
@@ -699,8 +701,12 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
     }
     assert_eq!(
-        element(&rt, "taskbar-enable-toggle").label.as_deref(),
-        Some("Enable taskbar")
+        element(&rt, "taskbar-mode-off").label.as_deref(),
+        Some("Off")
+    );
+    assert_eq!(
+        element(&rt, "taskbar-mode-augment").label.as_deref(),
+        Some("Augment")
     );
     assert_eq!(
         element(&rt, "taskbar-theme-follow").label.as_deref(),
@@ -711,14 +717,22 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         tokens::PILL_BONE,
         "Follow notch is selected by default"
     );
-    assert!(!rt.state.taskbar_enabled, "the floating bar starts off");
+    assert_eq!(
+        rt.state.taskbar_mode,
+        crate::config::BarMode::Off,
+        "the floating bar starts off"
+    );
+    assert!(
+        !rt.state.takeover_selectable(),
+        "takeover is gated until the watchdog and restore matrix exist"
+    );
     assert!(
         !element(&rt, "taskbar-reserve-toggle").focusable,
         "reservation is disabled until the bar is on"
     );
     assert!(has_text(
         &rt,
-        "Take over the native taskbar and replace it with the floating bar"
+        "Takeover is disabled: Requires the takeover safety gate"
     ));
     assert!(has_text(
         &rt,
@@ -1220,7 +1234,7 @@ fn theme_button_press_keeps_ios_on_glass() {
 
 /// Fake taskbar writer that records every live request without a GPU or OS.
 struct FakeTaskbar {
-    enabled: std::sync::Mutex<Vec<bool>>,
+    modes: std::sync::Mutex<Vec<crate::config::BarMode>>,
     themes: std::sync::Mutex<Vec<(BarTheme, Theme)>>,
     auto_hide: std::sync::Mutex<Vec<bool>>,
     search_bars: std::sync::Mutex<Vec<bool>>,
@@ -1233,7 +1247,7 @@ struct FakeTaskbar {
 impl FakeTaskbar {
     fn new(result: Result<(), AppBarError>) -> Arc<Self> {
         Arc::new(Self {
-            enabled: std::sync::Mutex::new(Vec::new()),
+            modes: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
             auto_hide: std::sync::Mutex::new(Vec::new()),
             search_bars: std::sync::Mutex::new(Vec::new()),
@@ -1244,8 +1258,8 @@ impl FakeTaskbar {
         })
     }
 
-    fn enabled_calls(&self) -> Vec<bool> {
-        self.enabled
+    fn mode_calls(&self) -> Vec<crate::config::BarMode> {
+        self.modes
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1274,9 +1288,9 @@ impl FakeTaskbar {
 }
 
 impl TaskbarWriter for FakeTaskbar {
-    fn set_enabled(&self, enabled: bool) {
-        if let Ok(mut calls) = self.enabled.lock() {
-            calls.push(enabled);
+    fn set_mode(&self, mode: crate::config::BarMode) {
+        if let Ok(mut calls) = self.modes.lock() {
+            calls.push(mode);
         }
     }
 
@@ -1319,7 +1333,8 @@ impl TaskbarWriter for FakeTaskbar {
 }
 
 #[test]
-fn taskbar_enable_persists_and_drives_the_live_bar_once() {
+fn taskbar_mode_persists_and_drives_the_live_bar_once() {
+    use crate::config::BarMode;
     let (tx, rx) = std::sync::mpsc::channel();
     let fake = FakeTaskbar::new(Ok(()));
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
@@ -1329,25 +1344,33 @@ fn taskbar_enable_persists_and_drives_the_live_bar_once() {
         ..SettingsWindowState::default()
     };
 
-    assert!(!state.taskbar_enabled, "the bar starts off");
-    assert!(state.set_taskbar_enabled(true));
+    assert_eq!(state.taskbar_mode, BarMode::Off, "the bar starts off");
+    assert!(
+        !state.set_taskbar_mode(BarMode::Takeover),
+        "the gated takeover mode is not selectable"
+    );
+    assert!(state.set_taskbar_mode(BarMode::Augment));
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
+            taskbar_mode: BarMode::Augment,
             taskbar_enabled: true,
             ..Settings::default()
         })
     );
-    assert!(rx.try_recv().is_err(), "one enable writes one Settings");
-    assert_eq!(fake.enabled_calls(), vec![true]);
+    assert!(
+        rx.try_recv().is_err(),
+        "one mode change writes one Settings"
+    );
+    assert_eq!(fake.mode_calls(), vec![BarMode::Augment]);
 
     assert!(
-        !state.set_taskbar_enabled(true),
-        "a repeated enable is a no-op"
+        !state.set_taskbar_mode(BarMode::Augment),
+        "a repeated mode is a no-op"
     );
-    assert_eq!(fake.enabled_calls(), vec![true]);
-    assert!(state.set_taskbar_enabled(false));
-    assert_eq!(fake.enabled_calls(), vec![true, false]);
+    assert_eq!(fake.mode_calls(), vec![BarMode::Augment]);
+    assert!(state.set_taskbar_mode(BarMode::Off));
+    assert_eq!(fake.mode_calls(), vec![BarMode::Augment, BarMode::Off]);
 }
 
 #[test]
@@ -1441,7 +1464,7 @@ fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
     let fake = FakeTaskbar::new(Ok(()));
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
-        taskbar_enabled: true,
+        taskbar_mode: crate::config::BarMode::Augment,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
@@ -1461,6 +1484,7 @@ fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
+            taskbar_mode: crate::config::BarMode::Augment,
             taskbar_enabled: true,
             taskbar_reserve_space: true,
             ..Settings::default()
@@ -1476,7 +1500,7 @@ fn taskbar_reserve_failure_keeps_the_setting_off() {
     let fake = FakeTaskbar::new(Err(AppBarError::SetPos));
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
-        taskbar_enabled: true,
+        taskbar_mode: crate::config::BarMode::Augment,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()

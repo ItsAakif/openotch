@@ -35,9 +35,8 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     row()
         .w_full()
         .h(bar.height)
-        .px(bar.padding)
         .items_center()
-        .child(windows_row(left, center, tray, bar.padding))
+        .child(windows_row(state, bar, left, center, tray))
 }
 
 /// A nested pill surface.

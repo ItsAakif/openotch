@@ -12,7 +12,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 9;
+pub const CURRENT_SCHEMA: u32 = 10;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -150,6 +150,35 @@ impl TaskbarLayout {
     }
 }
 
+/// The floating bar's three explicit modes.
+///
+/// `Off` is the default. `Augment` adds the floating surface and never touches
+/// the native taskbar. `Takeover` hides the native taskbar only after the
+/// safety gate, a durable restore record and a verified reservation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BarMode {
+    /// No surface, no workers and no work-area reservation.
+    #[default]
+    Off,
+    /// The floating bar; the native taskbar stays visible and un-layered.
+    Augment,
+    /// The gated native-taskbar replacement.
+    Takeover,
+}
+
+impl BarMode {
+    /// The stable lower-case key written to the settings file.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Augment => "augment",
+            Self::Takeover => "takeover",
+        }
+    }
+}
+
 /// The persisted shell settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -199,10 +228,21 @@ pub struct Settings {
     /// Whether screen captures and recordings leave the notch out.
     #[serde(default)]
     pub exclude_from_capture: bool,
-    /// Whether the floating bottom bar exists. Off by default: the bar augments
-    /// the native taskbar, never replaces it.
+    /// Legacy read-only alias for one schema. New code writes
+    /// [`Settings::taskbar_mode`]. A schema-9 file with `true` loads as
+    /// [`BarMode::Augment`], never directly as `Takeover`.
     #[serde(default)]
     pub taskbar_enabled: bool,
+    /// Which of the three bar modes is selected.
+    #[serde(default, deserialize_with = "deserialize_bar_mode")]
+    pub taskbar_mode: BarMode,
+    /// Whether the bar appears on every display. Deferred per-display bars keep
+    /// this preference without a per-frame display query.
+    #[serde(default = "default_true")]
+    pub taskbar_all_displays: bool,
+    /// Whether the user acknowledged the takeover safety gate.
+    #[serde(default)]
+    pub takeover_ack: bool,
     /// Which of the four bar themes draws, or the notch's shell.
     #[serde(default, deserialize_with = "deserialize_bar_theme")]
     pub taskbar_theme: BarTheme,
@@ -275,6 +315,9 @@ impl Default for Settings {
             reserve_space: false,
             exclude_from_capture: false,
             taskbar_enabled: false,
+            taskbar_mode: BarMode::Off,
+            taskbar_all_displays: true,
+            takeover_ack: false,
             taskbar_theme: BarTheme::FollowNotch,
             taskbar_layout: TaskbarLayout::Centered,
             taskbar_reserve_space: false,
@@ -355,6 +398,13 @@ impl Settings {
         if PanelTab::from_key(&self.last_tool).is_none() {
             self.last_tool = default_last_tool();
         }
+        // A schema-9 `taskbar_enabled = true` is the legacy augment opt-in. It
+        // must never become a takeover on load; takeover needs an explicit
+        // acknowledgement and the safety gate.
+        if self.schema < CURRENT_SCHEMA && self.taskbar_enabled {
+            self.taskbar_mode = BarMode::Augment;
+        }
+        self.taskbar_enabled = !matches!(self.taskbar_mode, BarMode::Off);
         if self.schema < CURRENT_SCHEMA {
             self.schema = CURRENT_SCHEMA;
         }
@@ -448,6 +498,21 @@ where
         Some("click") => OpenTrigger::Click,
         Some("hover") | None => OpenTrigger::Hover,
         Some(_) => OpenTrigger::Hover,
+    })
+}
+
+/// Read a bar mode, falling back to [`BarMode::Off`] for an unknown or missing
+/// string. An unknown value must never select `Takeover`.
+fn deserialize_bar_mode<'de, D>(deserializer: D) -> Result<BarMode, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("augment") => BarMode::Augment,
+        Some("takeover") => BarMode::Takeover,
+        Some("off") | None => BarMode::Off,
+        Some(_) => BarMode::Off,
     })
 }
 
@@ -794,10 +859,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 9,
+            schema: 11,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 9);
+        assert_eq!(settings.normalize().schema, 11);
     }
 
     #[test]
@@ -881,7 +946,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 9);
+        assert_eq!(CURRENT_SCHEMA, 10);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -963,10 +1028,67 @@ mod tests {
         assert_eq!(unknown.surface, Surface::Glass);
     }
     #[test]
+    fn schema_nine_legacy_enabled_maps_to_augment_never_takeover() {
+        let old: Settings =
+            serde_json::from_str(r#"{"schema":9,"shape":"notch","taskbar_enabled":true}"#)
+                .expect("a schema-9 file must still load");
+        assert_eq!(old.taskbar_mode, BarMode::Off);
+        let normalized = old.normalize();
+        assert_eq!(normalized.taskbar_mode, BarMode::Augment);
+        assert!(normalized.taskbar_enabled);
+        assert!(!normalized.takeover_ack);
+        assert!(normalized.taskbar_all_displays, "all displays defaults on");
+        assert_eq!(normalized.schema, 10);
+
+        let off: Settings =
+            serde_json::from_str(r#"{"schema":9,"shape":"notch","taskbar_enabled":false}"#)
+                .expect("a disabled schema-9 file loads");
+        assert_eq!(off.normalize().taskbar_mode, BarMode::Off);
+    }
+
+    #[test]
+    fn schema_ten_round_trips_all_three_modes() {
+        assert_eq!(CURRENT_SCHEMA, 10);
+        for (mode, key) in [
+            (BarMode::Off, "off"),
+            (BarMode::Augment, "augment"),
+            (BarMode::Takeover, "takeover"),
+        ] {
+            let settings = Settings {
+                taskbar_mode: mode,
+                taskbar_enabled: !matches!(mode, BarMode::Off),
+                takeover_ack: mode == BarMode::Takeover,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""taskbar_mode":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back.taskbar_mode, mode);
+            assert_eq!(back.takeover_ack, settings.takeover_ack);
+        }
+
+        let unknown: Settings = serde_json::from_str(r#"{"schema":10,"taskbar_mode":"sideways"}"#)
+            .expect("an unknown mode must not fail the file");
+        assert_eq!(
+            unknown.taskbar_mode,
+            BarMode::Off,
+            "unknown never means takeover"
+        );
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":10}"#).expect("a missing mode defaults");
+        assert_eq!(missing.taskbar_mode, BarMode::Off);
+        assert!(missing.taskbar_all_displays);
+        assert!(!missing.takeover_ack);
+    }
+
+    #[test]
     fn schema_eight_defaults_the_bar_off_and_round_trips_the_theme() {
         let old: Settings = serde_json::from_str(r#"{"schema":7,"shape":"island"}"#)
             .expect("a schema-7 file must still load");
         assert!(!old.taskbar_enabled, "the bar is off by default");
+        assert_eq!(old.taskbar_mode, BarMode::Off);
         assert_eq!(old.taskbar_theme, BarTheme::FollowNotch);
         assert!(!old.taskbar_reserve_space);
         assert!(!old.taskbar_auto_hide);
@@ -983,6 +1105,7 @@ mod tests {
             (BarTheme::Nthing, "nthing", Theme::Nthing),
         ] {
             let settings = Settings {
+                taskbar_mode: BarMode::Augment,
                 taskbar_enabled: true,
                 taskbar_theme: theme,
                 taskbar_reserve_space: true,
@@ -995,7 +1118,7 @@ mod tests {
             let encoded = serde_json::to_string(&settings).expect("settings serialise");
             let field = format!(r#""taskbar_theme":"{key}""#);
             assert!(encoded.contains(&field), "{encoded} must contain {field}");
-            assert!(encoded.contains(r#""taskbar_enabled":true"#), "{encoded}");
+            assert!(encoded.contains(r#""taskbar_mode":"augment""#), "{encoded}");
             let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
             assert_eq!(back, settings);
         }

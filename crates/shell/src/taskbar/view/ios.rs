@@ -33,7 +33,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, acrylic: bool) -> El {
     row()
         .w_full()
         .items_center()
-        .child(windows_row(left, center, tray, bar.gap))
+        .child(windows_row(state, bar, left, center, tray))
 }
 
 /// One floating glass pill.
