@@ -1,4 +1,4 @@
-//! Deterministic headless scenes for the four bar themes.
+//! Deterministic headless scenes for the bar themes.
 //!
 //! Every scene paints the same fixture roster, the fixed `9:41` clock and a
 //! fixed date, so a snapshot is stable across runs. The scenes place the bar
@@ -20,9 +20,9 @@ pub fn app_spec() -> AppSpec<BarState> {
     AppSpec {
         scenes: &[
             ("taskbar-off", off_scene),
-            ("taskbar-augment", augment_scene),
-            ("taskbar-augment-split", augment_split_scene),
-            ("taskbar-takeover-disabled", takeover_disabled_scene),
+            ("taskbar-replace", replace_scene),
+            ("taskbar-replace-split", replace_split_scene),
+            ("taskbar-replace-unconfirmed", replace_unconfirmed_scene),
             ("taskbar-ios", |state| scene(state, Theme::Ios)),
             ("taskbar-ios-magnify", ios_magnify_scene),
             ("taskbar-material", |state| scene(state, Theme::Material)),
@@ -45,7 +45,7 @@ pub fn app_spec() -> AppSpec<BarState> {
 /// Configure one deterministic bar scene.
 fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
-    state.mode = BarMode::Augment;
+    state.mode = BarMode::Takeover;
     state.layout = TaskbarLayout::Centered;
     state.visibility = State::Shown;
     state.accent = match theme {
@@ -90,23 +90,22 @@ fn off_scene(state: &mut BarState) {
     state.mode = BarMode::Off;
 }
 
-/// The Windows-baseline augment scene: the safe default enabled mode.
-fn augment_scene(state: &mut BarState) {
+/// The Windows-baseline replacement scene: the default enabled mode.
+fn replace_scene(state: &mut BarState) {
     scene(state, Theme::Material);
 }
 
-/// The augment split scene: controls leading, apps centred, tray right.
-fn augment_split_scene(state: &mut BarState) {
+/// The replacement split scene: controls leading, apps centred, tray right.
+fn replace_split_scene(state: &mut BarState) {
     scene(state, Theme::Material);
     state.layout = TaskbarLayout::Split;
 }
 
-/// The gated takeover scene: disabled copy instead of a hidden native bar.
-fn takeover_disabled_scene(state: &mut BarState) {
+/// The unconfirmed replacement scene: no hidden native bar without the gate.
+fn replace_unconfirmed_scene(state: &mut BarState) {
     scene(state, Theme::Material);
-    state.mode = BarMode::Takeover;
     state.notice = Some(String::from(
-        "Takeover needs the safety acknowledgement; the watchdog restores the native taskbar",
+        "Confirm replacing the Windows taskbar; the watchdog restores it if Openotch stops",
     ));
 }
 

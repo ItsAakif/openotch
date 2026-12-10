@@ -49,7 +49,7 @@ pub(crate) struct BarPrefs {
     pub(crate) exclude_from_capture: bool,
     /// Reserve the bottom strip while the bar is on.
     pub(crate) reserve_space: bool,
-    /// Off, Augment or gated Takeover.
+    /// Off, the dev-only second bar, or the gated replacement.
     pub(crate) mode: BarMode,
     /// The user acknowledged the takeover safety gate.
     pub(crate) takeover_ack: bool,
@@ -821,7 +821,7 @@ mod tests {
 
     fn prefs() -> BarPrefs {
         BarPrefs {
-            mode: BarMode::Augment,
+            mode: BarMode::Takeover,
             ..BarPrefs::default()
         }
     }

@@ -1709,10 +1709,11 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 // Bottom bar (ADR-0002 Stage B)
 // ---------------------------------------------------------------------------
 //
-// The floating bar is a second surface that augments the native taskbar. Every
-// value below is measured from the four reference languages (Material, Haze,
-// iOS, Nothing): a 44-52 pt body, 24-26 pt icons, 10-23 pt radii and a glass
-// rim. The native taskbar stays untouched.
+// The replacing bar hides the Windows taskbar behind the watchdog and draws
+// Openotch's visible bar. Every value below is measured from the four reference
+// languages (Material, Haze, iOS, Nothing): a 44-52 pt body, 24-26 pt icons,
+// 10-23 pt radii and a glass rim. The dev-only augment mode leaves the native
+// taskbar untouched.
 
 /// Widest floating body; Material fills it, the other themes centre inside it.
 pub const BAR_WIDTH: f32 = 720.0;

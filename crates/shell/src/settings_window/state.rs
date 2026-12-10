@@ -158,7 +158,7 @@ pub struct ReservePending {
 /// `AppHandle`, a GPU surface or the real AppBar. The live implementation owns
 /// the optional `OpenotchBar` overlay and starts or closes it without a restart.
 pub trait TaskbarWriter: Send + Sync {
-    /// Create, show or close the floating bar for `mode`.
+    /// Create, show or close the replacing bar for `mode`.
     fn set_mode(&self, mode: crate::config::BarMode);
     /// Re-skin the bar and resolve its accent.
     fn set_theme(&self, theme: BarTheme, resolved: Theme);
@@ -170,7 +170,7 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_layout(&self, layout: crate::config::TaskbarLayout);
     /// Add or remove one surface per connected display.
     fn set_all_displays(&self, enabled: bool);
-    /// Record the takeover acknowledgement without changing the mode.
+    /// Record the replacement confirmation without changing the mode.
     fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
@@ -268,14 +268,14 @@ pub struct SettingsWindowState {
     pub clipboard_limit: u16,
     /// The short Nothing footer name plate, preserved across settings writes.
     pub nothing_name: String,
-    /// Whether the floating bottom bar is enabled. This page does not edit the
+    /// Whether the taskbar replacement is enabled. This page does not edit the
     /// bar yet, but it must preserve the saved choice when any other row writes.
     pub taskbar_mode: crate::config::BarMode,
     /// Whether the bar asks for one surface per connected display.
     pub taskbar_all_displays: bool,
-    /// Whether the user acknowledged the takeover safety gate.
+    /// Whether the user confirmed replacing the Windows taskbar.
     pub takeover_ack: bool,
-    /// Which theme the floating bar draws.
+    /// Which theme the replacing bar draws.
     pub taskbar_theme: crate::config::BarTheme,
     /// How Start, Search, the apps and the tray are arranged.
     pub taskbar_layout: crate::config::TaskbarLayout,
@@ -347,7 +347,7 @@ impl Default for SettingsWindowState {
             media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             nothing_name: String::new(),
-            taskbar_mode: crate::config::BarMode::Off,
+            taskbar_mode: crate::config::BarMode::default(),
             taskbar_all_displays: true,
             takeover_ack: false,
             taskbar_theme: crate::config::BarTheme::default(),
@@ -998,10 +998,10 @@ impl SettingsWindowState {
         }
     }
 
-    /// Select one of the three bar modes and apply it without a restart.
+    /// Select the replacement mode and apply it without a restart.
     ///
-    /// `Takeover` needs the explicit acknowledgement and a single-display
-    /// machine; the row shows the blocking reason and this method refuses the
+    /// `Takeover` needs the explicit confirmation and a bar on every connected
+    /// display; the row shows the blocking reason and this method refuses the
     /// mode. The switch state persists even when no live writer exists, so a
     /// headless export or a test still reads the saved choice.
     pub fn set_taskbar_mode(&mut self, mode: crate::config::BarMode) -> bool {
@@ -1019,58 +1019,85 @@ impl SettingsWindowState {
         true
     }
 
-    /// Why the takeover mode cannot be selected, or `None` when it can.
+    /// Why the replacement mode cannot be selected, or `None` when it can.
     ///
-    /// This build's restore matrix is single-display only, and the user must
-    /// acknowledge that takeover hides the native taskbar first.
+    /// The user must confirm that replacing hides the Windows taskbar, and a
+    /// multi-display replacement must draw a bar on every display.
     #[must_use]
     pub fn takeover_block_reason(&self) -> Option<&'static str> {
-        if self.monitors.has_secondary() {
-            Some("Takeover is single-display only in this build")
-        } else if !self.takeover_ack {
-            Some("Acknowledge the takeover safety gate first")
+        if !self.takeover_ack {
+            Some("Confirm replacing the Windows taskbar first")
+        } else if self.monitors.has_secondary() && !self.taskbar_all_displays {
+            Some("Replacement needs a bar on every connected display")
         } else {
             None
         }
     }
 
-    /// Whether the takeover mode may be selected from this build.
+    /// Whether the replacement mode may be selected from this build.
     #[must_use]
     pub fn takeover_selectable(&self) -> bool {
         self.takeover_block_reason().is_none()
     }
 
-    /// Record or withdraw the takeover acknowledgement.
+    /// Record or withdraw the replacement confirmation.
     ///
-    /// Withdrawing it while takeover is selected returns the bar to `Off`, so
+    /// Confirming while the saved mode is `Takeover` starts the replacement.
+    /// Withdrawing it while replacement is selected returns the bar to `Off`, so
     /// consent and the hidden native taskbar can never disagree.
     pub fn set_takeover_ack(&mut self, ack: bool) -> bool {
         if self.takeover_ack == ack {
             return false;
         }
         self.takeover_ack = ack;
+        // The live writer must see the confirmation before it is asked to hide
+        // the native taskbar, otherwise its own gate would refuse the enable.
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_takeover_ack(ack);
+        }
         if !ack && self.taskbar_mode == crate::config::BarMode::Takeover {
             self.taskbar_mode = crate::config::BarMode::Off;
             if let Some(taskbar) = &self.taskbar {
                 taskbar.set_mode(crate::config::BarMode::Off);
             }
+        } else if ack
+            && self.taskbar_mode == crate::config::BarMode::Takeover
+            && self.takeover_selectable()
+            && let Some(taskbar) = &self.taskbar
+        {
+            taskbar.set_mode(crate::config::BarMode::Takeover);
         }
         self.persist();
-        if let Some(taskbar) = &self.taskbar {
-            taskbar.set_takeover_ack(ack);
-        }
         true
     }
 
     /// Choose whether the bar appears on every connected display.
+    ///
+    /// A replacement hides the native taskbar on every display, so it may not
+    /// be narrowed to one display while active: that would leave a coverless
+    /// monitor. The row disables this switch in that state and says why.
     pub fn set_taskbar_all_displays(&mut self, enabled: bool) -> bool {
         if self.taskbar_all_displays == enabled {
+            return false;
+        }
+        if !enabled
+            && self.taskbar_mode == crate::config::BarMode::Takeover
+            && self.monitors.has_secondary()
+        {
             return false;
         }
         self.taskbar_all_displays = enabled;
         self.persist();
         if let Some(taskbar) = &self.taskbar {
             taskbar.set_all_displays(enabled);
+            // Re-covering every display can unblock a replacement that was
+            // held off by the multi-display rule.
+            if enabled
+                && self.taskbar_mode == crate::config::BarMode::Takeover
+                && self.takeover_selectable()
+            {
+                taskbar.set_mode(crate::config::BarMode::Takeover);
+            }
         }
         true
     }

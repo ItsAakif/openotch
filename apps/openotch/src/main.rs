@@ -44,10 +44,11 @@ use openotch_ui::{srgb8, tokens};
 const ISLAND_FLAG: &str = "--island";
 /// Show the separate settings window at launch (live verification only).
 const SETTINGS_FLAG: &str = "--settings";
-/// Enable the floating bottom bar for this launch (live verification only).
+/// Enable the bottom bar for this launch (live verification only). It selects
+/// the same replacement mode the settings window uses; there is no second bar.
 const TASKBAR_FLAG: &str = "--taskbar";
-/// The only launch flag that may ask the gated takeover path to hide the native
-/// taskbar.
+/// Force the gated replacement path for this launch without reading a saved
+/// acknowledgement (development verification only).
 const TAKEOVER_FLAG: &str = "--takeover";
 /// File name of the persisted shell settings in the app data directory.
 const SETTINGS_FILE: &str = "settings.json";
@@ -222,12 +223,10 @@ fn live_settings(island: bool, taskbar_at_launch: bool, takeover_at_launch: bool
     if island {
         settings.shape = Shape::Island;
     }
-    if taskbar_at_launch {
-        settings.taskbar_mode = openotch_shell::config::BarMode::Augment;
-    }
-    if takeover_at_launch {
-        // The explicit flag is the only launch path that may hide the native
-        // taskbar, and it carries the acknowledgement with it.
+    if taskbar_at_launch || takeover_at_launch {
+        // Both live flags select the replacement mode. `--taskbar` mirrors what
+        // the settings switch does, while `--takeover` remains the deliberate
+        // development override; neither adds a second bar beside the native one.
         settings.taskbar_mode = openotch_shell::config::BarMode::Takeover;
         settings.takeover_ack = true;
     }
@@ -355,7 +354,7 @@ impl LiveTaskbarWriter {
             monitor,
             prefs,
             // The writer starts with no surface; the launch path selects the
-            // saved safe mode (Augment) or the deliberate gated Takeover.
+            // acknowledged replacement mode or leaves the bar off.
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
             bars: Mutex::new(bars),
         }
@@ -379,14 +378,16 @@ impl LiveTaskbarWriter {
         lock(&self.displays).clone()
     }
 
-    /// Whether this launch may hide the native taskbar at all.
+    /// Whether this launch may hide the native taskbar.
     ///
-    /// Takeover is refused on a multi-display machine in this build: it reserves
-    /// one bottom strip and opens one overlay per displayed bar, and the restore
-    /// matrix has only been proven for a single monitor.
+    /// Replacement covers every display or none: if the user limited the bar to
+    /// one display on a multi-monitor machine, hiding the native taskbar would
+    /// leave another display with no bar at all.
     fn takeover_refusal(&self, displays: usize) -> Option<&'static str> {
-        if displays > 1 {
-            Some("Takeover is single-display only in this build; the native taskbar stays visible")
+        if displays > 1 && !self.prefs().all_displays {
+            Some(
+                "Replacing the Windows taskbar needs one bar on every display; turn on All displays",
+            )
         } else {
             None
         }
@@ -394,10 +395,10 @@ impl LiveTaskbarWriter {
 
     /// Create the per-display surfaces on first use, or show existing ones.
     ///
-    /// `Off` never owns a surface. `Augment` creates and closes the overlays with
-    /// no native-taskbar call, no backup and no watchdog. `Takeover` is only
-    /// reached after [`Self::set_mode`] has reserved the strip and hidden the
-    /// native taskbar.
+    /// `Off` never owns a surface. The dev-only `Augment` creates and closes the
+    /// overlays with no native-taskbar call, no backup and no watchdog.
+    /// `Takeover` is only reached after [`Self::set_mode`] has reserved the
+    /// strip and hidden the native taskbar.
     fn show(&self) {
         let prefs = *self.prefs();
         if prefs.mode == openotch_shell::config::BarMode::Off {
@@ -417,7 +418,9 @@ impl LiveTaskbarWriter {
             return;
         }
         self.bars().show(&displays, prefs);
-        if prefs.reserve_space {
+        // A takeover already reserved the strip before it hid the native bar;
+        // reserve again only for the dev-only second-bar path.
+        if prefs.reserve_space && prefs.mode != openotch_shell::config::BarMode::Takeover {
             self.spawn_reservation(true, None);
         }
     }
@@ -428,7 +431,8 @@ impl LiveTaskbarWriter {
     }
 
     /// Keep the display list and the surfaces in step after a hot-plug, unplug,
-    /// move or primary switch. A second display ends a running takeover safely.
+    /// move or primary switch. A display that would lose its bar ends a running
+    /// replacement safely.
     fn on_displays(self: &Arc<Self>, displays: &[Display]) {
         *lock(&self.displays) = displays.to_vec();
         let mut prefs = *self.prefs();
@@ -438,11 +442,14 @@ impl LiveTaskbarWriter {
         if prefs.mode == openotch_shell::config::BarMode::Takeover
             && self.takeover_refusal(displays.len()).is_some()
         {
-            eprintln!("openotch: a second display connected; leaving takeover for Augment");
+            eprintln!(
+                "openotch: a display is no longer covered by a bar; restoring the native taskbar"
+            );
             self.gate().disable();
-            prefs.mode = openotch_shell::config::BarMode::Augment;
+            prefs.mode = openotch_shell::config::BarMode::Off;
             self.prefs().mode = prefs.mode;
             self.bars().update_all(move |state| state.mode = prefs.mode);
+            self.bars().close();
             // The verified restore is a Win32 call; keep it off the UI thread.
             let writer = Arc::clone(self);
             let spawned = std::thread::Builder::new()
@@ -452,7 +459,7 @@ impl LiveTaskbarWriter {
                         && let Err(error) = takeover_restore()
                     {
                         eprintln!(
-                            "openotch: could not leave takeover after a display change: {error}. Run `openotch --restore-taskbar`."
+                            "openotch: could not restore the native taskbar after a display change: {error}. Run `openotch --restore-taskbar`."
                         );
                     }
                     writer.spawn_reservation(false, None);
@@ -460,6 +467,7 @@ impl LiveTaskbarWriter {
             if let Err(error) = spawned {
                 eprintln!("openotch: takeover display worker unavailable: {error}");
             }
+            return;
         }
         self.bars().sync(displays, prefs);
     }
@@ -566,7 +574,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
                 && let Err(error) = takeover_restore()
             {
                 eprintln!(
-                    "openotch: could not leave takeover: {error}. The floating bar stays visible; run `openotch --restore-taskbar`."
+                    "openotch: could not leave takeover: {error}. The Openotch bar stays visible; run `openotch --restore-taskbar`."
                 );
                 return;
             }
@@ -966,9 +974,10 @@ fn live_window(
     .or(Some(display));
     let preferred_key = preferred_display.map(DisplayKey::from_display);
 
-    // A saved mode is a preference, not permission: only an acknowledged
-    // Takeover plus the deliberate `--takeover` flag may hide the native bar.
-    // A crash can leave the bar hidden with a backup file, so reveal it first.
+    // A saved replacement is a preference, not permission to hide blindly: the
+    // user must have confirmed it. A crash can leave the bar hidden with a
+    // backup file, so reveal that first. `--takeover` still forces the path for
+    // development by carrying its acknowledgement through `live_settings`.
     let takeover_selected = matches!(
         settings.taskbar_mode,
         openotch_shell::config::BarMode::Takeover
@@ -1153,20 +1162,19 @@ fn live_window(
     // list; the writer reconciles surfaces without a per-frame query.
     let bar_for_displays = Arc::clone(&taskbar);
     app = app.on_displays(move |_event, displays| bar_for_displays.on_displays(displays));
-    // Startup: a saved Augment is the safe default and opens without touching
-    // the native taskbar. Takeover only runs when the deliberate flag planned
-    // it; a saved Takeover without the flag leaves the bar off. A multi-display
-    // machine refuses takeover with the reason on stderr and stays off.
-    let take_over = launch.take_over && displays.len() <= 1;
+    // Startup: an acknowledged replacement hides the Windows taskbar and draws
+    // the Openotch bar. It may hide only when every display gets a bar; otherwise
+    // the native taskbar stays visible and the reason is reported. There is no
+    // augment startup path, so the app never starts with two visible bars.
+    let every_display_covered = displays.len() <= 1 || settings.taskbar_all_displays;
+    let take_over = launch.take_over && every_display_covered;
     if launch.take_over && !take_over {
         eprintln!(
-            "openotch: takeover is single-display only in this build; the native taskbar stays visible"
+            "openotch: replacement needs one bar on every display; the Windows taskbar stays visible"
         );
     }
     let startup_mode = if take_over {
         openotch_shell::config::BarMode::Takeover
-    } else if settings.taskbar_mode == openotch_shell::config::BarMode::Augment {
-        openotch_shell::config::BarMode::Augment
     } else {
         openotch_shell::config::BarMode::Off
     };

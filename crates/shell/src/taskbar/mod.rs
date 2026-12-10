@@ -1,11 +1,14 @@
-//! The floating bottom bar: a second, augmenting surface (ADR-0002 Stage B).
+//! The replacing bottom bar (ADR-0002 Stage B/C).
 //!
-//! The native taskbar is untouched. This slice owns the bar's one visibility
-//! state machine, its pinned-first app model, four theme views (iOS, Material,
-//! Haze and Nothing), the deterministic snapshot scenes and the minute clock.
-//! The view is pure: it reads state and returns an element tree with no I/O and
-//! no Win32 call. Activation is a short worker command, exactly as the panel's
-//! Apps tab does it.
+//! In the product path Openotch replaces the Windows taskbar: the native bar is
+//! hidden behind the safety watchdog and this slice draws the visible bar. The
+//! dev-only `Augment` mode exists for local verification and is never selected
+//! by the normal UI. This slice owns the bar's one visibility state machine, its
+//! pinned-first app model, four theme views (iOS, Material, Haze and Nothing),
+//! the deterministic snapshot scenes and the minute clock. The view is pure: it
+//! reads state and returns an element tree with no I/O and no Win32 call.
+//! Activation is a short worker command, exactly as the panel's Apps tab does
+//! it.
 
 use std::sync::mpsc::{Sender, SyncSender};
 
@@ -67,7 +70,8 @@ pub enum ShellAction {
 pub struct BarState {
     /// Hidden, interactive or peeked.
     pub visibility: State,
-    /// Which bar mode the surface belongs to: off, augment or takeover.
+    /// Which bar mode the surface belongs to: off, dev-only second bar, or the
+    /// replacement.
     pub mode: BarMode,
     /// Which of the four theme views draws the bar.
     pub theme: Theme,

@@ -483,9 +483,9 @@ fn every_bar_scene_is_named_and_deterministic() {
         names,
         vec![
             "taskbar-off",
-            "taskbar-augment",
-            "taskbar-augment-split",
-            "taskbar-takeover-disabled",
+            "taskbar-replace",
+            "taskbar-replace-split",
+            "taskbar-replace-unconfirmed",
             "taskbar-ios",
             "taskbar-ios-magnify",
             "taskbar-material",

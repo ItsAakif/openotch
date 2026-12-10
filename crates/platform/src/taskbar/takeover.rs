@@ -257,10 +257,11 @@ pub fn has_backup() -> bool {
 
 /// What a launch does with the native taskbar before the event loop starts.
 ///
-/// A persisted on setting is not enough to hide anything: [`Self::take_over`]
-/// stays false unless the user also asked for the bar on this launch with the
-/// deliberate `--taskbar` flag. A backup from an earlier run is always revealed
-/// first, so a crash cannot leave the native bar hidden across launches.
+/// A persisted, acknowledged replacement is permission to replace on later
+/// launches; the user already confirmed it. `deliberate` is the development
+/// override that forces the same path without a saved choice. A backup from an
+/// earlier run is always revealed first, so a crash cannot leave the native bar
+/// hidden across launches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LaunchPlan {
     /// Reveal a stale backup before deciding anything else.
@@ -271,11 +272,9 @@ pub struct LaunchPlan {
 
 /// Plan a launch without touching Win32.
 ///
-/// A saved takeover choice describes the user's preference, not permission to
-/// hide the native bar in this process. Only an explicitly acknowledged
-/// takeover choice plus the deliberate launch flag grants that permission; an
-/// in-session enable is handled by [`TakeoverGate`]. `Augment` never reaches
-/// this path.
+/// `takeover_selected` already includes the user's acknowledgement, so a saved
+/// replacement takes effect on the next launch instead of needing a flag every
+/// time. `deliberate` keeps `--takeover` as a development override.
 #[must_use]
 pub const fn plan_launch(
     takeover_selected: bool,
@@ -284,7 +283,7 @@ pub const fn plan_launch(
 ) -> LaunchPlan {
     LaunchPlan {
         restore_stale: has_backup,
-        take_over: takeover_selected && deliberate,
+        take_over: takeover_selected || deliberate,
     }
 }
 
@@ -637,9 +636,12 @@ mod tests {
     }
 
     #[test]
-    fn persisted_takeover_without_a_deliberate_flag_never_takes_over() {
+    fn persisted_replacement_with_acknowledgement_takes_over_without_a_flag() {
         let plan = plan_launch(true, false, false);
-        assert!(!plan.take_over, "a saved mode is not an in-session enable");
+        assert!(
+            plan.take_over,
+            "a saved, acknowledged replacement applies on the next launch"
+        );
     }
 
     #[test]
@@ -649,9 +651,9 @@ mod tests {
     }
 
     #[test]
-    fn an_augment_choice_never_takes_over_even_with_the_flag() {
-        let plan = plan_launch(false, true, false);
-        assert!(!plan.take_over, "augment is always non-mutating");
+    fn an_off_choice_stays_off_without_the_deliberate_override() {
+        let plan = plan_launch(false, false, false);
+        assert!(!plan.take_over, "off leaves the native taskbar visible");
     }
 
     #[test]

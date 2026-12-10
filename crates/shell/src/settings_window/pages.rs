@@ -33,7 +33,7 @@ pub enum Page {
     Media,
     /// Last tool, clock and the planned Files shelf.
     Panels,
-    /// The floating bottom bar and its work-area reservation.
+    /// The Windows taskbar replacement and its work-area reservation.
     Taskbar,
     /// In-memory text history.
     Clipboard,
@@ -253,10 +253,17 @@ const PANELS_ROWS: &[RowSpec] = &[
 const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "taskbar-mode",
-        title: "Mode",
-        description: "Off, Augment or the gated Takeover",
+        title: "Replace Windows taskbar",
+        description: "Off, or Replace the Windows taskbar with the Openotch bar",
         synonyms: &[
-            "taskbar", "bar", "enable", "floating", "augment", "takeover", "off", "replace",
+            "taskbar",
+            "bar",
+            "enable",
+            "floating",
+            "replace",
+            "replacement",
+            "takeover",
+            "off",
         ],
         keywords: &["taskbar", "window"],
     },
@@ -290,7 +297,7 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "taskbar-theme",
         title: "Theme",
-        description: "Which shell the floating bar draws",
+        description: "Which shell the replacing bar draws",
         synonyms: &[
             "follow notch",
             "ios",
@@ -306,7 +313,7 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "taskbar-reserve",
         title: "Reserve bottom space",
-        description: "Maximized windows stop above the floating bar",
+        description: "Maximized windows stop above the replacing bar",
         synonyms: &["bottom strip", "work area", "appbar"],
         keywords: &["taskbar", "window"],
     },
@@ -333,15 +340,17 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     },
     RowSpec {
         key: "takeover-ack",
-        title: "Takeover safety",
-        description: "Takeover hides the native taskbar; the watchdog restores it",
+        title: "Confirm replacement",
+        description: "Replacing hides the Windows taskbar; the watchdog restores it",
         synonyms: &[
             "takeover",
             "acknowledge",
+            "confirm",
             "safety",
             "watchdog",
             "restore",
             "hide",
+            "replace",
         ],
         keywords: &["taskbar", "safety"],
     },
@@ -509,7 +518,7 @@ pub const PAGE_SPECS: &[PageSpec] = &[
     PageSpec {
         page: Page::Taskbar,
         title: "Taskbar",
-        subtitle: "The optional floating bar above the native taskbar.",
+        subtitle: "Replace the Windows taskbar with the Openotch bar.",
         rows: TASKBAR_ROWS,
     },
     PageSpec {
@@ -829,7 +838,7 @@ fn panels(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Taskbar: the opt-in floating bar, its theme, work area and beta acrylic.
+/// Taskbar: the replacement, its theme, work area and beta acrylic.
 fn taskbar(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -852,7 +861,7 @@ fn taskbar(state: &SettingsWindowState) -> El {
                 taskbar_search_bar_row(state),
             ],
         ))
-        .child(section("Safety", vec![takeover_ack_row(state)]))
+        .child(section("Replacement", vec![takeover_ack_row(state)]))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
 

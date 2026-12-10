@@ -631,15 +631,15 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The Taskbar mode row: Off, Augment or the gated Takeover.
+/// The replacement row: Off, or replace the Windows taskbar with Openotch's.
 pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
+    let can_replace = state.takeover_selectable();
     let description = state
         .takeover_block_reason()
-        .unwrap_or("Augment adds the floating bar; Takeover hides the native taskbar");
-    let takeover = state.takeover_selectable();
+        .unwrap_or("Off keeps the Windows taskbar; Replace hides it and draws the Openotch bar");
     row_with_key(
         "taskbar-mode",
-        "Mode",
+        "Replace Windows taskbar",
         description,
         components::segmented(
             &[
@@ -650,23 +650,17 @@ pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
                     enabled: true,
                 },
                 components::Segment {
-                    key: "taskbar-mode-augment",
-                    label: "Augment",
-                    selected: state.taskbar_mode == crate::config::BarMode::Augment,
-                    enabled: true,
-                },
-                components::Segment {
                     key: "taskbar-mode-takeover",
-                    label: "Takeover",
+                    label: "Replace",
                     selected: state.taskbar_mode == crate::config::BarMode::Takeover,
-                    enabled: takeover,
+                    enabled: can_replace || state.taskbar_mode == crate::config::BarMode::Takeover,
                 },
             ],
             |s: &mut SettingsWindowState, index| {
-                s.set_taskbar_mode(match index {
-                    0 => crate::config::BarMode::Off,
-                    1 => crate::config::BarMode::Augment,
-                    _ => crate::config::BarMode::Takeover,
+                s.set_taskbar_mode(if index == 0 {
+                    crate::config::BarMode::Off
+                } else {
+                    crate::config::BarMode::Takeover
                 });
             },
         ),
@@ -676,7 +670,15 @@ pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
 /// The all-displays row: one bar per connected monitor.
 pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
     let enabled = state.taskbar_mode != crate::config::BarMode::Off;
-    let description = if enabled {
+    let replacement_needs_all =
+        state.taskbar_mode == crate::config::BarMode::Takeover && state.monitors.has_secondary();
+    let description = if replacement_needs_all {
+        if state.taskbar_all_displays {
+            "Replacement needs a bar on every display; turn replacement off to narrow the bar"
+        } else {
+            "Turn All displays on to replace the Windows taskbar"
+        }
+    } else if enabled {
         "Draw one bar on every connected display"
     } else {
         "Turn on the taskbar first"
@@ -690,7 +692,9 @@ pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
             s.set_taskbar_all_displays(next);
         },
     );
-    if !enabled {
+    // Only narrowing an active multi-display replacement is refused. Turning
+    // All displays back on is always allowed, so the user can satisfy the rule.
+    if !enabled || (replacement_needs_all && state.taskbar_all_displays) {
         control = control.disabled(true).focusable(false).opacity(0.5);
     }
     row_with_key("taskbar-all-displays", "All displays", description, control)
@@ -733,20 +737,17 @@ pub(super) fn taskbar_layout_row(state: &SettingsWindowState) -> El {
     row_with_key("taskbar-layout", "Layout", description, control)
 }
 
-/// The takeover acknowledgement row: the honest safety gate.
+/// The replacement confirmation row: the honest safety gate.
 pub(super) fn takeover_ack_row(state: &SettingsWindowState) -> El {
-    let description = if state.monitors.has_secondary() {
-        "Takeover is single-display only in this build"
-    } else {
-        "Takeover hides the native taskbar; the watchdog restores it if Openotch stops"
-    };
+    let description =
+        "Replacing hides the Windows taskbar; the watchdog restores it if Openotch stops";
     row_with_key(
         "takeover-ack",
-        "Takeover safety",
+        "Confirm replacement",
         description,
         components::switch(
             "takeover-ack-toggle",
-            "Takeover safety",
+            "Confirm replacement",
             state.takeover_ack,
             |s: &mut SettingsWindowState, _tx| {
                 let next = !s.takeover_ack;
@@ -761,7 +762,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "taskbar-theme",
         "Theme",
-        "Which shell the floating bar draws",
+        "Which shell the replacing bar draws",
         components::segmented(
             &[
                 components::Segment {
@@ -812,7 +813,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
 pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
     let enabled = state.taskbar_mode != crate::config::BarMode::Off;
     let description = if enabled {
-        "Maximized windows stop above the floating bar"
+        "Maximized windows stop above the replacing bar"
     } else {
         "Turn on the taskbar first"
     };
