@@ -126,7 +126,11 @@ fn every_theme_draws_the_same_ordered_targets() {
                 .find(|element| element.key.as_deref() == Some(key.as_str()))
                 .unwrap_or_else(|| panic!("{theme:?} must draw {key}"));
             assert_eq!(target.role, "button", "{theme:?} {key} role");
-            assert!(target.focusable, "{theme:?} {key} focusable");
+            // iOS dock icons are paint-only; the strip is the single focusable
+            // and hit region that maps pointer x to an index.
+            if theme != Theme::Ios {
+                assert!(target.focusable, "{theme:?} {key} focusable");
+            }
             assert!(
                 target
                     .label
@@ -158,11 +162,30 @@ fn every_theme_draws_the_same_ordered_targets() {
 }
 
 #[test]
+fn nothing_never_falls_back_to_a_letter_monogram() {
+    let mut rt = runtime(bar(Theme::Nthing));
+    rt.frame(0.0);
+    // The fixture's no-icon app is "Design Review Studio"; a monogram fallback
+    // would draw a lone "D". Nthing must draw the neutral folder glyph instead.
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.text.as_deref() != Some("D")),
+        "Nthing must never draw a letter monogram"
+    );
+}
+
+#[test]
 fn pressing_an_app_sends_one_activation() {
     let (tx, rx) = mpsc::sync_channel(4);
     let mut state = bar(Theme::Ios);
     state.apps_tx = Some(tx);
     let mut rt = runtime(state);
+    rt.frame(0.0);
+    // iOS icons are paint-only: the strip maps the pointer x to an index, so
+    // move the pointer over the tile before pressing.
+    let (x, y) = rt.find("bar-app-1").expect("first app tile");
+    rt.pointer_move(x, y);
     rt.frame(0.0);
     // Keys carry the snapshot index; Notepad is snapshot entry 1 but draws
     // first because it is pinned.
@@ -464,6 +487,7 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-augment-split",
             "taskbar-takeover-disabled",
             "taskbar-ios",
+            "taskbar-ios-magnify",
             "taskbar-material",
             "taskbar-haze",
             "taskbar-nothing",
@@ -478,9 +502,14 @@ fn every_bar_scene_is_named_and_deterministic() {
         assert_eq!(first.theme, second.theme);
         assert_eq!(first.mode, second.mode);
         assert_eq!(first.apps.snapshot, second.apps.snapshot);
+        assert_eq!(first.pointer_x, second.pointer_x);
         assert_eq!(first.clock_label, "9:41");
-        assert_eq!(first.edge_inset, tokens::BAR_BOTTOM_MARGIN);
         if first.visibility != State::Off {
+            let expected_inset = match first.theme {
+                Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+                Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+            };
+            assert_eq!(first.edge_inset, expected_inset);
             assert_eq!(first.visibility, State::Shown);
             assert_eq!(first.tray.unread_notifications(), 2);
         }

@@ -1,8 +1,10 @@
-//! The Material bar: one full-width tonal bar with three nested pills.
+//! The Material bar: one flat tonal sheet in three clusters.
 //!
-//! `Centered` merges Start, Search and the apps into one tonal pill on the
-//! centre line; `Split` keeps the system pill at the leading edge. The tray is
-//! always flush right. Every app target is the shared 44 x 48 Windows button.
+//! `Centered` merges Start, Search and the apps into one 24 pt cluster pill on
+//! the centre line; `Split` keeps the system cluster at the leading edge. The
+//! tray is always flush right. The rail (page), the tiles (container A) and the
+//! footer/tray (container B) each use their own measured role, never one black
+//! plate and never a gloss.
 
 use openotch_ui::rune::{El, row};
 use openotch_ui::theme::BarTokens;
@@ -13,22 +15,24 @@ use crate::config::TaskbarLayout;
 use super::super::BarState;
 use super::{app_strip, controls_row, tray_row, windows_row};
 
-/// The Material body: tonal pills on the desktop, never one black plate.
+/// The Material body: flat tonal pills on the desktop.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
-    let controls = controls_row(state, bar, bar.hover);
+    let controls = controls_row(state, bar, bar.chip);
     let apps = app_strip(state, bar);
     let tray = tray_pill(state, bar);
     let (left, center) = match state.layout {
         TaskbarLayout::Centered => (
             row(),
-            pill(bar)
+            pill(bar.segment, tokens::BAR_MATERIAL_RADIUS)
                 .px(tokens::BAR_NESTED_PADDING)
-                .gap(tokens::BAR_APP_GAP)
+                .gap(bar.gap)
                 .child(controls)
                 .child(apps),
         ),
         TaskbarLayout::Split => (
-            pill(bar).px(tokens::BAR_NESTED_PADDING).child(controls),
+            pill(bar.chip, tokens::BAR_MATERIAL_SEGMENT_RADIUS)
+                .px(tokens::BAR_NESTED_PADDING)
+                .child(controls),
             apps_pill(bar, apps),
         ),
     };
@@ -39,29 +43,30 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
         .child(windows_row(state, bar, left, center, tray))
 }
 
-/// A nested pill surface.
-fn pill(bar: &BarTokens) -> El {
+/// A flat nested pill surface with an explicit measured role.
+fn pill(fill: openotch_ui::rune::Color, radius: f32) -> El {
     row()
         .h_full()
-        .radius(tokens::BAR_MATERIAL_SEGMENT_RADIUS)
-        .fill(bar.segment)
+        .radius(radius)
+        .fill(fill)
         .items_center()
+        .clip_rounded(radius)
 }
 
-/// The centre app pill, pinned-first and sized to the visible app count.
+/// The centre app tile cluster, sized to the visible app count.
 fn apps_pill(bar: &BarTokens, apps: El) -> El {
-    pill(bar)
+    pill(bar.segment, tokens::BAR_MATERIAL_RADIUS)
         .max_w(tokens::BAR_APPS_MAX_WIDTH)
         .min_w(0.0)
         .px(tokens::BAR_NESTED_PADDING)
-        .gap(tokens::BAR_APP_GAP)
+        .gap(bar.gap)
         .clip_soft(0.0)
         .child(apps)
 }
 
 /// The right tray pill: Wi-Fi, volume, battery, notifications, clock and date.
 fn tray_pill(state: &BarState, bar: &BarTokens) -> El {
-    pill(bar)
+    pill(bar.chip, tokens::BAR_MATERIAL_SEGMENT_RADIUS)
         .px(tokens::BAR_TRAY_PADDING)
-        .child(tray_row(state, bar, bar.segment))
+        .child(tray_row(state, bar, bar.chip))
 }

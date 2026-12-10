@@ -13,12 +13,12 @@ use crate::config::TaskbarLayout;
 use super::super::BarState;
 use super::{app_strip, controls_row, tray_row, windows_row};
 
-/// The Nothing body: controls, the app dock, then one tray chip.
+/// The Nothing body: continuous filled chips, then one filled tray chip.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     let controls = controls_row(state, bar, bar.chip);
     let apps = app_strip(state, bar);
     let tray = el()
-        .h(bar.height)
+        .h(bar.button_height)
         .radius(bar.tile_radius)
         .fill(bar.chip)
         .px(tokens::BAR_TRAY_PADDING)
@@ -29,7 +29,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
             row(),
             row()
                 .items_center()
-                .gap(tokens::BAR_APP_GAP)
+                .gap(bar.gap)
                 .child(controls)
                 .child(apps),
         ),

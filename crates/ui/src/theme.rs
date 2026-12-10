@@ -6,7 +6,7 @@
 //! keeps its tonal surfaces, and Nothing has its own monochrome hairline set.
 
 use rune::tok::TextStyle;
-use rune::{Color, Shadow};
+use rune::{Color, Shadow, Spring};
 
 use crate::tokens;
 
@@ -190,6 +190,8 @@ pub struct BarTokens {
     pub text: Color,
     /// Secondary bar text (date, window counts).
     pub text_secondary: Color,
+    /// Ink drawn on the live accent or the selected circle.
+    pub on_accent: Color,
     /// Live accent: active underline, Start glyph and custom Nothing red.
     pub accent: Color,
     /// Running-state dot.
@@ -204,6 +206,12 @@ pub struct BarTokens {
     pub monochrome: bool,
     /// Floating contact shadow.
     pub shadow: Shadow,
+    /// Hover and press spring.
+    pub hover_motion: Spring,
+    /// Press-release spring.
+    pub press_motion: Spring,
+    /// Selected/magnified spring.
+    pub magnify_motion: Spring,
     /// Clock face type.
     pub clock_text: TextStyle,
     /// App and tray label type.
@@ -223,10 +231,10 @@ impl BarTokens {
                 radius: tokens::BAR_IOS_RADIUS,
                 icon_size: tokens::BAR_IOS_ICON,
                 tile_size: tokens::BAR_IOS_TILE,
-                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
+                button_height: tokens::BAR_IOS_TILE,
                 tile_radius: tokens::BAR_IOS_TILE_RADIUS,
-                padding: tokens::BAR_PADDING,
-                gap: tokens::BAR_GAP,
+                padding: tokens::BAR_IOS_GUTTER,
+                gap: tokens::BAR_IOS_GAP,
                 width: tokens::BAR_WIDTH,
                 body: tokens::BAR_GLASS_BODY,
                 rim: tokens::BAR_GLASS_RIM,
@@ -235,6 +243,7 @@ impl BarTokens {
                 hover: tokens::GLASS_HOVER,
                 text: tokens::TEXT_PRIMARY,
                 text_secondary: tokens::TEXT_SECONDARY,
+                on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::ACCENT_GREEN,
                 tile_tints: tokens::BAR_TILE_TINTS,
@@ -242,6 +251,9 @@ impl BarTokens {
                 grain: false,
                 monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
+                hover_motion: rune::tok::motion::SNAPPY,
+                press_motion: rune::tok::motion::SNAPPY,
+                magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 label_text: tokens::BAR_LABEL_TEXT,
             },
@@ -252,16 +264,17 @@ impl BarTokens {
                 tile_size: tokens::BAR_MATERIAL_TILE,
                 button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_MATERIAL_TILE_RADIUS,
-                padding: tokens::BAR_PADDING,
-                gap: tokens::BAR_GAP,
+                padding: tokens::BAR_MATERIAL_GUTTER,
+                gap: tokens::BAR_MATERIAL_GAP,
                 width: tokens::BAR_WIDTH,
                 body: tokens::BAR_MATERIAL_BODY,
                 rim: tokens::PANEL_EDGE_TOP,
                 segment: tokens::MATERIAL_CONTAINER,
-                chip: tokens::MATERIAL_CONTAINER_HOVER,
+                chip: tokens::MATERIAL_CONTAINER_LOW,
                 hover: tokens::MATERIAL_CONTAINER_HOVER,
                 text: tokens::MATERIAL_TEXT,
                 text_secondary: tokens::MATERIAL_TEXT_SECONDARY,
+                on_accent: tokens::MATERIAL_ON_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::ACCENT_GREEN,
                 tile_tints: tokens::BAR_TILE_TINTS,
@@ -269,6 +282,9 @@ impl BarTokens {
                 grain: false,
                 monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
+                hover_motion: tokens::M3E_EFFECTS_FAST,
+                press_motion: tokens::M3E_EFFECTS_FAST,
+                magnify_motion: tokens::M3E_SPATIAL_FAST,
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 label_text: tokens::BAR_LABEL_TEXT,
             },
@@ -279,8 +295,8 @@ impl BarTokens {
                 tile_size: tokens::BAR_HAZE_TILE,
                 button_height: tokens::BAR_APP_BUTTON_HEIGHT,
                 tile_radius: tokens::BAR_HAZE_TILE_RADIUS,
-                padding: tokens::BAR_PADDING,
-                gap: tokens::BAR_ITEM_GAP,
+                padding: tokens::BAR_HAZE_GUTTER,
+                gap: tokens::BAR_HAZE_GAP,
                 width: tokens::BAR_WIDTH,
                 body: tokens::BAR_HAZE_BODY,
                 rim: tokens::HAZE_BORDER,
@@ -289,6 +305,7 @@ impl BarTokens {
                 hover: tokens::HAZE_HOVER,
                 text: tokens::TEXT_PRIMARY,
                 text_secondary: tokens::TEXT_SECONDARY,
+                on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::HAZE_ACCENT,
                 tile_tints: tokens::BAR_TILE_TINTS,
@@ -296,6 +313,9 @@ impl BarTokens {
                 grain: true,
                 monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
+                hover_motion: rune::tok::motion::SNAPPY,
+                press_motion: rune::tok::motion::SNAPPY,
+                magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 label_text: tokens::BAR_LABEL_TEXT,
             },
@@ -304,10 +324,10 @@ impl BarTokens {
                 radius: tokens::BAR_NOTHING_RADIUS,
                 icon_size: tokens::BAR_NOTHING_ICON,
                 tile_size: tokens::BAR_NOTHING_CHIP,
-                button_height: tokens::BAR_APP_BUTTON_HEIGHT,
+                button_height: tokens::BAR_NOTHING_CHIP,
                 tile_radius: tokens::BAR_NOTHING_CHIP_RADIUS,
-                padding: tokens::BAR_PADDING,
-                gap: tokens::BAR_ITEM_GAP,
+                padding: tokens::BAR_NOTHING_GUTTER,
+                gap: tokens::BAR_NOTHING_GAP,
                 width: tokens::BAR_WIDTH,
                 body: tokens::TRANSPARENT,
                 rim: tokens::NOTHING_HAIRLINE,
@@ -316,6 +336,7 @@ impl BarTokens {
                 hover: tokens::NOTHING_HOVER,
                 text: tokens::NOTHING_TEXT,
                 text_secondary: tokens::NOTHING_TEXT_SECONDARY,
+                on_accent: tokens::NOTHING_TEXT,
                 accent: tokens.accent,
                 live: tokens::NOTHING_ACCENT,
                 tile_tints: tokens::BAR_TILE_TINTS,
@@ -323,7 +344,10 @@ impl BarTokens {
                 grain: false,
                 monochrome: true,
                 shadow: tokens::BAR_DROP_SHADOW,
-                clock_text: tokens::BAR_CLOCK_TEXT,
+                hover_motion: tokens::NOTHING_MOTION,
+                press_motion: tokens::NOTHING_MOTION,
+                magnify_motion: tokens::NOTHING_MOTION,
+                clock_text: tokens::BAR_NOTHING_CLOCK_TEXT,
                 label_text: tokens::BAR_NOTHING_LABEL_TEXT,
             },
         }
@@ -727,13 +751,13 @@ mod tests {
         let tinted = ThemeTokens::for_accent(Theme::Material, accent, true);
         assert_ne!(tinted.surface, plain.surface);
         assert_ne!(tinted.raised, plain.raised);
-        assert_ne!(
+        assert_eq!(
             tinted.body_top, tinted.body_bottom,
-            "the tinted Material body keeps its gradient"
+            "Material stays a flat tonal surface under the dynamic tint"
         );
         assert_eq!(
-            tinted.selected, plain.selected,
-            "the selected container is always the accent, even without wallpaper tint"
+            plain.selected, plain.accent,
+            "the live accent drives the panel's selected container"
         );
         assert_eq!(tinted.selected, tinted.accent);
         assert_eq!(tinted.accent, plain.accent);
@@ -753,14 +777,25 @@ mod tests {
         assert_eq!(material.surface, crate::tokens::MATERIAL_PAGE);
         assert_eq!(material.body_top, crate::tokens::MATERIAL_BODY_TOP);
         assert_eq!(material.body_bottom, crate::tokens::MATERIAL_BODY_BOTTOM);
-        assert_ne!(material.body_top, material.body_bottom);
+        assert_eq!(
+            material.body_top, material.body_bottom,
+            "Material is a flat tonal surface, never a gloss"
+        );
         assert_eq!(material.raised, crate::tokens::MATERIAL_CONTAINER);
         assert_eq!(material.hover, crate::tokens::MATERIAL_CONTAINER_HOVER);
         assert_eq!(material.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
-        assert_eq!(material.selected, material.accent);
+        assert_eq!(
+            material.selected,
+            crate::tokens::MATERIAL_PRIMARY_FIXED,
+            "the selected chip is the measured fixed primary"
+        );
+        assert_ne!(material.selected, material.accent);
         assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_CONTAINER);
+        assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_PRIMARY);
         assert_eq!(material.accent, crate::tokens::MATERIAL_SECONDARY);
+        assert_eq!(material.accent, crate::tokens::MATERIAL_PRIMARY);
         assert_eq!(material.outline, crate::tokens::MATERIAL_TEXT);
+        assert_eq!(material.outline, crate::tokens::MATERIAL_INVERSE_SURFACE);
         assert_eq!(material.track, crate::tokens::MATERIAL_TRACK);
 
         let dynamic =
@@ -770,18 +805,21 @@ mod tests {
     }
 
     #[test]
-    fn material_and_haze_get_a_lit_body_while_ios_and_nothing_stay_flat() {
-        for theme in [Theme::Material, Theme::Haze] {
-            let tokens = ThemeTokens::for_theme(theme);
-            assert_ne!(
-                tokens.body_top, tokens.body_bottom,
-                "{theme:?} must use a real vertical body gradient"
-            );
-            assert_eq!(
-                tokens.body_bottom, tokens.surface,
-                "{theme:?} lands its gradient on the body page"
-            );
-        }
+    fn haze_gets_a_lit_body_while_material_ios_and_nothing_stay_flat() {
+        let material = ThemeTokens::for_theme(Theme::Material);
+        assert_eq!(
+            material.body_top, material.body_bottom,
+            "Material must stay a flat tonal surface"
+        );
+        assert_eq!(material.body_bottom, material.surface);
+
+        let haze = ThemeTokens::for_theme(Theme::Haze);
+        assert_ne!(
+            haze.body_top, haze.body_bottom,
+            "Haze keeps its lit bento body"
+        );
+        assert_eq!(haze.body_bottom, haze.surface);
+
         let ios = ThemeTokens::for_theme(Theme::Ios);
         assert_eq!(ios.body_top, crate::tokens::BODY_TOP_BLACK);
         assert_eq!(ios.body_bottom, crate::tokens::BODY_BOTTOM_BLACK);
@@ -847,8 +885,8 @@ mod tests {
 
         for bar in [ios, material, haze, nothing] {
             assert!(
-                (44.0..=52.0).contains(&bar.height),
-                "the bar stays in the 44-52 pt band, got {}",
+                (44.0..=61.0).contains(&bar.height),
+                "the bar stays in the 44-61 pt band, got {}",
                 bar.height
             );
             assert!(
@@ -859,25 +897,44 @@ mod tests {
         }
 
         assert_eq!(ios.height, crate::tokens::BAR_IOS_HEIGHT);
+        assert_eq!(ios.tile_size, crate::tokens::BAR_IOS_TILE);
+        assert_eq!(ios.button_height, crate::tokens::BAR_IOS_TILE);
+        assert_eq!(ios.icon_size, crate::tokens::BAR_IOS_ICON);
+        assert_eq!(ios.gap, crate::tokens::BAR_IOS_GAP);
         assert_eq!(material.height, crate::tokens::BAR_MATERIAL_HEIGHT);
         assert_eq!(haze.height, crate::tokens::BAR_HAZE_HEIGHT);
         assert_eq!(nothing.height, crate::tokens::BAR_NOTHING_HEIGHT);
+        assert_eq!(nothing.tile_size, crate::tokens::BAR_NOTHING_CHIP);
+        assert_eq!(nothing.button_height, crate::tokens::BAR_NOTHING_CHIP);
+        assert_eq!(nothing.icon_size, crate::tokens::BAR_NOTHING_ICON);
 
         assert!(ios.glass, "iOS is the glass theme");
         assert!(!ios.grain && !ios.monochrome);
         assert_eq!(ios.body, crate::tokens::BAR_GLASS_BODY);
+        assert_eq!(ios.on_accent, crate::tokens::TEXT_PRIMARY);
 
         assert!(!material.glass && !material.grain);
         assert_eq!(material.body, crate::tokens::BAR_MATERIAL_BODY);
         assert_eq!(material.segment, crate::tokens::MATERIAL_CONTAINER);
+        assert_eq!(material.chip, crate::tokens::MATERIAL_CONTAINER_LOW);
+        assert_eq!(material.on_accent, crate::tokens::MATERIAL_ON_PRIMARY);
+        assert_eq!(material.gap, crate::tokens::BAR_MATERIAL_GAP);
+        assert_eq!(material.padding, crate::tokens::BAR_MATERIAL_GUTTER);
+        assert_eq!(material.radius, crate::tokens::BAR_MATERIAL_RADIUS);
 
         assert!(haze.grain, "Haze draws its static grain");
         assert!(!haze.monochrome);
         assert_eq!(haze.body, crate::tokens::BAR_HAZE_BODY);
         assert_eq!(haze.tile_tints, crate::tokens::BAR_TILE_TINTS);
+        assert_eq!(haze.gap, crate::tokens::BAR_HAZE_GAP);
+        assert_eq!(haze.padding, crate::tokens::BAR_HAZE_GUTTER);
 
-        assert!(nothing.monochrome, "Nothing draws monogram glyphs");
+        assert!(nothing.monochrome, "Nothing tints real glyphs");
         assert_eq!(nothing.chip, crate::tokens::BAR_NOTHING_CHIP_FILL);
+        assert_eq!(nothing.chip.a, 1.0, "Nothing chips are opaque");
+        assert_eq!(nothing.gap, crate::tokens::BAR_NOTHING_GAP);
+        assert_eq!(nothing.padding, crate::tokens::BAR_NOTHING_GUTTER);
+        assert_eq!(nothing.clock_text, crate::tokens::BAR_NOTHING_CLOCK_TEXT);
         assert_eq!(nothing.live, crate::tokens::NOTHING_ACCENT);
         assert_ne!(nothing.body, material.body);
     }

@@ -106,8 +106,13 @@ pub struct BarState {
     pub date_label: String,
     /// Packed `hour << 8 | minute`; `u16::MAX` forces the first poll to read.
     pub clock_hhmm: u16,
-    /// The hovered app index, used for the magnify scale.
+    /// The hovered app index, used for the non-dock magnify scale.
     pub hovered: Option<usize>,
+    /// The pointer's x within the iOS dock strip, in strip-local points.
+    ///
+    /// The dock uses this one value to compute every tile's cosine scale, so a
+    /// paint-only icon never owns a per-tile hit region.
+    pub pointer_x: Option<f32>,
     /// The last honest failure shown by the view.
     pub notice: Option<String>,
     /// Space below the body inside the window. The live Edge overlay supplies
@@ -143,6 +148,7 @@ impl Default for BarState {
             date_label: String::from("Sunday, December 6"),
             clock_hhmm: u16::MAX,
             hovered: None,
+            pointer_x: None,
             notice: None,
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
@@ -198,6 +204,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.apps.requested = false;
         state.tray.requested = false;
         state.hovered = None;
+        state.pointer_x = None;
         state.menu = None;
         state.flyout.close();
         return false;

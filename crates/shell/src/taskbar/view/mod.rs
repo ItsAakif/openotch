@@ -5,6 +5,8 @@
 //! of the display stays click-through because the overlay uses
 //! `OverlayInput::Regions`. The bar never requests keys and never takes focus.
 
+use std::time::Duration;
+
 use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
@@ -33,11 +35,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         return col().w_full().h_full();
     }
     let bar = state.tokens().bar();
-    // Acrylic is an explicit beta opt-in and only when DWM reports support;
-    // otherwise the theme's measured tint-and-rim glass is the fallback.
-    let acrylic = state.acrylic && cx.window_backdrop_supported(WindowBackdrop::Acrylic);
+    // The iOS dock asks for Rune's per-element system material only when the
+    // window reports blur support; every other path is the authored tint, rim,
+    // shadow and static grain fallback. No whole-window acrylic is requested.
+    let native_material = cx.window_backdrop_supported(WindowBackdrop::Blur);
     let body = match state.theme {
-        Theme::Ios => ios::body(state, &bar, acrylic),
+        Theme::Ios => ios::body(state, &bar, native_material),
         Theme::Material => material::body(state, &bar),
         Theme::Haze => haze::body(state, &bar),
         Theme::Nthing => nothing::body(state, &bar),
@@ -52,16 +55,23 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         bar.height,
         state.edge_inset,
     );
+    let leave_delay = if state.theme == Theme::Ios {
+        Duration::from_millis(tokens::BAR_IOS_AUTO_HIDE_MS)
+    } else {
+        Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
+    };
     let mut body = body
         .key("bar-body")
         .hit()
         .offset(0.0, slide)
         .offset_motion(motion::SMOOTH)
+        .hover_delays(Duration::ZERO, leave_delay)
         .on_hover_change(move |s: &mut BarState, inside, tx| {
             let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
             if effects.changed {
                 s.visibility = next;
                 s.hovered = None;
+                s.pointer_x = None;
                 if !s.reduce_motion {
                     tx.animated();
                 }
@@ -135,23 +145,13 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     root
 }
 
-/// The body fill for a glass theme, switching to the thinner acrylic tint when
-/// DWM can blur behind it.
-pub(super) fn glass_body(bar: &BarTokens, acrylic: bool) -> openotch_ui::rune::Color {
-    if bar.glass && acrylic {
-        tokens::BAR_ACRYLIC_BODY
-    } else {
-        bar.body
-    }
-}
-
 /// The measured metrics the pure layout consumes for this theme and state.
 #[must_use]
 pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
     let search_width = if state.search_bar {
         tokens::BAR_MENU_WIDTH
     } else {
-        tokens::BAR_CONTROL_WIDTH
+        bar.tile_size
     };
     BarMetrics {
         band: bar.height,
@@ -164,9 +164,9 @@ pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
         gutter: bar.padding,
         bottom_margin: state.edge_inset,
         control_widths: ControlWidths {
-            start: tokens::BAR_CONTROL_WIDTH,
+            start: bar.tile_size,
             search: search_width,
-            gap: tokens::BAR_APP_GAP,
+            gap: bar.gap,
         },
         tray_width: tray_width(),
         app_gap: bar.gap,
@@ -383,7 +383,12 @@ pub(super) fn app_label(entry: &AppEntry) -> String {
     format!("{}: {status}", entry.name)
 }
 
-/// One program icon, or the monogram fallback for a missing or monochrome slot.
+/// One program icon, or a neutral glyph when the slot has no artwork.
+///
+/// Nthing never falls back to a letter monogram: it tints the real program
+/// artwork to one ink, and a missing icon gets a neutral app glyph. Material's
+/// selected tile tints the artwork with the on-primary ink so the 24 pt glyph
+/// reads as filled inside the primary circle.
 pub(super) fn program_icon(
     state: &BarState,
     index: usize,
@@ -392,25 +397,32 @@ pub(super) fn program_icon(
 ) -> El {
     let size = bar.icon_size;
     let frame = el().size(size, size).center();
-    if bar.monochrome {
-        return frame.child(
-            text(initial(entry))
-                .font(tokens::BAR_NOTHING_LABEL_TEXT)
-                .color(bar.text),
-        );
-    }
     if let Some(pixels) = state.apps.icon(index) {
-        return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
+        let mut art = el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit);
+        match state.theme {
+            Theme::Nthing => art = art.pixels_tint(bar.text),
+            Theme::Material if entry.foreground => art = art.pixels_tint(bar.on_accent),
+            _ => {}
+        }
+        return frame.child(art);
     }
-    frame
+    if state.theme == Theme::Nthing {
+        return frame.child(icon(&icons_nothing::FOLDER, size).color(bar.text));
+    }
+    let ink = if state.theme == Theme::Material && entry.foreground {
+        bar.on_accent
+    } else {
+        bar.accent
+    };
+    let mut fallback = frame
         .radius(size * tokens::BAR_MONOGRAM_RADIUS_FACTOR)
-        .fill(bar.accent.alpha(tokens::CHIP_TINT_ALPHA))
-        .center()
-        .child(
-            text(initial(entry))
-                .font(tokens::BAR_LABEL_TEXT)
-                .color(bar.accent),
-        )
+        .fill(ink.alpha(tokens::CHIP_TINT_ALPHA))
+        .center();
+    if state.theme == Theme::Material && entry.foreground {
+        // The primary circle is already the fill behind a selected tile.
+        fallback = fallback.fill(tokens::TRANSPARENT);
+    }
+    fallback.child(text(initial(entry)).font(bar.label_text).color(ink))
 }
 
 /// The uppercase first letter of an app name.
@@ -436,17 +448,18 @@ pub(super) fn app_button(
         .hit()
         .role("button")
         .label(app_label(entry))
+        .help(app_label(entry))
         .focusable(true)
         .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(bar.press_motion, bar.press_motion)
         .scale(if state.hovered == Some(index) {
             tokens::BAR_MAGNIFY
         } else {
             1.0
         })
-        .scale_motion(motion::POP)
+        .scale_motion(bar.magnify_motion)
         .on_press(move |s: &mut BarState| activate(s, app.clone(), hwnd))
         .on_hover_change(move |s: &mut BarState, inside, _tx| {
             if inside {
@@ -501,7 +514,7 @@ pub(super) fn control_target(
     label: &'static str,
     action: ShellAction,
 ) -> El {
-    el().size(tokens::BAR_CONTROL_WIDTH, tokens::BAR_APP_BUTTON_HEIGHT)
+    el().size(bar.tile_size, bar.button_height)
         .key(shell_key(&action))
         .radius(bar.tile_radius)
         .fill(surface)
@@ -509,11 +522,12 @@ pub(super) fn control_target(
         .center()
         .role("button")
         .label_static(label)
+        .help(label)
         .focusable(true)
         .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text))
 }
@@ -524,16 +538,13 @@ pub(super) fn control_target(
 /// field submits its text; Win+S with no text is the honest fallback.
 pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
-    let mut row = row()
-        .gap(tokens::BAR_APP_GAP)
-        .items_center()
-        .child(control_target(
-            bar,
-            surface,
-            glyph.start,
-            "Start",
-            ShellAction::Start,
-        ));
+    let mut row = row().gap(bar.gap).items_center().child(control_target(
+        bar,
+        surface,
+        glyph.start,
+        "Start",
+        ShellAction::Start,
+    ));
     if state.search_bar {
         row = row.child(search_field_target(state, bar, surface, glyph.search));
     } else {
@@ -715,7 +726,7 @@ pub(super) struct TrayItem {
 /// One tray indicator that opens the real Windows surface it names.
 pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El {
     let mut target = el()
-        .size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_APP_BUTTON_HEIGHT)
+        .size(tokens::BAR_SYSTEM_TARGET, bar.button_height)
         .key(item.key)
         .radius(bar.tile_radius)
         .fill(surface)
@@ -726,9 +737,9 @@ pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El
         .help(item.label)
         .focusable(true)
         .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| request_shell(s, item.action.clone()))
         .child(icon(item.glyph, tokens::BAR_SYSTEM_GLYPH).color(item.color));
     if let Some(dot) = item.dot {
@@ -880,9 +891,9 @@ pub(super) fn clock_column(
         .label_static("Open notification centre")
         .focusable(true)
         .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(
             text(time)
@@ -949,7 +960,14 @@ pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
 
 /// The shared app cluster: Start and Search are appended by the caller, this
 /// returns the app buttons plus the `...` overflow button.
+///
+/// iOS is the exception: its dock icons are paint-only and one strip hit region
+/// maps the pointer x to an index, so magnification never chases per-tile hit
+/// regions.
 pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
+    if state.theme == Theme::Ios {
+        return ios_app_strip(state, bar);
+    }
     let mut strip = row()
         .gap(bar.gap)
         .items_center()
@@ -976,70 +994,207 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
     strip
 }
 
-/// One Windows-fidelity app button: 44 x 48, a 24 DIP icon, a 40 x 40
-/// foreground highlight and a 6 or 16 pt state pill at the bottom.
-pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
-    let width = tokens::BAR_APP_BUTTON_WIDTH;
-    let height = tokens::BAR_APP_BUTTON_HEIGHT;
-    let mut target = el().size(width, height).center();
-    if entry.foreground {
-        target = target.child(
-            el().size(
-                tokens::BAR_FOREGROUND_HIGHLIGHT,
-                tokens::BAR_FOREGROUND_HIGHLIGHT,
-            )
-            .radius(tokens::BAR_FOREGROUND_HIGHLIGHT_RADIUS)
-            .fill(bar.text.alpha(tokens::BAR_FOREGROUND_WASH_ALPHA))
-            .absolute(
-                (width - tokens::BAR_FOREGROUND_HIGHLIGHT) / 2.0,
-                (height - tokens::BAR_FOREGROUND_HIGHLIGHT) / 2.0,
-            ),
+/// The iOS dock run: one hit strip, distance-based cosine magnification.
+fn ios_app_strip(state: &BarState, bar: &BarTokens) -> El {
+    let mut strip = row()
+        .gap(bar.gap)
+        .items_center()
+        .max_w(tokens::BAR_APPS_MAX_WIDTH)
+        .min_w(0.0);
+    if roster_empty(state) {
+        return strip.key("bar-ios-apps").hit().child(
+            text(roster_note(state))
+                .font(bar.label_text)
+                .color(bar.text_secondary)
+                .truncate(),
         );
     }
+    let (visible, overflow) = app_plan(state);
+    let slot = bar.tile_size + bar.gap;
+    let apps_width = if visible.is_empty() {
+        0.0
+    } else {
+        visible.len() as f32 * bar.tile_size + (visible.len() - 1) as f32 * bar.gap
+    };
+    for (position, index) in visible.iter().enumerate() {
+        let Some(entry) = entry(state, *index) else {
+            continue;
+        };
+        let center = position as f32 * slot + bar.tile_size / 2.0;
+        let scale = state.pointer_x.map_or(1.0, |x| {
+            geometry::magnify(x - center, bar.tile_size, tokens::BAR_IOS_MAGNIFY)
+        });
+        let tile = app_target(state, *index, entry, bar)
+            .key(format!("bar-app-{index}"))
+            .role("button")
+            .label(app_label(entry))
+            .help(app_label(entry))
+            .scale(scale)
+            .scale_motion(bar.magnify_motion);
+        strip = strip.child(tile);
+    }
+    if !overflow.is_empty() {
+        strip = strip.child(overflow_button(state, bar));
+    }
+    let press_visible = visible;
+    strip
+        .key("bar-ios-apps")
+        .hit()
+        .on_pointer_move_local(move |s: &mut BarState, pointer, tx| {
+            s.pointer_x = Some(pointer.x);
+            tx.animated();
+        })
+        .on_hover_change(|s: &mut BarState, inside, tx| {
+            if !inside {
+                s.pointer_x = None;
+                tx.animated();
+            }
+        })
+        .on_press(move |s: &mut BarState| {
+            let Some(x) = s.pointer_x else {
+                return;
+            };
+            if x < 0.0 || x > apps_width || press_visible.is_empty() {
+                return;
+            }
+            let position = (x / slot).floor() as usize;
+            let Some(&index) = press_visible.get(position) else {
+                return;
+            };
+            let Some(entry) = s.apps.snapshot.apps.get(index) else {
+                return;
+            };
+            let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
+            activate(s, entry.id.clone(), hwnd);
+        })
+}
+
+/// One themed app target at the theme's measured size.
+///
+/// iOS paints a paint-only 40 pt dock tile with a mono running dot and no
+/// Windows foreground pill. Material paints the selected 44 pt primary circle
+/// inside a dark tile. Nthing paints an opaque 52 pt chip with a 4 pt red live
+/// dot. Haze paints a raised tile from its deterministic tint.
+pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
+    let width = bar.tile_size;
+    let height = bar.button_height;
+    let mut target = el().size(width, height).center().radius(bar.tile_radius);
+    match state.theme {
+        Theme::Nthing => target = target.fill(bar.chip),
+        Theme::Haze => {
+            let tint = bar.tile_tints[index % bar.tile_tints.len()];
+            target = target
+                .fill(tint.alpha(tokens::BAR_HAZE_TILE_TINT))
+                .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim);
+        }
+        Theme::Material if entry.foreground => {
+            target = target.fill(bar.segment);
+            let circle = tokens::BAR_MATERIAL_SELECTED_CIRCLE.min(width).min(height);
+            target = target.child(
+                el().size(circle, circle)
+                    .radius(circle / 2.0)
+                    .fill(tokens::MATERIAL_PRIMARY)
+                    .absolute((width - circle) / 2.0, (height - circle) / 2.0),
+            );
+        }
+        _ => {}
+    }
     target = target.child(program_icon(state, index, entry, bar));
-    if entry.foreground {
-        target = target.child(state_pill(
-            tokens::BAR_STATE_FOREGROUND_WIDTH,
-            tokens::BAR_STATE_FOREGROUND_HEIGHT,
-            bar.accent,
-        ));
-    } else if entry.running {
-        target = target.child(state_pill(
-            tokens::BAR_STATE_RUNNING_WIDTH,
-            tokens::BAR_STATE_RUNNING_HEIGHT,
-            bar.text_secondary,
-        ));
+    match state.theme {
+        Theme::Ios => {
+            if entry.running || entry.foreground {
+                target = target.child(state_dot(
+                    tokens::BAR_DOT,
+                    bar.text_secondary,
+                    width,
+                    height,
+                ));
+            }
+        }
+        Theme::Nthing => {
+            if entry.running || entry.foreground {
+                target = target.child(state_dot(tokens::BAR_NOTHING_DOT, bar.live, width, height));
+            }
+        }
+        Theme::Material => {
+            if !entry.foreground && entry.running {
+                target = target.child(state_pill(
+                    tokens::BAR_STATE_RUNNING_WIDTH,
+                    tokens::BAR_STATE_RUNNING_HEIGHT,
+                    bar.text_secondary,
+                    width,
+                    height,
+                ));
+            }
+        }
+        Theme::Haze => {
+            if entry.foreground {
+                target = target.child(underline(bar.accent, width, height));
+            } else if entry.running {
+                target = target.child(state_pill(
+                    tokens::BAR_STATE_RUNNING_WIDTH,
+                    tokens::BAR_STATE_RUNNING_HEIGHT,
+                    bar.text_secondary,
+                    width,
+                    height,
+                ));
+            }
+        }
     }
     target
 }
 
-/// One state pill, absolutely placed on the app button's bottom edge.
-fn state_pill(width: f32, height: f32, fill: Color) -> El {
+/// A round running/live dot centred on the app target's bottom edge.
+fn state_dot(diameter: f32, fill: Color, target_width: f32, target_height: f32) -> El {
+    el().size(diameter, diameter)
+        .radius(diameter / 2.0)
+        .fill(fill)
+        .absolute(
+            (target_width - diameter) / 2.0,
+            target_height - tokens::BAR_STATE_PILL_BOTTOM - diameter,
+        )
+}
+
+/// One state pill, absolutely placed on the app target's bottom edge.
+fn state_pill(width: f32, height: f32, fill: Color, target_width: f32, target_height: f32) -> El {
     el().w(width)
         .h(height)
         .radius(height / 2.0)
         .fill(fill)
         .absolute(
-            (tokens::BAR_APP_BUTTON_WIDTH - width) / 2.0,
-            tokens::BAR_APP_BUTTON_HEIGHT - tokens::BAR_STATE_PILL_BOTTOM - height,
+            (target_width - width) / 2.0,
+            target_height - tokens::BAR_STATE_PILL_BOTTOM - height,
+        )
+}
+
+/// The 14 x 2 Haze live underline.
+fn underline(fill: Color, target_width: f32, target_height: f32) -> El {
+    el().w(tokens::BAR_UNDERLINE_WIDTH)
+        .h(tokens::BAR_UNDERLINE_HEIGHT)
+        .radius(tokens::BAR_UNDERLINE_HEIGHT / 2.0)
+        .fill(fill)
+        .absolute(
+            (target_width - tokens::BAR_UNDERLINE_WIDTH) / 2.0,
+            target_height - tokens::BAR_UNDERLINE_INSET - tokens::BAR_UNDERLINE_HEIGHT,
         )
 }
 
 /// The `...` overflow affordance; a press opens the second-row flyout.
 pub(super) fn overflow_button(state: &BarState, bar: &BarTokens) -> El {
     row()
-        .size(tokens::BAR_OVERFLOW_WIDTH, tokens::BAR_APP_BUTTON_HEIGHT)
+        .size(bar.tile_size, bar.button_height)
         .key("bar-overflow")
         .center()
         .radius(bar.tile_radius)
         .hit()
         .role("button")
         .label_static("More apps")
+        .help("More apps")
         .focusable(true)
         .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(bar.press_motion, bar.press_motion)
         .on_press({
             let bar = *bar;
             move |s: &mut BarState| {

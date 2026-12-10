@@ -1030,31 +1030,24 @@ pub const TRAY_ICON_RGBA: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
 // Material 3 Expressive skin
 // ---------------------------------------------------------------------------
 
-/// The near-black Material page: `#05090B` in sRGB.
+/// The measured Material page / rail: `#060606` in sRGB.
 ///
-/// This is the measured Material quick-settings page: a near-black with a
-/// trace of blue so the bright teal fills read as material on a dark sheet.
-/// The dynamic tint blends a lighter secondary shade into it rather than
-/// replacing it, so the shell always reads as a dark surface.
+/// This is the flat, gloss-free Material page measured from the expressive
+/// reference. The dynamic tint blends a lighter secondary shade into it rather
+/// than replacing it, so the shell always reads as a dark surface.
 pub const MATERIAL_PAGE: Color = Color {
-    r: 0.001_517_6,
-    g: 0.002_731_7,
-    b: 0.003_346_5,
+    r: 0.001_821_2,
+    g: 0.001_821_2,
+    b: 0.001_821_2,
     a: 1.0,
 };
 
-/// Top of the Material body's vertical gradient: `#0A1214` in sRGB.
+/// Top of the Material body: the measured page, because Material is flat.
 ///
-/// The body is not a flat fill: the sheet lifts slightly at the crown and lands
-/// on the near-black page at the bottom.
-pub const MATERIAL_BODY_TOP: Color = Color {
-    r: 0.003_035_3,
-    g: 0.006_048_8,
-    b: 0.006_995_4,
-    a: 1.0,
-};
+/// Material surfaces are flat tonal fills, never a gloss or a vertical lift.
+pub const MATERIAL_BODY_TOP: Color = MATERIAL_PAGE;
 
-/// Bottom of the Material body's vertical gradient: the measured page.
+/// Bottom of the flat Material body: the measured page.
 pub const MATERIAL_BODY_BOTTOM: Color = MATERIAL_PAGE;
 
 /// The near-black Material body. The dynamic tint blends the secondary into this
@@ -1073,6 +1066,16 @@ pub const MATERIAL_CONTAINER: Color = Color {
     a: 1.0,
 };
 
+/// The measured low Material container used by footers and tray pills:
+/// `#0F2123` in sRGB. Tiles use [`MATERIAL_CONTAINER`], the rail uses
+/// [`MATERIAL_PAGE`], so the three clusters never collapse into one role.
+pub const MATERIAL_CONTAINER_LOW: Color = Color {
+    r: 0.004_777_0,
+    g: 0.015_208_5,
+    b: 0.016_807_4,
+    a: 1.0,
+};
+
 /// The hovered Material container: `#182224`.
 pub const MATERIAL_CONTAINER_HOVER: Color = Color {
     r: 0.009_134_1,
@@ -1081,48 +1084,74 @@ pub const MATERIAL_CONTAINER_HOVER: Color = Color {
     a: 1.0,
 };
 
-/// The selected Material container: the vivid primary `#8FE3DC`.
+/// The fixed Material primary: measured `#7BBDC5` in sRGB.
 ///
-/// Selections are the bright accent with ink content, never a lifted
-/// near-white pill. Keeping the selected fill on the accent path is what makes
-/// the footer pill, filters and primary actions read as the same material as
-/// the quick-settings fills.
-pub const MATERIAL_LIGHT_CONTAINER: Color = Color {
-    r: 0.274_677_3,
-    g: 0.768_151_1,
-    b: 0.715_693_5,
+/// This is the selected circle and the active fill. It is a measured role, not
+/// the old `#8FE3DC` accent, and it carries [`MATERIAL_ON_PRIMARY`] ink.
+pub const MATERIAL_PRIMARY: Color = Color {
+    r: 0.198_069_3,
+    g: 0.508_881_3,
+    b: 0.558_340_4,
     a: 1.0,
 };
 
-/// The ink drawn on the light Material container: `#0E1E20`.
-pub const MATERIAL_ON_CONTAINER: Color = Color {
-    r: 0.004_391_4,
-    g: 0.012_983_0,
-    b: 0.014_443_8,
+/// The on-primary ink for a selected circle: measured `#004850`.
+pub const MATERIAL_ON_PRIMARY: Color = Color {
+    r: 0.0,
+    g: 0.064_803_3,
+    b: 0.080_219_8,
     a: 1.0,
 };
 
-/// The default Material secondary: vivid pastel cyan `#8FE3DC`.
+/// The fixed Material primary chip: measured `#A9ECF0`.
+///
+/// Used by chips that must not move with the live accent.
+pub const MATERIAL_PRIMARY_FIXED: Color = Color {
+    r: 0.396_755_2,
+    g: 0.838_799,
+    b: 0.871_367_1,
+    a: 1.0,
+};
+
+/// The selected Material surface: the fixed primary chip `#A9ECF0`.
+///
+/// Panel selections stay on the measured fixed role; the bar's selected state
+/// is the dark tile plus a [`MATERIAL_PRIMARY`] circle, never a filled pill.
+pub const MATERIAL_LIGHT_CONTAINER: Color = MATERIAL_PRIMARY_FIXED;
+
+/// The ink drawn on the light Material container: measured `#004850`.
+pub const MATERIAL_ON_CONTAINER: Color = MATERIAL_ON_PRIMARY;
+
+/// The default Material secondary, an alias of the measured primary.
 ///
 /// Live runs replace it with the persisted or Windows accent; this value keeps
-/// the headless baselines deterministic and gives the skin its vivid accent.
-pub const MATERIAL_SECONDARY: Color = Color {
-    r: 0.274_677_3,
-    g: 0.768_151_1,
-    b: 0.715_693_5,
-    a: 1.0,
-};
+/// the headless baselines deterministic.
+pub const MATERIAL_SECONDARY: Color = MATERIAL_PRIMARY;
 
 /// The default Material secondary as straight sRGB bytes.
-pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x8F, 0xE3, 0xDC];
+pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x7B, 0xBD, 0xC5];
 
-/// The Material primary text and outline: `#DBDEDB`.
-pub const MATERIAL_TEXT: Color = Color {
+/// The measured Material inverse surface / high-emphasis inverse text:
+/// `#DBDEDB` in sRGB. This is also [`MATERIAL_TEXT`].
+pub const MATERIAL_INVERSE_SURFACE: Color = Color {
     r: 0.708_375_8,
     g: 0.730_460_7,
     b: 0.708_375_8,
     a: 1.0,
 };
+
+/// Material state-layer alphas: hover, focus, pressed, dragged.
+pub const MATERIAL_STATE_HOVER: f32 = 0.08;
+/// Material focus state layer.
+pub const MATERIAL_STATE_FOCUS: f32 = 0.10;
+/// Material pressed state layer.
+pub const MATERIAL_STATE_PRESSED: f32 = 0.10;
+/// Material dragged state layer.
+pub const MATERIAL_STATE_DRAGGED: f32 = 0.16;
+
+/// The Material primary text and outline: the measured inverse surface
+/// `#DBDEDB`.
+pub const MATERIAL_TEXT: Color = MATERIAL_INVERSE_SURFACE;
 
 /// The Material secondary text: `#9FB6B8`.
 pub const MATERIAL_TEXT_SECONDARY: Color = Color {
@@ -1652,13 +1681,15 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
 /// Widest floating body; Material fills it, the other themes centre inside it.
 pub const BAR_WIDTH: f32 = 720.0;
-/// The Windows-fidelity body height shared by every theme: 48 DIP.
+/// The Windows-fidelity body height shared by Material and Haze: 48 DIP.
 pub const BAR_HEIGHT: f32 = 48.0;
 /// Tallest body across the four themes; the overlay is created at this size.
-pub const BAR_MAX_HEIGHT: f32 = BAR_HEIGHT;
+pub const BAR_MAX_HEIGHT: f32 = 61.0;
 /// Distance from the work-area bottom edge to the floating body. Takeover puts
 /// the bar on the native taskbar's edge, so its live margin is flush.
 pub const BAR_BOTTOM_MARGIN: f32 = 0.0;
+/// The bottom margin the capsule themes (iOS, Nthing) leave below the body.
+pub const BAR_THEME_BOTTOM_MARGIN: f32 = 8.0;
 /// Inner gutter of a bar body or a nested segment.
 pub const BAR_PADDING: f32 = 6.0;
 /// Gap between the bar's pill clusters.
@@ -1684,29 +1715,47 @@ pub const BAR_PEEK_OPACITY: f32 = 0.62;
 /// Logical thickness reserved from the work area when the bar reserves space.
 pub const BAR_APPBAR_THICKNESS: f32 = 60.0;
 
-/// iOS body height: the shared 48 pt Windows body.
-pub const BAR_IOS_HEIGHT: f32 = BAR_HEIGHT;
+/// iOS body height: 40 pt tile plus 21 pt headroom for magnification.
+pub const BAR_IOS_HEIGHT: f32 = 61.0;
 /// iOS body radius: a 23 pt capsule.
 pub const BAR_IOS_RADIUS: f32 = 23.0;
-/// iOS app target width: the shared 44 pt Windows button.
-pub const BAR_IOS_TILE: f32 = BAR_APP_BUTTON_WIDTH;
+/// iOS app target: the 40 pt dock tile.
+pub const BAR_IOS_TILE: f32 = 40.0;
 /// iOS app-target radius.
-pub const BAR_IOS_TILE_RADIUS: f32 = 19.0;
-/// iOS program icon size.
-pub const BAR_IOS_ICON: f32 = BAR_APP_ICON;
+pub const BAR_IOS_TILE_RADIUS: f32 = 20.0;
+/// iOS program artwork size: 80% of the 40 pt tile.
+pub const BAR_IOS_ICON: f32 = 32.0;
+/// iOS gap between dock tiles.
+pub const BAR_IOS_GAP: f32 = 8.0;
+/// iOS leading/trailing gutter.
+pub const BAR_IOS_GUTTER: f32 = 10.0;
+/// iOS Dock magnification peak scale (`S_max`).
+pub const BAR_IOS_MAGNIFY: f32 = 1.5;
+/// iOS Dock auto-hide delay in milliseconds.
+pub const BAR_IOS_AUTO_HIDE_MS: u64 = 500;
+/// The shorter auto-hide leave delay used by the non-dock themes.
+pub const BAR_AUTO_HIDE_MS: u64 = 250;
 
 /// Material body height: the shared 48 pt Windows body.
 pub const BAR_MATERIAL_HEIGHT: f32 = BAR_HEIGHT;
-/// Material body radius: a 20 pt rounded bar.
-pub const BAR_MATERIAL_RADIUS: f32 = 20.0;
-/// Material nested-pill radius.
+/// Material cluster radius: a 24 pt expressive pill.
+pub const BAR_MATERIAL_RADIUS: f32 = 24.0;
+/// Material nested footer/tray-pill radius.
 pub const BAR_MATERIAL_SEGMENT_RADIUS: f32 = 16.0;
-/// Material app target width: the shared 44 pt Windows button.
+/// Material app target width: the measured 44 pt tile.
 pub const BAR_MATERIAL_TILE: f32 = BAR_APP_BUTTON_WIDTH;
-/// Material app-target radius.
-pub const BAR_MATERIAL_TILE_RADIUS: f32 = 12.0;
-/// Material program icon size.
+/// Material app-target pill radius.
+pub const BAR_MATERIAL_TILE_RADIUS: f32 = 16.0;
+/// Material program icon size: 24 pt, filled when selected.
 pub const BAR_MATERIAL_ICON: f32 = BAR_APP_ICON;
+/// Material gap between app tiles.
+pub const BAR_MATERIAL_GAP: f32 = 4.0;
+/// Material leading/trailing gutter.
+pub const BAR_MATERIAL_GUTTER: f32 = 6.0;
+/// Material selected circle diameter: 44 pt primary.
+pub const BAR_MATERIAL_SELECTED_CIRCLE: f32 = 44.0;
+/// Material state-layer wash alpha used by hover/press.
+pub const BAR_MATERIAL_STATE_WASH: f32 = 0.10;
 
 /// Haze body height: the shared 48 pt Windows body.
 pub const BAR_HAZE_HEIGHT: f32 = BAR_HEIGHT;
@@ -1718,17 +1767,31 @@ pub const BAR_HAZE_TILE: f32 = BAR_APP_BUTTON_WIDTH;
 pub const BAR_HAZE_TILE_RADIUS: f32 = 8.0;
 /// Haze program icon size.
 pub const BAR_HAZE_ICON: f32 = BAR_APP_ICON;
+/// Haze gap between app tiles.
+pub const BAR_HAZE_GAP: f32 = 4.0;
+/// Haze leading/trailing gutter.
+pub const BAR_HAZE_GUTTER: f32 = 6.0;
 
-/// Nothing body height: the shared 48 pt Windows body.
-pub const BAR_NOTHING_HEIGHT: f32 = BAR_HEIGHT;
-/// Nothing chip radius.
-pub const BAR_NOTHING_RADIUS: f32 = 14.0;
-/// Nothing chip width: the shared 44 pt Windows button.
-pub const BAR_NOTHING_CHIP: f32 = BAR_APP_BUTTON_WIDTH;
-/// Nothing chip radius.
-pub const BAR_NOTHING_CHIP_RADIUS: f32 = 12.0;
-/// Nothing monochrome glyph size.
-pub const BAR_NOTHING_ICON: f32 = BAR_APP_ICON;
+/// Nthing body height: the 52 pt chip band.
+pub const BAR_NOTHING_HEIGHT: f32 = 52.0;
+/// Nthing continuous capsule radius.
+pub const BAR_NOTHING_RADIUS: f32 = 26.0;
+/// Nthing chip width and height: a 52 pt capsule.
+pub const BAR_NOTHING_CHIP: f32 = 52.0;
+/// Nthing chip radius.
+pub const BAR_NOTHING_CHIP_RADIUS: f32 = 26.0;
+/// Nthing monochrome glyph size: 26 pt.
+pub const BAR_NOTHING_ICON: f32 = 26.0;
+/// Nthing gap between chips.
+pub const BAR_NOTHING_GAP: f32 = 10.0;
+/// Nthing leading/trailing gutter.
+pub const BAR_NOTHING_GUTTER: f32 = 16.0;
+/// Nthing state dot: 4 pt red.
+pub const BAR_NOTHING_DOT: f32 = 4.0;
+/// Nthing clock face: the bundled dot-matrix display face.
+pub const BAR_NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(22.0);
 
 /// Monogram fallback radius as a fraction of the icon slot.
 pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
@@ -1793,8 +1856,9 @@ pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
 /// Widest app strip before the `...` overflow button takes over. It fits the
 /// [`BAR_APP_CAPACITY_MAX`] slots at 44 pt each, with no horizontal scroll.
 pub const BAR_APPS_MAX_WIDTH: f32 = BAR_APP_BUTTON_WIDTH * BAR_APP_CAPACITY_MAX as f32;
-/// Live overlay height: the bar body plus room for the context menu above it.
-pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + 96.0;
+/// Live overlay height: the tallest body, its bottom margin, and room for the
+/// context menu above it.
+pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + BAR_THEME_BOTTOM_MARGIN + 96.0;
 /// Context-menu width.
 pub const BAR_MENU_WIDTH: f32 = 188.0;
 /// Context-menu item height.
@@ -1850,12 +1914,12 @@ pub const BAR_GLASS_RAISED: Color = Color {
     a: 0.80,
 };
 
-/// Material tonal body: `#05090B` at 96% so the desktop reads through faintly.
+/// Material flat tonal body: the measured page `#060606`, opaque.
 pub const BAR_MATERIAL_BODY: Color = Color {
-    r: 0.001_517_4,
-    g: 0.002_712_4,
-    b: 0.003_676_5,
-    a: 0.96,
+    r: 0.001_821_2,
+    g: 0.001_821_2,
+    b: 0.001_821_2,
+    a: 1.0,
 };
 
 /// Haze flat body: `#0E0E10` at 95%.
@@ -1866,12 +1930,12 @@ pub const BAR_HAZE_BODY: Color = Color {
     a: 0.95,
 };
 
-/// Nothing chip: the near-black body at 94%.
+/// Nothing chip: the near-black body, opaque so chips never read as glass.
 pub const BAR_NOTHING_CHIP_FILL: Color = Color {
     r: 0.003_346_5,
     g: 0.003_346_5,
     b: 0.003_676_5,
-    a: 0.94,
+    a: 1.0,
 };
 
 /// The floating body's contact shadow: black at 35%, 10 pt down, 8 pt inset.
@@ -1900,6 +1964,15 @@ pub const BAR_DATE_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
 pub const BAR_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
 /// Nothing bar label: 9 pt mono at 500 weight.
 pub const BAR_NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
+
+/// Material 3 Expressive spatial spring, fast (response 0.35, damping 0.82).
+pub const M3E_SPATIAL_FAST: Spring = Spring::new(0.35, 0.18);
+/// Material 3 Expressive spatial spring, default (response 0.5, damping 0.86).
+pub const M3E_SPATIAL_DEFAULT: Spring = Spring::new(0.5, 0.14);
+/// Material 3 Expressive effects spring (response 0.15, damping 1.0).
+pub const M3E_EFFECTS_FAST: Spring = Spring::new(0.15, 0.0);
+/// Nthing state spring: 120 ms, no bounce.
+pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 
 /// The six deterministic tint slots Haze paints app tiles with.
 ///

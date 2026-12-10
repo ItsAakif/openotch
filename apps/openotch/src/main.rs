@@ -597,6 +597,10 @@ impl LiveTaskbarWriter {
             search_bar: prefs.search_bar,
             reduce_motion: prefs.reduce_motion,
             acrylic: prefs.acrylic,
+            edge_inset: match prefs.resolved {
+                Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+                Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+            },
             bar_width,
             apps_tx,
             shell_tx: Some(shell_tx),

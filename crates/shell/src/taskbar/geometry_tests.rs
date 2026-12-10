@@ -181,7 +181,7 @@ fn the_same_dip_layout_holds_at_every_scale() {
 
 #[test]
 fn magnification_is_symmetric_flat_and_bounded() {
-    for tile in [48.0, 44.0, 52.0] {
+    for tile in [40.0, 44.0, 48.0, 52.0] {
         let influence = 2.0 * tile;
         let max = 1.5;
         assert!((magnify(0.0, tile, max) - max).abs() < 1e-6);

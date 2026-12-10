@@ -24,6 +24,7 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-augment-split", augment_split_scene),
             ("taskbar-takeover-disabled", takeover_disabled_scene),
             ("taskbar-ios", |state| scene(state, Theme::Ios)),
+            ("taskbar-ios-magnify", ios_magnify_scene),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
             ("taskbar-nothing", |state| scene(state, Theme::Nthing)),
@@ -31,7 +32,10 @@ pub fn app_spec() -> AppSpec<BarState> {
         ],
         ..AppSpec::new(
             "Openotch Bar",
-            (tokens::BAR_WIDTH, tokens::BAR_MAX_HEIGHT),
+            (
+                tokens::BAR_WIDTH,
+                tokens::BAR_MAX_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN,
+            ),
             BarState::default,
             view,
         )
@@ -44,22 +48,40 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.mode = BarMode::Augment;
     state.layout = TaskbarLayout::Centered;
     state.visibility = State::Shown;
-    state.accent = if theme == Theme::Nthing {
-        tokens::NOTHING_ACCENT
-    } else {
-        tokens::ACCENT_CYAN
+    state.accent = match theme {
+        Theme::Nthing => tokens::NOTHING_ACCENT,
+        Theme::Haze => tokens::HAZE_ACCENT,
+        Theme::Material => tokens::MATERIAL_SECONDARY,
+        Theme::Ios => tokens::ACCENT_CYAN,
     };
     state.apps = BarApps::fixture();
     state.tray = BarTray::fixture();
     state.menu = None;
     state.flyout = FlyoutState::None;
-    state.edge_inset = tokens::BAR_BOTTOM_MARGIN;
+    state.edge_inset = theme_bottom_margin(theme);
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");
     state.date_label = String::from("Sunday, December 6");
     state.clock_hhmm = u16::MAX;
     state.hovered = None;
+    state.pointer_x = None;
     state.notice = None;
+}
+
+/// The bottom margin a capsule theme leaves below its body.
+fn theme_bottom_margin(theme: Theme) -> f32 {
+    match theme {
+        Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+    }
+}
+
+/// The iOS dock scene with the pointer over the third tile, so the cosine
+/// magnification is visible in a static snapshot.
+fn ios_magnify_scene(state: &mut BarState) {
+    scene(state, Theme::Ios);
+    state.pointer_x =
+        Some(2.0 * (tokens::BAR_IOS_TILE + tokens::BAR_IOS_GAP) + tokens::BAR_IOS_TILE / 2.0);
 }
 
 /// The off scene: no surface, no workers, zero frames.
