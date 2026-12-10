@@ -29,11 +29,15 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     }
     let controls = controls_row(state, bar, bar.segment);
     let apps = app_strip(state, bar);
-    let tray = row()
-        .items_center()
-        .gap(bar.gap)
-        .child(divider(bar))
-        .child(tray_segment(state, bar));
+    let tray = if state.is_primary {
+        row()
+            .items_center()
+            .gap(bar.gap)
+            .child(divider(bar))
+            .child(tray_segment(state, bar))
+    } else {
+        row()
+    };
     let (left, center) = match state.layout {
         TaskbarLayout::Centered => (
             row(),

@@ -14,7 +14,8 @@ use super::rows::{
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
-    status_row, taskbar_acrylic_row, taskbar_auto_hide_row, taskbar_mode_row, taskbar_reserve_row,
+    status_row, takeover_ack_row, taskbar_acrylic_row, taskbar_all_displays_row,
+    taskbar_auto_hide_row, taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row,
     taskbar_search_bar_row, taskbar_theme_row, theme_row, unavailable_row,
 };
 
@@ -260,6 +261,33 @@ const TASKBAR_ROWS: &[RowSpec] = &[
         keywords: &["taskbar", "window"],
     },
     RowSpec {
+        key: "taskbar-all-displays",
+        title: "All displays",
+        description: "Draw one bar on every connected display",
+        synonyms: &[
+            "all displays",
+            "monitor",
+            "secondary",
+            "per display",
+            "multi monitor",
+        ],
+        keywords: &["taskbar", "display"],
+    },
+    RowSpec {
+        key: "taskbar-layout",
+        title: "Layout",
+        description: "Centre Start, Search and apps, or pin the controls left",
+        synonyms: &[
+            "layout",
+            "centered",
+            "split",
+            "centre",
+            "center",
+            "alignment",
+        ],
+        keywords: &["taskbar", "layout"],
+    },
+    RowSpec {
         key: "taskbar-theme",
         title: "Theme",
         description: "Which shell the floating bar draws",
@@ -302,6 +330,20 @@ const TASKBAR_ROWS: &[RowSpec] = &[
         description: "Windows acrylic when supported; otherwise the glass tint",
         synonyms: &["acrylic", "blur", "material", "beta", "fallback", "glass"],
         keywords: &["taskbar", "appearance"],
+    },
+    RowSpec {
+        key: "takeover-ack",
+        title: "Takeover safety",
+        description: "Takeover hides the native taskbar; the watchdog restores it",
+        synonyms: &[
+            "takeover",
+            "acknowledge",
+            "safety",
+            "watchdog",
+            "restore",
+            "hide",
+        ],
+        keywords: &["taskbar", "safety"],
     },
 ];
 
@@ -795,7 +837,12 @@ fn taskbar(state: &SettingsWindowState) -> El {
         .child(page_head(Page::Taskbar))
         .child(section(
             "Bar",
-            vec![taskbar_mode_row(state), taskbar_theme_row(state)],
+            vec![
+                taskbar_mode_row(state),
+                taskbar_all_displays_row(state),
+                taskbar_layout_row(state),
+                taskbar_theme_row(state),
+            ],
         ))
         .child(section(
             "Window",
@@ -805,6 +852,7 @@ fn taskbar(state: &SettingsWindowState) -> El {
                 taskbar_search_bar_row(state),
             ],
         ))
+        .child(section("Safety", vec![takeover_ack_row(state)]))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
 

@@ -166,6 +166,12 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_auto_hide(&self, enabled: bool);
     /// Show a search field instead of the single search icon.
     fn set_search_bar(&self, enabled: bool);
+    /// Arrange the controls and apps centred or split.
+    fn set_layout(&self, layout: crate::config::TaskbarLayout);
+    /// Add or remove one surface per connected display.
+    fn set_all_displays(&self, enabled: bool);
+    /// Record the takeover acknowledgement without changing the mode.
+    fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
     /// Apply a bottom work-area reservation change on a worker.
@@ -180,6 +186,9 @@ pub trait TaskbarWriter: Send + Sync {
     fn reset(&self) {
         self.shutdown();
         self.set_theme(BarTheme::default(), Theme::default());
+        self.set_layout(crate::config::TaskbarLayout::default());
+        self.set_all_displays(true);
+        self.set_takeover_ack(false);
         self.set_auto_hide(false);
         self.set_search_bar(false);
         self.set_acrylic(false);
@@ -991,10 +1000,10 @@ impl SettingsWindowState {
 
     /// Select one of the three bar modes and apply it without a restart.
     ///
-    /// `Takeover` stays unselectable until the watchdog and the restore matrix
-    /// exist; the row shows that reason and this method refuses the mode. The
-    /// switch state persists even when no live writer exists, so a headless
-    /// export or a test still reads the saved choice.
+    /// `Takeover` needs the explicit acknowledgement and a single-display
+    /// machine; the row shows the blocking reason and this method refuses the
+    /// mode. The switch state persists even when no live writer exists, so a
+    /// headless export or a test still reads the saved choice.
     pub fn set_taskbar_mode(&mut self, mode: crate::config::BarMode) -> bool {
         if self.taskbar_mode == mode {
             return false;
@@ -1010,13 +1019,73 @@ impl SettingsWindowState {
         true
     }
 
-    /// Whether the takeover mode may be selected from this build.
+    /// Why the takeover mode cannot be selected, or `None` when it can.
     ///
-    /// The watchdog and the restore matrix are not part of this slice, so the
-    /// gate stays closed and the reason is shown on the row.
+    /// This build's restore matrix is single-display only, and the user must
+    /// acknowledge that takeover hides the native taskbar first.
     #[must_use]
-    pub const fn takeover_selectable(&self) -> bool {
-        false
+    pub fn takeover_block_reason(&self) -> Option<&'static str> {
+        if self.monitors.has_secondary() {
+            Some("Takeover is single-display only in this build")
+        } else if !self.takeover_ack {
+            Some("Acknowledge the takeover safety gate first")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the takeover mode may be selected from this build.
+    #[must_use]
+    pub fn takeover_selectable(&self) -> bool {
+        self.takeover_block_reason().is_none()
+    }
+
+    /// Record or withdraw the takeover acknowledgement.
+    ///
+    /// Withdrawing it while takeover is selected returns the bar to `Off`, so
+    /// consent and the hidden native taskbar can never disagree.
+    pub fn set_takeover_ack(&mut self, ack: bool) -> bool {
+        if self.takeover_ack == ack {
+            return false;
+        }
+        self.takeover_ack = ack;
+        if !ack && self.taskbar_mode == crate::config::BarMode::Takeover {
+            self.taskbar_mode = crate::config::BarMode::Off;
+            if let Some(taskbar) = &self.taskbar {
+                taskbar.set_mode(crate::config::BarMode::Off);
+            }
+        }
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_takeover_ack(ack);
+        }
+        true
+    }
+
+    /// Choose whether the bar appears on every connected display.
+    pub fn set_taskbar_all_displays(&mut self, enabled: bool) -> bool {
+        if self.taskbar_all_displays == enabled {
+            return false;
+        }
+        self.taskbar_all_displays = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_all_displays(enabled);
+        }
+        true
+    }
+
+    /// Choose the centred or split Windows layout.
+    pub fn set_taskbar_layout(&mut self, layout: crate::config::TaskbarLayout) -> bool {
+        if self.taskbar_layout == layout {
+            return false;
+        }
+        self.taskbar_layout = layout;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_layout(layout);
+        }
+        true
     }
 
     /// Select the bar theme, persist once, and re-skin a running bar.

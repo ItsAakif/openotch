@@ -215,7 +215,7 @@ pub(super) fn frame(state: &BarState, bar: &BarTokens) -> BarFrame {
             super::TaskbarLayout::Split => ClusterLayout::Split,
         },
         roster: state.apps.snapshot.apps.len(),
-        tray: true,
+        tray: state.is_primary,
     };
     geometry::layout(&input)
 }
@@ -236,7 +236,7 @@ pub(super) fn capacity(state: &BarState, bar: &BarTokens) -> usize {
             super::TaskbarLayout::Split => ClusterLayout::Split,
         },
         roster: state.apps.snapshot.apps.len(),
-        tray: true,
+        tray: state.is_primary,
     })
     .min(tokens::BAR_APP_CAPACITY_MAX)
 }

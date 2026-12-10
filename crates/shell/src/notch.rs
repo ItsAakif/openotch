@@ -3288,7 +3288,7 @@ mod tests {
     }
 
     #[test]
-    fn material_rail_selects_with_an_accent_stadium_and_no_dot() {
+    fn material_rail_selects_with_inverse_surface_and_no_dot() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
@@ -3306,8 +3306,17 @@ mod tests {
         let selected = element(&rt, "tab-timer").expect("the selected tab lays out");
         let theme = rt.state.theme_tokens();
         assert_eq!(
+            selected.fill, theme.rail_selected,
+            "the selected Material tab takes the inverse surface"
+        );
+        assert_eq!(
+            selected.fill,
+            tokens::MATERIAL_INVERSE_SURFACE,
+            "the Material rail role is the measured inverse surface"
+        );
+        assert_ne!(
             selected.fill, theme.accent,
-            "the selected Material tab takes the theme accent"
+            "the selected Material tab is not a filled accent pill"
         );
         assert_ne!(
             selected.fill,

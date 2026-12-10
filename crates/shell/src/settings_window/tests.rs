@@ -688,6 +688,9 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         "taskbar-mode-off",
         "taskbar-mode-augment",
         "taskbar-mode-takeover",
+        "taskbar-all-displays-toggle",
+        "taskbar-layout-centered",
+        "taskbar-layout-split",
         "taskbar-theme-follow",
         "taskbar-theme-ios",
         "taskbar-theme-material",
@@ -696,6 +699,7 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
         "taskbar-search-bar-toggle",
+        "takeover-ack-toggle",
         "taskbar-acrylic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
@@ -722,17 +726,23 @@ fn taskbar_page_has_the_five_stage_b_rows() {
         crate::config::BarMode::Off,
         "the floating bar starts off"
     );
+    assert_eq!(
+        rt.state.takeover_block_reason(),
+        Some("Acknowledge the takeover safety gate first"),
+        "takeover waits for the explicit safety acknowledgement"
+    );
     assert!(
         !rt.state.takeover_selectable(),
-        "takeover is gated until the watchdog and restore matrix exist"
+        "takeover is closed until the user acknowledges the gate"
     );
     assert!(
         !element(&rt, "taskbar-reserve-toggle").focusable,
         "reservation is disabled until the bar is on"
     );
+    assert!(has_text(&rt, "Acknowledge the takeover safety gate first"));
     assert!(has_text(
         &rt,
-        "Takeover is disabled: Requires the takeover safety gate"
+        "Takeover hides the native taskbar; the watchdog restores it if Openotch stops"
     ));
     assert!(has_text(
         &rt,
@@ -1317,6 +1327,12 @@ impl TaskbarWriter for FakeTaskbar {
             calls.push(enabled);
         }
     }
+
+    fn set_layout(&self, _layout: crate::config::TaskbarLayout) {}
+
+    fn set_all_displays(&self, _enabled: bool) {}
+
+    fn set_takeover_ack(&self, _ack: bool) {}
 
     fn reserve(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>) {
         if let Ok(mut calls) = self.reserves.lock() {
@@ -2214,6 +2230,75 @@ fn no_results_clear_button_restores_the_page_and_focuses_search() {
         element(&rt, "settings-search").focused,
         "clearing the query returns focus to search"
     );
+}
+
+#[test]
+fn takeover_ack_opens_the_gate_and_withdrawing_it_stops_takeover() {
+    use crate::config::BarMode;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+    assert!(!state.takeover_selectable());
+    assert!(state.set_takeover_ack(true));
+    assert!(state.takeover_selectable());
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            takeover_ack: true,
+            ..Settings::default()
+        })
+    );
+    assert!(state.set_taskbar_mode(BarMode::Takeover));
+    assert_eq!(fake.mode_calls(), vec![BarMode::Takeover]);
+    assert!(rx.try_recv().is_ok(), "the mode change persists");
+    assert!(state.set_takeover_ack(false));
+    assert_eq!(state.taskbar_mode, BarMode::Off);
+    assert_eq!(
+        fake.mode_calls(),
+        vec![BarMode::Takeover, BarMode::Off],
+        "withdrawing consent restores the native taskbar"
+    );
+}
+
+#[test]
+fn all_displays_and_layout_rows_persist_and_apply_once() {
+    use crate::config::TaskbarLayout;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+    assert!(state.taskbar_all_displays);
+    assert!(state.set_taskbar_all_displays(false));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_all_displays: false,
+            ..Settings::default()
+        })
+    );
+    assert!(
+        !state.set_taskbar_all_displays(false),
+        "a repeat is a no-op"
+    );
+    assert!(state.set_taskbar_layout(TaskbarLayout::Split));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_all_displays: false,
+            taskbar_layout: TaskbarLayout::Split,
+            ..Settings::default()
+        })
+    );
+    assert_eq!(state.taskbar_layout, TaskbarLayout::Split);
 }
 
 #[test]

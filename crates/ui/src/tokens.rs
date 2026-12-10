@@ -1153,6 +1153,19 @@ pub const MATERIAL_STATE_DRAGGED: f32 = 0.16;
 /// `#DBDEDB`.
 pub const MATERIAL_TEXT: Color = MATERIAL_INVERSE_SURFACE;
 
+/// The Material on-surface-variant ink used for secondary and off-state copy.
+///
+/// This is the measured `#9FB6B8` secondary: 7.7:1 on [`MATERIAL_CONTAINER`]
+/// and 9.5:1 on [`MATERIAL_PAGE`], so off-state labels stay readable.
+pub const MATERIAL_ON_SURFACE_VARIANT: Color = MATERIAL_TEXT_SECONDARY;
+
+/// The Material rail's selected indicator: the measured inverse surface
+/// `#DBDEDB`. The selection is a light chip with dark ink, never the accent.
+pub const MATERIAL_RAIL_SELECTED: Color = MATERIAL_INVERSE_SURFACE;
+
+/// The ink drawn on [`MATERIAL_RAIL_SELECTED`]: on-primary `#004850`.
+pub const MATERIAL_ON_RAIL_SELECTED: Color = MATERIAL_ON_PRIMARY;
+
 /// The Material secondary text: `#9FB6B8`.
 pub const MATERIAL_TEXT_SECONDARY: Color = Color {
     r: 0.346_704_1,
@@ -1258,12 +1271,28 @@ pub const MATERIAL_SLAB_VALUE_INK_FRACTION: f32 = 0.85;
 pub const MATERIAL_SLAB_GLYPH_INK_FRACTION: f32 = 0.15;
 /// Height of one wide Material Wi-Fi/Bluetooth pill in points.
 pub const MATERIAL_PILL_HEIGHT: f32 = 60.0;
-/// Horizontal inset inside a wide Material pill in points.
-pub const MATERIAL_PILL_PADDING: f32 = 12.0;
+/// Horizontal inset inside a wide Material pill: 8 pt above and below a 44 pt
+/// circle.
+pub const MATERIAL_PILL_PADDING: f32 = 8.0;
 /// Gap between the two wide Material pills in points.
 pub const MATERIAL_PILL_GAP: f32 = 10.0;
+/// Gap between a pill's icon circle and its label column in points.
+pub const MATERIAL_PILL_CONTENT_GAP: f32 = 12.0;
+/// The 44 pt primary icon circle inside a Material quick-settings pill.
+pub const MATERIAL_ICON_CIRCLE: f32 = 44.0;
+/// Corner radius of the 44 pt Material icon circle.
+pub const MATERIAL_ICON_CIRCLE_RADIUS: f32 = MATERIAL_ICON_CIRCLE / 2.0;
 /// Gap between the pill row and the four-tile row in points.
 pub const MATERIAL_QS_ROW_GAP: f32 = 10.0;
+/// Size of a Material quick-settings glyph: 24 pt on the 24 pt grid.
+pub const MATERIAL_QS_GLYPH: f32 = 24.0;
+/// Material quick-settings labels: 14 pt on a 20 pt line.
+pub const MATERIAL_QS_LABEL_TEXT: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
+/// Material quick-settings values and segment labels: 14 pt / 600 on a 20 pt
+/// line.
+pub const MATERIAL_QS_VALUE_TEXT: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
+/// Material quick-settings state line: 11 pt on a 14 pt line.
+pub const MATERIAL_QS_STATE_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0);
 /// Height of the Material power-mode tray in points.
 pub const MATERIAL_POWER_TRAY_HEIGHT: f32 = 44.0;
 /// Height of one Material power segment in points.
@@ -1274,6 +1303,12 @@ pub const MATERIAL_POWER_TRAY_PADDING: f32 = 4.0;
 pub const MATERIAL_POWER_TRAY_INSET: f32 = 54.0;
 /// Corner radius of the Material power tray and its selected pill.
 pub const MATERIAL_POWER_TRAY_RADIUS: f32 = MATERIAL_POWER_TRAY_HEIGHT / 2.0;
+/// Fill of the selected Material power segment: the fixed primary chip
+/// `#A9ECF0`, which never moves with the live accent.
+pub const MATERIAL_QS_FOOTER_SELECTED: Color = MATERIAL_PRIMARY_FIXED;
+/// The stroke scale that lifts the 1.8-unit Material outline set to the 2.0
+/// selected weight without duplicating every path.
+pub const MATERIAL_ICON_STROKE_SCALE: f32 = 2.0 / 1.8;
 
 /// Height of the soft edge fade that signals a scrollable panel tab.
 pub const PANEL_SCROLL_FADE: f32 = 16.0;

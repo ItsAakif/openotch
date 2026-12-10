@@ -31,7 +31,7 @@ mod tests;
 mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
-pub use model::{BarApps, BarTray, MenuState};
+pub use model::{BarApps, BarTray, MenuState, filter_snapshot};
 pub use scenes::app_spec;
 pub use state::{Event, State, step};
 pub use view::view;
@@ -122,6 +122,13 @@ pub struct BarState {
     /// The full width the live bar overlay occupies, used to keep the context
     /// menu inside the surface. Headless scenes keep the token default.
     pub bar_width: f32,
+    /// The monitor device name this surface draws on, lowercased. The app roster
+    /// is filtered to windows on this display; empty means the deterministic
+    /// fixture or a headless scene and shows every app.
+    pub display: String,
+    /// Whether this surface owns the tray indicators and their workers. Only
+    /// the primary display sets this, so a multi-display setup has one tray.
+    pub is_primary: bool,
 }
 
 impl Default for BarState {
@@ -152,6 +159,8 @@ impl Default for BarState {
             notice: None,
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
+            display: String::new(),
+            is_primary: true,
         }
     }
 }

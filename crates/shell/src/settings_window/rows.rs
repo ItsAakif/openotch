@@ -633,11 +633,9 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
 
 /// The Taskbar mode row: Off, Augment or the gated Takeover.
 pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
-    let description = if state.takeover_selectable() {
-        "Augment adds the floating bar; Takeover hides the native taskbar"
-    } else {
-        "Takeover is disabled: Requires the takeover safety gate"
-    };
+    let description = state
+        .takeover_block_reason()
+        .unwrap_or("Augment adds the floating bar; Takeover hides the native taskbar");
     let takeover = state.takeover_selectable();
     row_with_key(
         "taskbar-mode",
@@ -670,6 +668,89 @@ pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
                     1 => crate::config::BarMode::Augment,
                     _ => crate::config::BarMode::Takeover,
                 });
+            },
+        ),
+    )
+}
+
+/// The all-displays row: one bar per connected monitor.
+pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
+    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
+    let description = if enabled {
+        "Draw one bar on every connected display"
+    } else {
+        "Turn on the taskbar first"
+    };
+    let mut control = components::switch(
+        "taskbar-all-displays-toggle",
+        "All displays",
+        state.taskbar_all_displays,
+        |s: &mut SettingsWindowState, _tx| {
+            let next = !s.taskbar_all_displays;
+            s.set_taskbar_all_displays(next);
+        },
+    );
+    if !enabled {
+        control = control.disabled(true).focusable(false).opacity(0.5);
+    }
+    row_with_key("taskbar-all-displays", "All displays", description, control)
+}
+
+/// The layout row: Windows centred or split.
+pub(super) fn taskbar_layout_row(state: &SettingsWindowState) -> El {
+    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
+    let description = if enabled {
+        "Centre Start, Search and apps, or pin the controls left"
+    } else {
+        "Turn on the taskbar first"
+    };
+    let mut control = components::segmented(
+        &[
+            components::Segment {
+                key: "taskbar-layout-centered",
+                label: "Centered",
+                selected: state.taskbar_layout == crate::config::TaskbarLayout::Centered,
+                enabled,
+            },
+            components::Segment {
+                key: "taskbar-layout-split",
+                label: "Split",
+                selected: state.taskbar_layout == crate::config::TaskbarLayout::Split,
+                enabled,
+            },
+        ],
+        |s: &mut SettingsWindowState, index| {
+            s.set_taskbar_layout(if index == 0 {
+                crate::config::TaskbarLayout::Centered
+            } else {
+                crate::config::TaskbarLayout::Split
+            });
+        },
+    );
+    if !enabled {
+        control = control.opacity(0.5);
+    }
+    row_with_key("taskbar-layout", "Layout", description, control)
+}
+
+/// The takeover acknowledgement row: the honest safety gate.
+pub(super) fn takeover_ack_row(state: &SettingsWindowState) -> El {
+    let description = if state.monitors.has_secondary() {
+        "Takeover is single-display only in this build"
+    } else {
+        "Takeover hides the native taskbar; the watchdog restores it if Openotch stops"
+    };
+    row_with_key(
+        "takeover-ack",
+        "Takeover safety",
+        description,
+        components::switch(
+            "takeover-ack-toggle",
+            "Takeover safety",
+            state.takeover_ack,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.takeover_ack;
+                s.set_takeover_ack(next);
             },
         ),
     )

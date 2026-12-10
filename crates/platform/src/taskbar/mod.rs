@@ -19,6 +19,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 
 mod activate;
 mod enumerate;
+pub mod guard;
 mod icon_cache;
 mod icons;
 pub mod native;

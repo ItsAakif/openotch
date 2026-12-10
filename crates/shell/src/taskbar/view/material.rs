@@ -19,7 +19,11 @@ use super::{app_strip, controls_row, tray_row, windows_row};
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     let controls = controls_row(state, bar, bar.chip);
     let apps = app_strip(state, bar);
-    let tray = tray_pill(state, bar);
+    let tray = if state.is_primary {
+        tray_pill(state, bar)
+    } else {
+        row()
+    };
     let (left, center) = match state.layout {
         TaskbarLayout::Centered => (
             row(),

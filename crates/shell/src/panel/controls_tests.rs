@@ -174,7 +174,7 @@ fn controls_layout_meets_the_panel_targets() {
 }
 
 #[test]
-fn material_off_radios_use_the_grey_component_not_the_accent() {
+fn material_radios_keep_a_dark_pill_and_fill_only_the_icon_circle() {
     let state = NotchState {
         visibility: Visibility::Open,
         theme: Theme::Material,
@@ -192,19 +192,34 @@ fn material_off_radios_use_the_grey_component_not_the_accent() {
 
     let wifi = element(&rt, "qs-wifi");
     let bluetooth = element(&rt, "qs-bluetooth");
-    assert_eq!(wifi.fill, palette.accent, "Wi-Fi stays the bright accent");
+    assert_eq!(
+        wifi.fill, palette.raised,
+        "the on pill stays the dark container"
+    );
     assert_eq!(
         bluetooth.fill, palette.raised,
-        "off Bluetooth is the grey raised component"
+        "the off pill stays the dark container"
     );
+    assert_ne!(wifi.fill, palette.accent, "never a whole-pill accent fill");
     assert_ne!(bluetooth.fill, palette.accent);
 
-    let chip = element(&rt, "controls-bluetooth");
+    let wifi_circle = element(&rt, "controls-wifi");
     assert_eq!(
-        chip.fill, palette.hover,
-        "the off pill's icon chip is grey, not the accent"
+        wifi_circle.fill, palette.accent,
+        "the on circle is the primary fill"
     );
-    assert_ne!(chip.fill, palette.accent);
+    let bluetooth_circle = element(&rt, "controls-bluetooth");
+    assert_eq!(
+        bluetooth_circle.fill,
+        tokens::MATERIAL_CONTAINER_LOW,
+        "the off circle is the low container, not the accent"
+    );
+    assert!(
+        (wifi_circle.rect[2] - tokens::MATERIAL_ICON_CIRCLE).abs() < 0.1
+            && (wifi_circle.rect[3] - tokens::MATERIAL_ICON_CIRCLE).abs() < 0.1,
+        "the icon circle is 44 x 44 pt, got {:?}",
+        wifi_circle.rect
+    );
 }
 
 #[test]

@@ -14,11 +14,13 @@
 //! is the kill switch that does not need the GPU, settings or the single
 //! instance lock.
 //!
-//! Honest limitation: this build restores on normal exit, disable, reset, Quit
-//! and unwinding panics. It does not ship the separate watchdog process from
-//! ADR-0002, so a hard abort, End Task or a crash that bypasses unwinding can
-//! leave the taskbar hidden until `--restore-taskbar` or the next launch. The
-//! backup is deliberately kept for that case.
+//! The takeover starts the detached [`super::guard`] watchdog before it hides
+//! anything. The guard restores the native taskbar after three missed health
+//! pulses and terminates only the process handle it opened after five, so a
+//! crash, End Task or a hard abort cannot leave the taskbar hidden. A normal
+//! exit, disable and unwinding panic still run the in-process verified restore;
+//! `openotch --restore-taskbar` remains the manual path when the guard itself
+//! cannot start.
 
 #![allow(unsafe_code)]
 
@@ -27,8 +29,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::mem::size_of;
 use std::path::PathBuf;
-use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, Once};
+
+use super::guard::{self, GuardHandle};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND};
@@ -53,6 +57,8 @@ const RETRY_DELAY: Duration = Duration::from_millis(150);
 
 /// Process-wide fact: this run hid the tray and a restore is still owed.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The detached guard that owns the crash and hang path for this run.
+static GUARD: Mutex<Option<GuardHandle>> = Mutex::new(None);
 
 /// Why takeover could not complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +77,8 @@ pub enum TakeoverError {
     Verify(String),
     /// The restore did not verify after every attempt.
     Restore(String),
+    /// The detached watchdog could not start, so hiding is refused.
+    Watchdog(String),
     /// The bounded worker did not answer in time.
     Timeout,
 }
@@ -93,6 +101,7 @@ impl fmt::Display for TakeoverError {
             Self::Restore(reason) => {
                 write!(formatter, "the taskbar could not be restored: {reason}")
             }
+            Self::Watchdog(reason) => write!(formatter, "the takeover watchdog failed: {reason}"),
             Self::Timeout => formatter.write_str("the taskbar worker did not answer in time"),
         }
     }
@@ -130,6 +139,15 @@ pub fn enable() -> Result<(), TakeoverError> {
         }
     };
 
+    // The guard must exist before the native taskbar can disappear. If it
+    // cannot start, nothing is hidden and a newly created backup is removed.
+    if let Err(error) = start_guard() {
+        if created_backup {
+            let _ = remove_backup();
+        }
+        return Err(error);
+    }
+
     ACTIVE.store(true, Ordering::SeqCst);
     if let Err(error) = apply_hidden(&windows) {
         // Never leave the taskbar hidden after a failed enable. If the rollback
@@ -139,6 +157,7 @@ pub fn enable() -> Result<(), TakeoverError> {
                 let _ = remove_backup();
             }
             ACTIVE.store(false, Ordering::SeqCst);
+            stop_guard();
         }
         return Err(error);
     }
@@ -148,6 +167,7 @@ pub fn enable() -> Result<(), TakeoverError> {
                 let _ = remove_backup();
             }
             ACTIVE.store(false, Ordering::SeqCst);
+            stop_guard();
         }
         return Err(error);
     }
@@ -189,6 +209,9 @@ pub fn restore() -> Result<(), TakeoverError> {
                     remove_backup()?;
                 }
                 ACTIVE.store(false, Ordering::SeqCst);
+                // The verified restore is the parent's normal hand-off; the
+                // guard must not run a second restore after this process exits.
+                stop_guard();
                 return Ok(());
             }
             Err(error) => {
@@ -338,6 +361,28 @@ pub fn install_panic_restore() {
             previous(info);
         }));
     });
+}
+
+/// Start the detached guard once for this process, before anything is hidden.
+fn start_guard() -> Result<(), TakeoverError> {
+    let mut slot = GUARD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if slot.is_some() {
+        return Ok(());
+    }
+    let handle = guard::spawn(std::process::id())
+        .map_err(|error| TakeoverError::Watchdog(error.to_string()))?;
+    *slot = Some(handle);
+    Ok(())
+}
+
+/// Ask the guard to exit without restoring, after a verified restore.
+fn stop_guard() {
+    let mut slot = GUARD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _ = slot.take();
 }
 
 /// Apply auto-hide and the ghost styles, without verification.

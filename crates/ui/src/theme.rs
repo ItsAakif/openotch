@@ -107,6 +107,14 @@ pub struct ThemeTokens {
     pub selected: Color,
     /// Text and glyphs drawn on [`Self::selected`].
     pub on_selected: Color,
+    /// The rail's selected indicator fill.
+    ///
+    /// Material uses the measured inverse surface, so the active tab is a light
+    /// chip with dark ink instead of the accent. The other themes keep their
+    /// measured selection: transparent for iOS and Nothing, teal for Haze.
+    pub rail_selected: Color,
+    /// Text and glyphs drawn on [`Self::rail_selected`].
+    pub on_rail_selected: Color,
     /// The state accent.
     pub accent: Color,
     /// Primary text and outline glyphs.
@@ -411,6 +419,8 @@ impl ThemeTokens {
             hover: tokens::GLASS_HOVER,
             selected: tokens::RAIL_HOVER,
             on_selected: tokens::TEXT_PRIMARY,
+            rail_selected: tokens::TRANSPARENT,
+            on_rail_selected: tokens::TEXT_PRIMARY,
             accent: tokens::ACCENT_CYAN,
             outline: tokens::TEXT_PRIMARY,
             outline_secondary: tokens::TEXT_SECONDARY,
@@ -452,6 +462,8 @@ impl ThemeTokens {
             hover: tokens::HAZE_HOVER,
             selected: tokens::HAZE_TEAL,
             on_selected: tokens::TEXT_PRIMARY,
+            rail_selected: tokens::HAZE_TEAL,
+            on_rail_selected: tokens::TEXT_PRIMARY,
             accent: tokens::HAZE_ACCENT,
             outline: tokens::TEXT_PRIMARY,
             outline_secondary: tokens::TEXT_SECONDARY,
@@ -502,6 +514,8 @@ impl ThemeTokens {
             raised: tokens::mix(tokens::HAZE_RAISED, accent, 0.08),
             hover: tokens::mix(tokens::HAZE_HOVER, accent, 0.10),
             selected: tokens::mix(tokens::HAZE_TEAL, accent, 0.10),
+            rail_selected: accent,
+            on_rail_selected: tokens::PILL_INK,
             accent,
             track: tokens::mix(tokens::HAZE_TRACK, accent, 0.18),
             ..base
@@ -520,6 +534,8 @@ impl ThemeTokens {
             hover: tokens::NOTHING_HOVER,
             selected: tokens::TRANSPARENT,
             on_selected: tokens::NOTHING_TEXT,
+            rail_selected: tokens::TRANSPARENT,
+            on_rail_selected: tokens::NOTHING_TEXT,
             accent: tokens::NOTHING_ACCENT,
             outline: tokens::NOTHING_TEXT,
             outline_secondary: tokens::NOTHING_TEXT_SECONDARY,
@@ -573,6 +589,8 @@ impl ThemeTokens {
             hover: tokens::MATERIAL_CONTAINER_HOVER,
             selected: tokens::MATERIAL_LIGHT_CONTAINER,
             on_selected: tokens::MATERIAL_ON_CONTAINER,
+            rail_selected: tokens::MATERIAL_RAIL_SELECTED,
+            on_rail_selected: tokens::MATERIAL_ON_RAIL_SELECTED,
             accent: tokens::MATERIAL_SECONDARY,
             outline: tokens::MATERIAL_TEXT,
             outline_secondary: tokens::MATERIAL_TEXT_SECONDARY,
@@ -797,11 +815,65 @@ mod tests {
         assert_eq!(material.outline, crate::tokens::MATERIAL_TEXT);
         assert_eq!(material.outline, crate::tokens::MATERIAL_INVERSE_SURFACE);
         assert_eq!(material.track, crate::tokens::MATERIAL_TRACK);
+        assert_eq!(
+            material.rail_selected,
+            crate::tokens::MATERIAL_INVERSE_SURFACE,
+            "the rail selection is the measured inverse surface"
+        );
+        assert_eq!(
+            material.on_rail_selected,
+            crate::tokens::MATERIAL_ON_PRIMARY,
+            "the rail ink is on-primary, not the accent"
+        );
 
         let dynamic =
             ThemeTokens::for_accent(Theme::Material, crate::tokens::MATERIAL_SECONDARY, true);
         assert_ne!(dynamic.surface, material.surface);
         assert_ne!(dynamic.raised, material.raised);
+        assert_eq!(
+            dynamic.rail_selected, material.rail_selected,
+            "the rail role is fixed and never moves with the accent"
+        );
+    }
+
+    #[test]
+    fn material_secondary_ink_meets_the_4_5_contrast_floor() {
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        assert!(
+            ratio(
+                crate::tokens::MATERIAL_ON_SURFACE_VARIANT,
+                crate::tokens::MATERIAL_CONTAINER
+            ) >= 4.5,
+            "the off-state label must stay readable on the dark pill"
+        );
+        assert!(
+            ratio(
+                crate::tokens::MATERIAL_ON_SURFACE_VARIANT,
+                crate::tokens::MATERIAL_PAGE
+            ) >= 4.5,
+            "the rail idle label must stay readable on the page"
+        );
+        assert!(
+            ratio(
+                crate::tokens::MATERIAL_ON_PRIMARY,
+                crate::tokens::MATERIAL_PRIMARY_FIXED
+            ) >= 4.5,
+            "the selected footer ink must stay readable on primary fixed"
+        );
+        assert!(
+            ratio(
+                crate::tokens::MATERIAL_ON_PRIMARY,
+                crate::tokens::MATERIAL_INVERSE_SURFACE
+            ) >= 4.5,
+            "the selected rail ink must stay readable on inverse surface"
+        );
     }
 
     #[test]

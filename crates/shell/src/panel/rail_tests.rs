@@ -166,30 +166,46 @@ fn material_haze_and_nothing_label_every_tab() {
 }
 
 #[test]
-fn material_and_haze_mark_the_active_tab_with_the_accent() {
-    for (theme, accent) in [
-        (Theme::Material, tokens::MATERIAL_SECONDARY),
-        (Theme::Haze, tokens::ACCENT_CYAN),
-    ] {
-        let rt = render(NotchState {
-            visibility: Visibility::Open,
-            theme,
-            panel: PanelTab::Controls,
-            accent,
-            ..Default::default()
-        });
-        let active = element(&rt, "tab-controls");
-        let bright = rt.state.theme_tokens().accent;
-        assert_eq!(
-            active.fill, bright,
-            "{theme:?} must fill the active tab with the bright theme accent"
-        );
-        assert_ne!(
-            active.fill,
-            tokens::PILL_BONE,
-            "{theme:?} must not fall back to bone"
-        );
-    }
+fn material_marks_the_active_tab_with_inverse_surface() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Material,
+        panel: PanelTab::Controls,
+        ..Default::default()
+    });
+    let active = element(&rt, "tab-controls");
+    assert_eq!(
+        active.fill,
+        tokens::MATERIAL_INVERSE_SURFACE,
+        "the Material rail selection is the measured inverse surface, not the accent"
+    );
+    assert_ne!(
+        active.fill,
+        rt.state.theme_tokens().accent,
+        "the active tab must not become a filled accent pill"
+    );
+}
+
+#[test]
+fn haze_marks_the_active_tab_with_the_accent() {
+    let rt = render(NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Haze,
+        panel: PanelTab::Controls,
+        accent: tokens::ACCENT_CYAN,
+        ..Default::default()
+    });
+    let active = element(&rt, "tab-controls");
+    let bright = rt.state.theme_tokens().accent;
+    assert_eq!(
+        active.fill, bright,
+        "Haze keeps its bright accent rail selection"
+    );
+    assert_ne!(
+        active.fill,
+        tokens::PILL_BONE,
+        "Haze must not fall back to bone"
+    );
 }
 
 #[test]

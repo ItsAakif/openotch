@@ -17,13 +17,16 @@ use super::{app_strip, controls_row, tray_row, windows_row};
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     let controls = controls_row(state, bar, bar.chip);
     let apps = app_strip(state, bar);
-    let tray = el()
-        .h(bar.button_height)
-        .radius(bar.tile_radius)
-        .fill(bar.chip)
-        .px(tokens::BAR_TRAY_PADDING)
-        .center()
-        .child(tray_row(state, bar, bar.chip));
+    let tray = if state.is_primary {
+        el().h(bar.button_height)
+            .radius(bar.tile_radius)
+            .fill(bar.chip)
+            .px(tokens::BAR_TRAY_PADDING)
+            .center()
+            .child(tray_row(state, bar, bar.chip))
+    } else {
+        row()
+    };
     let (left, center) = match state.layout {
         TaskbarLayout::Centered => (
             row(),

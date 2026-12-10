@@ -20,7 +20,11 @@ use super::{app_strip, controls_row, tray_row, windows_row};
 pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     let controls = controls_row(state, bar, bar.segment);
     let apps = app_strip(state, bar);
-    let tray = capsule(bar, native_material).child(tray_row(state, bar, bar.segment));
+    let tray = if state.is_primary {
+        capsule(bar, native_material).child(tray_row(state, bar, bar.segment))
+    } else {
+        row()
+    };
     let (left, center) = match state.layout {
         TaskbarLayout::Centered => (
             row(),

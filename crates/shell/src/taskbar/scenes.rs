@@ -106,7 +106,7 @@ fn takeover_disabled_scene(state: &mut BarState) {
     scene(state, Theme::Material);
     state.mode = BarMode::Takeover;
     state.notice = Some(String::from(
-        "Takeover requires the safety gate and the restore watchdog",
+        "Takeover needs the safety acknowledgement; the watchdog restores the native taskbar",
     ));
 }
 

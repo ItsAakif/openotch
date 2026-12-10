@@ -1,0 +1,971 @@
+//! The per-display floating bar set and its shared workers.
+//!
+//! One overlay exists per connected display when `taskbar_all_displays` is on;
+//! otherwise the preferred notch display owns the only surface. The app roster,
+//! the native shell worker and the audio, radio and notification workers are
+//! created once and fanned out to every surface. Only the primary surface draws
+//! the tray indicators and carries their command channels.
+//!
+//! The set reconciles from the display list the event loop hands to
+//! `App::on_displays`: a removed display's overlay closes, a new one opens and a
+//! primary switch moves the tray owner. No frame ever queries the display list
+//! or re-enumerates the desktop for reconciliation.
+
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
+use openotch_platform::notifications::{
+    NotificationCommand, NotificationService, NotificationSnapshot,
+};
+use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
+use openotch_platform::taskbar::{self, AppsCommand, AppsEvent, AppsSnapshot};
+use openotch_shell::config::{BarMode, TaskbarLayout};
+use openotch_shell::taskbar as bar;
+use openotch_shell::{AccentSource, NotchState, Theme};
+use openotch_ui::rune::{
+    Align, AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, ScreenEdge, WindowBackdrop,
+};
+use openotch_ui::{srgb8, tokens};
+
+/// The live preferences every surface reads when it is created or re-skinned.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BarPrefs {
+    /// The notch theme resolved against the bar theme choice.
+    pub(crate) resolved: Theme,
+    /// Centred or split controls and apps.
+    pub(crate) layout: TaskbarLayout,
+    /// Slide away when the pointer leaves.
+    pub(crate) auto_hide: bool,
+    /// Show the inline search field instead of one icon.
+    pub(crate) search_bar: bool,
+    /// The beta acrylic opt-in.
+    pub(crate) acrylic: bool,
+    /// Instant motion.
+    pub(crate) reduce_motion: bool,
+    /// The capture-exclusion opt-in.
+    pub(crate) exclude_from_capture: bool,
+    /// Reserve the bottom strip while the bar is on.
+    pub(crate) reserve_space: bool,
+    /// Off, Augment or gated Takeover.
+    pub(crate) mode: BarMode,
+    /// The user acknowledged the takeover safety gate.
+    pub(crate) takeover_ack: bool,
+    /// One surface per connected display.
+    pub(crate) all_displays: bool,
+    /// The live Windows accent.
+    pub(crate) accent: Color,
+    /// Where Material and Haze take their accent from.
+    pub(crate) accent_source: AccentSource,
+    /// The custom accent bytes.
+    pub(crate) material_secondary: [u8; 3],
+}
+
+impl Default for BarPrefs {
+    fn default() -> Self {
+        Self {
+            resolved: Theme::Ios,
+            layout: TaskbarLayout::Centered,
+            auto_hide: false,
+            search_bar: false,
+            acrylic: false,
+            reduce_motion: false,
+            exclude_from_capture: false,
+            reserve_space: false,
+            mode: BarMode::Off,
+            takeover_ack: false,
+            all_displays: true,
+            accent: tokens::ACCENT_CYAN,
+            accent_source: AccentSource::Windows,
+            material_secondary: tokens::MATERIAL_SECONDARY_RGB,
+        }
+    }
+}
+
+/// The resolved accent for this surface.
+pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
+    match prefs.accent_source {
+        AccentSource::Custom => srgb8(
+            prefs.material_secondary[0],
+            prefs.material_secondary[1],
+            prefs.material_secondary[2],
+        ),
+        AccentSource::Windows if prefs.resolved == Theme::Nthing => tokens::NOTHING_ACCENT,
+        AccentSource::Windows => prefs.accent,
+    }
+}
+
+/// The bottom inset the current theme leaves under the body.
+fn edge_inset(theme: Theme) -> f32 {
+    match theme {
+        Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+    }
+}
+
+/// A stable display identity for this event-loop session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DisplayKey {
+    /// A native monitor handle (the live Windows path).
+    Native(NativeDisplayId),
+    /// A monitor device name, when the platform exposes no native id.
+    Name(String),
+    /// The desktop position, as the last fallback.
+    Position(i32, i32),
+}
+
+impl DisplayKey {
+    /// The key for one connected display.
+    pub(crate) fn from_display(display: &Display) -> Self {
+        if let Some(native) = display.native_id() {
+            Self::Native(native)
+        } else if let Some(name) = display.name.as_deref() {
+            Self::Name(name.to_ascii_lowercase())
+        } else {
+            Self::Position(display.position.0, display.position.1)
+        }
+    }
+}
+
+/// One connected display reduced to what the bar needs.
+#[derive(Clone, Debug)]
+struct DisplayInfo {
+    key: DisplayKey,
+    /// Lowercased device name for app filtering.
+    name: String,
+    target: DisplayTarget,
+    primary: bool,
+    width: f32,
+}
+
+impl DisplayInfo {
+    fn from_display(display: &Display) -> Self {
+        let key = DisplayKey::from_display(display);
+        let target = if let Some(id) = display.id.clone() {
+            DisplayTarget::Id(id)
+        } else if let Some(native) = display.native_id() {
+            DisplayTarget::Native(native)
+        } else {
+            DisplayTarget::Primary
+        };
+        let dpi = (display.scale * 96.0).round() as u32;
+        let width = if dpi >= 48 {
+            display.size.0 as f32 * 96.0 / dpi as f32
+        } else {
+            tokens::BAR_WIDTH
+        }
+        .max(tokens::BAR_WIDTH);
+        Self {
+            key,
+            name: display
+                .name
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            target,
+            primary: display.primary,
+            width,
+        }
+    }
+
+    fn spec(&self, follow_pointer: bool) -> SurfaceSpec {
+        SurfaceSpec {
+            name: self.name.clone(),
+            target: self.target.clone(),
+            primary: self.primary,
+            width: self.width,
+            follow_pointer,
+        }
+    }
+}
+
+/// Everything one overlay needs at creation time.
+#[derive(Clone, Debug)]
+pub(crate) struct SurfaceSpec {
+    /// Lowercased monitor name for app filtering.
+    pub(crate) name: String,
+    /// Native display target.
+    pub(crate) target: DisplayTarget,
+    /// Whether this surface owns the tray.
+    pub(crate) primary: bool,
+    /// Logical bar width on this display.
+    pub(crate) width: f32,
+    /// Whether the overlay follows the pointer between displays.
+    pub(crate) follow_pointer: bool,
+}
+
+/// The command channels one surface shares with its siblings.
+#[derive(Clone)]
+pub(crate) struct BarWorkers {
+    pub(crate) apps_tx: Option<SyncSender<AppsCommand>>,
+    pub(crate) shell_tx: Sender<bar::ShellAction>,
+    pub(crate) audio_tx: Option<Sender<AudioCommand>>,
+    pub(crate) radios_tx: Option<Sender<RadioCommand>>,
+    pub(crate) notifications_tx: Option<Sender<NotificationCommand>>,
+}
+
+impl BarWorkers {
+    fn start(surfaces: Arc<Mutex<Vec<SurfaceEntry>>>, roster: Arc<Mutex<AppsSnapshot>>) -> Self {
+        let (shell_tx, shell_rx) = mpsc::channel();
+        spawn_shell_worker(shell_rx);
+        let (apps_tx, apps_rx) = match taskbar::spawn() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar app worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(events) = apps_rx {
+            spawn_apps_fanout(events, Arc::clone(&surfaces), roster);
+        }
+        let (audio_tx, audio_rx) = match AudioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar audio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = audio_rx {
+            spawn_tray_fanout(
+                "openotch-bar-audio",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: AudioSnapshot| state.tray.audio = snapshot,
+            );
+        }
+        let (radios_tx, radios_rx) = match RadioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar radio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = radios_rx {
+            spawn_tray_fanout(
+                "openotch-bar-radios",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: RadioSnapshot| state.tray.radios = snapshot,
+            );
+        }
+        let (notifications_tx, notifications_rx) = match NotificationService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar notification worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = notifications_rx {
+            spawn_tray_fanout(
+                "openotch-bar-notifications",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: NotificationSnapshot| {
+                    state.tray.notifications = snapshot;
+                },
+            );
+        }
+        Self {
+            apps_tx,
+            shell_tx,
+            audio_tx,
+            radios_tx,
+            notifications_tx,
+        }
+    }
+}
+
+/// One open overlay and its display identity.
+struct SurfaceEntry {
+    key: DisplayKey,
+    /// Lowercased monitor name, kept for the app fan-out filter.
+    name: String,
+    primary: bool,
+    surface: Box<dyn BarSurface>,
+}
+
+/// The small surface contract the set needs, also implemented by a fake in
+/// tests so reconciliation runs without a GPU.
+pub(crate) trait BarSurface: Send + Sync {
+    /// Queue one state change on the overlay's UI thread.
+    fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>);
+    /// Show the overlay.
+    fn show(&self);
+    /// Close the overlay.
+    fn close(&self);
+}
+
+/// The production surface: Rune's overlay handle.
+struct OverlaySurface(OverlayHandle<bar::BarState>);
+
+impl BarSurface for OverlaySurface {
+    fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+        self.0.update(move |state, _| apply(state));
+    }
+
+    fn show(&self) {
+        self.0.show();
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+}
+
+/// Builds one overlay for a display. A fake returns a recording surface.
+type SurfaceFactory = dyn Fn(&SurfaceSpec, &BarWorkers, BarPrefs, &AppsSnapshot) -> Option<Box<dyn BarSurface>>
+    + Send
+    + Sync;
+
+/// Every live bar surface, keyed by the display it belongs to.
+pub(crate) struct LiveBarSet {
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    factory: Box<SurfaceFactory>,
+    workers: Option<BarWorkers>,
+    roster: Arc<Mutex<AppsSnapshot>>,
+    all_displays: bool,
+    follow_pointer: bool,
+    preferred: Option<DisplayKey>,
+    visible: bool,
+}
+
+impl LiveBarSet {
+    fn new(factory: Box<SurfaceFactory>) -> Self {
+        Self {
+            surfaces: Arc::new(Mutex::new(Vec::new())),
+            factory,
+            workers: None,
+            roster: Arc::new(Mutex::new(AppsSnapshot::default())),
+            all_displays: true,
+            follow_pointer: false,
+            preferred: None,
+            visible: false,
+        }
+    }
+
+    /// The production set: each surface is a Rune overlay.
+    pub(crate) fn live(app: AppHandle<NotchState>) -> Self {
+        Self::new(Box::new(move |spec, workers, prefs, roster| {
+            let app = app.clone();
+            let spec = spec.clone();
+            let roster = roster.clone();
+            let state = state_for(&spec, workers, prefs);
+            let overlay = app.overlay(move || {
+                let mut state = state;
+                state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
+                let options = OverlayOptions {
+                    placement: Some(OverlayPlacement::Edge {
+                        edge: ScreenEdge::Bottom,
+                        margin: tokens::BAR_BOTTOM_MARGIN,
+                        align: Align::Center,
+                        inset: 0.0,
+                    }),
+                    display: spec.target.clone(),
+                    follow_pointer: spec.follow_pointer,
+                    input: OverlayInput::Regions,
+                    keys: KeyPolicy::None,
+                    exclude_from_capture: prefs.exclude_from_capture,
+                    ..Default::default()
+                };
+                let mut configured = OverlaySpec::new(
+                    "OpenotchBar",
+                    (spec.width, tokens::BAR_WINDOW_HEIGHT),
+                    bar::view,
+                )
+                .options(options)
+                .release_gpu_when_hidden()
+                .poll(bar::poll);
+                if prefs.acrylic {
+                    configured = configured.window_backdrop(WindowBackdrop::Acrylic);
+                }
+                (configured, state)
+            });
+            Some(Box::new(OverlaySurface(overlay)))
+        }))
+    }
+
+    /// The display the single-surface mode should use.
+    pub(crate) fn set_preferred(&mut self, key: Option<DisplayKey>) {
+        self.preferred = key;
+    }
+
+    /// Keep the pointer-follow behaviour for the single-surface mode.
+    pub(crate) fn set_follow_pointer(&mut self, follow: bool) {
+        self.follow_pointer = follow;
+    }
+
+    /// Turn one-surface-per-display on or off and reconcile at once.
+    pub(crate) fn set_all_displays(
+        &mut self,
+        enabled: bool,
+        displays: &[Display],
+        prefs: BarPrefs,
+    ) {
+        if self.all_displays == enabled {
+            return;
+        }
+        self.all_displays = enabled;
+        if self.visible {
+            self.sync(displays, prefs);
+        }
+    }
+
+    /// Show one surface per desired display and start the shared workers.
+    pub(crate) fn show(&mut self, displays: &[Display], prefs: BarPrefs) {
+        self.visible = true;
+        self.sync(displays, prefs);
+        for entry in lock(&self.surfaces).iter() {
+            entry.surface.show();
+        }
+    }
+
+    /// Close every surface and stop the shared workers.
+    pub(crate) fn close(&mut self) {
+        self.visible = false;
+        let old = {
+            let mut surfaces = lock(&self.surfaces);
+            std::mem::take(&mut *surfaces)
+        };
+        for entry in old {
+            entry.surface.close();
+        }
+        self.workers = None;
+    }
+
+    /// Reconcile the open surfaces with `displays` incrementally.
+    pub(crate) fn sync(&mut self, displays: &[Display], prefs: BarPrefs) {
+        let info: Vec<DisplayInfo> = displays.iter().map(DisplayInfo::from_display).collect();
+        let desired: Vec<DisplayInfo> = if self.all_displays {
+            info
+        } else {
+            let chosen = self
+                .preferred
+                .as_ref()
+                .and_then(|key| info.iter().find(|display| &display.key == key))
+                .or_else(|| info.iter().find(|display| display.primary))
+                .or_else(|| info.first());
+            chosen.cloned().into_iter().collect()
+        };
+        if desired.is_empty() {
+            self.close();
+            return;
+        }
+        self.start_workers();
+        let Some(workers) = self.workers.clone() else {
+            return;
+        };
+        let roster = lock(&self.roster).clone();
+        let mut current = lock(&self.surfaces);
+        current.retain(|entry| {
+            let keep = desired.iter().any(|display| display.key == entry.key);
+            if !keep {
+                entry.surface.close();
+            }
+            keep
+        });
+        let mut next = Vec::with_capacity(desired.len());
+        for display in desired {
+            let follow = self.follow_pointer && !self.all_displays && display.primary;
+            let spec = display.spec(follow);
+            if let Some(position) = current.iter().position(|entry| entry.key == display.key) {
+                let mut entry = current.remove(position);
+                entry.name.clone_from(&display.name);
+                entry.primary = display.primary;
+                let state_spec = spec.clone();
+                let workers = workers.clone();
+                entry.surface.update_state(Box::new(move |state| {
+                    apply_surface(state, prefs, &state_spec, &workers);
+                }));
+                if self.visible {
+                    entry.surface.show();
+                }
+                next.push(entry);
+            } else if let Some(surface) = (self.factory)(&spec, &workers, prefs, &roster) {
+                let entry = SurfaceEntry {
+                    key: display.key,
+                    name: display.name,
+                    primary: display.primary,
+                    surface,
+                };
+                let state_spec = spec;
+                let workers = workers.clone();
+                entry.surface.update_state(Box::new(move |state| {
+                    apply_surface(state, prefs, &state_spec, &workers);
+                }));
+                if self.visible {
+                    entry.surface.show();
+                }
+                next.push(entry);
+            }
+        }
+        *current = next;
+        if let Some(apps_tx) = workers.apps_tx.as_ref() {
+            // A display change can change which apps belong on each surface.
+            let _ = apps_tx.try_send(AppsCommand::Refresh);
+        }
+    }
+
+    /// Apply one state change to every open surface.
+    pub(crate) fn update_all(&self, apply: impl Fn(&mut bar::BarState) + Send + Sync + 'static) {
+        let apply = Arc::new(apply);
+        for entry in lock(&self.surfaces).iter() {
+            let apply = Arc::clone(&apply);
+            entry
+                .surface
+                .update_state(Box::new(move |state| apply(state)));
+        }
+    }
+
+    /// The current surface count, used by tests and diagnostics.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        lock(&self.surfaces).len()
+    }
+
+    fn start_workers(&mut self) {
+        if self.workers.is_none() {
+            self.workers = Some(BarWorkers::start(
+                Arc::clone(&self.surfaces),
+                Arc::clone(&self.roster),
+            ));
+        }
+    }
+}
+
+/// Build the initial state for one surface; icon upload happens on the UI
+/// thread inside the overlay's build closure.
+fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::BarState {
+    let mut state = bar::BarState {
+        visibility: if prefs.auto_hide {
+            bar::State::Peek
+        } else {
+            bar::State::Shown
+        },
+        mode: prefs.mode,
+        theme: prefs.resolved,
+        layout: prefs.layout,
+        accent: accent_for(&prefs),
+        auto_hide: prefs.auto_hide,
+        search_bar: prefs.search_bar,
+        reduce_motion: prefs.reduce_motion,
+        acrylic: prefs.acrylic,
+        display: spec.name.clone(),
+        is_primary: spec.primary,
+        edge_inset: edge_inset(prefs.resolved),
+        bar_width: spec.width,
+        apps_tx: workers.apps_tx.clone(),
+        shell_tx: Some(workers.shell_tx.clone()),
+        ..bar::BarState::default()
+    };
+    if spec.primary {
+        state.tray = bar::BarTray {
+            audio_tx: workers.audio_tx.clone(),
+            radios_tx: workers.radios_tx.clone(),
+            notifications_tx: workers.notifications_tx.clone(),
+            ..bar::BarTray::default()
+        };
+    }
+    state
+}
+
+/// Update a live surface after a display move, primary change or prefs change.
+fn apply_surface(
+    state: &mut bar::BarState,
+    prefs: BarPrefs,
+    spec: &SurfaceSpec,
+    workers: &BarWorkers,
+) {
+    state.mode = prefs.mode;
+    state.theme = prefs.resolved;
+    state.layout = prefs.layout;
+    state.accent = accent_for(&prefs);
+    state.auto_hide = prefs.auto_hide;
+    state.search_bar = prefs.search_bar;
+    state.reduce_motion = prefs.reduce_motion;
+    state.acrylic = prefs.acrylic;
+    state.display.clone_from(&spec.name);
+    state.is_primary = spec.primary;
+    state.bar_width = spec.width;
+    state.edge_inset = edge_inset(prefs.resolved);
+    state.apps_tx = workers.apps_tx.clone();
+    state.shell_tx = Some(workers.shell_tx.clone());
+    if spec.primary {
+        state.tray.audio_tx = workers.audio_tx.clone();
+        state.tray.radios_tx = workers.radios_tx.clone();
+        state.tray.notifications_tx = workers.notifications_tx.clone();
+    } else {
+        state.tray = bar::BarTray::default();
+    }
+}
+
+/// One app event fan-out to every surface, filtered by its display.
+fn spawn_apps_fanout(
+    events: Receiver<AppsEvent>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    roster: Arc<Mutex<AppsSnapshot>>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-apps-fanout"))
+        .spawn(move || {
+            for event in events {
+                match event {
+                    AppsEvent::Snapshot(snapshot) => {
+                        *lock(&roster) = snapshot.clone();
+                        for entry in lock(&surfaces).iter() {
+                            let filtered = bar::filter_snapshot(&snapshot, &entry.name);
+                            entry
+                                .surface
+                                .update_state(Box::new(move |state| state.apps.apply(filtered)));
+                        }
+                    }
+                    other => {
+                        for entry in lock(&surfaces).iter() {
+                            let event = other.clone();
+                            entry
+                                .surface
+                                .update_state(Box::new(move |state| state.apps.apply_event(event)));
+                        }
+                    }
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar app fan-out unavailable: {error}");
+    }
+}
+
+/// One read-only tray snapshot fan-out to the primary surface only.
+fn spawn_tray_fanout<T, F>(
+    name: &'static str,
+    snapshots: Receiver<T>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    apply: F,
+) where
+    T: Clone + Send + 'static,
+    F: Fn(&mut bar::BarState, T) + Send + Sync + 'static,
+{
+    let apply = Arc::new(apply);
+    let spawned = std::thread::Builder::new()
+        .name(String::from(name))
+        .spawn(move || {
+            for snapshot in snapshots {
+                for entry in lock(&surfaces).iter().filter(|entry| entry.primary) {
+                    let apply = Arc::clone(&apply);
+                    let snapshot = snapshot.clone();
+                    entry
+                        .surface
+                        .update_state(Box::new(move |state| apply(state, snapshot)));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: {name} unavailable: {error}");
+    }
+}
+
+/// Run Start, Search and the context-menu actions on one worker.
+fn spawn_shell_worker(actions: Receiver<bar::ShellAction>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-shell"))
+        .spawn(move || {
+            for action in actions {
+                let result: Result<(), String> = match action {
+                    bar::ShellAction::Start => {
+                        taskbar::open_start_menu().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::Search => {
+                        taskbar::open_search().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::SearchText(text) => {
+                        taskbar::open_search_with_text(&text).map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe")
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                    bar::ShellAction::TaskbarSettings => Command::new("explorer.exe")
+                        .arg("ms-settings:taskbar")
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                    bar::ShellAction::QuickSettings => {
+                        taskbar::open_quick_settings().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::NotificationCenter => {
+                        taskbar::open_notification_center().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::HiddenIcons => {
+                        taskbar::show_hidden_icons().map_err(|error| error.to_string())
+                    }
+                    bar::ShellAction::ShowDesktop => {
+                        taskbar::show_desktop().map_err(|error| error.to_string())
+                    }
+                };
+                if let Err(error) = result {
+                    eprintln!("openotch: could not open the native shell surface: {error}");
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar shell thread unavailable: {error}");
+    }
+}
+
+/// Lock one mutex without panicking on poisoning.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use openotch_ui::rune::Display;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct FakeRecord {
+        display: String,
+        primary: bool,
+        width: f32,
+        mode: BarMode,
+        tray: bool,
+    }
+
+    struct FakeSurface {
+        record: Arc<Mutex<FakeRecord>>,
+        shown: Arc<AtomicBool>,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl BarSurface for FakeSurface {
+        fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+            let mut state = bar::BarState::default();
+            apply(&mut state);
+            let mut record = lock(&self.record);
+            record.display = state.display;
+            record.primary = state.is_primary;
+            record.width = state.bar_width;
+            record.mode = state.mode;
+            record.tray = state.tray.audio_tx.is_some();
+        }
+
+        fn show(&self) {
+            self.shown.store(true, Ordering::SeqCst);
+        }
+
+        fn close(&self) {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    struct FakeFactory {
+        created: AtomicUsize,
+        surfaces: Mutex<Vec<Arc<FakeSurface>>>,
+    }
+
+    impl FakeFactory {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                created: AtomicUsize::new(0),
+                surfaces: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn make(self: &Arc<Self>) -> LiveBarSet {
+            let factory = Arc::clone(self);
+            LiveBarSet::new(Box::new(move |_spec, _workers, _prefs, _roster| {
+                factory.created.fetch_add(1, Ordering::SeqCst);
+                let surface = Arc::new(FakeSurface {
+                    record: Arc::new(Mutex::new(FakeRecord::default())),
+                    shown: Arc::new(AtomicBool::new(false)),
+                    closed: Arc::new(AtomicBool::new(false)),
+                });
+                lock(&factory.surfaces).push(Arc::clone(&surface));
+                Some(Box::new(FakeSurfaceHandle(surface)))
+            }))
+        }
+    }
+
+    struct FakeSurfaceHandle(Arc<FakeSurface>);
+
+    impl BarSurface for FakeSurfaceHandle {
+        fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+            self.0.update_state(apply);
+        }
+
+        fn show(&self) {
+            self.0.show();
+        }
+
+        fn close(&self) {
+            self.0.close();
+        }
+    }
+
+    fn display(name: &str, primary: bool, position: (i32, i32)) -> Display {
+        Display {
+            id: None,
+            name: Some(String::from(name)),
+            position,
+            size: (1920, 1080),
+            scale: 1.0,
+            primary,
+        }
+    }
+
+    fn prefs() -> BarPrefs {
+        BarPrefs {
+            mode: BarMode::Augment,
+            ..BarPrefs::default()
+        }
+    }
+
+    #[test]
+    fn two_displays_open_two_surfaces_with_one_tray() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.show(&displays, prefs());
+        assert_eq!(set.len(), 2);
+        assert_eq!(factory.created.load(Ordering::SeqCst), 2);
+        let records: Vec<_> = lock(&factory.surfaces)
+            .iter()
+            .map(|surface| {
+                let record = lock(&surface.record);
+                (
+                    record.display.clone(),
+                    record.primary,
+                    record.tray,
+                    record.width,
+                )
+            })
+            .collect();
+        assert!(
+            records
+                .iter()
+                .any(|(_, primary, tray, _)| *primary && *tray)
+        );
+        assert!(
+            records
+                .iter()
+                .filter(|(_, primary, tray, _)| !*primary && !*tray)
+                .count()
+                == 1
+        );
+    }
+
+    #[test]
+    fn unplug_closes_only_the_removed_surface_and_replug_reopens_it() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.show(&displays, prefs());
+        assert_eq!(set.len(), 2);
+        set.sync(&displays[..1], prefs());
+        assert_eq!(set.len(), 1);
+        assert!(
+            lock(&factory.surfaces)[1].closed.load(Ordering::SeqCst),
+            "the unplugged surface closes"
+        );
+        set.sync(&displays, prefs());
+        assert_eq!(set.len(), 2);
+        assert_eq!(
+            factory.created.load(Ordering::SeqCst),
+            3,
+            "the replug opens one new surface and reuses the surviving one"
+        );
+    }
+
+    #[test]
+    fn a_primary_switch_moves_the_tray_owner_without_reopening() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.show(&displays, prefs());
+        let primary = Arc::clone(&lock(&factory.surfaces)[0]);
+        let secondary = Arc::clone(&lock(&factory.surfaces)[1]);
+        let switched = [
+            display("\\\\.\\DISPLAY1", false, (0, 0)),
+            display("\\\\.\\DISPLAY2", true, (1920, 0)),
+        ];
+        set.sync(&switched, prefs());
+        assert!(!lock(&primary.record).primary);
+        assert!(!lock(&primary.record).tray);
+        assert!(lock(&secondary.record).primary);
+        assert!(lock(&secondary.record).tray);
+        assert_eq!(factory.created.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_move_updates_width_without_opening_a_second_surface() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let first = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        set.show(&first, prefs());
+        let moved = [Display {
+            position: (1280, 0),
+            size: (2560, 1440),
+            scale: 1.25,
+            ..display("\\\\.\\DISPLAY1", true, (1280, 0))
+        }];
+        set.sync(&moved, prefs());
+        assert_eq!(factory.created.load(Ordering::SeqCst), 1);
+        let surfaces = lock(&factory.surfaces);
+        let record = lock(&surfaces[0].record);
+        assert!(record.width > tokens::BAR_WIDTH);
+    }
+
+    #[test]
+    fn one_display_mode_keeps_only_the_preferred_surface() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.set_all_displays(false, &displays, prefs());
+        set.set_preferred(Some(DisplayKey::Name(String::from("\\\\.\\display2"))));
+        set.show(&displays, prefs());
+        assert_eq!(set.len(), 1);
+        let surfaces = lock(&factory.surfaces);
+        let record = lock(&surfaces[0].record);
+        assert_eq!(record.display, "\\\\.\\display2");
+    }
+
+    #[test]
+    fn all_displays_toggle_adds_and_removes_incrementally() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.set_all_displays(false, &displays, prefs());
+        set.show(&displays, prefs());
+        assert_eq!(set.len(), 1);
+        set.set_all_displays(true, &displays, prefs());
+        assert_eq!(set.len(), 2);
+        set.set_all_displays(false, &displays, prefs());
+        assert_eq!(set.len(), 1);
+        assert_eq!(
+            factory.created.load(Ordering::SeqCst),
+            2,
+            "one initial surface and one added when all displays turned on"
+        );
+    }
+}

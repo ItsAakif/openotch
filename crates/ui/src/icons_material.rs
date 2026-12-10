@@ -3,8 +3,10 @@
 //! Derived from the MIT-licensed `icons-line` JSON in
 //! <https://github.com/kubai087/kubai-icons>. Only the vector paths are
 //! copied; the JavaScript engine, animation runtime and stylesheet are not
-//! vendored. Each icon is normalised to the same 18 pt / 1.8-unit outline
-//! used by the Material rail so the set reads as one family.
+//! vendored. Each icon is normalised to the same 24 pt grid used by the
+//! Material rail so the set reads as one family. Outlines carry a 1.8-unit
+//! stroke; the solid `*_FILLED` variants carry the 2.0 selected weight and are
+//! drawn only while a control is on.
 //!
 //! MIT NOTICE
 //!
@@ -81,11 +83,26 @@ pub const WIFI: Icon = Icon {
     body: r#"<path d="M10.68 19.85A1.32 1.32 0 1 1 13.32 19.85A1.32 1.32 0 1 1 10.68 19.85Z" fill="currentColor"/><path d="M8.86 15.831A5.1 5.1 0 0 1 15.14 15.831" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.843 11.97A10 10 0 0 1 18.157 11.97" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.827 8.109A14.9 14.9 0 0 1 21.173 8.109" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// The Material `wifi` solid on-state glyph: a filled fan and dot.
+pub const WIFI_FILLED: Icon = Icon {
+    name: "material-wifi-filled",
+    view: 24.0,
+    body: r#"<path d="M12 21.17A1.32 1.32 0 1 0 12 18.53A1.32 1.32 0 0 0 12 21.17Z" fill="currentColor"/><path d="M5.843 11.97A10 10 0 0 1 18.157 11.97L15.14 15.831A5.1 5.1 0 0 0 8.86 15.831Z" fill="currentColor"/><path d="M2.827 8.109A14.9 14.9 0 0 1 21.173 8.109L18.157 11.97A10 10 0 0 0 5.843 11.97Z" fill="currentColor"/>"#,
+};
+
 /// The Material `bluetooth` outline.
 pub const BLUETOOTH: Icon = Icon {
     name: "material-bluetooth",
     view: 24.0,
     body: r#"<path d="M7.5 7.5L16.5 16.5L12 21L12 3L16.5 7.5L7.5 16.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.157 8.196A9 9 0 0 1 20.157 15.804" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.843 15.804A9 9 0 0 1 3.843 8.196" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The Material `bluetooth` solid on-state glyph: two filled halves and the
+/// crossing rune lines.
+pub const BLUETOOTH_FILLED: Icon = Icon {
+    name: "material-bluetooth-filled",
+    view: 24.0,
+    body: r#"<path d="M17.5 7.5L12.5 2.5L11.5 2.5L11.5 9.5L6.5 5L5 6.5L10.5 12L5 17.5L6.5 19L11.5 14.5L11.5 21.5L12.5 21.5L17.5 16.5L13.2 12Z" fill="currentColor"/>"#,
 };
 
 /// The Material `moon` outline.
@@ -95,11 +112,25 @@ pub const MOON: Icon = Icon {
     body: r#"<path d="M11.653 2.009A9.3 9.3 0 1 0 21.941 12.297A8 8 0 0 1 11.653 2.009Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// The Material `moon` solid on-state glyph.
+pub const MOON_FILLED: Icon = Icon {
+    name: "material-moon-filled",
+    view: 24.0,
+    body: r#"<path d="M11.653 2.009A9.3 9.3 0 1 0 21.941 12.297A8 8 0 0 1 11.653 2.009Z" fill="currentColor"/>"#,
+};
+
 /// The Material `focus` outline.
 pub const FOCUS: Icon = Icon {
     name: "material-focus",
     view: 24.0,
     body: r#"<path d="M3.75 9V7.5A3.75 3.75 0 0 1 7.5 3.75H9M15 3.75H16.5A3.75 3.75 0 0 1 20.25 7.5V9M20.25 15V16.5A3.75 3.75 0 0 1 16.5 20.25H15M9 20.25H7.5A3.75 3.75 0 0 1 3.75 16.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.75 12A2.25 2.25 0 1 1 14.25 12A2.25 2.25 0 1 1 9.75 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The Material `focus` solid on-state glyph: filled centre with 2.0 brackets.
+pub const FOCUS_FILLED: Icon = Icon {
+    name: "material-focus-filled",
+    view: 24.0,
+    body: r#"<path d="M3.75 9V7.5A3.75 3.75 0 0 1 7.5 3.75H9M15 3.75H16.5A3.75 3.75 0 0 1 20.25 7.5V9M20.25 15V16.5A3.75 3.75 0 0 1 16.5 20.25H15M9 20.25H7.5A3.75 3.75 0 0 1 3.75 16.5V15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.75 12A2.25 2.25 0 1 1 14.25 12A2.25 2.25 0 1 1 9.75 12Z" fill="currentColor"/>"#,
 };
 
 /// The Material `volume-2` outline.
@@ -109,11 +140,25 @@ pub const VOLUME_UP: Icon = Icon {
     body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.273 7.227A6.75 6.75 0 0 1 15.273 16.773" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// The Material `volume-2` solid on-state glyph.
+pub const VOLUME_UP_FILLED: Icon = Icon {
+    name: "material-volume-2-filled",
+    view: 24.0,
+    body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.273 7.227A6.75 6.75 0 0 1 15.273 16.773" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 /// The Material `volume` outline.
 pub const VOLUME_DOWN: Icon = Icon {
     name: "material-volume",
     view: 24.0,
     body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.273 7.227A6.75 6.75 0 0 1 15.273 16.773" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.925 4.575A10.5 10.5 0 0 1 17.925 19.425" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The Material `volume` solid on-state glyph.
+pub const VOLUME_DOWN_FILLED: Icon = Icon {
+    name: "material-volume-filled",
+    view: 24.0,
+    body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.273 7.227A6.75 6.75 0 0 1 15.273 16.773" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.925 4.575A10.5 10.5 0 0 1 17.925 19.425" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 /// The Material `volume-x` outline.
@@ -123,11 +168,25 @@ pub const MUTE: Icon = Icon {
     body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 9L21 15M21 9L15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// The Material `volume-x` solid on-state glyph.
+pub const MUTE_FILLED: Icon = Icon {
+    name: "material-volume-x-filled",
+    view: 24.0,
+    body: r#"<path d="M2.75 10.193C2.75 9.903 2.75 9.054 3.277 8.527C3.804 8 4.653 8 4.943 8L4.943 8C4.977 8 5.091 8 5.188 7.966C5.285 7.932 5.374 7.86 5.4 7.839L5.738 7.568C7.188 6.405 7.888 5.843 8.569 6.17C9.25 6.496 9.25 7.394 9.25 9.253L9.25 14.747C9.25 16.606 9.25 17.504 8.569 17.83C7.888 18.157 7.188 17.595 5.738 16.432L5.4 16.161C5.374 16.14 5.285 16.068 5.188 16.034C5.091 16 4.977 16 4.943 16L4.943 16C4.653 16 3.804 16 3.277 15.473C2.75 14.946 2.75 14.097 2.75 13.807Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 9L21 15M21 9L15 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 /// The Material `sun` outline.
 pub const SUN: Icon = Icon {
     name: "material-sun",
     view: 24.0,
     body: r#"<path d="M8 12A4 4 0 1 1 16 12A4 4 0 1 1 8 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.05 12L21.25 12M17.692 17.692L18.541 18.541M12 20.05L12 21.25M6.308 17.692L5.459 18.541M3.95 12L2.75 12M6.308 6.308L5.459 5.459M12 3.95L12 2.75M17.692 6.308L18.541 5.459" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The Material `sun` solid on-state glyph: filled centre and 2.0 rays.
+pub const SUN_FILLED: Icon = Icon {
+    name: "material-sun-filled",
+    view: 24.0,
+    body: r#"<path d="M8 12A4 4 0 1 1 16 12A4 4 0 1 1 8 12Z" fill="currentColor"/><path d="M20.05 12L21.25 12M17.692 17.692L18.541 18.541M12 20.05L12 21.25M6.308 17.692L5.459 18.541M3.95 12L2.75 12M6.308 6.308L5.459 5.459M12 3.95L12 2.75M17.692 6.308L18.541 5.459" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 /// The Material `battery` outline.
@@ -271,6 +330,40 @@ mod tests {
             assert!(
                 icon.body.contains("stroke=\"currentColor\""),
                 "{} must inherit the element colour",
+                icon.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_filled_on_state_icons_use_the_24_unit_filled_weight() {
+        for icon in [
+            &WIFI_FILLED,
+            &BLUETOOTH_FILLED,
+            &MOON_FILLED,
+            &FOCUS_FILLED,
+            &VOLUME_UP_FILLED,
+            &VOLUME_DOWN_FILLED,
+            &MUTE_FILLED,
+            &SUN_FILLED,
+        ] {
+            assert_eq!(icon.view, 24.0, "{} view box", icon.name);
+            assert!(
+                icon.body.contains(r#"fill="currentColor""#),
+                "{} must paint a solid current-colour glyph",
+                icon.name
+            );
+        }
+        for icon in [
+            &FOCUS_FILLED,
+            &VOLUME_UP_FILLED,
+            &VOLUME_DOWN_FILLED,
+            &MUTE_FILLED,
+            &SUN_FILLED,
+        ] {
+            assert!(
+                icon.body.contains(r#"stroke-width="2""#),
+                "{} must use the 2.0 selected stroke",
                 icon.name
             );
         }

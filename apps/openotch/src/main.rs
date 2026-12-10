@@ -12,34 +12,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod bar_set;
 mod shell_integration;
 
-use std::process::Command;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
-use openotch_platform::audio::AudioSnapshot;
-use openotch_platform::notifications::NotificationSnapshot;
-use openotch_platform::radios::RadioSnapshot;
 
 use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
-use openotch_shell::config::BarTheme;
+use openotch_shell::config::{BarTheme, TaskbarLayout};
 use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::taskbar as bar;
+
+use bar_set::{BarPrefs, DisplayKey, LiveBarSet};
 use openotch_shell::{
-    AccentSource, ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets,
-    NotchState, Settings, SettingsWindowState, Shape, StartupWriter, Surface, TaskbarLayout, Theme,
-    Visibility, app_spec, settings_window, view,
+    ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
+    Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility, app_spec,
+    settings_window, view,
 };
 use openotch_ui::rune::{
-    Align, AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ScreenEdge, Tx,
-    WindowBackdrop, WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless,
-    open_window, run_windows_with,
+    AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle,
+    WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -63,6 +60,23 @@ const APPS_DUMP_FLAG: &str = "--apps-dump";
 const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
 
 fn main() {
+    // The watchdog is a separate, detached, windowless run of this binary. It
+    // touches no settings, GPU, single-instance lock or UI; it only watches the
+    // parent and restores the native taskbar.
+    if let Some(parent) = argument_value(taskbar::guard::GUARD_FLAG) {
+        let parent_pid = match parent.parse::<u32>() {
+            Ok(pid) => pid,
+            Err(error) => {
+                eprintln!("openotch: --taskbar-guard needs a process id: {error}");
+                std::process::exit(2);
+            }
+        };
+        if let Err(error) = taskbar::guard::run(parent_pid) {
+            eprintln!("openotch: taskbar guard stopped: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // The kill switch runs before the single-instance lock, settings, the GPU
     // and every shell integration. It never reads the bar setting.
     if std::env::args().any(|arg| arg == RESTORE_TASKBAR_FLAG) {
@@ -163,8 +177,10 @@ fn main() {
                 .find(|display| !display.primary)
                 .and_then(|display| display.id.clone())
                 .map(DisplayTarget::Id);
+            let all_displays = displays.to_vec();
             vec![live_window(
                 display,
+                &all_displays,
                 settings,
                 settings_at_launch,
                 secondary,
@@ -216,75 +232,6 @@ fn live_settings(island: bool, taskbar_at_launch: bool, takeover_at_launch: bool
         settings.takeover_ack = true;
     }
     settings
-}
-
-/// Forward bar app snapshots from the second worker into the bar overlay.
-///
-/// The worker owns enumeration and icon extraction; this thread only hands each
-/// immutable snapshot to the overlay, so the UI thread never touches Win32.
-fn install_bar_apps(overlay: OverlayHandle<bar::BarState>, events: Receiver<taskbar::AppsEvent>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-apps-apply"))
-        .spawn(move || {
-            for event in events {
-                overlay.update(move |state, _| state.apps.apply_event(event));
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar app apply thread unavailable: {error}");
-    }
-}
-
-/// Run Start and Search requests off the UI thread.
-///
-/// Opening a native shell surface is a process launch, never a frame-loop call.
-/// A failure is reported on stderr; the bar keeps its honest disabled notice
-/// when no worker is connected.
-fn install_bar_shell(actions: Receiver<bar::ShellAction>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-shell"))
-        .spawn(move || {
-            for action in actions {
-                let result: Result<(), String> = match action {
-                    bar::ShellAction::Start => {
-                        taskbar::open_start_menu().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::Search => {
-                        taskbar::open_search().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::SearchText(text) => {
-                        taskbar::open_search_with_text(&text).map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe")
-                        .spawn()
-                        .map(|_| ())
-                        .map_err(|error| error.to_string()),
-                    bar::ShellAction::TaskbarSettings => Command::new("explorer.exe")
-                        .arg("ms-settings:taskbar")
-                        .spawn()
-                        .map(|_| ())
-                        .map_err(|error| error.to_string()),
-                    bar::ShellAction::QuickSettings => {
-                        taskbar::open_quick_settings().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::NotificationCenter => {
-                        taskbar::open_notification_center().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::HiddenIcons => {
-                        taskbar::show_hidden_icons().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::ShowDesktop => {
-                        taskbar::show_desktop().map_err(|error| error.to_string())
-                    }
-                };
-                if let Err(error) = result {
-                    eprintln!("openotch: could not open the native shell surface: {error}");
-                }
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar shell thread unavailable: {error}");
-    }
 }
 
 /// Run one blocking takeover step on a short worker.
@@ -356,122 +303,61 @@ fn restore_stale_taskbar() {
     }
 }
 
-/// Forward audio snapshots to the floating bar's tray.
-fn install_bar_audio(overlay: OverlayHandle<bar::BarState>, snapshots: Receiver<AudioSnapshot>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-audio"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |state, _| state.tray.audio = snapshot);
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar audio thread unavailable: {error}");
-    }
-}
-
-/// Forward radio snapshots to the floating bar's tray.
-fn install_bar_radios(overlay: OverlayHandle<bar::BarState>, snapshots: Receiver<RadioSnapshot>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-radios"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |state, _| state.tray.radios = snapshot);
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar radio thread unavailable: {error}");
-    }
-}
-
-/// Forward notification snapshots to the floating bar's tray.
-fn install_bar_notifications(
-    overlay: OverlayHandle<bar::BarState>,
-    snapshots: Receiver<NotificationSnapshot>,
-) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-notifications"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |state, _| state.tray.notifications = snapshot);
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar notifications thread unavailable: {error}");
-    }
-}
-
-/// The live preferences the floating bar reads when it is created or re-skinned.
-#[derive(Clone, Copy, Debug)]
-struct BarPrefs {
-    resolved: Theme,
-    layout: TaskbarLayout,
-    auto_hide: bool,
-    search_bar: bool,
-    acrylic: bool,
-    reduce_motion: bool,
-    exclude_from_capture: bool,
-    reserve_space: bool,
-    mode: openotch_shell::config::BarMode,
-    takeover_ack: bool,
-}
-
-/// Owns the optional `OpenotchBar` overlay and its bottom work-area reservation.
+/// Owns the optional per-display `OpenotchBar` surfaces and their bottom
+/// work-area reservation.
 ///
 /// The overlay is created on the first enable and closed on disable, so an off
 /// bar owns no surface, worker or GPU. The settings window drives this through
 /// the [`TaskbarWriter`] trait, and the tray Quit path calls [`shutdown`].
 struct LiveTaskbarWriter {
-    app: AppHandle<NotchState>,
-    display: DisplayTarget,
-    follow_pointer: bool,
+    /// The displays reported at launch, replaced by every `on_displays` event.
+    displays: Mutex<Vec<Display>>,
     monitor: appbar::Monitor,
-    bar_width: f32,
-    accent: Color,
-    accent_source: AccentSource,
-    material_secondary: [u8; 3],
-    prefs: Mutex<BarPrefs>,
+    prefs: Arc<Mutex<BarPrefs>>,
     /// Session permission to hide the native taskbar. Closed on a normal launch.
     gate: Mutex<taskbar::takeover::TakeoverGate>,
-    overlay: Mutex<Option<OverlayHandle<bar::BarState>>>,
+    bars: Mutex<LiveBarSet>,
 }
 
 impl LiveTaskbarWriter {
-    /// Capture the launch-time display and appearance for the bar.
+    /// Capture the launch-time displays and appearance for the bar.
     fn new(
         app: AppHandle<NotchState>,
-        display: DisplayTarget,
+        displays: Vec<Display>,
+        preferred: Option<DisplayKey>,
         follow_pointer: bool,
         monitor: appbar::Monitor,
-        bar_width: f32,
         accent: Color,
         settings: &Settings,
     ) -> Self {
-        Self {
-            app,
-            display,
-            follow_pointer,
-            monitor,
-            bar_width,
+        let prefs = Arc::new(Mutex::new(BarPrefs {
+            resolved: settings.resolved_bar_theme(),
+            layout: settings.taskbar_layout,
+            auto_hide: settings.taskbar_auto_hide,
+            search_bar: settings.taskbar_search_bar,
+            acrylic: settings.taskbar_acrylic,
+            reduce_motion: settings.reduce_motion,
+            exclude_from_capture: settings.exclude_from_capture,
+            reserve_space: settings.taskbar_reserve_space,
+            mode: openotch_shell::config::BarMode::Off,
+            takeover_ack: settings.takeover_ack,
+            all_displays: settings.taskbar_all_displays,
             accent,
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
-            prefs: Mutex::new(BarPrefs {
-                resolved: settings.resolved_bar_theme(),
-                layout: settings.taskbar_layout,
-                auto_hide: settings.taskbar_auto_hide,
-                search_bar: settings.taskbar_search_bar,
-                acrylic: settings.taskbar_acrylic,
-                reduce_motion: settings.reduce_motion,
-                exclude_from_capture: settings.exclude_from_capture,
-                reserve_space: settings.taskbar_reserve_space,
-                mode: openotch_shell::config::BarMode::Off,
-                takeover_ack: settings.takeover_ack,
-            }),
+        }));
+        let mut bars = LiveBarSet::live(app);
+        bars.set_preferred(preferred);
+        bars.set_follow_pointer(follow_pointer);
+        bars.set_all_displays(settings.taskbar_all_displays, &displays, *lock(&prefs));
+        Self {
+            displays: Mutex::new(displays),
+            monitor,
+            prefs,
             // The writer starts with no surface; the launch path selects the
             // saved safe mode (Augment) or the deliberate gated Takeover.
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
-            overlay: Mutex::new(None),
+            bars: Mutex::new(bars),
         }
     }
 
@@ -482,32 +368,33 @@ impl LiveTaskbarWriter {
     }
 
     fn prefs(&self) -> std::sync::MutexGuard<'_, BarPrefs> {
-        self.prefs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.prefs)
     }
 
-    fn overlay(&self) -> std::sync::MutexGuard<'_, Option<OverlayHandle<bar::BarState>>> {
-        self.overlay
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn bars(&self) -> std::sync::MutexGuard<'_, LiveBarSet> {
+        lock(&self.bars)
     }
 
-    fn accent_for(&self, resolved: Theme) -> Color {
-        match self.accent_source {
-            AccentSource::Custom => srgb8(
-                self.material_secondary[0],
-                self.material_secondary[1],
-                self.material_secondary[2],
-            ),
-            AccentSource::Windows if resolved == Theme::Nthing => tokens::NOTHING_ACCENT,
-            AccentSource::Windows => self.accent,
+    fn displays(&self) -> Vec<Display> {
+        lock(&self.displays).clone()
+    }
+
+    /// Whether this launch may hide the native taskbar at all.
+    ///
+    /// Takeover is refused on a multi-display machine in this build: it reserves
+    /// one bottom strip and opens one overlay per displayed bar, and the restore
+    /// matrix has only been proven for a single monitor.
+    fn takeover_refusal(&self, displays: usize) -> Option<&'static str> {
+        if displays > 1 {
+            Some("Takeover is single-display only in this build; the native taskbar stays visible")
+        } else {
+            None
         }
     }
 
-    /// Create the overlay on first use, or show an existing one, without restart.
+    /// Create the per-display surfaces on first use, or show existing ones.
     ///
-    /// `Off` never owns a surface. `Augment` creates and closes the overlay with
+    /// `Off` never owns a surface. `Augment` creates and closes the overlays with
     /// no native-taskbar call, no backup and no watchdog. `Takeover` is only
     /// reached after [`Self::set_mode`] has reserved the strip and hidden the
     /// native taskbar.
@@ -522,152 +409,59 @@ impl LiveTaskbarWriter {
             eprintln!("openotch: refusing takeover without the safety gate and acknowledgement");
             return;
         }
-        let accent = self.accent_for(prefs.resolved);
-        let bar_width = self.bar_width;
-        let mut slot = self.overlay();
-        if let Some(overlay) = slot.as_ref() {
-            overlay.update(move |state, _| {
-                state.visibility = if prefs.auto_hide {
-                    bar::State::Peek
-                } else {
-                    bar::State::Shown
-                };
-                state.mode = prefs.mode;
-                state.theme = prefs.resolved;
-                state.layout = prefs.layout;
-                state.accent = accent;
-                state.flyout.close();
-                state.auto_hide = prefs.auto_hide;
-                state.search_bar = prefs.search_bar;
-                state.acrylic = prefs.acrylic;
-                state.bar_width = bar_width;
-            });
-            overlay.show();
+        let displays = self.displays();
+        if prefs.mode == openotch_shell::config::BarMode::Takeover
+            && let Some(reason) = self.takeover_refusal(displays.len())
+        {
+            eprintln!("openotch: {reason}");
             return;
         }
-
-        let (apps_tx, apps_rx) = match taskbar::spawn() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar app worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        let (shell_tx, shell_rx) = mpsc::channel();
-        install_bar_shell(shell_rx);
-        let (audio_tx, audio_rx) = match audio::AudioService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar audio worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        let (radios_tx, radios_rx) = match radios::RadioService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar radio worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        let (notifications_tx, notifications_rx) = match notifications::NotificationService::start()
-        {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar notification worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        let tray = bar::BarTray {
-            audio_tx,
-            radios_tx,
-            notifications_tx,
-            ..bar::BarTray::default()
-        };
-        let state = bar::BarState {
-            visibility: if prefs.auto_hide {
-                bar::State::Peek
-            } else {
-                bar::State::Shown
-            },
-            mode: prefs.mode,
-            theme: prefs.resolved,
-            layout: prefs.layout,
-            accent,
-            auto_hide: prefs.auto_hide,
-            search_bar: prefs.search_bar,
-            reduce_motion: prefs.reduce_motion,
-            acrylic: prefs.acrylic,
-            edge_inset: match prefs.resolved {
-                Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
-                Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
-            },
-            bar_width,
-            apps_tx,
-            shell_tx: Some(shell_tx),
-            tray,
-            ..bar::BarState::default()
-        };
-        // The bar never takes keys and only its marked regions take the pointer,
-        // so the desktop outside the bar stays click-through. The configured
-        // overlay is built inside the queued closure because its optional
-        // callbacks are not `Send`; only the plain options cross threads.
-        let options = OverlayOptions {
-            placement: Some(OverlayPlacement::Edge {
-                edge: ScreenEdge::Bottom,
-                margin: tokens::BAR_BOTTOM_MARGIN,
-                align: Align::Center,
-                inset: 0.0,
-            }),
-            display: self.display.clone(),
-            follow_pointer: self.follow_pointer,
-            input: OverlayInput::Regions,
-            keys: KeyPolicy::None,
-            exclude_from_capture: prefs.exclude_from_capture,
-            ..Default::default()
-        };
-        let acrylic = prefs.acrylic;
-        let bar_width = self.bar_width;
-        let overlay = self.app.overlay(move || {
-            let mut configured = OverlaySpec::new(
-                "OpenotchBar",
-                (bar_width, tokens::BAR_WINDOW_HEIGHT),
-                bar::view,
-            )
-            .options(options)
-            .release_gpu_when_hidden()
-            .poll(bar::poll);
-            // The acrylic opt-in is beta: Rune falls back to the measured glass
-            // tint when DWM does not support a system backdrop.
-            if acrylic {
-                configured = configured.window_backdrop(WindowBackdrop::Acrylic);
-            }
-            (configured, state)
-        });
-        if let Some(events) = apps_rx {
-            install_bar_apps(overlay.clone(), events);
-        }
-        if let Some(snapshots) = audio_rx {
-            install_bar_audio(overlay.clone(), snapshots);
-        }
-        if let Some(snapshots) = radios_rx {
-            install_bar_radios(overlay.clone(), snapshots);
-        }
-        if let Some(snapshots) = notifications_rx {
-            install_bar_notifications(overlay.clone(), snapshots);
-        }
-        overlay.show();
-        *slot = Some(overlay);
-        drop(slot);
+        self.bars().show(&displays, prefs);
         if prefs.reserve_space {
             self.spawn_reservation(true, None);
         }
     }
 
-    /// Close the overlay without touching the native taskbar.
+    /// Close every surface without touching the native taskbar.
     fn close_overlay(&self) {
-        if let Some(overlay) = self.overlay().take() {
-            overlay.close();
+        self.bars().close();
+    }
+
+    /// Keep the display list and the surfaces in step after a hot-plug, unplug,
+    /// move or primary switch. A second display ends a running takeover safely.
+    fn on_displays(self: &Arc<Self>, displays: &[Display]) {
+        *lock(&self.displays) = displays.to_vec();
+        let mut prefs = *self.prefs();
+        if prefs.mode == openotch_shell::config::BarMode::Off {
+            return;
         }
+        if prefs.mode == openotch_shell::config::BarMode::Takeover
+            && self.takeover_refusal(displays.len()).is_some()
+        {
+            eprintln!("openotch: a second display connected; leaving takeover for Augment");
+            self.gate().disable();
+            prefs.mode = openotch_shell::config::BarMode::Augment;
+            self.prefs().mode = prefs.mode;
+            self.bars().update_all(move |state| state.mode = prefs.mode);
+            // The verified restore is a Win32 call; keep it off the UI thread.
+            let writer = Arc::clone(self);
+            let spawned = std::thread::Builder::new()
+                .name(String::from("openotch-takeover-display"))
+                .spawn(move || {
+                    if taskbar::takeover::active()
+                        && let Err(error) = takeover_restore()
+                    {
+                        eprintln!(
+                            "openotch: could not leave takeover after a display change: {error}. Run `openotch --restore-taskbar`."
+                        );
+                    }
+                    writer.spawn_reservation(false, None);
+                });
+            if let Err(error) = spawned {
+                eprintln!("openotch: takeover display worker unavailable: {error}");
+            }
+        }
+        self.bars().sync(displays, prefs);
     }
 
     /// Reserve the bottom strip and hide the native taskbar, in that order.
@@ -753,9 +547,17 @@ impl TaskbarWriter for LiveTaskbarWriter {
         if previous == mode {
             return;
         }
-        if mode == BarMode::Takeover && !self.prefs().takeover_ack {
-            eprintln!("openotch: takeover needs an explicit acknowledgement; staying off");
-            return;
+        if mode == BarMode::Takeover {
+            let prefs = *self.prefs();
+            if !prefs.takeover_ack {
+                eprintln!("openotch: takeover needs an explicit acknowledgement; staying off");
+                return;
+            }
+            let displays = self.displays();
+            if let Some(reason) = self.takeover_refusal(displays.len()) {
+                eprintln!("openotch: {reason}");
+                return;
+            }
         }
         // Leaving takeover always restores the native taskbar before the surface
         // changes. A failed restore keeps the current mode and the bar visible.
@@ -792,42 +594,55 @@ impl TaskbarWriter for LiveTaskbarWriter {
     }
 
     fn set_theme(&self, _theme: BarTheme, resolved: Theme) {
-        self.prefs().resolved = resolved;
-        let accent = self.accent_for(resolved);
-        if let Some(overlay) = self.overlay().as_ref() {
-            overlay.update(move |state, _| {
-                state.theme = resolved;
-                state.accent = accent;
-            });
-        }
+        let accent = {
+            let mut prefs = self.prefs();
+            prefs.resolved = resolved;
+            bar_set::accent_for(&prefs)
+        };
+        self.bars().update_all(move |state| {
+            state.theme = resolved;
+            state.accent = accent;
+        });
     }
 
     fn set_auto_hide(&self, enabled: bool) {
         self.prefs().auto_hide = enabled;
-        if let Some(overlay) = self.overlay().as_ref() {
-            overlay.update(move |state, _| {
-                state.auto_hide = enabled;
-                if !enabled && state.visibility == bar::State::Peek {
-                    state.visibility = bar::State::Shown;
-                }
-            });
-        }
+        self.bars().update_all(move |state| {
+            state.auto_hide = enabled;
+            if !enabled && state.visibility == bar::State::Peek {
+                state.visibility = bar::State::Shown;
+            }
+        });
     }
 
     fn set_search_bar(&self, enabled: bool) {
         self.prefs().search_bar = enabled;
-        if let Some(overlay) = self.overlay().as_ref() {
-            overlay.update(move |state, _| state.search_bar = enabled);
-        }
+        self.bars()
+            .update_all(move |state| state.search_bar = enabled);
     }
 
     fn set_acrylic(&self, enabled: bool) {
         self.prefs().acrylic = enabled;
-        if let Some(overlay) = self.overlay().as_ref() {
-            overlay.update(move |state, _| {
-                state.acrylic = enabled;
-            });
-        }
+        self.bars().update_all(move |state| state.acrylic = enabled);
+    }
+
+    fn set_layout(&self, layout: TaskbarLayout) {
+        self.prefs().layout = layout;
+        self.bars().update_all(move |state| state.layout = layout);
+    }
+
+    fn set_all_displays(&self, enabled: bool) {
+        let prefs = {
+            let mut prefs = self.prefs();
+            prefs.all_displays = enabled;
+            *prefs
+        };
+        let displays = self.displays();
+        self.bars().set_all_displays(enabled, &displays, prefs);
+    }
+
+    fn set_takeover_ack(&self, ack: bool) {
+        self.prefs().takeover_ack = ack;
     }
 
     fn reserve(&self, enabled: bool, reply: Sender<Result<(), appbar::AppBarError>>) {
@@ -855,6 +670,13 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.prefs().mode = openotch_shell::config::BarMode::Off;
         self.gate().disable();
     }
+}
+
+/// Lock one mutex without panicking on poisoning.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Receive shape changes on a background thread and persist each one.
@@ -1111,6 +933,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
 fn live_window(
     display: &Display,
+    displays: &[Display],
     settings: Settings,
     open_settings: bool,
     secondary_target: Option<DisplayTarget>,
@@ -1132,9 +955,16 @@ fn live_window(
         DisplayChoice::FollowCursor => follow_target.clone(),
     };
     let follow_pointer = matches!(display_choice, DisplayChoice::FollowCursor);
-    // The bar shares the notch's display choice; the clone survives the notch
-    // overlay's move of its own target.
-    let bar_display = display_target.clone();
+    // The bar shares the notch's display choice when it is not on every display.
+    let preferred_display = match display_choice {
+        DisplayChoice::Primary | DisplayChoice::FollowCursor => displays
+            .iter()
+            .find(|display| display.primary)
+            .or_else(|| displays.first()),
+        DisplayChoice::Secondary => displays.iter().find(|display| !display.primary),
+    }
+    .or(Some(display));
+    let preferred_key = preferred_display.map(DisplayKey::from_display);
 
     // A saved mode is a preference, not permission: only an acknowledged
     // Takeover plus the deliberate `--takeover` flag may hide the native bar.
@@ -1310,25 +1140,30 @@ fn live_window(
         bottom: display.position.1.saturating_add(display.size.1 as i32),
         dpi: (display.scale * 96.0).round() as u32,
     };
-    let bar_width = if bar_monitor.dpi >= 48 {
-        (bar_monitor.right - bar_monitor.left) as f32 * 96.0 / bar_monitor.dpi as f32
-    } else {
-        tokens::BAR_WIDTH
-    }
-    .max(tokens::BAR_WIDTH);
     let taskbar = Arc::new(LiveTaskbarWriter::new(
         app.handle(),
-        bar_display,
+        displays.to_vec(),
+        preferred_key,
         follow_pointer,
         bar_monitor,
-        bar_width,
         accent_color,
         &settings,
     ));
+    // Hot-plug and primary changes arrive on the UI thread with the updated
+    // list; the writer reconciles surfaces without a per-frame query.
+    let bar_for_displays = Arc::clone(&taskbar);
+    app = app.on_displays(move |_event, displays| bar_for_displays.on_displays(displays));
     // Startup: a saved Augment is the safe default and opens without touching
     // the native taskbar. Takeover only runs when the deliberate flag planned
-    // it; a saved Takeover without the flag leaves the bar off.
-    let startup_mode = if launch.take_over {
+    // it; a saved Takeover without the flag leaves the bar off. A multi-display
+    // machine refuses takeover with the reason on stderr and stays off.
+    let take_over = launch.take_over && displays.len() <= 1;
+    if launch.take_over && !take_over {
+        eprintln!(
+            "openotch: takeover is single-display only in this build; the native taskbar stays visible"
+        );
+    }
+    let startup_mode = if take_over {
         openotch_shell::config::BarMode::Takeover
     } else if settings.taskbar_mode == openotch_shell::config::BarMode::Augment {
         openotch_shell::config::BarMode::Augment

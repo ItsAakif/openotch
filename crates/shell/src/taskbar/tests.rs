@@ -578,6 +578,47 @@ fn the_overflow_button_opens_the_extra_apps_and_never_scrolls() {
 }
 
 #[test]
+fn the_roster_filters_to_the_display_and_keeps_pinned_apps_everywhere() {
+    let mut apps = BarApps::fixture();
+    apps.snapshot.apps[0].windows[0].monitor = String::from("\\\\.\\display2");
+    let filtered = apps.filtered("\\\\.\\display2");
+    let names: Vec<&str> = filtered
+        .snapshot
+        .apps
+        .iter()
+        .map(|app| app.name.as_str())
+        .collect();
+    assert!(names.contains(&"File Explorer"), "the moved window appears");
+    assert!(
+        names.contains(&"Notepad"),
+        "a pinned app appears everywhere"
+    );
+    assert!(
+        names.contains(&"Media Player"),
+        "the second pinned app appears everywhere"
+    );
+    assert!(
+        !names.contains(&"Windows Terminal"),
+        "a window on another display is omitted"
+    );
+}
+
+#[test]
+fn a_secondary_bar_omits_the_tray_targets() {
+    let mut state = bar(Theme::Material);
+    state.is_primary = false;
+    state.display = String::from("\\\\.\\display2");
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(rt.find("bar-start").is_some(), "the app bar still draws");
+    assert!(
+        rt.find("bar-wifi").is_none(),
+        "the secondary surface owns no tray workers or indicators"
+    );
+    assert!(rt.find("bar-clock-target").is_none());
+}
+
+#[test]
 fn tray_and_clock_targets_request_the_real_windows_surfaces() {
     let (tx, rx) = mpsc::channel();
     let mut state = bar(Theme::Material);

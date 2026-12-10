@@ -479,8 +479,11 @@ pub(super) struct RailStyle {
     pub dot: bool,
     /// Whether the selected target shows the Nothing three-dot underline.
     pub underline: bool,
-    /// The theme's press and hover curve.
+    /// The theme's press and hover curve for a tab.
     pub motion: openotch_ui::rune::Curve,
+    /// The gear's hover and press curve. It stays on the shared snappy curve
+    /// for iOS, Haze and Nothing, and takes the Material effects spring.
+    pub gear_motion: openotch_ui::rune::Curve,
     /// The label under the glyph, or `None` for the icon-only iOS rail.
     pub label: Option<TextStyle>,
 }
@@ -678,7 +681,7 @@ fn rail_gear(
         .radius(style.radius)
         .fill(tokens::TRANSPARENT)
         .hover(style.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .hover_motion(style.gear_motion, style.gear_motion)
         .center()
         .role("button")
         .label_static("Open settings")
@@ -689,7 +692,7 @@ fn rail_gear(
                 window.focus();
             }
         })
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_motion(style.gear_motion, style.gear_motion)
         .press_scale(tokens::PRESS_SCALE)
         .child(content)
 }
@@ -718,6 +721,7 @@ fn ios_rail(state: &NotchState) -> El {
         dot: true,
         underline: false,
         motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        gear_motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
         label: None,
     };
     shared_rail(
@@ -742,12 +746,13 @@ pub(super) fn material_rail(state: &NotchState) -> El {
         glyph: tokens::MATERIAL_ICON_SIZE,
         radius: tokens::MATERIAL_RAIL_HEIGHT / 2.0,
         idle: theme.outline_secondary,
-        selected_text: theme.on_selected,
-        selected_fill: theme.accent,
-        hover: theme.hover,
+        selected_text: theme.on_rail_selected,
+        selected_fill: theme.rail_selected,
+        hover: theme.outline.alpha(tokens::MATERIAL_STATE_HOVER),
         dot: false,
         underline: false,
-        motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        motion: openotch_ui::rune::Curve::Spring(tokens::M3E_EFFECTS_FAST),
+        gear_motion: openotch_ui::rune::Curve::Spring(tokens::M3E_EFFECTS_FAST),
         label: Some(tokens::MATERIAL_NAV_LABEL_TEXT),
     };
     shared_rail(
@@ -778,6 +783,7 @@ pub(super) fn nothing_rail(state: &NotchState) -> El {
         dot: false,
         underline: true,
         motion: tokens::NOTHING_FADE,
+        gear_motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
         label: Some(tokens::NOTHING_NAV_LABEL_TEXT),
     };
     shared_rail(
@@ -809,6 +815,7 @@ pub(super) fn haze_rail(state: &NotchState) -> El {
         dot: false,
         underline: false,
         motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
+        gear_motion: openotch_ui::rune::Curve::Spring(motion::SNAPPY),
         label: Some(tokens::HAZE_NAV_LABEL_TEXT),
     };
     shared_rail(

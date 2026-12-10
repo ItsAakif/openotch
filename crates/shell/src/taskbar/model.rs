@@ -36,6 +36,26 @@ pub struct BarApps {
 }
 
 impl BarApps {
+    /// The roster filtered to one display, with the same pinned-first rules.
+    ///
+    /// A pinned app appears on every display. A running app appears only where
+    /// it owns a window; its window list is narrowed to that display so a press
+    /// activates a window on the bar's own monitor. An empty `monitor_name`
+    /// keeps the whole fixture, which is what the headless scenes use.
+    #[must_use]
+    pub fn filtered(&self, monitor_name: &str) -> Self {
+        let mut filtered = self.clone();
+        filtered.apply(self.filtered_snapshot(monitor_name));
+        filtered
+    }
+
+    /// The snapshot form of [`Self::filtered`], for a fan-out worker that must
+    /// upload the icons later on the UI thread.
+    #[must_use]
+    pub fn filtered_snapshot(&self, monitor_name: &str) -> AppsSnapshot {
+        filter_snapshot(&self.snapshot, monitor_name)
+    }
+
     /// Replace the roster and upload its icons once on the UI thread.
     pub fn apply(&mut self, snapshot: AppsSnapshot) {
         self.error = snapshot.unavailable.clone();
@@ -201,6 +221,27 @@ impl BarApps {
     pub fn foreground(&self) -> Option<usize> {
         self.snapshot.apps.iter().position(|app| app.foreground)
     }
+}
+
+/// Keep the pinned apps and the apps that own a window on `monitor_name`.
+///
+/// The monitor names in the snapshot are already lowercased Windows device
+/// names; an empty filter keeps the whole roster for deterministic scenes.
+#[must_use]
+pub fn filter_snapshot(snapshot: &AppsSnapshot, monitor_name: &str) -> AppsSnapshot {
+    let mut filtered = snapshot.clone();
+    if monitor_name.is_empty() {
+        return filtered;
+    }
+    filtered.apps.retain_mut(|app| {
+        if app.pinned {
+            return true;
+        }
+        app.windows
+            .retain(|window| window.monitor.eq_ignore_ascii_case(monitor_name));
+        !app.windows.is_empty()
+    });
+    filtered
 }
 
 /// The right-click menu's press point in window points.
