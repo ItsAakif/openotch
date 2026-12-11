@@ -101,7 +101,7 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
 /// The bottom inset the current theme leaves under the body.
 fn edge_inset(theme: Theme) -> f32 {
     match theme {
-        Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
 }
@@ -977,7 +977,12 @@ mod tests {
             .expect("the secondary surface is placed");
         assert_eq!(
             (primary.x, primary.y, primary.width, primary.height),
-            (0.0, 915.0, 1920.0, tokens::BAR_WINDOW_HEIGHT)
+            (
+                0.0,
+                1080.0 - tokens::BAR_WINDOW_HEIGHT,
+                1920.0,
+                tokens::BAR_WINDOW_HEIGHT
+            )
         );
         assert_eq!(primary.bottom(), 1080.0);
         // The 1.25 scale display is 2048 x 1152 logical points; the same

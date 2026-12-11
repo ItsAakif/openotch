@@ -694,6 +694,7 @@ fn taskbar_page_has_the_replace_rows() {
         "taskbar-theme-material",
         "taskbar-theme-haze",
         "taskbar-theme-nothing",
+        "taskbar-theme-macos",
         "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
         "taskbar-search-bar-toggle",

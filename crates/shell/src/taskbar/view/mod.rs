@@ -1,4 +1,4 @@
-//! The shared bar view and the four theme bodies.
+//! The shared bar view and the five theme bodies.
 //!
 //! The view is pure: it reads `BarState` and returns an element tree. Only the
 //! app targets, the system targets and the bar body are hit regions; the rest
@@ -25,6 +25,7 @@ use super::{BarState, ShellAction};
 
 mod haze;
 mod ios;
+mod macos;
 mod material;
 mod nothing;
 
@@ -44,6 +45,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         Theme::Material => material::body(state, &bar),
         Theme::Haze => haze::body(state, &bar),
         Theme::Nthing => nothing::body(state, &bar),
+        Theme::Macos => macos::body(state, &bar, native_material),
     };
     // Auto-hide slides the whole body below the bottom edge and leaves a thin
     // bottom-edge trigger. The body and the trigger share the same step path, so
@@ -55,7 +57,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         bar.height,
         state.edge_inset,
     );
-    let leave_delay = if state.theme == Theme::Ios {
+    let leave_delay = if matches!(state.theme, Theme::Ios | Theme::Macos) {
         Duration::from_millis(tokens::BAR_IOS_AUTO_HIDE_MS)
     } else {
         Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
@@ -315,6 +317,17 @@ pub(super) struct BarGlyphs {
 pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
     match theme {
         Theme::Ios => BarGlyphs {
+            start: &icons::WINDOWS,
+            search: &icons::SEARCH,
+            wifi: &icons_ios::WIFI_ICON,
+            volume_up: &icons_ios::VOLUME_UP_ICON,
+            volume_down: &icons_ios::VOLUME_DOWN_ICON,
+            mute: &icons_ios::MUTE_ICON,
+            battery: &icons_ios::BATTERY_ICON,
+            battery_charging: &icons_ios::BATTERY_CHARGING_ICON,
+            bell: &icons_ios::BELL_ICON,
+        },
+        Theme::Macos => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
             wifi: &icons_ios::WIFI_ICON,
@@ -1106,6 +1119,16 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
                 target = target.child(state_dot(
                     tokens::BAR_DOT,
                     bar.text_secondary,
+                    width,
+                    height,
+                ));
+            }
+        }
+        Theme::Macos => {
+            if entry.running || entry.foreground {
+                target = target.child(state_dot(
+                    tokens::BAR_MACOS_DOT_WIDTH,
+                    bar.live,
                     width,
                     height,
                 ));

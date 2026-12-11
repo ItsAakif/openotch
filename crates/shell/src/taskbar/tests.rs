@@ -99,7 +99,13 @@ fn pinned_apps_come_first_and_the_fixture_is_deterministic() {
 
 #[test]
 fn every_theme_draws_the_same_ordered_targets() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [
+        Theme::Ios,
+        Theme::Material,
+        Theme::Haze,
+        Theme::Nthing,
+        Theme::Macos,
+    ] {
         let expected = ThemeTokens::for_theme(theme).bar();
         let state = bar(theme);
         let (visible, _) = super::view::app_plan(&state);
@@ -111,10 +117,14 @@ fn every_theme_draws_the_same_ordered_targets() {
             .into_iter()
             .find(|element| element.key.as_deref() == Some("bar-body"))
             .unwrap_or_else(|| panic!("{theme:?} must draw a body"));
+        let expected_height = if theme == Theme::Macos {
+            tokens::BAR_MAX_HEIGHT
+        } else {
+            expected.height
+        };
         assert!(
-            (body.rect[3] - expected.height).abs() < 0.6,
-            "{theme:?} body must be {} pt, got {:?}",
-            expected.height,
+            (body.rect[3] - expected_height).abs() < 0.6,
+            "{theme:?} body must be {expected_height} pt, got {:?}",
             body.rect
         );
 
@@ -491,6 +501,13 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-material",
             "taskbar-haze",
             "taskbar-nothing",
+            "taskbar-macos",
+            "taskbar-macos-hover-peak",
+            "taskbar-macos-hover-edge",
+            "taskbar-macos-running",
+            "taskbar-macos-multi-window",
+            "taskbar-macos-minimized",
+            "taskbar-macos-launch",
             "taskbar-overflow"
         ]
     );
@@ -506,7 +523,7 @@ fn every_bar_scene_is_named_and_deterministic() {
         assert_eq!(first.clock_label, "9:41");
         if first.visibility != State::Off {
             let expected_inset = match first.theme {
-                Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+                Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
                 Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
             };
             assert_eq!(first.edge_inset, expected_inset);
@@ -600,6 +617,31 @@ fn the_roster_filters_to_the_display_and_keeps_pinned_apps_everywhere() {
     assert!(
         !names.contains(&"Windows Terminal"),
         "a window on another display is omitted"
+    );
+}
+
+#[test]
+fn macos_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
+    let mut state = bar(Theme::Macos);
+    let pitch = tokens::BAR_MACOS_TILE + tokens::BAR_MACOS_GAP;
+    state.pointer_x = Some(pitch + tokens::BAR_MACOS_TILE / 2.0);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(rt.find("bar-macos-apps").is_some(), "the shared-edge strip");
+    assert!(rt.find("bar-macos-separator").is_some(), "one separator");
+    assert!(rt.find("bar-start").is_none(), "the dock has no Start");
+    assert!(rt.find("bar-wifi").is_none(), "the dock has no tray");
+    for index in 0..6 {
+        assert!(
+            rt.find(&format!("bar-app-{index}")).is_some(),
+            "the dock draws app {index}"
+        );
+    }
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Media Player")),
+        "the hovered app name sits above the peak"
     );
 }
 

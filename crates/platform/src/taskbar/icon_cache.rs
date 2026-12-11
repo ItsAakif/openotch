@@ -16,12 +16,14 @@ use super::icons::{IconSource, extract};
 
 /// Maximum cached icons.
 const MAX_ENTRIES: usize = 64;
-/// Maximum cached RGBA bytes, about four 64 px icons per app for 64 apps.
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum cached RGBA bytes: about thirty 256 px icons, or four 256 px icons
+/// for each of sixteen roster slots.
+const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// On-disk header magic: "OTIC" (Openotch icon cache).
 const MAGIC: [u8; 4] = *b"OTIC";
-/// On-disk header version.
-const VERSION: u32 = 1;
+/// On-disk header version. Version 2 invalidates 64 px entries from the first
+/// taskbar build so a magnified dock never reads a smaller cached icon.
+const VERSION: u32 = 2;
 /// Header length: magic, version, width, height, stamp.
 const HEADER: usize = 4 + 4 + 4 + 4 + 8;
 

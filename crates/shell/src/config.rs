@@ -65,7 +65,7 @@ pub enum AccentSource {
 ///
 /// `FollowNotch` is the default: the bar takes the notch's current shell, so a
 /// user who never opens the bar settings gets the same identity in both
-/// surfaces. The four explicit choices survive a notch theme change.
+/// surfaces. The five explicit choices survive a notch theme change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BarTheme {
     /// The bar follows the notch's shell.
@@ -79,6 +79,8 @@ pub enum BarTheme {
     Ios,
     /// The monochrome Nthing chips.
     Nthing,
+    /// The macOS Dock: one painted-glass floor with warped magnification.
+    Macos,
 }
 
 impl serde::Serialize for BarTheme {
@@ -100,6 +102,7 @@ impl BarTheme {
             Self::Haze => "haze",
             Self::Ios => "ios",
             Self::Nthing => "nthing",
+            Self::Macos => "macos",
         }
     }
 
@@ -112,6 +115,7 @@ impl BarTheme {
             Self::Haze => Theme::Haze,
             Self::Ios => Theme::Ios,
             Self::Nthing => Theme::Nthing,
+            Self::Macos => Theme::Macos,
         }
     }
 }
@@ -246,7 +250,7 @@ pub struct Settings {
     /// Whether the user acknowledged the takeover safety gate.
     #[serde(default)]
     pub takeover_ack: bool,
-    /// Which of the four bar themes draws, or the notch's shell.
+    /// Which of the five bar themes draws, or the notch's shell.
     #[serde(default, deserialize_with = "deserialize_bar_theme")]
     pub taskbar_theme: BarTheme,
     /// How Start, Search, the apps and the tray are arranged.
@@ -348,7 +352,7 @@ impl Settings {
     /// so an old `surface` value still loads without changing the file shape.
     #[must_use]
     pub fn effective_surface(&self) -> Surface {
-        if self.theme == Theme::Ios {
+        if matches!(self.theme, Theme::Ios | Theme::Macos) {
             Surface::Glass
         } else {
             self.surface
@@ -591,6 +595,7 @@ mod theme_serde {
             Some("material") => Theme::Material,
             Some("haze") => Theme::Haze,
             Some("nthing") | Some("nothing") => Theme::Nthing,
+            Some("macos") => Theme::Macos,
             Some("ios") | None => Theme::Ios,
             Some(_) => Theme::Ios,
         })
@@ -610,6 +615,7 @@ where
         Some("haze") => BarTheme::Haze,
         Some("ios") => BarTheme::Ios,
         Some("nthing") | Some("nothing") => BarTheme::Nthing,
+        Some("macos") => BarTheme::Macos,
         Some("follow") | None => BarTheme::FollowNotch,
         Some(_) => BarTheme::FollowNotch,
     })
@@ -887,6 +893,7 @@ mod tests {
             (Theme::Material, "material"),
             (Theme::Haze, "haze"),
             (Theme::Nthing, "nthing"),
+            (Theme::Macos, "macos"),
         ] {
             let settings = Settings {
                 theme,
@@ -1130,6 +1137,7 @@ mod tests {
             (BarTheme::Haze, "haze", Theme::Haze),
             (BarTheme::Ios, "ios", Theme::Ios),
             (BarTheme::Nthing, "nthing", Theme::Nthing),
+            (BarTheme::Macos, "macos", Theme::Macos),
         ] {
             let settings = Settings {
                 taskbar_mode: BarMode::Takeover,

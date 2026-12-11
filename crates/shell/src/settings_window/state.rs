@@ -434,7 +434,7 @@ impl SettingsWindowState {
     /// Material shell. Old files keep their `surface` value on disk, so the field
     /// still deserialises harmlessly, but iOS never shows Black or Graphite.
     pub fn effective_surface(&self) -> Surface {
-        if self.theme == Theme::Ios {
+        if matches!(self.theme, Theme::Ios | Theme::Macos) {
             Surface::Glass
         } else {
             self.surface
@@ -535,7 +535,7 @@ impl SettingsWindowState {
             return false;
         }
         self.theme = theme;
-        if theme == Theme::Ios {
+        if matches!(theme, Theme::Ios | Theme::Macos) {
             self.surface = Surface::Glass;
         }
         let surface = self.effective_surface();

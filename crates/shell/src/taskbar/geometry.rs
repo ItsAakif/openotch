@@ -425,6 +425,132 @@ pub fn magnify(distance: f32, tile: f32, max_scale: f32) -> f32 {
     1.0 + (max_scale - 1.0) * 0.5 * (1.0 + (std::f32::consts::PI * t).cos())
 }
 
+/// The measured macOS Dock anatomy.
+///
+/// The values are DIPs normalised from the Tahoe 2x reference. The floor is a
+/// rounded rect, not a capsule; the artwork is 80.5% of the tile with continuous
+/// corners; the magnification is a shared-edge warped ruler.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DockMetrics {
+    /// Resting tile edge.
+    pub tile: f32,
+    /// Program artwork edge.
+    pub artwork: f32,
+    /// Artwork corner radius (continuous).
+    pub artwork_radius: f32,
+    /// Gap between two resting tiles.
+    pub gap: f32,
+    /// Floor bottom to artwork bottom.
+    pub pad: f32,
+    /// Leading/trailing floor pad.
+    pub side_pad: f32,
+    /// Floor height.
+    pub floor_height: f32,
+    /// Floor corner radius.
+    pub floor_radius: f32,
+    /// Separator line thickness.
+    pub separator_width: f32,
+    /// Separator line height.
+    pub separator_height: f32,
+    /// Extra horizontal room the separator owns.
+    pub separator_extra: f32,
+    /// Running-dot width.
+    pub dot_width: f32,
+    /// Running-dot height.
+    pub dot_height: f32,
+    /// Artwork bottom to dot centre.
+    pub dot_offset: f32,
+    /// Peak artwork edge (`largesize`).
+    pub peak: f32,
+    /// Warped-ruler half width `W`.
+    pub influence: f32,
+}
+
+impl DockMetrics {
+    /// The width one resting tile and its following gap occupy.
+    #[must_use]
+    pub fn pitch(self) -> f32 {
+        non_negative(self.tile) + non_negative(self.gap)
+    }
+
+    /// The full rest width of the separator slot: its line plus the extra room.
+    #[must_use]
+    pub fn separator_slot(self) -> f32 {
+        non_negative(self.separator_width) + non_negative(self.separator_extra)
+    }
+
+    /// The artwork's bottom inset inside the resting tile.
+    ///
+    /// The resting tile is centred in the floor, and the artwork is centred in
+    /// the tile, so `pad` is the bottom inset used by every magnified icon.
+    #[must_use]
+    pub fn artwork_bottom_inset(self) -> f32 {
+        let floor = non_negative(self.floor_height);
+        let tile = non_negative(self.tile).min(floor);
+        (floor - tile) / 2.0 + (tile - non_negative(self.artwork).min(tile)) / 2.0
+    }
+}
+
+/// The macOS Dock warped-ruler edge map.
+///
+/// `distance` is measured from the pointer in resting space. The reference
+/// sinusoid has local scale exactly `peak / tile` at the pointer and exactly
+/// `1` at `influence`; beyond the band it continues as a constant outward
+/// shift. The map is therefore odd, continuous, monotonic, and far tile widths
+/// are exactly the resting pitch. Applying the map to every tile edge makes
+/// adjacent tiles share an edge, so no gap can open as the pointer moves.
+#[must_use]
+pub fn dock_warp(distance: f32, metrics: &DockMetrics) -> f32 {
+    let tile = non_negative(metrics.tile);
+    let influence = non_negative(metrics.influence);
+    let peak = non_negative(metrics.peak);
+    if !distance.is_finite() || tile <= 0.0 || influence <= 0.0 || peak <= tile {
+        return if distance.is_finite() { distance } else { 0.0 };
+    }
+    let shift = (peak - tile) / tile * (2.0 * influence / std::f32::consts::PI);
+    if distance.abs() >= influence {
+        return distance + shift.copysign(distance);
+    }
+    distance + shift * (std::f32::consts::PI * distance / (2.0 * influence)).sin()
+}
+
+/// The warped width of a rest-space span `left..right` around the pointer.
+#[must_use]
+pub fn dock_span(left: f32, right: f32, metrics: &DockMetrics) -> f32 {
+    let warp_left = dock_warp(left, metrics);
+    let warp_right = dock_warp(right, metrics);
+    (warp_right - warp_left).max(0.0)
+}
+
+/// The warped width of one tile at rest-space `left`, relative to the pointer.
+#[must_use]
+pub fn dock_tile_width(metrics: &DockMetrics, left: f32, pointer: f32) -> f32 {
+    let tile = non_negative(metrics.tile);
+    dock_span(left - pointer, left + tile - pointer, metrics)
+}
+
+/// A tile edge in pointer-local display space.
+#[must_use]
+pub fn dock_edge(metrics: &DockMetrics, rest: f32, pointer: f32) -> f32 {
+    pointer + dock_warp(rest - pointer, metrics)
+}
+
+/// The peak tile width: the warped span of one tile centred on the pointer.
+#[must_use]
+pub fn dock_peak_width(metrics: &DockMetrics) -> f32 {
+    let half = non_negative(metrics.tile) / 2.0;
+    dock_span(-half, half, metrics)
+}
+
+/// The vertical lift of a launch bounce at normalised `phase` (`0..=1`).
+#[must_use]
+pub fn dock_bounce_offset(phase: f32, height: f32) -> f32 {
+    if !phase.is_finite() || !height.is_finite() || phase <= 0.0 || phase >= 1.0 {
+        return 0.0;
+    }
+    (std::f32::consts::PI * phase).sin() * non_negative(height)
+}
+
 /// Clamp a rectangle to finite, non-negative values.
 fn sanitize(rect: Rect) -> Rect {
     Rect {

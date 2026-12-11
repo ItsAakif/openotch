@@ -28,6 +28,27 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
             ("taskbar-nothing", |state| scene(state, Theme::Nthing)),
+            ("taskbar-macos", |state| {
+                macos_scene(state, MacosScene::Rest)
+            }),
+            ("taskbar-macos-hover-peak", |state| {
+                macos_scene(state, MacosScene::HoverPeak)
+            }),
+            ("taskbar-macos-hover-edge", |state| {
+                macos_scene(state, MacosScene::HoverEdge)
+            }),
+            ("taskbar-macos-running", |state| {
+                macos_scene(state, MacosScene::Running)
+            }),
+            ("taskbar-macos-multi-window", |state| {
+                macos_scene(state, MacosScene::MultiWindow)
+            }),
+            ("taskbar-macos-minimized", |state| {
+                macos_scene(state, MacosScene::Minimized)
+            }),
+            ("taskbar-macos-launch", |state| {
+                macos_scene(state, MacosScene::Launch)
+            }),
             ("taskbar-overflow", overflow_scene),
         ],
         ..AppSpec::new(
@@ -53,6 +74,7 @@ fn scene(state: &mut BarState, theme: Theme) {
         Theme::Haze => tokens::HAZE_ACCENT,
         Theme::Material => tokens::MATERIAL_SECONDARY,
         Theme::Ios => tokens::ACCENT_CYAN,
+        Theme::Macos => tokens::ACCENT_CYAN,
     };
     state.apps = BarApps::fixture();
     state.tray = BarTray::fixture();
@@ -65,13 +87,67 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.clock_hhmm = u16::MAX;
     state.hovered = None;
     state.pointer_x = None;
+    state.dock_bounce = None;
     state.notice = None;
+}
+
+/// The macOS Dock states that need a different fixture or pointer.
+#[derive(Clone, Copy)]
+enum MacosScene {
+    Rest,
+    HoverPeak,
+    HoverEdge,
+    Running,
+    MultiWindow,
+    Minimized,
+    Launch,
+}
+
+/// One deterministic macOS Dock scene.
+fn macos_scene(state: &mut BarState, kind: MacosScene) {
+    scene(state, Theme::Macos);
+    let pitch = tokens::BAR_MACOS_TILE + tokens::BAR_MACOS_GAP;
+    match kind {
+        MacosScene::Rest => {}
+        MacosScene::HoverPeak => {
+            state.pointer_x = Some(pitch + tokens::BAR_MACOS_TILE / 2.0);
+        }
+        MacosScene::HoverEdge => {
+            state.pointer_x = Some(0.0);
+        }
+        MacosScene::Running => {
+            for app in &mut state.apps.snapshot.apps {
+                app.running = true;
+                app.foreground = false;
+            }
+        }
+        MacosScene::MultiWindow => {
+            if let Some(app) = state.apps.snapshot.apps.get_mut(1) {
+                app.windows.push(openotch_platform::taskbar::AppWindow {
+                    hwnd: 108,
+                    title: String::from("Second Notepad"),
+                    monitor: String::from("\\\\.\\display1"),
+                    minimized: false,
+                });
+            }
+        }
+        MacosScene::Minimized => {
+            for app in &mut state.apps.snapshot.apps {
+                for window in &mut app.windows {
+                    window.minimized = true;
+                }
+            }
+        }
+        MacosScene::Launch => {
+            state.dock_bounce = Some((1, 0.5));
+        }
+    }
 }
 
 /// The bottom margin a capsule theme leaves below its body.
 fn theme_bottom_margin(theme: Theme) -> f32 {
     match theme {
-        Theme::Ios | Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
 }

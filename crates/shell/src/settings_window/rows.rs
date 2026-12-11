@@ -763,6 +763,12 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                     selected: state.taskbar_theme == BarTheme::Nthing,
                     enabled: true,
                 },
+                components::Segment {
+                    key: "taskbar-theme-macos",
+                    label: "macOS",
+                    selected: state.taskbar_theme == BarTheme::Macos,
+                    enabled: true,
+                },
             ],
             |s: &mut SettingsWindowState, index| {
                 s.set_taskbar_theme(match index {
@@ -770,7 +776,8 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                     1 => BarTheme::Ios,
                     2 => BarTheme::Material,
                     3 => BarTheme::Haze,
-                    _ => BarTheme::Nthing,
+                    4 => BarTheme::Nthing,
+                    _ => BarTheme::Macos,
                 });
             },
         ),

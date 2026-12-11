@@ -4,7 +4,8 @@
 //! hidden behind the safety watchdog and this slice draws the visible bar. The
 //! dev-only `Augment` mode exists for local verification and is never selected
 //! by the normal UI. This slice owns the bar's one visibility state machine, its
-//! pinned-first app model, four theme views (iOS, Material, Haze and Nothing),
+//! pinned-first app model, five theme views (iOS, Material, Haze, Nothing and
+//! the macOS Dock),
 //! the deterministic snapshot scenes and the minute clock. The view is pure: it
 //! reads state and returns an element tree with no I/O and no Win32 call.
 //! Activation is a short worker command, exactly as the panel's Apps tab does
@@ -73,7 +74,7 @@ pub struct BarState {
     /// Which bar mode the surface belongs to: off, dev-only second bar, or the
     /// replacement.
     pub mode: BarMode,
-    /// Which of the four theme views draws the bar.
+    /// Which of the five theme views draws the bar.
     pub theme: Theme,
     /// Whether Start, Search and the apps share one centred cluster or split.
     pub layout: TaskbarLayout,
@@ -117,6 +118,10 @@ pub struct BarState {
     /// The dock uses this one value to compute every tile's cosine scale, so a
     /// paint-only icon never owns a per-tile hit region.
     pub pointer_x: Option<f32>,
+    /// The macOS Dock launch bounce: the app index and its normalised phase.
+    ///
+    /// A bounce is a paint offset only; it arms no idle tick when `None`.
+    pub dock_bounce: Option<(usize, f32)>,
     /// The last honest failure shown by the view.
     pub notice: Option<String>,
     /// Space below the body inside the window. The live Edge overlay supplies
@@ -160,6 +165,7 @@ impl Default for BarState {
             clock_hhmm: u16::MAX,
             hovered: None,
             pointer_x: None,
+            dock_bounce: None,
             notice: None,
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
@@ -218,6 +224,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.tray.requested = false;
         state.hovered = None;
         state.pointer_x = None;
+        state.dock_bounce = None;
         state.menu = None;
         state.flyout.close();
         return false;

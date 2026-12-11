@@ -24,6 +24,10 @@ pub enum Theme {
     ///
     /// The layout is today's Material shell until the skin lands.
     Nthing,
+    /// The macOS Dock: one painted-glass floor, 56.5 pt tiles and a warped
+    /// ruler that grows artwork upward. It is selectable as a bar theme; the
+    /// notch panel keeps the iOS reading path.
+    Macos,
 }
 
 impl Theme {
@@ -35,6 +39,7 @@ impl Theme {
             Theme::Material => "material",
             Theme::Haze => "haze",
             Theme::Nthing => "nthing",
+            Theme::Macos => "macos",
         }
     }
 
@@ -42,7 +47,7 @@ impl Theme {
     ///
     /// iOS keeps a fixed glass identity, so its accent controls stay disabled.
     /// Nothing lets the accent picker drive its single live red; it ignores the
-    /// dynamic surface tint.
+    /// dynamic surface tint. The macOS Dock also keeps its fixed white/mono ink.
     #[must_use]
     pub const fn uses_accent_controls(self) -> bool {
         matches!(self, Theme::Material | Theme::Haze | Theme::Nthing)
@@ -50,8 +55,9 @@ impl Theme {
 
     /// Whether this shell can lift its body with the dynamic secondary tint.
     ///
-    /// Material and Haze own a tonal body. iOS keeps measured glass and Nothing
-    /// keeps its monochrome page, so both ignore the persisted dynamic flag.
+    /// Material and Haze own a tonal body. iOS keeps measured glass, Nothing
+    /// keeps its monochrome page, and the macOS Dock keeps its fixed glass, so
+    /// none of them take the persisted dynamic flag.
     #[must_use]
     pub const fn uses_dynamic_color(self) -> bool {
         matches!(self, Theme::Material | Theme::Haze)
@@ -69,6 +75,9 @@ pub enum IconSet {
     Haze,
     /// The monochrome Nothing glyphs in `icons_nothing`.
     Nothing,
+    /// The macOS Dock keeps the iOS line glyphs in `icons_ios` for its panel
+    /// path, while its bar tokens describe the dock floor.
+    Macos,
 }
 
 /// The type scale a theme's surface uses.
@@ -159,7 +168,7 @@ pub struct ThemeTokens {
 
 /// The measured values the floating bottom bar renders with.
 ///
-/// One value per theme keeps the four bar anatomies on the same token path:
+/// One value per theme keeps the five bar anatomies on the same token path:
 /// the view reads heights, radii, fills and type from here instead of matching
 /// the theme at every element. Glass describes a tint-and-rim body, not a blur;
 /// acrylic is an explicit opt-in on top.
@@ -358,6 +367,37 @@ impl BarTokens {
                 clock_text: tokens::BAR_NOTHING_CLOCK_TEXT,
                 label_text: tokens::BAR_NOTHING_LABEL_TEXT,
             },
+            IconSet::Macos => Self {
+                height: tokens::BAR_MACOS_HEIGHT,
+                radius: tokens::BAR_MACOS_FLOOR_RADIUS,
+                icon_size: tokens::BAR_MACOS_ARTWORK,
+                tile_size: tokens::BAR_MACOS_TILE,
+                button_height: tokens::BAR_MACOS_TILE,
+                tile_radius: tokens::BAR_MACOS_ARTWORK_RADIUS,
+                padding: tokens::BAR_MACOS_SIDE_PAD,
+                gap: tokens::BAR_MACOS_GAP,
+                width: tokens::BAR_WIDTH,
+                body: tokens::BAR_MACOS_FLOOR_BOTTOM,
+                rim: tokens::BAR_MACOS_RIM_TOP,
+                segment: tokens::BAR_MACOS_FLOOR_TOP,
+                chip: tokens::BAR_MACOS_FLOOR_TOP,
+                hover: tokens::TRANSPARENT,
+                text: tokens::TEXT_PRIMARY,
+                text_secondary: tokens::TEXT_SECONDARY,
+                on_accent: tokens::TEXT_PRIMARY,
+                accent: tokens.accent,
+                live: tokens::BAR_MACOS_DOT,
+                tile_tints: tokens::BAR_TILE_TINTS,
+                glass: true,
+                grain: false,
+                monochrome: false,
+                shadow: tokens::BAR_MACOS_SHADOW,
+                hover_motion: rune::tok::motion::INSTANT,
+                press_motion: rune::tok::motion::SNAPPY,
+                magnify_motion: rune::tok::motion::SNAPPY,
+                clock_text: tokens::BAR_CLOCK_TEXT,
+                label_text: tokens::BAR_LABEL_TEXT,
+            },
         }
     }
 }
@@ -379,6 +419,7 @@ impl ThemeTokens {
             Theme::Haze => Self::haze_default(),
             Theme::Nthing => Self::nothing_default(),
             Theme::Material => Self::material_default(),
+            Theme::Macos => Self::macos(),
         }
     }
 
@@ -395,6 +436,7 @@ impl ThemeTokens {
             Theme::Haze => Self::haze_tinted(accent, dynamic_color),
             Theme::Nthing => Self::nothing_accent(accent),
             Theme::Material => Self::material_tinted(accent, dynamic_color),
+            Theme::Macos => Self::macos(),
         }
     }
 
@@ -446,6 +488,49 @@ impl ThemeTokens {
                 caption: tokens::CAPTION_TEXT,
             },
             icon_set: IconSet::Ios,
+        }
+    }
+
+    /// The macOS Dock panel reading path: the same glass panel, typography and
+    /// rail geometry as iOS, with a distinct icon-set key so the bar resolves
+    /// its own dock tokens.
+    const fn macos() -> Self {
+        Self {
+            surface: tokens::GLASS_BASE,
+            body_top: tokens::BODY_TOP_BLACK,
+            body_bottom: tokens::BODY_BOTTOM_BLACK,
+            body_fill: tokens::GLASS_BASE,
+            raised: tokens::GLASS_RAISED,
+            hover: tokens::GLASS_HOVER,
+            selected: tokens::RAIL_HOVER,
+            on_selected: tokens::TEXT_PRIMARY,
+            rail_selected: tokens::TRANSPARENT,
+            on_rail_selected: tokens::TEXT_PRIMARY,
+            accent: tokens::ACCENT_CYAN,
+            outline: tokens::TEXT_PRIMARY,
+            outline_secondary: tokens::TEXT_SECONDARY,
+            outline_faint: tokens::TEXT_FAINT,
+            track: tokens::TRACK,
+            radius: tokens::CONTROL_RADIUS,
+            gap: tokens::IOS_TAB_GAP,
+            tile_height: tokens::IOS_TAB_BUTTON_HEIGHT,
+            rail_width: tokens::IOS_TAB_BUTTON_WIDTH,
+            rail_height: tokens::IOS_TAB_BUTTON_HEIGHT,
+            rail_gap: tokens::IOS_TAB_GAP,
+            icon_size: tokens::IOS_ICON_SIZE,
+            panel_padding: tokens::PANEL_PADDING,
+            panel_padding_top: tokens::PANEL_PADDING_TOP,
+            panel_gap: tokens::PANEL_GAP,
+            tile_radius: tokens::TILE_RADIUS,
+            chip_radius: tokens::CHIP_LABEL_RADIUS,
+            card_radius: tokens::CARD_RADIUS,
+            type_scale: TypeScale {
+                clock: tokens::IOS_CLOCK_TEXT,
+                title: tokens::TITLE_TEXT,
+                body: tokens::STATUS_TEXT,
+                caption: tokens::CAPTION_TEXT,
+            },
+            icon_set: IconSet::Macos,
         }
     }
 
@@ -938,14 +1023,17 @@ mod tests {
         assert_eq!(Theme::Material.key(), "material");
         assert_eq!(Theme::Haze.key(), "haze");
         assert_eq!(Theme::Nthing.key(), "nthing");
+        assert_eq!(Theme::Macos.key(), "macos");
         assert!(Theme::Material.uses_accent_controls());
         assert!(Theme::Haze.uses_accent_controls());
         assert!(!Theme::Ios.uses_accent_controls());
         assert!(Theme::Nthing.uses_accent_controls());
+        assert!(!Theme::Macos.uses_accent_controls());
         assert!(Theme::Material.uses_dynamic_color());
         assert!(Theme::Haze.uses_dynamic_color());
         assert!(!Theme::Ios.uses_dynamic_color());
         assert!(!Theme::Nthing.uses_dynamic_color());
+        assert!(!Theme::Macos.uses_dynamic_color());
     }
 
     #[test]
@@ -954,6 +1042,7 @@ mod tests {
         let material = ThemeTokens::for_theme(Theme::Material).bar();
         let haze = ThemeTokens::for_theme(Theme::Haze).bar();
         let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
+        let macos = ThemeTokens::for_theme(Theme::Macos).bar();
 
         for bar in [ios, material, haze, nothing] {
             assert!(
@@ -967,6 +1056,12 @@ mod tests {
                 bar.icon_size
             );
         }
+        assert_eq!(macos.height, crate::tokens::BAR_MACOS_HEIGHT);
+        assert_eq!(macos.tile_size, crate::tokens::BAR_MACOS_TILE);
+        assert_eq!(macos.icon_size, crate::tokens::BAR_MACOS_ARTWORK);
+        assert_eq!(macos.radius, crate::tokens::BAR_MACOS_FLOOR_RADIUS);
+        assert_eq!(macos.gap, crate::tokens::BAR_MACOS_GAP);
+        assert_eq!(macos.padding, crate::tokens::BAR_MACOS_SIDE_PAD);
 
         assert_eq!(ios.height, crate::tokens::BAR_IOS_HEIGHT);
         assert_eq!(ios.tile_size, crate::tokens::BAR_IOS_TILE);

@@ -1,8 +1,9 @@
 //! Property-style tests for the pure bar geometry.
 
 use super::geometry::{
-    BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect, Size,
-    bottom_window_rect, capacity, layout, magnify,
+    BarMetrics, ClusterLayout, ControlWidths, DockMetrics, LayoutInput, MonitorFrame, Rect, Size,
+    bottom_window_rect, capacity, dock_bounce_offset, dock_peak_width, dock_span, dock_tile_width,
+    dock_warp, layout, magnify,
 };
 
 fn metrics() -> BarMetrics {
@@ -273,4 +274,126 @@ fn invalid_metrics_never_panic_or_produce_nan() {
     assert!(frame.tray.is_finite());
     assert_eq!(frame.visible_slots + frame.overflow_slots, 7);
     assert_eq!(magnify(f32::NAN, 48.0, 1.5), 1.0);
+}
+
+fn dock() -> DockMetrics {
+    DockMetrics {
+        tile: 56.5,
+        artwork: 45.4875,
+        artwork_radius: 10.234_688,
+        gap: 5.424,
+        pad: 15.9895,
+        side_pad: 9.4,
+        floor_height: 77.5,
+        floor_radius: 20.0,
+        separator_width: 1.0,
+        separator_height: 50.0,
+        separator_extra: 28.0,
+        dot_width: 3.0,
+        dot_height: 4.0,
+        dot_offset: 5.25,
+        peak: 128.0,
+        influence: 4.0 * 56.5,
+    }
+}
+
+#[test]
+fn dock_warp_keeps_the_resting_pitch_outside_the_influence_band() {
+    let metrics = dock();
+    let shift = dock_warp(metrics.influence, &metrics) - metrics.influence;
+    assert!(shift > 0.0, "the far edges move outward, never inward");
+    for distance in [226.5, 500.0, -226.5, -500.0] {
+        assert!(
+            (dock_warp(distance, &metrics) - (distance + shift.copysign(distance))).abs() < 1e-4,
+            "far distance {distance} must keep the resting pitch"
+        );
+    }
+    assert!((dock_span(226.5, 226.5 + metrics.tile, &metrics) - metrics.tile).abs() < 1e-4);
+    assert_eq!(dock_warp(0.0, &metrics), 0.0);
+}
+
+#[test]
+fn dock_warp_has_the_peak_slope_and_stays_symmetric_and_monotonic() {
+    let metrics = dock();
+    let h = 1e-3;
+    let slope = (dock_warp(h, &metrics) - dock_warp(-h, &metrics)) / (2.0 * h);
+    assert!(
+        (slope - metrics.peak / metrics.tile).abs() < 0.01,
+        "local peak scale must be H/h, got {slope}"
+    );
+    for distance in [0.0, 1.0, 40.0, 100.0, 225.9] {
+        assert!(
+            (dock_warp(distance, &metrics) + dock_warp(-distance, &metrics)).abs() < 1e-4,
+            "warp is odd at {distance}"
+        );
+    }
+    let mut previous = f32::NEG_INFINITY;
+    for step in -400..=400 {
+        let x = step as f32;
+        let value = dock_warp(x, &metrics);
+        assert!(
+            value >= previous,
+            "warp must be monotonic at {x}: {previous} -> {value}"
+        );
+        previous = value;
+    }
+}
+
+#[test]
+fn dock_peak_is_the_measured_largesize_and_shared_edges_never_gap() {
+    let metrics = dock();
+    let peak = dock_peak_width(&metrics);
+    assert!(
+        (peak - metrics.peak).abs() < 0.5,
+        "peak tile must be 128 pt, got {peak}"
+    );
+
+    // Every adjacent pair of tiles shares exactly one edge; the sum of their
+    // warped widths is the warped span between the first and last edge.
+    let pointer = 37.0;
+    let mut total = 0.0;
+    let mut rest = 0.0;
+    for index in 0..8 {
+        let width = dock_tile_width(&metrics, rest, pointer);
+        assert!(
+            width >= metrics.tile - 1e-4,
+            "a tile never shrinks, got {width}"
+        );
+        total += width;
+        rest += metrics.tile;
+        if index < 7 {
+            total += dock_span(rest - pointer, rest + metrics.gap - pointer, &metrics);
+            rest += metrics.gap;
+        }
+    }
+    let last_right = 8.0 * (metrics.tile + metrics.gap) - metrics.gap;
+    let outer = dock_span(-pointer, last_right - pointer, &metrics);
+    assert!(
+        (total - outer).abs() < 1e-3,
+        "shared edges must tile the whole run: {total} vs {outer}"
+    );
+}
+
+#[test]
+fn dock_bounce_starts_and_ends_on_the_floor() {
+    assert_eq!(dock_bounce_offset(0.0, 18.0), 0.0);
+    assert_eq!(dock_bounce_offset(1.0, 18.0), 0.0);
+    assert_eq!(dock_bounce_offset(0.5, 18.0), 18.0);
+    assert!(dock_bounce_offset(0.25, 18.0) > 0.0);
+    assert_eq!(dock_bounce_offset(f32::NAN, 18.0), 0.0);
+    assert_eq!(dock_bounce_offset(0.5, f32::NAN), 0.0);
+}
+
+#[test]
+fn invalid_dock_metrics_never_panic_or_produce_nan() {
+    let bad = DockMetrics {
+        tile: f32::NAN,
+        influence: -1.0,
+        peak: f32::INFINITY,
+        ..dock()
+    };
+    assert_eq!(dock_warp(12.0, &bad), 12.0);
+    assert!(dock_warp(f32::NAN, &bad).is_finite());
+    assert!(dock_span(0.0, 10.0, &bad).is_finite());
+    assert!(dock_peak_width(&bad).is_finite());
 }
