@@ -159,7 +159,10 @@ pub struct ReservePending {
 /// the optional `OpenotchBar` overlay and starts or closes it without a restart.
 pub trait TaskbarWriter: Send + Sync {
     /// Create, show or close the replacing bar for `mode`.
-    fn set_mode(&self, mode: crate::config::BarMode);
+    ///
+    /// A live failure is returned so the settings row can stay honest: the
+    /// switch reports the reason and does not pretend the mode changed.
+    fn set_mode(&self, mode: crate::config::BarMode) -> Result<(), String>;
     /// Re-skin the bar and resolve its accent.
     fn set_theme(&self, theme: BarTheme, resolved: Theme);
     /// Turn the pointer-leave slide-away on or off.
@@ -180,7 +183,9 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_reserve_hint(&self, enabled: bool);
     /// Remove every live taskbar effect, used by the tray Quit path.
     fn shutdown(&self) {
-        self.set_mode(crate::config::BarMode::Off);
+        if let Err(reason) = self.set_mode(crate::config::BarMode::Off) {
+            eprintln!("openotch: could not shut down the taskbar: {reason}");
+        }
     }
     /// Return the writer to the settings defaults after a Reset.
     fn reset(&self) {
@@ -287,6 +292,11 @@ pub struct SettingsWindowState {
     pub taskbar_search_bar: bool,
     /// Beta acrylic opt-in for the glass bar.
     pub taskbar_acrylic: bool,
+    /// Why the last live replacement request was refused, if any.
+    ///
+    /// The switch stays off on a failure and the row shows this reason instead
+    /// of pretending the native taskbar was replaced.
+    pub taskbar_error: Option<String>,
     /// The live clipboard entry count shared with the panel; `None` headless.
     pub clipboard_count: Option<ClipboardCount>,
     /// The live display targets built from the displays list.
@@ -356,6 +366,7 @@ impl Default for SettingsWindowState {
             taskbar_auto_hide: false,
             taskbar_search_bar: false,
             taskbar_acrylic: false,
+            taskbar_error: None,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
             launch_at_startup: false,
@@ -917,6 +928,7 @@ impl SettingsWindowState {
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;
         self.taskbar_acrylic = defaults.taskbar_acrylic;
+        self.taskbar_error = None;
         self.persist();
         if let Some(overlay) = &self.overlay {
             overlay.set_display(self.monitors.target_for(defaults.display));
@@ -998,35 +1010,85 @@ impl SettingsWindowState {
         }
     }
 
-    /// Select the replacement mode and apply it without a restart.
+    /// Whether the replacement is actually on.
     ///
-    /// `Takeover` needs the explicit confirmation and a bar on every connected
-    /// display; the row shows the blocking reason and this method refuses the
-    /// mode. The switch state persists even when no live writer exists, so a
-    /// headless export or a test still reads the saved choice.
-    pub fn set_taskbar_mode(&mut self, mode: crate::config::BarMode) -> bool {
-        if self.taskbar_mode == mode {
-            return false;
-        }
-        if mode == crate::config::BarMode::Takeover && !self.takeover_selectable() {
-            return false;
-        }
-        self.taskbar_mode = mode;
-        self.persist();
-        if let Some(taskbar) = &self.taskbar {
-            taskbar.set_mode(mode);
-        }
-        true
+    /// The persisted mode is only a preference: it selects a bar once the user
+    /// has turned it on, which also records the implicit acknowledgement.
+    #[must_use]
+    pub fn taskbar_on(&self) -> bool {
+        self.taskbar_mode == crate::config::BarMode::Takeover && self.takeover_ack
     }
 
-    /// Why the replacement mode cannot be selected, or `None` when it can.
+    /// Turn the replacement on or off.
     ///
-    /// The user must confirm that replacing hides the Windows taskbar, and a
-    /// multi-display replacement must draw a bar on every display.
+    /// Turning it on acknowledges the takeover implicitly, reserves the bottom
+    /// strip, hides the native taskbar behind the watchdog and shows the
+    /// Openotch bar. Turning it off restores the native taskbar first. The live
+    /// writer may refuse; the switch then stays off and
+    /// [`Self::takeover_block_reason`] carries the honest reason. The preference
+    /// persists even when no live writer exists, so a headless export or a test
+    /// still reads the choice.
+    pub fn set_taskbar_mode(&mut self, mode: crate::config::BarMode) -> bool {
+        use crate::config::BarMode;
+        let enabling = mode == BarMode::Takeover;
+        if enabling {
+            if self.taskbar_on() {
+                return false;
+            }
+            // Every display must be covered before the native taskbar may be
+            // hidden. A guard failure is reported by the writer below instead.
+            if !self.takeover_selectable() {
+                self.taskbar_error = None;
+                return false;
+            }
+            if let Some(taskbar) = &self.taskbar {
+                // The live writer reads the acknowledgement before it hides
+                // anything, so record it first.
+                taskbar.set_takeover_ack(true);
+                if let Err(reason) = taskbar.set_mode(BarMode::Takeover) {
+                    self.taskbar_mode = BarMode::Off;
+                    self.takeover_ack = false;
+                    self.taskbar_error = Some(reason);
+                    return true;
+                }
+            }
+            self.taskbar_mode = BarMode::Takeover;
+            self.takeover_ack = true;
+            self.taskbar_error = None;
+            self.persist();
+            true
+        } else {
+            if self.taskbar_mode == BarMode::Off && !self.takeover_ack {
+                return false;
+            }
+            if let Some(taskbar) = &self.taskbar {
+                // Restore first: a failed restore keeps the switch on and the
+                // bar visible rather than claiming the native taskbar returned.
+                if let Err(reason) = taskbar.set_mode(BarMode::Off) {
+                    self.taskbar_mode = BarMode::Takeover;
+                    self.takeover_ack = true;
+                    self.taskbar_error = Some(reason);
+                    return true;
+                }
+                taskbar.set_takeover_ack(false);
+            }
+            self.taskbar_mode = BarMode::Off;
+            self.takeover_ack = false;
+            self.taskbar_error = None;
+            self.persist();
+            true
+        }
+    }
+
+    /// Why the replacement cannot run right now, or `None` when it can.
+    ///
+    /// A guard or restore failure is remembered from the last live attempt. The
+    /// acknowledgement itself is implicit in turning the switch on, and the
+    /// multi-display rule is the other honest blocker.
     #[must_use]
-    pub fn takeover_block_reason(&self) -> Option<&'static str> {
-        if !self.takeover_ack {
-            Some("Confirm replacing the Windows taskbar first")
+    pub fn takeover_block_reason(&self) -> Option<&str> {
+        if let Some(reason) = self.taskbar_error.as_deref() {
+            Some(reason)
         } else if self.monitors.has_secondary() && !self.taskbar_all_displays {
             Some("Replacement needs a bar on every connected display")
         } else {
@@ -1034,41 +1096,13 @@ impl SettingsWindowState {
         }
     }
 
-    /// Whether the replacement mode may be selected from this build.
+    /// Whether the replacement environment allows a new attempt.
+    ///
+    /// A remembered failure does not block a retry; pressing the switch again
+    /// runs the live path and either clears or replaces the reason.
     #[must_use]
     pub fn takeover_selectable(&self) -> bool {
-        self.takeover_block_reason().is_none()
-    }
-
-    /// Record or withdraw the replacement confirmation.
-    ///
-    /// Confirming while the saved mode is `Takeover` starts the replacement.
-    /// Withdrawing it while replacement is selected returns the bar to `Off`, so
-    /// consent and the hidden native taskbar can never disagree.
-    pub fn set_takeover_ack(&mut self, ack: bool) -> bool {
-        if self.takeover_ack == ack {
-            return false;
-        }
-        self.takeover_ack = ack;
-        // The live writer must see the confirmation before it is asked to hide
-        // the native taskbar, otherwise its own gate would refuse the enable.
-        if let Some(taskbar) = &self.taskbar {
-            taskbar.set_takeover_ack(ack);
-        }
-        if !ack && self.taskbar_mode == crate::config::BarMode::Takeover {
-            self.taskbar_mode = crate::config::BarMode::Off;
-            if let Some(taskbar) = &self.taskbar {
-                taskbar.set_mode(crate::config::BarMode::Off);
-            }
-        } else if ack
-            && self.taskbar_mode == crate::config::BarMode::Takeover
-            && self.takeover_selectable()
-            && let Some(taskbar) = &self.taskbar
-        {
-            taskbar.set_mode(crate::config::BarMode::Takeover);
-        }
-        self.persist();
-        true
+        !(self.monitors.has_secondary() && !self.taskbar_all_displays)
     }
 
     /// Choose whether the bar appears on every connected display.
@@ -1080,10 +1114,7 @@ impl SettingsWindowState {
         if self.taskbar_all_displays == enabled {
             return false;
         }
-        if !enabled
-            && self.taskbar_mode == crate::config::BarMode::Takeover
-            && self.monitors.has_secondary()
-        {
+        if !enabled && self.taskbar_on() && self.monitors.has_secondary() {
             return false;
         }
         self.taskbar_all_displays = enabled;
@@ -1092,11 +1123,8 @@ impl SettingsWindowState {
             taskbar.set_all_displays(enabled);
             // Re-covering every display can unblock a replacement that was
             // held off by the multi-display rule.
-            if enabled
-                && self.taskbar_mode == crate::config::BarMode::Takeover
-                && self.takeover_selectable()
-            {
-                taskbar.set_mode(crate::config::BarMode::Takeover);
+            if enabled && self.taskbar_on() && self.takeover_selectable() {
+                let _ = taskbar.set_mode(crate::config::BarMode::Takeover);
             }
         }
         true
@@ -1175,9 +1203,7 @@ impl SettingsWindowState {
     /// The row is disabled while the bar is off, and a second press while a
     /// worker is running is ignored.
     pub fn begin_toggle_taskbar_reserve(&mut self) -> bool {
-        if self.taskbar_mode == crate::config::BarMode::Off
-            || self.taskbar_reserve_pending.is_some()
-        {
+        if !self.taskbar_on() || self.taskbar_reserve_pending.is_some() {
             return false;
         }
         let Some(writer) = self.taskbar.as_ref() else {

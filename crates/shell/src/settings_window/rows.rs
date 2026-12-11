@@ -631,37 +631,29 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The replacement row: Off, or replace the Windows taskbar with Openotch's.
+/// The replacement row: one switch, On or Off, with the implicit takeover
+/// acknowledgement.
 pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
-    let can_replace = state.takeover_selectable();
+    // A blocker is shown only when the replacement genuinely cannot run. The
+    // switch itself is never disabled: pressing it acknowledges on and retries.
     let description = state
         .takeover_block_reason()
-        .unwrap_or("Off keeps the Windows taskbar; Replace hides it and draws the Openotch bar");
+        .unwrap_or("Off keeps the Windows taskbar; On replaces it with the Openotch bar");
     row_with_key(
         "taskbar-mode",
         "Replace Windows taskbar",
         description,
-        components::segmented(
-            &[
-                components::Segment {
-                    key: "taskbar-mode-off",
-                    label: "Off",
-                    selected: state.taskbar_mode == crate::config::BarMode::Off,
-                    enabled: true,
-                },
-                components::Segment {
-                    key: "taskbar-mode-takeover",
-                    label: "Replace",
-                    selected: state.taskbar_mode == crate::config::BarMode::Takeover,
-                    enabled: can_replace || state.taskbar_mode == crate::config::BarMode::Takeover,
-                },
-            ],
-            |s: &mut SettingsWindowState, index| {
-                s.set_taskbar_mode(if index == 0 {
+        components::switch(
+            "taskbar-mode-toggle",
+            "Replace Windows taskbar",
+            state.taskbar_on(),
+            |s: &mut SettingsWindowState, _tx| {
+                let next = if s.taskbar_on() {
                     crate::config::BarMode::Off
                 } else {
                     crate::config::BarMode::Takeover
-                });
+                };
+                s.set_taskbar_mode(next);
             },
         ),
     )
@@ -669,19 +661,15 @@ pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
 
 /// The all-displays row: one bar per connected monitor.
 pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
-    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
-    let replacement_needs_all =
-        state.taskbar_mode == crate::config::BarMode::Takeover && state.monitors.has_secondary();
+    let replacement_needs_all = state.taskbar_on() && state.monitors.has_secondary();
     let description = if replacement_needs_all {
         if state.taskbar_all_displays {
             "Replacement needs a bar on every display; turn replacement off to narrow the bar"
         } else {
             "Turn All displays on to replace the Windows taskbar"
         }
-    } else if enabled {
-        "Draw one bar on every connected display"
     } else {
-        "Turn on the taskbar first"
+        "Draw one bar on every connected display"
     };
     let mut control = components::switch(
         "taskbar-all-displays-toggle",
@@ -694,7 +682,7 @@ pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
     );
     // Only narrowing an active multi-display replacement is refused. Turning
     // All displays back on is always allowed, so the user can satisfy the rule.
-    if !enabled || (replacement_needs_all && state.taskbar_all_displays) {
+    if replacement_needs_all && state.taskbar_all_displays {
         control = control.disabled(true).focusable(false).opacity(0.5);
     }
     row_with_key("taskbar-all-displays", "All displays", description, control)
@@ -702,7 +690,7 @@ pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
 
 /// The layout row: Windows centred or split.
 pub(super) fn taskbar_layout_row(state: &SettingsWindowState) -> El {
-    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
+    let enabled = state.taskbar_on();
     let description = if enabled {
         "Centre Start, Search and apps, or pin the controls left"
     } else {
@@ -735,26 +723,6 @@ pub(super) fn taskbar_layout_row(state: &SettingsWindowState) -> El {
         control = control.opacity(0.5);
     }
     row_with_key("taskbar-layout", "Layout", description, control)
-}
-
-/// The replacement confirmation row: the honest safety gate.
-pub(super) fn takeover_ack_row(state: &SettingsWindowState) -> El {
-    let description =
-        "Replacing hides the Windows taskbar; the watchdog restores it if Openotch stops";
-    row_with_key(
-        "takeover-ack",
-        "Confirm replacement",
-        description,
-        components::switch(
-            "takeover-ack-toggle",
-            "Confirm replacement",
-            state.takeover_ack,
-            |s: &mut SettingsWindowState, _tx| {
-                let next = !s.takeover_ack;
-                s.set_takeover_ack(next);
-            },
-        ),
-    )
 }
 
 /// The Taskbar theme row: follow the notch or pick one of the four bar shells.
@@ -811,7 +779,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
 
 /// The bottom work-area row. It is only meaningful while the bar is enabled.
 pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
-    let enabled = state.taskbar_mode != crate::config::BarMode::Off;
+    let enabled = state.taskbar_on();
     let description = if enabled {
         "Maximized windows stop above the replacing bar"
     } else {

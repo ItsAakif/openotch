@@ -549,22 +549,22 @@ impl LiveTaskbarWriter {
 }
 
 impl TaskbarWriter for LiveTaskbarWriter {
-    fn set_mode(&self, mode: openotch_shell::config::BarMode) {
+    fn set_mode(&self, mode: openotch_shell::config::BarMode) -> Result<(), String> {
         use openotch_shell::config::BarMode;
         let previous = self.prefs().mode;
         if previous == mode {
-            return;
+            return Ok(());
         }
         if mode == BarMode::Takeover {
             let prefs = *self.prefs();
             if !prefs.takeover_ack {
-                eprintln!("openotch: takeover needs an explicit acknowledgement; staying off");
-                return;
+                return Err(String::from(
+                    "Takeover needs an acknowledgement; the native taskbar stays visible",
+                ));
             }
             let displays = self.displays();
             if let Some(reason) = self.takeover_refusal(displays.len()) {
-                eprintln!("openotch: {reason}");
-                return;
+                return Err(String::from(reason));
             }
         }
         // Leaving takeover always restores the native taskbar before the surface
@@ -573,10 +573,9 @@ impl TaskbarWriter for LiveTaskbarWriter {
             if taskbar::takeover::active()
                 && let Err(error) = takeover_restore()
             {
-                eprintln!(
-                    "openotch: could not leave takeover: {error}. The Openotch bar stays visible; run `openotch --restore-taskbar`."
-                );
-                return;
+                return Err(format!(
+                    "could not leave takeover: {error}. The Openotch bar stays visible; run `openotch --restore-taskbar`."
+                ));
             }
             let _ = self.reserve_bottom(false);
             self.gate().disable();
@@ -585,8 +584,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
             self.gate().enable();
             if let Err(reason) = self.setup_takeover() {
                 self.gate().disable();
-                eprintln!("openotch: {reason}; the native taskbar was left visible");
-                return;
+                return Err(format!("{reason}; the native taskbar was left visible"));
             }
         } else {
             self.gate().disable();
@@ -599,6 +597,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
             }
             BarMode::Augment | BarMode::Takeover => self.show(),
         }
+        Ok(())
     }
 
     fn set_theme(&self, _theme: BarTheme, resolved: Theme) {
@@ -1178,8 +1177,10 @@ fn live_window(
     } else {
         openotch_shell::config::BarMode::Off
     };
-    if startup_mode != openotch_shell::config::BarMode::Off {
-        taskbar.set_mode(startup_mode);
+    if startup_mode != openotch_shell::config::BarMode::Off
+        && let Err(reason) = taskbar.set_mode(startup_mode)
+    {
+        eprintln!("openotch: {reason}");
     }
 
     // The separate settings window is created on first request - a tray click,

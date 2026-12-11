@@ -14,9 +14,9 @@ use super::rows::{
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
-    status_row, takeover_ack_row, taskbar_acrylic_row, taskbar_all_displays_row,
-    taskbar_auto_hide_row, taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row,
-    taskbar_search_bar_row, taskbar_theme_row, theme_row, unavailable_row,
+    status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
+    taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row, taskbar_search_bar_row,
+    taskbar_theme_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -254,7 +254,7 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "taskbar-mode",
         title: "Replace Windows taskbar",
-        description: "Off, or Replace the Windows taskbar with the Openotch bar",
+        description: "Off, or replace the Windows taskbar with the Openotch bar",
         synonyms: &[
             "taskbar",
             "bar",
@@ -264,6 +264,8 @@ const TASKBAR_ROWS: &[RowSpec] = &[
             "replacement",
             "takeover",
             "off",
+            "on",
+            "switch",
         ],
         keywords: &["taskbar", "window"],
     },
@@ -337,22 +339,6 @@ const TASKBAR_ROWS: &[RowSpec] = &[
         description: "Windows acrylic when supported; otherwise the glass tint",
         synonyms: &["acrylic", "blur", "material", "beta", "fallback", "glass"],
         keywords: &["taskbar", "appearance"],
-    },
-    RowSpec {
-        key: "takeover-ack",
-        title: "Confirm replacement",
-        description: "Replacing hides the Windows taskbar; the watchdog restores it",
-        synonyms: &[
-            "takeover",
-            "acknowledge",
-            "confirm",
-            "safety",
-            "watchdog",
-            "restore",
-            "hide",
-            "replace",
-        ],
-        keywords: &["taskbar", "safety"],
     },
 ];
 
@@ -861,7 +847,6 @@ fn taskbar(state: &SettingsWindowState) -> El {
                 taskbar_search_bar_row(state),
             ],
         ))
-        .child(section("Replacement", vec![takeover_ack_row(state)]))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
 

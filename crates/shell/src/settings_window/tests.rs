@@ -685,8 +685,7 @@ fn taskbar_page_has_the_replace_rows() {
         ..SettingsWindowState::default()
     });
     for key in [
-        "taskbar-mode-off",
-        "taskbar-mode-takeover",
+        "taskbar-mode-toggle",
         "taskbar-all-displays-toggle",
         "taskbar-layout-centered",
         "taskbar-layout-split",
@@ -698,7 +697,6 @@ fn taskbar_page_has_the_replace_rows() {
         "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
         "taskbar-search-bar-toggle",
-        "takeover-ack-toggle",
         "taskbar-acrylic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
@@ -707,13 +705,25 @@ fn taskbar_page_has_the_replace_rows() {
         rt.find("taskbar-mode-augment").is_none(),
         "the second-bar mode is removed from the normal UI"
     );
-    assert_eq!(
-        element(&rt, "taskbar-mode-off").label.as_deref(),
-        Some("Off")
+    assert!(
+        rt.find("taskbar-mode-off").is_none() && rt.find("taskbar-mode-takeover").is_none(),
+        "the replacement is one switch, not a segmented control"
+    );
+    assert!(
+        rt.find("takeover-ack-toggle").is_none(),
+        "turning the switch on is the acknowledgement; no separate row"
+    );
+    let mode = element(&rt, "taskbar-mode-toggle");
+    assert_eq!(mode.role, "switch");
+    assert_eq!(mode.label.as_deref(), Some("Replace Windows taskbar"));
+    assert!(
+        mode.focusable,
+        "the replacement switch must never be greyed out"
     );
     assert_eq!(
-        element(&rt, "taskbar-mode-takeover").label.as_deref(),
-        Some("Replace")
+        mode.fill,
+        tokens::SURFACE_HOVER,
+        "a default file has not acknowledged takeover, so the switch starts off"
     );
     assert_eq!(
         element(&rt, "taskbar-theme-follow").label.as_deref(),
@@ -729,21 +739,24 @@ fn taskbar_page_has_the_replace_rows() {
         crate::config::BarMode::Takeover,
         "the replacement is the default enabled mode"
     );
+    assert!(
+        !rt.state.taskbar_on(),
+        "a default file has not activated the replacement"
+    );
     assert_eq!(
         rt.state.takeover_block_reason(),
-        Some("Confirm replacing the Windows taskbar first"),
-        "replacement waits for its explicit confirmation"
-    );
-    assert!(
-        !rt.state.takeover_selectable(),
-        "replacement is closed until the user confirms it"
+        None,
+        "an inactive default is not a blocked takeover"
     );
     assert!(has_text(&rt, "Replace Windows taskbar"));
-    assert!(has_text(&rt, "Confirm replacing the Windows taskbar first"));
     assert!(has_text(
         &rt,
-        "Replacing hides the Windows taskbar; the watchdog restores it if Openotch stops"
+        "Off keeps the Windows taskbar; On replaces it with the Openotch bar"
     ));
+    assert!(
+        !has_text(&rt, "Confirm replacing the Windows taskbar first"),
+        "the old confirmation reason is gone"
+    );
     assert!(has_text(
         &rt,
         "Uses Windows acrylic when supported; otherwise the glass tint"
@@ -1252,6 +1265,7 @@ struct FakeTaskbar {
     reserves: std::sync::Mutex<Vec<bool>>,
     hints: std::sync::Mutex<Vec<bool>>,
     result: Result<(), AppBarError>,
+    mode_error: Option<String>,
 }
 
 impl FakeTaskbar {
@@ -1265,6 +1279,21 @@ impl FakeTaskbar {
             reserves: std::sync::Mutex::new(Vec::new()),
             hints: std::sync::Mutex::new(Vec::new()),
             result,
+            mode_error: None,
+        })
+    }
+
+    fn with_mode_error(reason: &str, result: Result<(), AppBarError>) -> Arc<Self> {
+        Arc::new(Self {
+            modes: std::sync::Mutex::new(Vec::new()),
+            themes: std::sync::Mutex::new(Vec::new()),
+            auto_hide: std::sync::Mutex::new(Vec::new()),
+            search_bars: std::sync::Mutex::new(Vec::new()),
+            acrylic: std::sync::Mutex::new(Vec::new()),
+            reserves: std::sync::Mutex::new(Vec::new()),
+            hints: std::sync::Mutex::new(Vec::new()),
+            result,
+            mode_error: Some(String::from(reason)),
         })
     }
 
@@ -1298,9 +1327,13 @@ impl FakeTaskbar {
 }
 
 impl TaskbarWriter for FakeTaskbar {
-    fn set_mode(&self, mode: crate::config::BarMode) {
+    fn set_mode(&self, mode: crate::config::BarMode) -> Result<(), String> {
         if let Ok(mut calls) = self.modes.lock() {
             calls.push(mode);
+        }
+        match &self.mode_error {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(()),
         }
     }
 
@@ -1383,6 +1416,10 @@ fn taskbar_mode_persists_and_drives_the_live_bar_once() {
     );
     assert_eq!(fake.mode_calls(), vec![BarMode::Takeover]);
     assert!(state.set_taskbar_mode(BarMode::Off));
+    assert!(
+        !state.takeover_ack,
+        "turning it off withdraws the implicit ack"
+    );
     assert_eq!(fake.mode_calls(), vec![BarMode::Takeover, BarMode::Off]);
 }
 
@@ -1478,6 +1515,7 @@ fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         taskbar_mode: crate::config::BarMode::Takeover,
+        takeover_ack: true,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
@@ -1499,6 +1537,7 @@ fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
         Ok(Settings {
             taskbar_mode: crate::config::BarMode::Takeover,
             taskbar_enabled: true,
+            takeover_ack: true,
             taskbar_reserve_space: true,
             ..Settings::default()
         })
@@ -1514,6 +1553,7 @@ fn taskbar_reserve_failure_keeps_the_setting_off() {
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         taskbar_mode: crate::config::BarMode::Takeover,
+        takeover_ack: true,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
@@ -2230,39 +2270,138 @@ fn no_results_clear_button_restores_the_page_and_focuses_search() {
 }
 
 #[test]
-fn live_confirmation_starts_and_withdrawing_it_stops_replacement() {
+fn taskbar_switch_turns_replacement_on_with_implicit_ack_and_off_restores() {
     use crate::config::BarMode;
     let (tx, rx) = std::sync::mpsc::channel();
     let fake = FakeTaskbar::new(Ok(()));
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
-    let mut state = SettingsWindowState {
+    let mut rt = render(SettingsWindowState {
+        page: Page::Taskbar,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
-    };
-    assert_eq!(state.taskbar_mode, BarMode::Takeover);
-    assert!(!state.takeover_selectable());
-    assert!(state.set_takeover_ack(true));
-    assert!(state.takeover_selectable());
+    });
+    assert_eq!(rt.state.taskbar_mode, BarMode::Takeover);
+    assert!(!rt.state.taskbar_on(), "the switch starts off");
+
+    let (x, y) = rt
+        .find("taskbar-mode-toggle")
+        .expect("the replacement switch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.taskbar_on());
+    assert!(
+        rt.state.takeover_ack,
+        "turning the switch on acknowledges takeover implicitly"
+    );
     assert_eq!(
         fake.mode_calls(),
         vec![BarMode::Takeover],
-        "confirming the selected replacement starts it immediately"
+        "one press starts the live replacement once"
     );
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
             takeover_ack: true,
             ..Settings::default()
-        })
+        }),
+        "the implicit acknowledgement persists with the mode"
     );
-    assert!(state.set_takeover_ack(false));
-    assert_eq!(state.taskbar_mode, BarMode::Off);
+    assert!(rx.try_recv().is_err(), "one press writes one Settings");
+    rt.frame(1.0);
+    assert_eq!(
+        element(&rt, "taskbar-mode-toggle").fill,
+        tokens::PILL_BONE,
+        "the switch now reads On"
+    );
+
+    let (x, y) = rt
+        .find("taskbar-mode-toggle")
+        .expect("the replacement switch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(!rt.state.taskbar_on());
+    assert_eq!(rt.state.taskbar_mode, BarMode::Off);
+    assert!(!rt.state.takeover_ack);
     assert_eq!(
         fake.mode_calls(),
         vec![BarMode::Takeover, BarMode::Off],
-        "withdrawing consent restores the Windows taskbar"
+        "turning it off restores the native taskbar"
     );
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_enabled: false,
+            taskbar_mode: BarMode::Off,
+            ..Settings::default()
+        })
+    );
+}
+
+#[test]
+fn taskbar_switch_reports_a_live_guard_failure_and_stays_off() {
+    let fake = FakeTaskbar::with_mode_error(
+        "taskbar takeover unavailable: the takeover watchdog failed: denied",
+        Ok(()),
+    );
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Taskbar,
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    });
+
+    let (x, y) = rt
+        .find("taskbar-mode-toggle")
+        .expect("the replacement switch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+
+    assert!(!rt.state.taskbar_on(), "a failed takeover stays off");
+    assert_eq!(rt.state.taskbar_mode, crate::config::BarMode::Off);
+    assert!(!rt.state.takeover_ack);
+    assert_eq!(
+        rt.state.takeover_block_reason(),
+        Some("taskbar takeover unavailable: the takeover watchdog failed: denied")
+    );
+    assert!(has_text(
+        &rt,
+        "taskbar takeover unavailable: the takeover watchdog failed: denied"
+    ));
+    let mode = element(&rt, "taskbar-mode-toggle");
+    assert_eq!(mode.fill, tokens::SURFACE_HOVER);
+    assert!(mode.focusable, "a failure leaves the switch retryable");
+    assert_eq!(fake.mode_calls(), vec![crate::config::BarMode::Takeover]);
+}
+
+#[test]
+fn taskbar_switch_stays_enabled_when_a_display_is_uncovered() {
+    let rt = render(SettingsWindowState {
+        page: Page::Taskbar,
+        monitors: MonitorTargets {
+            secondary: Some(fake_secondary()),
+            ..MonitorTargets::default()
+        },
+        taskbar_all_displays: false,
+        ..SettingsWindowState::default()
+    });
+    let mode = element(&rt, "taskbar-mode-toggle");
+    assert!(
+        mode.focusable,
+        "a blocked takeover does not grey the switch"
+    );
+    assert_eq!(mode.fill, tokens::SURFACE_HOVER);
+    assert_eq!(
+        rt.state.takeover_block_reason(),
+        Some("Replacement needs a bar on every connected display")
+    );
+    assert!(has_text(
+        &rt,
+        "Replacement needs a bar on every connected display"
+    ));
 }
 
 #[test]
