@@ -23,10 +23,11 @@ use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
 use openotch_platform::taskbar::{self, AppsCommand, AppsEvent, AppsSnapshot};
 use openotch_shell::config::{BarMode, TaskbarLayout};
 use openotch_shell::taskbar as bar;
+use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
 use openotch_ui::rune::{
-    Align, AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, ScreenEdge, WindowBackdrop,
+    AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, WindowBackdrop,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -138,6 +139,8 @@ struct DisplayInfo {
     target: DisplayTarget,
     primary: bool,
     width: f32,
+    /// The display-local window rect pinned to the physical bottom edge.
+    placement: geometry::Rect,
 }
 
 impl DisplayInfo {
@@ -157,6 +160,12 @@ impl DisplayInfo {
             tokens::BAR_WIDTH
         }
         .max(tokens::BAR_WIDTH);
+        let placement = geometry::bottom_window_rect(
+            display.size,
+            display.scale as f32,
+            width,
+            tokens::BAR_WINDOW_HEIGHT,
+        );
         Self {
             key,
             name: display
@@ -167,6 +176,7 @@ impl DisplayInfo {
             target,
             primary: display.primary,
             width,
+            placement,
         }
     }
 
@@ -176,6 +186,7 @@ impl DisplayInfo {
             target: self.target.clone(),
             primary: self.primary,
             width: self.width,
+            placement: self.placement,
             follow_pointer,
         }
     }
@@ -192,6 +203,8 @@ pub(crate) struct SurfaceSpec {
     pub(crate) primary: bool,
     /// Logical bar width on this display.
     pub(crate) width: f32,
+    /// The display-local window rect pinned to the physical bottom edge.
+    pub(crate) placement: geometry::Rect,
     /// Whether the overlay follows the pointer between displays.
     pub(crate) follow_pointer: bool,
 }
@@ -291,6 +304,8 @@ struct SurfaceEntry {
 pub(crate) trait BarSurface: Send + Sync {
     /// Queue one state change on the overlay's UI thread.
     fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>);
+    /// Re-anchor the overlay to its display's physical bottom edge.
+    fn place(&self, rect: geometry::Rect);
     /// Show the overlay.
     fn show(&self);
     /// Close the overlay.
@@ -303,6 +318,15 @@ struct OverlaySurface(OverlayHandle<bar::BarState>);
 impl BarSurface for OverlaySurface {
     fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
         self.0.update(move |state, _| apply(state));
+    }
+
+    fn place(&self, rect: geometry::Rect) {
+        self.0.set_placement(Some(OverlayPlacement::Rect {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }));
     }
 
     fn show(&self) {
@@ -356,11 +380,15 @@ impl LiveBarSet {
                 let mut state = state;
                 state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
                 let options = OverlayOptions {
-                    placement: Some(OverlayPlacement::Edge {
-                        edge: ScreenEdge::Bottom,
-                        margin: tokens::BAR_BOTTOM_MARGIN,
-                        align: Align::Center,
-                        inset: 0.0,
+                    // Pin to the monitor's physical bottom instead of
+                    // `OverlayPlacement::Edge`: the takeover appbar shrinks the
+                    // work area, and an edge anchor would float above the strip
+                    // the bar itself reserved.
+                    placement: Some(OverlayPlacement::Rect {
+                        x: spec.placement.x,
+                        y: spec.placement.y,
+                        width: spec.placement.width,
+                        height: spec.placement.height,
                     }),
                     display: spec.target.clone(),
                     follow_pointer: spec.follow_pointer,
@@ -478,6 +506,7 @@ impl LiveBarSet {
                 entry.surface.update_state(Box::new(move |state| {
                     apply_surface(state, prefs, &state_spec, &workers);
                 }));
+                entry.surface.place(spec.placement);
                 if self.visible {
                     entry.surface.show();
                 }
@@ -490,6 +519,7 @@ impl LiveBarSet {
                     surface,
                 };
                 let state_spec = spec;
+                entry.surface.place(state_spec.placement);
                 let workers = workers.clone();
                 entry.surface.update_state(Box::new(move |state| {
                     apply_surface(state, prefs, &state_spec, &workers);
@@ -735,6 +765,7 @@ mod tests {
         width: f32,
         mode: BarMode,
         tray: bool,
+        placement: Option<geometry::Rect>,
     }
 
     struct FakeSurface {
@@ -753,6 +784,10 @@ mod tests {
             record.width = state.bar_width;
             record.mode = state.mode;
             record.tray = state.tray.audio_tx.is_some();
+        }
+
+        fn place(&self, rect: geometry::Rect) {
+            lock(&self.record).placement = Some(rect);
         }
 
         fn show(&self) {
@@ -797,6 +832,10 @@ mod tests {
     impl BarSurface for FakeSurfaceHandle {
         fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
             self.0.update_state(apply);
+        }
+
+        fn place(&self, rect: geometry::Rect) {
+            self.0.place(rect);
         }
 
         fn show(&self) {
@@ -912,6 +951,43 @@ mod tests {
     }
 
     #[test]
+    fn each_surface_is_pinned_to_its_own_display_bottom() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            Display {
+                size: (1920, 1080),
+                scale: 1.0,
+                ..display("\\\\.\\DISPLAY1", true, (0, 0))
+            },
+            Display {
+                size: (2560, 1440),
+                scale: 1.25,
+                ..display("\\\\.\\DISPLAY2", false, (1920, 0))
+            },
+        ];
+        set.show(&displays, prefs());
+        let surfaces = lock(&factory.surfaces);
+        assert_eq!(surfaces.len(), 2);
+        let primary = lock(&surfaces[0].record)
+            .placement
+            .expect("the primary surface is placed");
+        let secondary = lock(&surfaces[1].record)
+            .placement
+            .expect("the secondary surface is placed");
+        assert_eq!(
+            (primary.x, primary.y, primary.width, primary.height),
+            (0.0, 915.0, 1920.0, tokens::BAR_WINDOW_HEIGHT)
+        );
+        assert_eq!(primary.bottom(), 1080.0);
+        // The 1.25 scale display is 2048 x 1152 logical points; the same
+        // physical-bottom anchor applies on its own size, not the primary's.
+        assert_eq!(secondary.width, 2048.0);
+        assert_eq!(secondary.bottom(), 1152.0);
+        assert_eq!(secondary.y, 1152.0 - tokens::BAR_WINDOW_HEIGHT);
+    }
+
+    #[test]
     fn a_move_updates_width_without_opening_a_second_surface() {
         let factory = FakeFactory::new();
         let mut set = factory.make();
@@ -928,6 +1004,8 @@ mod tests {
         let surfaces = lock(&factory.surfaces);
         let record = lock(&surfaces[0].record);
         assert!(record.width > tokens::BAR_WIDTH);
+        let placement = record.placement.expect("the moved surface is re-anchored");
+        assert_eq!(placement.bottom(), 1152.0);
     }
 
     #[test]

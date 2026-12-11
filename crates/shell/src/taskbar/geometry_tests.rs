@@ -1,8 +1,8 @@
 //! Property-style tests for the pure bar geometry.
 
 use super::geometry::{
-    BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect, Size, capacity,
-    layout, magnify,
+    BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect, Size,
+    bottom_window_rect, capacity, layout, magnify,
 };
 
 fn metrics() -> BarMetrics {
@@ -176,6 +176,57 @@ fn the_same_dip_layout_holds_at_every_scale() {
         request.monitor.scale = scale;
         let frame = layout(&request);
         assert_eq!(frame, base, "DIP layout must not depend on scale {scale}");
+    }
+}
+
+#[test]
+fn the_surface_window_sits_on_the_physical_bottom_of_each_display() {
+    let primary = bottom_window_rect((1920, 1080), 1.0, 720.0, 165.0);
+    assert_eq!(primary, Rect::new(600.0, 915.0, 720.0, 165.0));
+
+    // A secondary display has its own size and never shares the primary rect.
+    let secondary = bottom_window_rect((2560, 1440), 1.0, 720.0, 165.0);
+    assert_eq!(
+        secondary,
+        Rect::new(920.0, 1275.0, 720.0, 165.0),
+        "a 720 pt surface centres on the secondary width and ends at its bottom"
+    );
+    assert_ne!(primary, secondary);
+
+    // The work area is deliberately not an input: a takeover reservation shrinks
+    // it, and the bar must still reach the monitor edge.
+    assert_eq!(primary.bottom(), 1080.0);
+}
+
+#[test]
+fn the_surface_window_converts_physical_pixels_at_every_dpi() {
+    let cases = [
+        ((1920, 1080), 1.0_f32),
+        ((1920, 1080), 1.25),
+        ((2560, 1440), 1.5),
+        ((3840, 2160), 2.0),
+    ];
+    for (display, scale) in cases {
+        let rect = bottom_window_rect(display, scale, 720.0, 165.0);
+        let logical_width = display.0 as f32 / scale;
+        let logical_height = display.1 as f32 / scale;
+        assert!(
+            (rect.bottom() - logical_height).abs() <= 0.5,
+            "{display:?} @ {scale}: surface {rect:?} misses the display bottom"
+        );
+        assert!(
+            (rect.center_x() - logical_width / 2.0).abs() <= 0.5,
+            "{display:?} @ {scale}: surface {rect:?} is not horizontally centred"
+        );
+        assert!(
+            rect.center_y() > logical_height / 2.0,
+            "{display:?} @ {scale}: the surface must not be vertically centred"
+        );
+        let physical_bottom = (rect.y * scale).round() + (rect.height * scale).round();
+        assert!(
+            (physical_bottom - display.1 as f32).abs() <= 1.0,
+            "{display:?} @ {scale}: window bottom {physical_bottom} misses the physical edge"
+        );
     }
 }
 

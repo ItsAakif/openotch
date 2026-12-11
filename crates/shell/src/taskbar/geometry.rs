@@ -207,6 +207,34 @@ pub struct BarFrame {
     pub overflow_slots: usize,
 }
 
+/// The display-local window rect that pins a surface to the monitor's physical
+/// bottom edge.
+///
+/// `display` is the monitor's full size in physical pixels and `scale` its DPI
+/// scale, so the result is in the display-local logical points
+/// `OverlayPlacement::Rect` expects. It deliberately ignores the work area: the
+/// replacing bar's own AppBar reservation shrinks that area, so an
+/// `OverlayPlacement::Edge` bottom anchor would lift the surface above the strip
+/// it reserved instead of sitting on the monitor edge.
+#[must_use]
+pub fn bottom_window_rect(display: (u32, u32), scale: f32, width: f32, height: f32) -> Rect {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let logical_width = (display.0 as f32 / scale).max(1.0);
+    let logical_height = (display.1 as f32 / scale).max(1.0);
+    let width = non_negative(width).clamp(1.0, logical_width);
+    let height = non_negative(height).clamp(1.0, logical_height);
+    Rect::new(
+        ((logical_width - width) / 2.0).max(0.0),
+        (logical_height - height).max(0.0),
+        width,
+        height,
+    )
+}
+
 /// The display the body occupies, minus the bottom margin.
 #[must_use]
 pub fn body_rect(input: &LayoutInput) -> Rect {
