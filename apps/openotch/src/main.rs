@@ -339,7 +339,6 @@ impl LiveTaskbarWriter {
             acrylic: settings.taskbar_acrylic,
             reduce_motion: settings.reduce_motion,
             exclude_from_capture: settings.exclude_from_capture,
-            reserve_space: settings.taskbar_reserve_space,
             mode: openotch_shell::config::BarMode::Off,
             takeover_ack: settings.takeover_ack,
             all_displays: settings.taskbar_all_displays,
@@ -399,8 +398,8 @@ impl LiveTaskbarWriter {
     ///
     /// `Off` never owns a surface. The dev-only `Augment` creates and closes the
     /// overlays with no native-taskbar call, no backup and no watchdog.
-    /// `Takeover` is only reached after [`Self::set_mode`] has reserved the
-    /// strip and hidden the native taskbar.
+    /// `Takeover` is only reached after [`Self::set_mode`] has hidden the native
+    /// taskbar, and a static bar has reserved its strip first.
     fn show(&self) {
         let prefs = *self.prefs();
         if prefs.mode == openotch_shell::config::BarMode::Off {
@@ -420,11 +419,10 @@ impl LiveTaskbarWriter {
             return;
         }
         self.bars().show(&displays, prefs);
-        // A takeover already reserved the strip before it hid the native bar;
-        // reserve again only for the dev-only second-bar path.
-        if prefs.reserve_space && prefs.mode != openotch_shell::config::BarMode::Takeover {
-            self.spawn_reservation(true, None);
-        }
+        // The reservation follows auto-hide: a peeking dock reserves nothing,
+        // a static bar reserves its visible height. Takeover may already have
+        // reserved before hiding the native bar; this call is idempotent.
+        self.apply_reservation();
     }
 
     /// Close every surface without touching the native taskbar.
@@ -464,7 +462,7 @@ impl LiveTaskbarWriter {
                             "openotch: could not restore the native taskbar after a display change: {error}. Run `openotch --restore-taskbar`."
                         );
                     }
-                    writer.spawn_reservation(false, None);
+                    writer.spawn_reservation(false, writer.reservation_thickness(), None);
                 });
             if let Err(error) = spawned {
                 eprintln!("openotch: takeover display worker unavailable: {error}");
@@ -474,15 +472,22 @@ impl LiveTaskbarWriter {
         self.bars().sync(displays, prefs);
     }
 
-    /// Reserve the bottom strip and hide the native taskbar, in that order.
+    /// Reserve the bottom strip when the bar is static, then hide the native
+    /// taskbar, in that order.
     ///
-    /// A refused reservation leaves the native taskbar visible. A refused hide
-    /// removes the reservation again, so there is never a hidden taskbar without
-    /// a bar or a reservation without a bar.
+    /// An auto-hidden dock owns no strip, so it hides the native bar without a
+    /// reservation. A refused reservation leaves the native taskbar visible. A
+    /// refused hide removes the reservation again, so there is never a hidden
+    /// taskbar without a bar or a reservation without a bar.
     fn setup_takeover(&self) -> Result<(), String> {
         struct Ports<'a>(&'a LiveTaskbarWriter);
         impl TakeoverPorts for Ports<'_> {
             fn reserve(&mut self) -> Result<(), String> {
+                // An auto-hidden dock peeks below the edge and owns no strip.
+                // Only a static bar reserves before the native bar is hidden.
+                if self.0.prefs().auto_hide {
+                    return Ok(());
+                }
                 self.0
                     .reserve_bottom(true)
                     .map_err(|error| format!("the bottom reservation failed: {error}"))
@@ -501,10 +506,53 @@ impl LiveTaskbarWriter {
         run_takeover(&mut Ports(self))
     }
 
+    /// The visible height the current bar reserves from the work area.
+    fn reservation_thickness(&self) -> f32 {
+        let prefs = *self.prefs();
+        bar::resting_height(prefs.resolved, prefs.dock_size)
+    }
+
+    /// Whether the current bar needs a bottom strip: active and static.
+    fn should_reserve(&self) -> bool {
+        let prefs = *self.prefs();
+        bar::reserves_space(prefs.mode, prefs.auto_hide)
+    }
+
+    /// Apply the current reservation policy without waiting for the worker.
+    fn apply_reservation(&self) {
+        let enabled = self.should_reserve();
+        self.spawn_reservation(enabled, self.reservation_thickness(), None);
+    }
+
+    /// Re-reserve after a theme or dock-size change moved the visible height.
+    fn reconfigure_reservation(&self) {
+        let thickness = self.reservation_thickness();
+        if !self.should_reserve() {
+            self.spawn_reservation(false, thickness, None);
+            return;
+        }
+        // `ABM_SETPOS` only runs once per thread, so a new height needs a
+        // release and a fresh reservation inside one worker.
+        let monitor = self.monitor;
+        let spawned = std::thread::Builder::new()
+            .name(String::from("openotch-bar-appbar"))
+            .spawn(move || {
+                let key = appbar::AppBarKey::BottomBar;
+                let edge = appbar::Edge::Bottom;
+                let _ = appbar::set_reserved(key, edge, monitor, thickness, false);
+                if let Err(error) = appbar::set_reserved(key, edge, monitor, thickness, true) {
+                    eprintln!("openotch: could not update bottom space: {error}");
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("openotch: bottom-space worker unavailable: {error}");
+        }
+    }
+
     /// Remove the bottom strip synchronously, returning its typed result.
     fn reserve_bottom(&self, enabled: bool) -> Result<(), appbar::AppBarError> {
         let (tx, rx) = mpsc::channel();
-        self.spawn_reservation(enabled, Some(tx));
+        self.spawn_reservation(enabled, self.reservation_thickness(), Some(tx));
         match rx.recv_timeout(Duration::from_secs(3)) {
             Ok(result) => result,
             Err(_) => Err(appbar::AppBarError::Worker),
@@ -515,6 +563,7 @@ impl LiveTaskbarWriter {
     fn spawn_reservation(
         &self,
         enabled: bool,
+        thickness: f32,
         reply: Option<Sender<Result<(), appbar::AppBarError>>>,
     ) {
         let monitor = self.monitor;
@@ -526,7 +575,7 @@ impl LiveTaskbarWriter {
                     appbar::AppBarKey::BottomBar,
                     appbar::Edge::Bottom,
                     monitor,
-                    tokens::BAR_APPBAR_THICKNESS,
+                    thickness,
                     enabled,
                 );
                 match worker_reply {
@@ -597,7 +646,16 @@ impl TaskbarWriter for LiveTaskbarWriter {
                 self.close_overlay();
                 let _ = self.reserve_bottom(false);
             }
-            BarMode::Augment | BarMode::Takeover => self.show(),
+            BarMode::Augment | BarMode::Takeover => {
+                self.show();
+                if mode == BarMode::Takeover {
+                    // The takeover reserved before it hid the native taskbar, so
+                    // the proposed rect still included that bar. Re-apply now
+                    // that it is hidden so a static dock reserves exactly its
+                    // visible height instead of a stacked strip.
+                    self.reconfigure_reservation();
+                }
+            }
         }
         Ok(())
     }
@@ -618,16 +676,29 @@ impl TaskbarWriter for LiveTaskbarWriter {
         // per-frame resize.
         let displays = self.displays();
         self.bars().sync(&displays, prefs);
+        // A different shell paints a different visible height, so a static bar
+        // re-reserves its strip with the new thickness.
+        self.reconfigure_reservation();
     }
 
     fn set_auto_hide(&self, enabled: bool) {
         self.prefs().auto_hide = enabled;
         self.bars().update_all(move |state| {
             state.auto_hide = enabled;
-            if !enabled && state.visibility == bar::State::Peek {
+            if enabled {
+                // The next idle state is the hidden one; the slide is animated
+                // by the view, so enabling never leaves a static bar visible.
+                state.visibility = bar::State::Peek;
+                state.hovered = None;
+                state.pointer_x = None;
+                state.dock_bounce = None;
+            } else if state.visibility == bar::State::Peek {
                 state.visibility = bar::State::Shown;
             }
         });
+        // On reserves nothing and releases any strip; Off keeps the bar
+        // visible and reserves its visible height.
+        self.apply_reservation();
     }
 
     fn set_search_bar(&self, enabled: bool) {
@@ -649,6 +720,8 @@ impl TaskbarWriter for LiveTaskbarWriter {
     fn set_dock_size(&self, size: DockSize) {
         self.prefs().dock_size = size;
         self.bars().update_all(move |state| state.dock_size = size);
+        // The iOS resting floor grows or shrinks with the tile size.
+        self.reconfigure_reservation();
     }
 
     fn set_tray(&self, enabled: bool) {
@@ -669,14 +742,6 @@ impl TaskbarWriter for LiveTaskbarWriter {
 
     fn set_takeover_ack(&self, ack: bool) {
         self.prefs().takeover_ack = ack;
-    }
-
-    fn reserve(&self, enabled: bool, reply: Sender<Result<(), appbar::AppBarError>>) {
-        self.spawn_reservation(enabled, Some(reply));
-    }
-
-    fn set_reserve_hint(&self, enabled: bool) {
-        self.prefs().reserve_space = enabled;
     }
 
     fn shutdown(&self) {

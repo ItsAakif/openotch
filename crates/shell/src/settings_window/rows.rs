@@ -843,44 +843,20 @@ pub(super) fn taskbar_tray_row(state: &SettingsWindowState) -> El {
     row_with_key("taskbar-tray", "Windows tray", description, control)
 }
 
-/// The bottom work-area row. It is only meaningful while the bar is enabled.
-pub(super) fn taskbar_reserve_row(state: &SettingsWindowState) -> El {
-    let enabled = state.taskbar_on();
-    let description = if enabled {
-        "Maximized windows stop above the replacing bar"
-    } else {
-        "Turn on the taskbar first"
-    };
-    let mut control = components::switch(
-        "taskbar-reserve-toggle",
-        "Reserve bottom space",
-        state.taskbar_reserve_space,
-        |s: &mut SettingsWindowState, tx| {
-            if s.begin_toggle_taskbar_reserve() {
-                tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
-            }
-        },
-    );
-    if !enabled {
-        control = control.disabled(true).focusable(false).opacity(0.5);
-    }
-    row_with_key(
-        "taskbar-reserve",
-        "Reserve bottom space",
-        description,
-        control,
-    )
-}
-
-/// The auto-hide row: slide the bar away once the pointer leaves.
+/// The auto-hide row: the dock peeks, or stays static and reserves its height.
 pub(super) fn taskbar_auto_hide_row(state: &SettingsWindowState) -> El {
+    let description = if state.taskbar_auto_hide {
+        "Slides below the edge on idle; turn off to reserve bottom space"
+    } else {
+        "Always visible and reserves its height so windows stop above it"
+    };
     row_with_key(
         "taskbar-autohide",
-        "Auto-hide",
-        "Slide the bar away; move to the bottom edge to bring it back",
+        "Auto-hide dock",
+        description,
         components::switch(
             "taskbar-autohide-toggle",
-            "Auto-hide",
+            "Auto-hide dock",
             state.taskbar_auto_hide,
             |s: &mut SettingsWindowState, _tx| {
                 let next = !s.taskbar_auto_hide;

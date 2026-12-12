@@ -306,10 +306,18 @@ pub struct Settings {
     #[serde(default)]
     pub taskbar_tray: bool,
     /// Whether the bar reserves its strip from the selected monitor's work area.
+    ///
+    /// This is a derived mirror of [`Settings::taskbar_auto_hide`]: a dock that
+    /// auto-hides never reserves, and a static bar always does. It stays in the
+    /// file so downgraded builds still read the same intent.
     #[serde(default)]
     pub taskbar_reserve_space: bool,
-    /// Whether the bar slides away when the pointer leaves it.
-    #[serde(default)]
+    /// Whether the dock slides away after a short idle and reserves nothing.
+    ///
+    /// On by default: the dock peeks below the edge, so it never covers a
+    /// maximized window. Turning it off keeps the dock visible and reserves its
+    /// visible height as a bottom AppBar, exactly like the Windows taskbar.
+    #[serde(default = "default_true")]
     pub taskbar_auto_hide: bool,
     /// Whether the bar's search affordance is a field instead of one icon.
     #[serde(default)]
@@ -379,7 +387,7 @@ impl Default for Settings {
             taskbar_dock_size: DockSize::Medium,
             taskbar_tray: false,
             taskbar_reserve_space: false,
-            taskbar_auto_hide: false,
+            taskbar_auto_hide: true,
             taskbar_search_bar: false,
             taskbar_acrylic: false,
             open_on: OpenTrigger::Hover,
@@ -472,6 +480,11 @@ impl Settings {
             self.taskbar_mode = BarMode::Takeover;
         }
         self.taskbar_enabled = !matches!(self.taskbar_mode, BarMode::Off);
+        // The reservation is a consequence of the auto-hide choice, never a
+        // second independent switch: auto-hiding reserves nothing, a static bar
+        // always reserves its visible height. Old files that carried the old
+        // explicit flag load with the derived value.
+        self.taskbar_reserve_space = !self.taskbar_auto_hide;
         if self.schema < CURRENT_SCHEMA {
             self.schema = CURRENT_SCHEMA;
         }
@@ -483,6 +496,12 @@ impl Settings {
 #[must_use]
 pub const fn default_hover_open_delay_ms() -> u32 {
     tokens::HOVER_OPEN_DELAY_MS as u32
+}
+
+/// The default dock auto-hide choice: on, so the dock never covers a window.
+#[must_use]
+pub const fn default_taskbar_auto_hide() -> bool {
+    true
 }
 
 /// The compiled hover-leave delay as the persisted default.
@@ -1193,7 +1212,7 @@ mod tests {
         assert_eq!(old.clone().normalize().taskbar_mode, BarMode::Off);
         assert_eq!(old.taskbar_theme, BarTheme::FollowNotch);
         assert!(!old.taskbar_reserve_space);
-        assert!(!old.taskbar_auto_hide);
+        assert!(old.taskbar_auto_hide, "the dock auto-hides by default");
         assert!(!old.taskbar_search_bar);
         assert!(!old.taskbar_acrylic);
         assert_eq!(old.taskbar_layout, TaskbarLayout::Centered);
@@ -1212,7 +1231,7 @@ mod tests {
                 taskbar_mode: BarMode::Takeover,
                 taskbar_enabled: true,
                 taskbar_theme: theme,
-                taskbar_reserve_space: true,
+                taskbar_reserve_space: false,
                 taskbar_auto_hide: true,
                 taskbar_acrylic: true,
                 theme: Theme::Haze,
@@ -1319,5 +1338,40 @@ mod tests {
             serde_json::from_str(r#"{"schema":12}"#).expect("missing dock settings default");
         assert_eq!(missing.taskbar_dock_size, DockSize::Medium);
         assert!(!missing.taskbar_tray);
+    }
+
+    #[test]
+    fn auto_hide_defaults_on_and_derives_the_reservation() {
+        assert!(Settings::default().taskbar_auto_hide, "auto-hide ships on");
+        assert!(
+            !Settings::default().taskbar_reserve_space,
+            "the default dock reserves nothing because it peeks"
+        );
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":12}"#).expect("missing auto-hide defaults on");
+        assert!(missing.taskbar_auto_hide);
+
+        let old: Settings = serde_json::from_str(
+            r#"{"schema":12,"taskbar_auto_hide":false,"taskbar_reserve_space":false}"#,
+        )
+        .expect("an old static file loads");
+        let normalized = old.normalize();
+        assert!(!normalized.taskbar_auto_hide);
+        assert!(
+            normalized.taskbar_reserve_space,
+            "a static bar always reserves, even if the old file said otherwise"
+        );
+
+        let peeking = Settings {
+            taskbar_auto_hide: true,
+            taskbar_reserve_space: true,
+            ..Settings::default()
+        }
+        .normalize();
+        assert!(
+            !peeking.taskbar_reserve_space,
+            "auto-hide never reserves, even if a stale file asked for it"
+        );
     }
 }

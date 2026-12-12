@@ -32,7 +32,7 @@ pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, ResetState,
-    SettingsWindowState, StartupWriter, TaskbarReservePending, TaskbarWriter, clamped_size,
+    SettingsWindowState, StartupWriter, TaskbarWriter, clamped_size,
 };
 
 /// Settle a pending top-space worker result, clear an expired search highlight
@@ -42,12 +42,6 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
     if state.reserve_pending.is_some() {
         changed |= state.settle_reserve();
         if state.reserve_pending.is_some() {
-            tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
-        }
-    }
-    if state.taskbar_reserve_pending.is_some() {
-        changed |= state.settle_taskbar_reserve();
-        if state.taskbar_reserve_pending.is_some() {
             tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
         }
     }

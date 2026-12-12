@@ -37,8 +37,8 @@ mod view;
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use model::{BarApps, BarTray, MenuState, filter_snapshot};
 pub use scenes::app_spec;
-pub use state::{Event, State, step};
-pub use view::view;
+pub use state::{Event, State, reserves_space, step};
+pub use view::{resting_height, view};
 
 /// A native shell action the bar can ask for.
 ///

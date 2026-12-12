@@ -13,7 +13,10 @@ use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
 use super::state::Event;
 use super::view::{app_plan, slide_offset};
-use super::{BarState, ShellAction, State, app_spec, step, view};
+use super::{
+    BarMode, BarState, DockSize, ShellAction, State, app_spec, reserves_space, resting_height,
+    step, view,
+};
 
 /// A deterministic state for one theme.
 fn bar(theme: Theme) -> BarState {
@@ -269,6 +272,37 @@ fn the_search_field_submits_its_text_once() {
 }
 
 #[test]
+fn a_static_bar_reserves_and_an_auto_hidden_bar_never_does() {
+    assert!(!reserves_space(BarMode::Off, false));
+    assert!(!reserves_space(BarMode::Takeover, true));
+    assert!(reserves_space(BarMode::Takeover, false));
+    assert!(reserves_space(BarMode::Augment, false));
+}
+
+#[test]
+fn the_reserved_height_is_the_visible_body_not_the_overlay_window() {
+    let medium = resting_height(Theme::Ios, DockSize::Medium);
+    let expected = tokens::BAR_DOCK_MEDIUM_TILE * tokens::BAR_DOCK_ARTWORK_FACTOR
+        + tokens::BAR_DOCK_ARTWORK_PAD * 2.0;
+    assert!((medium - expected).abs() < 1e-3);
+    assert!(
+        medium < tokens::BAR_DOCK_WINDOW_HEIGHT,
+        "the reservation is the glass, not the magnification headroom"
+    );
+
+    assert!(
+        (resting_height(Theme::Material, DockSize::Medium) - tokens::BAR_MATERIAL_HEIGHT).abs()
+            < 1e-3
+    );
+    assert!(
+        (resting_height(Theme::Nthing, DockSize::Medium)
+            - (tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN))
+            .abs()
+            < 1e-3
+    );
+}
+
+#[test]
 fn auto_hide_slides_the_body_below_an_edge_trigger() {
     let mut state = bar(Theme::Ios);
     state.auto_hide = true;
@@ -513,6 +547,8 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios",
             "taskbar-ios-magnify",
             "taskbar-ios-hover-edge",
+            "taskbar-ios-peek",
+            "taskbar-ios-revealed",
             "taskbar-ios-running",
             "taskbar-ios-multi-window",
             "taskbar-ios-minimized",
@@ -543,7 +579,15 @@ fn every_bar_scene_is_named_and_deterministic() {
                 Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
             };
             assert_eq!(first.edge_inset, expected_inset);
-            assert_eq!(first.visibility, State::Shown);
+            if first.auto_hide {
+                assert!(
+                    matches!(first.visibility, State::Shown | State::Peek),
+                    "an auto-hidden scene is shown or peeked, got {:?}",
+                    first.visibility
+                );
+            } else {
+                assert_eq!(first.visibility, State::Shown);
+            }
             assert_eq!(first.tray.unread_notifications(), 2);
         }
     }

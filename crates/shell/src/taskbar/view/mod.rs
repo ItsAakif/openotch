@@ -21,7 +21,7 @@ use super::geometry::{
     Size, StateMetrics,
 };
 use super::state::{Event, State, step as visibility_step};
-use super::{BarState, ShellAction};
+use super::{BarState, DockSize, ShellAction};
 
 mod dock;
 mod haze;
@@ -298,6 +298,24 @@ pub(super) fn windows_row(
         }
     }
     row
+}
+
+/// The visible height the bar claims above the physical bottom edge.
+///
+/// A static bar reserves exactly this strip, so a maximized window stops above
+/// the painted glass instead of sliding behind it. The iOS dock measures its
+/// resting floor (artwork plus the fixed bottom pad); the other themes use
+/// their body height plus the margin they leave below it.
+#[must_use]
+pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
+    match theme {
+        Theme::Ios => {
+            let tile = dock_size.tile();
+            tile * tokens::BAR_DOCK_ARTWORK_FACTOR + tokens::BAR_DOCK_ARTWORK_PAD * 2.0
+        }
+        Theme::Nthing => tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Material | Theme::Haze => tokens::BAR_MATERIAL_HEIGHT + tokens::BAR_BOTTOM_MARGIN,
+    }
 }
 
 /// The distance the body has slid below the bottom edge.

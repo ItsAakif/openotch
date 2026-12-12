@@ -643,7 +643,7 @@ fn search_finds_the_taskbar_rows_and_their_theme_words() {
     for (query, title) in [
         ("taskbar", "Replace Windows taskbar"),
         ("acrylic", "Beta acrylic"),
-        ("hide", "Auto-hide"),
+        ("hide", "Auto-hide dock"),
         ("nthing", "Theme"),
         ("nothing", "Theme"),
         ("dock", "Dock size"),
@@ -702,13 +702,16 @@ fn taskbar_page_has_the_replace_rows() {
         "taskbar-dock-medium",
         "taskbar-dock-large",
         "taskbar-tray-toggle",
-        "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
         "taskbar-search-bar-toggle",
         "taskbar-acrylic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
     }
+    assert!(
+        rt.find("taskbar-reserve-toggle").is_none(),
+        "reservation is automatic from auto-hide, not a second switch"
+    );
     assert!(
         rt.find("taskbar-mode-augment").is_none(),
         "the second-bar mode is removed from the normal UI"
@@ -751,6 +754,14 @@ fn taskbar_page_has_the_replace_rows() {
         element(&rt, "taskbar-tray-toggle").role,
         "switch",
         "the Windows tray is a switch"
+    );
+    let auto_hide = element(&rt, "taskbar-autohide-toggle");
+    assert_eq!(auto_hide.role, "switch");
+    assert_eq!(auto_hide.label.as_deref(), Some("Auto-hide dock"));
+    assert_eq!(
+        element(&rt, "taskbar-autohide-toggle").fill,
+        tokens::PILL_BONE,
+        "the dock auto-hides on a default file"
     );
     assert_eq!(
         rt.state.taskbar_mode,
@@ -1282,14 +1293,11 @@ struct FakeTaskbar {
     acrylic: std::sync::Mutex<Vec<bool>>,
     dock_sizes: std::sync::Mutex<Vec<DockSize>>,
     trays: std::sync::Mutex<Vec<bool>>,
-    reserves: std::sync::Mutex<Vec<bool>>,
-    hints: std::sync::Mutex<Vec<bool>>,
-    result: Result<(), AppBarError>,
     mode_error: Option<String>,
 }
 
 impl FakeTaskbar {
-    fn new(result: Result<(), AppBarError>) -> Arc<Self> {
+    fn new() -> Arc<Self> {
         Arc::new(Self {
             modes: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
@@ -1298,14 +1306,11 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
-            reserves: std::sync::Mutex::new(Vec::new()),
-            hints: std::sync::Mutex::new(Vec::new()),
-            result,
             mode_error: None,
         })
     }
 
-    fn with_mode_error(reason: &str, result: Result<(), AppBarError>) -> Arc<Self> {
+    fn with_mode_error(reason: &str) -> Arc<Self> {
         Arc::new(Self {
             modes: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
@@ -1314,9 +1319,6 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
-            reserves: std::sync::Mutex::new(Vec::new()),
-            hints: std::sync::Mutex::new(Vec::new()),
-            result,
             mode_error: Some(String::from(reason)),
         })
     }
@@ -1335,8 +1337,8 @@ impl FakeTaskbar {
             .unwrap_or_default()
     }
 
-    fn reserve_calls(&self) -> Vec<bool> {
-        self.reserves
+    fn auto_hide_calls(&self) -> Vec<bool> {
+        self.auto_hide
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1416,26 +1418,13 @@ impl TaskbarWriter for FakeTaskbar {
     fn set_all_displays(&self, _enabled: bool) {}
 
     fn set_takeover_ack(&self, _ack: bool) {}
-
-    fn reserve(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>) {
-        if let Ok(mut calls) = self.reserves.lock() {
-            calls.push(enabled);
-        }
-        let _ = reply.send(self.result);
-    }
-
-    fn set_reserve_hint(&self, enabled: bool) {
-        if let Ok(mut calls) = self.hints.lock() {
-            calls.push(enabled);
-        }
-    }
 }
 
 #[test]
 fn taskbar_mode_persists_and_drives_the_live_bar_once() {
     use crate::config::BarMode;
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         taskbar_mode: BarMode::Off,
@@ -1476,7 +1465,7 @@ fn taskbar_mode_persists_and_drives_the_live_bar_once() {
 #[test]
 fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         theme: Theme::Ios,
@@ -1509,13 +1498,14 @@ fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
     );
     assert!(rx.try_recv().is_ok());
 
-    assert!(state.set_taskbar_auto_hide(true));
+    assert!(state.set_taskbar_auto_hide(false));
     assert!(state.set_taskbar_acrylic(true));
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
             taskbar_theme: BarTheme::FollowNotch,
-            taskbar_auto_hide: true,
+            taskbar_auto_hide: false,
+            taskbar_reserve_space: true,
             ..Settings::default()
         })
     );
@@ -1523,7 +1513,8 @@ fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
         rx.try_recv(),
         Ok(Settings {
             taskbar_theme: BarTheme::FollowNotch,
-            taskbar_auto_hide: true,
+            taskbar_auto_hide: false,
+            taskbar_reserve_space: true,
             taskbar_acrylic: true,
             ..Settings::default()
         })
@@ -1534,7 +1525,7 @@ fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
 #[test]
 fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         theme: Theme::Ios,
@@ -1576,7 +1567,7 @@ fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
 #[test]
 fn taskbar_search_field_switch_live_applies_and_persists_once() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         settings_tx: Some(tx),
@@ -1601,61 +1592,58 @@ fn taskbar_search_field_switch_live_applies_and_persists_once() {
 }
 
 #[test]
-fn taskbar_reserve_toggle_waits_for_the_worker_and_persists_on_success() {
+fn auto_hide_toggle_derives_the_reservation_and_calls_the_writer_once() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
-        taskbar_mode: crate::config::BarMode::Takeover,
-        takeover_ack: true,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
     };
 
-    assert!(!state.taskbar_reserve_space, "reservation starts off");
-    assert!(state.begin_toggle_taskbar_reserve());
+    assert!(state.taskbar_auto_hide, "auto-hide starts on");
     assert!(
-        !state.begin_toggle_taskbar_reserve(),
-        "a second press is ignored while the worker runs"
+        !state.taskbar_reserve_space,
+        "an auto-hidden dock reserves nothing"
     );
-    assert!(!state.taskbar_reserve_space);
-    assert!(rx.try_recv().is_err(), "nothing persists before the result");
 
-    assert!(state.settle_taskbar_reserve());
-    assert!(state.taskbar_reserve_space);
+    assert!(state.set_taskbar_auto_hide(false));
+    assert!(!state.taskbar_auto_hide);
+    assert!(
+        state.taskbar_reserve_space,
+        "a static dock reserves its height"
+    );
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            taskbar_mode: crate::config::BarMode::Takeover,
-            taskbar_enabled: true,
-            takeover_ack: true,
+            taskbar_auto_hide: false,
             taskbar_reserve_space: true,
             ..Settings::default()
         })
     );
-    assert!(rx.try_recv().is_err(), "exactly one settings message");
-    assert_eq!(fake.reserve_calls(), vec![true]);
-}
+    assert_eq!(
+        fake.auto_hide_calls(),
+        vec![false],
+        "the live writer applies the change once"
+    );
+    assert!(
+        !state.set_taskbar_auto_hide(false),
+        "a repeated switch is a no-op"
+    );
 
-#[test]
-fn taskbar_reserve_failure_keeps_the_setting_off() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Err(AppBarError::SetPos));
-    let writer: Arc<dyn TaskbarWriter> = fake.clone();
-    let mut state = SettingsWindowState {
-        taskbar_mode: crate::config::BarMode::Takeover,
-        takeover_ack: true,
-        settings_tx: Some(tx),
-        taskbar: Some(writer),
-        ..SettingsWindowState::default()
-    };
-
-    assert!(state.begin_toggle_taskbar_reserve());
-    assert!(!state.settle_taskbar_reserve());
-    assert!(!state.taskbar_reserve_space, "the setting stays off");
-    assert!(rx.try_recv().is_err(), "a failed request persists nothing");
-    assert_eq!(fake.reserve_calls(), vec![true]);
+    assert!(state.set_taskbar_auto_hide(true));
+    assert!(!state.taskbar_reserve_space);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_auto_hide: true,
+            taskbar_reserve_space: false,
+            ..Settings::default()
+        })
+    );
+    assert_eq!(fake.auto_hide_calls(), vec![false, true]);
+    assert!(rx.try_recv().is_err(), "one write per real change");
 }
 
 /// Fake writer that records each requested value and reports a fixed result.
@@ -2365,7 +2353,7 @@ fn no_results_clear_button_restores_the_page_and_focuses_search() {
 fn taskbar_switch_turns_replacement_on_with_implicit_ack_and_off_restores() {
     use crate::config::BarMode;
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut rt = render(SettingsWindowState {
         page: Page::Taskbar,
@@ -2436,7 +2424,6 @@ fn taskbar_switch_turns_replacement_on_with_implicit_ack_and_off_restores() {
 fn taskbar_switch_reports_a_live_guard_failure_and_stays_off() {
     let fake = FakeTaskbar::with_mode_error(
         "taskbar takeover unavailable: the takeover watchdog failed: denied",
-        Ok(()),
     );
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut rt = render(SettingsWindowState {
@@ -2537,7 +2524,7 @@ fn replacement_needs_a_bar_on_every_display() {
 fn all_displays_and_layout_rows_persist_and_apply_once() {
     use crate::config::TaskbarLayout;
     let (tx, rx) = std::sync::mpsc::channel();
-    let fake = FakeTaskbar::new(Ok(()));
+    let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         settings_tx: Some(tx),

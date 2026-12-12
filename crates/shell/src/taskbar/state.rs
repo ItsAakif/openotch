@@ -41,6 +41,17 @@ pub struct Effects {
     pub visible: bool,
 }
 
+/// Whether an active bar must reserve its visible height from the work area.
+///
+/// The reservation is a consequence of auto-hide, never an independent choice:
+/// a bar that peeks below the edge reserves nothing, and a static bar always
+/// reserves so a maximized window stops above it. An inactive bar owns no
+/// surface and reserves nothing.
+#[must_use]
+pub const fn reserves_space(mode: super::BarMode, auto_hide: bool) -> bool {
+    !matches!(mode, super::BarMode::Off) && !auto_hide
+}
+
 /// Apply one event and return the next state with its effects.
 ///
 /// `auto_hide` turns a pointer leave into `Peek` (slid below the edge) instead

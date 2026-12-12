@@ -52,8 +52,6 @@ pub(crate) struct BarPrefs {
     pub(crate) reduce_motion: bool,
     /// The capture-exclusion opt-in.
     pub(crate) exclude_from_capture: bool,
-    /// Reserve the bottom strip while the bar is on.
-    pub(crate) reserve_space: bool,
     /// Off, the dev-only second bar, or the gated replacement.
     pub(crate) mode: BarMode,
     /// The user acknowledged the takeover safety gate.
@@ -75,12 +73,11 @@ impl Default for BarPrefs {
             layout: TaskbarLayout::Centered,
             dock_size: DockSize::Medium,
             tray: false,
-            auto_hide: false,
+            auto_hide: true,
             search_bar: false,
             acrylic: false,
             reduce_motion: false,
             exclude_from_capture: false,
-            reserve_space: false,
             mode: BarMode::Off,
             takeover_ack: false,
             all_displays: true,

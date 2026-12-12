@@ -2585,7 +2585,7 @@ mod tests {
                 taskbar_dock_size: crate::config::DockSize::Medium,
                 taskbar_tray: false,
                 taskbar_reserve_space: false,
-                taskbar_auto_hide: false,
+                taskbar_auto_hide: true,
                 taskbar_search_bar: false,
                 taskbar_acrylic: false,
             }

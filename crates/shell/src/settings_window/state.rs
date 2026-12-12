@@ -181,10 +181,6 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
-    /// Apply a bottom work-area reservation change on a worker.
-    fn reserve(&self, enabled: bool, reply: Sender<Result<(), AppBarError>>);
-    /// Remember the reservation so disabling and re-enabling the bar restores it.
-    fn set_reserve_hint(&self, enabled: bool);
     /// Remove every live taskbar effect, used by the tray Quit path.
     fn shutdown(&self) {
         if let Err(reason) = self.set_mode(crate::config::BarMode::Off) {
@@ -200,19 +196,10 @@ pub trait TaskbarWriter: Send + Sync {
         self.set_tray(false);
         self.set_all_displays(true);
         self.set_takeover_ack(false);
-        self.set_auto_hide(false);
+        self.set_auto_hide(crate::config::default_taskbar_auto_hide());
         self.set_search_bar(false);
         self.set_acrylic(false);
-        self.set_reserve_hint(false);
     }
-}
-
-/// A bottom-space request already handed to a worker.
-pub struct TaskbarReservePending {
-    /// The value the user asked for.
-    pub next: bool,
-    /// The worker's result, settled by [`super::poll`].
-    pub reply: Receiver<Result<(), AppBarError>>,
 }
 
 /// Writes launch-at-login changes on a short worker thread.
@@ -343,8 +330,6 @@ pub struct SettingsWindowState {
     pub taskbar: Option<Arc<dyn TaskbarWriter>>,
     /// A top-space request whose worker result has not arrived yet.
     pub reserve_pending: Option<ReservePending>,
-    /// A bottom-space request whose worker result has not arrived yet.
-    pub taskbar_reserve_pending: Option<TaskbarReservePending>,
 }
 
 impl Default for SettingsWindowState {
@@ -375,7 +360,7 @@ impl Default for SettingsWindowState {
             taskbar_dock_size: crate::config::DockSize::Medium,
             taskbar_tray: false,
             taskbar_reserve_space: false,
-            taskbar_auto_hide: false,
+            taskbar_auto_hide: true,
             taskbar_search_bar: false,
             taskbar_acrylic: false,
             taskbar_error: None,
@@ -397,7 +382,6 @@ impl Default for SettingsWindowState {
             appbar: None,
             taskbar: None,
             reserve_pending: None,
-            taskbar_reserve_pending: None,
         }
     }
 }
@@ -435,7 +419,9 @@ impl SettingsWindowState {
             taskbar_layout: self.taskbar_layout,
             taskbar_dock_size: self.taskbar_dock_size,
             taskbar_tray: self.taskbar_tray,
-            taskbar_reserve_space: self.taskbar_reserve_space,
+            // The reservation is a consequence of auto-hide, not an
+            // independent switch. Persist the derived value for older builds.
+            taskbar_reserve_space: !self.taskbar_auto_hide,
             taskbar_auto_hide: self.taskbar_auto_hide,
             taskbar_search_bar: self.taskbar_search_bar,
             taskbar_acrylic: self.taskbar_acrylic,
@@ -940,7 +926,7 @@ impl SettingsWindowState {
         self.taskbar_layout = defaults.taskbar_layout;
         self.taskbar_dock_size = defaults.taskbar_dock_size;
         self.taskbar_tray = defaults.taskbar_tray;
-        self.taskbar_reserve_space = defaults.taskbar_reserve_space;
+        self.taskbar_reserve_space = !defaults.taskbar_auto_hide;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;
         self.taskbar_acrylic = defaults.taskbar_acrylic;
@@ -1207,12 +1193,17 @@ impl SettingsWindowState {
         true
     }
 
-    /// Turn the bar's pointer-leave peek on or off and persist it once.
+    /// Turn the dock's pointer-leave peek on or off and persist it once.
+    ///
+    /// Auto-hide owns the reservation: on releases the bottom strip, off keeps
+    /// the dock visible and reserves its height. The live writer performs the
+    /// AppBar change, so this window never blocks on the work area.
     pub fn set_taskbar_auto_hide(&mut self, enabled: bool) -> bool {
         if self.taskbar_auto_hide == enabled {
             return false;
         }
         self.taskbar_auto_hide = enabled;
+        self.taskbar_reserve_space = !enabled;
         self.persist();
         if let Some(taskbar) = &self.taskbar {
             taskbar.set_auto_hide(enabled);
@@ -1244,55 +1235,6 @@ impl SettingsWindowState {
             taskbar.set_acrylic(enabled);
         }
         true
-    }
-
-    /// Start one bottom-space change on the writer and park its result for `poll`.
-    ///
-    /// The row is disabled while the bar is off, and a second press while a
-    /// worker is running is ignored.
-    pub fn begin_toggle_taskbar_reserve(&mut self) -> bool {
-        if !self.taskbar_on() || self.taskbar_reserve_pending.is_some() {
-            return false;
-        }
-        let Some(writer) = self.taskbar.as_ref() else {
-            return false;
-        };
-        let next = !self.taskbar_reserve_space;
-        let (tx, rx) = mpsc::channel();
-        writer.reserve(next, tx);
-        self.taskbar_reserve_pending = Some(TaskbarReservePending { next, reply: rx });
-        true
-    }
-
-    /// Apply a bottom-space worker result that has arrived.
-    ///
-    /// A success flips the setting, records the hint for a later re-enable and
-    /// persists once; a failure is logged and leaves both untouched.
-    pub(super) fn settle_taskbar_reserve(&mut self) -> bool {
-        let Some(pending) = self.taskbar_reserve_pending.as_ref() else {
-            return false;
-        };
-        let next = pending.next;
-        let result = match pending.reply.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err(AppBarError::Worker),
-        };
-        self.taskbar_reserve_pending = None;
-        match result {
-            Ok(()) => {
-                self.taskbar_reserve_space = next;
-                if let Some(writer) = &self.taskbar {
-                    writer.set_reserve_hint(next);
-                }
-                self.persist();
-                true
-            }
-            Err(error) => {
-                eprintln!("openotch: could not update bottom-space reservation: {error}");
-                false
-            }
-        }
     }
 }
 

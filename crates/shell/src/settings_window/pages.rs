@@ -15,8 +15,8 @@ use super::rows::{
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
     status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
-    taskbar_dock_size_row, taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row,
-    taskbar_search_bar_row, taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
+    taskbar_dock_size_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_bar_row,
+    taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -336,18 +336,20 @@ const TASKBAR_ROWS: &[RowSpec] = &[
         keywords: &["taskbar", "dock", "tray"],
     },
     RowSpec {
-        key: "taskbar-reserve",
-        title: "Reserve bottom space",
-        description: "Maximized windows stop above the replacing bar",
-        synonyms: &["bottom strip", "work area", "appbar"],
-        keywords: &["taskbar", "window"],
-    },
-    RowSpec {
         key: "taskbar-autohide",
-        title: "Auto-hide",
-        description: "Slide the bar away; move to the bottom edge to bring it back",
-        synonyms: &["auto hide", "slide", "hover", "edge", "bottom"],
-        keywords: &["taskbar", "motion"],
+        title: "Auto-hide dock",
+        description: "Slides below the edge on idle; off reserves bottom space",
+        synonyms: &[
+            "auto hide",
+            "slide",
+            "hover",
+            "edge",
+            "bottom",
+            "reserve",
+            "work area",
+            "appbar",
+        ],
+        keywords: &["taskbar", "dock", "window", "motion"],
     },
     RowSpec {
         key: "taskbar-search-bar",
@@ -868,11 +870,7 @@ fn taskbar(state: &SettingsWindowState) -> El {
         ))
         .child(section(
             "Window",
-            vec![
-                taskbar_reserve_row(state),
-                taskbar_auto_hide_row(state),
-                taskbar_search_bar_row(state),
-            ],
+            vec![taskbar_auto_hide_row(state), taskbar_search_bar_row(state)],
         ))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }

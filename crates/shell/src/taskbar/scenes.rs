@@ -30,6 +30,12 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-ios-hover-edge", |state| {
                 dock_scene(state, DockScene::HoverEdge)
             }),
+            ("taskbar-ios-peek", |state| {
+                dock_scene(state, DockScene::Peek)
+            }),
+            ("taskbar-ios-revealed", |state| {
+                dock_scene(state, DockScene::Revealed)
+            }),
             ("taskbar-ios-running", |state| {
                 dock_scene(state, DockScene::Running)
             }),
@@ -76,6 +82,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.dock_size = DockSize::Medium;
     state.taskbar_tray = false;
     state.visibility = State::Shown;
+    state.auto_hide = false;
     state.accent = match theme {
         Theme::Nthing => tokens::NOTHING_ACCENT,
         Theme::Haze => tokens::HAZE_ACCENT,
@@ -103,6 +110,8 @@ enum DockScene {
     Rest,
     HoverPeak,
     HoverEdge,
+    Peek,
+    Revealed,
     Running,
     MultiWindow,
     Minimized,
@@ -139,6 +148,18 @@ fn dock_scene(state: &mut BarState, kind: DockScene) {
             let metrics = super::view::dock_metrics(state);
             state.pointer_x =
                 Some(super::geometry::dock_overflow_margin(&metrics) + metrics.side_pad);
+        }
+        DockScene::Peek => {
+            // The auto-hidden resting state: the dock has slid below the edge
+            // and only the bottom trigger is left.
+            state.auto_hide = true;
+            state.visibility = State::Peek;
+        }
+        DockScene::Revealed => {
+            // The same auto-hide setting after the bottom-edge trigger brings
+            // the dock back.
+            state.auto_hide = true;
+            state.visibility = State::Shown;
         }
         DockScene::Running => {
             for app in &mut state.apps.snapshot.apps {
