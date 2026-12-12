@@ -603,15 +603,21 @@ impl TaskbarWriter for LiveTaskbarWriter {
     }
 
     fn set_theme(&self, _theme: BarTheme, resolved: Theme) {
-        let accent = {
+        let prefs = {
             let mut prefs = self.prefs();
             prefs.resolved = resolved;
-            bar_set::accent_for(&prefs)
+            *prefs
         };
-        self.bars().update_all(move |state| {
-            state.theme = resolved;
-            state.accent = accent;
-        });
+        if prefs.mode == openotch_shell::config::BarMode::Off {
+            // No surface exists while the bar is off; the pref is applied on show.
+            return;
+        }
+        // The dock's overlay is only as tall as its glass, while the other
+        // themes keep the context-menu band. Re-place existing surfaces when the
+        // resolved theme crosses that line; this is a theme change, not a
+        // per-frame resize.
+        let displays = self.displays();
+        self.bars().sync(&displays, prefs);
     }
 
     fn set_auto_hide(&self, enabled: bool) {

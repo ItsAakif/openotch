@@ -3,7 +3,7 @@
 use std::sync::mpsc;
 
 use openotch_platform::taskbar::AppsCommand;
-use openotch_ui::rune::{ElementInfo, Env, Runtime};
+use openotch_ui::rune::{ElementInfo, Env, Runtime, WindowBackdrop};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
@@ -31,6 +31,16 @@ fn bar(theme: Theme) -> BarState {
         edge_inset: tokens::BAR_BOTTOM_MARGIN,
         ..BarState::default()
     }
+}
+
+/// A deterministic dock-local hover point inside the warped second tile.
+fn dock_hover_pointer(state: &BarState) -> f32 {
+    let metrics = super::view::dock_metrics(state);
+    let tile = state.dock_size.tile();
+    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
+    super::geometry::dock_overflow_margin(&metrics)
+        + metrics.side_pad
+        + super::geometry::dock_painted_center(&metrics, pitch, tile, pitch + tile / 2.0)
 }
 
 /// A runtime sized for the bar canvas and its context menu.
@@ -629,9 +639,7 @@ fn the_roster_filters_to_the_display_and_keeps_pinned_apps_everywhere() {
 #[test]
 fn ios_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
     let mut state = bar(Theme::Ios);
-    let tile = state.dock_size.tile();
-    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
-    state.pointer_x = Some(pitch + tile / 2.0);
+    state.pointer_x = Some(dock_hover_pointer(&state));
     let mut rt = runtime(state);
     rt.frame(0.0);
     assert!(rt.find("bar-ios-apps").is_some(), "the shared-edge strip");
@@ -744,17 +752,12 @@ fn pressing_the_warped_dock_strip_activates_the_mapped_app() {
     let (tx, rx) = mpsc::sync_channel(4);
     let mut state = bar(Theme::Ios);
     state.apps_tx = Some(tx);
+    // Hover and press the painted centre of the second tile (Media Player), the
+    // same map the view lays its children out with.
+    state.pointer_x = Some(dock_hover_pointer(&state));
     let mut rt = runtime(state);
     rt.frame(0.0);
-
-    let strip = element(&rt, "bar-ios-apps");
-    let tile = tokens::BAR_DOCK_MEDIUM_TILE;
-    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
-    // The second painted tile (Media Player) is at rest-space pitch..pitch+tile.
-    let x = strip.rect[0] + pitch + tile / 2.0;
-    let y = strip.rect[1] + strip.rect[3] - tile / 2.0;
-    rt.pointer_move(x, y);
-    rt.frame(0.0);
+    let (x, y) = rt.find("bar-app-3").expect("Media Player tile");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
@@ -764,9 +767,121 @@ fn pressing_the_warped_dock_strip_activates_the_mapped_app() {
             app: openotch_platform::taskbar::AppId::new("media-player"),
             hwnd: 105,
         }),
-        "the strip maps pointer x through the same warp the icons paint with"
+        "the strip maps the press to the icon it paints under the pointer"
     );
     assert!(rx.try_recv().is_err(), "one press sends one activation");
+}
+
+#[test]
+fn every_dock_tile_center_activates_its_own_app() {
+    let fixture = BarApps::fixture();
+    // A stable magnified frame: each painted tile centre must resolve to that
+    // tile, because the single strip hit region carries the same cumulative
+    // edges the row lays out. A fresh runtime per tile keeps the press's own
+    // pointer update from re-laying the next tile's frame.
+    for index in fixture.ordered() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut state = bar(Theme::Ios);
+        state.apps = fixture.clone();
+        state.apps_tx = Some(tx);
+        state.pointer_x = Some(dock_hover_pointer(&state));
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let key = format!("bar-app-{index}");
+        let (x, y) = rt
+            .find(&key)
+            .unwrap_or_else(|| panic!("missing {key} at its painted centre"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        let expected = &fixture.snapshot.apps[index];
+        let hwnd = expected.windows.first().map_or(0, |window| window.hwnd);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(AppsCommand::Activate {
+                app: expected.id.clone(),
+                hwnd,
+            }),
+            "{key} must activate its own app"
+        );
+        assert!(rx.try_recv().is_err(), "{key} sends one activation");
+    }
+}
+
+#[test]
+fn the_dock_separator_and_gaps_are_not_app_targets() {
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut state = bar(Theme::Ios);
+    state.apps_tx = Some(tx);
+    state.pointer_x = Some(dock_hover_pointer(&state));
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let (x, y) = rt.find("bar-ios-separator").expect("separator");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rx.try_recv().is_err(), "the separator owns no activation");
+}
+
+#[test]
+fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
+    // The painted fallback carries a low-alpha tint and stronger rims, and the
+    // hit region stays the strip: the floor and body take no input above it.
+    const {
+        assert!(tokens::BAR_DOCK_GLASS_BOTTOM.a < 0.5);
+        assert!(tokens::BAR_DOCK_GLASS_TOP.a < 0.5);
+        assert!(tokens::BAR_DOCK_RIM_TOP.a > tokens::BAR_DOCK_GLASS_TOP.a);
+        assert!(tokens::BAR_DOCK_RIM_BOTTOM.a > 0.2);
+        assert!(tokens::BAR_DOCK_INNER_TOP.a > 0.1);
+    }
+
+    let mut rt = runtime(bar(Theme::Ios));
+    rt.frame(0.0);
+    let floor = element(&rt, "bar-ios-floor");
+    assert!(
+        (floor.fill.a - tokens::BAR_DOCK_GLASS_BOTTOM.a).abs() < 1e-3,
+        "the unattached floor draws the authored translucent tint"
+    );
+    assert!(!floor.focusable, "the glass floor owns no input");
+    let body = element(&rt, "bar-body");
+    assert!(
+        !body.focusable,
+        "the dock body above the strip owns no input"
+    );
+    assert!(
+        rt.system_materials().is_empty(),
+        "headless draws the painted fallback, not a native material"
+    );
+
+    rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
+    rt.frame(0.0);
+    assert!(
+        !rt.system_materials().is_empty(),
+        "a Windows glass-capable surface requests SystemMaterial::Glass"
+    );
+}
+
+#[test]
+fn the_dock_overlay_height_is_the_floor_plus_the_peak_label_headroom() {
+    let tile = tokens::BAR_DOCK_LARGE_TILE;
+    let peak = (tile * tokens::BAR_DOCK_PEAK_FACTOR).min(tokens::BAR_DOCK_PEAK_MAX);
+    let peak_artwork = tile * tokens::BAR_DOCK_ARTWORK_FACTOR * peak / tile;
+    let needed = tokens::BAR_DOCK_ARTWORK_PAD
+        + peak_artwork
+        + tokens::BAR_DOCK_LABEL_GAP
+        + tokens::BAR_DOCK_LABEL_HEIGHT;
+    assert!(
+        tokens::BAR_DOCK_WINDOW_HEIGHT >= needed,
+        "the dock overlay ({}) must fit the largest peak label ({needed})",
+        tokens::BAR_DOCK_WINDOW_HEIGHT
+    );
+    assert!(
+        tokens::BAR_DOCK_WINDOW_HEIGHT - needed <= 8.0,
+        "the dock overlay keeps no large dead band"
+    );
+    const {
+        assert!(tokens::BAR_DOCK_WINDOW_HEIGHT < tokens::BAR_WINDOW_HEIGHT);
+    }
 }
 
 #[test]

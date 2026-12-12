@@ -120,10 +120,25 @@ fn dock_scene(state: &mut BarState, kind: DockScene) {
     match kind {
         DockScene::Rest => {}
         DockScene::HoverPeak => {
-            state.pointer_x = Some(pitch + tile / 2.0);
+            // Point at the painted centre of the second tile so the hover label
+            // is deterministic under the same warped layout the view paints.
+            let metrics = super::view::dock_metrics(state);
+            state.pointer_x = Some(
+                super::geometry::dock_overflow_margin(&metrics)
+                    + metrics.side_pad
+                    + super::geometry::dock_painted_center(
+                        &metrics,
+                        pitch,
+                        tile,
+                        pitch + tile / 2.0,
+                    ),
+            );
         }
         DockScene::HoverEdge => {
-            state.pointer_x = Some(0.0);
+            // The content's left edge, not the widened dock's outer margin.
+            let metrics = super::view::dock_metrics(state);
+            state.pointer_x =
+                Some(super::geometry::dock_overflow_margin(&metrics) + metrics.side_pad);
         }
         DockScene::Running => {
             for app in &mut state.apps.snapshot.apps {

@@ -6,8 +6,10 @@ rust-version.workspace = true
 
 [dependencies]
 # `tooling` keeps Rune's headless `--snap`/`--tree` flags available in release
-# builds, so packaged builds can still export snapshots.
-rune = { workspace = true, features = ["tooling"] }
+# builds, so packaged builds can still export snapshots. `windows-system-material`
+# enables the documented Windows 11 per-element `SystemMaterial::Glass` path the
+# iOS dock requests; unsupported systems still draw the painted glass fallback.
+rune = { workspace = true, features = ["tooling", "windows-system-material"] }
 
 [lints]
 workspace = true

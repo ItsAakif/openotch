@@ -1719,10 +1719,11 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 pub const BAR_WIDTH: f32 = 720.0;
 /// The Windows-fidelity body height shared by Material and Haze: 48 DIP.
 pub const BAR_HEIGHT: f32 = 48.0;
-/// Tallest body and magnification headroom across the themes; the overlay is
-/// created at this size. The dock needs room for the 1.6x tile peak and its
-/// hover label above the floor, with no empty band below the artwork.
-pub const BAR_MAX_HEIGHT: f32 = 148.0;
+/// The dock body height: the measured floor plus the 1.6x peak artwork and the
+/// hover label above it. The largest tile needs 104.4 pt; 110 leaves a small
+/// top margin. This is the whole live overlay height for the dock, so the
+/// window carries no empty context-menu band above the visible glass.
+pub const BAR_MAX_HEIGHT: f32 = 110.0;
 /// Distance from the work-area bottom edge to the floating body. Takeover puts
 /// the bar on the native taskbar's edge, so its live margin is flush.
 pub const BAR_BOTTOM_MARGIN: f32 = 0.0;
@@ -1837,49 +1838,49 @@ pub const BAR_DOCK_TRAY_GAP: f32 = 10.0;
 /// Width of the honest note floor when the roster has no apps.
 pub const BAR_DOCK_EMPTY_WIDTH: f32 = 200.0;
 
-/// Floor top: a lit neutral glass tint, not the flat body colour.
+/// Floor top: a lit neutral glass tint over the wallpaper, not an opaque body.
 pub const BAR_DOCK_GLASS_TOP: Color = Color {
     r: 0.025_2,
     g: 0.025_2,
     b: 0.029_6,
-    a: 0.88,
+    a: 0.40,
 };
-/// Floor bottom: the darker glass tint.
+/// Floor bottom: the darker glass tint; still translucent so the wallpaper reads.
 pub const BAR_DOCK_GLASS_BOTTOM: Color = Color {
     r: 0.003_67,
     g: 0.003_67,
     b: 0.004_77,
-    a: 0.86,
+    a: 0.28,
 };
-/// Floor rim top: white at 42%.
+/// Floor rim top: the bright specular edge, white at 62%.
 pub const BAR_DOCK_RIM_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.42,
+    a: 0.62,
 };
-/// Floor rim bottom: white at 16%.
+/// Floor rim bottom: the reflected bottom edge, white at 26%.
 pub const BAR_DOCK_RIM_BOTTOM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.16,
+    a: 0.26,
 };
 /// Floor rim width.
 pub const BAR_DOCK_RIM_WIDTH: f32 = 1.0;
-/// Inner top highlight: white at 10%.
+/// Inner top highlight: the specular wash under the rim, white at 18%.
 pub const BAR_DOCK_INNER_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.10,
+    a: 0.18,
 };
-/// Inner bottom highlight: transparent.
+/// Inner bottom highlight: a faint reflected floor, white at 4%.
 pub const BAR_DOCK_INNER_BOTTOM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.0,
+    a: 0.04,
 };
 /// Mono running dot.
 pub const BAR_DOCK_DOT: Color = Color {
@@ -2030,9 +2031,12 @@ pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
 /// Widest app strip before the `...` overflow button takes over. It fits the
 /// [`BAR_APP_CAPACITY_MAX`] slots at 44 pt each, with no horizontal scroll.
 pub const BAR_APPS_MAX_WIDTH: f32 = BAR_APP_BUTTON_WIDTH * BAR_APP_CAPACITY_MAX as f32;
-/// Live overlay height: the tallest body, its bottom margin, and room for the
-/// context menu above it.
+/// Live overlay height for the non-dock themes: the body, its bottom margin and
+/// room for the context menu and overflow flyout above it.
 pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + BAR_THEME_BOTTOM_MARGIN + 96.0;
+/// Live overlay height for the iOS dock: exactly the glass floor and its peak
+/// label headroom, with no invisible band above the dock.
+pub const BAR_DOCK_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT;
 /// Context-menu width.
 pub const BAR_MENU_WIDTH: f32 = 188.0;
 /// Context-menu item height.

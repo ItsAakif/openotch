@@ -10,17 +10,20 @@
 //! support the floor also asks for Rune's per-element system material; the
 //! authored tint, inner gradient, rims and shadow remain the fallback.
 
-use openotch_platform::taskbar::AppEntry;
+use openotch_platform::taskbar::{AppEntry, AppId};
 use openotch_ui::rune::{El, SurfaceFit, SystemMaterial, el, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
 
 use super::super::BarState;
-use super::super::geometry::{DockMetrics, dock_bounce_offset, dock_edge, dock_span};
+use super::super::geometry::{
+    DockMetrics, DockSlot, dock_bounce_offset, dock_edge, dock_hit_test, dock_overflow_margin,
+    dock_span,
+};
 use super::{activate, app_label, entry, initial, ordered, roster_note, tray_row};
 
 /// The measured dock metrics for the selected size.
-fn metrics(state: &BarState) -> DockMetrics {
+pub(super) fn metrics(state: &BarState) -> DockMetrics {
     let tile = state.dock_size.tile();
     let artwork = tile * tokens::BAR_DOCK_ARTWORK_FACTOR;
     let pad = tokens::BAR_DOCK_ARTWORK_PAD;
@@ -44,68 +47,50 @@ fn metrics(state: &BarState) -> DockMetrics {
     }
 }
 
-/// One rest-space span a press can target.
-#[derive(Clone, Copy)]
-struct Span {
-    index: usize,
-    left: f32,
-    right: f32,
-}
-
-/// The app index under `pointer`, mapped through the painted warp.
-///
-/// `pointer` is the local strip x. A tile's displayed edges come from the same
-/// `dock_edge` map the view paints with, so the hit index always matches the
-/// icon the user sees, including during magnification.
-fn span_at(pointer: f32, spans: &[Span], metrics: &DockMetrics) -> Option<usize> {
-    spans
-        .iter()
-        .find(|span| {
-            let left = dock_edge(metrics, span.left, pointer);
-            let right = dock_edge(metrics, span.right, pointer);
-            pointer >= left && pointer < right
-        })
-        .map(|span| span.index)
-}
-
 /// The iOS dock body, plus the optional Windows tray cluster.
+///
+/// The dock element is always the resting floor width, so the root centres it
+/// on a fixed point: the pointer's dock-local x never drifts when the tiles
+/// magnify. The glass floor and the painted tile row grow around that stable
+/// origin, and one transparent strip over the resting content is the only hit
+/// region.
 pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     let metrics = metrics(state);
+    let order = ordered(state);
+    // The dock element is widened by the maximum outward magnification on each
+    // side, so the stable hit strip can cover every painted tile while its
+    // resting floor stays centred on the same point.
+    let margin = dock_overflow_margin(&metrics);
+    let base = margin;
+    // `pointer_x` is dock-local. The rest content starts at `base + side_pad`,
+    // so the warp centre is the pointer's content-space x.
     let pointer = state.pointer_x;
-    let width_of = |left: f32, width: f32| match pointer {
-        Some(pointer) => dock_span(left - pointer, left + width - pointer, &metrics),
+    let warp = pointer
+        .map(|x| x - base - metrics.side_pad)
+        .filter(|_| !order.is_empty());
+    let width_of = |left: f32, width: f32| match warp {
+        Some(center) => dock_span(left - center, left + width - center, &metrics),
         None => width,
     };
+    let edge = |rest: f32| match warp {
+        Some(center) => dock_edge(&metrics, rest, center),
+        None => rest,
+    };
+    let strip_bottom = (metrics.floor_height + metrics.tile) / 2.0;
+    let strip_y = tokens::BAR_MAX_HEIGHT - strip_bottom + metrics.tile - metrics.peak;
 
-    let order = ordered(state);
     let separator_at = order
         .iter()
         .position(|&index| entry(state, index).is_some_and(|entry| !entry.pinned))
         .filter(|&position| position > 0);
-    let mut spans = Vec::with_capacity(order.len());
-    let mut strip = row()
-        .h(metrics.peak)
-        .items_end()
-        .key("bar-ios-apps")
-        .hit()
-        .role("toolbar")
-        .label_static("Dock")
-        .focusable(true)
-        .on_pointer_move_local(|s: &mut BarState, pointer, tx| {
-            s.pointer_x = Some(pointer.x);
-            tx.animated();
-        })
-        .on_hover_change(|s: &mut BarState, inside, tx| {
-            if !inside {
-                s.pointer_x = None;
-                tx.animated();
-            }
-        });
+    let mut slots: Vec<DockSlot<AppId>> = Vec::with_capacity(order.len());
+    // The row is paint-only; the transparent hit strip below owns input.
+    let mut tiles = row().h(metrics.peak).items_end();
     let mut rest = 0.0;
     let mut total = 0.0;
     if order.is_empty() {
         total = tokens::BAR_DOCK_EMPTY_WIDTH;
-        strip = strip.child(
+        tiles = tiles.child(
             row()
                 .w(total)
                 .h(metrics.tile)
@@ -122,13 +107,19 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     for (position, &index) in order.iter().enumerate() {
         if separator_at == Some(position) {
             let slot = width_of(rest, metrics.separator_slot());
-            strip = strip.child(separator(bar, &metrics, slot));
+            tiles = tiles.child(separator(bar, &metrics, slot));
+            let left = edge(rest);
+            slots.push(DockSlot {
+                app: None,
+                left,
+                right: left + slot,
+            });
             total += slot;
             rest += metrics.separator_slot();
         }
-        if entry(state, index).is_none() {
+        let Some(app_id) = entry(state, index).map(|app| app.id.clone()) else {
             continue;
-        }
+        };
         let width = width_of(rest, metrics.tile);
         let lifted = match state.dock_bounce {
             Some((bounce_index, phase)) if bounce_index == index => {
@@ -136,59 +127,84 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
             }
             _ => 0.0,
         };
-        strip = strip.child(app_tile(state, bar, &metrics, index, width, lifted));
-        spans.push(Span {
-            index,
-            left: rest,
-            right: rest + metrics.tile,
+        tiles = tiles.child(app_tile(state, bar, &metrics, index, width, lifted));
+        let left = edge(rest);
+        slots.push(DockSlot {
+            app: Some(app_id),
+            left,
+            right: left + width,
         });
         total += width;
         rest += metrics.tile;
         if position + 1 < order.len() {
             let gap = width_of(rest, metrics.gap);
-            strip = strip.child(el().w(gap).h(0.0));
+            tiles = tiles.child(el().w(gap).h(0.0));
             total += gap;
             rest += metrics.gap;
         }
     }
 
-    let hovered = pointer.and_then(|pointer| span_at(pointer, &spans, &metrics));
-    let press_spans = spans;
+    let hovered = warp.and_then(|center| dock_hit_test(center, &metrics, &slots));
+    let press_slots = slots;
     let press_metrics = metrics;
-    strip = strip.on_press_tx(move |s: &mut BarState, tx| {
-        let x = tx.press_point().map(|press| press.x).or(s.pointer_x);
-        let Some(x) = x else {
-            return;
-        };
-        let Some(index) = span_at(x, &press_spans, &press_metrics) else {
-            return;
-        };
-        let Some(app) = s.apps.snapshot.apps.get(index) else {
-            return;
-        };
-        let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
-        activate(s, app.id.clone(), hwnd);
-    });
+    let side_pad = metrics.side_pad;
+    let rest_floor = if order.is_empty() { total } else { rest } + side_pad * 2.0;
+    let dock_width = rest_floor + margin * 2.0;
+    let hit_strip = el()
+        .absolute(0.0, strip_y)
+        .w(dock_width)
+        .h(metrics.peak)
+        .key("bar-ios-apps")
+        .hit()
+        .role("toolbar")
+        .label_static("Dock")
+        .focusable(true)
+        .on_pointer_move_local(|s: &mut BarState, pointer, tx| {
+            s.pointer_x = Some(pointer.x);
+            tx.animated();
+        })
+        .on_hover_change(|s: &mut BarState, inside, tx| {
+            if !inside {
+                s.pointer_x = None;
+                tx.animated();
+            }
+        })
+        .on_press_tx(move |s: &mut BarState, tx| {
+            let x = tx.press_point().map(|press| press.x).or(s.pointer_x);
+            let Some(x) = x else {
+                return;
+            };
+            let content = x - base - side_pad;
+            let Some(app_id) = dock_hit_test(content, &press_metrics, &press_slots) else {
+                return;
+            };
+            let Some(app) = s.apps.snapshot.apps.iter().find(|app| app.id == app_id) else {
+                return;
+            };
+            let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
+            activate(s, app.id.clone(), hwnd);
+        });
 
-    let floor_width = total + metrics.side_pad * 2.0;
-    let strip_bottom = (metrics.floor_height + metrics.tile) / 2.0;
+    let floor_width = total + side_pad * 2.0;
     let floor_top = tokens::BAR_MAX_HEIGHT - metrics.floor_height;
-    let strip_y = tokens::BAR_MAX_HEIGHT - strip_bottom + metrics.tile - metrics.peak;
+    let floor_x = base + edge(0.0);
     let mut dock = el()
-        .w(floor_width)
+        .w(dock_width)
         .h(tokens::BAR_MAX_HEIGHT)
         .key("bar-ios")
         .child(
             glass_plate(floor_width, metrics.floor_height, native_material)
-                .absolute(0.0, floor_top),
+                .key("bar-ios-floor")
+                .absolute(floor_x, floor_top),
         )
-        .child(strip.w(total).absolute(metrics.side_pad, strip_y));
+        .child(tiles.w(total).absolute(floor_x + side_pad, strip_y))
+        .child(hit_strip);
 
-    if let Some(index) = hovered
-        && let Some(app) = entry(state, index)
+    if let Some(app_id) = hovered
+        && let Some(app) = state.apps.snapshot.apps.iter().find(|app| app.id == app_id)
     {
-        let x = (metrics.side_pad + pointer.unwrap_or(0.0) - tokens::BAR_DOCK_LABEL_WIDTH / 2.0)
-            .clamp(0.0, (floor_width - tokens::BAR_DOCK_LABEL_WIDTH).max(0.0));
+        let x = (pointer.unwrap_or(0.0) - tokens::BAR_DOCK_LABEL_WIDTH / 2.0)
+            .clamp(0.0, (dock_width - tokens::BAR_DOCK_LABEL_WIDTH).max(0.0));
         dock = dock.child(hover_label(bar, &metrics, app, x));
     }
 

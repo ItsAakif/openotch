@@ -507,11 +507,27 @@ pub fn dock_warp(distance: f32, metrics: &DockMetrics) -> f32 {
     if !distance.is_finite() || tile <= 0.0 || influence <= 0.0 || peak <= tile {
         return if distance.is_finite() { distance } else { 0.0 };
     }
-    let shift = (peak - tile) / tile * (2.0 * influence / std::f32::consts::PI);
+    let shift = dock_overflow_margin(metrics);
     if distance.abs() >= influence {
         return distance + shift.copysign(distance);
     }
     distance + shift * (std::f32::consts::PI * distance / (2.0 * influence)).sin()
+}
+
+/// The far-field outward shift the magnified dock opens on each side.
+///
+/// This is the largest amount a painted edge can travel beyond its resting
+/// footprint, so the live hit strip is widened by it on both sides while its
+/// vertical band stays the dock's strip.
+#[must_use]
+pub fn dock_overflow_margin(metrics: &DockMetrics) -> f32 {
+    let tile = non_negative(metrics.tile);
+    let peak = non_negative(metrics.peak);
+    let influence = non_negative(metrics.influence);
+    if tile <= 0.0 || peak <= tile || influence <= 0.0 {
+        return 0.0;
+    }
+    (peak - tile) / tile * (2.0 * influence / std::f32::consts::PI)
 }
 
 /// The warped width of a rest-space span `left..right` around the pointer.
@@ -533,6 +549,44 @@ pub fn dock_tile_width(metrics: &DockMetrics, left: f32, pointer: f32) -> f32 {
 #[must_use]
 pub fn dock_edge(metrics: &DockMetrics, rest: f32, pointer: f32) -> f32 {
     pointer + dock_warp(rest - pointer, metrics)
+}
+
+/// One painted slot in the dock strip: an app target or a separator.
+///
+/// The view records the same cumulative warped edges it lays the row out with,
+/// so a press or hover always resolves to the icon actually painted there.
+/// `app` is `None` for the separator or empty space, and the hit walk skips it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockSlot<T> {
+    /// The app this slot activates, or `None` for a separator or empty slot.
+    pub app: Option<T>,
+    /// Painted left edge in strip-content points.
+    pub left: f32,
+    /// Painted right edge in strip-content points.
+    pub right: f32,
+}
+
+/// The painted centre of a rest-space dock slot centred on `pointer`, in the
+/// dock's content space (before the leading side pad).
+#[must_use]
+pub fn dock_painted_center(metrics: &DockMetrics, left: f32, width: f32, pointer: f32) -> f32 {
+    let painted_left = dock_edge(metrics, left, pointer);
+    let painted_right = dock_edge(metrics, left + width, pointer);
+    (painted_left + painted_right) * 0.5
+}
+
+/// The app inside a painted slot that contains `x`.
+///
+/// `slots` are the exact cumulative spans the view laid out; separator or
+/// empty slots (`app == None`) are skipped, so a gap or divider activates
+/// nothing. `metrics` is accepted with the strip terms the view already has and
+/// keeps this one entry point for both hover and press.
+#[must_use]
+pub fn dock_hit_test<T: Clone>(x: f32, _metrics: &DockMetrics, slots: &[DockSlot<T>]) -> Option<T> {
+    slots.iter().find_map(|slot| {
+        let app = slot.app.as_ref()?;
+        (x >= slot.left && x < slot.right).then(|| app.clone())
+    })
 }
 
 /// The peak tile width: the warped span of one tile centred on the pointer.

@@ -36,9 +36,13 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     }
     let bar = state.tokens().bar();
     // The iOS dock asks for Rune's per-element system material only when the
-    // window reports blur support; every other path is the authored tint, rim,
-    // shadow and static grain fallback. No whole-window acrylic is requested.
-    let native_material = cx.window_backdrop_supported(WindowBackdrop::Blur);
+    // platform can draw glass behind a transparent overlay. Windows 11 reports
+    // that through the Acrylic capability; Wayland reports it through Blur.
+    // Every other path (Windows 10, effects off, headless) draws the authored
+    // tint, rim, inner gradient and shadow fallback. No whole-window acrylic is
+    // requested here.
+    let native_material = cx.window_backdrop_supported(WindowBackdrop::Acrylic)
+        || cx.window_backdrop_supported(WindowBackdrop::Blur);
     let body = match state.theme {
         Theme::Ios => dock::body(state, &bar, native_material),
         Theme::Material => material::body(state, &bar),
@@ -153,6 +157,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         root = root.child(menu);
     }
     root
+}
+
+/// The measured dock metrics, exposed to the deterministic hover scenes.
+#[must_use]
+pub(super) fn dock_metrics(state: &BarState) -> geometry::DockMetrics {
+    dock::metrics(state)
 }
 
 /// The measured metrics the pure layout consumes for this theme and state.

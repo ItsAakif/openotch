@@ -138,6 +138,17 @@ impl DisplayKey {
     }
 }
 
+/// The overlay height for one resolved theme.
+///
+/// The dock is only as tall as its glass floor plus the peak label; the other
+/// themes keep the context-menu and overflow band above the body.
+fn window_height(theme: Theme) -> f32 {
+    match theme {
+        Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
+        Theme::Material | Theme::Haze | Theme::Nthing => tokens::BAR_WINDOW_HEIGHT,
+    }
+}
+
 /// One connected display reduced to what the bar needs.
 #[derive(Clone, Debug)]
 struct DisplayInfo {
@@ -147,12 +158,14 @@ struct DisplayInfo {
     target: DisplayTarget,
     primary: bool,
     width: f32,
+    /// The overlay height for this theme's body.
+    height: f32,
     /// The display-local window rect pinned to the physical bottom edge.
     placement: geometry::Rect,
 }
 
 impl DisplayInfo {
-    fn from_display(display: &Display) -> Self {
+    fn from_display(display: &Display, height: f32) -> Self {
         let key = DisplayKey::from_display(display);
         let target = if let Some(id) = display.id.clone() {
             DisplayTarget::Id(id)
@@ -168,12 +181,8 @@ impl DisplayInfo {
             tokens::BAR_WIDTH
         }
         .max(tokens::BAR_WIDTH);
-        let placement = geometry::bottom_window_rect(
-            display.size,
-            display.scale as f32,
-            width,
-            tokens::BAR_WINDOW_HEIGHT,
-        );
+        let placement =
+            geometry::bottom_window_rect(display.size, display.scale as f32, width, height);
         Self {
             key,
             name: display
@@ -184,6 +193,7 @@ impl DisplayInfo {
             target,
             primary: display.primary,
             width,
+            height,
             placement,
         }
     }
@@ -194,6 +204,7 @@ impl DisplayInfo {
             target: self.target.clone(),
             primary: self.primary,
             width: self.width,
+            height: self.height,
             placement: self.placement,
             follow_pointer,
         }
@@ -211,6 +222,8 @@ pub(crate) struct SurfaceSpec {
     pub(crate) primary: bool,
     /// Logical bar width on this display.
     pub(crate) width: f32,
+    /// Logical overlay height for this theme's body.
+    pub(crate) height: f32,
     /// The display-local window rect pinned to the physical bottom edge.
     pub(crate) placement: geometry::Rect,
     /// Whether the overlay follows the pointer between displays.
@@ -405,14 +418,11 @@ impl LiveBarSet {
                     exclude_from_capture: prefs.exclude_from_capture,
                     ..Default::default()
                 };
-                let mut configured = OverlaySpec::new(
-                    "OpenotchBar",
-                    (spec.width, tokens::BAR_WINDOW_HEIGHT),
-                    bar::view,
-                )
-                .options(options)
-                .release_gpu_when_hidden()
-                .poll(bar::poll);
+                let mut configured =
+                    OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
+                        .options(options)
+                        .release_gpu_when_hidden()
+                        .poll(bar::poll);
                 if prefs.acrylic {
                     configured = configured.window_backdrop(WindowBackdrop::Acrylic);
                 }
@@ -472,7 +482,11 @@ impl LiveBarSet {
 
     /// Reconcile the open surfaces with `displays` incrementally.
     pub(crate) fn sync(&mut self, displays: &[Display], prefs: BarPrefs) {
-        let info: Vec<DisplayInfo> = displays.iter().map(DisplayInfo::from_display).collect();
+        let height = window_height(prefs.resolved);
+        let info: Vec<DisplayInfo> = displays
+            .iter()
+            .map(|display| DisplayInfo::from_display(display, height))
+            .collect();
         let desired: Vec<DisplayInfo> = if self.all_displays {
             info
         } else {
@@ -991,9 +1005,9 @@ mod tests {
             (primary.x, primary.y, primary.width, primary.height),
             (
                 0.0,
-                1080.0 - tokens::BAR_WINDOW_HEIGHT,
+                1080.0 - tokens::BAR_DOCK_WINDOW_HEIGHT,
                 1920.0,
-                tokens::BAR_WINDOW_HEIGHT
+                tokens::BAR_DOCK_WINDOW_HEIGHT
             )
         );
         assert_eq!(primary.bottom(), 1080.0);
@@ -1001,7 +1015,39 @@ mod tests {
         // physical-bottom anchor applies on its own size, not the primary's.
         assert_eq!(secondary.width, 2048.0);
         assert_eq!(secondary.bottom(), 1152.0);
-        assert_eq!(secondary.y, 1152.0 - tokens::BAR_WINDOW_HEIGHT);
+        assert_eq!(secondary.y, 1152.0 - tokens::BAR_DOCK_WINDOW_HEIGHT);
+    }
+
+    #[test]
+    fn the_dock_overlay_is_only_as_tall_as_its_glass_and_the_other_themes_keep_the_menu_band() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        let dock = prefs();
+        set.show(&displays, dock);
+        let dock_height = {
+            let surfaces = lock(&factory.surfaces);
+            lock(&surfaces[0].record)
+                .placement
+                .expect("the dock surface is placed")
+                .height
+        };
+        assert_eq!(dock_height, tokens::BAR_DOCK_WINDOW_HEIGHT);
+        assert!(dock_height < tokens::BAR_WINDOW_HEIGHT);
+
+        let material = BarPrefs {
+            resolved: Theme::Material,
+            ..dock
+        };
+        set.sync(&displays, material);
+        let menu_height = {
+            let surfaces = lock(&factory.surfaces);
+            lock(&surfaces[0].record)
+                .placement
+                .expect("the material surface is placed")
+                .height
+        };
+        assert_eq!(menu_height, tokens::BAR_WINDOW_HEIGHT);
     }
 
     #[test]
