@@ -15,8 +15,8 @@ use super::rows::{
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
     status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
-    taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row, taskbar_search_bar_row,
-    taskbar_theme_row, theme_row, unavailable_row,
+    taskbar_dock_size_row, taskbar_layout_row, taskbar_mode_row, taskbar_reserve_row,
+    taskbar_search_bar_row, taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -311,6 +311,29 @@ const TASKBAR_ROWS: &[RowSpec] = &[
             "shell",
         ],
         keywords: &["taskbar", "appearance", "theme"],
+    },
+    RowSpec {
+        key: "taskbar-dock-size",
+        title: "Dock size",
+        description: "Small, Medium or Large dock tiles",
+        synonyms: &["dock", "size", "small", "medium", "large", "icon", "tile"],
+        keywords: &["taskbar", "appearance", "dock"],
+    },
+    RowSpec {
+        key: "taskbar-tray",
+        title: "Windows tray",
+        description: "Keep the Wi-Fi, volume, battery, clock and notification cluster",
+        synonyms: &[
+            "tray",
+            "windows tray",
+            "quick settings",
+            "wifi",
+            "volume",
+            "battery",
+            "clock",
+            "notifications",
+        ],
+        keywords: &["taskbar", "dock", "tray"],
     },
     RowSpec {
         key: "taskbar-reserve",
@@ -838,6 +861,10 @@ fn taskbar(state: &SettingsWindowState) -> El {
                 taskbar_layout_row(state),
                 taskbar_theme_row(state),
             ],
+        ))
+        .child(section(
+            "Dock",
+            vec![taskbar_dock_size_row(state), taskbar_tray_row(state)],
         ))
         .child(section(
             "Window",

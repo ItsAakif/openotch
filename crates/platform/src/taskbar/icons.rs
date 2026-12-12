@@ -1,10 +1,10 @@
-//! Program icon extraction at 256 px and the per-thread COM guard.
+//! Program icon extraction at 192 px and the per-thread COM guard.
 //!
 //! Enumeration resolves an [`IconSource`] from the app identity. The Shell
-//! image factory renders that source at 256 spatial pixels, the macOS Dock's
-//! magnified artwork edge at 200% (`128 DIP * 2`); the result is copied out of a
-//! 32-bit top-down DIB into straight-alpha RGBA. Every call stays on the worker
-//! thread, and the in-memory/disk caches live beside this module.
+//! image factory renders that source at 192 spatial pixels, the dock's 96 pt
+//! hard peak at 200% (`96 DIP * 2`); the result is copied out of a 32-bit
+//! top-down DIB into straight-alpha RGBA. Every call stays on the worker thread,
+//! and the in-memory/disk caches live beside this module.
 
 #![allow(unsafe_code)]
 
@@ -28,11 +28,11 @@ use windows::core::HSTRING;
 
 use super::IconImage;
 
-/// The requested icon edge, in spatial pixels. 256 covers the 128 pt macOS
-/// Dock peak at 200% DPI.
-pub const ICON_SIZE: u32 = 256;
+/// The requested icon edge, in spatial pixels. 192 covers the 96 pt dock peak
+/// at 200% DPI.
+pub const ICON_SIZE: u32 = 192;
 /// Guard against a malformed bitmap from a shell extension.
-const MAX_ICON_EDGE: i32 = 256;
+const MAX_ICON_EDGE: i32 = 192;
 
 /// A COINIT apartment held for the worker thread's lifetime.
 ///

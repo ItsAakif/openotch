@@ -171,6 +171,10 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_search_bar(&self, enabled: bool);
     /// Arrange the controls and apps centred or split.
     fn set_layout(&self, layout: crate::config::TaskbarLayout);
+    /// Resize the iOS dock's resting tiles.
+    fn set_dock_size(&self, size: crate::config::DockSize);
+    /// Keep or drop the Windows tray cluster beside the iOS dock.
+    fn set_tray(&self, enabled: bool);
     /// Add or remove one surface per connected display.
     fn set_all_displays(&self, enabled: bool);
     /// Record the replacement confirmation without changing the mode.
@@ -192,6 +196,8 @@ pub trait TaskbarWriter: Send + Sync {
         self.shutdown();
         self.set_theme(BarTheme::default(), Theme::default());
         self.set_layout(crate::config::TaskbarLayout::default());
+        self.set_dock_size(crate::config::DockSize::default());
+        self.set_tray(false);
         self.set_all_displays(true);
         self.set_takeover_ack(false);
         self.set_auto_hide(false);
@@ -284,6 +290,10 @@ pub struct SettingsWindowState {
     pub taskbar_theme: crate::config::BarTheme,
     /// How Start, Search, the apps and the tray are arranged.
     pub taskbar_layout: crate::config::TaskbarLayout,
+    /// The iOS dock's resting tile size.
+    pub taskbar_dock_size: crate::config::DockSize,
+    /// Whether the iOS dock keeps the Windows tray cluster beside it.
+    pub taskbar_tray: bool,
     /// Whether the bar reserves its own work-area strip.
     pub taskbar_reserve_space: bool,
     /// Whether the bar slides away after the pointer leaves.
@@ -362,6 +372,8 @@ impl Default for SettingsWindowState {
             takeover_ack: false,
             taskbar_theme: crate::config::BarTheme::default(),
             taskbar_layout: crate::config::TaskbarLayout::default(),
+            taskbar_dock_size: crate::config::DockSize::Medium,
+            taskbar_tray: false,
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
             taskbar_search_bar: false,
@@ -421,6 +433,8 @@ impl SettingsWindowState {
             takeover_ack: self.takeover_ack,
             taskbar_theme: self.taskbar_theme,
             taskbar_layout: self.taskbar_layout,
+            taskbar_dock_size: self.taskbar_dock_size,
+            taskbar_tray: self.taskbar_tray,
             taskbar_reserve_space: self.taskbar_reserve_space,
             taskbar_auto_hide: self.taskbar_auto_hide,
             taskbar_search_bar: self.taskbar_search_bar,
@@ -434,7 +448,7 @@ impl SettingsWindowState {
     /// Material shell. Old files keep their `surface` value on disk, so the field
     /// still deserialises harmlessly, but iOS never shows Black or Graphite.
     pub fn effective_surface(&self) -> Surface {
-        if matches!(self.theme, Theme::Ios | Theme::Macos) {
+        if matches!(self.theme, Theme::Ios) {
             Surface::Glass
         } else {
             self.surface
@@ -535,7 +549,7 @@ impl SettingsWindowState {
             return false;
         }
         self.theme = theme;
-        if matches!(theme, Theme::Ios | Theme::Macos) {
+        if matches!(theme, Theme::Ios) {
             self.surface = Surface::Glass;
         }
         let surface = self.effective_surface();
@@ -924,6 +938,8 @@ impl SettingsWindowState {
         self.takeover_ack = defaults.takeover_ack;
         self.taskbar_theme = defaults.taskbar_theme;
         self.taskbar_layout = defaults.taskbar_layout;
+        self.taskbar_dock_size = defaults.taskbar_dock_size;
+        self.taskbar_tray = defaults.taskbar_tray;
         self.taskbar_reserve_space = defaults.taskbar_reserve_space;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;
@@ -1139,6 +1155,38 @@ impl SettingsWindowState {
         self.persist();
         if let Some(taskbar) = &self.taskbar {
             taskbar.set_layout(layout);
+        }
+        true
+    }
+
+    /// The shell the bar currently resolves to, including Follow notch.
+    #[must_use]
+    pub fn resolved_bar_theme(&self) -> Theme {
+        self.taskbar_theme.resolve(self.theme)
+    }
+
+    /// Choose the iOS dock's resting tile size.
+    pub fn set_taskbar_dock_size(&mut self, size: crate::config::DockSize) -> bool {
+        if self.taskbar_dock_size == size {
+            return false;
+        }
+        self.taskbar_dock_size = size;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_dock_size(size);
+        }
+        true
+    }
+
+    /// Keep or drop the Windows tray cluster beside the iOS dock.
+    pub fn set_taskbar_tray(&mut self, enabled: bool) -> bool {
+        if self.taskbar_tray == enabled {
+            return false;
+        }
+        self.taskbar_tray = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_tray(enabled);
         }
         true
     }

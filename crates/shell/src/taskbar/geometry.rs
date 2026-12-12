@@ -425,9 +425,9 @@ pub fn magnify(distance: f32, tile: f32, max_scale: f32) -> f32 {
     1.0 + (max_scale - 1.0) * 0.5 * (1.0 + (std::f32::consts::PI * t).cos())
 }
 
-/// The measured macOS Dock anatomy.
+/// The measured dock anatomy.
 ///
-/// The values are DIPs normalised from the Tahoe 2x reference. The floor is a
+/// The values are DIPs normalised from the 2x reference. The floor is a
 /// rounded rect, not a capsule; the artwork is 80.5% of the tile with continuous
 /// corners; the magnification is a shared-edge warped ruler.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -491,7 +491,7 @@ impl DockMetrics {
     }
 }
 
-/// The macOS Dock warped-ruler edge map.
+/// The Dock warped-ruler edge map.
 ///
 /// `distance` is measured from the pointer in resting space. The reference
 /// sinusoid has local scale exactly `peak / tile` at the pointer and exactly

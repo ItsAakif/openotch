@@ -12,7 +12,7 @@ use openotch_ui::tokens;
 use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
 use super::state::State;
-use super::{BarMode, BarState, TaskbarLayout, view};
+use super::{BarMode, BarState, DockSize, TaskbarLayout, view};
 
 /// The bar application specification, including every snapshot scene.
 #[must_use]
@@ -23,32 +23,37 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-replace", replace_scene),
             ("taskbar-replace-split", replace_split_scene),
             ("taskbar-replace-unconfirmed", replace_unconfirmed_scene),
-            ("taskbar-ios", |state| scene(state, Theme::Ios)),
-            ("taskbar-ios-magnify", ios_magnify_scene),
+            ("taskbar-ios", |state| dock_scene(state, DockScene::Rest)),
+            ("taskbar-ios-magnify", |state| {
+                dock_scene(state, DockScene::HoverPeak)
+            }),
+            ("taskbar-ios-hover-edge", |state| {
+                dock_scene(state, DockScene::HoverEdge)
+            }),
+            ("taskbar-ios-running", |state| {
+                dock_scene(state, DockScene::Running)
+            }),
+            ("taskbar-ios-multi-window", |state| {
+                dock_scene(state, DockScene::MultiWindow)
+            }),
+            ("taskbar-ios-minimized", |state| {
+                dock_scene(state, DockScene::Minimized)
+            }),
+            ("taskbar-ios-launch", |state| {
+                dock_scene(state, DockScene::Launch)
+            }),
+            ("taskbar-ios-small", |state| {
+                dock_scene(state, DockScene::Small)
+            }),
+            ("taskbar-ios-large", |state| {
+                dock_scene(state, DockScene::Large)
+            }),
+            ("taskbar-ios-tray", |state| {
+                dock_scene(state, DockScene::Tray)
+            }),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
             ("taskbar-nothing", |state| scene(state, Theme::Nthing)),
-            ("taskbar-macos", |state| {
-                macos_scene(state, MacosScene::Rest)
-            }),
-            ("taskbar-macos-hover-peak", |state| {
-                macos_scene(state, MacosScene::HoverPeak)
-            }),
-            ("taskbar-macos-hover-edge", |state| {
-                macos_scene(state, MacosScene::HoverEdge)
-            }),
-            ("taskbar-macos-running", |state| {
-                macos_scene(state, MacosScene::Running)
-            }),
-            ("taskbar-macos-multi-window", |state| {
-                macos_scene(state, MacosScene::MultiWindow)
-            }),
-            ("taskbar-macos-minimized", |state| {
-                macos_scene(state, MacosScene::Minimized)
-            }),
-            ("taskbar-macos-launch", |state| {
-                macos_scene(state, MacosScene::Launch)
-            }),
             ("taskbar-overflow", overflow_scene),
         ],
         ..AppSpec::new(
@@ -68,13 +73,14 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
     state.mode = BarMode::Takeover;
     state.layout = TaskbarLayout::Centered;
+    state.dock_size = DockSize::Medium;
+    state.taskbar_tray = false;
     state.visibility = State::Shown;
     state.accent = match theme {
         Theme::Nthing => tokens::NOTHING_ACCENT,
         Theme::Haze => tokens::HAZE_ACCENT,
         Theme::Material => tokens::MATERIAL_SECONDARY,
         Theme::Ios => tokens::ACCENT_CYAN,
-        Theme::Macos => tokens::ACCENT_CYAN,
     };
     state.apps = BarApps::fixture();
     state.tray = BarTray::fixture();
@@ -91,9 +97,9 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.notice = None;
 }
 
-/// The macOS Dock states that need a different fixture or pointer.
+/// The dock states that need a different fixture, size or pointer.
 #[derive(Clone, Copy)]
-enum MacosScene {
+enum DockScene {
     Rest,
     HoverPeak,
     HoverEdge,
@@ -101,27 +107,31 @@ enum MacosScene {
     MultiWindow,
     Minimized,
     Launch,
+    Small,
+    Large,
+    Tray,
 }
 
-/// One deterministic macOS Dock scene.
-fn macos_scene(state: &mut BarState, kind: MacosScene) {
-    scene(state, Theme::Macos);
-    let pitch = tokens::BAR_MACOS_TILE + tokens::BAR_MACOS_GAP;
+/// One deterministic iOS dock scene.
+fn dock_scene(state: &mut BarState, kind: DockScene) {
+    scene(state, Theme::Ios);
+    let tile = state.dock_size.tile();
+    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
     match kind {
-        MacosScene::Rest => {}
-        MacosScene::HoverPeak => {
-            state.pointer_x = Some(pitch + tokens::BAR_MACOS_TILE / 2.0);
+        DockScene::Rest => {}
+        DockScene::HoverPeak => {
+            state.pointer_x = Some(pitch + tile / 2.0);
         }
-        MacosScene::HoverEdge => {
+        DockScene::HoverEdge => {
             state.pointer_x = Some(0.0);
         }
-        MacosScene::Running => {
+        DockScene::Running => {
             for app in &mut state.apps.snapshot.apps {
                 app.running = true;
                 app.foreground = false;
             }
         }
-        MacosScene::MultiWindow => {
+        DockScene::MultiWindow => {
             if let Some(app) = state.apps.snapshot.apps.get_mut(1) {
                 app.windows.push(openotch_platform::taskbar::AppWindow {
                     hwnd: 108,
@@ -131,33 +141,36 @@ fn macos_scene(state: &mut BarState, kind: MacosScene) {
                 });
             }
         }
-        MacosScene::Minimized => {
+        DockScene::Minimized => {
             for app in &mut state.apps.snapshot.apps {
                 for window in &mut app.windows {
                     window.minimized = true;
                 }
             }
         }
-        MacosScene::Launch => {
+        DockScene::Launch => {
             state.dock_bounce = Some((1, 0.5));
+        }
+        DockScene::Small => {
+            state.dock_size = DockSize::Small;
+        }
+        DockScene::Large => {
+            state.dock_size = DockSize::Large;
+        }
+        DockScene::Tray => {
+            state.taskbar_tray = true;
         }
     }
 }
 
-/// The bottom margin a capsule theme leaves below its body.
+/// The bottom margin a theme leaves below its body.
 fn theme_bottom_margin(theme: Theme) -> f32 {
     match theme {
-        Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
+        // The dock is flush to the physical bottom edge.
+        Theme::Ios => 0.0,
+        Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
-}
-
-/// The iOS dock scene with the pointer over the third tile, so the cosine
-/// magnification is visible in a static snapshot.
-fn ios_magnify_scene(state: &mut BarState) {
-    scene(state, Theme::Ios);
-    state.pointer_x =
-        Some(2.0 * (tokens::BAR_IOS_TILE + tokens::BAR_IOS_GAP) + tokens::BAR_IOS_TILE / 2.0);
 }
 
 /// The off scene: no surface, no workers, zero frames.

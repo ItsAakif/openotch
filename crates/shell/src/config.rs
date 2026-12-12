@@ -12,7 +12,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 11;
+pub const CURRENT_SCHEMA: u32 = 12;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -65,7 +65,7 @@ pub enum AccentSource {
 ///
 /// `FollowNotch` is the default: the bar takes the notch's current shell, so a
 /// user who never opens the bar settings gets the same identity in both
-/// surfaces. The five explicit choices survive a notch theme change.
+/// surfaces. The four explicit choices survive a notch theme change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BarTheme {
     /// The bar follows the notch's shell.
@@ -75,12 +75,10 @@ pub enum BarTheme {
     Material,
     /// The flat grained Haze pill.
     Haze,
-    /// The two floating glass iOS pills.
+    /// The iOS Dock: one painted-glass floor with warped magnification.
     Ios,
     /// The monochrome Nthing chips.
     Nthing,
-    /// The macOS Dock: one painted-glass floor with warped magnification.
-    Macos,
 }
 
 impl serde::Serialize for BarTheme {
@@ -102,7 +100,6 @@ impl BarTheme {
             Self::Haze => "haze",
             Self::Ios => "ios",
             Self::Nthing => "nthing",
-            Self::Macos => "macos",
         }
     }
 
@@ -115,7 +112,6 @@ impl BarTheme {
             Self::Haze => Theme::Haze,
             Self::Ios => Theme::Ios,
             Self::Nthing => Theme::Nthing,
-            Self::Macos => Theme::Macos,
         }
     }
 }
@@ -150,6 +146,53 @@ impl TaskbarLayout {
         match self {
             Self::Centered => "centered",
             Self::Split => "split",
+        }
+    }
+}
+
+/// The resting tile size of the iOS dock.
+///
+/// The default Medium is 44 pt, so a magnified icon peaks at 1.6x (70.4 pt)
+/// instead of the old 128 pt artwork. Small and Large stay inside the same
+/// peak ratio and the 96 pt hard ceiling.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DockSize {
+    /// 40 pt resting tile.
+    Small,
+    /// 44 pt resting tile.
+    #[default]
+    Medium,
+    /// 50 pt resting tile.
+    Large,
+}
+
+impl serde::Serialize for DockSize {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl DockSize {
+    /// The stable lower-case key written to the settings file.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        }
+    }
+
+    /// The resting tile edge in points.
+    #[must_use]
+    pub const fn tile(self) -> f32 {
+        match self {
+            Self::Small => tokens::BAR_DOCK_SMALL_TILE,
+            Self::Medium => tokens::BAR_DOCK_MEDIUM_TILE,
+            Self::Large => tokens::BAR_DOCK_LARGE_TILE,
         }
     }
 }
@@ -256,6 +299,12 @@ pub struct Settings {
     /// How Start, Search, the apps and the tray are arranged.
     #[serde(default, deserialize_with = "deserialize_taskbar_layout")]
     pub taskbar_layout: TaskbarLayout,
+    /// The iOS dock's resting tile size.
+    #[serde(default, deserialize_with = "deserialize_dock_size")]
+    pub taskbar_dock_size: DockSize,
+    /// Whether the iOS dock keeps the Windows tray cluster beside it.
+    #[serde(default)]
+    pub taskbar_tray: bool,
     /// Whether the bar reserves its strip from the selected monitor's work area.
     #[serde(default)]
     pub taskbar_reserve_space: bool,
@@ -327,6 +376,8 @@ impl Default for Settings {
             takeover_ack: false,
             taskbar_theme: BarTheme::FollowNotch,
             taskbar_layout: TaskbarLayout::Centered,
+            taskbar_dock_size: DockSize::Medium,
+            taskbar_tray: false,
             taskbar_reserve_space: false,
             taskbar_auto_hide: false,
             taskbar_search_bar: false,
@@ -352,7 +403,7 @@ impl Settings {
     /// so an old `surface` value still loads without changing the file shape.
     #[must_use]
     pub fn effective_surface(&self) -> Surface {
-        if matches!(self.theme, Theme::Ios | Theme::Macos) {
+        if matches!(self.theme, Theme::Ios) {
             Surface::Glass
         } else {
             self.surface
@@ -595,7 +646,7 @@ mod theme_serde {
             Some("material") => Theme::Material,
             Some("haze") => Theme::Haze,
             Some("nthing") | Some("nothing") => Theme::Nthing,
-            Some("macos") => Theme::Macos,
+            Some("macos") => Theme::Ios,
             Some("ios") | None => Theme::Ios,
             Some(_) => Theme::Ios,
         })
@@ -615,7 +666,7 @@ where
         Some("haze") => BarTheme::Haze,
         Some("ios") => BarTheme::Ios,
         Some("nthing") | Some("nothing") => BarTheme::Nthing,
-        Some("macos") => BarTheme::Macos,
+        Some("macos") => BarTheme::Ios,
         Some("follow") | None => BarTheme::FollowNotch,
         Some(_) => BarTheme::FollowNotch,
     })
@@ -632,6 +683,20 @@ where
         Some("split") => TaskbarLayout::Split,
         Some("centered") | None => TaskbarLayout::Centered,
         Some(_) => TaskbarLayout::Centered,
+    })
+}
+
+/// Read a dock size, falling back to Medium for an unknown or missing string.
+fn deserialize_dock_size<'de, D>(deserializer: D) -> Result<DockSize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("small") => DockSize::Small,
+        Some("large") => DockSize::Large,
+        Some("medium") | None => DockSize::Medium,
+        Some(_) => DockSize::Medium,
     })
 }
 
@@ -879,10 +944,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 12,
+            schema: 13,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 12);
+        assert_eq!(settings.normalize().schema, 13);
     }
 
     #[test]
@@ -893,7 +958,6 @@ mod tests {
             (Theme::Material, "material"),
             (Theme::Haze, "haze"),
             (Theme::Nthing, "nthing"),
-            (Theme::Macos, "macos"),
         ] {
             let settings = Settings {
                 theme,
@@ -928,6 +992,10 @@ mod tests {
             "nthing",
             "the alias serialises as nthing"
         );
+
+        let macos: Settings = serde_json::from_str(r#"{"schema":12,"theme":"macos"}"#)
+            .expect("the retired macOS theme must still load");
+        assert_eq!(macos.theme, Theme::Ios, "the macOS dock is the iOS bar now");
 
         let unknown: Settings = serde_json::from_str(r#"{"schema":5,"theme":"sideways"}"#)
             .expect("an unknown theme must not fail the file");
@@ -967,7 +1035,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 11);
+        assert_eq!(CURRENT_SCHEMA, 12);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -1068,7 +1136,7 @@ mod tests {
         assert!(normalized.taskbar_enabled);
         assert!(!normalized.takeover_ack);
         assert!(normalized.taskbar_all_displays, "all displays defaults on");
-        assert_eq!(normalized.schema, 11);
+        assert_eq!(normalized.schema, 12);
 
         let off: Settings =
             serde_json::from_str(r#"{"schema":9,"shape":"notch","taskbar_enabled":false}"#)
@@ -1078,7 +1146,7 @@ mod tests {
 
     #[test]
     fn schema_eleven_round_trips_off_and_replacement_and_rejects_two_bars() {
-        assert_eq!(CURRENT_SCHEMA, 11);
+        assert_eq!(CURRENT_SCHEMA, 12);
         for (mode, key) in [(BarMode::Off, "off"), (BarMode::Takeover, "takeover")] {
             let settings = Settings {
                 taskbar_mode: mode,
@@ -1129,6 +1197,8 @@ mod tests {
         assert!(!old.taskbar_search_bar);
         assert!(!old.taskbar_acrylic);
         assert_eq!(old.taskbar_layout, TaskbarLayout::Centered);
+        assert_eq!(old.taskbar_dock_size, DockSize::Medium);
+        assert!(!old.taskbar_tray, "the dock is dock-only by default");
         assert_eq!(old.normalize().schema, CURRENT_SCHEMA);
 
         for (theme, key, resolved) in [
@@ -1137,7 +1207,6 @@ mod tests {
             (BarTheme::Haze, "haze", Theme::Haze),
             (BarTheme::Ios, "ios", Theme::Ios),
             (BarTheme::Nthing, "nthing", Theme::Nthing),
-            (BarTheme::Macos, "macos", Theme::Macos),
         ] {
             let settings = Settings {
                 taskbar_mode: BarMode::Takeover,
@@ -1173,6 +1242,14 @@ mod tests {
             .expect("an unknown bar theme must not fail the file");
         assert_eq!(unknown.taskbar_theme, BarTheme::FollowNotch);
 
+        let macos: Settings = serde_json::from_str(r#"{"schema":12,"taskbar_theme":"macos"}"#)
+            .expect("the retired macOS bar theme must still load");
+        assert_eq!(
+            macos.taskbar_theme,
+            BarTheme::Ios,
+            "the macOS bar choice is the iOS dock now"
+        );
+
         let follows = Settings {
             taskbar_theme: BarTheme::FollowNotch,
             theme: Theme::Material,
@@ -1205,5 +1282,42 @@ mod tests {
         let unknown: Settings = serde_json::from_str(r#"{"schema":9,"taskbar_layout":"sideways"}"#)
             .expect("an unknown layout must not fail the file");
         assert_eq!(unknown.taskbar_layout, TaskbarLayout::Centered);
+    }
+
+    #[test]
+    fn dock_size_and_tray_round_trip_and_clamp_unknown_values() {
+        assert_eq!(DockSize::default(), DockSize::Medium);
+        assert_eq!(DockSize::Medium.tile(), tokens::BAR_DOCK_MEDIUM_TILE);
+        assert_eq!(DockSize::Small.tile(), tokens::BAR_DOCK_SMALL_TILE);
+        assert_eq!(DockSize::Large.tile(), tokens::BAR_DOCK_LARGE_TILE);
+
+        for (size, key) in [
+            (DockSize::Small, "small"),
+            (DockSize::Medium, "medium"),
+            (DockSize::Large, "large"),
+        ] {
+            let settings = Settings {
+                taskbar_dock_size: size,
+                taskbar_tray: true,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""taskbar_dock_size":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            assert!(encoded.contains(r#""taskbar_tray":true"#), "{encoded}");
+            let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+            assert_eq!(back.taskbar_dock_size, size);
+            assert!(back.taskbar_tray);
+        }
+
+        let unknown: Settings =
+            serde_json::from_str(r#"{"schema":12,"taskbar_dock_size":"giant"}"#)
+                .expect("an unknown dock size must not fail the file");
+        assert_eq!(unknown.taskbar_dock_size, DockSize::Medium);
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":12}"#).expect("missing dock settings default");
+        assert_eq!(missing.taskbar_dock_size, DockSize::Medium);
+        assert!(!missing.taskbar_tray);
     }
 }

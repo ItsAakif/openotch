@@ -10,7 +10,7 @@ use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::{AccentSource, BarTheme, OpenTrigger, ProgressStyle, Theme};
+use crate::config::{AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, Theme};
 use crate::notch::{DisplayChoice, Shape};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
@@ -763,12 +763,6 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                     selected: state.taskbar_theme == BarTheme::Nthing,
                     enabled: true,
                 },
-                components::Segment {
-                    key: "taskbar-theme-macos",
-                    label: "macOS",
-                    selected: state.taskbar_theme == BarTheme::Macos,
-                    enabled: true,
-                },
             ],
             |s: &mut SettingsWindowState, index| {
                 s.set_taskbar_theme(match index {
@@ -776,12 +770,77 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
                     1 => BarTheme::Ios,
                     2 => BarTheme::Material,
                     3 => BarTheme::Haze,
-                    4 => BarTheme::Nthing,
-                    _ => BarTheme::Macos,
+                    _ => BarTheme::Nthing,
                 });
             },
         ),
     )
+}
+
+/// The dock size row: small, medium or large resting tiles.
+pub(super) fn taskbar_dock_size_row(state: &SettingsWindowState) -> El {
+    let enabled = state.resolved_bar_theme() == Theme::Ios;
+    let description = if enabled {
+        "Small, Medium or Large dock tiles; the peak stays under 96 pt"
+    } else {
+        "The dock tile size applies to the iOS dock theme"
+    };
+    let mut control = components::segmented(
+        &[
+            components::Segment {
+                key: "taskbar-dock-small",
+                label: "Small",
+                selected: state.taskbar_dock_size == DockSize::Small,
+                enabled,
+            },
+            components::Segment {
+                key: "taskbar-dock-medium",
+                label: "Medium",
+                selected: state.taskbar_dock_size == DockSize::Medium,
+                enabled,
+            },
+            components::Segment {
+                key: "taskbar-dock-large",
+                label: "Large",
+                selected: state.taskbar_dock_size == DockSize::Large,
+                enabled,
+            },
+        ],
+        |s: &mut SettingsWindowState, index| {
+            s.set_taskbar_dock_size(match index {
+                0 => DockSize::Small,
+                2 => DockSize::Large,
+                _ => DockSize::Medium,
+            });
+        },
+    );
+    if !enabled {
+        control = control.opacity(0.5);
+    }
+    row_with_key("taskbar-dock-size", "Dock size", description, control)
+}
+
+/// The Windows tray row: dock-only, or the dock plus the quick-settings cluster.
+pub(super) fn taskbar_tray_row(state: &SettingsWindowState) -> El {
+    let enabled = state.resolved_bar_theme() == Theme::Ios;
+    let description = if enabled {
+        "Keep Wi-Fi, volume, battery, clock and notifications beside the dock"
+    } else {
+        "The Windows tray cluster is available on the iOS dock theme"
+    };
+    let mut control = components::switch(
+        "taskbar-tray-toggle",
+        "Windows tray",
+        state.taskbar_tray,
+        |s: &mut SettingsWindowState, _tx| {
+            let next = !s.taskbar_tray;
+            s.set_taskbar_tray(next);
+        },
+    );
+    if !enabled {
+        control = control.disabled(true).focusable(false).opacity(0.5);
+    }
+    row_with_key("taskbar-tray", "Windows tray", description, control)
 }
 
 /// The bottom work-area row. It is only meaningful while the bar is enabled.

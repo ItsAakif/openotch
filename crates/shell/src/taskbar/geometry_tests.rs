@@ -278,22 +278,22 @@ fn invalid_metrics_never_panic_or_produce_nan() {
 
 fn dock() -> DockMetrics {
     DockMetrics {
-        tile: 56.5,
-        artwork: 45.4875,
-        artwork_radius: 10.234_688,
-        gap: 5.424,
-        pad: 15.9895,
-        side_pad: 9.4,
-        floor_height: 77.5,
-        floor_radius: 20.0,
+        tile: 44.0,
+        artwork: 44.0 * 0.805,
+        artwork_radius: 44.0 * 0.805 * 0.225,
+        gap: 44.0 * 0.096,
+        pad: 16.0,
+        side_pad: 10.0,
+        floor_height: 44.0 * 0.805 + 32.0,
+        floor_radius: 18.0,
         separator_width: 1.0,
-        separator_height: 50.0,
-        separator_extra: 28.0,
+        separator_height: 36.0,
+        separator_extra: 22.0,
         dot_width: 3.0,
         dot_height: 4.0,
-        dot_offset: 5.25,
-        peak: 128.0,
-        influence: 4.0 * 56.5,
+        dot_offset: 5.0,
+        peak: 44.0 * 1.6,
+        influence: 4.0 * 44.0,
     }
 }
 
@@ -345,8 +345,9 @@ fn dock_peak_is_the_measured_largesize_and_shared_edges_never_gap() {
     let peak = dock_peak_width(&metrics);
     assert!(
         (peak - metrics.peak).abs() < 0.5,
-        "peak tile must be 128 pt, got {peak}"
+        "peak tile must be the measured peak, got {peak}"
     );
+    assert!(peak <= 96.0, "the dock never presents a 128 pt icon");
 
     // Every adjacent pair of tiles shares exactly one edge; the sum of their
     // warped widths is the warped span between the first and last edge.
@@ -371,6 +372,20 @@ fn dock_peak_is_the_measured_largesize_and_shared_edges_never_gap() {
     assert!(
         (total - outer).abs() < 1e-3,
         "shared edges must tile the whole run: {total} vs {outer}"
+    );
+}
+
+#[test]
+fn dock_artwork_sits_sixteen_points_above_the_floor_bottom() {
+    let metrics = dock();
+    let inset = metrics.artwork_bottom_inset();
+    assert!(
+        (inset - 16.0).abs() < 0.01,
+        "the artwork bottom pad must be 16 pt, got {inset}"
+    );
+    assert!(
+        (metrics.floor_height - (metrics.artwork + 32.0)).abs() < 0.01,
+        "the floor is the artwork plus the top and bottom pad"
     );
 }
 

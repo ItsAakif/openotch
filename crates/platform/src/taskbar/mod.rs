@@ -98,7 +98,7 @@ pub struct AppEntry {
     pub foreground: bool,
     /// Open windows, most recent first.
     pub windows: Vec<AppWindow>,
-    /// The extracted 256 px program icon, or `None` for the monogram fallback.
+    /// The extracted 192 px program icon, or `None` for the monogram fallback.
     pub icon: Option<IconImage>,
 }
 

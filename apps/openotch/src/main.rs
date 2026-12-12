@@ -23,7 +23,7 @@ use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
-use openotch_shell::config::{BarTheme, TaskbarLayout};
+use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout};
 use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::taskbar as bar;
 
@@ -332,6 +332,8 @@ impl LiveTaskbarWriter {
         let prefs = Arc::new(Mutex::new(BarPrefs {
             resolved: settings.resolved_bar_theme(),
             layout: settings.taskbar_layout,
+            dock_size: settings.taskbar_dock_size,
+            tray: settings.taskbar_tray,
             auto_hide: settings.taskbar_auto_hide,
             search_bar: settings.taskbar_search_bar,
             acrylic: settings.taskbar_acrylic,
@@ -638,6 +640,17 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.bars().update_all(move |state| state.layout = layout);
     }
 
+    fn set_dock_size(&self, size: DockSize) {
+        self.prefs().dock_size = size;
+        self.bars().update_all(move |state| state.dock_size = size);
+    }
+
+    fn set_tray(&self, enabled: bool) {
+        self.prefs().tray = enabled;
+        self.bars()
+            .update_all(move |state| state.taskbar_tray = enabled);
+    }
+
     fn set_all_displays(&self, enabled: bool) {
         let prefs = {
             let mut prefs = self.prefs();
@@ -782,6 +795,8 @@ impl SettingsOpener {
             takeover_ack: settings.takeover_ack,
             taskbar_theme: settings.taskbar_theme,
             taskbar_layout: settings.taskbar_layout,
+            taskbar_dock_size: settings.taskbar_dock_size,
+            taskbar_tray: settings.taskbar_tray,
             taskbar_reserve_space: settings.taskbar_reserve_space,
             taskbar_auto_hide: settings.taskbar_auto_hide,
             taskbar_search_bar: settings.taskbar_search_bar,
@@ -915,6 +930,8 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         takeover_ack: settings.takeover_ack,
         taskbar_theme: settings.taskbar_theme,
         taskbar_layout: settings.taskbar_layout,
+        taskbar_dock_size: settings.taskbar_dock_size,
+        taskbar_tray: settings.taskbar_tray,
         taskbar_reserve_space: settings.taskbar_reserve_space,
         taskbar_auto_hide: settings.taskbar_auto_hide,
         taskbar_search_bar: settings.taskbar_search_bar,

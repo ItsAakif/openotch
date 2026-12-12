@@ -1,4 +1,4 @@
-//! The shared bar view and the five theme bodies.
+//! The shared bar view and the four theme bodies.
 //!
 //! The view is pure: it reads `BarState` and returns an element tree. Only the
 //! app targets, the system targets and the bar body are hit regions; the rest
@@ -23,9 +23,8 @@ use super::geometry::{
 use super::state::{Event, State, step as visibility_step};
 use super::{BarState, ShellAction};
 
+mod dock;
 mod haze;
-mod ios;
-mod macos;
 mod material;
 mod nothing;
 
@@ -41,30 +40,33 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // shadow and static grain fallback. No whole-window acrylic is requested.
     let native_material = cx.window_backdrop_supported(WindowBackdrop::Blur);
     let body = match state.theme {
-        Theme::Ios => ios::body(state, &bar, native_material),
+        Theme::Ios => dock::body(state, &bar, native_material),
         Theme::Material => material::body(state, &bar),
         Theme::Haze => haze::body(state, &bar),
         Theme::Nthing => nothing::body(state, &bar),
-        Theme::Macos => macos::body(state, &bar, native_material),
     };
     // Auto-hide slides the whole body below the bottom edge and leaves a thin
     // bottom-edge trigger. The body and the trigger share the same step path, so
     // the pointer can never land in a state with neither surface.
     let slid = state.auto_hide && state.visibility == State::Peek;
+    let body_height = if state.theme == Theme::Ios {
+        tokens::BAR_MAX_HEIGHT
+    } else {
+        bar.height
+    };
     let slide = slide_offset(
         state.auto_hide,
         state.visibility,
-        bar.height,
+        body_height,
         state.edge_inset,
     );
-    let leave_delay = if matches!(state.theme, Theme::Ios | Theme::Macos) {
+    let leave_delay = if state.theme == Theme::Ios {
         Duration::from_millis(tokens::BAR_IOS_AUTO_HIDE_MS)
     } else {
         Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
     };
     let mut body = body
         .key("bar-body")
-        .hit()
         .offset(0.0, slide)
         .offset_motion(motion::SMOOTH)
         .hover_delays(Duration::ZERO, leave_delay)
@@ -92,6 +94,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             s.hovered = None;
             s.flyout.close();
         });
+    // The dock owns one app strip hit region; its paint-only icons never take a
+    // native input region of their own. Other themes keep the whole body target
+    // because their targets are individually hit.
+    if state.theme != Theme::Ios {
+        body = body.hit();
+    }
     if let Some(notice) = &state.notice {
         body = body.help(notice.clone());
     }
@@ -317,17 +325,6 @@ pub(super) struct BarGlyphs {
 pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
     match theme {
         Theme::Ios => BarGlyphs {
-            start: &icons::WINDOWS,
-            search: &icons::SEARCH,
-            wifi: &icons_ios::WIFI_ICON,
-            volume_up: &icons_ios::VOLUME_UP_ICON,
-            volume_down: &icons_ios::VOLUME_DOWN_ICON,
-            mute: &icons_ios::MUTE_ICON,
-            battery: &icons_ios::BATTERY_ICON,
-            battery_charging: &icons_ios::BATTERY_CHARGING_ICON,
-            bell: &icons_ios::BELL_ICON,
-        },
-        Theme::Macos => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
             wifi: &icons_ios::WIFI_ICON,
@@ -973,14 +970,7 @@ pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
 
 /// The shared app cluster: Start and Search are appended by the caller, this
 /// returns the app buttons plus the `...` overflow button.
-///
-/// iOS is the exception: its dock icons are paint-only and one strip hit region
-/// maps the pointer x to an index, so magnification never chases per-tile hit
-/// regions.
 pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
-    if state.theme == Theme::Ios {
-        return ios_app_strip(state, bar);
-    }
     let mut strip = row()
         .gap(bar.gap)
         .items_center()
@@ -1005,81 +995,6 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
         strip = strip.child(overflow_button(state, bar));
     }
     strip
-}
-
-/// The iOS dock run: one hit strip, distance-based cosine magnification.
-fn ios_app_strip(state: &BarState, bar: &BarTokens) -> El {
-    let mut strip = row()
-        .gap(bar.gap)
-        .items_center()
-        .max_w(tokens::BAR_APPS_MAX_WIDTH)
-        .min_w(0.0);
-    if roster_empty(state) {
-        return strip.key("bar-ios-apps").hit().child(
-            text(roster_note(state))
-                .font(bar.label_text)
-                .color(bar.text_secondary)
-                .truncate(),
-        );
-    }
-    let (visible, overflow) = app_plan(state);
-    let slot = bar.tile_size + bar.gap;
-    let apps_width = if visible.is_empty() {
-        0.0
-    } else {
-        visible.len() as f32 * bar.tile_size + (visible.len() - 1) as f32 * bar.gap
-    };
-    for (position, index) in visible.iter().enumerate() {
-        let Some(entry) = entry(state, *index) else {
-            continue;
-        };
-        let center = position as f32 * slot + bar.tile_size / 2.0;
-        let scale = state.pointer_x.map_or(1.0, |x| {
-            geometry::magnify(x - center, bar.tile_size, tokens::BAR_IOS_MAGNIFY)
-        });
-        let tile = app_target(state, *index, entry, bar)
-            .key(format!("bar-app-{index}"))
-            .role("button")
-            .label(app_label(entry))
-            .help(app_label(entry))
-            .scale(scale)
-            .scale_motion(bar.magnify_motion);
-        strip = strip.child(tile);
-    }
-    if !overflow.is_empty() {
-        strip = strip.child(overflow_button(state, bar));
-    }
-    let press_visible = visible;
-    strip
-        .key("bar-ios-apps")
-        .hit()
-        .on_pointer_move_local(move |s: &mut BarState, pointer, tx| {
-            s.pointer_x = Some(pointer.x);
-            tx.animated();
-        })
-        .on_hover_change(|s: &mut BarState, inside, tx| {
-            if !inside {
-                s.pointer_x = None;
-                tx.animated();
-            }
-        })
-        .on_press(move |s: &mut BarState| {
-            let Some(x) = s.pointer_x else {
-                return;
-            };
-            if x < 0.0 || x > apps_width || press_visible.is_empty() {
-                return;
-            }
-            let position = (x / slot).floor() as usize;
-            let Some(&index) = press_visible.get(position) else {
-                return;
-            };
-            let Some(entry) = s.apps.snapshot.apps.get(index) else {
-                return;
-            };
-            let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
-            activate(s, entry.id.clone(), hwnd);
-        })
 }
 
 /// One themed app target at the theme's measured size.
@@ -1119,16 +1034,6 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
                 target = target.child(state_dot(
                     tokens::BAR_DOT,
                     bar.text_secondary,
-                    width,
-                    height,
-                ));
-            }
-        }
-        Theme::Macos => {
-            if entry.running || entry.foreground {
-                target = target.child(state_dot(
-                    tokens::BAR_MACOS_DOT_WIDTH,
-                    bar.live,
                     width,
                     height,
                 ));

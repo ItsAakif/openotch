@@ -1720,9 +1720,9 @@ pub const BAR_WIDTH: f32 = 720.0;
 /// The Windows-fidelity body height shared by Material and Haze: 48 DIP.
 pub const BAR_HEIGHT: f32 = 48.0;
 /// Tallest body and magnification headroom across the themes; the overlay is
-/// created at this size. The macOS dock needs room for the 128 pt magnified
-/// artwork and its hover label above the 77.5 pt floor.
-pub const BAR_MAX_HEIGHT: f32 = 160.0;
+/// created at this size. The dock needs room for the 1.6x tile peak and its
+/// hover label above the floor, with no empty band below the artwork.
+pub const BAR_MAX_HEIGHT: f32 = 148.0;
 /// Distance from the work-area bottom edge to the floating body. Takeover puts
 /// the bar on the native taskbar's edge, so its live margin is flush.
 pub const BAR_BOTTOM_MARGIN: f32 = 0.0;
@@ -1767,114 +1767,146 @@ pub const BAR_IOS_ICON: f32 = 32.0;
 pub const BAR_IOS_GAP: f32 = 8.0;
 /// iOS leading/trailing gutter.
 pub const BAR_IOS_GUTTER: f32 = 10.0;
-/// iOS Dock magnification peak scale (`S_max`).
-pub const BAR_IOS_MAGNIFY: f32 = 1.5;
 /// iOS Dock auto-hide delay in milliseconds.
 pub const BAR_IOS_AUTO_HIDE_MS: u64 = 500;
 /// The shorter auto-hide leave delay used by the non-dock themes.
 pub const BAR_AUTO_HIDE_MS: u64 = 250;
 
-// macOS Dock: Tahoe values measured at 2x and normalised to DIPs. The floor is
-// a rounded rect (not a capsule); the artwork is 80.5% of the tile and its
-// radius is 22.5% of the artwork with continuous corners.
+// Dock (the iOS bar): the measured macOS ruler with smaller tiles. The floor is
+// a rounded rect; the artwork is 80.5% of the tile and its radius is 22.5% of
+// the artwork with continuous corners. The floor bottom-to-artwork pad is a
+// fixed 16 pt so the icons sit on the bottom edge instead of floating.
 
-/// macOS floor height.
-pub const BAR_MACOS_HEIGHT: f32 = 77.5;
-/// macOS resting tile.
-pub const BAR_MACOS_TILE: f32 = 56.5;
-/// macOS artwork edge: `0.805 * tile`.
-pub const BAR_MACOS_ARTWORK: f32 = 45.4875;
-/// macOS artwork corner radius: `0.225 * artwork`, continuous corners.
-pub const BAR_MACOS_ARTWORK_RADIUS: f32 = 10.234_688;
-/// macOS gap between tiles: `0.096 * tile`.
-pub const BAR_MACOS_GAP: f32 = 5.424;
-/// macOS floor bottom to artwork bottom: `0.283 * tile`.
-pub const BAR_MACOS_PAD: f32 = 15.9895;
-/// macOS leading/trailing floor pad.
-pub const BAR_MACOS_SIDE_PAD: f32 = 9.4;
-/// macOS floor corner radius.
-pub const BAR_MACOS_FLOOR_RADIUS: f32 = 20.0;
-/// macOS separator line thickness.
-pub const BAR_MACOS_SEPARATOR_WIDTH: f32 = 1.0;
-/// macOS separator line height.
-pub const BAR_MACOS_SEPARATOR_HEIGHT: f32 = 50.0;
+/// Small dock tile: 40 pt.
+pub const BAR_DOCK_SMALL_TILE: f32 = 40.0;
+/// Medium (default) dock tile: 44 pt.
+pub const BAR_DOCK_MEDIUM_TILE: f32 = 44.0;
+/// Large dock tile: 50 pt.
+pub const BAR_DOCK_LARGE_TILE: f32 = 50.0;
+/// Artwork edge as a fraction of the resting tile.
+pub const BAR_DOCK_ARTWORK_FACTOR: f32 = 0.805;
+/// Artwork corner radius as a fraction of the artwork.
+pub const BAR_DOCK_ARTWORK_RADIUS_FACTOR: f32 = 0.225;
+/// Gap between tiles as a fraction of the resting tile.
+pub const BAR_DOCK_GAP_FACTOR: f32 = 0.096;
+/// Floor bottom to artwork bottom: a fixed 16 pt.
+pub const BAR_DOCK_ARTWORK_PAD: f32 = 16.0;
+/// Leading/trailing floor pad.
+pub const BAR_DOCK_SIDE_PAD: f32 = 10.0;
+/// Floor corner radius.
+pub const BAR_DOCK_FLOOR_RADIUS: f32 = 18.0;
+/// Separator line thickness.
+pub const BAR_DOCK_SEPARATOR_WIDTH: f32 = 1.0;
+/// Separator line height.
+pub const BAR_DOCK_SEPARATOR_HEIGHT: f32 = 36.0;
 /// Extra horizontal room the separator owns, beyond its 1 pt line.
-pub const BAR_MACOS_SEPARATOR_EXTRA: f32 = 28.0;
-/// macOS running-dot width.
-pub const BAR_MACOS_DOT_WIDTH: f32 = 3.0;
-/// macOS running-dot height.
-pub const BAR_MACOS_DOT_HEIGHT: f32 = 4.0;
+pub const BAR_DOCK_SEPARATOR_EXTRA: f32 = 22.0;
+/// Running-dot width.
+pub const BAR_DOCK_DOT_WIDTH: f32 = 3.0;
+/// Running-dot height.
+pub const BAR_DOCK_DOT_HEIGHT: f32 = 4.0;
 /// Distance from the artwork bottom to the dot centre.
-pub const BAR_MACOS_DOT_OFFSET: f32 = 5.25;
-/// macOS magnification peak edge (`largesize` default).
-pub const BAR_MACOS_PEAK: f32 = 128.0;
-/// Warped-ruler half width: `W = 4h`.
-pub const BAR_MACOS_INFLUENCE: f32 = 4.0 * BAR_MACOS_TILE;
-/// macOS hover label gap above the peak artwork.
-pub const BAR_MACOS_LABEL_GAP: f32 = 6.0;
-/// macOS hover label corner radius.
-pub const BAR_MACOS_LABEL_RADIUS: f32 = 6.0;
-/// macOS hover label horizontal padding.
-pub const BAR_MACOS_LABEL_PADDING_X: f32 = 7.0;
-/// macOS hover label vertical padding.
-pub const BAR_MACOS_LABEL_PADDING_Y: f32 = 3.0;
-/// macOS hover label plate width.
-pub const BAR_MACOS_LABEL_WIDTH: f32 = 180.0;
-/// macOS hover label plate height.
-pub const BAR_MACOS_LABEL_HEIGHT: f32 = 18.0;
-/// macOS hover label type.
-pub const BAR_MACOS_LABEL_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
-/// macOS launch bounce height.
-pub const BAR_MACOS_BOUNCE_HEIGHT: f32 = 18.0;
-/// macOS launch bounce duration.
-pub const BAR_MACOS_BOUNCE_MS: u64 = 520;
+pub const BAR_DOCK_DOT_OFFSET: f32 = 5.0;
+/// Magnification peak as a fraction of the resting tile.
+pub const BAR_DOCK_PEAK_FACTOR: f32 = 1.6;
+/// Hard ceiling on the magnified tile edge, so no dock never presents a 128 pt
+/// icon on a 1080p display.
+pub const BAR_DOCK_PEAK_MAX: f32 = 96.0;
+/// Warped-ruler half width as a multiple of the resting tile.
+pub const BAR_DOCK_INFLUENCE_FACTOR: f32 = 4.0;
+/// Hover label gap above the peak artwork.
+pub const BAR_DOCK_LABEL_GAP: f32 = 6.0;
+/// Hover label corner radius.
+pub const BAR_DOCK_LABEL_RADIUS: f32 = 6.0;
+/// Hover label horizontal padding.
+pub const BAR_DOCK_LABEL_PADDING_X: f32 = 7.0;
+/// Hover label vertical padding.
+pub const BAR_DOCK_LABEL_PADDING_Y: f32 = 3.0;
+/// Hover label plate width.
+pub const BAR_DOCK_LABEL_WIDTH: f32 = 160.0;
+/// Hover label plate height.
+pub const BAR_DOCK_LABEL_HEIGHT: f32 = 18.0;
+/// Hover label type.
+pub const BAR_DOCK_LABEL_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+/// Launch bounce height.
+pub const BAR_DOCK_BOUNCE_HEIGHT: f32 = 14.0;
+/// Launch bounce duration.
+pub const BAR_DOCK_BOUNCE_MS: u64 = 520;
+/// Gap between the dock floor and the optional Windows tray cluster.
+pub const BAR_DOCK_TRAY_GAP: f32 = 10.0;
+/// Width of the honest note floor when the roster has no apps.
+pub const BAR_DOCK_EMPTY_WIDTH: f32 = 200.0;
 
-/// macOS floor top: the raised glass tint.
-pub const BAR_MACOS_FLOOR_TOP: Color = BAR_GLASS_RAISED;
-/// macOS floor bottom: the body glass tint.
-pub const BAR_MACOS_FLOOR_BOTTOM: Color = BAR_GLASS_BODY;
-/// macOS floor rim top: white at 26%.
-pub const BAR_MACOS_RIM_TOP: Color = Color {
+/// Floor top: a lit neutral glass tint, not the flat body colour.
+pub const BAR_DOCK_GLASS_TOP: Color = Color {
+    r: 0.025_2,
+    g: 0.025_2,
+    b: 0.029_6,
+    a: 0.88,
+};
+/// Floor bottom: the darker glass tint.
+pub const BAR_DOCK_GLASS_BOTTOM: Color = Color {
+    r: 0.003_67,
+    g: 0.003_67,
+    b: 0.004_77,
+    a: 0.86,
+};
+/// Floor rim top: white at 42%.
+pub const BAR_DOCK_RIM_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.26,
+    a: 0.42,
 };
-/// macOS floor rim bottom: white at 14%.
-pub const BAR_MACOS_RIM_BOTTOM: Color = Color {
+/// Floor rim bottom: white at 16%.
+pub const BAR_DOCK_RIM_BOTTOM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.14,
+    a: 0.16,
 };
-/// macOS floor rim width.
-pub const BAR_MACOS_RIM_WIDTH: f32 = 1.0;
-/// macOS mono running dot.
-pub const BAR_MACOS_DOT: Color = Color {
+/// Floor rim width.
+pub const BAR_DOCK_RIM_WIDTH: f32 = 1.0;
+/// Inner top highlight: white at 10%.
+pub const BAR_DOCK_INNER_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.50,
+    a: 0.10,
 };
-/// macOS hover-label plate.
-pub const BAR_MACOS_LABEL_FILL: Color = Color {
+/// Inner bottom highlight: transparent.
+pub const BAR_DOCK_INNER_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.0,
+};
+/// Mono running dot.
+pub const BAR_DOCK_DOT: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.55,
+};
+/// Hover-label plate.
+pub const BAR_DOCK_LABEL_FILL: Color = Color {
     r: 0.0,
     g: 0.0,
     b: 0.0,
-    a: 0.72,
+    a: 0.78,
 };
-/// macOS floor contact shadow: `core_animation(0, 3, 12, black 28%)`.
-pub const BAR_MACOS_SHADOW: Shadow = Shadow {
+/// Floor contact shadow: black at 50%, 6 pt down, 18 pt blur.
+pub const BAR_DOCK_SHADOW: Shadow = Shadow {
     x: 0.0,
-    y: 3.0,
-    blur: 12.0,
+    y: 6.0,
+    blur: 18.0,
     spread: 0.0,
     inset: false,
     color: Color {
         r: 0.0,
         g: 0.0,
         b: 0.0,
-        a: 0.28,
+        a: 0.50,
     },
 };
 

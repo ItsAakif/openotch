@@ -11,7 +11,9 @@ use openotch_ui::rune::{
 
 use super::*;
 use crate::clipboard::ClipboardCount;
-use crate::config::{AccentSource, BarTheme, OpenTrigger, ProgressStyle, Settings, Theme};
+use crate::config::{
+    AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, Settings, Theme,
+};
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// The two iOS shapes and their visible preview captions. iOS always renders
@@ -644,6 +646,8 @@ fn search_finds_the_taskbar_rows_and_their_theme_words() {
         ("hide", "Auto-hide"),
         ("nthing", "Theme"),
         ("nothing", "Theme"),
+        ("dock", "Dock size"),
+        ("tray", "Windows tray"),
     ] {
         let hits = search(query, &index);
         assert!(!hits.is_empty(), "{query} must return a hit");
@@ -694,7 +698,10 @@ fn taskbar_page_has_the_replace_rows() {
         "taskbar-theme-material",
         "taskbar-theme-haze",
         "taskbar-theme-nothing",
-        "taskbar-theme-macos",
+        "taskbar-dock-small",
+        "taskbar-dock-medium",
+        "taskbar-dock-large",
+        "taskbar-tray-toggle",
         "taskbar-reserve-toggle",
         "taskbar-autohide-toggle",
         "taskbar-search-bar-toggle",
@@ -734,6 +741,16 @@ fn taskbar_page_has_the_replace_rows() {
         element(&rt, "taskbar-theme-follow").fill,
         tokens::PILL_BONE,
         "Follow notch is selected by default"
+    );
+    assert_eq!(
+        element(&rt, "taskbar-dock-medium").fill,
+        tokens::PILL_BONE,
+        "Medium is the default dock size"
+    );
+    assert_eq!(
+        element(&rt, "taskbar-tray-toggle").role,
+        "switch",
+        "the Windows tray is a switch"
     );
     assert_eq!(
         rt.state.taskbar_mode,
@@ -1263,6 +1280,8 @@ struct FakeTaskbar {
     auto_hide: std::sync::Mutex<Vec<bool>>,
     search_bars: std::sync::Mutex<Vec<bool>>,
     acrylic: std::sync::Mutex<Vec<bool>>,
+    dock_sizes: std::sync::Mutex<Vec<DockSize>>,
+    trays: std::sync::Mutex<Vec<bool>>,
     reserves: std::sync::Mutex<Vec<bool>>,
     hints: std::sync::Mutex<Vec<bool>>,
     result: Result<(), AppBarError>,
@@ -1277,6 +1296,8 @@ impl FakeTaskbar {
             auto_hide: std::sync::Mutex::new(Vec::new()),
             search_bars: std::sync::Mutex::new(Vec::new()),
             acrylic: std::sync::Mutex::new(Vec::new()),
+            dock_sizes: std::sync::Mutex::new(Vec::new()),
+            trays: std::sync::Mutex::new(Vec::new()),
             reserves: std::sync::Mutex::new(Vec::new()),
             hints: std::sync::Mutex::new(Vec::new()),
             result,
@@ -1291,6 +1312,8 @@ impl FakeTaskbar {
             auto_hide: std::sync::Mutex::new(Vec::new()),
             search_bars: std::sync::Mutex::new(Vec::new()),
             acrylic: std::sync::Mutex::new(Vec::new()),
+            dock_sizes: std::sync::Mutex::new(Vec::new()),
+            trays: std::sync::Mutex::new(Vec::new()),
             reserves: std::sync::Mutex::new(Vec::new()),
             hints: std::sync::Mutex::new(Vec::new()),
             result,
@@ -1321,6 +1344,20 @@ impl FakeTaskbar {
 
     fn search_bar_calls(&self) -> Vec<bool> {
         self.search_bars
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn dock_size_calls(&self) -> Vec<DockSize> {
+        self.dock_sizes
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn tray_calls(&self) -> Vec<bool> {
+        self.trays
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1363,6 +1400,18 @@ impl TaskbarWriter for FakeTaskbar {
     }
 
     fn set_layout(&self, _layout: crate::config::TaskbarLayout) {}
+
+    fn set_dock_size(&self, size: DockSize) {
+        if let Ok(mut calls) = self.dock_sizes.lock() {
+            calls.push(size);
+        }
+    }
+
+    fn set_tray(&self, enabled: bool) {
+        if let Ok(mut calls) = self.trays.lock() {
+            calls.push(enabled);
+        }
+    }
 
     fn set_all_displays(&self, _enabled: bool) {}
 
@@ -1480,6 +1529,48 @@ fn taskbar_theme_and_peek_switches_live_apply_and_persist() {
         })
     );
     assert!(rx.try_recv().is_err(), "one write per real change");
+}
+
+#[test]
+fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new(Ok(()));
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        theme: Theme::Ios,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+
+    assert!(state.set_taskbar_dock_size(DockSize::Large));
+    assert_eq!(fake.dock_size_calls(), vec![DockSize::Large]);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_dock_size: DockSize::Large,
+            ..Settings::default()
+        })
+    );
+
+    assert!(state.set_taskbar_tray(true));
+    assert_eq!(fake.tray_calls(), vec![true]);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_dock_size: DockSize::Large,
+            taskbar_tray: true,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one write per real change");
+
+    assert!(
+        !state.set_taskbar_dock_size(DockSize::Large),
+        "a repeated size is a no-op"
+    );
+    assert!(!state.set_taskbar_tray(true), "a repeated tray is a no-op");
+    assert!(rx.try_recv().is_err(), "no-op presses persist nothing");
 }
 
 #[test]

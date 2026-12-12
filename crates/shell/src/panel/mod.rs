@@ -140,7 +140,7 @@ pub(crate) fn view(state: &NotchState) -> El {
     }
     let body = match state.panel {
         PanelTab::Timer => match theme.icon_set {
-            IconSet::Ios | IconSet::Macos => timer::ios_clock_panel(state),
+            IconSet::Ios => timer::ios_clock_panel(state),
             // Nothing returns from its own view above; this arm keeps the
             // shared Material body exhaustive.
             IconSet::Material | IconSet::Haze | IconSet::Nothing => {
@@ -270,7 +270,7 @@ pub(super) fn empty_state(
 fn tab_rail(state: &NotchState) -> El {
     match ThemeTokens::for_theme(state.theme).icon_set {
         IconSet::Material => material_rail(state),
-        IconSet::Ios | IconSet::Macos => ios_rail(state),
+        IconSet::Ios => ios_rail(state),
         IconSet::Haze => haze_rail(state),
         IconSet::Nothing => nothing_rail(state),
     }
@@ -403,7 +403,7 @@ const RAIL_SHORT: [&str; 10] = [
 /// The glyphs each skin draws in the shared slot order.
 fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
     match icon_set {
-        IconSet::Ios | IconSet::Macos => [
+        IconSet::Ios => [
             &icons_ios::MUSIC_ICON,
             &icons_ios::CLOCK_ICON,
             &icons_ios::GLOBE_ICON,

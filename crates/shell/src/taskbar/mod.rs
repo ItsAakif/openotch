@@ -4,9 +4,9 @@
 //! hidden behind the safety watchdog and this slice draws the visible bar. The
 //! dev-only `Augment` mode exists for local verification and is never selected
 //! by the normal UI. This slice owns the bar's one visibility state machine, its
-//! pinned-first app model, five theme views (iOS, Material, Haze, Nothing and
-//! the macOS Dock),
-//! the deterministic snapshot scenes and the minute clock. The view is pure: it
+//! pinned-first app model, four theme views (iOS, Material, Haze and Nothing),
+//! the deterministic snapshot scenes and the minute clock. The iOS bar is the
+//! measured glass dock; its panel stays the iOS panel. The view is pure: it
 //! reads state and returns an element tree with no I/O and no Win32 call.
 //! Activation is a short worker command, exactly as the panel's Apps tab does
 //! it.
@@ -19,7 +19,7 @@ use openotch_ui::rune::{Color, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
-pub use crate::config::{BarMode, TaskbarLayout};
+pub use crate::config::{BarMode, DockSize, TaskbarLayout};
 
 pub mod flyout;
 #[cfg(test)]
@@ -74,10 +74,14 @@ pub struct BarState {
     /// Which bar mode the surface belongs to: off, dev-only second bar, or the
     /// replacement.
     pub mode: BarMode,
-    /// Which of the five theme views draws the bar.
+    /// Which of the four theme views draws the bar.
     pub theme: Theme,
     /// Whether Start, Search and the apps share one centred cluster or split.
     pub layout: TaskbarLayout,
+    /// The iOS dock's resting tile size.
+    pub dock_size: DockSize,
+    /// Whether the iOS dock keeps the Windows tray cluster beside it.
+    pub taskbar_tray: bool,
     /// The live accent for underlines and Start glyphs.
     pub accent: Color,
     /// Whether the bar slides away on leave and returns on a bottom-edge hover.
@@ -118,7 +122,7 @@ pub struct BarState {
     /// The dock uses this one value to compute every tile's cosine scale, so a
     /// paint-only icon never owns a per-tile hit region.
     pub pointer_x: Option<f32>,
-    /// The macOS Dock launch bounce: the app index and its normalised phase.
+    /// The iOS dock launch bounce: the app index and its normalised phase.
     ///
     /// A bounce is a paint offset only; it arms no idle tick when `None`.
     pub dock_bounce: Option<(usize, f32)>,
@@ -147,6 +151,8 @@ impl Default for BarState {
             mode: BarMode::default(),
             theme: Theme::Ios,
             layout: TaskbarLayout::Centered,
+            dock_size: DockSize::Medium,
+            taskbar_tray: false,
             accent: tokens::ACCENT_CYAN,
             auto_hide: false,
             search_bar: false,

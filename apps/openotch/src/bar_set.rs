@@ -21,7 +21,7 @@ use openotch_platform::notifications::{
 };
 use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
 use openotch_platform::taskbar::{self, AppsCommand, AppsEvent, AppsSnapshot};
-use openotch_shell::config::{BarMode, TaskbarLayout};
+use openotch_shell::config::{BarMode, DockSize, TaskbarLayout};
 use openotch_shell::taskbar as bar;
 use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
@@ -38,6 +38,10 @@ pub(crate) struct BarPrefs {
     pub(crate) resolved: Theme,
     /// Centred or split controls and apps.
     pub(crate) layout: TaskbarLayout,
+    /// The iOS dock's resting tile size.
+    pub(crate) dock_size: DockSize,
+    /// Whether the iOS dock keeps the Windows tray cluster beside it.
+    pub(crate) tray: bool,
     /// Slide away when the pointer leaves.
     pub(crate) auto_hide: bool,
     /// Show the inline search field instead of one icon.
@@ -69,6 +73,8 @@ impl Default for BarPrefs {
         Self {
             resolved: Theme::Ios,
             layout: TaskbarLayout::Centered,
+            dock_size: DockSize::Medium,
+            tray: false,
             auto_hide: false,
             search_bar: false,
             acrylic: false,
@@ -101,7 +107,9 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
 /// The bottom inset the current theme leaves under the body.
 fn edge_inset(theme: Theme) -> f32 {
     match theme {
-        Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
+        // The dock is flush to the physical bottom edge.
+        Theme::Ios => 0.0,
+        Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
 }
@@ -576,6 +584,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         mode: prefs.mode,
         theme: prefs.resolved,
         layout: prefs.layout,
+        dock_size: prefs.dock_size,
+        taskbar_tray: prefs.tray,
         accent: accent_for(&prefs),
         auto_hide: prefs.auto_hide,
         search_bar: prefs.search_bar,
@@ -610,6 +620,8 @@ fn apply_surface(
     state.mode = prefs.mode;
     state.theme = prefs.resolved;
     state.layout = prefs.layout;
+    state.dock_size = prefs.dock_size;
+    state.taskbar_tray = prefs.tray;
     state.accent = accent_for(&prefs);
     state.auto_hide = prefs.auto_hide;
     state.search_bar = prefs.search_bar;

@@ -3,7 +3,7 @@
 use std::sync::mpsc;
 
 use openotch_platform::taskbar::AppsCommand;
-use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::rune::{ElementInfo, Env, Runtime};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
@@ -49,6 +49,14 @@ fn press(rt: &mut Runtime<BarState>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
+}
+
+/// One laid-out element with a key.
+fn element(rt: &Runtime<BarState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
 }
 
 #[test]
@@ -99,13 +107,7 @@ fn pinned_apps_come_first_and_the_fixture_is_deterministic() {
 
 #[test]
 fn every_theme_draws_the_same_ordered_targets() {
-    for theme in [
-        Theme::Ios,
-        Theme::Material,
-        Theme::Haze,
-        Theme::Nthing,
-        Theme::Macos,
-    ] {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let expected = ThemeTokens::for_theme(theme).bar();
         let state = bar(theme);
         let (visible, _) = super::view::app_plan(&state);
@@ -117,7 +119,7 @@ fn every_theme_draws_the_same_ordered_targets() {
             .into_iter()
             .find(|element| element.key.as_deref() == Some("bar-body"))
             .unwrap_or_else(|| panic!("{theme:?} must draw a body"));
-        let expected_height = if theme == Theme::Macos {
+        let expected_height = if theme == Theme::Ios {
             tokens::BAR_MAX_HEIGHT
         } else {
             expected.height
@@ -140,6 +142,8 @@ fn every_theme_draws_the_same_ordered_targets() {
             // and hit region that maps pointer x to an index.
             if theme != Theme::Ios {
                 assert!(target.focusable, "{theme:?} {key} focusable");
+            } else {
+                assert!(!target.focusable, "iOS dock {key} must be paint-only");
             }
             assert!(
                 target
@@ -361,7 +365,7 @@ fn split_layout_pins_start_and_search_to_the_leading_edge() {
 
 #[test]
 fn every_theme_draws_windows_controls_and_the_tray_cluster() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
         for key in [
@@ -498,16 +502,17 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-replace-unconfirmed",
             "taskbar-ios",
             "taskbar-ios-magnify",
+            "taskbar-ios-hover-edge",
+            "taskbar-ios-running",
+            "taskbar-ios-multi-window",
+            "taskbar-ios-minimized",
+            "taskbar-ios-launch",
+            "taskbar-ios-small",
+            "taskbar-ios-large",
+            "taskbar-ios-tray",
             "taskbar-material",
             "taskbar-haze",
             "taskbar-nothing",
-            "taskbar-macos",
-            "taskbar-macos-hover-peak",
-            "taskbar-macos-hover-edge",
-            "taskbar-macos-running",
-            "taskbar-macos-multi-window",
-            "taskbar-macos-minimized",
-            "taskbar-macos-launch",
             "taskbar-overflow"
         ]
     );
@@ -523,7 +528,8 @@ fn every_bar_scene_is_named_and_deterministic() {
         assert_eq!(first.clock_label, "9:41");
         if first.visibility != State::Off {
             let expected_inset = match first.theme {
-                Theme::Ios | Theme::Nthing | Theme::Macos => tokens::BAR_THEME_BOTTOM_MARGIN,
+                Theme::Ios => 0.0,
+                Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
                 Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
             };
             assert_eq!(first.edge_inset, expected_inset);
@@ -621,16 +627,24 @@ fn the_roster_filters_to_the_display_and_keeps_pinned_apps_everywhere() {
 }
 
 #[test]
-fn macos_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
-    let mut state = bar(Theme::Macos);
-    let pitch = tokens::BAR_MACOS_TILE + tokens::BAR_MACOS_GAP;
-    state.pointer_x = Some(pitch + tokens::BAR_MACOS_TILE / 2.0);
+fn ios_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
+    let mut state = bar(Theme::Ios);
+    let tile = state.dock_size.tile();
+    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
+    state.pointer_x = Some(pitch + tile / 2.0);
     let mut rt = runtime(state);
     rt.frame(0.0);
-    assert!(rt.find("bar-macos-apps").is_some(), "the shared-edge strip");
-    assert!(rt.find("bar-macos-separator").is_some(), "one separator");
+    assert!(rt.find("bar-ios-apps").is_some(), "the shared-edge strip");
+    assert!(rt.find("bar-ios-separator").is_some(), "one separator");
     assert!(rt.find("bar-start").is_none(), "the dock has no Start");
-    assert!(rt.find("bar-wifi").is_none(), "the dock has no tray");
+    assert!(
+        rt.find("bar-wifi").is_none(),
+        "the dock is dock-only by default"
+    );
+    assert!(
+        rt.find("bar-ios-tray").is_none(),
+        "no tray plate by default"
+    );
     for index in 0..6 {
         assert!(
             rt.find(&format!("bar-app-{index}")).is_some(),
@@ -643,6 +657,116 @@ fn macos_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
             .any(|element| element.text.as_deref() == Some("Media Player")),
         "the hovered app name sits above the peak"
     );
+}
+
+#[test]
+fn ios_dock_apps_are_paint_only_but_the_strip_is_the_hit_region() {
+    let mut rt = runtime(bar(Theme::Ios));
+    rt.frame(0.0);
+    let strip = element(&rt, "bar-ios-apps");
+    assert_eq!(strip.role, "toolbar");
+    assert!(strip.focusable, "the strip owns keyboard focus and hits");
+    for index in 0..6 {
+        let tile = element(&rt, &format!("bar-app-{index}"));
+        assert!(!tile.focusable, "bar-app-{index} must be paint-only");
+        assert_eq!(tile.role, "button", "the label stays readable");
+        assert!(
+            tile.label.as_deref().is_some_and(|label| !label.is_empty()),
+            "bar-app-{index} keeps its accessible name"
+        );
+    }
+}
+
+#[test]
+fn ios_dock_tray_is_opt_in_and_primary_only() {
+    let mut state = bar(Theme::Ios);
+    state.bar_width = 1920.0;
+    state.taskbar_tray = true;
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(rt.find("bar-ios-tray").is_some(), "the tray plate appears");
+    for key in [
+        "bar-hidden-icons",
+        "bar-wifi",
+        "bar-volume",
+        "bar-battery",
+        "bar-notifications",
+        "bar-clock",
+    ] {
+        assert!(rt.find(key).is_some(), "the dock keeps {key} with the tray");
+    }
+
+    let mut secondary = bar(Theme::Ios);
+    secondary.bar_width = 1920.0;
+    secondary.taskbar_tray = true;
+    secondary.is_primary = false;
+    let mut rt = runtime(secondary);
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-ios-tray").is_none(),
+        "a secondary display never duplicates the tray"
+    );
+}
+
+#[test]
+fn ios_dock_tiles_are_small_and_the_peak_is_bounded() {
+    let medium = crate::config::DockSize::Medium.tile();
+    assert_eq!(medium, tokens::BAR_DOCK_MEDIUM_TILE);
+    assert!(
+        (40.0..=50.0).contains(&medium),
+        "the base tile stays near 44"
+    );
+
+    for size in [
+        crate::config::DockSize::Small,
+        crate::config::DockSize::Medium,
+        crate::config::DockSize::Large,
+    ] {
+        let tile = size.tile();
+        let peak = (tile * tokens::BAR_DOCK_PEAK_FACTOR).min(tokens::BAR_DOCK_PEAK_MAX);
+        assert!(
+            peak <= tile * tokens::BAR_DOCK_PEAK_FACTOR + 0.01,
+            "{size:?} peak exceeds the 1.6x ceiling"
+        );
+        assert!(peak <= 96.0, "{size:?} peak exceeds the 96 pt ceiling");
+    }
+
+    let mut state = bar(Theme::Ios);
+    state.pointer_x = Some(tokens::BAR_DOCK_MEDIUM_TILE / 2.0);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let tile = element(&rt, "bar-app-1");
+    assert!(tile.rect[2] >= tokens::BAR_DOCK_MEDIUM_TILE);
+}
+
+#[test]
+fn pressing_the_warped_dock_strip_activates_the_mapped_app() {
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut state = bar(Theme::Ios);
+    state.apps_tx = Some(tx);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+
+    let strip = element(&rt, "bar-ios-apps");
+    let tile = tokens::BAR_DOCK_MEDIUM_TILE;
+    let pitch = tile + tile * tokens::BAR_DOCK_GAP_FACTOR;
+    // The second painted tile (Media Player) is at rest-space pitch..pitch+tile.
+    let x = strip.rect[0] + pitch + tile / 2.0;
+    let y = strip.rect[1] + strip.rect[3] - tile / 2.0;
+    rt.pointer_move(x, y);
+    rt.frame(0.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(AppsCommand::Activate {
+            app: openotch_platform::taskbar::AppId::new("media-player"),
+            hwnd: 105,
+        }),
+        "the strip maps pointer x through the same warp the icons paint with"
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one activation");
 }
 
 #[test]

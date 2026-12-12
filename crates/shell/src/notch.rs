@@ -154,7 +154,7 @@ impl PanelTab {
     /// mapping happens when settings are applied, so Material keeps its order.
     pub const fn default_for(theme: Theme) -> Self {
         match theme {
-            Theme::Ios | Theme::Macos => PanelTab::Media,
+            Theme::Ios => PanelTab::Media,
             Theme::Material | Theme::Haze | Theme::Nthing => PanelTab::Timer,
         }
     }
@@ -590,7 +590,7 @@ impl NotchState {
     /// The panel palette for this theme.
     #[must_use]
     pub fn palette(&self) -> PanelPalette {
-        if matches!(self.theme, Theme::Ios | Theme::Macos) {
+        if matches!(self.theme, Theme::Ios) {
             return PanelPalette {
                 surface: self.surface.base(),
                 raised: self.surface.raised(),
@@ -638,7 +638,7 @@ impl NotchState {
     /// light model in [`view`]. Nothing keeps its flat hairline body.
     #[must_use]
     pub fn body_colors(&self) -> (Color, Color, Color) {
-        if matches!(self.theme, Theme::Ios | Theme::Macos) {
+        if matches!(self.theme, Theme::Ios) {
             let (top, bottom) = self.surface.body_gradient();
             return (self.surface.body_fill(), top, bottom);
         }
@@ -930,7 +930,7 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if clock_changed {
         // The date and the iOS battery ride the minute wake; no extra timer.
         state.date_label = clock::today_label();
-        if matches!(state.theme, Theme::Ios | Theme::Macos) {
+        if matches!(state.theme, Theme::Ios) {
             let (percent, charging) = openotch_platform::system::battery();
             changed |= state.set_battery(percent, charging);
         }
@@ -1123,7 +1123,7 @@ fn collapsed_content(state: &NotchState) -> El {
                 col().child(clock)
             }
         }
-        IconSet::Ios | IconSet::Macos => ios_collapsed_bar(state),
+        IconSet::Ios => ios_collapsed_bar(state),
     }
 }
 
@@ -1179,7 +1179,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     };
 
     let (body_fill, body_top, body_bottom) = state.body_colors();
-    let material = !matches!(state.theme, Theme::Ios | Theme::Macos);
+    let material = !matches!(state.theme, Theme::Ios);
     let nothing = state.theme == Theme::Nthing;
     // Material and Haze share the sheet light model. iOS keeps its measured
     // glass rim and Nothing its hairline, so both stay untouched.
@@ -2582,6 +2582,8 @@ mod tests {
                 takeover_ack: false,
                 taskbar_theme: crate::config::BarTheme::FollowNotch,
                 taskbar_layout: crate::config::TaskbarLayout::Centered,
+                taskbar_dock_size: crate::config::DockSize::Medium,
+                taskbar_tray: false,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: false,
                 taskbar_search_bar: false,
