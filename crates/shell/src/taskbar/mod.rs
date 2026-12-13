@@ -15,12 +15,14 @@ use std::sync::mpsc::{Sender, SyncSender};
 
 use openotch_platform::clock;
 use openotch_platform::taskbar::AppsCommand;
-use openotch_ui::rune::{Color, Tx, is_headless};
+use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
 pub use crate::config::{BarMode, DockSize, TaskbarLayout};
 
+mod control_centre;
+mod fixture_icons;
 pub mod flyout;
 #[cfg(test)]
 mod flyout_tests;
@@ -32,6 +34,8 @@ pub mod islands;
 mod islands_tests;
 pub mod model;
 pub mod scenes;
+mod search;
+mod start;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -69,6 +73,16 @@ pub enum ShellAction {
     ShowDesktop,
 }
 
+/// The page the Start panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartPage {
+    /// Pinned apps, recent apps and the All apps affordance.
+    #[default]
+    Home,
+    /// Every app in the roster, as a scrollable list.
+    All,
+}
+
 /// Everything the bar view and poll read.
 #[derive(Clone)]
 pub struct BarState {
@@ -95,6 +109,12 @@ pub struct BarState {
     pub search_bar: bool,
     /// The text a search-field press submits to the native shell.
     pub search_text: String,
+    /// The editable model behind the island search field and the Start panel.
+    pub search_edit: TextEdit,
+    /// Which page the Start panel shows.
+    pub start_page: StartPage,
+    /// The keyboard cursor in Start or Search, as a snapshot app index.
+    pub start_focus: Option<usize>,
     /// Whether motion is instant.
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
@@ -142,6 +162,13 @@ pub struct BarState {
     /// The full width the live bar overlay occupies, used to keep the context
     /// menu inside the surface. Headless scenes keep the token default.
     pub bar_width: f32,
+    /// The full height the bar overlay occupies, in view points.
+    ///
+    /// The live island overlay is the design's 540 pt window pinned to the
+    /// display bottom; a headless export carries the whole display, so its
+    /// height is passed here and the islands stay pinned to the real bottom
+    /// edge at every scale.
+    pub bar_height: f32,
     /// The monitor device name this surface draws on, lowercased. The app roster
     /// is filtered to windows on this display; empty means the deterministic
     /// fixture or a headless scene and shows every app.
@@ -165,6 +192,9 @@ impl Default for BarState {
             auto_hide: false,
             search_bar: false,
             search_text: String::new(),
+            search_edit: TextEdit::default(),
+            start_page: StartPage::Home,
+            start_focus: None,
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
@@ -184,6 +214,7 @@ impl Default for BarState {
             notice: None,
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
+            bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
             display: String::new(),
             is_primary: true,
         }
@@ -204,6 +235,20 @@ impl BarState {
     #[must_use]
     pub fn visible(&self) -> bool {
         self.visibility == State::Shown
+    }
+
+    /// Replace the search text and its editable model together, so a scene or
+    /// a test sees the same query the field shows.
+    pub fn set_search_text(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        self.search_text = text.clone();
+        self.search_edit = TextEdit::new(text);
+        self.start_focus = None;
+    }
+
+    /// Mirror the field's current text into the query the panels filter on.
+    pub fn sync_search_text(&mut self) {
+        self.search_text = self.search_edit.text.clone();
     }
 
     /// Point the clock at `hour:minute` and report whether the visible text
@@ -241,6 +286,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.pointer_x = None;
         state.dock_bounce = None;
         state.drag = None;
+        state.start_focus = None;
         state.menu = None;
         state.flyout.close();
         return false;

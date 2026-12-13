@@ -2026,6 +2026,14 @@ pub const BAR_SYSTEM_TARGET: f32 = 32.0;
 pub const BAR_SHOW_DESKTOP_WIDTH: f32 = 6.0;
 /// Diameter of the notifications unread dot.
 pub const BAR_UNREAD_DOT: f32 = 6.0;
+/// Diameter of the bell's unread count badge.
+pub const BAR_UNREAD_BADGE: f32 = 16.0;
+/// Type size inside the unread count badge.
+pub const BAR_UNREAD_BADGE_TEXT: f32 = 10.0;
+/// Type style inside the unread count badge.
+pub const BAR_UNREAD_BADGE_FONT: TextStyle = TextStyle::new(BAR_UNREAD_BADGE_TEXT, 600.0);
+/// How far the unread badge overhangs the bell target.
+pub const BAR_UNREAD_BADGE_OVERHANG: f32 = 2.0;
 /// Inset of the unread dot from the tray target's top-right corner.
 pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
 /// Widest app strip before the `...` overflow button takes over. It fits the
@@ -2044,13 +2052,13 @@ pub const BAR_DOCK_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT;
 // surfaces can open above them without resizing the window.
 
 /// The live overlay height for the three-island dock, including panel room.
-pub const BAR_ISLAND_WINDOW_HEIGHT: f32 = 520.0;
+pub const BAR_ISLAND_WINDOW_HEIGHT: f32 = 540.0;
 /// The gap between the islands and the physical bottom edge.
 pub const BAR_ISLAND_MARGIN: f32 = 8.0;
 /// Height of the left and right islands.
-pub const BAR_ISLAND_HEIGHT: f32 = 56.0;
+pub const BAR_ISLAND_HEIGHT: f32 = 52.0;
 /// Height of the middle app island.
-pub const BAR_ISLAND_MIDDLE_HEIGHT: f32 = 64.0;
+pub const BAR_ISLAND_MIDDLE_HEIGHT: f32 = 58.0;
 /// Corner radius of every island plate.
 pub const BAR_ISLAND_RADIUS: f32 = 18.0;
 /// Inner padding of an island plate.
@@ -2058,7 +2066,7 @@ pub const BAR_ISLAND_PAD: f32 = 8.0;
 /// Gap between an island's targets.
 pub const BAR_ISLAND_GAP: f32 = 6.0;
 /// Gap between the three islands' plates.
-pub const BAR_ISLAND_SPACE: f32 = 10.0;
+pub const BAR_ISLAND_SPACE: f32 = 8.0;
 /// One middle app tile.
 pub const BAR_ISLAND_TILE: f32 = 40.0;
 /// Program artwork inside one middle tile.
@@ -2066,33 +2074,163 @@ pub const BAR_ISLAND_ICON: f32 = 28.0;
 /// App tile corner radius.
 pub const BAR_ISLAND_TILE_RADIUS: f32 = 10.0;
 /// Resting width of the left island.
-pub const BAR_ISLAND_LEFT_WIDTH: f32 = 248.0;
+///
+/// The left and right plates share one width so the display-centred app island
+/// keeps even gaps on both sides.
+pub const BAR_ISLAND_LEFT_WIDTH: f32 = 292.0;
 /// Search field width inside the left island.
-pub const BAR_ISLAND_SEARCH_WIDTH: f32 = 168.0;
-/// Resting width of the right island.
-pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 304.0;
+pub const BAR_ISLAND_SEARCH_WIDTH: f32 = 230.0;
+/// Resting width of the right island on the primary display.
+pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 292.0;
+/// Resting width of the right island on a secondary display, where the status
+/// symbols are absent and only the bell, separator and clock remain.
+pub const BAR_ISLAND_SECONDARY_RIGHT_WIDTH: f32 = 168.0;
 /// Smallest middle island, used by the empty roster.
 pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
 /// Widest middle island before the overflow button takes over.
 pub const BAR_ISLAND_MIDDLE_MAX: f32 = 560.0;
 /// Gap between middle app tiles.
 pub const BAR_ISLAND_APP_GAP: f32 = 4.0;
+/// Peak magnification of a middle app tile.
+pub const BAR_ISLAND_PEAK_FACTOR: f32 = 1.5;
+/// Warped-ruler half width as a multiple of the resting middle tile.
+pub const BAR_ISLAND_INFLUENCE_FACTOR: f32 = 2.0;
+/// Height of the middle island's single magnifying strip.
+pub const BAR_ISLAND_STRIP_HEIGHT: f32 = 58.0;
+/// Hairline width between the status run and the clock.
+pub const BAR_ISLAND_SEPARATOR_WIDTH: f32 = 1.0;
+/// Hairline height between the status run and the clock.
+pub const BAR_ISLAND_SEPARATOR_HEIGHT: f32 = 24.0;
+/// Size of one live tray glyph in the right island.
+pub const BAR_ISLAND_TRAY_GLYPH: f32 = 16.0;
+/// Width of one tray glyph's hit target; the island height supplies the rest.
+pub const BAR_ISLAND_TRAY_TARGET: f32 = 20.0;
+/// Even gap between the right island's tray targets.
+pub const BAR_ISLAND_TRAY_GAP: f32 = 12.0;
+/// Size of the Windows logo inside the Start target.
+pub const BAR_ISLAND_LOGO: f32 = 20.0;
+/// The Start target's square hit area.
+pub const BAR_ISLAND_TARGET: f32 = 40.0;
+/// The clock's time line: 20 pt at 600 weight, tabular.
+pub const BAR_ISLAND_CLOCK_TIME_TEXT: TextStyle = TextStyle::new(20.0, 600.0).mono();
+/// The clock's date line: 11 pt at 500 weight.
+pub const BAR_ISLAND_CLOCK_DATE_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// Width of the foreground app's selection ring.
+pub const BAR_ISLAND_SELECTION_RING: f32 = 1.5;
+/// Alpha of the foreground app's selection ring over the accent.
+pub const BAR_ISLAND_SELECTION_ALPHA: f32 = 0.55;
+/// The battery shell's width.
+pub const BAR_ISLAND_BATTERY_WIDTH: f32 = 20.0;
+/// The battery shell's height.
+pub const BAR_ISLAND_BATTERY_HEIGHT: f32 = 12.0;
+/// The battery shell's corner radius.
+pub const BAR_ISLAND_BATTERY_RADIUS: f32 = 3.0;
+/// The battery fill's inset inside the shell.
+pub const BAR_ISLAND_BATTERY_INSET: f32 = 2.0;
+/// The battery nub's width.
+pub const BAR_ISLAND_BATTERY_NUB_WIDTH: f32 = 2.0;
+/// The battery nub's height.
+pub const BAR_ISLAND_BATTERY_NUB_HEIGHT: f32 = 4.0;
+/// Stroke width of the battery outline.
+pub const BAR_ISLAND_BATTERY_STROKE: f32 = 1.5;
+/// Optical size of the Bluetooth rune; its glyph is visually wider than Wi-Fi.
+pub const BAR_ISLAND_BLUETOOTH_GLYPH: f32 = 15.0;
+/// Largest height of the overflow roster panel.
+pub const BAR_PANEL_OVERFLOW_MAX_HEIGHT: f32 = 460.0;
+/// Extra breathing room under the overflow roster's last whole row.
+pub const BAR_PANEL_OVERFLOW_BOTTOM: f32 = 8.0;
+/// One overflow dot's diameter.
+pub const BAR_ISLAND_OVERFLOW_DOT: f32 = 3.0;
+/// Gap between the three overflow dots.
+pub const BAR_ISLAND_OVERFLOW_GAP: f32 = 3.0;
+/// The island's 1 px outer rim: white at 8%.
+pub const BAR_ISLAND_RIM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.08,
+};
+/// The island's outer rim width.
+pub const BAR_ISLAND_RIM_WIDTH: f32 = 1.0;
+/// The opaque form of the rim for panels: 8% white pre-composited over the page.
+///
+/// A panel's rim is a filled plate behind its body, so its 1 px band is the only
+/// pixel of that plate that shows. A translucent fill would export as a bright
+/// straight-alpha band; this value is the composited result, #232325 in sRGB.
+pub const BAR_PANEL_RIM_FILL: Color = Color {
+    r: 0.016_4,
+    g: 0.016_4,
+    b: 0.016_8,
+    a: 1.0,
+};
+/// Top of the island's 1 px inner highlight: white at 14%.
+pub const BAR_ISLAND_HIGHLIGHT_TOP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.14,
+};
+/// Bottom of the island's 1 px inner highlight: transparent.
+pub const BAR_ISLAND_HIGHLIGHT_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.0,
+};
+/// Height of the island's inner top highlight.
+pub const BAR_ISLAND_HIGHLIGHT_HEIGHT: f32 = 1.0;
+/// The island's outer shadow: black at 35%, 8 pt down, 24 pt blur.
+pub const BAR_ISLAND_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: 8.0,
+    blur: 24.0,
+    spread: 0.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.35,
+    },
+};
 /// Most app tiles the middle island draws before the overflow tile takes over.
 pub const BAR_ISLAND_APP_CAPACITY: usize = 10;
 /// Diameter of an app's running dot on the middle island.
 pub const BAR_ISLAND_DOT: f32 = 4.0;
 /// Distance from a middle tile's bottom edge to its running dot.
 pub const BAR_ISLAND_DOT_INSET: f32 = 4.0;
-/// Width of the Start, search, control-centre and notification panels.
+/// Width of the remaining list panels (the overflow roster and clipboard).
 pub const BAR_PANEL_WIDTH: f32 = 360.0;
-/// Height of the Start and control-centre panels.
-pub const BAR_PANEL_HEIGHT: f32 = 392.0;
+/// Height of the remaining list panels (the overflow roster and clipboard).
+pub const BAR_PANEL_HEIGHT: f32 = 368.0;
+/// Width of the Start panel.
+pub const BAR_PANEL_START_WIDTH: f32 = 560.0;
+/// Design height of the Start panel, before the display clamp.
+pub const BAR_PANEL_START_HEIGHT: f32 = 600.0;
+/// Smallest Start panel height, so a short roster still reads as a panel.
+pub const BAR_PANEL_START_MIN_HEIGHT: f32 = 420.0;
+/// Width of the search panel.
+pub const BAR_PANEL_SEARCH_WIDTH: f32 = 420.0;
+/// Smallest search panel height.
+pub const BAR_PANEL_SEARCH_MIN_HEIGHT: f32 = 160.0;
+/// Largest search panel height.
+pub const BAR_PANEL_SEARCH_MAX_HEIGHT: f32 = 420.0;
+/// Width of the control-centre panel.
+pub const BAR_PANEL_CONTROL_WIDTH: f32 = 380.0;
 /// Height of the control-centre panel.
-pub const BAR_PANEL_CONTROL_HEIGHT: f32 = 260.0;
+pub const BAR_PANEL_CONTROL_HEIGHT: f32 = 470.0;
+/// Width of the notification panel.
+pub const BAR_PANEL_NOTIFICATIONS_WIDTH: f32 = 380.0;
+/// Smallest notification panel height.
+pub const BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT: f32 = 168.0;
+/// Largest notification panel height.
+pub const BAR_PANEL_NOTIFICATIONS_MAX_HEIGHT: f32 = 420.0;
+/// Width of the calendar panel.
+pub const BAR_PANEL_CALENDAR_WIDTH: f32 = 320.0;
+/// Height of the calendar panel.
+pub const BAR_PANEL_CALENDAR_HEIGHT: f32 = 240.0;
 /// Height of the compact Start panel for one or two rows of apps.
-pub const BAR_PANEL_START_HEIGHT: f32 = 300.0;
-/// Height of the search, calendar and notification panels.
-pub const BAR_PANEL_LIST_HEIGHT: f32 = 240.0;
+pub const BAR_PANEL_COMPACT_HEIGHT: f32 = 368.0;
 /// Corner radius of every panel.
 pub const BAR_PANEL_RADIUS: f32 = 18.0;
 /// Inner padding of a panel.
@@ -2101,24 +2239,126 @@ pub const BAR_PANEL_PADDING: f32 = 12.0;
 pub const BAR_PANEL_GAP: f32 = 8.0;
 /// Height of one list row or settings row.
 pub const BAR_PANEL_ROW_HEIGHT: f32 = 40.0;
-/// Height of one action row in the jump menu.
+/// Height of one action row in a popover.
 pub const BAR_PANEL_ACTION_HEIGHT: f32 = 34.0;
 /// Gap between the panel and the island it is anchored to.
 pub const BAR_PANEL_ANCHOR_GAP: f32 = 8.0;
 /// App grid columns in the Start panel.
 pub const BAR_PANEL_GRID_COLUMNS: usize = 4;
 /// One Start-panel app cell.
-pub const BAR_PANEL_TILE: f32 = 76.0;
-/// One Start-panel app icon.
-pub const BAR_PANEL_ICON: f32 = 32.0;
+pub const BAR_PANEL_TILE: f32 = 96.0;
+/// Largest one Start-panel pinned cell; the four columns share the panel width.
+pub const BAR_PANEL_CELL_MAX: f32 = 128.0;
+/// One pinned app icon in the Start grid.
+pub const BAR_PANEL_PINNED_ICON: f32 = 56.0;
+/// One panel-row app icon: the 24 pt render of the 192 px artwork.
+pub const BAR_PANEL_ICON: f32 = 24.0;
+/// One recent-app icon in Start.
+pub const BAR_PANEL_RECENT_ICON: f32 = 28.0;
+/// Height of one recent-app row in Start.
+pub const BAR_PANEL_RECENT_HEIGHT: f32 = 52.0;
+/// Height of one search result row.
+pub const BAR_PANEL_SEARCH_ROW: f32 = 48.0;
+/// Height of one notification row.
+pub const BAR_PANEL_NOTIFICATION_ROW: f32 = 64.0;
+/// One notification app icon.
+pub const BAR_PANEL_NOTIFICATION_ICON: f32 = 30.0;
+/// Corner radius of the notification app mark's plate, 30% of its edge.
+pub const BAR_PANEL_NOTIFICATION_RADIUS: f32 = BAR_PANEL_NOTIFICATION_ICON * 0.3;
+/// Height of a panel footer row.
+pub const BAR_PANEL_FOOTER_HEIGHT: f32 = 40.0;
+/// Diameter of the Start footer's neutral avatar disc.
+pub const BAR_PANEL_AVATAR: f32 = 28.0;
+/// The Start footer's power target.
+pub const BAR_PANEL_POWER: f32 = 28.0;
+/// Diameter of the power glyph's ring.
+pub const BAR_PANEL_POWER_GLYPH: f32 = 16.0;
+/// Size of the Start footer's person glyph inside the avatar disc.
+pub const BAR_PANEL_AVATAR_GLYPH: f32 = 16.0;
+/// Stroke width of the power ring and stem.
+pub const BAR_PANEL_POWER_STROKE: f32 = 1.5;
+/// One control-centre tile height.
+pub const BAR_CONTROL_TILE_HEIGHT: f32 = 84.0;
+/// The narrowest a control-centre tile may be.
+pub const BAR_CONTROL_TILE_MIN_WIDTH: f32 = 112.0;
+/// Corner radius of one control-centre tile.
+pub const BAR_CONTROL_TILE_RADIUS: f32 = 16.0;
+/// Wash alpha inside the tonal circle of an on control-centre tile.
+pub const BAR_CONTROL_CIRCLE_WASH_ALPHA: f32 = 0.24;
+/// The tonal circle behind a control-centre glyph.
+pub const BAR_CONTROL_CIRCLE: f32 = 36.0;
+/// The glyph inside a control-centre tonal circle.
+pub const BAR_CONTROL_CIRCLE_GLYPH: f32 = 32.0;
+/// The glyph inside a slider or footer row.
+pub const BAR_CONTROL_ICON: f32 = 24.0;
+/// The glyph inside a control-centre plate, kept for the step targets.
+pub const BAR_CONTROL_TILE_GLYPH: f32 = 20.0;
+/// A control-centre progress track's height.
+pub const BAR_CONTROL_TRACK_HEIGHT: f32 = 4.0;
+/// A control-centre progress knob's diameter.
+pub const BAR_CONTROL_KNOB: f32 = 10.0;
+/// Wash alpha behind an on control-centre tile.
+pub const BAR_CONTROL_ON_WASH_ALPHA: f32 = 0.16;
+/// One volume or brightness step target.
+pub const BAR_CONTROL_STEP: f32 = 28.0;
+/// The slider handle's diameter.
+pub const BAR_CONTROL_HANDLE: f32 = 20.0;
+/// Stroke of the page-coloured ring inside the slider handle.
+pub const BAR_CONTROL_HANDLE_RING: f32 = 2.0;
+/// Height of one slider block: label line plus track line.
+pub const BAR_CONTROL_SLIDER_HEIGHT: f32 = 68.0;
+/// Start's section label type.
+pub const BAR_PANEL_SECTION_TEXT: TextStyle = TextStyle::new(10.0, 600.0);
+/// Start's section label height.
+pub const BAR_PANEL_SECTION_HEIGHT: f32 = 16.0;
+/// A panel header: 15 pt at 600 weight.
+pub const BAR_PANEL_HEADER_TEXT: TextStyle = TextStyle::new(15.0, 600.0);
+/// Height of one panel header line.
+pub const BAR_PANEL_HEADER_HEIGHT: f32 = 20.0;
+/// Height of a panel's centred empty state.
+pub const BAR_PANEL_EMPTY_HEIGHT: f32 = 64.0;
+/// Height of one calendar week-strip cell.
+pub const BAR_PANEL_WEEK_HEIGHT: f32 = 36.0;
+/// Height of the calendar's today card.
+pub const BAR_PANEL_TODAY_HEIGHT: f32 = 72.0;
+/// The calendar's day numeral: 28 pt at 700 weight.
+pub const BAR_PANEL_DAY_TEXT: TextStyle = TextStyle::new(28.0, 700.0);
+/// A panel row title: 13 pt at 600 weight.
+pub const BAR_PANEL_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+/// A panel body line: 12 pt at 450 weight.
+pub const BAR_PANEL_BODY_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
+/// A control tile label: 13 pt at 600 weight.
+pub const BAR_CONTROL_LABEL_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+/// A control tile state line: 11 pt at 500 weight.
+pub const BAR_CONTROL_STATE_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// A panel meta line, count or timestamp: 11 pt at 500 weight.
+pub const BAR_PANEL_META_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// Height of a panel search field.
+pub const BAR_PANEL_FIELD_HEIGHT: f32 = 36.0;
+/// Width of Start's small Back target.
+pub const BAR_PANEL_BACK_WIDTH: f32 = 56.0;
+/// Height of Start's small Back target.
+pub const BAR_PANEL_BACK_HEIGHT: f32 = 28.0;
 /// Width of a labelled app preview above the app island.
 pub const BAR_PREVIEW_WIDTH: f32 = 260.0;
 /// Maximum window rows a labelled preview shows.
 pub const BAR_PREVIEW_ROWS: usize = 4;
+/// Height of one preview window row.
+pub const BAR_PREVIEW_ROW_HEIGHT: f32 = 40.0;
+/// Width of the preview's caret notch.
+pub const BAR_PREVIEW_CARET: f32 = 10.0;
+/// The preview header's app name: 12 pt at 600 weight.
+pub const BAR_PREVIEW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
 /// Clock column width inside the right island.
-pub const BAR_ISLAND_CLOCK_WIDTH: f32 = 112.0;
+pub const BAR_ISLAND_CLOCK_WIDTH: f32 = 100.0;
 /// Width of the app jump menu.
 pub const BAR_JUMP_WIDTH: f32 = 220.0;
+/// Height of the jump menu's app header row.
+pub const BAR_JUMP_HEADER_HEIGHT: f32 = 44.0;
+/// Height of one jump-menu action row.
+pub const BAR_JUMP_ROW_HEIGHT: f32 = 32.0;
+/// One jump-menu action glyph.
+pub const BAR_JUMP_GLYPH: f32 = 16.0;
 /// Horizontal travel, in points, before a press on an app becomes a reorder.
 pub const BAR_DRAG_THRESHOLD: f32 = 4.0;
 /// Context-menu width.

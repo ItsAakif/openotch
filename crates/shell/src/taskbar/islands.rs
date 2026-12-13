@@ -1,11 +1,10 @@
 //! The three floating islands: Start/search, apps and tray/clock.
 //!
-//! This is the dock's taskbar parity surface. The left island opens Openotch's
-//! own Start panel and search results, the middle island draws the pinned and
-//! running apps with labelled window previews, a jump menu and horizontal drag
-//! reordering, and the right island shows the live tray state and opens the
-//! control centre, calendar and notifications. Every island is a separate
-//! painted plate inside the one per-display overlay; only the plates and the
+//! This is the dock's taskbar parity surface. The left island is a real search
+//! field plus the Start target, the middle island draws the pinned and running
+//! apps under one magnifying strip, and the right island shows the live tray
+//! state, its clock and the bell. Every island is a separate painted plate
+//! inside the one per-display overlay; only the plates, the app strip and the
 //! open panel are hit regions, so the desktop keeps every other click.
 //!
 //! The view is pure: it reads BarState and returns an element tree. Workers
@@ -18,22 +17,24 @@ use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::{AppEntry, AppId, AppsCommand};
-use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
-    Color, Drag, El, Icon, Phase, PointerPress, SystemMaterial, col, el, icon, row, text,
+    Align, Drag, El, Phase, PointerPress, SystemMaterial, col, el, icon, row, text, text_input,
 };
 use openotch_ui::theme::BarTokens;
 use openotch_ui::tokens;
-use openotch_ui::{icons, icons_material};
+use openotch_ui::{icons, icons_ios, icons_material};
 
-use super::BarState;
 use super::State as Visibility;
 use super::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
-use super::geometry::{IslandFrame, IslandMetrics, Rect, Size, island_layout};
+use super::geometry::{
+    DockMetrics, DockSlot, IslandFrame, IslandMetrics, Rect, Size, dock_edge, dock_hit_test,
+    dock_overflow_margin, dock_peak_width, dock_span, island_layout,
+};
 use super::model::{DockDrag, MenuState};
 use super::state::Event;
 use super::state::step as visibility_step;
-use super::view::{activate, app_label, entry, menu_fill, program_icon};
+use super::view::{activate, app_label, entry, menu_fill};
+use super::{BarState, StartPage};
 
 /// Build the complete three-island view for the overlay canvas.
 pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
@@ -48,12 +49,12 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             }
         },
     );
+    let display = display_rect(state);
     let slid = state.auto_hide && state.visibility == Visibility::Peek;
     if slid {
-        return root.child(edge_trigger());
+        return root.child(edge_trigger(display));
     }
     let frame = frame(state);
-    let display = display_rect(state);
     // A transparent bridge covers only the space between the islands, so the
     // root's hover state survives a pointer crossing a gap. It adds no visual
     // and no target beyond that measured bottom band.
@@ -80,6 +81,12 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             frame.right,
             Kind::Right,
         ));
+    if let Some(label) = magnify_label(state, bar, frame.middle) {
+        root = root.child(label);
+    }
+    if let Some(label) = drag_label(state, bar, frame.middle) {
+        root = root.child(label);
+    }
     if let Some(panel) = panel(state, bar, &frame, display) {
         root = root.child(panel);
     }
@@ -109,7 +116,12 @@ fn display_rect(state: &BarState) -> Rect {
     } else {
         tokens::BAR_WIDTH
     };
-    Rect::new(0.0, 0.0, width, tokens::BAR_ISLAND_WINDOW_HEIGHT)
+    let height = if state.bar_height.is_finite() && state.bar_height > 0.0 {
+        state.bar_height
+    } else {
+        tokens::BAR_ISLAND_WINDOW_HEIGHT
+    };
+    Rect::new(0.0, 0.0, width, height)
 }
 
 /// The measured island metrics for this state.
@@ -118,12 +130,20 @@ fn metrics(state: &BarState) -> IslandMetrics {
     let tiles = order.max(1);
     let tile = tokens::BAR_ISLAND_TILE;
     let gap = tokens::BAR_ISLAND_APP_GAP;
-    let desired =
-        tiles as f32 * tile + tiles.saturating_sub(1) as f32 * gap + tokens::BAR_ISLAND_PAD * 2.0;
+    let dock = middle_dock_metrics();
+    let margin = dock_overflow_margin(&dock);
+    let desired = tiles as f32 * tile
+        + tiles.saturating_sub(1) as f32 * gap
+        + tokens::BAR_ISLAND_PAD * 2.0
+        + margin * 2.0;
     IslandMetrics {
         left_width: tokens::BAR_ISLAND_LEFT_WIDTH,
         middle_width: desired.clamp(tokens::BAR_ISLAND_MIDDLE_MIN, tokens::BAR_ISLAND_MIDDLE_MAX),
-        right_width: tokens::BAR_ISLAND_RIGHT_WIDTH,
+        right_width: if state.is_primary {
+            tokens::BAR_ISLAND_RIGHT_WIDTH
+        } else {
+            tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH
+        },
         side_height: tokens::BAR_ISLAND_HEIGHT,
         middle_height: tokens::BAR_ISLAND_MIDDLE_HEIGHT,
         margin: state.edge_inset.max(tokens::BAR_ISLAND_MARGIN),
@@ -137,14 +157,18 @@ pub(super) fn frame(state: &BarState) -> IslandFrame {
 }
 
 /// The edge trigger left by the auto-hidden dock.
-fn edge_trigger() -> El {
+///
+/// The trigger sits on the display's own bottom edge, which is the live 540 pt
+/// overlay or the whole headless display at another scale; it must never use
+/// the live overlay token as an absolute placement.
+fn edge_trigger(display: Rect) -> El {
     row()
         .key("island-edge")
         .w_full()
         .h(tokens::BAR_ISLAND_MARGIN)
         .absolute(
             0.0,
-            tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN,
+            (display.bottom() - tokens::BAR_ISLAND_MARGIN).max(display.y),
         )
         .hit()
         .role("button")
@@ -177,15 +201,10 @@ fn plate(native_material: bool, rect: Rect, key: &'static str) -> El {
         .w(rect.width)
         .h(rect.height)
         .radius(tokens::BAR_ISLAND_RADIUS.min(rect.height / 2.0))
-        .continuous_corners()
         .fill(tokens::BAR_DOCK_GLASS_BOTTOM)
         .gradient(tokens::BAR_DOCK_GLASS_TOP, tokens::BAR_DOCK_GLASS_BOTTOM)
-        .border_gradient(
-            tokens::BAR_DOCK_RIM_WIDTH,
-            tokens::BAR_DOCK_RIM_TOP,
-            tokens::BAR_DOCK_RIM_BOTTOM,
-        )
-        .box_shadow(tokens::BAR_DOCK_SHADOW)
+        .border(tokens::BAR_ISLAND_RIM_WIDTH, tokens::BAR_ISLAND_RIM)
+        .box_shadow(tokens::BAR_ISLAND_SHADOW)
         .clip_rounded(tokens::BAR_ISLAND_RADIUS)
         .key(key)
         .hit()
@@ -201,7 +220,18 @@ fn plate(native_material: bool, rect: Rect, key: &'static str) -> El {
             });
             s.hovered = None;
             s.flyout.close();
-        });
+        })
+        // One pixel of top light, clipped by the plate's continuous corners. It
+        // is the only inner chrome: no second outline, no corner glow.
+        .child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
+                .gradient(
+                    tokens::BAR_ISLAND_HIGHLIGHT_TOP,
+                    tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
+                ),
+        );
     if native_material {
         island = island.system_material(SystemMaterial::Glass);
     }
@@ -224,7 +254,8 @@ fn side_island(
             Kind::Right => "island-right",
         },
     )
-    .justify_center();
+    .justify_center()
+    .items_center();
     match kind {
         Kind::Left => {
             let anchor = rect;
@@ -243,9 +274,12 @@ fn side_island(
 }
 
 /// The Start logo target: opens Openotch's own Start panel.
+///
+/// The logo is a bare mark on the plate at rest; a hover or press fill is the
+/// only chrome, so it never reads as a permanently pressed button.
 fn start_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Start { .. });
-    el().size(tokens::BAR_ISLAND_TILE, tokens::BAR_ISLAND_TILE)
+    el().size(tokens::BAR_ISLAND_TARGET, tokens::BAR_ISLAND_TARGET)
         .key("island-start")
         .radius(tokens::BAR_ISLAND_TILE_RADIUS)
         .fill(if open { bar.hover } else { tokens::TRANSPARENT })
@@ -259,66 +293,81 @@ fn start_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Start, anchor))
-        .child(icon(&icons::WINDOWS, tokens::BAR_ISLAND_ICON).color(bar.text))
+        .on_press_tx(move |s: &mut BarState, tx| {
+            open_panel(s, FlyoutKind::Start, anchor);
+            tx.focus_when_shown("start-search-field", false);
+        })
+        .child(icon(&icons::WINDOWS, tokens::BAR_ISLAND_LOGO).color(bar.text))
 }
 
-/// The search field target: opens the search panel with the current query.
+/// The island search field: a real single-line input in a pill.
 fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
-    let open = matches!(state.flyout, FlyoutState::Spotlight { .. });
-    let typed = state.search_text.trim();
-    let label = if typed.is_empty() {
-        String::from("Search apps")
-    } else {
-        typed.to_owned()
-    };
     row()
         .key("island-search")
         .w(tokens::BAR_ISLAND_SEARCH_WIDTH)
         .h(tokens::BAR_ISLAND_TILE)
         .ml(tokens::BAR_ISLAND_GAP)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .fill(if open { bar.hover } else { bar.segment })
+        .radius(tokens::BAR_ISLAND_TILE / 2.0)
+        .fill(bar.segment)
         .px(tokens::BAR_ISLAND_PAD)
         .gap(tokens::BAR_ISLAND_GAP)
         .items_center()
-        .hit()
-        .role("textbox")
-        .label(format!("Search apps: {label}"))
-        .help(label.clone())
-        .focusable(true)
-        .hover(bar.hover)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Spotlight, anchor))
         .child(icon(&icons::SEARCH, tokens::BAR_ISLAND_ICON).color(bar.text_secondary))
         .child(
-            text(label)
-                .font(bar.label_text)
-                .color(if typed.is_empty() {
-                    bar.text_secondary
-                } else {
-                    bar.text
-                })
-                .truncate(),
+            text_input(&state.search_edit, bar.label_text)
+                .key("island-search-input")
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .placeholder("Search apps", bar.text_secondary)
+                .label_static("Search apps")
+                .on_edit(|s: &mut BarState| &mut s.search_edit)
+                .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
+                .on_submit(move |s: &mut BarState, tx| {
+                    open_search(s, anchor);
+                    tx.focus_when_shown("search-field", false);
+                }),
         )
 }
 
+/// Open the search panel with the current field text.
+fn open_search(state: &mut BarState, anchor: Rect) {
+    state.flyout = FlyoutState::Spotlight {
+        anchor,
+        query: state.search_text.clone(),
+        focus: true,
+    };
+    state.hovered = None;
+    state.menu = None;
+    state.start_focus = None;
+}
+
 /// The right island's live tray, clock and bell.
+///
+/// The targets share one 12 pt gap so the run reads as an even row rather than
+/// a set of clusters with runt gaps. The battery is a drawn fill, not a stock
+/// glyph, so its level is the real value.
 fn tray_row(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
-    let mut row = row()
+    let mut tray = row()
         .key("island-tray")
-        .gap(tokens::BAR_ISLAND_GAP)
+        .gap(tokens::BAR_ISLAND_TRAY_GAP)
         .items_center()
         .justify_end();
     if state.is_primary {
-        row = row
+        tray = tray
             .child(status_target(state, bar, rect, Status::Wifi))
+            .child(status_target(state, bar, rect, Status::Bluetooth))
             .child(status_target(state, bar, rect, Status::Volume))
-            .child(status_target(state, bar, rect, Status::Battery));
+            .child(battery_target(state, bar, rect));
     }
-    row.child(bell_target(state, bar, rect))
+    tray.child(bell_target(state, bar, rect))
+        .child(
+            el().w(tokens::BAR_ISLAND_SEPARATOR_WIDTH)
+                .h(tokens::BAR_ISLAND_SEPARATOR_HEIGHT)
+                .key("island-separator")
+                .radius(tokens::BAR_ISLAND_SEPARATOR_WIDTH / 2.0)
+                .fill(bar.rim),
+        )
         .child(clock_target(state, bar, rect))
 }
 
@@ -326,63 +375,62 @@ fn tray_row(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
 #[derive(Clone, Copy)]
 enum Status {
     Wifi,
+    Bluetooth,
     Volume,
-    Battery,
 }
 
 /// A status symbol that opens the control centre with the real state.
 fn status_target(state: &BarState, bar: &BarTokens, rect: Rect, status: Status) -> El {
     let tray = &state.tray;
-    let (glyph, color, label): (&'static Icon, Color, String) = match status {
+    let (key, label, glyph): (&'static str, String, El) = match status {
         Status::Wifi => {
-            let (glyph, on) = if tray.radios.wifi == Some(true) {
-                (&icons_material::WIFI_FILLED, true)
-            } else {
-                (&icons_material::WIFI, false)
-            };
+            let on = tray.radios.wifi == Some(true);
             (
-                glyph,
-                if on { bar.text } else { bar.text_secondary },
+                "island-wifi",
                 tray.wifi_label(),
+                icon(&icons_ios::WIFI_ICON, tokens::BAR_ISLAND_TRAY_GLYPH).color(if on {
+                    bar.text
+                } else {
+                    bar.text_secondary
+                }),
+            )
+        }
+        Status::Bluetooth => {
+            let on = tray.radios.bluetooth == Some(true);
+            (
+                "island-bluetooth",
+                tray.bluetooth_label(),
+                icon(
+                    &icons_material::BLUETOOTH,
+                    tokens::BAR_ISLAND_BLUETOOTH_GLYPH,
+                )
+                .color(if on { bar.text } else { bar.text_secondary }),
             )
         }
         Status::Volume => {
             let (glyph, on) = if !tray.audio.available || tray.audio.muted {
-                (&icons_material::MUTE, false)
-            } else if tray.audio.volume_percent >= 50 {
-                (&icons_material::VOLUME_UP_FILLED, true)
+                (&icons_ios::MUTE_ICON, false)
             } else {
-                (&icons_material::VOLUME_DOWN_FILLED, true)
+                (&icons_ios::VOLUME_UP_ICON, true)
             };
             (
-                glyph,
-                if on { bar.text } else { bar.text_secondary },
+                "island-volume",
                 tray.audio_label(),
-            )
-        }
-        Status::Battery => {
-            let charging = tray.system.snapshot.charging == Some(true);
-            (
-                if charging {
-                    &icons_material::BATTERY_CHARGING
-                } else {
-                    &icons_material::BATTERY
-                },
-                if tray.system.snapshot.battery_percent.is_some() {
-                    tokens::ACCENT_GREEN
+                icon(glyph, tokens::BAR_ISLAND_TRAY_GLYPH).color(if on {
+                    bar.text
                 } else {
                     bar.text_secondary
-                },
-                tray.battery_label(),
+                }),
             )
         }
     };
-    el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_ISLAND_TILE)
-        .key(match status {
-            Status::Wifi => "island-wifi",
-            Status::Volume => "island-volume",
-            Status::Battery => "island-battery",
-        })
+    tray_slot(bar, rect, key, label, glyph)
+}
+
+/// One tray glyph in its even 24 x island-height hit target.
+fn tray_slot(bar: &BarTokens, rect: Rect, key: &'static str, label: String, glyph: El) -> El {
+    el().size(tokens::BAR_ISLAND_TRAY_TARGET, tokens::BAR_ISLAND_HEIGHT)
+        .key(key)
         .radius(tokens::BAR_ISLAND_TILE_RADIUS)
         .center()
         .hit()
@@ -395,7 +443,65 @@ fn status_target(state: &BarState, bar: &BarTokens, rect: Rect, status: Status) 
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::QuickSettings, rect))
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(color))
+        .child(glyph)
+}
+
+/// The battery and its real fill level; the bolt appears only while charging.
+fn battery_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+    let label = state.tray.battery_label();
+    tray_slot(
+        bar,
+        rect,
+        "island-battery",
+        label,
+        battery_glyph(state, bar),
+    )
+}
+
+/// A drawn battery: a hairline shell and the measured fill.
+///
+/// While charging, the tray shows the charging glyph with its bolt instead of a
+/// dark bolt painted over a white fill, which read as a damaged battery at 16 pt.
+fn battery_glyph(state: &BarState, bar: &BarTokens) -> El {
+    let percent = state.tray.system.snapshot.battery_percent;
+    let charging = state.tray.system.snapshot.charging == Some(true);
+    let shell = tokens::BAR_ISLAND_BATTERY_WIDTH;
+    let height = tokens::BAR_ISLAND_BATTERY_HEIGHT;
+    let inset = tokens::BAR_ISLAND_BATTERY_INSET;
+    let inner = (shell - inset * 2.0).max(0.0);
+    let fraction = percent.map_or(0.0, |value| f32::from(value.min(100)) / 100.0);
+    let ink = if percent.is_some() {
+        bar.text
+    } else {
+        bar.text_secondary
+    };
+    let mut body = el()
+        .size(shell, height)
+        .radius(tokens::BAR_ISLAND_BATTERY_RADIUS)
+        .border(tokens::BAR_ISLAND_BATTERY_STROKE, ink);
+    if fraction > 0.0 {
+        body = body.child(
+            el().absolute(inset, inset)
+                .w(inner * fraction)
+                .h((height - inset * 2.0).max(0.0))
+                .radius((tokens::BAR_ISLAND_BATTERY_RADIUS - inset).max(0.0))
+                .fill(if charging {
+                    tokens::ACCENT_GREEN
+                } else {
+                    bar.text
+                }),
+        );
+    }
+    row()
+        .items_center()
+        .gap(tokens::BAR_ISLAND_RIM_WIDTH)
+        .child(body)
+        .child(
+            el().w(tokens::BAR_ISLAND_BATTERY_NUB_WIDTH)
+                .h(tokens::BAR_ISLAND_BATTERY_NUB_HEIGHT)
+                .radius(tokens::BAR_ISLAND_BATTERY_NUB_WIDTH / 2.0)
+                .fill(ink),
+        )
 }
 
 /// The bell with its unread badge.
@@ -403,7 +509,7 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
     let unread = state.tray.unread_notifications();
     let available = state.tray.notifications.access == NotificationAccess::Allowed;
     let mut target = el()
-        .size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_ISLAND_TILE)
+        .size(tokens::BAR_ISLAND_TRAY_TARGET, tokens::BAR_ISLAND_HEIGHT)
         .key("island-bell")
         .radius(tokens::BAR_ISLAND_TILE_RADIUS)
         .center()
@@ -418,7 +524,7 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Notifications, rect))
         .child(
-            icon(&icons_material::BELL, tokens::BAR_SYSTEM_GLYPH).color(if available {
+            icon(&icons_material::BELL, tokens::BAR_ISLAND_TRAY_GLYPH).color(if available {
                 bar.text
             } else {
                 bar.text_secondary
@@ -431,16 +537,18 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
             unread.to_string()
         };
         target = target.child(
-            el().size(tokens::BAR_UNREAD_DOT, tokens::BAR_UNREAD_DOT)
-                .radius(tokens::BAR_UNREAD_DOT / 2.0)
+            el().size(tokens::BAR_UNREAD_BADGE, tokens::BAR_UNREAD_BADGE)
+                .radius(tokens::BAR_UNREAD_BADGE / 2.0)
                 .fill(tokens::ACCENT_RED)
                 .absolute(
-                    tokens::BAR_SYSTEM_TARGET - tokens::BAR_UNREAD_DOT,
-                    tokens::BAR_UNREAD_DOT_INSET,
+                    tokens::BAR_ISLAND_TRAY_TARGET - tokens::BAR_UNREAD_BADGE
+                        + tokens::BAR_UNREAD_BADGE_OVERHANG,
+                    -tokens::BAR_UNREAD_BADGE_OVERHANG,
                 )
+                .center()
                 .child(
                     text(badge)
-                        .font(tokens::BAR_DOCK_LABEL_TEXT)
+                        .font(tokens::BAR_UNREAD_BADGE_FONT)
                         .color(tokens::TEXT_PRIMARY),
                 ),
         );
@@ -452,14 +560,13 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
 fn clock_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
     col()
-        .h(tokens::BAR_ISLAND_TILE)
+        .h(tokens::BAR_ISLAND_HEIGHT)
         .w(tokens::BAR_ISLAND_CLOCK_WIDTH)
         .key("island-clock")
         .radius(tokens::BAR_ISLAND_TILE_RADIUS)
         .fill(if open { bar.hover } else { tokens::TRANSPARENT })
-        .px(tokens::BAR_ISLAND_GAP)
         .justify_center()
-        .items_start()
+        .items_end()
         .hit()
         .role("button")
         .label_static("Open calendar")
@@ -471,15 +578,32 @@ fn clock_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
         .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Calendar, rect))
         .child(
             text(state.clock_ampm.clone())
-                .font(bar.clock_text)
+                .font(tokens::BAR_ISLAND_CLOCK_TIME_TEXT)
                 .color(bar.text),
         )
         .child(
-            text(state.date_label.clone())
-                .font(tokens::BAR_DATE_TEXT)
+            text(compact_date(&state.date_label))
+                .font(tokens::BAR_ISLAND_CLOCK_DATE_TEXT)
                 .color(bar.text_secondary)
                 .truncate(),
         )
+}
+
+/// The status clock's compact date: `Sunday, December 6` becomes `Sun, Dec 6`.
+///
+/// The tray clock is 100 pt wide, so the status line shortens the weekday and
+/// month names rather than truncating the date with an ellipsis. The calendar
+/// panel still shows the full label.
+fn compact_date(label: &str) -> String {
+    let Some((weekday, rest)) = label.split_once(',') else {
+        return label.to_owned();
+    };
+    let mut parts = rest.split_whitespace();
+    let (Some(month), Some(day)) = (parts.next(), parts.next()) else {
+        return label.to_owned();
+    };
+    let short = |word: &str| word.chars().take(3).collect::<String>();
+    format!("{}, {} {}", short(weekday.trim()), short(month), day)
 }
 
 /// Open one of the island panels, replacing any open flyout.
@@ -488,13 +612,166 @@ fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.flyout = next;
     state.hovered = None;
     state.menu = None;
+    state.start_focus = None;
+    if kind == FlyoutKind::Start {
+        state.start_page = StartPage::Home;
+    }
+}
+
+/// The measured magnification ruler for the middle island.
+///
+/// The reference curve is Apple's expired Dock cosine-at-tile-edges falloff;
+/// the warped-ruler edge map is its sine integral, so every painted edge stays
+/// shared and the peak is exactly `BAR_ISLAND_PEAK_FACTOR` under the pointer.
+pub(super) fn middle_dock_metrics() -> DockMetrics {
+    let tile = tokens::BAR_ISLAND_TILE;
+    DockMetrics {
+        tile,
+        artwork: tokens::BAR_ISLAND_ICON,
+        artwork_radius: tokens::BAR_ISLAND_ICON * tokens::BAR_DOCK_ARTWORK_RADIUS_FACTOR,
+        gap: tokens::BAR_ISLAND_APP_GAP,
+        pad: 0.0,
+        side_pad: 0.0,
+        floor_height: tokens::BAR_ISLAND_STRIP_HEIGHT,
+        floor_radius: tokens::BAR_ISLAND_RADIUS,
+        separator_width: 0.0,
+        separator_height: 0.0,
+        separator_extra: 0.0,
+        dot_width: tokens::BAR_ISLAND_DOT,
+        dot_height: tokens::BAR_ISLAND_DOT,
+        dot_offset: 0.0,
+        peak: tile * tokens::BAR_ISLAND_PEAK_FACTOR,
+        influence: tile * tokens::BAR_ISLAND_INFLUENCE_FACTOR,
+    }
+}
+
+/// The strip-local pointer x for the centre of one visible slot.
+///
+/// `pointer_x` is measured inside the strip element, which is the resting run
+/// plus the magnification margin on both sides, so a slot's centre carries that
+/// margin. The warp is odd about the pointer, so a tile whose resting centre is
+/// under the pointer paints back on that same centre.
+pub(super) fn middle_slot_pointer(index: usize, visible_len: usize) -> f32 {
+    let metrics = middle_dock_metrics();
+    let margin = dock_overflow_margin(&metrics);
+    let slot = index.min(visible_len.saturating_sub(1));
+    margin + slot as f32 * (metrics.tile + metrics.gap) + metrics.tile / 2.0
+}
+
+/// The display-local x of one visible slot's resting centre.
+///
+/// The strip is centred inside the island's padded content box and a slot's
+/// centre carries the magnification margin, so this is exactly the coordinate a
+/// pointer would need to sit on that slot with no warp applied. A popover
+/// anchored here lands on the icon rather than on the island's centre.
+pub(super) fn middle_slot_center(middle: Rect, index: usize, visible_len: usize) -> f32 {
+    middle_strip_origin(middle, visible_len) + middle_slot_pointer(index, visible_len)
+}
+
+/// The visible slot under a strip-local pointer, with its painted centre.
+pub(super) fn middle_pointer_slot(pointer_x: f32, visible_len: usize) -> Option<(usize, f32)> {
+    let metrics = middle_dock_metrics();
+    let margin = dock_overflow_margin(&metrics);
+    let content = pointer_x - margin;
+    let mut rest = 0.0;
+    for slot in 0..visible_len {
+        let left = dock_edge(&metrics, rest, content);
+        let width = dock_span(rest - content, rest + metrics.tile - content, &metrics);
+        if content >= left && content < left + width {
+            return Some((slot, left + width / 2.0 + margin));
+        }
+        rest += metrics.tile + metrics.gap;
+    }
+    None
+}
+
+/// The island-local x of the painted peak's centre, when the pointer is on the strip.
+fn middle_peak_center(state: &BarState, middle: Rect) -> Option<f32> {
+    // Reduced motion paints the strip at rest, so there is no peak to anchor to.
+    if state.reduce_motion {
+        return None;
+    }
+    let pointer = state.pointer_x?;
+    let capacity = app_capacity(middle.width);
+    let (visible, _) = split_order(state.apps.ordered(), capacity);
+    if visible.is_empty() {
+        return None;
+    }
+    let (_, centre) = middle_pointer_slot(pointer, visible.len())?;
+    Some(middle_strip_origin(middle, visible.len()) + centre)
+}
+
+/// The island-local y of the top of the magnified artwork.
+///
+/// The peak tile is bottom-aligned with the plate and its artwork keeps the
+/// resting bottom inset, so the artwork top is the plate bottom minus half the
+/// scaled resting tile plus artwork.
+fn middle_peak_artwork_top(middle: Rect) -> f32 {
+    let metrics = middle_dock_metrics();
+    let painted = dock_peak_width(&metrics);
+    let scale = if metrics.tile > 0.0 {
+        painted / metrics.tile
+    } else {
+        1.0
+    };
+    middle.bottom() - (metrics.tile + metrics.artwork) * 0.5 * scale
+}
+
+/// The island-local x of the strip's left edge.
+fn middle_strip_origin(middle: Rect, visible_len: usize) -> f32 {
+    let metrics = middle_dock_metrics();
+    let margin = dock_overflow_margin(&metrics);
+    let rest =
+        visible_len as f32 * metrics.tile + visible_len.saturating_sub(1) as f32 * metrics.gap;
+    let strip = rest + margin * 2.0;
+    let inner = (middle.width - tokens::BAR_ISLAND_PAD * 2.0).max(0.0);
+    middle.x + tokens::BAR_ISLAND_PAD + (inner - strip) / 2.0
+}
+
+/// The app name above the magnified peak tile while the pointer is over the strip.
+fn magnify_label(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
+    let pointer = state.pointer_x?;
+    if state.reduce_motion || state.drag.is_some() || state.flyout.is_open() || state.menu.is_some()
+    {
+        return None;
+    }
+    let capacity = app_capacity(middle.width);
+    let (visible, _) = split_order(state.apps.ordered(), capacity);
+    if visible.is_empty() {
+        return None;
+    }
+    let (slot, _) = middle_pointer_slot(pointer, visible.len())?;
+    let index = *visible.get(slot)?;
+    let app = entry(state, index)?;
+    let width = tokens::BAR_DOCK_LABEL_WIDTH;
+    let centre = middle_peak_center(state, middle)?;
+    let x = (centre - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
+    // Sit 8 pt above the magnified artwork, not above the plate: the preview's
+    // caret then points at this label's centre with no overlap.
+    let y = middle_peak_artwork_top(middle)
+        - tokens::BAR_PANEL_ANCHOR_GAP
+        - tokens::BAR_DOCK_LABEL_HEIGHT;
+    Some(
+        el().absolute(x, y)
+            .w(width)
+            .h(tokens::BAR_DOCK_LABEL_HEIGHT)
+            .key("island-magnify-label")
+            .center()
+            .child(
+                text(app.name.clone())
+                    .font(tokens::BAR_DOCK_LABEL_TEXT)
+                    .color(bar.text_secondary)
+                    .truncate(),
+            ),
+    )
 }
 
 /// The middle app island.
 fn middle_island(state: &BarState, bar: &BarTokens, native_material: bool, rect: Rect) -> El {
-    let mut island = plate(native_material, rect, "island-middle")
+    let island = plate(native_material, rect, "island-middle")
         .px(tokens::BAR_ISLAND_PAD)
-        .justify_center();
+        .justify_center()
+        .items_center();
     let order = state.apps.ordered();
     if order.is_empty() {
         return island.child(
@@ -507,23 +784,34 @@ fn middle_island(state: &BarState, bar: &BarTokens, native_material: bool, rect:
     let capacity = app_capacity(rect.width);
     let (visible, overflow) = split_order(order, capacity);
     let strip = app_strip(state, bar, rect, &visible, !overflow.is_empty());
-    island = island.child(strip);
-    if let Some(drag) = &state.drag {
-        let y = rect.y - tokens::BAR_DOCK_LABEL_GAP - tokens::BAR_DOCK_LABEL_HEIGHT;
-        island = island.child(
-            text(format!(
-                "Move {} {} -> {}",
-                app_name(state, &drag.app),
-                drag.from,
-                drag.target
-            ))
-            .key("island-drag-label")
-            .absolute(rect.x + tokens::BAR_ISLAND_PAD, y)
-            .font(tokens::BAR_DOCK_LABEL_TEXT)
-            .color(bar.text),
-        );
-    }
-    island
+    island.child(strip)
+}
+
+/// The reorder feedback above the app island while a drag is in flight.
+fn drag_label(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
+    let drag = state.drag.as_ref()?;
+    let width = tokens::BAR_DOCK_LABEL_WIDTH;
+    let x =
+        (middle.center_x() - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
+    let y = (middle.y - tokens::BAR_PANEL_ANCHOR_GAP - tokens::BAR_DOCK_LABEL_HEIGHT).max(0.0);
+    Some(
+        el().absolute(x, y)
+            .w(width)
+            .h(tokens::BAR_DOCK_LABEL_HEIGHT)
+            .center()
+            .child(
+                text(format!(
+                    "Move {} {} -> {}",
+                    app_name(state, &drag.app),
+                    drag.from,
+                    drag.target
+                ))
+                .key("island-drag-label")
+                .font(tokens::BAR_DOCK_LABEL_TEXT)
+                .color(bar.text)
+                .truncate(),
+            ),
+    )
 }
 
 /// The visible app tiles and the overflow count.
@@ -536,59 +824,188 @@ fn split_order(order: Vec<usize>, capacity: usize) -> (Vec<usize>, Vec<usize>) {
     (order[..visible].to_vec(), overflow)
 }
 
-/// How many tiles fit in the middle island.
+/// How many tiles fit in the middle island after the magnification margin.
 fn app_capacity(width: f32) -> usize {
-    let inner = (width - tokens::BAR_ISLAND_PAD * 2.0 + tokens::BAR_ISLAND_APP_GAP).max(0.0);
+    let metrics = middle_dock_metrics();
+    let margin = dock_overflow_margin(&metrics);
+    let inner =
+        (width - tokens::BAR_ISLAND_PAD * 2.0 - margin * 2.0 + tokens::BAR_ISLAND_APP_GAP).max(0.0);
     let pitch = tokens::BAR_ISLAND_TILE + tokens::BAR_ISLAND_APP_GAP;
     if pitch <= 0.0 {
         return 1;
     }
-    ((inner / pitch).floor() as usize).clamp(
+    // The warped peak lands a fraction of a point inside its resting pitch, so
+    // a roster that exactly fills the island keeps every tile instead of
+    // spilling one into the overflow tile on a rounding error.
+    ((inner / pitch + 0.01).floor() as usize).clamp(
         1,
         tokens::BAR_ISLAND_APP_CAPACITY.min(tokens::BAR_APP_CAPACITY_MAX),
     )
 }
 
-/// The app row and its drag reorder gesture.
+/// The app strip: one hit region, paint-only magnifying icons.
 fn app_strip(
     state: &BarState,
     bar: &BarTokens,
-    rect: Rect,
+    _rect: Rect,
     visible: &[usize],
     overflow: bool,
 ) -> El {
-    let strip_width = (rect.width - tokens::BAR_ISLAND_PAD * 2.0).max(0.0);
-    let slots = visible.to_vec();
-    let mut strip = row()
+    let metrics = middle_dock_metrics();
+    let tile = metrics.tile;
+    let gap = metrics.gap;
+    let rest_width = visible.len() as f32 * tile + visible.len().saturating_sub(1) as f32 * gap;
+    let margin = dock_overflow_margin(&metrics);
+    let strip_width = rest_width + margin * 2.0;
+    let strip_height = tokens::BAR_ISLAND_STRIP_HEIGHT;
+    let pointer = if state.reduce_motion {
+        None
+    } else {
+        state.pointer_x
+    };
+    let warp = pointer.map(|x| x - margin).filter(|_| !visible.is_empty());
+    let width_of = |left: f32, width: f32| match warp {
+        Some(center) => dock_span(left - center, left + width - center, &metrics),
+        None => width,
+    };
+    let edge = |rest: f32| match warp {
+        Some(center) => dock_edge(&metrics, rest, center),
+        None => rest,
+    };
+
+    let mut tiles = row().h(strip_height).items_end();
+    let mut slots: Vec<DockSlot<usize>> = Vec::with_capacity(visible.len());
+    let mut rest = 0.0;
+    let mut total = 0.0;
+    for (slot, &index) in visible.iter().enumerate() {
+        let width = width_of(rest, tile);
+        if let Some(app) = entry(state, index) {
+            tiles = tiles.child(app_tile(state, bar, &metrics, slot, index, app, width));
+        }
+        let left = edge(rest);
+        slots.push(DockSlot {
+            app: Some(index),
+            left,
+            right: left + width,
+        });
+        total += width;
+        rest += tile;
+        if rest < visible.len() as f32 * (tile + gap) - gap {
+            let gap_width = width_of(rest, gap);
+            tiles = tiles.child(el().w(gap_width).h(0.0));
+            total += gap_width;
+            rest += gap;
+        }
+    }
+    if overflow {
+        let gap_width = width_of(rest, gap);
+        tiles = tiles.child(el().w(gap_width).h(0.0));
+        total += gap_width;
+        rest += gap;
+        let width = width_of(rest, tile);
+        tiles = tiles.child(overflow_tile(state, bar, width));
+        total += width;
+    }
+
+    let row_x = margin + edge(0.0);
+    let row_width = total;
+    let content = el()
+        .absolute(row_x, 0.0)
+        .w(row_width)
+        .h(strip_height)
+        .child(tiles.w(row_width));
+    let hover_slots = slots.clone();
+    let press_slots = slots.clone();
+    let secondary_slots = slots.clone();
+    let drag_slots = slots;
+    let visible_slots = visible.to_vec();
+    let hover_metrics = metrics;
+    let press_metrics = metrics;
+    let drag_metrics = metrics;
+    let slot_count = visible_slots.len();
+    let hit = el()
+        .absolute(0.0, 0.0)
+        .w(strip_width)
+        .h(strip_height)
         .key("island-apps")
-        .gap(tokens::BAR_ISLAND_APP_GAP)
-        .items_center()
         .hit()
+        .role("toolbar")
+        .label_static("Running apps")
+        .focusable(true)
+        .on_pointer_move_local(move |s: &mut BarState, pointer, tx| {
+            s.pointer_x = Some(pointer.x);
+            s.hovered = dock_hit_test(pointer.x - margin, &hover_metrics, &hover_slots);
+            tx.animated();
+        })
+        .on_hover_change(move |s: &mut BarState, inside, tx| {
+            if !inside {
+                s.pointer_x = None;
+                s.hovered = None;
+                tx.animated();
+            }
+        })
+        .on_press_tx(move |s: &mut BarState, tx| {
+            let x = tx.press_point().map(|press| press.x).or(s.pointer_x);
+            let Some(x) = x else {
+                return;
+            };
+            let Some(index) = dock_hit_test(x - margin, &press_metrics, &press_slots) else {
+                return;
+            };
+            let Some((app, hwnd)) = entry(s, index).map(|app| {
+                (
+                    app.id.clone(),
+                    app.windows.first().map_or(0, |window| window.hwnd),
+                )
+            }) else {
+                return;
+            };
+            activate(s, app, hwnd);
+        })
+        .on_secondary_press_local(move |s: &mut BarState, press, _tx| {
+            let Some(index) = dock_hit_test(press.x - margin, &press_metrics, &secondary_slots)
+            else {
+                return;
+            };
+            let Some(app) = entry(s, index).map(|app| app.id.clone()) else {
+                return;
+            };
+            open_jump(s, app, press.window());
+        });
+
+    el().w(strip_width)
+        .h(strip_height)
+        .key("island-apps-strip")
         .claims_drag_axis(true)
         .on_drag(move |s: &mut BarState, drag: &mut Drag, tx| {
-            let index = slot_index(drag.x, strip_width);
+            let over =
+                dock_hit_test(drag.x - margin, &drag_metrics, &drag_slots).and_then(|index| {
+                    visible_slots
+                        .iter()
+                        .position(|&candidate| candidate == index)
+                });
             match drag.phase {
                 Phase::Down => {
-                    if let Some(&snapshot) = slots.get(index)
-                        && let Some(app) = entry(s, snapshot)
+                    if let Some(from) = over
+                        && let Some(app) = entry(s, visible_slots[from])
                     {
                         s.drag = Some(DockDrag {
                             app: app.id.clone(),
-                            from: index,
-                            target: index,
+                            from,
+                            target: from,
                         });
                     }
                 }
                 Phase::Move => {
                     if let Some(active) = s.drag.as_mut() {
-                        let pitch = tokens::BAR_ISLAND_TILE + tokens::BAR_ISLAND_APP_GAP;
+                        let pitch = drag_metrics.tile + drag_metrics.gap;
                         let steps = if pitch > 0.0 && drag.dx.abs() >= tokens::BAR_DRAG_THRESHOLD {
                             (drag.dx / pitch).round() as i32
                         } else {
                             0
                         };
                         active.target = (active.from as i32 + steps)
-                            .clamp(0, slots.len().saturating_sub(1) as i32)
+                            .clamp(0, slot_count.saturating_sub(1) as i32)
                             as usize;
                         tx.animated();
                     }
@@ -602,83 +1019,95 @@ fn app_strip(
                     }
                 }
             }
-        });
-    for (slot, &snapshot) in visible.iter().enumerate() {
-        if let Some(app) = entry(state, snapshot) {
-            strip = strip.child(app_tile(state, bar, slot, snapshot, app));
-        }
-    }
-    if overflow {
-        strip = strip.child(overflow_tile(state, bar, rect));
-    }
-    strip
+        })
+        .child(content)
+        .child(hit)
 }
 
-/// The ordered slot the pointer names inside the app row.
-fn slot_index(x: f32, width: f32) -> usize {
-    let inner = width.max(0.0);
-    let pitch = tokens::BAR_ISLAND_TILE + tokens::BAR_ISLAND_APP_GAP;
-    if pitch <= 0.0 {
-        return 0;
-    }
-    let local = x.clamp(0.0, inner);
-    (local / pitch).floor() as usize
-}
+/// One paint-only app tile: artwork, a mono running dot and foreground rim.
+fn app_tile(
+    state: &BarState,
+    bar: &BarTokens,
+    metrics: &DockMetrics,
+    slot: usize,
+    index: usize,
+    app: &AppEntry,
+    width: f32,
+) -> El {
+    let scale = if metrics.tile > 0.0 {
+        width / metrics.tile
+    } else {
+        1.0
+    };
+    let artwork_size = metrics.artwork * scale;
+    let artwork_radius = metrics.artwork_radius * scale;
+    let bottom_inset = (metrics.tile - metrics.artwork) / 2.0 * scale;
+    let artwork_top = (width - bottom_inset - artwork_size).max(0.0);
+    let dot_top = (width - tokens::BAR_ISLAND_DOT_INSET - tokens::BAR_ISLAND_DOT).max(0.0);
 
-/// One app tile: icon, running dot, activation, preview hover and jump menu.
-fn app_tile(state: &BarState, bar: &BarTokens, slot: usize, index: usize, app: &AppEntry) -> El {
-    let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
-    let id = app.id.clone();
-    let jump_id = app.id.clone();
-    let mut tile = el()
-        .size(tokens::BAR_ISLAND_TILE, tokens::BAR_ISLAND_TILE)
-        .key(format!("island-app-{slot}"))
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+    let artwork = el()
+        .size(artwork_size, artwork_size)
+        .radius(artwork_radius)
+        .continuous_corners()
+        .absolute((width - artwork_size) / 2.0, artwork_top)
         .center()
-        .hit()
+        .child(super::view::program_icon_sized(
+            state,
+            index,
+            app,
+            bar,
+            artwork_size,
+        ));
+
+    let mut tile = el()
+        .w(width)
+        .h(width)
+        .key(format!("island-app-{slot}"))
         .role("button")
         .label(app_label(app))
         .help(app_label(app))
-        .focusable(true)
-        .hover(bar.hover)
-        .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press_scale(tokens::PRESS_SCALE)
-        .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .on_hover_change(move |s: &mut BarState, inside, _tx| {
-            if inside {
-                s.hovered = Some(index);
-            } else if s.hovered == Some(index) {
-                s.hovered = None;
-            }
-        })
-        .on_secondary_press(move |s: &mut BarState, press: PointerPress, _tx| {
-            open_jump(s, jump_id.clone(), press);
-        })
-        .child(program_icon(state, index, app, bar));
+        .radius(tokens::BAR_ISLAND_TILE_RADIUS * scale)
+        .child(artwork);
     if app.running || app.foreground {
         tile = tile.child(
-            el().size(tokens::BAR_ISLAND_DOT, tokens::BAR_ISLAND_DOT)
+            el().w(tokens::BAR_ISLAND_DOT)
+                .h(tokens::BAR_ISLAND_DOT)
                 .radius(tokens::BAR_ISLAND_DOT / 2.0)
                 .fill(tokens::BAR_DOCK_DOT)
-                .absolute(
-                    (tokens::BAR_ISLAND_TILE - tokens::BAR_ISLAND_DOT) / 2.0,
-                    tokens::BAR_ISLAND_TILE - tokens::BAR_ISLAND_DOT_INSET - tokens::BAR_ISLAND_DOT,
-                ),
+                .absolute((width - tokens::BAR_ISLAND_DOT) / 2.0, dot_top),
         );
     }
     if app.foreground {
-        tile = tile.border(tokens::BAR_DOCK_RIM_WIDTH, bar.accent);
+        // Selection is a quiet accent ring; hover adds no ring at all, so two
+        // apps can never both read as selected.
+        tile = tile.border(
+            tokens::BAR_ISLAND_SELECTION_RING,
+            bar.accent.alpha(tokens::BAR_ISLAND_SELECTION_ALPHA),
+        );
     }
     tile
 }
 
 /// The overflow tile that opens the rest of a long roster.
-fn overflow_tile(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+fn overflow_tile(state: &BarState, bar: &BarTokens, width: f32) -> El {
     let open = matches!(state.flyout, FlyoutState::Overflow { .. });
-    el().size(tokens::BAR_ISLAND_TILE, tokens::BAR_ISLAND_TILE)
+    let scale = if tokens::BAR_ISLAND_TILE > 0.0 {
+        width / tokens::BAR_ISLAND_TILE
+    } else {
+        1.0
+    };
+    let dot = tokens::BAR_ISLAND_OVERFLOW_DOT * scale;
+    let ink = if open { bar.accent } else { bar.text_secondary };
+    let mut dots = row()
+        .gap(tokens::BAR_ISLAND_OVERFLOW_GAP * scale)
+        .items_center();
+    for _ in 0..3 {
+        dots = dots.child(el().size(dot, dot).radius(dot / 2.0).fill(ink));
+    }
+    el().w(width)
+        .h(width)
         .key("island-overflow")
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(tokens::BAR_ISLAND_TILE_RADIUS * scale)
         .center()
         .hit()
         .role("button")
@@ -689,12 +1118,11 @@ fn overflow_tile(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Overflow, rect))
-        .child(
-            text(String::from("..."))
-                .font(bar.label_text)
-                .color(if open { bar.accent } else { bar.text_secondary }),
-        )
+        .on_press(move |s: &mut BarState| {
+            let anchor = frame(s).middle;
+            open_panel(s, FlyoutKind::Overflow, anchor);
+        })
+        .child(dots)
 }
 
 /// Open the app jump menu at the press point.
@@ -723,7 +1151,7 @@ fn app_name(state: &BarState, id: &AppId) -> String {
 fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) -> Option<El> {
     let kind = state.flyout.kind()?;
     let anchor = state.flyout.anchor()?;
-    let (width, height) = panel_size(state, kind);
+    let (width, height) = panel_size(state, kind, frame);
     // Keep every panel a margin inside the display so its rim is never cut by
     // the screenshot or the overlay edge.
     let inset = tokens::BAR_ISLAND_MARGIN;
@@ -733,16 +1161,38 @@ fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) 
         (display.width - inset * 2.0).max(1.0),
         display.height,
     );
-    let placed = FlyoutState::anchor_for(
-        safe_display,
-        Size { width, height },
-        anchor,
-        tokens::BAR_PANEL_ANCHOR_GAP,
-    );
+    // A panel never covers the island it opens from: the design height is
+    // clamped to the room above the anchor on short displays.
+    let room = (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - safe_display.y).max(1.0);
+    let size = Size {
+        width: width.min(safe_display.width),
+        height: height.min(room),
+    };
+    let placed = match kind {
+        FlyoutKind::Start => Rect::new(
+            anchor.x.clamp(
+                safe_display.x,
+                (safe_display.right() - size.width).max(safe_display.x),
+            ),
+            anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - size.height,
+            size.width,
+            size.height,
+        ),
+        FlyoutKind::Spotlight => Rect::new(
+            search_field_left(anchor).clamp(
+                safe_display.x,
+                (safe_display.right() - size.width).max(safe_display.x),
+            ),
+            anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - size.height,
+            size.width,
+            size.height,
+        ),
+        _ => FlyoutState::anchor_for(safe_display, size, anchor, tokens::BAR_PANEL_ANCHOR_GAP),
+    };
     let body = match kind {
-        FlyoutKind::Start => start_panel(state, bar),
-        FlyoutKind::Spotlight => search_panel(state, bar),
-        FlyoutKind::QuickSettings => control_centre(state, bar),
+        FlyoutKind::Start => super::start::start_panel(state, bar),
+        FlyoutKind::Spotlight => super::search::search_panel(state, bar),
+        FlyoutKind::QuickSettings => super::control_centre::control_centre(state, bar, size.width),
         FlyoutKind::Notifications => notifications_panel(state, bar),
         FlyoutKind::Calendar => calendar_panel(state, bar),
         FlyoutKind::Overflow => overflow_panel(state, bar, frame),
@@ -752,42 +1202,187 @@ fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) 
 }
 
 /// The measured panel size for one flyout.
-fn panel_size(state: &BarState, kind: FlyoutKind) -> (f32, f32) {
+fn panel_size(state: &BarState, kind: FlyoutKind, frame: &IslandFrame) -> (f32, f32) {
     match kind {
-        FlyoutKind::Start => {
-            let compact = state.apps.ordered().len() <= tokens::BAR_PANEL_GRID_COLUMNS * 2;
+        FlyoutKind::Start => (tokens::BAR_PANEL_START_WIDTH, start_panel_height(state)),
+        FlyoutKind::Clipboard => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_HEIGHT),
+        FlyoutKind::QuickSettings => (tokens::BAR_PANEL_CONTROL_WIDTH, control_height()),
+        FlyoutKind::Spotlight => {
+            let count = state.apps.search(state.search_text.trim()).len();
+            let rows = if count == 0 {
+                tokens::BAR_PANEL_EMPTY_HEIGHT
+            } else {
+                count as f32 * tokens::BAR_PANEL_SEARCH_ROW
+                    + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
+            };
+            let height = tokens::BAR_PANEL_PADDING * 2.0
+                + tokens::BAR_PANEL_HEADER_HEIGHT
+                + tokens::BAR_PANEL_GAP * 2.0
+                + tokens::BAR_PANEL_FIELD_HEIGHT
+                + rows;
             (
-                tokens::BAR_PANEL_WIDTH,
-                if compact {
-                    tokens::BAR_PANEL_START_HEIGHT
-                } else {
-                    tokens::BAR_PANEL_HEIGHT
-                },
+                tokens::BAR_PANEL_SEARCH_WIDTH,
+                height.clamp(
+                    tokens::BAR_PANEL_SEARCH_MIN_HEIGHT,
+                    tokens::BAR_PANEL_SEARCH_MAX_HEIGHT,
+                ),
             )
         }
-        FlyoutKind::Clipboard => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_HEIGHT),
-        FlyoutKind::QuickSettings => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_CONTROL_HEIGHT),
-        FlyoutKind::Spotlight
-        | FlyoutKind::Notifications
-        | FlyoutKind::Calendar
-        | FlyoutKind::Overflow => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_LIST_HEIGHT),
+        FlyoutKind::Notifications => {
+            let count = if state.tray.notifications.access == NotificationAccess::Allowed {
+                state.tray.notifications.items.len().clamp(1, 4)
+            } else {
+                1
+            };
+            let height = tokens::BAR_PANEL_PADDING * 2.0
+                + tokens::BAR_PANEL_HEADER_HEIGHT
+                + tokens::BAR_PANEL_GAP * 2.0
+                + count as f32 * tokens::BAR_PANEL_NOTIFICATION_ROW
+                + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
+                + tokens::BAR_PANEL_FOOTER_HEIGHT
+                + tokens::BAR_PANEL_GAP;
+            (
+                tokens::BAR_PANEL_NOTIFICATIONS_WIDTH,
+                height.clamp(
+                    tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT,
+                    tokens::BAR_PANEL_NOTIFICATIONS_MAX_HEIGHT,
+                ),
+            )
+        }
+        FlyoutKind::Calendar => (
+            tokens::BAR_PANEL_CALENDAR_WIDTH,
+            tokens::BAR_PANEL_CALENDAR_HEIGHT,
+        ),
+        FlyoutKind::Overflow => {
+            let capacity = app_capacity(frame.middle.width);
+            let (_, overflow) = split_order(state.apps.ordered(), capacity);
+            let (visible, more) = overflow_plan(overflow.len());
+            let pitch = tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_GAP;
+            let mut height = overflow_chrome() + visible as f32 * pitch
+                - if visible > 0 {
+                    tokens::BAR_PANEL_GAP
+                } else {
+                    0.0
+                };
+            if more > 0 {
+                height += tokens::BAR_PANEL_FOOTER_HEIGHT + tokens::BAR_LABEL_GAP;
+            }
+            (
+                tokens::BAR_PANEL_WIDTH,
+                height.min(tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT),
+            )
+        }
     }
+}
+
+/// The control centre's content height: header, two tiles, two sliders, battery.
+fn control_height() -> f32 {
+    tokens::BAR_PANEL_PADDING * 2.0
+        + tokens::BAR_PANEL_HEADER_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_CONTROL_TILE_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_CONTROL_SLIDER_HEIGHT * 2.0
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_CONTROL_STEP
+        + tokens::BAR_PANEL_GAP
+}
+
+/// The overflow roster's header, padding and bottom breathing room.
+fn overflow_chrome() -> f32 {
+    tokens::BAR_PANEL_PADDING * 2.0
+        + tokens::BAR_PANEL_HEADER_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_PANEL_OVERFLOW_BOTTOM
+}
+
+/// How many whole overflow rows fit, and how many the footer reports.
+fn overflow_plan(count: usize) -> (usize, usize) {
+    let pitch = tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_GAP;
+    let room = (tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT - overflow_chrome()).max(pitch);
+    let all = (room / pitch).floor().max(1.0) as usize;
+    if count <= all {
+        return (count, 0);
+    }
+    let footer = tokens::BAR_PANEL_FOOTER_HEIGHT + tokens::BAR_LABEL_GAP;
+    let visible = (((room - footer) / pitch).floor().max(1.0) as usize).min(count);
+    (visible, count - visible)
+}
+
+/// The Start panel's content-driven height, capped by its design height.
+///
+/// A short roster must not leave a third of the panel empty, so the Home page
+/// asks for exactly the pinned grid, the recommended list and the footer, and
+/// a long roster grows toward the 600 pt design height.
+fn start_panel_height(state: &BarState) -> f32 {
+    let query = state.search_text.trim();
+    let list_rows = |count: usize| {
+        if count == 0 {
+            tokens::BAR_PANEL_EMPTY_HEIGHT
+        } else {
+            let rows = count.div_ceil(2);
+            rows as f32 * tokens::BAR_PANEL_ROW_HEIGHT
+                + rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
+        }
+    };
+    let body = if !query.is_empty() {
+        list_rows(state.apps.search(query).len())
+    } else if state.start_page == StartPage::All {
+        list_rows(state.apps.search("").len())
+    } else {
+        let pinned_rows = state
+            .apps
+            .pinned_indices()
+            .len()
+            .div_ceil(tokens::BAR_PANEL_GRID_COLUMNS)
+            .max(1);
+        let recent_rows = state.apps.recent_indices().len().div_ceil(2).max(1);
+        tokens::BAR_PANEL_SECTION_HEIGHT
+            + tokens::BAR_PANEL_GAP
+            + pinned_rows as f32 * tokens::BAR_PANEL_TILE
+            + pinned_rows.saturating_sub(1) as f32 * tokens::BAR_PANEL_GAP
+            + tokens::BAR_PANEL_GAP
+            + tokens::BAR_PANEL_SECTION_HEIGHT
+            + tokens::BAR_PANEL_GAP
+            + recent_rows as f32 * tokens::BAR_PANEL_RECENT_HEIGHT
+            + recent_rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
+    };
+    let height = tokens::BAR_PANEL_PADDING * 2.0
+        + tokens::BAR_PANEL_HEADER_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_PANEL_FIELD_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + body
+        + tokens::BAR_PANEL_GAP
+        + tokens::BAR_PANEL_FOOTER_HEIGHT;
+    height.clamp(
+        tokens::BAR_PANEL_START_MIN_HEIGHT,
+        tokens::BAR_PANEL_START_HEIGHT,
+    )
+}
+
+/// The search field's left edge inside the left island.
+fn search_field_left(island: Rect) -> f32 {
+    island.x + tokens::BAR_ISLAND_PAD + tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_GAP
 }
 
 /// The shared painted panel shell.
 fn panel_shell(bar: &BarTokens, rect: Rect, kind: FlyoutKind, body: El) -> El {
+    // The rim is a filled plate one point larger than the panel: a stroked ring
+    // thickens where a continuous corner turns and a wide border is split into
+    // bands, so both leave a bright 1 px crescent at one corner. A filled outer
+    // plate has a single anti-aliased silhouette and stays uniform.
+    let radius = tokens::BAR_PANEL_RADIUS;
+    let inner = (radius - tokens::BAR_ISLAND_RIM_WIDTH).max(0.0);
     col()
         .absolute(rect.x, rect.y)
         .w(rect.width)
         .h(rect.height)
-        .radius(tokens::BAR_PANEL_RADIUS)
-        .continuous_corners()
-        .fill(menu_fill(bar))
-        .border(tokens::BAR_DOCK_RIM_WIDTH, bar.rim)
+        .radius(radius)
+        .fill(tokens::BAR_PANEL_RIM_FILL)
         .box_shadow(bar.shadow)
-        .clip_rounded(tokens::BAR_PANEL_RADIUS)
-        .padding(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_PANEL_GAP)
+        .padding(tokens::BAR_ISLAND_RIM_WIDTH)
         .key(match kind {
             FlyoutKind::Start => "island-panel-start",
             FlyoutKind::Spotlight => "island-panel-search",
@@ -799,154 +1394,33 @@ fn panel_shell(bar: &BarTokens, rect: Rect, kind: FlyoutKind, body: El) -> El {
         })
         .hit()
         .role("dialog")
-        .child(body)
-}
-
-/// A panel heading and optional secondary line.
-fn heading(bar: &BarTokens, title: &str, subtitle: Option<String>) -> El {
-    let mut column = col().w_full().gap(tokens::BAR_LABEL_GAP).child(
-        text(title.to_owned())
-            .font(tokens::BAR_MENU_TEXT)
-            .color(bar.text),
-    );
-    if let Some(subtitle) = subtitle {
-        column = column.child(
-            text(subtitle)
-                .font(tokens::BAR_DATE_TEXT)
-                .color(bar.text_secondary)
-                .truncate(),
-        );
-    }
-    column
-}
-
-/// The Start panel: a search field and a grid of launchable apps.
-fn start_panel(state: &BarState, bar: &BarTokens) -> El {
-    let anchor = state.flyout.anchor().unwrap_or_default();
-    let typed = state.search_text.trim();
-    let field_label = if typed.is_empty() {
-        String::from("Search apps")
-    } else {
-        typed.to_owned()
-    };
-    let field = row()
-        .key("start-search-field")
-        .w_full()
-        .h(tokens::BAR_PANEL_ROW_HEIGHT)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .fill(bar.segment)
-        .px(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_ISLAND_GAP)
-        .items_center()
-        .hit()
-        .role("textbox")
-        .label(format!("Search apps: {field_label}"))
-        .focusable(true)
-        .hover(bar.hover)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Spotlight, anchor))
-        .child(icon(&icons::SEARCH, tokens::BAR_SYSTEM_GLYPH).color(bar.text_secondary))
         .child(
-            text(field_label)
-                .font(bar.label_text)
-                .color(bar.text_secondary)
-                .truncate(),
-        );
-    let order = state.apps.search(typed);
-    let mut grid = col().w_full().gap(tokens::BAR_PANEL_GAP);
-    if order.is_empty() {
-        grid = grid.child(
-            text(String::from("No apps match this search"))
-                .font(bar.label_text)
-                .color(bar.text_secondary),
-        );
-    }
-    for chunk in order.chunks(tokens::BAR_PANEL_GRID_COLUMNS) {
-        let mut line = row().w_full().gap(tokens::BAR_PANEL_GAP);
-        for &index in chunk {
-            if let Some(app) = entry(state, index) {
-                line = line.child(start_cell(state, bar, index, app));
-            }
-        }
-        grid = grid.child(line);
-    }
-    col()
-        .w_full()
-        .h_full()
-        .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(bar, "Start", Some(state.date_label.clone())))
-        .child(field)
-        .child(grid)
-}
-
-/// One app cell in the Start grid.
-fn start_cell(state: &BarState, bar: &BarTokens, index: usize, app: &AppEntry) -> El {
-    let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
-    let id = app.id.clone();
-    col()
-        .w(tokens::BAR_PANEL_TILE)
-        .h(tokens::BAR_PANEL_TILE)
-        .key(format!("start-app-{index}"))
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .center()
-        .gap(tokens::BAR_LABEL_GAP)
-        .hit()
-        .role("button")
-        .label(app_label(app))
-        .help(app_label(app))
-        .focusable(true)
-        .hover(bar.hover)
-        .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press_scale(tokens::PRESS_SCALE)
-        .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .child(program_icon(state, index, app, bar))
+            col()
+                .w_full()
+                .h_full()
+                .radius(inner)
+                .fill(menu_fill(bar))
+                .clip_rounded(inner)
+                .padding(tokens::BAR_PANEL_PADDING)
+                .gap(tokens::BAR_PANEL_GAP)
+                .child(body),
+        )
+        // The same 1 px crown light the islands wear, so the top edge is the
+        // brightest part of the rim and every corner stays below it. It spans
+        // only the straight top run, so it never draws outside the corner arc.
         .child(
-            text(app.name.clone())
-                .font(tokens::BAR_DOCK_LABEL_TEXT)
-                .color(bar.text_secondary)
-                .truncate(),
+            el().absolute(inner, 0.0)
+                .w((rect.width - 2.0 - inner * 2.0).max(0.0))
+                .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
+                .gradient(
+                    tokens::BAR_ISLAND_HIGHLIGHT_TOP,
+                    tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
+                ),
         )
 }
 
-/// The search panel: the query and matching apps.
-fn search_panel(state: &BarState, bar: &BarTokens) -> El {
-    let query = state.search_text.trim();
-    let results = state.apps.search(query);
-    let mut list = col().w_full().gap(tokens::BAR_PANEL_GAP);
-    if results.is_empty() {
-        list = list.child(
-            text(if query.is_empty() {
-                String::from("No apps are open")
-            } else {
-                format!("No apps match {query}")
-            })
-            .font(bar.label_text)
-            .color(bar.text_secondary),
-        );
-    }
-    for index in results.into_iter().take(tokens::BAR_PREVIEW_ROWS * 2) {
-        if let Some(app) = entry(state, index) {
-            list = list.child(panel_app_row(state, bar, index, app, "search-result"));
-        }
-    }
-    col()
-        .w_full()
-        .h_full()
-        .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(
-            bar,
-            "Search",
-            Some(if query.is_empty() {
-                String::from("Every app on this display")
-            } else {
-                format!("Results for {query}")
-            }),
-        ))
-        .child(list)
-}
-
 /// One app row in a list panel.
-fn panel_app_row(
+pub(super) fn panel_app_row(
     state: &BarState,
     bar: &BarTokens,
     index: usize,
@@ -990,364 +1464,149 @@ fn panel_app_row(
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .child(program_icon(state, index, app, bar))
+        .child(super::view::program_icon_sized(
+            state,
+            index,
+            app,
+            bar,
+            tokens::BAR_PANEL_ICON,
+        ))
         .child(detail_column)
-}
-
-/// The control centre: Wi-Fi, Bluetooth, volume and brightness.
-fn control_centre(state: &BarState, bar: &BarTokens) -> El {
-    let tray = &state.tray;
-    let wifi_on = tray.radios.wifi == Some(true);
-    let bt_on = tray.radios.bluetooth == Some(true);
-    let volume = if !tray.audio.available {
-        String::from("Unavailable")
-    } else if tray.audio.muted {
-        String::from("Muted")
-    } else {
-        format!("{}%", tray.audio.volume_percent)
-    };
-    let brightness = match tray.brightness.percent {
-        Some(percent) if tray.brightness.supported => format!("{percent}%"),
-        _ => String::from("Unavailable"),
-    };
-    let mut grid = col().w_full().gap(tokens::BAR_PANEL_GAP);
-    grid = grid.child(
-        row()
-            .w_full()
-            .gap(tokens::BAR_PANEL_GAP)
-            .child(control_card(
-                bar,
-                "control-wifi",
-                &icons_material::WIFI,
-                "Wi-Fi",
-                &match tray.radios.wifi {
-                    Some(true) => String::from("On"),
-                    Some(false) => String::from("Off"),
-                    None => String::from("Unavailable"),
-                },
-                wifi_on,
-                RadioCommand::Set {
-                    wifi: true,
-                    on: !wifi_on,
-                },
-            ))
-            .child(control_card(
-                bar,
-                "control-bluetooth",
-                &icons_material::BLUETOOTH,
-                "Bluetooth",
-                &match tray.radios.bluetooth {
-                    Some(true) => String::from("On"),
-                    Some(false) => String::from("Off"),
-                    None => String::from("Unavailable"),
-                },
-                bt_on,
-                RadioCommand::Set {
-                    wifi: false,
-                    on: !bt_on,
-                },
-            )),
-    );
-    grid = grid.child(
-        row()
-            .w_full()
-            .gap(tokens::BAR_PANEL_GAP)
-            .child(volume_card(state, bar, volume))
-            .child(brightness_card(state, bar, brightness)),
-    );
-    col()
-        .w_full()
-        .h_full()
-        .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(bar, "Control centre", None))
-        .child(grid)
-}
-
-/// One radio toggle card.
-fn control_card(
-    bar: &BarTokens,
-    key: &'static str,
-    glyph: &'static Icon,
-    title: &'static str,
-    detail: &str,
-    on: bool,
-    command: RadioCommand,
-) -> El {
-    let mut labels = col().grow(1.0).gap(tokens::BAR_LABEL_GAP).child(
-        text(String::from(title))
-            .font(bar.label_text)
-            .color(bar.text),
-    );
-    labels = labels.child(
-        text(detail.to_owned())
-            .font(tokens::BAR_DATE_TEXT)
-            .color(bar.text_secondary)
-            .truncate(),
-    );
-    row()
-        .grow(1.0)
-        .h(tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_ROW_HEIGHT)
-        .key(key)
-        .radius(tokens::BAR_PANEL_RADIUS / 2.0)
-        .fill(if on { bar.hover } else { bar.segment })
-        .padding(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_PANEL_GAP)
-        .items_center()
-        .hit()
-        .role("button")
-        .label_static(title)
-        .help(title)
-        .focusable(true)
-        .hover(bar.hover)
-        .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press_scale(tokens::PRESS_SCALE)
-        .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| request_radio(s, command))
-        .child(icon(glyph, tokens::BAR_SYSTEM_GLYPH).color(if on {
-            bar.accent
-        } else {
-            bar.text_secondary
-        }))
-        .child(labels)
-}
-
-/// The volume card with down/up steps and a mute toggle.
-fn volume_card(state: &BarState, bar: &BarTokens, detail: String) -> El {
-    let percent = state.tray.audio.volume_percent;
-    let muted = state.tray.audio.muted;
-    col()
-        .grow(1.0)
-        .h(tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_ROW_HEIGHT)
-        .key("control-volume")
-        .radius(tokens::BAR_PANEL_RADIUS / 2.0)
-        .fill(if muted { bar.segment } else { bar.hover })
-        .padding(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_PANEL_GAP)
-        .items_center()
-        .child(
-            row()
-                .w_full()
-                .gap(tokens::BAR_PANEL_GAP)
-                .items_center()
-                .child(
-                    icon(
-                        if muted || !state.tray.audio.available {
-                            &icons_material::MUTE
-                        } else {
-                            &icons_material::VOLUME_UP
-                        },
-                        tokens::BAR_SYSTEM_GLYPH,
-                    )
-                    .color(bar.accent),
-                )
-                .child(
-                    text(String::from("Volume"))
-                        .font(bar.label_text)
-                        .color(bar.text),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    row()
-                        .key("control-volume-mute")
-                        .h(tokens::BAR_ISLAND_TILE)
-                        .px(tokens::BAR_PANEL_GAP)
-                        .items_center()
-                        .hit()
-                        .role("button")
-                        .label_static("Mute")
-                        .focusable(true)
-                        .hover(bar.hover)
-                        .on_press(|s: &mut BarState| request_audio(s, AudioCommand::ToggleMute))
-                        .child(
-                            text(detail)
-                                .font(tokens::BAR_DATE_TEXT)
-                                .color(bar.text_secondary),
-                        ),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(tokens::BAR_PANEL_GAP)
-                .items_center()
-                .child(step_button(
-                    bar,
-                    "control-volume-down",
-                    "-",
-                    AudioCommand::VolumeDown,
-                ))
-                .child(step_button(
-                    bar,
-                    "control-volume-up",
-                    "+",
-                    AudioCommand::VolumeUp,
-                ))
-                .child(el().grow(1.0))
-                .child(
-                    text(format!("{percent}%"))
-                        .font(tokens::BAR_DATE_TEXT)
-                        .color(bar.text_secondary),
-                ),
-        )
-}
-
-/// The brightness card with down/up steps.
-fn brightness_card(state: &BarState, bar: &BarTokens, detail: String) -> El {
-    let percent = state.tray.brightness.percent.unwrap_or(0);
-    let down = BrightnessCommand::SetPercent(percent.saturating_sub(10));
-    let up = BrightnessCommand::SetPercent(percent.saturating_add(10).min(100));
-    col()
-        .grow(1.0)
-        .h(tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_ROW_HEIGHT)
-        .key("control-brightness")
-        .radius(tokens::BAR_PANEL_RADIUS / 2.0)
-        .fill(if state.tray.brightness.supported {
-            bar.hover
-        } else {
-            bar.segment
-        })
-        .padding(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_PANEL_GAP)
-        .items_center()
-        .child(
-            row()
-                .w_full()
-                .gap(tokens::BAR_PANEL_GAP)
-                .items_center()
-                .child(icon(&icons_material::SUN, tokens::BAR_SYSTEM_GLYPH).color(bar.accent))
-                .child(
-                    text(String::from("Brightness"))
-                        .font(bar.label_text)
-                        .color(bar.text),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    text(detail)
-                        .font(tokens::BAR_DATE_TEXT)
-                        .color(bar.text_secondary),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(tokens::BAR_PANEL_GAP)
-                .items_center()
-                .child(brightness_step(bar, "control-brightness-down", "-", down))
-                .child(brightness_step(bar, "control-brightness-up", "+", up)),
-        )
-}
-
-/// One small volume step target.
-fn step_button(
-    bar: &BarTokens,
-    key: &'static str,
-    label: &'static str,
-    command: AudioCommand,
-) -> El {
-    el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_ISLAND_TILE)
-        .key(key)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .fill(bar.segment)
-        .center()
-        .hit()
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .hover(bar.hover)
-        .on_press(move |s: &mut BarState| request_audio(s, command))
-        .child(
-            text(String::from(label))
-                .font(bar.label_text)
-                .color(bar.text),
-        )
-}
-
-/// One small brightness step target.
-fn brightness_step(
-    bar: &BarTokens,
-    key: &'static str,
-    label: &'static str,
-    command: BrightnessCommand,
-) -> El {
-    el().size(tokens::BAR_SYSTEM_TARGET, tokens::BAR_ISLAND_TILE)
-        .key(key)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .fill(bar.segment)
-        .center()
-        .hit()
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .hover(bar.hover)
-        .on_press(move |s: &mut BarState| request_brightness(s, command))
-        .child(
-            text(String::from(label))
-                .font(bar.label_text)
-                .color(bar.text),
-        )
 }
 
 /// The bell's notification panel.
 fn notifications_panel(state: &BarState, bar: &BarTokens) -> El {
     let tray = &state.tray;
-    let mut list = col().w_full().gap(tokens::BAR_PANEL_GAP);
-    if tray.notifications.access != NotificationAccess::Allowed {
-        list = list.child(
-            text(
-                tray.notifications
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| tray.notifications_label()),
-            )
-            .font(bar.label_text)
-            .color(bar.text_secondary),
-        );
-    } else if tray.notifications.items.is_empty() {
-        list = list.child(
-            text(String::from("No notifications"))
-                .font(bar.label_text)
-                .color(bar.text_secondary),
-        );
+    let allowed = tray.notifications.access == NotificationAccess::Allowed;
+    let count = if allowed {
+        tray.notifications.items.len()
     } else {
-        for item in tray
-            .notifications
-            .items
-            .iter()
-            .take(tokens::BAR_PREVIEW_ROWS * 2)
-        {
-            let time = openotch_platform::clock::format_hm_ampm(item.clock_hour, item.clock_minute);
-            list = list.child(
-                col()
-                    .w_full()
-                    .padding(tokens::BAR_PANEL_GAP)
-                    .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-                    .fill(bar.segment)
-                    .gap(tokens::BAR_LABEL_GAP)
-                    .child(
-                        text(item.title.clone())
-                            .font(bar.label_text)
-                            .color(bar.text)
-                            .truncate(),
-                    )
-                    .child(
-                        text(format!("{}  {time}", item.app_name))
-                            .font(tokens::BAR_DATE_TEXT)
-                            .color(bar.text_secondary)
-                            .truncate(),
-                    ),
-            );
+        0
+    };
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::BAR_LABEL_GAP);
+    if !allowed {
+        list = list.child(empty_note(
+            bar,
+            tray.notifications
+                .reason
+                .clone()
+                .unwrap_or_else(|| tray.notifications_label()),
+        ));
+    } else if count == 0 {
+        list = list.child(empty_note(bar, String::from("No notifications")));
+    } else {
+        for item in tray.notifications.items.iter().take(4) {
+            list = list.child(notification_row(bar, item));
         }
     }
     col()
         .w_full()
         .h_full()
         .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(
+        .child(panel_header(
             bar,
             "Notifications",
             Some(tray.notifications_label()),
         ))
         .child(list)
+        .child(clear_all_footer(bar, count > 0))
+}
+
+/// One notification: a 30 pt app mark, title, body and time.
+fn notification_row(
+    bar: &BarTokens,
+    item: &openotch_platform::notifications::NotificationItem,
+) -> El {
+    let time = openotch_platform::clock::format_hm_ampm(item.clock_hour, item.clock_minute);
+    let body = if item.detail.trim().is_empty() {
+        item.app_name.clone()
+    } else {
+        item.detail.clone()
+    };
+    row()
+        .w_full()
+        .h(tokens::BAR_PANEL_NOTIFICATION_ROW)
+        .key(format!("notification-{}", item.id))
+        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .px(tokens::BAR_PANEL_GAP)
+        .gap(tokens::BAR_ISLAND_GAP + tokens::BAR_LABEL_GAP)
+        .items_center()
+        .role("article")
+        .label(format!("{}: {}", item.app_name, item.title))
+        .child(
+            el().size(
+                tokens::BAR_PANEL_NOTIFICATION_ICON,
+                tokens::BAR_PANEL_NOTIFICATION_ICON,
+            )
+            .radius(tokens::BAR_PANEL_NOTIFICATION_RADIUS)
+            .fill(bar.segment)
+            .center()
+            .child(icon(&icons_ios::BELL_ICON, tokens::BAR_JUMP_GLYPH).color(bar.text_secondary)),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::BAR_LABEL_GAP)
+                .child(
+                    text(item.title.clone())
+                        .font(tokens::BAR_PANEL_TITLE_TEXT)
+                        .color(bar.text)
+                        .truncate(),
+                )
+                .child(
+                    text(body)
+                        .font(tokens::BAR_PANEL_BODY_TEXT)
+                        .color(bar.text_secondary)
+                        .truncate(),
+                ),
+        )
+        .child(
+            text(time)
+                .font(tokens::BAR_PANEL_META_TEXT)
+                .color(bar.text_secondary),
+        )
+}
+
+/// The panel's "Clear all" footer.
+fn clear_all_footer(bar: &BarTokens, enabled: bool) -> El {
+    let mut footer = row()
+        .w_full()
+        .h(tokens::BAR_PANEL_FOOTER_HEIGHT)
+        .items_center()
+        .justify_end()
+        .child(el().grow(1.0));
+    if enabled {
+        footer = footer.child(
+            el().h(tokens::BAR_CONTROL_STEP)
+                .px(tokens::BAR_PANEL_PADDING)
+                .radius(tokens::BAR_CONTROL_STEP / 2.0)
+                .fill(bar.segment)
+                .center()
+                .hit()
+                .role("button")
+                .label_static("Clear all notifications")
+                .focusable(true)
+                .hover(bar.hover)
+                .press_scale(tokens::PRESS_SCALE)
+                .on_press(|s: &mut BarState| {
+                    // The port exposes no dismiss command, so the local
+                    // snapshot is cleared for this showing and the next
+                    // refresh repopulates anything Windows still lists.
+                    s.tray.notifications.items.clear();
+                })
+                .child(
+                    text(String::from("Clear all"))
+                        .font(tokens::BAR_PANEL_TITLE_TEXT)
+                        .color(bar.text),
+                ),
+        );
+    }
+    footer
 }
 
 /// The clock's calendar panel.
@@ -1358,6 +1617,14 @@ fn calendar_panel(state: &BarState, bar: &BarTokens) -> El {
         .next()
         .unwrap_or(&state.date_label)
         .to_owned();
+    let rest = state
+        .date_label
+        .split_once(',')
+        .map(|(_, tail)| tail.trim().to_owned())
+        .unwrap_or_else(|| state.date_label.clone());
+    let mut parts = rest.split_whitespace();
+    let month = parts.next().unwrap_or_default().to_owned();
+    let day = parts.next().unwrap_or_default().to_owned();
     let weekdays = [
         "Monday",
         "Tuesday",
@@ -1368,38 +1635,105 @@ fn calendar_panel(state: &BarState, bar: &BarTokens) -> El {
         "Sunday",
     ];
     let mut week = row().w_full().gap(tokens::BAR_LABEL_GAP);
-    for day in weekdays {
-        let active = day == today;
-        week =
-            week.child(
-                el().grow(1.0)
-                    .h(tokens::BAR_PANEL_ROW_HEIGHT)
-                    .key(format!("calendar-{day}"))
-                    .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-                    .fill(if active {
-                        bar.hover
-                    } else {
-                        tokens::TRANSPARENT
-                    })
-                    .center()
-                    .child(text(day[..3].to_owned()).font(tokens::BAR_DATE_TEXT).color(
-                        if active {
+    for weekday in weekdays {
+        let active = weekday == today;
+        week = week.child(
+            el().grow(1.0)
+                .h(tokens::BAR_PANEL_WEEK_HEIGHT)
+                .key(format!("calendar-{weekday}"))
+                .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+                .fill(if active {
+                    bar.hover
+                } else {
+                    tokens::TRANSPARENT
+                })
+                .center()
+                .child(
+                    text(weekday[..3].to_owned())
+                        .font(tokens::BAR_PANEL_META_TEXT)
+                        .color(if active {
                             bar.accent
                         } else {
                             bar.text_secondary
-                        },
-                    )),
-            );
+                        }),
+                ),
+        );
     }
     col()
         .w_full()
         .h_full()
         .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(bar, "Calendar", Some(state.date_label.clone())))
+        .child(panel_header(
+            bar,
+            "Calendar",
+            Some(state.date_label.clone()),
+        ))
         .child(week)
         .child(
-            text(String::from("No events today"))
-                .font(bar.label_text)
+            row()
+                .w_full()
+                .h(tokens::BAR_PANEL_TODAY_HEIGHT)
+                .radius(tokens::BAR_PANEL_PADDING)
+                .fill(bar.segment)
+                .px(tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP)
+                .gap(tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP)
+                .items_center()
+                .key("calendar-today")
+                .child(text(day).font(tokens::BAR_PANEL_DAY_TEXT).color(bar.text))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .gap(tokens::BAR_LABEL_GAP)
+                        .child(
+                            text(today.clone())
+                                .font(tokens::BAR_PANEL_TITLE_TEXT)
+                                .color(bar.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(month)
+                                .font(tokens::BAR_PANEL_META_TEXT)
+                                .color(bar.text_secondary)
+                                .truncate(),
+                        ),
+                ),
+        )
+        .child(empty_note(bar, String::from("No events today")))
+}
+
+/// A panel header with an optional right-aligned meta line.
+pub(super) fn panel_header(bar: &BarTokens, title: &str, meta: Option<String>) -> El {
+    let mut header = row()
+        .w_full()
+        .h(tokens::BAR_PANEL_HEADER_HEIGHT)
+        .items_center()
+        .gap(tokens::BAR_PANEL_GAP)
+        .child(
+            text(title.to_owned())
+                .font(tokens::BAR_PANEL_HEADER_TEXT)
+                .color(bar.text),
+        );
+    if let Some(meta) = meta {
+        header = header.child(
+            text(meta)
+                .font(tokens::BAR_PANEL_META_TEXT)
+                .color(bar.text_secondary)
+                .grow(1.0)
+                .align(Align::End)
+                .truncate(),
+        );
+    }
+    header
+}
+
+/// A centred empty or error line inside a panel.
+fn empty_note(bar: &BarTokens, note: String) -> El {
+    el().w_full()
+        .h(tokens::BAR_PANEL_EMPTY_HEIGHT)
+        .center()
+        .child(
+            text(note)
+                .font(tokens::BAR_PANEL_BODY_TEXT)
                 .color(bar.text_secondary),
         )
 }
@@ -1408,28 +1742,46 @@ fn calendar_panel(state: &BarState, bar: &BarTokens) -> El {
 fn overflow_panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame) -> El {
     let capacity = app_capacity(frame.middle.width);
     let (_, overflow) = split_order(state.apps.ordered(), capacity);
-    let mut list = col().w_full().gap(tokens::BAR_PANEL_GAP);
+    let (visible, more) = overflow_plan(overflow.len());
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::BAR_PANEL_GAP);
     if overflow.is_empty() {
         list = list.child(
             text(String::from("Every app is already on the dock"))
-                .font(bar.label_text)
+                .font(tokens::BAR_PANEL_BODY_TEXT)
                 .color(bar.text_secondary),
         );
     }
-    for index in overflow {
+    for index in overflow.into_iter().take(visible) {
         if let Some(app) = entry(state, index) {
             list = list.child(panel_app_row(state, bar, index, app, "overflow-app"));
         }
+    }
+    if more > 0 {
+        list = list.child(
+            row()
+                .w_full()
+                .h(tokens::BAR_PANEL_FOOTER_HEIGHT)
+                .items_center()
+                .child(
+                    text(format!("{more} more apps"))
+                        .font(tokens::BAR_PANEL_META_TEXT)
+                        .color(bar.text_secondary),
+                ),
+        );
     }
     col()
         .w_full()
         .h_full()
         .gap(tokens::BAR_PANEL_GAP)
-        .child(heading(bar, "More apps", None))
+        .child(panel_header(bar, "More apps", None))
         .child(list)
 }
 
-/// The app's labelled window preview, or the honest fallback when it has none.
+/// The app's labelled window preview, anchored above its hovered tile.
 fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
     if state.menu.is_some() || state.flyout.is_open() {
         return None;
@@ -1437,20 +1789,34 @@ fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
     let index = state.hovered?;
     let app = entry(state, index)?;
     let rows = app.windows.len().clamp(1, tokens::BAR_PREVIEW_ROWS);
-    let height = tokens::BAR_DOCK_LABEL_HEIGHT
-        + tokens::BAR_PANEL_PADDING * 2.0
-        + tokens::BAR_PANEL_GAP
-        + rows as f32 * tokens::BAR_PANEL_ACTION_HEIGHT
+    let body = rows as f32 * tokens::BAR_PREVIEW_ROW_HEIGHT
         + rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP;
+    let height = tokens::BAR_PANEL_PADDING * 2.0
+        + tokens::BAR_PANEL_HEADER_HEIGHT
+        + tokens::BAR_PANEL_GAP
+        + body;
     let width = tokens::BAR_PREVIEW_WIDTH;
-    let x =
-        (middle.center_x() - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
-    let y = (middle.y - tokens::BAR_PANEL_ANCHOR_GAP - height).max(0.0);
+    // Anchor on the hovered tile's painted centre, not the display centre.
+    let capacity = app_capacity(middle.width);
+    let (visible, _) = split_order(state.apps.ordered(), capacity);
+    let slot = visible.iter().position(|&candidate| candidate == index);
+    let centre = middle_peak_center(state, middle).unwrap_or_else(|| {
+        slot.map_or(middle.center_x(), |slot| {
+            middle_strip_origin(middle, visible.len()) + middle_slot_pointer(slot, visible.len())
+        })
+    });
+    let x = (centre - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
+    // The label sits 8 pt above the magnified artwork; the preview stacks 8 pt
+    // above the label so the caret lands on the label centre with no overlap.
+    let label_y = middle_peak_artwork_top(middle)
+        - tokens::BAR_PANEL_ANCHOR_GAP
+        - tokens::BAR_DOCK_LABEL_HEIGHT;
+    let y = (label_y - tokens::BAR_PANEL_ANCHOR_GAP - height).max(0.0);
     let mut rows_column = col().w_full().gap(tokens::BAR_LABEL_GAP);
     if app.windows.is_empty() {
         rows_column = rows_column.child(
             text(String::from("No open windows"))
-                .font(tokens::BAR_DATE_TEXT)
+                .font(tokens::BAR_PANEL_BODY_TEXT)
                 .color(bar.text_secondary),
         );
     } else {
@@ -1460,10 +1826,12 @@ fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
             } else {
                 window.title.clone()
             };
+            let hwnd = window.hwnd;
+            let app_id = app.id.clone();
             rows_column = rows_column.child(
                 row()
                     .w_full()
-                    .h(tokens::BAR_PANEL_ACTION_HEIGHT)
+                    .h(tokens::BAR_PREVIEW_ROW_HEIGHT)
                     .px(tokens::BAR_PANEL_PADDING)
                     .gap(tokens::BAR_PANEL_GAP)
                     .items_center()
@@ -1471,127 +1839,241 @@ fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
                     .fill(bar.segment)
                     .child(
                         text(title)
-                            .font(tokens::BAR_DATE_TEXT)
+                            .font(tokens::BAR_PANEL_BODY_TEXT)
                             .color(bar.text)
-                            .truncate(),
+                            .truncate()
+                            .grow(1.0),
+                    )
+                    .child(
+                        el().size(tokens::BAR_JUMP_GLYPH, tokens::BAR_JUMP_GLYPH)
+                            .key(format!("preview-close-{hwnd}"))
+                            .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+                            .center()
+                            .hit()
+                            .role("button")
+                            .label_static("Close window")
+                            .help("Close window")
+                            .focusable(true)
+                            .hover(bar.hover)
+                            .press_scale(tokens::PRESS_SCALE)
+                            .on_press(move |s: &mut BarState| {
+                                close_window(s, app_id.clone(), hwnd);
+                            })
+                            .child(
+                                icon(&icons_ios::PLUS_ICON, tokens::BAR_JUMP_GLYPH)
+                                    .color(bar.text_secondary)
+                                    .rotate(std::f32::consts::FRAC_PI_4),
+                            ),
                     ),
             );
         }
     }
+    let radius = tokens::BAR_PANEL_RADIUS;
+    let inner = (radius - tokens::BAR_ISLAND_RIM_WIDTH).max(0.0);
+    let body = col()
+        .absolute(0.0, 0.0)
+        .w(width)
+        .h(height)
+        .radius(radius)
+        .fill(tokens::BAR_PANEL_RIM_FILL)
+        .box_shadow(bar.shadow)
+        .padding(tokens::BAR_ISLAND_RIM_WIDTH)
+        .hit()
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .radius(inner)
+                .fill(menu_fill(bar))
+                .clip_rounded(inner)
+                .padding(tokens::BAR_PANEL_PADDING)
+                .gap(tokens::BAR_PANEL_GAP)
+                .child(
+                    text(app.name.clone())
+                        .font(tokens::BAR_PREVIEW_TITLE_TEXT)
+                        .color(bar.text)
+                        .truncate(),
+                )
+                .child(rows_column),
+        );
+    let caret_size = tokens::BAR_PREVIEW_CARET;
+    let caret = el()
+        .absolute((width - caret_size) / 2.0, height - caret_size * 0.6)
+        .size(caret_size, caret_size)
+        .radius(tokens::BAR_CONTROL_TRACK_HEIGHT / 2.0)
+        .fill(menu_fill(bar))
+        .rotate(std::f32::consts::FRAC_PI_4);
     Some(
-        col()
-            .absolute(x, y)
+        el().absolute(x, y)
             .w(width)
-            .radius(tokens::BAR_PANEL_RADIUS)
-            .fill(menu_fill(bar))
-            .border(tokens::BAR_DOCK_RIM_WIDTH, bar.rim)
-            .box_shadow(bar.shadow)
-            .padding(tokens::BAR_PANEL_PADDING)
-            .gap(tokens::BAR_PANEL_GAP)
+            .h(height)
             .key("island-preview")
-            .hit()
-            .child(
-                text(app.name.clone())
-                    .font(tokens::BAR_DOCK_LABEL_TEXT)
-                    .color(bar.text),
-            )
-            .child(rows_column),
+            .child(body)
+            .child(caret),
     )
 }
 
-/// The app jump menu: open, pin/unpin and close.
+/// Post one close request for one preview window.
+fn close_window(state: &mut BarState, app: AppId, hwnd: i64) {
+    state.hovered = None;
+    if hwnd == 0 {
+        state.notice = Some(String::from("This window cannot be closed"));
+        return;
+    }
+    match &state.apps_tx {
+        Some(tx) => {
+            if tx.send(AppsCommand::Close { app, hwnd }).is_err() {
+                state.notice = Some(String::from("The app worker has stopped"));
+            }
+        }
+        None => state.notice = Some(String::from("App closing is unavailable in this run")),
+    }
+}
+
+/// The app jump menu: a header, then Open, Pin or Unpin, and Close.
 fn jump_menu(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
     let menu = state.menu.as_ref()?;
     let app_id = menu.app.as_ref()?;
-    let app = state
+    let index = state
         .apps
         .snapshot
         .apps
         .iter()
-        .find(|app| &app.id == app_id)?;
+        .position(|app| &app.id == app_id)?;
+    let app = state.apps.snapshot.apps.get(index)?;
     let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
     let id = app.id.clone();
     let pinned = state.apps.is_pinned(app_id);
-    let height = tokens::BAR_PANEL_PADDING * 2.0
-        + tokens::BAR_DOCK_LABEL_HEIGHT
-        + tokens::BAR_PANEL_GAP
-        + tokens::BAR_PANEL_ACTION_HEIGHT * 3.0
-        + tokens::BAR_LABEL_GAP * 2.0;
     let width = tokens::BAR_JUMP_WIDTH;
+    let padding = tokens::BAR_ISLAND_GAP + tokens::BAR_LABEL_GAP;
+    let radius = tokens::BAR_PANEL_RADIUS;
+    let inner = (radius - tokens::BAR_ISLAND_RIM_WIDTH).max(0.0);
+    let height = padding * 2.0
+        + tokens::BAR_JUMP_HEADER_HEIGHT
+        + tokens::BAR_ISLAND_SEPARATOR_WIDTH * 3.0
+        + tokens::BAR_JUMP_ROW_HEIGHT * 3.0;
     let x = (menu.x - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
-    let y = (menu.y - height - tokens::BAR_PANEL_ANCHOR_GAP)
-        .max(middle.y - height - tokens::BAR_PANEL_ANCHOR_GAP)
-        .max(0.0);
+    let y = (middle.y - tokens::BAR_PANEL_ANCHOR_GAP - height).max(0.0);
     let open_id = id.clone();
     let close_id = id.clone();
     let pin_id = id;
-    let mut menu_column = col()
+    let menu_column = col()
         .absolute(x, y)
         .w(width)
-        .radius(tokens::BAR_PANEL_RADIUS)
-        .fill(menu_fill(bar))
-        .border(tokens::BAR_DOCK_RIM_WIDTH, bar.rim)
+        .radius(radius)
+        .fill(tokens::BAR_PANEL_RIM_FILL)
         .box_shadow(bar.shadow)
-        .padding(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_LABEL_GAP)
+        .padding(tokens::BAR_ISLAND_RIM_WIDTH)
         .key("island-jump-menu")
         .hit()
         .child(
-            text(app.name.clone())
-                .font(tokens::BAR_DOCK_LABEL_TEXT)
-                .color(bar.text)
-                .truncate(),
+            col()
+                .w_full()
+                .h_full()
+                .radius(inner)
+                .fill(menu_fill(bar))
+                .clip_rounded(inner)
+                .padding(padding)
+                .gap(0.0)
+                .child(
+                    row()
+                        .w_full()
+                        .h(tokens::BAR_JUMP_HEADER_HEIGHT)
+                        .gap(tokens::BAR_PANEL_GAP)
+                        .items_center()
+                        .child(super::view::program_icon_sized(
+                            state,
+                            index,
+                            app,
+                            bar,
+                            tokens::BAR_PANEL_ICON,
+                        ))
+                        .child(
+                            text(app.name.clone())
+                                .font(tokens::BAR_PANEL_TITLE_TEXT)
+                                .color(bar.text)
+                                .truncate()
+                                .grow(1.0),
+                        ),
+                )
+                .child(menu_separator(bar))
+                .child(action_row(
+                    bar,
+                    "jump-open",
+                    icon(&icons_ios::TASK_VIEW_ICON, tokens::BAR_JUMP_GLYPH).color(bar.text),
+                    "Open",
+                    false,
+                    move |s: &mut BarState| {
+                        activate(s, open_id.clone(), hwnd);
+                    },
+                ))
+                .child(menu_separator(bar))
+                .child(action_row(
+                    bar,
+                    "jump-pin",
+                    icon(&icons::PIN, tokens::BAR_JUMP_GLYPH).color(if pinned {
+                        bar.accent
+                    } else {
+                        bar.text
+                    }),
+                    if pinned {
+                        "Unpin from dock"
+                    } else {
+                        "Pin to dock"
+                    },
+                    pinned,
+                    move |s: &mut BarState| {
+                        s.apps.toggle_pin(&pin_id);
+                        s.menu = None;
+                    },
+                ))
+                .child(menu_separator(bar))
+                .child(action_row(
+                    bar,
+                    "jump-close",
+                    icon(&icons_ios::PLUS_ICON, tokens::BAR_JUMP_GLYPH)
+                        .color(bar.text)
+                        .rotate(std::f32::consts::FRAC_PI_4),
+                    "Close",
+                    false,
+                    move |s: &mut BarState| {
+                        close_app(s, close_id.clone(), hwnd);
+                    },
+                )),
         );
-    menu_column = menu_column
-        .child(action_row(
-            bar,
-            "jump-open",
-            "Open",
-            false,
-            move |s: &mut BarState| {
-                activate(s, open_id.clone(), hwnd);
-            },
-        ))
-        .child(action_row(
-            bar,
-            "jump-pin",
-            if pinned {
-                "Unpin from dock"
-            } else {
-                "Pin to dock"
-            },
-            pinned,
-            move |s: &mut BarState| {
-                s.apps.toggle_pin(&pin_id);
-                s.menu = None;
-            },
-        ))
-        .child(action_row(
-            bar,
-            "jump-close",
-            "Close",
-            false,
-            move |s: &mut BarState| {
-                close_app(s, close_id.clone(), hwnd);
-            },
-        ));
     Some(menu_column)
 }
 
-/// One jump-menu action row.
+/// A hairline between two popover rows.
+fn menu_separator(bar: &BarTokens) -> El {
+    // The card padding is 8 pt, so 4 pt more insets the rule 12 pt from each
+    // edge. Padding, not margin, keeps both ends inside the card width.
+    row()
+        .w_full()
+        .px(tokens::BAR_PANEL_PADDING - tokens::BAR_ISLAND_GAP)
+        .child(
+            el().w_full()
+                .h(tokens::BAR_ISLAND_SEPARATOR_WIDTH)
+                .fill(bar.rim),
+        )
+}
+
+/// One popover action row.
 fn action_row(
     bar: &BarTokens,
     key: &'static str,
+    glyph: El,
     label: &'static str,
     active: bool,
     action: impl Fn(&mut BarState) + 'static,
 ) -> El {
     row()
         .w_full()
-        .h(tokens::BAR_PANEL_ACTION_HEIGHT)
+        .h(tokens::BAR_JUMP_ROW_HEIGHT)
         .key(key)
         .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .px(tokens::BAR_PANEL_PADDING)
+        .px(tokens::BAR_PANEL_GAP)
+        .gap(tokens::BAR_PANEL_GAP)
         .items_center()
         .hit()
         .role("button")
@@ -1600,10 +2082,12 @@ fn action_row(
         .hover(bar.hover)
         .press_scale(tokens::PRESS_SCALE)
         .on_press(move |s: &mut BarState| action(s))
+        .child(glyph)
         .child(
             text(String::from(label))
-                .font(bar.label_text)
-                .color(if active { bar.accent } else { bar.text }),
+                .font(tokens::BAR_MENU_TEXT)
+                .color(if active { bar.accent } else { bar.text })
+                .truncate(),
         )
 }
 
@@ -1626,7 +2110,7 @@ fn close_app(state: &mut BarState, app: AppId, hwnd: i64) {
 }
 
 /// Ask the radio worker to change one radio.
-fn request_radio(state: &mut BarState, command: RadioCommand) {
+pub(super) fn request_radio(state: &mut BarState, command: RadioCommand) {
     match &state.tray.radios_tx {
         Some(tx) => {
             if tx.send(command).is_err() {
@@ -1638,7 +2122,7 @@ fn request_radio(state: &mut BarState, command: RadioCommand) {
 }
 
 /// Ask the audio worker to change the volume.
-fn request_audio(state: &mut BarState, command: AudioCommand) {
+pub(super) fn request_audio(state: &mut BarState, command: AudioCommand) {
     match &state.tray.audio_tx {
         Some(tx) => {
             if tx.send(command).is_err() {
@@ -1650,7 +2134,7 @@ fn request_audio(state: &mut BarState, command: AudioCommand) {
 }
 
 /// Ask the brightness worker to change the display.
-fn request_brightness(state: &mut BarState, command: BrightnessCommand) {
+pub(super) fn request_brightness(state: &mut BarState, command: BrightnessCommand) {
     match &state.tray.brightness_tx {
         Some(tx) => {
             if tx.send(command).is_err() {

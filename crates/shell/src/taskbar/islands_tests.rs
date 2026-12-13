@@ -6,14 +6,13 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::AppsCommand;
-use openotch_ui::rune::{ElementInfo, Env, Runtime};
+use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
-use super::BarState;
-use super::State;
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarTray, MenuState};
+use super::{BarState, StartPage, State};
 
 /// A deterministic three-island state wide enough for the whole fixture.
 const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
@@ -35,10 +34,15 @@ fn islands() -> BarState {
 
 /// A runtime sized for the island overlay and its panels.
 fn runtime(state: BarState) -> Runtime<BarState> {
+    runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT)
+}
+
+/// A runtime with an explicit overlay size, for display-height and narrow-width cases.
+fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
     let mut runtime = Runtime::new(
         state,
         super::view::view,
-        (TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+        (width, height),
         Env::new(true, 1.0),
     );
     runtime.frame(0.0);
@@ -93,13 +97,17 @@ fn three_islands_are_separate_plates_with_clear_edges() {
 }
 
 #[test]
-fn the_left_island_has_start_and_a_search_field() {
+fn the_left_island_has_start_and_a_real_search_field() {
     let rt = runtime(islands());
     assert_eq!(element(&rt, "island-start").role, "button");
-    assert_eq!(element(&rt, "island-search").role, "textbox");
+    assert_eq!(element(&rt, "island-search-input").role, "textbox");
     let start = element(&rt, "island-start").rect;
     let search = element(&rt, "island-search").rect;
     assert!(start[0] + start[2] <= search[0], "Start precedes search");
+    assert!(
+        (search[3] - tokens::BAR_ISLAND_TILE).abs() <= 0.5,
+        "the search field is the island's 40 pt pill"
+    );
 }
 
 #[test]
@@ -152,17 +160,51 @@ fn the_start_panel_is_an_app_grid_with_a_search_field() {
     let mut state = islands();
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
-    let rt = runtime(state);
+    let mut rt = runtime(state);
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
     assert_eq!(element(&rt, "island-panel-start").role, "dialog");
     assert_eq!(element(&rt, "start-search-field").role, "textbox");
-    for index in 0..6 {
+    assert!(
+        element(&rt, "start-search-field").focused,
+        "the Start field owns the keyboard while the panel is open"
+    );
+    for key in [
+        "start-section-pinned",
+        "start-section-recommended",
+        "start-all-apps",
+    ] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.key.as_deref() == Some(key)),
+            "the Home page draws {key}"
+        );
+    }
+    // The two pinned fixture apps fill the pinned grid; the four running apps
+    // fill the two-column recommended list.
+    for index in [1, 3] {
         assert!(
             rt.elements()
                 .iter()
                 .any(|element| element.key.as_deref() == Some(&format!("start-app-{index}"))),
-            "the grid draws app {index}"
+            "the pinned grid draws app {index}"
         );
     }
+    for index in [0, 2, 4, 5] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.key.as_deref() == Some(&format!("start-recent-{index}"))),
+            "the recommended list draws app {index}"
+        );
+    }
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("start-power")),
+        "the footer carries the power target"
+    );
 }
 
 #[test]
@@ -226,6 +268,29 @@ fn pinning_is_a_local_roster_flag_that_reorders_the_roster() {
 }
 
 #[test]
+fn a_reordered_snapshot_keeps_the_first_seen_dock_order() {
+    let mut apps = BarApps::fixture();
+    let before = apps.ordered_ids();
+    let mut snapshot = apps.snapshot.clone();
+    // Windows reports the foreground window first; that z-order must not move
+    // a tile. Only a drag reorders the dock.
+    snapshot.apps.reverse();
+    apps.apply(snapshot);
+    assert_eq!(apps.ordered_ids(), before);
+}
+
+#[test]
+fn a_missing_island_icon_draws_a_neutral_glyph_not_a_monogram() {
+    let rt = runtime(islands());
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.text.as_deref() != Some("D")),
+        "the no-icon fixture app must not fall back to a letter plate"
+    );
+}
+
+#[test]
 fn the_control_centre_toggles_radio_audio_and_brightness() {
     let mut state = islands();
     let frame = super::islands::frame(&state);
@@ -255,6 +320,57 @@ fn the_control_centre_toggles_radio_audio_and_brightness() {
     assert_eq!(
         bright_rx.try_recv().expect("one brightness command"),
         BrightnessCommand::SetPercent(64)
+    );
+}
+
+#[test]
+fn the_control_centre_keeps_its_handles_inside_a_narrow_panel() {
+    let mut state = islands();
+    state.bar_width = 320.0;
+    state.tray.audio.available = true;
+    state.tray.audio.muted = false;
+    state.tray.audio.volume_percent = 100;
+    state.tray.brightness.supported = true;
+    state.tray.brightness.percent = Some(100);
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+    let rt = runtime_sized(state, 320.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let panel = element(&rt, "island-panel-control").rect;
+    for key in ["control-volume-handle", "control-brightness-handle"] {
+        let handle = element(&rt, key).rect;
+        assert!(
+            handle[0] >= panel[0] - 0.5 && handle[0] + handle[2] <= panel[0] + panel[2] + 0.5,
+            "{key} at 100% must stay inside the panel: handle {handle:?}, panel {panel:?}"
+        );
+    }
+}
+
+#[test]
+fn dragging_the_volume_slider_posts_an_absolute_percentage() {
+    let mut state = islands();
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+    let (tx, rx) = mpsc::channel();
+    state.tray.audio_tx = Some(tx);
+    let mut rt = runtime(state);
+    let track = element(&rt, "control-volume-track").rect;
+    let y = track[1] + track[3] / 2.0;
+    let x0 = track[0] + track[2] * 0.2;
+    let x1 = track[0] + track[2] * 0.8;
+    rt.pointer_down(x0, y);
+    rt.frame(0.0);
+    rt.pointer_move(x1, y);
+    rt.frame(0.0);
+    let mut sent = Vec::new();
+    while let Ok(command) = rx.try_recv() {
+        if let AudioCommand::SetPercent(percent) = command {
+            sent.push(percent);
+        }
+    }
+    let last = sent.pop().expect("a track drag sends a volume percentage");
+    assert!(
+        (70..=90).contains(&last),
+        "the drag landed at {last}% (all sends: {sent:?})"
     );
 }
 
@@ -404,6 +520,206 @@ fn a_drag_reorders_the_apps_without_activating() {
 }
 
 #[test]
+fn pressing_an_app_only_changes_foreground_and_keeps_the_order() {
+    let mut state = islands();
+    let (tx, rx) = mpsc::sync_channel(4);
+    state.apps_tx = Some(tx);
+    let before = state.apps.ordered_ids();
+    let mut rt = runtime(state);
+    press(&mut rt, "island-app-0");
+    match rx.try_recv() {
+        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
+        other => panic!("expected one activation, got {other:?}"),
+    }
+    assert_eq!(
+        rt.state.apps.ordered_ids(),
+        before,
+        "a click must not reorder the dock"
+    );
+    assert_eq!(
+        rt.state.apps.foreground(),
+        Some(1),
+        "the clicked app becomes the only foreground app"
+    );
+}
+
+#[test]
+fn the_middle_slot_helper_names_a_slot_and_leaves_far_tiles_at_rest() {
+    let metrics = super::islands::middle_dock_metrics();
+    let margin = super::geometry::dock_overflow_margin(&metrics);
+    let pointer = super::islands::middle_slot_pointer(2, 6);
+    let (slot, centre) = super::islands::middle_pointer_slot(pointer, 6)
+        .expect("the helper's pointer lands on a visible slot");
+    assert_eq!(slot, 2, "the helper points at the slot it names");
+    assert!(
+        (centre - pointer).abs() < 0.01,
+        "a centred pointer paints back on its own centre: {centre} vs {pointer}"
+    );
+    let pitch = metrics.tile + metrics.gap;
+    let peak = super::geometry::dock_tile_width(&metrics, 2.0 * pitch, pointer - margin);
+    let rest = super::geometry::dock_tile_width(&metrics, 5.0 * pitch, pointer - margin);
+    let peak_art = metrics.artwork * peak / metrics.tile;
+    let rest_art = metrics.artwork * rest / metrics.tile;
+    assert!(
+        peak_art > rest_art * 1.4,
+        "the peak artwork is {peak_art} against {rest_art} at rest"
+    );
+    assert!(
+        (rest - metrics.tile).abs() < 0.001,
+        "a far tile stays exactly at rest, got {rest}"
+    );
+}
+
+#[test]
+fn hovering_every_warped_slot_marks_the_app_under_it() {
+    let mut rt = runtime(islands());
+    let visible = rt.state.apps.ordered();
+    for (slot, &index) in visible.iter().enumerate() {
+        let tile = element(&rt, &format!("island-app-{slot}")).rect;
+        let (x, y) = (tile[0] + tile[2] / 2.0, tile[1] + tile[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.hovered,
+            Some(index),
+            "slot {slot} centre {x},{y} must mark its own app"
+        );
+    }
+}
+
+#[test]
+fn the_preview_scene_puts_the_peak_under_the_pointer_and_names_its_app() {
+    let mut state = islands();
+    let visible = state.apps.ordered();
+    state.hovered = visible.get(1).copied();
+    state.pointer_x = Some(super::islands::middle_slot_pointer(1, visible.len()));
+    let rt = runtime(state);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("island-magnify-label")),
+        "the peak tile carries an app-name label"
+    );
+    let mut tiles: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("island-app-"))
+        })
+        .collect();
+    tiles.sort_by(|a, b| {
+        a.rect[0]
+            .partial_cmp(&b.rect[0])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let peak = tiles
+        .iter()
+        .map(|element| element.rect[2])
+        .fold(0.0_f32, f32::max);
+    assert!(
+        peak > tokens::BAR_ISLAND_TILE * 1.4 && peak < tokens::BAR_ISLAND_TILE * 1.5,
+        "the peak tile is 1.45x, got {peak}"
+    );
+}
+
+#[test]
+fn reduced_motion_anchors_the_preview_on_the_resting_slot() {
+    let mut state = islands();
+    state.reduce_motion = true;
+    let visible = state.apps.ordered();
+    let slot = 1;
+    state.hovered = visible.get(slot).copied();
+    state.pointer_x = Some(super::islands::middle_slot_pointer(slot, visible.len()) + 15.0);
+    let rt = runtime(state);
+    let middle = element(&rt, "island-middle").rect;
+    let middle_rect = super::geometry::Rect::new(middle[0], middle[1], middle[2], middle[3]);
+    let expected = super::islands::middle_slot_center(middle_rect, slot, visible.len())
+        - tokens::BAR_PREVIEW_WIDTH / 2.0;
+    let preview = element(&rt, "island-preview").rect;
+    assert!(
+        (preview[0] - expected).abs() <= 1.0,
+        "the resting preview must anchor on the slot, got {} vs {expected}",
+        preview[0]
+    );
+}
+
+#[test]
+fn start_lists_every_app_and_keeps_a_keyboard_cursor() {
+    let mut state = islands();
+    let (tx, rx) = mpsc::sync_channel(4);
+    state.apps_tx = Some(tx);
+    state.set_search_text("note");
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    let mut rt = runtime(state);
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
+    assert!(element(&rt, "start-search-field").focused);
+    rt.key(KeyEvent {
+        key: Key::Down,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.start_focus,
+        Some(1),
+        "Down puts the cursor on the Notepad result"
+    );
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    match rx.try_recv() {
+        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
+        other => panic!("expected the focused app to launch, got {other:?}"),
+    }
+    assert!(
+        rx.try_recv().is_err(),
+        "Enter must launch once, not once from the input key and again from submit"
+    );
+}
+
+#[test]
+fn start_all_apps_lists_the_whole_roster_and_offers_back() {
+    let mut state = islands();
+    state.start_page = StartPage::All;
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    let rt = runtime(state);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("start-back"))
+    );
+    for index in 0..6 {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.key.as_deref() == Some(&format!("start-app-row-{index}"))),
+            "All apps draws app {index}"
+        );
+    }
+}
+
+#[test]
+fn the_right_island_has_bluetooth_and_a_clock_separator() {
+    let rt = runtime(islands());
+    assert_eq!(element(&rt, "island-bluetooth").role, "button");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("island-separator"))
+    );
+    let bluetooth = element(&rt, "island-bluetooth").rect;
+    let clock = element(&rt, "island-clock").rect;
+    assert!(bluetooth[0] + bluetooth[2] <= clock[0]);
+}
+
+#[test]
 fn a_secondary_island_keeps_the_clock_and_bell_but_not_the_status_symbols() {
     let mut state = islands();
     state.is_primary = false;
@@ -440,6 +756,20 @@ fn the_auto_hidden_state_leaves_only_the_edge_trigger() {
         rt.elements()
             .iter()
             .all(|element| element.key.as_deref() != Some("island-middle"))
+    );
+}
+
+#[test]
+fn the_auto_hidden_edge_trigger_stays_on_the_bottom_at_150_percent() {
+    let mut state = islands();
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+    state.bar_height = 720.0;
+    let rt = runtime_sized(state, TEST_WIDTH, 720.0);
+    let edge = element(&rt, "island-edge").rect;
+    assert!(
+        (edge[1] + edge[3] - 720.0).abs() <= 0.5,
+        "the 150% edge trigger must sit on the display bottom, got {edge:?}"
     );
 }
 

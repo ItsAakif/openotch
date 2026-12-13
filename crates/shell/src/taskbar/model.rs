@@ -16,12 +16,13 @@ use openotch_platform::system::SystemSnapshot;
 use openotch_platform::taskbar::{AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, IconImage};
 use openotch_ui::rune::Pixels;
 
+use super::fixture_icons::FixtureIcon;
 use crate::system::SystemState;
 
 /// Longest roster whose program icons are uploaded once. The platform caps the
-/// roster at 48; later entries fall back to a monogram, so the GPU cache stays
-/// bounded even on a desktop with many windows.
-pub const MAX_BAR_ICONS: usize = 16;
+/// roster at 48, and every one of those apps can appear in Start or the
+/// overflow panel, so the whole roster keeps its extracted artwork.
+pub const MAX_BAR_ICONS: usize = 48;
 
 /// The bar's view state for the app worker.
 #[derive(Clone, Default)]
@@ -37,9 +38,13 @@ pub struct BarApps {
     /// The dock's own pinned ids, persisted by the caller. A pinned app keeps
     /// its flag across a snapshot that only knows running windows.
     local_pins: Vec<AppId>,
-    /// The manual drag order. Empty means the pinned-first snapshot order;
+    /// The manual drag order. Empty means the pinned-first stable order;
     /// after one drag the full order is explicit.
     manual: Vec<AppId>,
+    /// First-seen app order, kept across snapshots. A foreground change never
+    /// moves an app: pinned apps stay in their pinned order and running apps in
+    /// the order they first appeared.
+    stable: Vec<AppId>,
 }
 
 impl BarApps {
@@ -80,7 +85,28 @@ impl BarApps {
             .take(MAX_BAR_ICONS)
             .map(|app| app.icon.as_ref().and_then(upload))
             .collect();
+        self.remember_order(&snapshot);
         self.snapshot = snapshot;
+    }
+
+    /// Keep the first-seen order across a new snapshot: known apps keep their
+    /// place and an app that just appeared goes to the end. This is what makes
+    /// a click a foreground change instead of a reorder.
+    fn remember_order(&mut self, snapshot: &AppsSnapshot) {
+        self.stable
+            .retain(|id| snapshot.apps.iter().any(|app| &app.id == id));
+        for app in &snapshot.apps {
+            if !self.stable.iter().any(|id| id == &app.id) {
+                self.stable.push(app.id.clone());
+            }
+        }
+    }
+
+    /// Mark one app as the foreground app without touching the order.
+    pub fn set_foreground(&mut self, id: &AppId) {
+        for app in &mut self.snapshot.apps {
+            app.foreground = &app.id == id;
+        }
     }
 
     /// Whether the dock's own list pins this app.
@@ -120,6 +146,27 @@ impl BarApps {
         let target = to.min(order.len());
         order.insert(target, id);
         self.manual = order;
+    }
+
+    /// The apps pinned in Start, in their stable order.
+    #[must_use]
+    pub fn pinned_indices(&self) -> Vec<usize> {
+        self.ordered()
+            .into_iter()
+            .filter(|&index| self.snapshot.apps[index].pinned)
+            .collect()
+    }
+
+    /// The running, unpinned apps in their stable order, for Start's recents.
+    #[must_use]
+    pub fn recent_indices(&self) -> Vec<usize> {
+        self.ordered()
+            .into_iter()
+            .filter(|&index| {
+                let app = &self.snapshot.apps[index];
+                app.running && !app.pinned
+            })
+            .collect()
     }
 
     /// The visible order as app ids, pinned first unless a manual order exists.
@@ -187,21 +234,32 @@ impl BarApps {
 
     /// Snapshot indices in draw order: pinned apps first, then running apps.
     ///
-    /// The order inside each group is the snapshot's own z-order, so it is
-    /// stable between renders and a refresh never shuffles equal apps.
+    /// Without a manual drag order, each group keeps the first-seen stable
+    /// order, so activating an app changes only its foreground flag. The
+    /// snapshot's own z-order is deliberately not used: Windows reports the
+    /// foreground window first, and following that would reorder the dock on
+    /// every click.
     #[must_use]
     pub fn ordered(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.snapshot.apps.len()).collect();
-        if self.manual.is_empty() {
-            order.sort_by_key(|&index| !self.snapshot.apps[index].pinned);
+        if !self.manual.is_empty() {
+            order.sort_by_key(|&index| {
+                let id = &self.snapshot.apps[index].id;
+                self.manual
+                    .iter()
+                    .position(|pinned| pinned == id)
+                    .unwrap_or(usize::MAX)
+            });
             return order;
         }
         order.sort_by_key(|&index| {
-            let id = &self.snapshot.apps[index].id;
-            self.manual
+            let app = &self.snapshot.apps[index];
+            let rank = self
+                .stable
                 .iter()
-                .position(|pinned| pinned == id)
-                .unwrap_or(usize::MAX)
+                .position(|id| id == &app.id)
+                .unwrap_or(usize::MAX);
+            (!app.pinned, rank)
         });
         order
     }
@@ -221,7 +279,7 @@ impl BarApps {
                 false,
                 false,
                 &[(102, "Projects", false), (103, "Downloads", true)],
-                Some(fixture_icon([0xF2, 0xB4, 0x4C])),
+                Some(FixtureIcon::Explorer.art()),
             ),
             fixture_entry(
                 "notepad",
@@ -229,7 +287,7 @@ impl BarApps {
                 true,
                 true,
                 &[(101, "Untitled - Notepad", false)],
-                Some(fixture_icon([0x5B, 0xD7, 0xE8])),
+                Some(FixtureIcon::Notepad.art()),
             ),
             fixture_entry(
                 "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
@@ -237,7 +295,7 @@ impl BarApps {
                 false,
                 false,
                 &[(104, "Calculator", false)],
-                Some(fixture_icon([0x7A, 0xD1, 0x7A])),
+                Some(FixtureIcon::Calculator.art()),
             ),
             fixture_entry(
                 "media-player",
@@ -245,7 +303,7 @@ impl BarApps {
                 true,
                 false,
                 &[(105, "Now playing", false)],
-                Some(fixture_icon([0xB9, 0x8A, 0xF0])),
+                Some(FixtureIcon::MediaPlayer.art()),
             ),
             fixture_entry(
                 "terminal",
@@ -253,7 +311,7 @@ impl BarApps {
                 false,
                 false,
                 &[(106, "Windows PowerShell", true)],
-                Some(fixture_icon([0x8F, 0xB4, 0xF2])),
+                Some(FixtureIcon::Terminal.art()),
             ),
             fixture_entry(
                 "design-review",
@@ -277,20 +335,6 @@ impl BarApps {
     #[must_use]
     pub fn fixture_overflow() -> Self {
         let mut state = Self::fixture();
-        let tints = [
-            [0xF2, 0xB4, 0x4C],
-            [0x5B, 0xD7, 0xE8],
-            [0x7A, 0xD1, 0x7A],
-            [0xB9, 0x8A, 0xF0],
-            [0x8F, 0xB4, 0xF2],
-            [0xE8, 0x8A, 0x9A],
-            [0x9A, 0xE8, 0xC8],
-            [0xD7, 0xC8, 0x8A],
-            [0x8A, 0xB9, 0xE8],
-            [0xC8, 0x8A, 0xD7],
-            [0xE8, 0xC8, 0x8A],
-            [0x8A, 0xE8, 0xB4],
-        ];
         let mut apps = state.snapshot.apps.clone();
         for offset in 0..6 {
             let number = offset + 7;
@@ -303,7 +347,7 @@ impl BarApps {
                 false,
                 false,
                 &[(200 + offset as i64, title.as_str(), false)],
-                Some(fixture_icon(tints[offset % tints.len()])),
+                Some(FixtureIcon::Extra(offset).art()),
             ));
         }
         state.apply(AppsSnapshot {
@@ -473,6 +517,16 @@ impl BarTray {
         }
     }
 
+    /// The Bluetooth tray label.
+    #[must_use]
+    pub fn bluetooth_label(&self) -> String {
+        match self.radios.bluetooth {
+            Some(true) => String::from("Bluetooth on"),
+            Some(false) => String::from("Bluetooth off"),
+            None => String::from("Bluetooth unavailable"),
+        }
+    }
+
     /// The output-volume tray label.
     #[must_use]
     pub fn audio_label(&self) -> String {
@@ -616,29 +670,6 @@ fn fixture_entry(
             .collect(),
         icon,
     }
-}
-
-/// A deterministic 32 px fixture icon: a rounded disc with a lighter inset.
-fn fixture_icon(rgb: [u8; 3]) -> IconImage {
-    const SIZE: u32 = 32;
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x as i32 - 16;
-            let dy = y as i32 - 16;
-            if dx * dx + dy * dy > 14 * 14 {
-                continue;
-            }
-            let offset = ((y * SIZE + x) * 4) as usize;
-            let inset = dx.abs() < 8 && dy.abs() < 4;
-            let lift = if inset { 40 } else { 0 };
-            rgba[offset] = rgb[0].saturating_add(lift);
-            rgba[offset + 1] = rgb[1].saturating_add(lift);
-            rgba[offset + 2] = rgb[2].saturating_add(lift);
-            rgba[offset + 3] = 255;
-        }
-    }
-    IconImage::new(SIZE, SIZE, rgba).unwrap_or_default()
 }
 
 /// Upload one icon into a Rune pixel handle; a malformed image is ignored.

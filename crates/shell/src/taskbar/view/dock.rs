@@ -11,16 +11,16 @@
 //! authored tint, inner gradient, rims and shadow remain the fallback.
 
 use openotch_platform::taskbar::{AppEntry, AppId};
-use openotch_ui::rune::{El, SurfaceFit, SystemMaterial, el, row, text};
+use openotch_ui::rune::{El, SurfaceFit, SystemMaterial, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
-use openotch_ui::tokens;
+use openotch_ui::{icons_ios, tokens};
 
 use super::super::BarState;
 use super::super::geometry::{
     DockMetrics, DockSlot, dock_bounce_offset, dock_edge, dock_hit_test, dock_overflow_margin,
     dock_span,
 };
-use super::{activate, app_label, entry, initial, ordered, roster_note, tray_row};
+use super::{activate, app_label, entry, ordered, roster_note, tray_row};
 
 /// The measured dock metrics for the selected size.
 pub(super) fn metrics(state: &BarState) -> DockMetrics {
@@ -305,9 +305,8 @@ fn app_tile(
     if let Some(pixels) = state.apps.icon(index) {
         artwork = artwork.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     } else {
-        artwork = artwork
-            .fill(bar.text_secondary.alpha(tokens::CHIP_TINT_ALPHA))
-            .child(text(initial(app)).font(bar.label_text).color(bar.text));
+        artwork =
+            artwork.child(icon(&icons_ios::GRID_ICON, artwork_size).color(bar.text_secondary));
     }
 
     let mut tile = el()

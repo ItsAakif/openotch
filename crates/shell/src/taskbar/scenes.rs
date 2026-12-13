@@ -12,7 +12,7 @@ use openotch_ui::tokens;
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarTray, MenuState};
 use super::state::State;
-use super::{BarMode, BarState, DockSize, TaskbarLayout, view};
+use super::{BarMode, BarState, DockSize, StartPage, TaskbarLayout, view};
 
 /// The bar application specification, including every snapshot scene.
 #[must_use]
@@ -152,7 +152,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene) {
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::Search => {
-            state.search_text = String::from("note");
+            state.set_search_text("note");
             state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
         }
         IslandsScene::Control => {
@@ -165,15 +165,31 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene) {
             state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
         }
         IslandsScene::Preview => {
-            // The fixture's second app has a window title and the first has two.
-            state.hovered = Some(0);
+            // Hover and point at the same slot: the second app's window is
+            // minimized, so the preview proves the suffix and the magnify label
+            // names the app under the peak.
+            let visible = state.apps.ordered();
+            let slot = 1.min(visible.len().saturating_sub(1));
+            state.hovered = visible.get(slot).copied();
+            state.pointer_x = Some(super::islands::middle_slot_pointer(slot, visible.len()));
         }
         IslandsScene::Menu => {
-            state.menu = Some(MenuState {
-                x: frame.middle.center_x(),
-                y: frame.middle.y,
-                app: state.apps.snapshot.apps.first().map(|app| app.id.clone()),
-            });
+            // Anchor the menu on the slot of the app it belongs to, not on the
+            // island's centre: the fixture's first app is File Explorer, which
+            // sits two slots into the visible order.
+            let visible = state.apps.ordered();
+            let index = 0;
+            if let Some(app) = state.apps.snapshot.apps.get(index) {
+                let slot = visible
+                    .iter()
+                    .position(|&candidate| candidate == index)
+                    .unwrap_or(0);
+                state.menu = Some(MenuState {
+                    x: super::islands::middle_slot_center(frame.middle, slot, visible.len()),
+                    y: frame.middle.y,
+                    app: Some(app.id.clone()),
+                });
+            }
         }
         IslandsScene::Secondary => {
             state.is_primary = false;
@@ -218,6 +234,9 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.pointer_x = None;
     state.dock_bounce = None;
     state.notice = None;
+    state.start_page = StartPage::Home;
+    state.start_focus = None;
+    state.set_search_text("");
 }
 
 /// The dock states that need a different fixture, size or pointer.

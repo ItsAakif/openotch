@@ -437,19 +437,28 @@ pub(super) fn app_label(entry: &AppEntry) -> String {
     format!("{}: {status}", entry.name)
 }
 
-/// One program icon, or a neutral glyph when the slot has no artwork.
-///
-/// Nthing never falls back to a letter monogram: it tints the real program
-/// artwork to one ink, and a missing icon gets a neutral app glyph. Material's
-/// selected tile tints the artwork with the on-primary ink so the 24 pt glyph
-/// reads as filled inside the primary circle.
+/// One program icon at the theme's own measured size.
 pub(super) fn program_icon(
     state: &BarState,
     index: usize,
     entry: &AppEntry,
     bar: &BarTokens,
 ) -> El {
-    let size = bar.icon_size;
+    program_icon_sized(state, index, entry, bar, bar.icon_size)
+}
+
+/// One program icon at an explicit edge.
+///
+/// The 192 px extracted artwork is fitted into a 24 pt panel slot or a 28 pt
+/// island slot. When extraction genuinely failed the slot gets a neutral app
+/// glyph, never a tinted monogram plate that reads as a broken icon.
+pub(super) fn program_icon_sized(
+    state: &BarState,
+    index: usize,
+    entry: &AppEntry,
+    bar: &BarTokens,
+    size: f32,
+) -> El {
     let frame = el().size(size, size).center();
     if let Some(pixels) = state.apps.icon(index) {
         let mut art = el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit);
@@ -460,31 +469,13 @@ pub(super) fn program_icon(
         }
         return frame.child(art);
     }
-    if state.theme == Theme::Nthing {
-        return frame.child(icon(&icons_nothing::FOLDER, size).color(bar.text));
-    }
-    let ink = if state.theme == Theme::Material && entry.foreground {
-        bar.on_accent
-    } else {
-        bar.accent
+    let (glyph, ink) = match state.theme {
+        Theme::Nthing => (&icons_nothing::FOLDER, bar.text),
+        Theme::Material if entry.foreground => (&icons_material::FOLDER, bar.on_accent),
+        Theme::Ios => (&icons_ios::GRID_ICON, bar.text_secondary),
+        Theme::Material | Theme::Haze => (&icons_material::FOLDER, bar.text_secondary),
     };
-    let mut fallback = frame
-        .radius(size * tokens::BAR_MONOGRAM_RADIUS_FACTOR)
-        .fill(ink.alpha(tokens::CHIP_TINT_ALPHA))
-        .center();
-    if state.theme == Theme::Material && entry.foreground {
-        // The primary circle is already the fill behind a selected tile.
-        fallback = fallback.fill(tokens::TRANSPARENT);
-    }
-    fallback.child(text(initial(entry)).font(bar.label_text).color(ink))
-}
-
-/// The uppercase first letter of an app name.
-fn initial(entry: &AppEntry) -> String {
-    entry.name.chars().next().map_or_else(
-        || String::from("?"),
-        |letter| letter.to_uppercase().collect(),
-    )
+    frame.child(icon(glyph, size).color(ink))
 }
 
 /// Make one app target pressable, focusable and magnifying.
@@ -532,6 +523,9 @@ pub(super) fn activate(state: &mut BarState, app: openotch_platform::taskbar::Ap
         state.notice = Some(String::from("This app has no window to activate"));
         return;
     }
+    // The click changes the foreground app only; the dock's stable order is
+    // deliberately untouched until the user drags a tile.
+    state.apps.set_foreground(&app);
     match &state.apps_tx {
         Some(apps_tx) => {
             if apps_tx
