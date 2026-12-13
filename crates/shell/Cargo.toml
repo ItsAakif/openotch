@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# HyperGlass stage-0 spike: the view may draw a native shared-texture layer.
+glass-spike = ["openotch-platform/glass-spike"]
+
 [dependencies]
 openotch-platform = { path = "../platform" }
 openotch-ui = { path = "../ui" }

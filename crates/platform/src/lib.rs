@@ -28,6 +28,10 @@ pub mod brightness;
 pub mod clipboard;
 pub mod clock;
 pub mod foreground;
+/// HyperGlass stage-0 D3D11 shared-texture producer; off unless the
+/// `glass-spike` feature is enabled.
+#[cfg(all(target_os = "windows", feature = "glass-spike"))]
+pub mod glass;
 pub mod instance;
 pub mod media;
 pub mod notifications;

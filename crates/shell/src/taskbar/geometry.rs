@@ -589,6 +589,86 @@ pub fn dock_hit_test<T: Clone>(x: f32, _metrics: &DockMetrics, slots: &[DockSlot
     })
 }
 
+/// The measured widths and heights of the three floating islands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IslandMetrics {
+    /// Left island width.
+    pub left_width: f32,
+    /// Middle island width before the display clamp.
+    pub middle_width: f32,
+    /// Right island width.
+    pub right_width: f32,
+    /// Left and right island height.
+    pub side_height: f32,
+    /// Middle island height.
+    pub middle_height: f32,
+    /// Gap between the physical bottom edge and every island.
+    pub margin: f32,
+    /// Gap between two islands when they would otherwise meet.
+    pub gap: f32,
+}
+
+/// The three island rectangles on one display.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IslandFrame {
+    /// The left Start/search island.
+    pub left: Rect,
+    /// The centred app island.
+    pub middle: Rect,
+    /// The right tray/clock island.
+    pub right: Rect,
+}
+
+/// Lay out the three islands on one display.
+///
+/// The side islands pin to the leading and trailing edges; the middle island is
+/// centred on the display and then clamped between them with `gap` clearance.
+/// Every rectangle stays inside the display, and a display too narrow for all
+/// three shrinks the middle to zero rather than overlapping a side island.
+#[must_use]
+pub fn island_layout(display: Rect, metrics: IslandMetrics) -> IslandFrame {
+    if !display.is_finite() || display.width <= 0.0 {
+        return IslandFrame::default();
+    }
+    let margin = non_negative(metrics.margin);
+    let gap = non_negative(metrics.gap);
+    let side_height = non_negative(metrics.side_height);
+    let middle_height = non_negative(metrics.middle_height);
+    let left_width = non_negative(metrics.left_width).min(display.width);
+    let right_width = non_negative(metrics.right_width).min(display.width);
+    let left = Rect::new(
+        display.x + margin,
+        (display.bottom() - margin - side_height).max(display.y),
+        left_width,
+        side_height,
+    );
+    let right = Rect::new(
+        (display.right() - margin - right_width).max(display.x),
+        (display.bottom() - margin - side_height).max(display.y),
+        right_width,
+        side_height,
+    );
+    let inner_left = left.right() + gap;
+    let inner_right = (right.x - gap).max(inner_left);
+    let available = (inner_right - inner_left).max(0.0);
+    let middle_width = non_negative(metrics.middle_width)
+        .min(available)
+        .min(display.width);
+    let middle_x = (display.center_x() - middle_width / 2.0)
+        .clamp(inner_left, (inner_right - middle_width).max(inner_left));
+    let middle = Rect::new(
+        middle_x,
+        (display.bottom() - margin - middle_height).max(display.y),
+        middle_width,
+        middle_height,
+    );
+    IslandFrame {
+        left,
+        middle,
+        right,
+    }
+}
+
 /// The peak tile width: the warped span of one tile centred on the pointer.
 #[must_use]
 pub fn dock_peak_width(metrics: &DockMetrics) -> f32 {

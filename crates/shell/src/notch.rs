@@ -386,6 +386,17 @@ pub struct NotchState {
     pub art: Option<openotch_ui::art::Artwork>,
     /// The album art's dominant-colour tint, when [`Self::art`] is present.
     pub palette: Option<[u8; 3]>,
+    /// HyperGlass stage 0: the native surface a D3D11 shared texture is pushed
+    /// into. `None` elsewhere, so every existing scene keeps its painted body.
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    pub glass: Option<openotch_ui::rune::NativeSurface>,
+    /// Whether at least one shared frame has been pushed; until then the view
+    /// keeps the painted fallback so a failed producer cannot blank the notch.
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    pub glass_ready: Arc<std::sync::atomic::AtomicBool>,
+    /// Keeps the producer worker and its D3D11 device alive with the state.
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    pub glass_spike: Option<Arc<openotch_platform::glass::GlassSpike>>,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
     /// The battery charge shown in the iOS collapsed bar, or `None` when absent.
@@ -485,6 +496,12 @@ impl Default for NotchState {
             art_cache: None,
             art: None,
             palette: None,
+            #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+            glass: None,
+            #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+            glass_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+            glass_spike: None,
             system: SystemState::default(),
             battery_percent: None,
             battery_charging: None,
@@ -1179,6 +1196,17 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     };
 
     let (body_fill, body_top, body_bottom) = state.body_colors();
+    // HyperGlass stage 0: once the producer has pushed a frame, the shared
+    // texture replaces the painted body so its transparent texels show the
+    // desktop through the transparent overlay. Until then the painted body is
+    // the fallback.
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    let glass = state
+        .glass
+        .as_ref()
+        .filter(|_| state.glass_ready.load(Ordering::Acquire));
+    #[cfg(not(all(feature = "glass-spike", target_os = "windows")))]
+    let glass: Option<&openotch_ui::rune::NativeSurface> = None;
     let material = !matches!(state.theme, Theme::Ios);
     let nothing = state.theme == Theme::Nthing;
     // Material and Haze share the sheet light model. iOS keeps its measured
@@ -1190,11 +1218,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         // Only this element is a native input region. With OverlayInput::Regions
         // every click outside it passes through the full-display host.
         .hit()
-        .fill(body_fill)
-        // A vertical body gradient carries the surface. iOS adds its measured
-        // rim and inner band; Material and Haze add the shared sheet light
-        // model below, while Nothing keeps its flat hairline body.
-        .gradient(body_top, body_bottom)
+        .fill(if glass.is_some() { Color::TRANSPARENT } else { body_fill })
         .center()
         .hover_delays(
             Duration::from_millis(u64::from(state.hover_open_delay_ms)),
@@ -1210,6 +1234,12 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 tx.animated();
             }
         });
+    if glass.is_none() {
+        // A vertical body gradient carries the painted surface. iOS adds its
+        // measured rim and inner band; Material and Haze add the shared sheet
+        // light model below, while Nothing keeps its flat hairline body.
+        shape = shape.gradient(body_top, body_bottom);
+    }
     if lit {
         shape = shape.border_gradient(
             tokens::PANEL_EDGE_WIDTH,
@@ -1238,6 +1268,17 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         };
     }
 
+    // HyperGlass stage 0: the imported shared texture is the body layer. It is
+    // pinned to the silhouette and clipped to the shape's own corners so no
+    // texel leaks past the rim. `glass_ready` gates it, so a producer that never
+    // pushed a frame leaves the painted body below untouched.
+    if let Some(surface) = glass {
+        let layer = el()
+            .key("glass-spike")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .native_surface(surface, openotch_ui::rune::SurfaceFit::Fill);
+        shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
+    }
     // The static Haze grain sits under every other layer; it never animates and
     // adds no per-frame work. Keep it beneath the media cover so the bleed stays
     // a clean image, and clip it to the same silhouette as the content.
@@ -1247,16 +1288,19 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     }
     // Artwork sits under the edge band and the content: the collapsed cover on
     // the bar, the Media bleed in the open panel. Both are absent without art,
-    // so the previous surfaces stay byte-identical.
-    match state.visibility {
-        Visibility::Collapsed => {
-            if let Some(cover) = collapsed_cover(state, metrics) {
-                shape = shape.child(cover);
+    // so the previous surfaces stay byte-identical. The shared-texture spike
+    // replaces the artwork so the imported texels are what shows through.
+    if glass.is_none() {
+        match state.visibility {
+            Visibility::Collapsed => {
+                if let Some(cover) = collapsed_cover(state, metrics) {
+                    shape = shape.child(cover);
+                }
             }
-        }
-        Visibility::Open => {
-            if let Some(backdrop) = crate::panel::backdrop(state) {
-                shape = shape.child(backdrop);
+            Visibility::Open => {
+                if let Some(backdrop) = crate::panel::backdrop(state) {
+                    shape = shape.child(backdrop);
+                }
             }
         }
     }
@@ -2584,6 +2628,7 @@ mod tests {
                 taskbar_layout: crate::config::TaskbarLayout::Centered,
                 taskbar_dock_size: crate::config::DockSize::Medium,
                 taskbar_tray: false,
+                taskbar_islands: true,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: true,
                 taskbar_search_bar: false,
@@ -2860,6 +2905,33 @@ mod tests {
                 ..NotchState::default()
             })
             .headless_runtime(viewport, Env::new(true, 1.0))
+    }
+
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    #[test]
+    fn glass_spike_layer_draws_only_after_a_frame_is_ready() {
+        let state = NotchState {
+            glass: Some(openotch_ui::rune::NativeSurface::new()),
+            ..NotchState::default()
+        };
+        let viewport = (
+            tokens::NOTCH_COLLAPSED_WIDTH * 2.0,
+            tokens::NOTCH_COLLAPSED_HEIGHT * 2.0,
+        );
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(
+            rt.find("glass-spike").is_none(),
+            "without a pushed frame the painted fallback stays"
+        );
+
+        rt.state.glass_ready.store(true, Ordering::Release);
+        rt.invalidate();
+        rt.frame(0.1);
+        assert!(
+            rt.find("glass-spike").is_some(),
+            "a ready shared frame is the body layer"
+        );
     }
 
     #[test]

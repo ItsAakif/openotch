@@ -210,6 +210,14 @@ pub enum AppsCommand {
         /// The opaque window handle from the snapshot.
         hwnd: i64,
     },
+    /// Post the window's close request. The app keeps its prompts and may
+    /// refuse; the worker always sends the refreshed roster afterwards.
+    Close {
+        /// The app whose window is targeted.
+        app: AppId,
+        /// The opaque window handle from the snapshot.
+        hwnd: i64,
+    },
     /// Stop the worker and release COM on its thread.
     Shutdown,
 }
@@ -371,6 +379,17 @@ fn worker(commands: Receiver<AppsCommand>, events: SyncSender<AppsEvent>) {
                         let _ = events
                             .try_send(AppsEvent::Activated(ActivationReport { app, minimized }));
                     }
+                    Err(error) => {
+                        let _ = events.try_send(AppsEvent::Failed(error.to_string()));
+                    }
+                }
+                refresh(&mut cache, &mut last, &events);
+            }
+            AppsCommand::Close { app: _app, hwnd } => {
+                match activate::close_window(hwnd) {
+                    // The refresh below removes the closed app and proves the
+                    // request took effect; no separate report is invented.
+                    Ok(()) => {}
                     Err(error) => {
                         let _ = events.try_send(AppsEvent::Failed(error.to_string()));
                     }

@@ -820,6 +820,34 @@ pub(super) fn taskbar_dock_size_row(state: &SettingsWindowState) -> El {
     row_with_key("taskbar-dock-size", "Dock size", description, control)
 }
 
+/// The three-island row: the split dock, or the legacy single pill.
+pub(super) fn taskbar_islands_row(state: &SettingsWindowState) -> El {
+    let enabled = state.resolved_bar_theme() == Theme::Ios;
+    let description = if enabled {
+        "Start and search, the apps and the tray as three floating islands"
+    } else {
+        "The three-island dock applies to the iOS dock theme"
+    };
+    let mut control = components::switch(
+        "taskbar-islands-toggle",
+        "Three floating islands",
+        state.taskbar_islands,
+        |s: &mut SettingsWindowState, _tx| {
+            let next = !s.taskbar_islands;
+            s.set_taskbar_islands(next);
+        },
+    );
+    if !enabled {
+        control = control.disabled(true).focusable(false).opacity(0.5);
+    }
+    row_with_key(
+        "taskbar-islands",
+        "Three floating islands",
+        description,
+        control,
+    )
+}
+
 /// The Windows tray row: dock-only, or the dock plus the quick-settings cluster.
 pub(super) fn taskbar_tray_row(state: &SettingsWindowState) -> El {
     let enabled = state.resolved_bar_theme() == Theme::Ios;

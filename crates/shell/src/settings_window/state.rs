@@ -175,6 +175,8 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_dock_size(&self, size: crate::config::DockSize);
     /// Keep or drop the Windows tray cluster beside the iOS dock.
     fn set_tray(&self, enabled: bool);
+    /// Split the iOS dock into three floating islands, or join the pill.
+    fn set_islands(&self, enabled: bool);
     /// Add or remove one surface per connected display.
     fn set_all_displays(&self, enabled: bool);
     /// Record the replacement confirmation without changing the mode.
@@ -281,6 +283,8 @@ pub struct SettingsWindowState {
     pub taskbar_dock_size: crate::config::DockSize,
     /// Whether the iOS dock keeps the Windows tray cluster beside it.
     pub taskbar_tray: bool,
+    /// Whether the iOS dock is three floating islands.
+    pub taskbar_islands: bool,
     /// Whether the bar reserves its own work-area strip.
     pub taskbar_reserve_space: bool,
     /// Whether the bar slides away after the pointer leaves.
@@ -359,6 +363,7 @@ impl Default for SettingsWindowState {
             taskbar_layout: crate::config::TaskbarLayout::default(),
             taskbar_dock_size: crate::config::DockSize::Medium,
             taskbar_tray: false,
+            taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
             taskbar_search_bar: false,
@@ -419,6 +424,7 @@ impl SettingsWindowState {
             taskbar_layout: self.taskbar_layout,
             taskbar_dock_size: self.taskbar_dock_size,
             taskbar_tray: self.taskbar_tray,
+            taskbar_islands: self.taskbar_islands,
             // The reservation is a consequence of auto-hide, not an
             // independent switch. Persist the derived value for older builds.
             taskbar_reserve_space: !self.taskbar_auto_hide,
@@ -926,6 +932,7 @@ impl SettingsWindowState {
         self.taskbar_layout = defaults.taskbar_layout;
         self.taskbar_dock_size = defaults.taskbar_dock_size;
         self.taskbar_tray = defaults.taskbar_tray;
+        self.taskbar_islands = defaults.taskbar_islands;
         self.taskbar_reserve_space = !defaults.taskbar_auto_hide;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;
@@ -1173,6 +1180,19 @@ impl SettingsWindowState {
         self.persist();
         if let Some(taskbar) = &self.taskbar {
             taskbar.set_tray(enabled);
+        }
+        true
+    }
+
+    /// Split the iOS dock into three floating islands and persist once.
+    pub fn set_taskbar_islands(&mut self, enabled: bool) -> bool {
+        if self.taskbar_islands == enabled {
+            return false;
+        }
+        self.taskbar_islands = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_islands(enabled);
         }
         true
     }

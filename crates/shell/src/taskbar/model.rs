@@ -7,6 +7,7 @@
 use std::sync::mpsc::Sender;
 
 use openotch_platform::audio::{AudioCommand, AudioSnapshot};
+use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationItem, NotificationSnapshot,
 };
@@ -33,6 +34,12 @@ pub struct BarApps {
     pub error: Option<String>,
     /// Uploaded icons, aligned with the first [`MAX_BAR_ICONS`] snapshot entries.
     icons: Vec<Option<Pixels>>,
+    /// The dock's own pinned ids, persisted by the caller. A pinned app keeps
+    /// its flag across a snapshot that only knows running windows.
+    local_pins: Vec<AppId>,
+    /// The manual drag order. Empty means the pinned-first snapshot order;
+    /// after one drag the full order is explicit.
+    manual: Vec<AppId>,
 }
 
 impl BarApps {
@@ -57,7 +64,15 @@ impl BarApps {
     }
 
     /// Replace the roster and upload its icons once on the UI thread.
-    pub fn apply(&mut self, snapshot: AppsSnapshot) {
+    ///
+    /// The dock's own pin list is applied first, so a pinned app keeps its flag
+    /// even though the Windows port does not report pins.
+    pub fn apply(&mut self, mut snapshot: AppsSnapshot) {
+        for app in &mut snapshot.apps {
+            if self.local_pins.iter().any(|id| id == &app.id) {
+                app.pinned = true;
+            }
+        }
         self.error = snapshot.unavailable.clone();
         self.icons = snapshot
             .apps
@@ -66,6 +81,79 @@ impl BarApps {
             .map(|app| app.icon.as_ref().and_then(upload))
             .collect();
         self.snapshot = snapshot;
+    }
+
+    /// Whether the dock's own list pins this app.
+    #[must_use]
+    pub fn is_pinned(&self, id: &AppId) -> bool {
+        self.local_pins.iter().any(|pin| pin == id)
+    }
+
+    /// Pin or unpin one app on the dock's own list, returning the new state.
+    ///
+    /// The snapshot entry is updated in place so the visible order changes on
+    /// the same frame; the local list survives every later snapshot.
+    pub fn toggle_pin(&mut self, id: &AppId) -> bool {
+        let pinned = if let Some(position) = self.local_pins.iter().position(|pin| pin == id) {
+            self.local_pins.remove(position);
+            false
+        } else {
+            self.local_pins.push(id.clone());
+            true
+        };
+        if let Some(app) = self.snapshot.apps.iter_mut().find(|app| &app.id == id) {
+            app.pinned = pinned;
+        }
+        pinned
+    }
+
+    /// Move the app at `from` in the visible order to `to`, clamping both.
+    ///
+    /// The manual order is the full ordered id list after the move, so a later
+    /// snapshot keeps every app in the user's order.
+    pub fn reorder(&mut self, from: usize, to: usize) {
+        let mut order = self.ordered_ids();
+        if order.is_empty() || from >= order.len() {
+            return;
+        }
+        let id = order.remove(from);
+        let target = to.min(order.len());
+        order.insert(target, id);
+        self.manual = order;
+    }
+
+    /// The visible order as app ids, pinned first unless a manual order exists.
+    #[must_use]
+    pub fn ordered_ids(&self) -> Vec<AppId> {
+        self.ordered()
+            .into_iter()
+            .filter_map(|index| self.snapshot.apps.get(index).map(|app| app.id.clone()))
+            .collect()
+    }
+
+    /// The ordered snapshot indices whose name contains `query`, ignoring case.
+    ///
+    /// An empty query returns the whole order, so the Start panel shows every
+    /// app and the search panel shows the same list before any typed text.
+    #[must_use]
+    pub fn search(&self, query: &str) -> Vec<usize> {
+        let needle = query.trim().to_lowercase();
+        self.ordered()
+            .into_iter()
+            .filter(|&index| {
+                self.snapshot.apps.get(index).is_some_and(|app| {
+                    needle.is_empty() || app.name.to_lowercase().contains(&needle)
+                })
+            })
+            .collect()
+    }
+
+    /// The ordered position of one app id, if the roster still holds it.
+    #[must_use]
+    pub fn position_of(&self, id: &AppId) -> Option<usize> {
+        self.ordered_ids()
+            .iter()
+            .position(|candidate| candidate == id)
     }
 
     /// Apply one worker event. A failure keeps the last good roster visible.
@@ -104,7 +192,17 @@ impl BarApps {
     #[must_use]
     pub fn ordered(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.snapshot.apps.len()).collect();
-        order.sort_by_key(|&index| !self.snapshot.apps[index].pinned);
+        if self.manual.is_empty() {
+            order.sort_by_key(|&index| !self.snapshot.apps[index].pinned);
+            return order;
+        }
+        order.sort_by_key(|&index| {
+            let id = &self.snapshot.apps[index].id;
+            self.manual
+                .iter()
+                .position(|pinned| pinned == id)
+                .unwrap_or(usize::MAX)
+        });
         order
     }
 
@@ -244,13 +342,30 @@ pub fn filter_snapshot(snapshot: &AppsSnapshot, monitor_name: &str) -> AppsSnaps
     filtered
 }
 
+/// The app drag in flight on the middle island.
+///
+/// The source app and its ordered slots are captured on the drag's first
+/// phase; the target is recomputed from the pointer until release. Nothing is
+/// reordered until the release commits, so a cancelled gesture changes nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockDrag {
+    /// The app being dragged.
+    pub app: AppId,
+    /// The ordered slot the app started in.
+    pub from: usize,
+    /// The ordered slot the pointer currently names.
+    pub target: usize,
+}
+
 /// The right-click menu's press point in window points.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MenuState {
     /// Horizontal press point.
     pub x: f32,
     /// Vertical press point.
     pub y: f32,
+    /// The app whose jump menu is open, or `None` for the bar's own menu.
+    pub app: Option<AppId>,
 }
 
 /// The read-only tray indicators and their worker channels.
@@ -267,6 +382,8 @@ pub struct BarTray {
     pub audio: AudioSnapshot,
     /// CPU, memory and battery sample.
     pub system: SystemState,
+    /// Display brightness for the control centre.
+    pub brightness: BrightnessSnapshot,
     /// Toast notification history and listener access.
     pub notifications: NotificationSnapshot,
     /// Requests an audio refresh while the bar is visible.
@@ -275,6 +392,8 @@ pub struct BarTray {
     pub radios_tx: Option<Sender<RadioCommand>>,
     /// Requests a notification refresh while the bar is visible.
     pub notifications_tx: Option<Sender<NotificationCommand>>,
+    /// Requests a brightness refresh or change.
+    pub brightness_tx: Option<Sender<BrightnessCommand>>,
     /// Whether this showing has already asked the workers once.
     pub requested: bool,
 }
@@ -285,10 +404,12 @@ impl Default for BarTray {
             radios: RadioSnapshot::empty(),
             audio: AudioSnapshot::unavailable(),
             system: SystemState::default(),
+            brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             audio_tx: None,
             radios_tx: None,
             notifications_tx: None,
+            brightness_tx: None,
             requested: false,
         }
     }
@@ -318,6 +439,12 @@ impl BarTray {
             && tx.send(NotificationCommand::Refresh).is_err()
         {
             self.notifications = NotificationSnapshot::empty();
+            changed = true;
+        }
+        if let Some(tx) = &self.brightness_tx
+            && tx.send(BrightnessCommand::Refresh).is_err()
+        {
+            self.brightness = BrightnessSnapshot::unsupported();
             changed = true;
         }
         changed
@@ -413,6 +540,11 @@ impl BarTray {
                 volume_percent: 62,
                 muted: false,
                 available: true,
+            },
+            brightness: BrightnessSnapshot {
+                percent: Some(74),
+                supported: true,
+                reason: None,
             },
             system: SystemState {
                 snapshot: SystemSnapshot {

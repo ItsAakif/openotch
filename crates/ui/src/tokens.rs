@@ -2037,6 +2037,90 @@ pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + BAR_THEME_BOTTOM_MARGIN + 96
 /// Live overlay height for the iOS dock: exactly the glass floor and its peak
 /// label headroom, with no invisible band above the dock.
 pub const BAR_DOCK_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT;
+
+// The three-island dock. The dock is split into a Start/search island, an app
+// island and a tray/clock island. The overlay is taller than the islands so
+// the Start, search, control-centre, calendar, notification, preview and jump
+// surfaces can open above them without resizing the window.
+
+/// The live overlay height for the three-island dock, including panel room.
+pub const BAR_ISLAND_WINDOW_HEIGHT: f32 = 520.0;
+/// The gap between the islands and the physical bottom edge.
+pub const BAR_ISLAND_MARGIN: f32 = 8.0;
+/// Height of the left and right islands.
+pub const BAR_ISLAND_HEIGHT: f32 = 56.0;
+/// Height of the middle app island.
+pub const BAR_ISLAND_MIDDLE_HEIGHT: f32 = 64.0;
+/// Corner radius of every island plate.
+pub const BAR_ISLAND_RADIUS: f32 = 18.0;
+/// Inner padding of an island plate.
+pub const BAR_ISLAND_PAD: f32 = 8.0;
+/// Gap between an island's targets.
+pub const BAR_ISLAND_GAP: f32 = 6.0;
+/// Gap between the three islands' plates.
+pub const BAR_ISLAND_SPACE: f32 = 10.0;
+/// One middle app tile.
+pub const BAR_ISLAND_TILE: f32 = 40.0;
+/// Program artwork inside one middle tile.
+pub const BAR_ISLAND_ICON: f32 = 28.0;
+/// App tile corner radius.
+pub const BAR_ISLAND_TILE_RADIUS: f32 = 10.0;
+/// Resting width of the left island.
+pub const BAR_ISLAND_LEFT_WIDTH: f32 = 248.0;
+/// Search field width inside the left island.
+pub const BAR_ISLAND_SEARCH_WIDTH: f32 = 168.0;
+/// Resting width of the right island.
+pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 304.0;
+/// Smallest middle island, used by the empty roster.
+pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
+/// Widest middle island before the overflow button takes over.
+pub const BAR_ISLAND_MIDDLE_MAX: f32 = 560.0;
+/// Gap between middle app tiles.
+pub const BAR_ISLAND_APP_GAP: f32 = 4.0;
+/// Most app tiles the middle island draws before the overflow tile takes over.
+pub const BAR_ISLAND_APP_CAPACITY: usize = 10;
+/// Diameter of an app's running dot on the middle island.
+pub const BAR_ISLAND_DOT: f32 = 4.0;
+/// Distance from a middle tile's bottom edge to its running dot.
+pub const BAR_ISLAND_DOT_INSET: f32 = 4.0;
+/// Width of the Start, search, control-centre and notification panels.
+pub const BAR_PANEL_WIDTH: f32 = 360.0;
+/// Height of the Start and control-centre panels.
+pub const BAR_PANEL_HEIGHT: f32 = 392.0;
+/// Height of the control-centre panel.
+pub const BAR_PANEL_CONTROL_HEIGHT: f32 = 260.0;
+/// Height of the compact Start panel for one or two rows of apps.
+pub const BAR_PANEL_START_HEIGHT: f32 = 300.0;
+/// Height of the search, calendar and notification panels.
+pub const BAR_PANEL_LIST_HEIGHT: f32 = 240.0;
+/// Corner radius of every panel.
+pub const BAR_PANEL_RADIUS: f32 = 18.0;
+/// Inner padding of a panel.
+pub const BAR_PANEL_PADDING: f32 = 12.0;
+/// Gap between rows inside a panel.
+pub const BAR_PANEL_GAP: f32 = 8.0;
+/// Height of one list row or settings row.
+pub const BAR_PANEL_ROW_HEIGHT: f32 = 40.0;
+/// Height of one action row in the jump menu.
+pub const BAR_PANEL_ACTION_HEIGHT: f32 = 34.0;
+/// Gap between the panel and the island it is anchored to.
+pub const BAR_PANEL_ANCHOR_GAP: f32 = 8.0;
+/// App grid columns in the Start panel.
+pub const BAR_PANEL_GRID_COLUMNS: usize = 4;
+/// One Start-panel app cell.
+pub const BAR_PANEL_TILE: f32 = 76.0;
+/// One Start-panel app icon.
+pub const BAR_PANEL_ICON: f32 = 32.0;
+/// Width of a labelled app preview above the app island.
+pub const BAR_PREVIEW_WIDTH: f32 = 260.0;
+/// Maximum window rows a labelled preview shows.
+pub const BAR_PREVIEW_ROWS: usize = 4;
+/// Clock column width inside the right island.
+pub const BAR_ISLAND_CLOCK_WIDTH: f32 = 112.0;
+/// Width of the app jump menu.
+pub const BAR_JUMP_WIDTH: f32 = 220.0;
+/// Horizontal travel, in points, before a press on an app becomes a reorder.
+pub const BAR_DRAG_THRESHOLD: f32 = 4.0;
 /// Context-menu width.
 pub const BAR_MENU_WIDTH: f32 = 188.0;
 /// Context-menu item height.

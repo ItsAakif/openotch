@@ -9,6 +9,9 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984" }
+# The same Rune checkout, named directly by the HyperGlass spike for
+# `rune_gpu::d3d11_interop` (D3D11 device on Rune's adapter, shared textures).
+rune-gpu = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bbb34b0301ebc350f2984", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

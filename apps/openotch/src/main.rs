@@ -165,8 +165,11 @@ fn main() {
         if headless {
             if settings_scene.is_some() {
                 vec![headless_settings_window(display, settings)]
-            } else if bar_scene.is_some() {
-                vec![headless_bar_window(display)]
+            } else if let Some(scene) = bar_scene.as_deref() {
+                vec![headless_bar_window(
+                    display,
+                    scene.starts_with("taskbar-islands"),
+                )]
             } else {
                 vec![headless_window(display, settings)]
             }
@@ -334,6 +337,7 @@ impl LiveTaskbarWriter {
             layout: settings.taskbar_layout,
             dock_size: settings.taskbar_dock_size,
             tray: settings.taskbar_tray,
+            islands: settings.taskbar_islands,
             auto_hide: settings.taskbar_auto_hide,
             search_bar: settings.taskbar_search_bar,
             acrylic: settings.taskbar_acrylic,
@@ -509,7 +513,11 @@ impl LiveTaskbarWriter {
     /// The visible height the current bar reserves from the work area.
     fn reservation_thickness(&self) -> f32 {
         let prefs = *self.prefs();
-        bar::resting_height(prefs.resolved, prefs.dock_size)
+        if prefs.islands && prefs.resolved == Theme::Ios {
+            bar::islands_resting_height()
+        } else {
+            bar::resting_height(prefs.resolved, prefs.dock_size)
+        }
     }
 
     /// Whether the current bar needs a bottom strip: active and static.
@@ -721,6 +729,27 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.prefs().dock_size = size;
         self.bars().update_all(move |state| state.dock_size = size);
         // The iOS resting floor grows or shrinks with the tile size.
+        self.reconfigure_reservation();
+    }
+
+    fn set_islands(&self, enabled: bool) {
+        let prefs = {
+            let mut prefs = self.prefs();
+            prefs.islands = enabled;
+            *prefs
+        };
+        let displays = self.displays();
+        // The island overlay is taller than the single pill; syncing re-places
+        // every existing surface and creates any that a display just gained.
+        self.bars().sync(&displays, prefs);
+        self.bars().update_all(move |state| {
+            state.islands = enabled;
+            state.edge_inset = if enabled {
+                tokens::BAR_ISLAND_MARGIN
+            } else {
+                0.0
+            };
+        });
         self.reconfigure_reservation();
     }
 
@@ -954,7 +983,7 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
 /// The window is the full display, exactly like the notch export, so the bar
 /// lands at the bottom edge with its real margin and the same view the live
 /// overlay draws. Rune's `--scale` renders the same scene at 100% or 150%.
-fn headless_bar_window(display: &Display) -> AnyWindowSpec {
+fn headless_bar_window(display: &Display, islands: bool) -> AnyWindowSpec {
     let scale = if display.scale > 0.0 {
         display.scale as f32
     } else {
@@ -963,10 +992,19 @@ fn headless_bar_window(display: &Display) -> AnyWindowSpec {
     let width = (display.size.0 as f32 / scale).max(tokens::BAR_WIDTH);
     let state = bar::BarState {
         bar_width: width,
-        edge_inset: tokens::BAR_BOTTOM_MARGIN,
+        edge_inset: if islands {
+            tokens::BAR_ISLAND_MARGIN
+        } else {
+            tokens::BAR_BOTTOM_MARGIN
+        },
         ..bar::BarState::default()
     };
-    let app = App::new(bar::app_spec()).init(move || state.clone());
+    let spec = if islands {
+        bar::island_app_spec()
+    } else {
+        bar::app_spec()
+    };
+    let app = App::new(spec).init(move || state.clone());
     WindowSpec::from_app("taskbar", app)
         .configured_options(WindowOptions::overlay(display).into())
         .into()
@@ -1023,6 +1061,52 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
             ..Default::default()
         })
         .into()
+}
+
+/// HyperGlass stage 0: pushes the D3D11 producer's named BGRA8 texture into
+/// Rune's `NativeSurface`. The surface wakes the overlay after each push.
+#[cfg(all(feature = "glass-spike", target_os = "windows"))]
+struct GlassSurfaceSink {
+    surface: openotch_ui::rune::NativeSurface,
+    ready: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(all(feature = "glass-spike", target_os = "windows"))]
+impl openotch_platform::glass::FrameSink for GlassSurfaceSink {
+    fn present(&self, name: &str, width: u32, height: u32, frame_id: u64) {
+        let shared =
+            openotch_ui::rune::native_surface::windows::SharedTexture::named(name, width, height);
+        match self.surface.push_shared(shared, frame_id) {
+            Ok(()) => self.ready.store(true, std::sync::atomic::Ordering::Release),
+            Err(error) => eprintln!("openotch: glass spike push failed: {error}"),
+        }
+    }
+}
+
+/// Start the opt-in HyperGlass stage-0 producer when `--glass-spike` is passed.
+///
+/// The producer waits for Rune's window device to publish its adapter LUID,
+/// then creates a D3D11 device on that adapter and a named BGRA8 shared texture.
+/// Until its first frame arrives the notch keeps the painted fallback.
+#[cfg(all(feature = "glass-spike", target_os = "windows"))]
+fn install_glass_spike(state: &mut NotchState) {
+    if !std::env::args().any(|arg| arg == "--glass-spike") {
+        return;
+    }
+    let surface = openotch_ui::rune::NativeSurface::new();
+    let sink = GlassSurfaceSink {
+        surface: surface.clone(),
+        ready: Arc::clone(&state.glass_ready),
+    };
+    let pid = std::process::id();
+    let name = format!("Openotch.HyperGlass.Stage0.{pid}");
+    let spike = openotch_platform::glass::spawn(
+        sink,
+        name,
+        openotch_ui::rune::native_surface::windows::adapter_luid,
+    );
+    state.glass = Some(surface);
+    state.glass_spike = Some(Arc::new(spike));
 }
 
 /// Live path: a windowless app whose full-display overlay takes input only on the shape.
@@ -1174,6 +1258,8 @@ fn live_window(
         ..NotchState::default()
     };
     state.apply_settings(&settings);
+    #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+    install_glass_spike(&mut state);
     let last_tool = state.last_tool.clone();
     let mut app = app(state.clone()).windowless();
     let overlay = app.overlay(
@@ -1199,6 +1285,13 @@ fn live_window(
         // Live-only: the overlay owns the artwork image cache. Headless window
         // specs never install this, so their scenes use the detached cache.
         .setup(|state: &mut NotchState, waker| {
+            // HyperGlass stage 0: a producer push must wake this overlay, even
+            // before the native-surface element has drawn, so the first shared
+            // frame is what brings the layer in.
+            #[cfg(all(feature = "glass-spike", target_os = "windows"))]
+            if let Some(surface) = &state.glass {
+                surface.set_waker(Arc::clone(&waker));
+            }
             state.art_cache = Some(openotch_ui::art::ArtworkCache::new(waker));
         }),
         state,

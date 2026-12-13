@@ -9,8 +9,8 @@ use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
-use super::flyout::FlyoutState;
-use super::model::{BarApps, BarTray};
+use super::flyout::{FlyoutKind, FlyoutState};
+use super::model::{BarApps, BarTray, MenuState};
 use super::state::State;
 use super::{BarMode, BarState, DockSize, TaskbarLayout, view};
 
@@ -71,6 +71,122 @@ pub fn app_spec() -> AppSpec<BarState> {
             BarState::default,
             view,
         )
+    }
+}
+
+/// The three-island application specification, with its own taller canvas so
+/// the panels above the islands are inside the snapshot.
+#[must_use]
+pub fn island_app_spec() -> AppSpec<BarState> {
+    AppSpec {
+        scenes: &[
+            ("taskbar-islands", |state| {
+                islands_scene(state, IslandsScene::Rest)
+            }),
+            ("taskbar-islands-start", |state| {
+                islands_scene(state, IslandsScene::Start)
+            }),
+            ("taskbar-islands-search", |state| {
+                islands_scene(state, IslandsScene::Search)
+            }),
+            ("taskbar-islands-control", |state| {
+                islands_scene(state, IslandsScene::Control)
+            }),
+            ("taskbar-islands-notifications", |state| {
+                islands_scene(state, IslandsScene::Notifications)
+            }),
+            ("taskbar-islands-calendar", |state| {
+                islands_scene(state, IslandsScene::Calendar)
+            }),
+            ("taskbar-islands-preview", |state| {
+                islands_scene(state, IslandsScene::Preview)
+            }),
+            ("taskbar-islands-menu", |state| {
+                islands_scene(state, IslandsScene::Menu)
+            }),
+            ("taskbar-islands-secondary", |state| {
+                islands_scene(state, IslandsScene::Secondary)
+            }),
+            ("taskbar-islands-peek", |state| {
+                islands_scene(state, IslandsScene::Peek)
+            }),
+            ("taskbar-islands-overflow", |state| {
+                islands_scene(state, IslandsScene::Overflow)
+            }),
+        ],
+        ..AppSpec::new(
+            "Openotch Islands",
+            (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+            BarState::default,
+            view,
+        )
+    }
+}
+
+/// The island states that change the fixture, panel or pointer.
+#[derive(Clone, Copy)]
+enum IslandsScene {
+    Rest,
+    Start,
+    Search,
+    Control,
+    Notifications,
+    Calendar,
+    Preview,
+    Menu,
+    Secondary,
+    Peek,
+    Overflow,
+}
+
+/// One deterministic three-island scene.
+fn islands_scene(state: &mut BarState, kind: IslandsScene) {
+    scene(state, Theme::Ios);
+    state.islands = true;
+    state.edge_inset = tokens::BAR_ISLAND_MARGIN;
+    state.taskbar_tray = false;
+    let frame = super::islands::frame(state);
+    match kind {
+        IslandsScene::Rest => {}
+        IslandsScene::Start => {
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::Search => {
+            state.search_text = String::from("note");
+            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+        }
+        IslandsScene::Control => {
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::Notifications => {
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
+        }
+        IslandsScene::Calendar => {
+            state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
+        }
+        IslandsScene::Preview => {
+            // The fixture's second app has a window title and the first has two.
+            state.hovered = Some(0);
+        }
+        IslandsScene::Menu => {
+            state.menu = Some(MenuState {
+                x: frame.middle.center_x(),
+                y: frame.middle.y,
+                app: state.apps.snapshot.apps.first().map(|app| app.id.clone()),
+            });
+        }
+        IslandsScene::Secondary => {
+            state.is_primary = false;
+        }
+        IslandsScene::Peek => {
+            state.auto_hide = true;
+            state.visibility = State::Peek;
+        }
+        IslandsScene::Overflow => {
+            state.apps = BarApps::fixture_overflow();
+            let frame = super::islands::frame(state);
+            state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
+        }
     }
 }
 

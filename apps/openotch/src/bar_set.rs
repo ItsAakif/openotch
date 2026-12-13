@@ -16,6 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
+use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
 use openotch_platform::notifications::{
     NotificationCommand, NotificationService, NotificationSnapshot,
 };
@@ -42,6 +43,8 @@ pub(crate) struct BarPrefs {
     pub(crate) dock_size: DockSize,
     /// Whether the iOS dock keeps the Windows tray cluster beside it.
     pub(crate) tray: bool,
+    /// Whether the dock splits into three floating islands.
+    pub(crate) islands: bool,
     /// Slide away when the pointer leaves.
     pub(crate) auto_hide: bool,
     /// Show the inline search field instead of one icon.
@@ -73,6 +76,9 @@ impl Default for BarPrefs {
             layout: TaskbarLayout::Centered,
             dock_size: DockSize::Medium,
             tray: false,
+            // Live preferences come from Settings; the stored default keeps the
+            // legacy single pill for the existing deterministic fixtures.
+            islands: false,
             auto_hide: true,
             search_bar: false,
             acrylic: false,
@@ -102,9 +108,11 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
 }
 
 /// The bottom inset the current theme leaves under the body.
-fn edge_inset(theme: Theme) -> f32 {
+fn edge_inset(theme: Theme, islands: bool) -> f32 {
     match theme {
-        // The dock is flush to the physical bottom edge.
+        // The dock is flush to the physical bottom edge; the three islands sit
+        // on the measured margin above it.
+        Theme::Ios if islands => tokens::BAR_ISLAND_MARGIN,
         Theme::Ios => 0.0,
         Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
@@ -139,8 +147,9 @@ impl DisplayKey {
 ///
 /// The dock is only as tall as its glass floor plus the peak label; the other
 /// themes keep the context-menu and overflow band above the body.
-fn window_height(theme: Theme) -> f32 {
+fn window_height(theme: Theme, islands: bool) -> f32 {
     match theme {
+        Theme::Ios if islands => tokens::BAR_ISLAND_WINDOW_HEIGHT,
         Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
         Theme::Material | Theme::Haze | Theme::Nthing => tokens::BAR_WINDOW_HEIGHT,
     }
@@ -235,6 +244,7 @@ pub(crate) struct BarWorkers {
     pub(crate) audio_tx: Option<Sender<AudioCommand>>,
     pub(crate) radios_tx: Option<Sender<RadioCommand>>,
     pub(crate) notifications_tx: Option<Sender<NotificationCommand>>,
+    pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
 }
 
 impl BarWorkers {
@@ -298,12 +308,30 @@ impl BarWorkers {
                 },
             );
         }
+        let (brightness_tx, brightness_rx) = match BrightnessService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar brightness worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = brightness_rx {
+            spawn_tray_fanout(
+                "openotch-bar-brightness",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: BrightnessSnapshot| {
+                    state.tray.brightness = snapshot;
+                },
+            );
+        }
         Self {
             apps_tx,
             shell_tx,
             audio_tx,
             radios_tx,
             notifications_tx,
+            brightness_tx,
         }
     }
 }
@@ -479,7 +507,7 @@ impl LiveBarSet {
 
     /// Reconcile the open surfaces with `displays` incrementally.
     pub(crate) fn sync(&mut self, displays: &[Display], prefs: BarPrefs) {
-        let height = window_height(prefs.resolved);
+        let height = window_height(prefs.resolved, prefs.islands);
         let info: Vec<DisplayInfo> = displays
             .iter()
             .map(|display| DisplayInfo::from_display(display, height))
@@ -604,7 +632,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         acrylic: prefs.acrylic,
         display: spec.name.clone(),
         is_primary: spec.primary,
-        edge_inset: edge_inset(prefs.resolved),
+        islands: prefs.islands,
+        edge_inset: edge_inset(prefs.resolved, prefs.islands),
         bar_width: spec.width,
         apps_tx: workers.apps_tx.clone(),
         shell_tx: Some(workers.shell_tx.clone()),
@@ -615,6 +644,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             audio_tx: workers.audio_tx.clone(),
             radios_tx: workers.radios_tx.clone(),
             notifications_tx: workers.notifications_tx.clone(),
+            brightness_tx: workers.brightness_tx.clone(),
             ..bar::BarTray::default()
         };
     }
@@ -640,14 +670,16 @@ fn apply_surface(
     state.acrylic = prefs.acrylic;
     state.display.clone_from(&spec.name);
     state.is_primary = spec.primary;
+    state.islands = prefs.islands;
     state.bar_width = spec.width;
-    state.edge_inset = edge_inset(prefs.resolved);
+    state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
     if spec.primary {
         state.tray.audio_tx = workers.audio_tx.clone();
         state.tray.radios_tx = workers.radios_tx.clone();
         state.tray.notifications_tx = workers.notifications_tx.clone();
+        state.tray.brightness_tx = workers.brightness_tx.clone();
     } else {
         state.tray = bar::BarTray::default();
     }

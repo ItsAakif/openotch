@@ -1409,6 +1409,8 @@ impl TaskbarWriter for FakeTaskbar {
         }
     }
 
+    fn set_islands(&self, _enabled: bool) {}
+
     fn set_tray(&self, enabled: bool) {
         if let Ok(mut calls) = self.trays.lock() {
             calls.push(enabled);
@@ -1562,6 +1564,29 @@ fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
     );
     assert!(!state.set_taskbar_tray(true), "a repeated tray is a no-op");
     assert!(rx.try_recv().is_err(), "no-op presses persist nothing");
+}
+
+#[test]
+fn three_islands_toggle_persists_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+    assert!(state.taskbar_islands, "the split dock is the default");
+    assert!(state.set_taskbar_islands(false));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            taskbar_islands: false,
+            ..Settings::default()
+        })
+    );
+    assert!(
+        !state.set_taskbar_islands(false),
+        "a repeated toggle is a no-op"
+    );
+    assert!(rx.try_recv().is_err(), "a no-op persists nothing");
 }
 
 #[test]

@@ -27,6 +27,9 @@ mod flyout_tests;
 pub mod geometry;
 #[cfg(test)]
 mod geometry_tests;
+pub mod islands;
+#[cfg(test)]
+mod islands_tests;
 pub mod model;
 pub mod scenes;
 mod state;
@@ -35,10 +38,10 @@ mod tests;
 mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
-pub use model::{BarApps, BarTray, MenuState, filter_snapshot};
-pub use scenes::app_spec;
+pub use model::{BarApps, BarTray, DockDrag, MenuState, filter_snapshot};
+pub use scenes::{app_spec, island_app_spec};
 pub use state::{Event, State, reserves_space, step};
-pub use view::{resting_height, view};
+pub use view::{islands_resting_height, resting_height, view};
 
 /// A native shell action the bar can ask for.
 ///
@@ -82,6 +85,8 @@ pub struct BarState {
     pub dock_size: DockSize,
     /// Whether the iOS dock keeps the Windows tray cluster beside it.
     pub taskbar_tray: bool,
+    /// Whether the three floating islands replace the one unified pill.
+    pub islands: bool,
     /// The live accent for underlines and Start glyphs.
     pub accent: Color,
     /// Whether the bar slides away on leave and returns on a bottom-edge hover.
@@ -126,6 +131,8 @@ pub struct BarState {
     ///
     /// A bounce is a paint offset only; it arms no idle tick when `None`.
     pub dock_bounce: Option<(usize, f32)>,
+    /// The app drag currently in flight on the middle island, if any.
+    pub drag: Option<DockDrag>,
     /// The last honest failure shown by the view.
     pub notice: Option<String>,
     /// Space below the body inside the window. The live Edge overlay supplies
@@ -153,6 +160,7 @@ impl Default for BarState {
             layout: TaskbarLayout::Centered,
             dock_size: DockSize::Medium,
             taskbar_tray: false,
+            islands: false,
             accent: tokens::ACCENT_CYAN,
             auto_hide: false,
             search_bar: false,
@@ -172,6 +180,7 @@ impl Default for BarState {
             hovered: None,
             pointer_x: None,
             dock_bounce: None,
+            drag: None,
             notice: None,
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
@@ -231,6 +240,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.hovered = None;
         state.pointer_x = None;
         state.dock_bounce = None;
+        state.drag = None;
         state.menu = None;
         state.flyout.close();
         return false;

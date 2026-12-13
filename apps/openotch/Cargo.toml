@@ -11,6 +11,11 @@ build = "build.rs"
 # does not use.
 winresource = { version = "0.1", default-features = false }
 
+[features]
+# HyperGlass stage-0 spike: run with `--glass-spike` to show the D3D11 shared
+# test pattern through the notch. Off by default.
+glass-spike = ["openotch-shell/glass-spike", "openotch-platform/glass-spike"]
+
 [dependencies]
 openotch-platform = { path = "../../crates/platform" }
 openotch-shell = { path = "../../crates/shell" }

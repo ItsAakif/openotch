@@ -21,12 +21,18 @@ pub const LEAVE_DELAY_SECS: f64 = 0.25;
 pub enum FlyoutKind {
     /// The `...` second row of apps.
     Overflow,
+    /// The Start panel's app grid and search field.
+    Start,
     /// Quick Settings.
     QuickSettings,
     /// Spotlight.
     Spotlight,
     /// Clipboard history.
     Clipboard,
+    /// The clock's calendar panel.
+    Calendar,
+    /// The bell's notification panel.
+    Notifications,
 }
 
 /// The one open flyout, or none.
@@ -37,6 +43,11 @@ pub enum FlyoutState {
     None,
     /// The overflow second row.
     Overflow {
+        /// The affordance the flyout is anchored to.
+        anchor: Rect,
+    },
+    /// The Start panel's app grid.
+    Start {
         /// The affordance the flyout is anchored to.
         anchor: Rect,
     },
@@ -61,6 +72,16 @@ pub enum FlyoutState {
         /// The selected row, when one is selected.
         selected: Option<usize>,
     },
+    /// The clock's calendar.
+    Calendar {
+        /// The affordance the flyout is anchored to.
+        anchor: Rect,
+    },
+    /// The bell's notifications.
+    Notifications {
+        /// The affordance the flyout is anchored to.
+        anchor: Rect,
+    },
 }
 
 impl FlyoutState {
@@ -76,9 +97,12 @@ impl FlyoutState {
         match self {
             Self::None => None,
             Self::Overflow { .. } => Some(FlyoutKind::Overflow),
+            Self::Start { .. } => Some(FlyoutKind::Start),
             Self::QuickSettings { .. } => Some(FlyoutKind::QuickSettings),
             Self::Spotlight { .. } => Some(FlyoutKind::Spotlight),
             Self::Clipboard { .. } => Some(FlyoutKind::Clipboard),
+            Self::Calendar { .. } => Some(FlyoutKind::Calendar),
+            Self::Notifications { .. } => Some(FlyoutKind::Notifications),
         }
     }
 
@@ -88,9 +112,12 @@ impl FlyoutState {
         match self {
             Self::None => None,
             Self::Overflow { anchor }
+            | Self::Start { anchor }
             | Self::QuickSettings { anchor }
             | Self::Spotlight { anchor, .. }
-            | Self::Clipboard { anchor, .. } => Some(*anchor),
+            | Self::Clipboard { anchor, .. }
+            | Self::Calendar { anchor }
+            | Self::Notifications { anchor } => Some(*anchor),
         }
     }
 
@@ -105,6 +132,7 @@ impl FlyoutState {
     pub fn open(kind: FlyoutKind, anchor: Rect) -> Self {
         match kind {
             FlyoutKind::Overflow => Self::Overflow { anchor },
+            FlyoutKind::Start => Self::Start { anchor },
             FlyoutKind::QuickSettings => Self::QuickSettings { anchor },
             FlyoutKind::Spotlight => Self::Spotlight {
                 anchor,
@@ -115,6 +143,8 @@ impl FlyoutState {
                 anchor,
                 selected: None,
             },
+            FlyoutKind::Calendar => Self::Calendar { anchor },
+            FlyoutKind::Notifications => Self::Notifications { anchor },
         }
     }
 

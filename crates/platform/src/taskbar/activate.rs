@@ -10,8 +10,9 @@
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IsIconic, IsWindow, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_MINIMIZE, SW_RESTORE,
-    SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow, WM_NULL,
+    GetForegroundWindow, IsIconic, IsWindow, PostMessageW, SMTO_ABORTIFHUNG, SMTO_BLOCK,
+    SW_MINIMIZE, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync,
+    SwitchToThisWindow, WM_CLOSE, WM_NULL,
 };
 
 use super::TaskbarError;
@@ -85,6 +86,37 @@ pub fn activate_window(hwnd: i64) -> Result<bool, TaskbarError> {
         }
     }
     Ok(false)
+}
+
+/// Ask one window to close, exactly like the taskbar's Close command.
+///
+/// The request is posted, never forced: the app keeps its save prompt and may
+/// refuse to close. A closed handle is a typed reason instead of a silent no-op.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the handle is gone or Windows
+/// refuses the posted request.
+pub fn close_window(hwnd: i64) -> Result<(), TaskbarError> {
+    let window = hwnd as HWND;
+    if window.is_null() {
+        return Err(TaskbarError::unavailable(
+            "the app window handle is invalid",
+        ));
+    }
+    // SAFETY: `window` is an opaque handle from our own snapshot; `WM_CLOSE`
+    // asks the owning thread to close it and never touches the frame loop.
+    unsafe {
+        if IsWindow(window) == 0 {
+            return Err(TaskbarError::unavailable("the app window has closed"));
+        }
+        if PostMessageW(window, WM_CLOSE, 0, 0) == 0 {
+            return Err(TaskbarError::unavailable(
+                "the app window refused the close request",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

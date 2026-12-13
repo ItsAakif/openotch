@@ -305,6 +305,11 @@ pub struct Settings {
     /// Whether the iOS dock keeps the Windows tray cluster beside it.
     #[serde(default)]
     pub taskbar_tray: bool,
+    /// Whether the dock splits into three floating islands (Start/search, apps,
+    /// tray/clock) instead of one unified pill. On by default; the legacy pill
+    /// remains available for deterministic scenes and downgraded reads.
+    #[serde(default = "default_true")]
+    pub taskbar_islands: bool,
     /// Whether the bar reserves its strip from the selected monitor's work area.
     ///
     /// This is a derived mirror of [`Settings::taskbar_auto_hide`]: a dock that
@@ -386,6 +391,7 @@ impl Default for Settings {
             taskbar_layout: TaskbarLayout::Centered,
             taskbar_dock_size: DockSize::Medium,
             taskbar_tray: false,
+            taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
             taskbar_search_bar: false,
@@ -1135,6 +1141,21 @@ mod tests {
             .expect("an unknown surface must not fail the file");
         assert_eq!(unknown.surface, Surface::Glass);
     }
+    #[test]
+    fn the_three_island_dock_is_on_by_default_and_stays_readable() {
+        assert!(Settings::default().taskbar_islands);
+        let missing: Settings = serde_json::from_str(r#"{"schema":9,"shape":"notch"}"#)
+            .unwrap_or_else(|error| panic!("missing islands must load: {error}"));
+        assert!(
+            missing.taskbar_islands,
+            "an old file gets the island default"
+        );
+        let explicit: Settings =
+            serde_json::from_str(r#"{"schema":12,"shape":"notch","taskbar_islands":false}"#)
+                .unwrap_or_else(|error| panic!("explicit islands must load: {error}"));
+        assert!(!explicit.taskbar_islands);
+    }
+
     #[test]
     fn default_taskbar_mode_is_the_replacement() {
         assert_eq!(BarMode::default(), BarMode::Takeover);

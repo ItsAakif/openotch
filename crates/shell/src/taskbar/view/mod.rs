@@ -43,6 +43,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // requested here.
     let native_material = cx.window_backdrop_supported(WindowBackdrop::Acrylic)
         || cx.window_backdrop_supported(WindowBackdrop::Blur);
+    // The iOS dock can be split into the three floating islands. The legacy
+    // single-pill view stays for the deterministic scenes and for downgraded
+    // reads, so old baselines stay byte-identical.
+    if state.islands && state.theme == Theme::Ios {
+        return super::islands::view(state, &bar, native_material);
+    }
     let body = match state.theme {
         Theme::Ios => dock::body(state, &bar, native_material),
         Theme::Material => material::body(state, &bar),
@@ -94,6 +100,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             s.menu = Some(super::MenuState {
                 x: press.x,
                 y: press.y,
+                app: None,
             });
             s.hovered = None;
             s.flyout.close();
@@ -318,6 +325,15 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
     }
 }
 
+/// The visible height the three islands claim above the physical bottom edge.
+///
+/// The tallest island plus its bottom margin; a static dock reserves exactly
+/// this strip and an auto-hidden one reserves nothing.
+#[must_use]
+pub fn islands_resting_height() -> f32 {
+    tokens::BAR_ISLAND_MIDDLE_HEIGHT.max(tokens::BAR_ISLAND_HEIGHT) + tokens::BAR_ISLAND_MARGIN
+}
+
 /// The distance the body has slid below the bottom edge.
 ///
 /// `Peek` with auto-hide on is the only state that moves; a static bar and a
@@ -509,7 +525,7 @@ pub(super) fn app_button(
 }
 
 /// Send one activation command to the app worker.
-fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
+pub(super) fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
     state.menu = None;
     state.flyout.close();
     if hwnd == 0 {
@@ -831,7 +847,7 @@ pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
 
 /// The themed right-click menu above the bar body.
 pub(super) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
-    let menu = state.menu?;
+    let menu = state.menu.as_ref()?;
     let width = tokens::BAR_MENU_WIDTH;
     let height = tokens::BAR_MENU_ITEM_HEIGHT * 2.0
         + tokens::BAR_MENU_ITEM_GAP
@@ -858,7 +874,7 @@ pub(super) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
 }
 
 /// The menu surface: the body where it is opaque, the chip where it is not.
-fn menu_fill(bar: &BarTokens) -> Color {
+pub(super) fn menu_fill(bar: &BarTokens) -> Color {
     if bar.body.a >= 0.5 {
         bar.body
     } else {
@@ -870,7 +886,7 @@ fn menu_fill(bar: &BarTokens) -> Color {
 ///
 /// A mode or restore failure must be readable, not hidden in a tooltip. The
 /// banner names the reason and sits above the body without becoming a target.
-fn notice_banner(bar: &BarTokens, notice: &str) -> El {
+pub(super) fn notice_banner(bar: &BarTokens, notice: &str) -> El {
     row()
         .key("bar-notice")
         .mb(tokens::BAR_OVERFLOW_GAP)
