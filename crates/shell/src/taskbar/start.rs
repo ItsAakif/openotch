@@ -782,7 +782,7 @@ fn app_row(
 /// A window title that merely repeats the app name (Calculator's "Calculator")
 /// is never drawn as a duplicate subtitle: the row reports the running state
 /// instead, or the minimized state when that is the truth.
-fn window_detail(app: &AppEntry) -> String {
+pub(super) fn window_detail(app: &AppEntry) -> String {
     let Some(window) = app.windows.first() else {
         return String::from("Not running");
     };

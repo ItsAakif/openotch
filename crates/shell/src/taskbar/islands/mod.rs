@@ -35,12 +35,14 @@ use super::state::Event;
 use super::state::step as visibility_step;
 use super::view::{activate, compact_date, entry};
 use super::{BarState, StartPage};
+use panels::panel;
 pub(super) use panels::panel_header;
-use panels::{jump_menu, panel, preview};
+use popovers::{context_menu, jump_menu, preview};
 
 mod ios;
 mod material;
 pub(super) mod panels;
+pub(super) mod popovers;
 
 /// Build the complete three-island view for the overlay canvas.
 pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
@@ -115,6 +117,9 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         root = root.child(panel);
     }
     if let Some(menu) = jump_menu(state, bar, frame.middle) {
+        root = root.child(menu);
+    }
+    if let Some(menu) = context_menu(state, bar) {
         root = root.child(menu);
     }
     if middle_painted && let Some(preview) = preview(state, bar, &island, &strip, frame.middle) {
@@ -459,7 +464,7 @@ fn side_island(
             let anchor = rect;
             let mut left = body
                 .px(island.pad)
-                .child(material::start(state, bar, anchor));
+                .child(material::start(state, bar, island, anchor));
             // The narrow fallback drops the field, so Start stands alone in the
             // 112 pt plate and the search lives in the Start panel instead.
             if rect.width >= tokens::M3E_ISLAND_LEFT_WIDTH {
@@ -846,7 +851,8 @@ pub(super) fn middle_slot_center(
     let island = state.tokens().islands();
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
     let capacity = app_capacity(&strip, &island, middle.width);
-    middle_strip_origin(&strip, middle, visible_len, capacity)
+    let overflow = state.apps.ordered().len() > capacity;
+    middle_strip_origin(&strip, middle, visible_len, capacity, overflow)
         + middle_slot_pointer(state, index, visible_len)
 }
 
@@ -884,12 +890,12 @@ fn middle_peak_center(
     }
     let pointer = state.pointer_x?;
     let capacity = app_capacity(strip, island, middle.width);
-    let (visible, _) = split_order(state.apps.ordered(), capacity);
+    let (visible, overflow) = split_order(state.apps.ordered(), capacity);
     if visible.is_empty() {
         return None;
     }
     let (_, centre) = middle_pointer_slot(strip, pointer, visible.len())?;
-    Some(middle_strip_origin(strip, middle, visible.len(), capacity) + centre)
+    Some(middle_strip_origin(strip, middle, visible.len(), capacity, !overflow.is_empty()) + centre)
 }
 
 /// The island-local y of the top of the magnified artwork.
@@ -913,7 +919,13 @@ fn middle_peak_artwork_top(strip: &Strip, middle: Rect) -> f32 {
 /// The iOS run centres its measured warped band, whose overflow tile sits
 /// outside the hit strip. The Material grid centres every painted slot,
 /// including the overflow slot, so its padding stays symmetric.
-fn middle_strip_origin(strip: &Strip, middle: Rect, visible_len: usize, capacity: usize) -> f32 {
+fn middle_strip_origin(
+    strip: &Strip,
+    middle: Rect,
+    visible_len: usize,
+    capacity: usize,
+    overflow: bool,
+) -> f32 {
     let metrics = &strip.metrics;
     let margin = dock_overflow_margin(metrics);
     let painted = if visible_len > capacity {
@@ -923,7 +935,7 @@ fn middle_strip_origin(strip: &Strip, middle: Rect, visible_len: usize, capacity
     };
     let rest = painted as f32 * metrics.tile + painted.saturating_sub(1) as f32 * metrics.gap;
     let mut band = rest + margin * 2.0;
-    if strip.slot == IslandSlot::Indicator && visible_len > capacity {
+    if strip.slot == IslandSlot::Indicator && overflow {
         band += metrics.gap + metrics.tile;
     }
     let inner = (middle.width - strip.pad * 2.0).max(0.0);
@@ -1301,7 +1313,7 @@ fn overflow_tile(
         IslandSlot::Indicator => (
             material::overflow(bar),
             island.slot_radius,
-            material::hover(),
+            island.state_hover,
         ),
     };
     el().w(width)

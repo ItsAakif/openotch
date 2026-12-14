@@ -3,6 +3,7 @@
 //! Rune colours are linear sRGB with straight alpha, so each colour below is the
 //! linear form of the documented sRGB hex value. Alpha is carried as-is.
 
+use rune::color::{srgb_decode, srgb_encode};
 use rune::tok::TextStyle;
 use rune::{Color, Curve, Easing, Family, Shadow, Spring};
 
@@ -2721,6 +2722,9 @@ pub const M3E_NOTIFICATIONS_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_NOTIFICATION_ROW * 4.0
     + M3E_NOTIFICATION_GAP * 3.0;
 
+/// The tallest a content-driven notification panel may paint.
+pub const M3E_NOTIFICATIONS_MAX_HEIGHT: f32 = 420.0;
+
 /// The calendar panel: header, week strip, day number and one event row.
 pub const M3E_CALENDAR_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_HEADER_HEIGHT
@@ -2737,6 +2741,9 @@ pub const M3E_OVERFLOW_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_PANEL_GAP
     + M3E_ROW_HEIGHT * 4.0
     + M3E_ROW_GAP * 3.0;
+
+/// The tallest an overflow panel paints: four 48 pt rows plus the footer room.
+pub const M3E_OVERFLOW_MAX_HEIGHT: f32 = 292.0;
 
 /// The preview card: title and four 32 pt window rows.
 pub const M3E_PREVIEW_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
@@ -2974,6 +2981,32 @@ pub fn mix(base: Color, tint: Color, fraction: f32) -> Color {
     }
 }
 
+/// One Material state layer, composited in sRGB as Windows shows it.
+///
+/// tokens::mix interpolates the linear-light channels, which paints an 8-10%
+/// layer far brighter than the authored sRGB role: a 10% text layer on the
+/// island plate reads #4D5353 instead of #233435. Material 3 state layers are
+/// authored and measured in sRGB, so this function encodes, mixes and decodes;
+/// the result is an opaque token value with no alpha-on-fill painting.
+#[must_use]
+pub fn state_layer(base: Color, tint: Color, fraction: f32) -> Color {
+    let t = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let layer = |a: f32, b: f32| {
+        let from = srgb_encode(a);
+        srgb_decode(from + (srgb_encode(b) - from) * t)
+    };
+    Color {
+        r: layer(base.r, tint.r),
+        g: layer(base.g, tint.g),
+        b: layer(base.b, tint.b),
+        a: base.a + (tint.a - base.a) * t,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2986,6 +3019,38 @@ mod tests {
         assert!(
             (got - want).abs() <= 0.001,
             "{what}: the const sum is {got}, the design size is {want}"
+        );
+    }
+
+    #[test]
+    fn state_layers_composite_in_srgb() {
+        let hover = state_layer(
+            MATERIAL_SURFACE_CONTAINER_LOW,
+            MATERIAL_TEXT,
+            MATERIAL_STATE_HOVER,
+        );
+        let focus = state_layer(
+            MATERIAL_SURFACE_CONTAINER_LOW,
+            MATERIAL_TEXT,
+            MATERIAL_STATE_FOCUS,
+        );
+        let drag = state_layer(
+            MATERIAL_SURFACE_CONTAINER_LOW,
+            MATERIAL_TEXT,
+            MATERIAL_STATE_DRAGGED,
+        );
+        assert_eq!(hover.hex(), "#1f3032ff");
+        assert_eq!(focus.hex(), "#233435ff");
+        assert_eq!(drag.hex(), "#303f40ff");
+        let linear = mix(
+            MATERIAL_SURFACE_CONTAINER_LOW,
+            MATERIAL_TEXT,
+            MATERIAL_STATE_FOCUS,
+        );
+        assert_ne!(
+            focus.hex(),
+            linear.hex(),
+            "the linear mix is the old opaque #4D5353 state layer"
         );
     }
 

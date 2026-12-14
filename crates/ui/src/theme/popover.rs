@@ -1,0 +1,216 @@
+//! The measured values a popover menu or a window preview renders with.
+//!
+//! Menus and the preview are the two floating popovers above the bar. They use
+//! the same panel token path as a flyout: the view reads one value per theme
+//! instead of matching the theme at every edge. iOS keeps today's measured
+//! values exactly; Material reads the M3E menu and preview anatomy, which has
+//! no rim, shadow, caret or separator.
+
+use rune::Color;
+use rune::tok::TextStyle;
+
+use crate::tokens;
+
+/// The measured values a popover menu renders with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuTokens {
+    /// Menu width.
+    pub width: f32,
+    /// Menu corner radius.
+    pub radius: f32,
+    /// Content padding.
+    pub padding: f32,
+    /// Header height; zero for the headerless bar menu.
+    pub header: f32,
+    /// Header app icon size.
+    pub header_icon: f32,
+    /// Header horizontal padding.
+    pub header_padding: f32,
+    /// Gap between the header and the first item.
+    pub title_gap: f32,
+    /// Item height.
+    pub item: f32,
+    /// Gap between two items.
+    pub item_gap: f32,
+    /// Item corner radius.
+    pub item_radius: f32,
+    /// Leading item glyph size; zero when items carry no glyph.
+    pub glyph: f32,
+    /// Horizontal item padding.
+    pub row_padding: f32,
+    /// Header text style.
+    pub header_text: TextStyle,
+    /// Item text style.
+    pub text: TextStyle,
+    /// Surface fill; `None` keeps the bar's measured menu fill.
+    pub surface: Option<Color>,
+    /// Whether a hairline separates the header and the items.
+    pub separators: bool,
+}
+
+impl MenuTokens {
+    /// The iOS app jump menu: 220 wide, a 44 header and 32 pt rows.
+    #[must_use]
+    pub const fn jump_ios() -> Self {
+        Self {
+            width: tokens::BAR_JUMP_WIDTH,
+            radius: tokens::BAR_PANEL_RADIUS,
+            padding: tokens::BAR_ISLAND_GAP + tokens::BAR_LABEL_GAP,
+            header: tokens::BAR_JUMP_HEADER_HEIGHT,
+            header_icon: tokens::BAR_PANEL_ICON,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::BAR_JUMP_ROW_HEIGHT,
+            item_gap: 0.0,
+            item_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            glyph: tokens::BAR_JUMP_GLYPH,
+            row_padding: tokens::BAR_PANEL_GAP,
+            header_text: tokens::BAR_PANEL_TITLE_TEXT,
+            text: tokens::BAR_MENU_TEXT,
+            surface: None,
+            separators: true,
+        }
+    }
+
+    /// The Material app jump menu: 200 wide, r4, 8 pt pad and 48 pt rows.
+    #[must_use]
+    pub const fn jump_material() -> Self {
+        Self {
+            width: tokens::M3E_MENU_WIDTH,
+            radius: tokens::M3E_MENU_RADIUS,
+            padding: tokens::M3E_MENU_PADDING,
+            header: tokens::M3E_MENU_TITLE,
+            header_icon: tokens::M3E_MENU_TITLE,
+            header_padding: tokens::M3E_MENU_PADDING * 2.0,
+            title_gap: tokens::M3E_MENU_TITLE_GAP,
+            item: tokens::M3E_MENU_ITEM_H,
+            item_gap: tokens::M3E_ROW_GAP,
+            item_radius: tokens::M3E_MENU_RADIUS,
+            glyph: tokens::M3E_ICON,
+            row_padding: tokens::M3E_MENU_PADDING * 2.0,
+            header_text: tokens::M3E_LABEL_LARGE,
+            text: tokens::M3E_LABEL_LARGE,
+            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW),
+            separators: false,
+        }
+    }
+
+    /// The iOS bar context menu: 188 wide, r12 and 34 pt rows.
+    #[must_use]
+    pub const fn bar_ios() -> Self {
+        Self {
+            width: tokens::BAR_MENU_WIDTH,
+            radius: tokens::BAR_MENU_RADIUS,
+            padding: tokens::BAR_MENU_PADDING,
+            header: 0.0,
+            header_icon: 0.0,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::BAR_MENU_ITEM_HEIGHT,
+            item_gap: tokens::BAR_MENU_ITEM_GAP,
+            item_radius: tokens::CONTROL_RADIUS,
+            glyph: 0.0,
+            row_padding: tokens::BAR_MENU_PADDING * 2.0,
+            header_text: tokens::BAR_MENU_TEXT,
+            text: tokens::BAR_MENU_TEXT,
+            surface: None,
+            separators: false,
+        }
+    }
+
+    /// The Material bar context menu: 200 x 116, r4 and two 48 pt rows.
+    #[must_use]
+    pub const fn bar_material() -> Self {
+        Self {
+            width: tokens::M3E_MENU_WIDTH,
+            radius: tokens::M3E_MENU_RADIUS,
+            padding: tokens::M3E_MENU_PADDING,
+            header: 0.0,
+            header_icon: 0.0,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::M3E_MENU_ITEM_H,
+            item_gap: tokens::M3E_ROW_GAP,
+            item_radius: tokens::M3E_MENU_RADIUS,
+            glyph: 0.0,
+            row_padding: tokens::M3E_MENU_PADDING * 2.0,
+            header_text: tokens::M3E_LABEL_LARGE,
+            text: tokens::M3E_LABEL_LARGE,
+            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
+            separators: false,
+        }
+    }
+}
+
+/// The measured values the app window preview renders with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewTokens {
+    /// Card width.
+    pub width: f32,
+    /// Card corner radius.
+    pub radius: f32,
+    /// Content padding.
+    pub padding: f32,
+    /// Title line height.
+    pub title: f32,
+    /// Gap between the title and the first window row.
+    pub title_gap: f32,
+    /// Window row height.
+    pub row: f32,
+    /// Gap between two window rows.
+    pub row_gap: f32,
+    /// Title text style.
+    pub title_text: TextStyle,
+    /// Window row text style.
+    pub row_text: TextStyle,
+    /// Surface fill; `None` keeps the bar's measured menu fill.
+    pub surface: Option<Color>,
+    /// Whether the card paints the iOS caret towards its tile.
+    pub caret: bool,
+    /// Close hit target size.
+    pub close: f32,
+    /// Close glyph size.
+    pub close_glyph: f32,
+}
+
+impl PreviewTokens {
+    /// The iOS preview: 260 wide, r18, 40 pt rows and a caret.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            width: tokens::BAR_PREVIEW_WIDTH,
+            radius: tokens::BAR_PANEL_RADIUS,
+            padding: tokens::BAR_PANEL_PADDING,
+            title: tokens::BAR_PANEL_HEADER_HEIGHT,
+            title_gap: tokens::BAR_PANEL_GAP,
+            row: tokens::BAR_PREVIEW_ROW_HEIGHT,
+            row_gap: tokens::BAR_LABEL_GAP,
+            title_text: tokens::BAR_PREVIEW_TITLE_TEXT,
+            row_text: tokens::BAR_PANEL_BODY_TEXT,
+            surface: None,
+            caret: true,
+            close: tokens::BAR_JUMP_GLYPH,
+            close_glyph: tokens::BAR_JUMP_GLYPH,
+        }
+    }
+
+    /// The Material preview: 260 wide, r12 and 32 pt rows, no caret.
+    #[must_use]
+    pub const fn material() -> Self {
+        Self {
+            width: tokens::M3E_PREVIEW_WIDTH,
+            radius: tokens::M3E_SHAPE_MD,
+            padding: tokens::M3E_PANEL_PADDING,
+            title: tokens::M3E_PREVIEW_TITLE,
+            title_gap: tokens::M3E_TITLE_GAP,
+            row: tokens::M3E_PREVIEW_ROW,
+            row_gap: tokens::M3E_PREVIEW_GAP,
+            title_text: tokens::M3E_LABEL_LARGE,
+            row_text: tokens::M3E_LABEL_LARGE,
+            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
+            caret: false,
+            close: tokens::M3E_PREVIEW_ROW,
+            close_glyph: tokens::M3E_ICON,
+        }
+    }
+}

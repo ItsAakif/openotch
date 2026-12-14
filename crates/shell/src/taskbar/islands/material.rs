@@ -7,8 +7,8 @@
 //! and search targets, the tray targets, the clock and the overflow mark.
 //!
 //! State layers follow Material 3: a translucent role is never painted on the
-//! fill. Each layer is `tokens::mix(fill, layer, alpha)`, so the painted pixel
-//! is one opaque value from the token set.
+//! fill. Each layer is `tokens::state_layer(fill, layer, alpha)`, composited
+//! in sRGB, so the painted pixel is one opaque value from the token set.
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::taskbar::AppEntry;
@@ -22,39 +22,6 @@ use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
 use super::super::view::compact_date;
 use super::{PlatePress, open_panel, open_search};
-
-/// One state layer on the island plate: `MATERIAL_TEXT` at `alpha`.
-fn on_plate(alpha: f32) -> Color {
-    tokens::mix(
-        tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-        tokens::MATERIAL_TEXT,
-        alpha,
-    )
-}
-
-/// One state layer on a filled indicator: `MATERIAL_ON_PRIMARY_CONTAINER`.
-fn on_indicator(alpha: f32) -> Color {
-    tokens::mix(
-        tokens::MATERIAL_PRIMARY_CONTAINER,
-        tokens::MATERIAL_ON_PRIMARY_CONTAINER,
-        alpha,
-    )
-}
-
-/// The hover state layer over the plate.
-pub(super) fn hover() -> Color {
-    on_plate(tokens::MATERIAL_STATE_HOVER)
-}
-
-/// The keyboard-focus state layer over the plate.
-pub(super) fn focus() -> Color {
-    on_plate(tokens::MATERIAL_STATE_FOCUS)
-}
-
-/// The press state layer over the plate.
-pub(super) fn press() -> Color {
-    on_plate(tokens::MATERIAL_STATE_PRESSED)
-}
 
 /// One flat tonal island plate at a display-local rectangle.
 ///
@@ -129,11 +96,20 @@ pub(super) fn slot(
     };
     // The indicator box is the state-layer surface: an idle slot shows only the
     // hover or drag layer, a foreground slot shows its fill with the
-    // on-primary-container layer on top.
+    // on-primary-container layer on top. Every layer composites in sRGB, so a
+    // 16% drag on the near-black plate is a tonal lift, never an iOS grey.
     let fill = if foreground {
-        on_indicator(layer)
+        tokens::state_layer(
+            tokens::MATERIAL_PRIMARY_CONTAINER,
+            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            layer,
+        )
     } else if layer > 0.0 {
-        on_plate(layer)
+        tokens::state_layer(
+            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+            tokens::MATERIAL_TEXT,
+            layer,
+        )
     } else {
         tokens::TRANSPARENT
     };
@@ -195,13 +171,13 @@ fn neutral_glyph(size: f32, ink: Color) -> El {
 }
 
 /// The Start target: a 48 pt square with a 24 pt Windows mark.
-pub(super) fn start(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
+pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Start { .. });
     el().size(tokens::M3E_ICON_BUTTON, tokens::M3E_ICON_BUTTON)
         .key("island-start")
         .radius(tokens::M3E_SHAPE_MD)
         .fill(if open {
-            on_plate(tokens::MATERIAL_STATE_FOCUS)
+            island.state_focus
         } else {
             tokens::TRANSPARENT
         })
@@ -211,12 +187,12 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .label_static("Start")
         .help("Open Start")
         .focusable(true)
-        .hover(hover())
+        .hover(island.state_hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press(press())
+        .press(island.state_press)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_fill(focus())
+        .focus_fill(island.state_focus)
         .on_press_tx(move |s: &mut BarState, tx| {
             open_panel(s, FlyoutKind::Start, anchor);
             tx.focus_when_shown("start-search-field", false);
@@ -411,12 +387,12 @@ pub(super) fn tray_target(
         .label(label.clone())
         .help(label)
         .focusable(true)
-        .hover(hover())
+        .hover(island.state_hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press(press())
+        .press(island.state_press)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_fill(focus())
+        .focus_fill(island.state_focus)
         .child(glyph)
 }
 
@@ -435,7 +411,7 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
         .key("island-clock")
         .radius(island.slot_radius)
         .fill(if open {
-            on_plate(tokens::MATERIAL_STATE_FOCUS)
+            island.state_focus
         } else {
             tokens::TRANSPARENT
         })
@@ -445,12 +421,12 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
         .role("button")
         .label_static("Open calendar")
         .focusable(true)
-        .hover(hover())
+        .hover(island.state_hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
-        .press(press())
+        .press(island.state_press)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_fill(focus())
+        .focus_fill(island.state_focus)
         .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Calendar, rect))
         .child(
             text(state.clock_ampm.clone())

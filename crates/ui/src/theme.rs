@@ -10,6 +10,10 @@ use rune::{Color, Shadow, Spring};
 
 use crate::tokens;
 
+mod popover;
+
+pub use popover::{MenuTokens, PreviewTokens};
+
 /// The shell drawn by the open panel and collapsed bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
@@ -429,6 +433,14 @@ pub struct IslandTokens {
     /// no extracted icon: a real app icon is never tinted, so this is the only
     /// place the on-primary-container role lands on the island.
     pub indicator_ink: Color,
+    /// Hover state layer on the plate.
+    pub state_hover: Color,
+    /// Keyboard-focus state layer on the plate.
+    pub state_focus: Color,
+    /// Press state layer on the plate.
+    pub state_press: Color,
+    /// Dragged state layer on the plate.
+    pub state_drag: Color,
     /// App and tray glyph size.
     pub icon: f32,
     /// Running-state dot diameter.
@@ -486,6 +498,10 @@ impl IslandTokens {
             indicator_height: tokens::BAR_ISLAND_TILE,
             indicator: tokens::TRANSPARENT,
             indicator_ink: tokens::TEXT_PRIMARY,
+            state_hover: tokens::GLASS_HOVER,
+            state_focus: tokens::GLASS_HOVER,
+            state_press: tokens::GLASS_HOVER,
+            state_drag: tokens::GLASS_HOVER,
             icon: tokens::BAR_ISLAND_ICON,
             dot: tokens::BAR_ISLAND_DOT,
             dot_inset: tokens::BAR_ISLAND_DOT_INSET,
@@ -510,7 +526,7 @@ impl IslandTokens {
     /// Every value is the measured Material 3 Expressive island geometry. The
     /// plate is a flat tonal container, so it carries no rim, shadow or glass.
     #[must_use]
-    pub const fn material() -> Self {
+    pub fn material() -> Self {
         Self {
             plate: tokens::MATERIAL_SURFACE_CONTAINER_LOW,
             plate_radius: tokens::M3E_SHAPE_LG,
@@ -528,6 +544,26 @@ impl IslandTokens {
             indicator_height: tokens::M3E_NAV_INDICATOR_H,
             indicator: tokens::MATERIAL_PRIMARY_CONTAINER,
             indicator_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            state_hover: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            ),
+            state_focus: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_FOCUS,
+            ),
+            state_press: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_PRESSED,
+            ),
+            state_drag: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DRAGGED,
+            ),
             icon: tokens::M3E_ICON,
             dot: tokens::M3E_STATE_DOT,
             dot_inset: tokens::M3E_STATE_DOT_INSET,
@@ -561,6 +597,12 @@ pub struct PanelTokens {
     pub rim: f32,
     /// Whether the panel paints its contact shadow.
     pub shadow: bool,
+    /// Hover state layer on the panel surface.
+    pub state_hover: Color,
+    /// Keyboard-focus state layer on the panel surface.
+    pub state_focus: Color,
+    /// Press state layer on the panel surface.
+    pub state_press: Color,
     /// Panel corner radius.
     pub radius: f32,
     /// Content padding.
@@ -659,6 +701,12 @@ pub struct PanelTokens {
     pub empty_text: TextStyle,
     /// Whether the no-match line quotes the query.
     pub quote_query: bool,
+    /// The app jump menu values.
+    pub jump: MenuTokens,
+    /// The bar's right-click menu values.
+    pub bar_menu: MenuTokens,
+    /// The app window preview values.
+    pub preview: PreviewTokens,
 }
 
 impl PanelTokens {
@@ -672,6 +720,9 @@ impl PanelTokens {
             surface: tokens::BAR_GLASS_BODY,
             rim: tokens::BAR_ISLAND_RIM_WIDTH,
             shadow: true,
+            state_hover: tokens::GLASS_HOVER,
+            state_focus: tokens::GLASS_HOVER,
+            state_press: tokens::GLASS_HOVER,
             radius: tokens::BAR_PANEL_RADIUS,
             padding: tokens::BAR_PANEL_PADDING,
             gap: tokens::BAR_PANEL_GAP,
@@ -721,6 +772,9 @@ impl PanelTokens {
             field_text: tokens::BAR_LABEL_TEXT,
             empty_text: tokens::BAR_PANEL_BODY_TEXT,
             quote_query: false,
+            jump: MenuTokens::jump_ios(),
+            bar_menu: MenuTokens::bar_ios(),
+            preview: PreviewTokens::ios(),
         }
     }
 
@@ -730,12 +784,27 @@ impl PanelTokens {
     /// design, so `rim` stays zero and the shell paints one flat surface with no
     /// border, gradient or elevation tint.
     #[must_use]
-    pub const fn material() -> Self {
+    pub fn material() -> Self {
         Self {
             surface: tokens::MATERIAL_SURFACE_CONTAINER,
             // No rim and no shadow are the Material design, not a missing value.
             rim: 0.0,
             shadow: false,
+            state_hover: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            ),
+            state_focus: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_FOCUS,
+            ),
+            state_press: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_PRESSED,
+            ),
             radius: tokens::M3E_SHAPE_XL,
             padding: tokens::M3E_PANEL_PADDING,
             gap: tokens::M3E_PANEL_GAP,
@@ -785,6 +854,9 @@ impl PanelTokens {
             field_text: tokens::M3E_BODY_LARGE,
             empty_text: tokens::M3E_LABEL_LARGE,
             quote_query: true,
+            jump: MenuTokens::jump_material(),
+            bar_menu: MenuTokens::bar_material(),
+            preview: PreviewTokens::material(),
         }
     }
 }
@@ -1528,6 +1600,10 @@ mod tests {
         assert_eq!(island.indicator_height, tokens::BAR_ISLAND_TILE);
         assert_eq!(island.indicator, tokens::TRANSPARENT);
         assert_eq!(island.indicator_ink, tokens::TEXT_PRIMARY);
+        assert_eq!(island.state_hover, tokens::GLASS_HOVER);
+        assert_eq!(island.state_focus, tokens::GLASS_HOVER);
+        assert_eq!(island.state_press, tokens::GLASS_HOVER);
+        assert_eq!(island.state_drag, tokens::GLASS_HOVER);
         assert_eq!(island.icon, tokens::BAR_ISLAND_ICON);
         assert_eq!(island.dot, tokens::BAR_ISLAND_DOT);
         assert_eq!(island.dot_inset, tokens::BAR_ISLAND_DOT_INSET);
@@ -1583,6 +1659,10 @@ mod tests {
         assert_eq!(island.indicator_height, 32.0);
         assert_eq!(island.indicator, tokens::MATERIAL_PRIMARY_CONTAINER);
         assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+        assert_eq!(island.state_hover.hex(), "#1f3032ff");
+        assert_eq!(island.state_focus.hex(), "#233435ff");
+        assert_eq!(island.state_press.hex(), "#233435ff");
+        assert_eq!(island.state_drag.hex(), "#303f40ff");
         assert_eq!(island.icon, 24.0);
         assert_eq!(island.dot, 4.0);
         assert_eq!(island.dot_inset, 6.0);
@@ -1632,6 +1712,9 @@ mod tests {
         assert_eq!(panel.focus_ring, tokens::BAR_ISLAND_RIM_WIDTH);
         assert_eq!(panel.rim, tokens::BAR_ISLAND_RIM_WIDTH);
         assert!(panel.shadow, "the iOS panel keeps its contact shadow");
+        assert_eq!(panel.state_hover, tokens::GLASS_HOVER);
+        assert_eq!(panel.state_focus, tokens::GLASS_HOVER);
+        assert_eq!(panel.state_press, tokens::GLASS_HOVER);
         assert_eq!(panel.search_row, tokens::BAR_PANEL_SEARCH_ROW);
         assert_eq!(panel.field_radius, tokens::BAR_PANEL_FIELD_HEIGHT / 2.0);
         assert_eq!(panel.field_fill, tokens::BAR_GLASS_RAISED);
@@ -1670,6 +1753,44 @@ mod tests {
         assert_eq!(panel.field_text, tokens::BAR_LABEL_TEXT);
         assert_eq!(panel.empty_text, tokens::BAR_PANEL_BODY_TEXT);
         assert!(!panel.quote_query, "iOS keeps its measured copy");
+        assert_eq!(panel.jump.width, tokens::BAR_JUMP_WIDTH);
+        assert_eq!(panel.jump.radius, tokens::BAR_PANEL_RADIUS);
+        assert_eq!(
+            panel.jump.padding,
+            tokens::BAR_ISLAND_GAP + tokens::BAR_LABEL_GAP
+        );
+        assert_eq!(panel.jump.header, tokens::BAR_JUMP_HEADER_HEIGHT);
+        assert_eq!(panel.jump.header_icon, tokens::BAR_PANEL_ICON);
+        assert_eq!(panel.jump.header_padding, 0.0);
+        assert_eq!(panel.jump.item, tokens::BAR_JUMP_ROW_HEIGHT);
+        assert_eq!(panel.jump.item_gap, 0.0);
+        assert_eq!(panel.jump.item_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(panel.jump.glyph, tokens::BAR_JUMP_GLYPH);
+        assert_eq!(panel.jump.header_text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(panel.jump.text, tokens::BAR_MENU_TEXT);
+        assert_eq!(panel.jump.surface, None, "iOS keeps the bar menu fill");
+        assert!(panel.jump.separators, "iOS separates the jump menu rows");
+        assert_eq!(panel.bar_menu.width, tokens::BAR_MENU_WIDTH);
+        assert_eq!(panel.bar_menu.radius, tokens::BAR_MENU_RADIUS);
+        assert_eq!(panel.bar_menu.padding, tokens::BAR_MENU_PADDING);
+        assert_eq!(panel.bar_menu.item, tokens::BAR_MENU_ITEM_HEIGHT);
+        assert_eq!(panel.bar_menu.item_gap, tokens::BAR_MENU_ITEM_GAP);
+        assert_eq!(panel.bar_menu.item_radius, tokens::CONTROL_RADIUS);
+        assert_eq!(panel.bar_menu.surface, None);
+        assert!(!panel.bar_menu.separators);
+        assert_eq!(panel.preview.width, tokens::BAR_PREVIEW_WIDTH);
+        assert_eq!(panel.preview.radius, tokens::BAR_PANEL_RADIUS);
+        assert_eq!(panel.preview.padding, tokens::BAR_PANEL_PADDING);
+        assert_eq!(panel.preview.title, tokens::BAR_PANEL_HEADER_HEIGHT);
+        assert_eq!(panel.preview.title_gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.preview.row, tokens::BAR_PREVIEW_ROW_HEIGHT);
+        assert_eq!(panel.preview.row_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(panel.preview.title_text, tokens::BAR_PREVIEW_TITLE_TEXT);
+        assert_eq!(panel.preview.row_text, tokens::BAR_PANEL_BODY_TEXT);
+        assert_eq!(panel.preview.surface, None);
+        assert!(panel.preview.caret, "the iOS preview points at its tile");
+        assert_eq!(panel.preview.close, tokens::BAR_JUMP_GLYPH);
+        assert_eq!(panel.preview.close_glyph, tokens::BAR_JUMP_GLYPH);
         for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
             assert_eq!(
                 ThemeTokens::for_theme(theme).panel(),
@@ -1692,6 +1813,9 @@ mod tests {
         assert_eq!(panel.surface, tokens::MATERIAL_CONTAINER);
         assert_eq!(panel.rim, 0.0, "the Material panel has no rim");
         assert!(!panel.shadow, "the Material panel has no shadow");
+        assert_eq!(panel.state_hover.hex(), "#253033ff");
+        assert_eq!(panel.state_focus.hex(), "#293436ff");
+        assert_eq!(panel.state_press.hex(), "#293436ff");
         assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
         assert_eq!(panel.radius, 28.0, "M3 large");
         assert_eq!(panel.padding, tokens::M3E_PANEL_PADDING);
@@ -1758,6 +1882,58 @@ mod tests {
         assert_eq!(panel.field_text, tokens::M3E_BODY_LARGE);
         assert_eq!(panel.empty_text, tokens::M3E_LABEL_LARGE);
         assert!(panel.quote_query, "the no-match copy quotes the query");
+        assert_eq!(panel.jump.width, tokens::M3E_MENU_WIDTH);
+        assert_eq!(panel.jump.width, 200.0);
+        assert_eq!(panel.jump.radius, tokens::M3E_MENU_RADIUS);
+        assert_eq!(panel.jump.radius, 4.0);
+        assert_eq!(panel.jump.padding, tokens::M3E_MENU_PADDING);
+        assert_eq!(panel.jump.padding, 8.0);
+        assert_eq!(panel.jump.header, tokens::M3E_MENU_TITLE);
+        assert_eq!(panel.jump.header, 20.0);
+        assert_eq!(panel.jump.header_icon, 20.0);
+        assert_eq!(panel.jump.header_padding, 16.0);
+        assert_eq!(panel.jump.title_gap, 8.0);
+        assert_eq!(panel.jump.item, tokens::M3E_MENU_ITEM_H);
+        assert_eq!(panel.jump.item, 48.0);
+        assert_eq!(panel.jump.item_gap, 4.0);
+        assert_eq!(panel.jump.item_radius, 4.0);
+        assert_eq!(panel.jump.glyph, 24.0);
+        assert_eq!(panel.jump.header_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.jump.text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(
+            panel.jump.surface,
+            Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW)
+        );
+        assert!(!panel.jump.separators, "Material menus have no separators");
+        assert_eq!(panel.bar_menu.width, 200.0);
+        assert_eq!(
+            panel.bar_menu.padding * 2.0 + panel.bar_menu.item * 2.0 + panel.bar_menu.item_gap,
+            tokens::M3E_BAR_MENU_HEIGHT,
+            "the Material bar menu is 200 x 116"
+        );
+        assert_eq!(panel.bar_menu.radius, 4.0);
+        assert_eq!(panel.bar_menu.item, 48.0);
+        assert_eq!(
+            panel.bar_menu.surface,
+            Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
+        );
+        assert_eq!(panel.preview.width, tokens::M3E_PREVIEW_WIDTH);
+        assert_eq!(panel.preview.radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(panel.preview.radius, 12.0);
+        assert_eq!(panel.preview.padding, 16.0);
+        assert_eq!(panel.preview.title, 20.0);
+        assert_eq!(panel.preview.title_gap, 8.0);
+        assert_eq!(panel.preview.row, tokens::M3E_PREVIEW_ROW);
+        assert_eq!(panel.preview.row, 32.0);
+        assert_eq!(panel.preview.title_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.preview.row_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(
+            panel.preview.surface,
+            Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
+        );
+        assert!(!panel.preview.caret, "Material draws no caret");
+        assert_eq!(panel.preview.close, 32.0);
+        assert_eq!(panel.preview.close_glyph, 24.0);
         assert_ne!(
             panel.field_text.family,
             tokens::BAR_CLOCK_TEXT.family,
@@ -1867,6 +2043,15 @@ mod tests {
                 tokens::MATERIAL_TEXT,
                 tokens::MATERIAL_SURFACE_CONTAINER,
                 "on-surface on the panel",
+            ),
+            (
+                tokens::MATERIAL_TEXT,
+                tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_FOCUS,
+                ),
+                "on-surface on the focused open target",
             ),
         ] {
             let got = ratio(ink, fill);

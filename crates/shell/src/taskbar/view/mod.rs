@@ -20,7 +20,8 @@ use super::geometry::{
     self, BarFrame, BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect,
     Size, StateMetrics,
 };
-pub(super) use super::islands::panels::{context_menu, notice_banner};
+pub(super) use super::islands::panels::notice_banner;
+pub(super) use super::islands::popovers::context_menu;
 use super::state::{Event, State, step as visibility_step};
 use super::{BarState, DockSize, ShellAction};
 

@@ -14,6 +14,8 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarTray, MenuState};
 use super::{BarState, StartPage, State};
 
+mod material_surfaces;
+
 /// A deterministic three-island state wide enough for the whole fixture.
 const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
 
