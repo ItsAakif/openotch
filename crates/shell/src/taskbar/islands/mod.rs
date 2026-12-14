@@ -18,9 +18,9 @@ use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::{AppEntry, AppId, AppsCommand};
 use openotch_ui::rune::{
-    Align, Drag, El, Phase, PointerPress, SystemMaterial, col, el, icon, row, text, text_input,
+    Align, Color, Drag, El, Phase, PointerPress, col, el, icon, row, text, text_input,
 };
-use openotch_ui::theme::BarTokens;
+use openotch_ui::theme::{BarTokens, IslandTokens, Theme};
 use openotch_ui::tokens;
 use openotch_ui::{icons, icons_ios, icons_material};
 
@@ -35,6 +35,9 @@ use super::state::Event;
 use super::state::step as visibility_step;
 use super::view::{activate, app_label, entry, menu_fill};
 use super::{BarState, StartPage};
+
+mod ios;
+mod material;
 
 /// Build the complete three-island view for the overlay canvas.
 pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
@@ -54,46 +57,64 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     if slid {
         return root.child(edge_trigger(display));
     }
-    let frame = frame(state);
-    // A transparent bridge covers only the space between the islands, so the
-    // root's hover state survives a pointer crossing a gap. It adds no visual
-    // and no target beyond that measured bottom band.
+    let island = state.tokens().islands();
+    let plate = IslandPlate::of(state.theme);
+    let strip = Strip::of(&island, plate);
+    let frame = frame_with(state, &island);
+    // A display too narrow for the middle plate drops it entirely: there is no
+    // app strip to paint, hit or hover, so no label, preview or drop feedback
+    // may survive either. The bridge keeps the hover state across the gap.
+    let middle_painted = frame.middle.width > 0.0;
     let bridge = el()
         .absolute(frame.left.x, frame.middle.y)
         .w((frame.right.right() - frame.left.x).max(0.0))
-        .h(tokens::BAR_ISLAND_MIDDLE_HEIGHT)
+        .h(island.middle_height)
         .key("island-hover-band")
         .hit();
-    root = root
-        .child(bridge)
-        .child(side_island(
+    root = root.child(bridge).child(side_island(
+        state,
+        bar,
+        &island,
+        plate,
+        native_material,
+        frame.left,
+        Kind::Left,
+    ));
+    if middle_painted {
+        root = root.child(middle_island(
             state,
             bar,
+            &island,
+            plate,
+            &strip,
             native_material,
-            frame.left,
-            Kind::Left,
-        ))
-        .child(middle_island(state, bar, native_material, frame.middle))
-        .child(side_island(
-            state,
-            bar,
-            native_material,
-            frame.right,
-            Kind::Right,
+            frame.middle,
         ));
-    if let Some(label) = magnify_label(state, bar, frame.middle) {
-        root = root.child(label);
     }
-    if let Some(label) = drag_label(state, bar, frame.middle) {
-        root = root.child(label);
+    root = root.child(side_island(
+        state,
+        bar,
+        &island,
+        plate,
+        native_material,
+        frame.right,
+        Kind::Right,
+    ));
+    if middle_painted {
+        if let Some(label) = magnify_label(state, bar, &island, &strip, frame.middle) {
+            root = root.child(label);
+        }
+        if let Some(label) = drag_label(state, bar, frame.middle) {
+            root = root.child(label);
+        }
     }
-    if let Some(panel) = panel(state, bar, &frame, display) {
+    if let Some(panel) = panel(state, bar, &island, plate, &strip, &frame, display) {
         root = root.child(panel);
     }
     if let Some(menu) = jump_menu(state, bar, frame.middle) {
         root = root.child(menu);
     }
-    if let Some(preview) = preview(state, bar, frame.middle) {
+    if middle_painted && let Some(preview) = preview(state, bar, &island, &strip, frame.middle) {
         root = root.child(preview);
     }
     if let Some(notice) = &state.notice {
@@ -124,36 +145,210 @@ fn display_rect(state: &BarState) -> Rect {
     Rect::new(0.0, 0.0, width, height)
 }
 
-/// The measured island metrics for this state.
-fn metrics(state: &BarState) -> IslandMetrics {
+/// The measured island metrics for this state and island value.
+///
+/// The Material layout has three bands: the full plates at or above
+/// [`tokens::M3E_ISLAND_FULL_DISPLAY`], the narrow plates down to
+/// [`tokens::M3E_ISLAND_NARROW_DISPLAY`], and below that the middle plate is
+/// dropped so the two side plates keep one 12 pt gap. iOS keeps its measured
+/// widths at every size.
+pub(super) fn metrics(
+    state: &BarState,
+    island: &IslandTokens,
+    plate: IslandPlate,
+) -> IslandMetrics {
+    let display = display_rect(state);
+    let material = plate == IslandPlate::Tonal;
+    let tiny = material && display.width < tokens::M3E_ISLAND_NARROW_DISPLAY;
+    let narrow = material && display.width < tokens::M3E_ISLAND_FULL_DISPLAY;
+    let strip = Strip::of(island, plate);
     let order = state.apps.ordered().len();
     let tiles = order.max(1);
-    let tile = tokens::BAR_ISLAND_TILE;
-    let gap = tokens::BAR_ISLAND_APP_GAP;
-    let dock = middle_dock_metrics();
-    let margin = dock_overflow_margin(&dock);
+    let tile = strip.metrics.tile;
+    let gap = strip.metrics.gap;
+    let overflow = dock_overflow_margin(&strip.metrics);
     let desired = tiles as f32 * tile
         + tiles.saturating_sub(1) as f32 * gap
-        + tokens::BAR_ISLAND_PAD * 2.0
-        + margin * 2.0;
+        + strip.pad * 2.0
+        + overflow * 2.0;
     IslandMetrics {
-        left_width: tokens::BAR_ISLAND_LEFT_WIDTH,
-        middle_width: desired.clamp(tokens::BAR_ISLAND_MIDDLE_MIN, tokens::BAR_ISLAND_MIDDLE_MAX),
-        right_width: if state.is_primary {
-            tokens::BAR_ISLAND_RIGHT_WIDTH
+        left_width: if narrow {
+            tokens::M3E_ISLAND_LEFT_NARROW
         } else {
-            tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH
+            island.left_width
         },
-        side_height: tokens::BAR_ISLAND_HEIGHT,
-        middle_height: tokens::BAR_ISLAND_MIDDLE_HEIGHT,
-        margin: state.edge_inset.max(tokens::BAR_ISLAND_MARGIN),
-        gap: tokens::BAR_ISLAND_SPACE,
+        middle_width: if tiny {
+            0.0
+        } else {
+            desired.clamp(island.middle_min, island.middle_max)
+        },
+        right_width: if narrow || !state.is_primary {
+            island.right_secondary_width
+        } else {
+            island.right_width
+        },
+        side_height: island.plate_height,
+        middle_height: island.middle_height,
+        margin: state.edge_inset.max(island.margin),
+        gap: island.space,
     }
 }
 
 /// The three laid-out island rectangles.
 pub(super) fn frame(state: &BarState) -> IslandFrame {
-    island_layout(display_rect(state), metrics(state))
+    frame_with(state, &state.tokens().islands())
+}
+
+/// The three laid-out island rectangles for an explicit island value.
+///
+/// The seam exists so a test can move one token and prove the frame follows it
+/// instead of a hidden constant.
+pub(super) fn frame_with(state: &BarState, island: &IslandTokens) -> IslandFrame {
+    let plate = IslandPlate::of(state.theme);
+    island_layout(display_rect(state), metrics(state, island, plate))
+}
+
+/// The two island surface painters.
+///
+/// One value per theme keeps the anatomy free of a theme match: the frame, the
+/// strip and the panels read the same island tokens, and only the painter
+/// changes. Both variants are constructed by the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum IslandPlate {
+    /// The measured iOS glass plate.
+    Glass,
+    /// The flat Material tonal plate.
+    Tonal,
+}
+
+impl IslandPlate {
+    /// The plate painter of one theme.
+    pub(super) fn of(theme: Theme) -> Self {
+        match theme {
+            Theme::Material => Self::Tonal,
+            Theme::Ios | Theme::Haze | Theme::Nthing => Self::Glass,
+        }
+    }
+
+    /// The app-slot painter that belongs to this plate.
+    fn slot(self) -> IslandSlot {
+        match self {
+            Self::Glass => IslandSlot::Artwork,
+            Self::Tonal => IslandSlot::Indicator,
+        }
+    }
+
+    /// The horizontal padding between the middle plate's edge and its slots.
+    fn nav_pad(self, island: &IslandTokens) -> f32 {
+        match self {
+            Self::Glass => island.pad,
+            Self::Tonal => tokens::M3E_NAV_PAD,
+        }
+    }
+}
+
+/// The two app-slot painters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum IslandSlot {
+    /// The iOS magnifying artwork tile.
+    Artwork,
+    /// The Material static slot with its filled indicator.
+    Indicator,
+}
+
+/// The middle strip's measured dock metrics and plate padding.
+///
+/// The strip is the one place that knows magnification exists: the iOS artwork
+/// slot scales to the measured peak factor, while the Material indicator slot
+/// passes a peak equal to the tile, which makes the warped ruler the identity
+/// map.
+#[derive(Clone, Copy)]
+pub(super) struct Strip {
+    /// The shared dock metrics the strip, its hit slots and the warp read.
+    pub(super) metrics: DockMetrics,
+    /// Horizontal padding inside the middle plate.
+    pub(super) pad: f32,
+    /// Height of the strip element, and the hit band its slots own.
+    pub(super) height: f32,
+    /// Which slot painter the strip calls.
+    pub(super) slot: IslandSlot,
+}
+
+impl Strip {
+    /// The strip metrics for one island value and plate painter.
+    fn of(island: &IslandTokens, plate: IslandPlate) -> Self {
+        let tile = island.slot;
+        let slot = plate.slot();
+        let peak = match slot {
+            IslandSlot::Artwork => tile * tokens::BAR_ISLAND_PEAK_FACTOR,
+            IslandSlot::Indicator => tile,
+        };
+        Self {
+            metrics: DockMetrics {
+                tile,
+                artwork: island.icon,
+                artwork_radius: island.icon * tokens::BAR_DOCK_ARTWORK_RADIUS_FACTOR,
+                gap: island.app_gap,
+                pad: 0.0,
+                side_pad: 0.0,
+                floor_height: island.slot_height,
+                floor_radius: island.plate_radius,
+                separator_width: 0.0,
+                separator_height: 0.0,
+                separator_extra: 0.0,
+                dot_width: island.dot,
+                dot_height: island.dot,
+                dot_offset: 0.0,
+                peak,
+                influence: tile * tokens::BAR_ISLAND_INFLUENCE_FACTOR,
+            },
+            pad: plate.nav_pad(island),
+            height: match slot {
+                IslandSlot::Artwork => tokens::BAR_ISLAND_STRIP_HEIGHT,
+                IslandSlot::Indicator => island.middle_height,
+            },
+            slot,
+        }
+    }
+}
+
+/// The middle strip for the current state.
+pub(super) fn strip_of(state: &BarState) -> Strip {
+    Strip::of(&state.tokens().islands(), IslandPlate::of(state.theme))
+}
+
+/// How one Material nav slot draws its icon.
+///
+/// A real app icon is never tinted, so its artwork is drawn exactly as the
+/// platform extracted it. Only the neutral fallback glyph takes a token ink.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum SlotIcon {
+    /// The app's own extracted artwork.
+    Artwork,
+    /// The neutral glyph for an app with no extracted icon, in this ink.
+    Fallback(Color),
+}
+
+/// The icon an app gets in its Material slot.
+///
+/// The on-primary-container role is the foreground fallback ink, so the filled
+/// indicator's ink is used where the design intends it without tinting a real
+/// icon. A background app keeps the secondary ink on the plate.
+pub(super) fn slot_icon(
+    state: &BarState,
+    island: &IslandTokens,
+    bar: &BarTokens,
+    index: usize,
+    foreground: bool,
+) -> SlotIcon {
+    if state.apps.icon(index).is_some() {
+        return SlotIcon::Artwork;
+    }
+    SlotIcon::Fallback(if foreground {
+        island.indicator_ink
+    } else {
+        bar.text_secondary
+    })
 }
 
 /// The edge trigger left by the auto-hidden dock.
@@ -194,83 +389,93 @@ fn edge_trigger(display: Rect) -> El {
         })
 }
 
-/// One painted glass island plate at a display-local rectangle.
-fn plate(native_material: bool, rect: Rect, key: &'static str) -> El {
-    let mut island = el()
-        .absolute(rect.x, rect.y)
-        .w(rect.width)
-        .h(rect.height)
-        .radius(tokens::BAR_ISLAND_RADIUS.min(rect.height / 2.0))
-        .fill(tokens::BAR_DOCK_GLASS_BOTTOM)
-        .gradient(tokens::BAR_DOCK_GLASS_TOP, tokens::BAR_DOCK_GLASS_BOTTOM)
-        .border(tokens::BAR_ISLAND_RIM_WIDTH, tokens::BAR_ISLAND_RIM)
-        .box_shadow(tokens::BAR_ISLAND_SHADOW)
-        .clip_rounded(tokens::BAR_ISLAND_RADIUS)
-        .key(key)
-        .hit()
-        .on_press(|s: &mut BarState| {
-            s.menu = None;
-            s.flyout.close();
-        })
-        .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
-            s.menu = Some(MenuState {
-                x: press.x,
-                y: press.y,
-                app: None,
-            });
-            s.hovered = None;
-            s.flyout.close();
-        })
-        // One pixel of top light, clipped by the plate's continuous corners. It
-        // is the only inner chrome: no second outline, no corner glow.
-        .child(
-            el().absolute(0.0, 0.0)
-                .w_full()
-                .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
-                .gradient(
-                    tokens::BAR_ISLAND_HIGHLIGHT_TOP,
-                    tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
-                ),
-        );
-    if native_material {
-        island = island.system_material(SystemMaterial::Glass);
+/// What a press on an empty part of the plate does.
+#[derive(Clone, Copy)]
+pub(super) enum PlatePress {
+    /// Close the open popover, the iOS plate's measured behaviour.
+    Close,
+    /// Open Start, the Material left plate's behaviour.
+    Start,
+}
+
+/// One painted island plate at a display-local rectangle.
+///
+/// The shared frame and hit region stay here; the surface is the theme's
+/// painter. iOS keeps its measured glass plate, Material paints the flat tonal
+/// plate and never asks for a native material.
+fn plate(
+    island: &IslandTokens,
+    plate: IslandPlate,
+    native_material: bool,
+    rect: Rect,
+    key: &'static str,
+    action: PlatePress,
+) -> El {
+    match plate {
+        IslandPlate::Glass => ios::plate(island, native_material, rect, key),
+        IslandPlate::Tonal => material::plate(island, rect, key, action),
     }
-    island
 }
 
 /// The left and right islands.
 fn side_island(
     state: &BarState,
     bar: &BarTokens,
+    island: &IslandTokens,
+    painter: IslandPlate,
     native_material: bool,
     rect: Rect,
     kind: Kind,
 ) -> El {
-    let mut island = plate(
+    let action = match (painter, kind) {
+        (IslandPlate::Tonal, Kind::Left) => PlatePress::Start,
+        (IslandPlate::Glass, _) | (IslandPlate::Tonal, Kind::Right) => PlatePress::Close,
+    };
+    let mut body = plate(
+        island,
+        painter,
         native_material,
         rect,
         match kind {
             Kind::Left => "island-left",
             Kind::Right => "island-right",
         },
+        action,
     )
     .justify_center()
     .items_center();
-    match kind {
-        Kind::Left => {
+    match (kind, painter) {
+        (Kind::Left, IslandPlate::Glass) => {
             let anchor = rect;
-            island = island
-                .px(tokens::BAR_ISLAND_PAD)
+            body = body
+                .px(island.pad)
                 .child(start_target(state, bar, anchor))
                 .child(search_target(state, bar, anchor));
         }
-        Kind::Right => {
-            island = island
-                .px(tokens::BAR_ISLAND_PAD)
-                .child(tray_row(state, bar, rect));
+        (Kind::Left, IslandPlate::Tonal) => {
+            let anchor = rect;
+            let mut left = body
+                .px(island.pad)
+                .child(material::start(state, bar, anchor));
+            // The narrow fallback drops the field, so Start stands alone in the
+            // 112 pt plate and the search lives in the Start panel instead.
+            if rect.width >= tokens::M3E_ISLAND_LEFT_WIDTH {
+                left = left.child(material::search(state, bar, island, anchor));
+            }
+            body = left;
+        }
+        (Kind::Right, IslandPlate::Glass) => {
+            body = body
+                .px(island.pad)
+                .child(tray_row(state, bar, island, rect));
+        }
+        (Kind::Right, IslandPlate::Tonal) => {
+            body = body
+                .px(island.pad)
+                .child(material::tray(state, bar, island, rect));
         }
     }
-    island
+    body
 }
 
 /// The Start logo target: opens Openotch's own Start panel.
@@ -347,28 +552,22 @@ fn open_search(state: &mut BarState, anchor: Rect) {
 /// The targets share one 12 pt gap so the run reads as an even row rather than
 /// a set of clusters with runt gaps. The battery is a drawn fill, not a stock
 /// glyph, so its level is the real value.
-fn tray_row(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let mut tray = row()
         .key("island-tray")
-        .gap(tokens::BAR_ISLAND_TRAY_GAP)
+        .gap(island.tray_gap)
         .items_center()
         .justify_end();
     if state.is_primary {
         tray = tray
-            .child(status_target(state, bar, rect, Status::Wifi))
-            .child(status_target(state, bar, rect, Status::Bluetooth))
-            .child(status_target(state, bar, rect, Status::Volume))
-            .child(battery_target(state, bar, rect));
+            .child(status_target(state, bar, island, rect, Status::Wifi))
+            .child(status_target(state, bar, island, rect, Status::Bluetooth))
+            .child(status_target(state, bar, island, rect, Status::Volume))
+            .child(battery_target(state, bar, island, rect));
     }
-    tray.child(bell_target(state, bar, rect))
-        .child(
-            el().w(tokens::BAR_ISLAND_SEPARATOR_WIDTH)
-                .h(tokens::BAR_ISLAND_SEPARATOR_HEIGHT)
-                .key("island-separator")
-                .radius(tokens::BAR_ISLAND_SEPARATOR_WIDTH / 2.0)
-                .fill(bar.rim),
-        )
-        .child(clock_target(state, bar, rect))
+    tray.child(bell_target(state, bar, island, rect))
+        .child(ios::tray_separator(bar))
+        .child(clock_target(state, bar, island, rect))
 }
 
 /// One live status symbol.
@@ -380,7 +579,13 @@ enum Status {
 }
 
 /// A status symbol that opens the control centre with the real state.
-fn status_target(state: &BarState, bar: &BarTokens, rect: Rect, status: Status) -> El {
+fn status_target(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    rect: Rect,
+    status: Status,
+) -> El {
     let tray = &state.tray;
     let (key, label, glyph): (&'static str, String, El) = match status {
         Status::Wifi => {
@@ -424,14 +629,21 @@ fn status_target(state: &BarState, bar: &BarTokens, rect: Rect, status: Status) 
             )
         }
     };
-    tray_slot(bar, rect, key, label, glyph)
+    tray_slot(bar, island, rect, key, label, glyph)
 }
 
-/// One tray glyph in its even 24 x island-height hit target.
-fn tray_slot(bar: &BarTokens, rect: Rect, key: &'static str, label: String, glyph: El) -> El {
-    el().size(tokens::BAR_ISLAND_TRAY_TARGET, tokens::BAR_ISLAND_HEIGHT)
+/// One tray glyph in its even target-width by island-height hit target.
+fn tray_slot(
+    bar: &BarTokens,
+    island: &IslandTokens,
+    rect: Rect,
+    key: &'static str,
+    label: String,
+    glyph: El,
+) -> El {
+    el().size(island.tray_target, island.plate_height)
         .key(key)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(island.slot_radius)
         .center()
         .hit()
         .role("button")
@@ -447,10 +659,11 @@ fn tray_slot(bar: &BarTokens, rect: Rect, key: &'static str, label: String, glyp
 }
 
 /// The battery and its real fill level; the bolt appears only while charging.
-fn battery_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+fn battery_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let label = state.tray.battery_label();
     tray_slot(
         bar,
+        island,
         rect,
         "island-battery",
         label,
@@ -505,13 +718,13 @@ fn battery_glyph(state: &BarState, bar: &BarTokens) -> El {
 }
 
 /// The bell with its unread badge.
-fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+fn bell_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let unread = state.tray.unread_notifications();
     let available = state.tray.notifications.access == NotificationAccess::Allowed;
     let mut target = el()
-        .size(tokens::BAR_ISLAND_TRAY_TARGET, tokens::BAR_ISLAND_HEIGHT)
+        .size(island.tray_target, island.plate_height)
         .key("island-bell")
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(island.slot_radius)
         .center()
         .hit()
         .role("button")
@@ -541,7 +754,7 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
                 .radius(tokens::BAR_UNREAD_BADGE / 2.0)
                 .fill(tokens::ACCENT_RED)
                 .absolute(
-                    tokens::BAR_ISLAND_TRAY_TARGET - tokens::BAR_UNREAD_BADGE
+                    island.tray_target - tokens::BAR_UNREAD_BADGE
                         + tokens::BAR_UNREAD_BADGE_OVERHANG,
                     -tokens::BAR_UNREAD_BADGE_OVERHANG,
                 )
@@ -557,13 +770,13 @@ fn bell_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
 }
 
 /// The clock and date; a press opens the calendar panel.
-fn clock_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
+fn clock_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
     col()
-        .h(tokens::BAR_ISLAND_HEIGHT)
-        .w(tokens::BAR_ISLAND_CLOCK_WIDTH)
+        .h(island.plate_height)
+        .w(island.clock_width)
         .key("island-clock")
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(island.slot_radius)
         .fill(if open { bar.hover } else { tokens::TRANSPARENT })
         .justify_center()
         .items_end()
@@ -578,12 +791,12 @@ fn clock_target(state: &BarState, bar: &BarTokens, rect: Rect) -> El {
         .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Calendar, rect))
         .child(
             text(state.clock_ampm.clone())
-                .font(tokens::BAR_ISLAND_CLOCK_TIME_TEXT)
+                .font(island.clock_text)
                 .color(bar.text),
         )
         .child(
             text(compact_date(&state.date_label))
-                .font(tokens::BAR_ISLAND_CLOCK_DATE_TEXT)
+                .font(island.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
         )
@@ -618,42 +831,16 @@ fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
 }
 
-/// The measured magnification ruler for the middle island.
-///
-/// The reference curve is Apple's expired Dock cosine-at-tile-edges falloff;
-/// the warped-ruler edge map is its sine integral, so every painted edge stays
-/// shared and the peak is exactly `BAR_ISLAND_PEAK_FACTOR` under the pointer.
-pub(super) fn middle_dock_metrics() -> DockMetrics {
-    let tile = tokens::BAR_ISLAND_TILE;
-    DockMetrics {
-        tile,
-        artwork: tokens::BAR_ISLAND_ICON,
-        artwork_radius: tokens::BAR_ISLAND_ICON * tokens::BAR_DOCK_ARTWORK_RADIUS_FACTOR,
-        gap: tokens::BAR_ISLAND_APP_GAP,
-        pad: 0.0,
-        side_pad: 0.0,
-        floor_height: tokens::BAR_ISLAND_STRIP_HEIGHT,
-        floor_radius: tokens::BAR_ISLAND_RADIUS,
-        separator_width: 0.0,
-        separator_height: 0.0,
-        separator_extra: 0.0,
-        dot_width: tokens::BAR_ISLAND_DOT,
-        dot_height: tokens::BAR_ISLAND_DOT,
-        dot_offset: 0.0,
-        peak: tile * tokens::BAR_ISLAND_PEAK_FACTOR,
-        influence: tile * tokens::BAR_ISLAND_INFLUENCE_FACTOR,
-    }
-}
-
 /// The strip-local pointer x for the centre of one visible slot.
 ///
 /// `pointer_x` is measured inside the strip element, which is the resting run
 /// plus the magnification margin on both sides, so a slot's centre carries that
 /// margin. The warp is odd about the pointer, so a tile whose resting centre is
 /// under the pointer paints back on that same centre.
-pub(super) fn middle_slot_pointer(index: usize, visible_len: usize) -> f32 {
-    let metrics = middle_dock_metrics();
-    let margin = dock_overflow_margin(&metrics);
+pub(super) fn middle_slot_pointer(state: &BarState, index: usize, visible_len: usize) -> f32 {
+    let strip = strip_of(state);
+    let metrics = &strip.metrics;
+    let margin = dock_overflow_margin(metrics);
     let slot = index.min(visible_len.saturating_sub(1));
     margin + slot as f32 * (metrics.tile + metrics.gap) + metrics.tile / 2.0
 }
@@ -664,19 +851,32 @@ pub(super) fn middle_slot_pointer(index: usize, visible_len: usize) -> f32 {
 /// centre carries the magnification margin, so this is exactly the coordinate a
 /// pointer would need to sit on that slot with no warp applied. A popover
 /// anchored here lands on the icon rather than on the island's centre.
-pub(super) fn middle_slot_center(middle: Rect, index: usize, visible_len: usize) -> f32 {
-    middle_strip_origin(middle, visible_len) + middle_slot_pointer(index, visible_len)
+pub(super) fn middle_slot_center(
+    state: &BarState,
+    middle: Rect,
+    index: usize,
+    visible_len: usize,
+) -> f32 {
+    let island = state.tokens().islands();
+    let strip = Strip::of(&island, IslandPlate::of(state.theme));
+    let capacity = app_capacity(&strip, &island, middle.width);
+    middle_strip_origin(&strip, middle, visible_len, capacity)
+        + middle_slot_pointer(state, index, visible_len)
 }
 
 /// The visible slot under a strip-local pointer, with its painted centre.
-pub(super) fn middle_pointer_slot(pointer_x: f32, visible_len: usize) -> Option<(usize, f32)> {
-    let metrics = middle_dock_metrics();
-    let margin = dock_overflow_margin(&metrics);
+pub(super) fn middle_pointer_slot(
+    strip: &Strip,
+    pointer_x: f32,
+    visible_len: usize,
+) -> Option<(usize, f32)> {
+    let metrics = &strip.metrics;
+    let margin = dock_overflow_margin(metrics);
     let content = pointer_x - margin;
     let mut rest = 0.0;
     for slot in 0..visible_len {
-        let left = dock_edge(&metrics, rest, content);
-        let width = dock_span(rest - content, rest + metrics.tile - content, &metrics);
+        let left = dock_edge(metrics, rest, content);
+        let width = dock_span(rest - content, rest + metrics.tile - content, metrics);
         if content >= left && content < left + width {
             return Some((slot, left + width / 2.0 + margin));
         }
@@ -686,19 +886,24 @@ pub(super) fn middle_pointer_slot(pointer_x: f32, visible_len: usize) -> Option<
 }
 
 /// The island-local x of the painted peak's centre, when the pointer is on the strip.
-fn middle_peak_center(state: &BarState, middle: Rect) -> Option<f32> {
+fn middle_peak_center(
+    state: &BarState,
+    island: &IslandTokens,
+    strip: &Strip,
+    middle: Rect,
+) -> Option<f32> {
     // Reduced motion paints the strip at rest, so there is no peak to anchor to.
     if state.reduce_motion {
         return None;
     }
     let pointer = state.pointer_x?;
-    let capacity = app_capacity(middle.width);
+    let capacity = app_capacity(strip, island, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
     if visible.is_empty() {
         return None;
     }
-    let (_, centre) = middle_pointer_slot(pointer, visible.len())?;
-    Some(middle_strip_origin(middle, visible.len()) + centre)
+    let (_, centre) = middle_pointer_slot(strip, pointer, visible.len())?;
+    Some(middle_strip_origin(strip, middle, visible.len(), capacity) + centre)
 }
 
 /// The island-local y of the top of the magnified artwork.
@@ -706,9 +911,9 @@ fn middle_peak_center(state: &BarState, middle: Rect) -> Option<f32> {
 /// The peak tile is bottom-aligned with the plate and its artwork keeps the
 /// resting bottom inset, so the artwork top is the plate bottom minus half the
 /// scaled resting tile plus artwork.
-fn middle_peak_artwork_top(middle: Rect) -> f32 {
-    let metrics = middle_dock_metrics();
-    let painted = dock_peak_width(&metrics);
+fn middle_peak_artwork_top(strip: &Strip, middle: Rect) -> f32 {
+    let metrics = &strip.metrics;
+    let painted = dock_peak_width(metrics);
     let scale = if metrics.tile > 0.0 {
         painted / metrics.tile
     } else {
@@ -718,37 +923,60 @@ fn middle_peak_artwork_top(middle: Rect) -> f32 {
 }
 
 /// The island-local x of the strip's left edge.
-fn middle_strip_origin(middle: Rect, visible_len: usize) -> f32 {
-    let metrics = middle_dock_metrics();
-    let margin = dock_overflow_margin(&metrics);
-    let rest =
-        visible_len as f32 * metrics.tile + visible_len.saturating_sub(1) as f32 * metrics.gap;
-    let strip = rest + margin * 2.0;
-    let inner = (middle.width - tokens::BAR_ISLAND_PAD * 2.0).max(0.0);
-    middle.x + tokens::BAR_ISLAND_PAD + (inner - strip) / 2.0
+///
+/// The iOS run centres its measured warped band, whose overflow tile sits
+/// outside the hit strip. The Material grid centres every painted slot,
+/// including the overflow slot, so its padding stays symmetric.
+fn middle_strip_origin(strip: &Strip, middle: Rect, visible_len: usize, capacity: usize) -> f32 {
+    let metrics = &strip.metrics;
+    let margin = dock_overflow_margin(metrics);
+    let painted = if visible_len > capacity {
+        capacity.saturating_sub(1).max(1)
+    } else {
+        visible_len
+    };
+    let rest = painted as f32 * metrics.tile + painted.saturating_sub(1) as f32 * metrics.gap;
+    let mut band = rest + margin * 2.0;
+    if strip.slot == IslandSlot::Indicator && visible_len > capacity {
+        band += metrics.gap + metrics.tile;
+    }
+    let inner = (middle.width - strip.pad * 2.0).max(0.0);
+    middle.x + strip.pad + (inner - band) / 2.0
 }
 
 /// The app name above the magnified peak tile while the pointer is over the strip.
-fn magnify_label(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
+///
+/// The Material indicator slot has no magnified peak, so it never shows the
+/// name label; the preview still anchors on its hovered slot.
+fn magnify_label(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    strip: &Strip,
+    middle: Rect,
+) -> Option<El> {
+    if strip.slot == IslandSlot::Indicator {
+        return None;
+    }
     let pointer = state.pointer_x?;
     if state.reduce_motion || state.drag.is_some() || state.flyout.is_open() || state.menu.is_some()
     {
         return None;
     }
-    let capacity = app_capacity(middle.width);
+    let capacity = app_capacity(strip, island, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
     if visible.is_empty() {
         return None;
     }
-    let (slot, _) = middle_pointer_slot(pointer, visible.len())?;
+    let (slot, _) = middle_pointer_slot(strip, pointer, visible.len())?;
     let index = *visible.get(slot)?;
     let app = entry(state, index)?;
     let width = tokens::BAR_DOCK_LABEL_WIDTH;
-    let centre = middle_peak_center(state, middle)?;
+    let centre = middle_peak_center(state, island, strip, middle)?;
     let x = (centre - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
     // Sit 8 pt above the magnified artwork, not above the plate: the preview's
     // caret then points at this label's centre with no overlap.
-    let y = middle_peak_artwork_top(middle)
+    let y = middle_peak_artwork_top(strip, middle)
         - tokens::BAR_PANEL_ANCHOR_GAP
         - tokens::BAR_DOCK_LABEL_HEIGHT;
     Some(
@@ -767,24 +995,39 @@ fn magnify_label(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> 
 }
 
 /// The middle app island.
-fn middle_island(state: &BarState, bar: &BarTokens, native_material: bool, rect: Rect) -> El {
-    let island = plate(native_material, rect, "island-middle")
-        .px(tokens::BAR_ISLAND_PAD)
-        .justify_center()
-        .items_center();
+fn middle_island(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    painter: IslandPlate,
+    strip: &Strip,
+    native_material: bool,
+    rect: Rect,
+) -> El {
+    let body = plate(
+        island,
+        painter,
+        native_material,
+        rect,
+        "island-middle",
+        PlatePress::Close,
+    )
+    .px(strip.pad)
+    .justify_center()
+    .items_center();
     let order = state.apps.ordered();
     if order.is_empty() {
-        return island.child(
+        return body.child(
             text(super::view::roster_note(state))
                 .font(bar.label_text)
                 .color(bar.text_secondary)
                 .truncate(),
         );
     }
-    let capacity = app_capacity(rect.width);
+    let capacity = app_capacity(strip, island, rect.width);
     let (visible, overflow) = split_order(order, capacity);
-    let strip = app_strip(state, bar, rect, &visible, !overflow.is_empty());
-    island.child(strip)
+    let apps = app_strip(state, bar, island, strip, &visible, !overflow.is_empty());
+    body.child(apps)
 }
 
 /// The reorder feedback above the app island while a drag is in flight.
@@ -825,39 +1068,45 @@ fn split_order(order: Vec<usize>, capacity: usize) -> (Vec<usize>, Vec<usize>) {
 }
 
 /// How many tiles fit in the middle island after the magnification margin.
-fn app_capacity(width: f32) -> usize {
-    let metrics = middle_dock_metrics();
-    let margin = dock_overflow_margin(&metrics);
-    let inner =
-        (width - tokens::BAR_ISLAND_PAD * 2.0 - margin * 2.0 + tokens::BAR_ISLAND_APP_GAP).max(0.0);
-    let pitch = tokens::BAR_ISLAND_TILE + tokens::BAR_ISLAND_APP_GAP;
+fn app_capacity(strip: &Strip, island: &IslandTokens, width: f32) -> usize {
+    let metrics = &strip.metrics;
+    let margin = dock_overflow_margin(metrics);
+    let inner = (width - strip.pad * 2.0 - margin * 2.0 + metrics.gap).max(0.0);
+    let pitch = metrics.tile + metrics.gap;
     if pitch <= 0.0 {
         return 1;
     }
     // The warped peak lands a fraction of a point inside its resting pitch, so
     // a roster that exactly fills the island keeps every tile instead of
     // spilling one into the overflow tile on a rounding error.
-    ((inner / pitch + 0.01).floor() as usize).clamp(
-        1,
-        tokens::BAR_ISLAND_APP_CAPACITY.min(tokens::BAR_APP_CAPACITY_MAX),
-    )
+    ((inner / pitch + 0.01).floor() as usize)
+        .clamp(1, island.capacity.min(tokens::BAR_APP_CAPACITY_MAX))
 }
 
-/// The app strip: one hit region, paint-only magnifying icons.
+/// The app strip: one hit region, paint-only tiles.
 fn app_strip(
     state: &BarState,
     bar: &BarTokens,
-    _rect: Rect,
+    island: &IslandTokens,
+    strip: &Strip,
     visible: &[usize],
     overflow: bool,
 ) -> El {
-    let metrics = middle_dock_metrics();
+    let metrics = strip.metrics;
     let tile = metrics.tile;
     let gap = metrics.gap;
     let rest_width = visible.len() as f32 * tile + visible.len().saturating_sub(1) as f32 * gap;
     let margin = dock_overflow_margin(&metrics);
-    let strip_width = rest_width + margin * 2.0;
-    let strip_height = tokens::BAR_ISLAND_STRIP_HEIGHT;
+    // The Material grid owns every painted slot, so its strip (and its hit
+    // band) includes the overflow slot and stays symmetric in the plate. The
+    // iOS run keeps its measured band: its overflow tile sits beside it.
+    let overflow_extra = if overflow && strip.slot == IslandSlot::Indicator {
+        gap + tile
+    } else {
+        0.0
+    };
+    let strip_width = rest_width + margin * 2.0 + overflow_extra;
+    let strip_height = strip.height;
     let pointer = if state.reduce_motion {
         None
     } else {
@@ -880,7 +1129,17 @@ fn app_strip(
     for (slot, &index) in visible.iter().enumerate() {
         let width = width_of(rest, tile);
         if let Some(app) = entry(state, index) {
-            tiles = tiles.child(app_tile(state, bar, &metrics, slot, index, app, width));
+            // One dispatch per slot: the painter is chosen once for the whole
+            // strip, so the hit spans, drag and press never see a theme match.
+            let tile_el = match strip.slot {
+                IslandSlot::Artwork => {
+                    ios::app_tile(state, bar, island, &metrics, slot, index, app, width)
+                }
+                IslandSlot::Indicator => {
+                    material::slot(state, bar, island, &metrics, slot, index, app, width)
+                }
+            };
+            tiles = tiles.child(tile_el);
         }
         let left = edge(rest);
         slots.push(DockSlot {
@@ -903,7 +1162,7 @@ fn app_strip(
         total += gap_width;
         rest += gap;
         let width = width_of(rest, tile);
-        tiles = tiles.child(overflow_tile(state, bar, width));
+        tiles = tiles.child(overflow_tile(state, bar, island, strip, width));
         total += width;
     }
 
@@ -1024,97 +1283,52 @@ fn app_strip(
         .child(hit)
 }
 
-/// One paint-only app tile: artwork, a mono running dot and foreground rim.
-fn app_tile(
+/// The overflow tile that opens the rest of a long roster.
+///
+/// iOS scales its three measured dots with the magnified slot; Material draws
+/// the 24 pt MORE mark in a static 56 pt slot with no running dot.
+fn overflow_tile(
     state: &BarState,
     bar: &BarTokens,
-    metrics: &DockMetrics,
-    slot: usize,
-    index: usize,
-    app: &AppEntry,
+    island: &IslandTokens,
+    strip: &Strip,
     width: f32,
 ) -> El {
-    let scale = if metrics.tile > 0.0 {
-        width / metrics.tile
-    } else {
-        1.0
-    };
-    let artwork_size = metrics.artwork * scale;
-    let artwork_radius = metrics.artwork_radius * scale;
-    let bottom_inset = (metrics.tile - metrics.artwork) / 2.0 * scale;
-    let artwork_top = (width - bottom_inset - artwork_size).max(0.0);
-    let dot_top = (width - tokens::BAR_ISLAND_DOT_INSET - tokens::BAR_ISLAND_DOT).max(0.0);
-
-    let artwork = el()
-        .size(artwork_size, artwork_size)
-        .radius(artwork_radius)
-        .continuous_corners()
-        .absolute((width - artwork_size) / 2.0, artwork_top)
-        .center()
-        .child(super::view::program_icon_sized(
-            state,
-            index,
-            app,
-            bar,
-            artwork_size,
-        ));
-
-    let mut tile = el()
-        .w(width)
-        .h(width)
-        .key(format!("island-app-{slot}"))
-        .role("button")
-        .label(app_label(app))
-        .help(app_label(app))
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS * scale)
-        .child(artwork);
-    if app.running || app.foreground {
-        tile = tile.child(
-            el().w(tokens::BAR_ISLAND_DOT)
-                .h(tokens::BAR_ISLAND_DOT)
-                .radius(tokens::BAR_ISLAND_DOT / 2.0)
-                .fill(tokens::BAR_DOCK_DOT)
-                .absolute((width - tokens::BAR_ISLAND_DOT) / 2.0, dot_top),
-        );
-    }
-    if app.foreground {
-        // Selection is a quiet accent ring; hover adds no ring at all, so two
-        // apps can never both read as selected.
-        tile = tile.border(
-            tokens::BAR_ISLAND_SELECTION_RING,
-            bar.accent.alpha(tokens::BAR_ISLAND_SELECTION_ALPHA),
-        );
-    }
-    tile
-}
-
-/// The overflow tile that opens the rest of a long roster.
-fn overflow_tile(state: &BarState, bar: &BarTokens, width: f32) -> El {
     let open = matches!(state.flyout, FlyoutState::Overflow { .. });
     let scale = if tokens::BAR_ISLAND_TILE > 0.0 {
         width / tokens::BAR_ISLAND_TILE
     } else {
         1.0
     };
-    let dot = tokens::BAR_ISLAND_OVERFLOW_DOT * scale;
-    let ink = if open { bar.accent } else { bar.text_secondary };
-    let mut dots = row()
-        .gap(tokens::BAR_ISLAND_OVERFLOW_GAP * scale)
-        .items_center();
-    for _ in 0..3 {
-        dots = dots.child(el().size(dot, dot).radius(dot / 2.0).fill(ink));
-    }
+    let (mark, radius, hover) = match strip.slot {
+        IslandSlot::Artwork => {
+            let dot = tokens::BAR_ISLAND_OVERFLOW_DOT * scale;
+            let ink = if open { bar.accent } else { bar.text_secondary };
+            let mut dots = row()
+                .gap(tokens::BAR_ISLAND_OVERFLOW_GAP * scale)
+                .items_center();
+            for _ in 0..3 {
+                dots = dots.child(el().size(dot, dot).radius(dot / 2.0).fill(ink));
+            }
+            (dots, tokens::BAR_ISLAND_TILE_RADIUS * scale, bar.hover)
+        }
+        IslandSlot::Indicator => (
+            material::overflow(bar),
+            island.slot_radius,
+            material::hover(),
+        ),
+    };
     el().w(width)
         .h(width)
         .key("island-overflow")
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS * scale)
+        .radius(radius)
         .center()
         .hit()
         .role("button")
         .label_static("More apps")
         .help("More apps")
         .focusable(true)
-        .hover(bar.hover)
+        .hover(hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
@@ -1122,7 +1336,7 @@ fn overflow_tile(state: &BarState, bar: &BarTokens, width: f32) -> El {
             let anchor = frame(s).middle;
             open_panel(s, FlyoutKind::Overflow, anchor);
         })
-        .child(dots)
+        .child(mark)
 }
 
 /// Open the app jump menu at the press point.
@@ -1148,10 +1362,18 @@ fn app_name(state: &BarState, id: &AppId) -> String {
 }
 
 /// The open flyout panel, placed above its island.
-fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) -> Option<El> {
+fn panel(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    plate: IslandPlate,
+    strip: &Strip,
+    frame: &IslandFrame,
+    display: Rect,
+) -> Option<El> {
     let kind = state.flyout.kind()?;
     let anchor = state.flyout.anchor()?;
-    let (width, height) = panel_size(state, kind, frame);
+    let (width, height) = panel_size(state, island, strip, kind, frame);
     // Keep every panel a margin inside the display so its rim is never cut by
     // the screenshot or the overlay edge.
     let inset = tokens::BAR_ISLAND_MARGIN;
@@ -1179,7 +1401,7 @@ fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) 
             size.height,
         ),
         FlyoutKind::Spotlight => Rect::new(
-            search_field_left(anchor).clamp(
+            search_field_left(anchor, plate).clamp(
                 safe_display.x,
                 (safe_display.right() - size.width).max(safe_display.x),
             ),
@@ -1195,14 +1417,20 @@ fn panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame, display: Rect) 
         FlyoutKind::QuickSettings => super::control_centre::control_centre(state, bar, size.width),
         FlyoutKind::Notifications => notifications_panel(state, bar),
         FlyoutKind::Calendar => calendar_panel(state, bar),
-        FlyoutKind::Overflow => overflow_panel(state, bar, frame),
+        FlyoutKind::Overflow => overflow_panel(state, bar, island, strip, frame),
         FlyoutKind::Clipboard => return None,
     };
     Some(panel_shell(bar, placed, kind, body))
 }
 
 /// The measured panel size for one flyout.
-fn panel_size(state: &BarState, kind: FlyoutKind, frame: &IslandFrame) -> (f32, f32) {
+fn panel_size(
+    state: &BarState,
+    island: &IslandTokens,
+    strip: &Strip,
+    kind: FlyoutKind,
+    frame: &IslandFrame,
+) -> (f32, f32) {
     match kind {
         FlyoutKind::Start => (tokens::BAR_PANEL_START_WIDTH, start_panel_height(state)),
         FlyoutKind::Clipboard => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_HEIGHT),
@@ -1254,7 +1482,7 @@ fn panel_size(state: &BarState, kind: FlyoutKind, frame: &IslandFrame) -> (f32, 
             tokens::BAR_PANEL_CALENDAR_HEIGHT,
         ),
         FlyoutKind::Overflow => {
-            let capacity = app_capacity(frame.middle.width);
+            let capacity = app_capacity(strip, island, frame.middle.width);
             let (_, overflow) = split_order(state.apps.ordered(), capacity);
             let (visible, more) = overflow_plan(overflow.len());
             let pitch = tokens::BAR_PANEL_ROW_HEIGHT + tokens::BAR_PANEL_GAP;
@@ -1317,7 +1545,9 @@ fn overflow_plan(count: usize) -> (usize, usize) {
 /// a long roster grows toward the 600 pt design height.
 fn start_panel_height(state: &BarState) -> f32 {
     let query = state.search_text.trim();
-    let list_rows = |count: usize| {
+    // A grid page lays its rows out in two columns; a query result page is one
+    // single-column list, so it must not halve its row count.
+    let grid_rows = |count: usize| {
         if count == 0 {
             tokens::BAR_PANEL_EMPTY_HEIGHT
         } else {
@@ -1326,10 +1556,18 @@ fn start_panel_height(state: &BarState) -> f32 {
                 + rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
         }
     };
+    let list_rows = |count: usize| {
+        if count == 0 {
+            tokens::BAR_PANEL_EMPTY_HEIGHT
+        } else {
+            count as f32 * tokens::BAR_PANEL_ROW_HEIGHT
+                + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
+        }
+    };
     let body = if !query.is_empty() {
         list_rows(state.apps.search(query).len())
     } else if state.start_page == StartPage::All {
-        list_rows(state.apps.search("").len())
+        grid_rows(state.apps.search("").len())
     } else {
         let pinned_rows = state
             .apps
@@ -1363,8 +1601,20 @@ fn start_panel_height(state: &BarState) -> f32 {
 }
 
 /// The search field's left edge inside the left island.
-fn search_field_left(island: Rect) -> f32 {
-    island.x + tokens::BAR_ISLAND_PAD + tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_GAP
+///
+/// iOS places its field after the 40 pt Start target; Material after its 48 pt
+/// target on the 8 pt Start-to-field gap, so the Search panel lands on the real
+/// field in either theme.
+fn search_field_left(island: Rect, plate: IslandPlate) -> f32 {
+    let offset = match plate {
+        IslandPlate::Glass => {
+            tokens::BAR_ISLAND_PAD + tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_GAP
+        }
+        IslandPlate::Tonal => {
+            tokens::M3E_ISLAND_PAD + tokens::M3E_ICON_BUTTON + tokens::BAR_PANEL_GAP
+        }
+    };
+    island.x + offset
 }
 
 /// The shared painted panel shell.
@@ -1739,8 +1989,14 @@ fn empty_note(bar: &BarTokens, note: String) -> El {
 }
 
 /// The overflow panel: the apps that did not fit the middle island.
-fn overflow_panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame) -> El {
-    let capacity = app_capacity(frame.middle.width);
+fn overflow_panel(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    strip: &Strip,
+    frame: &IslandFrame,
+) -> El {
+    let capacity = app_capacity(strip, island, frame.middle.width);
     let (_, overflow) = split_order(state.apps.ordered(), capacity);
     let (visible, more) = overflow_plan(overflow.len());
     let mut list = col()
@@ -1782,7 +2038,13 @@ fn overflow_panel(state: &BarState, bar: &BarTokens, frame: &IslandFrame) -> El 
 }
 
 /// The app's labelled window preview, anchored above its hovered tile.
-fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
+fn preview(
+    state: &BarState,
+    bar: &BarTokens,
+    island: &IslandTokens,
+    strip: &Strip,
+    middle: Rect,
+) -> Option<El> {
     if state.menu.is_some() || state.flyout.is_open() {
         return None;
     }
@@ -1797,18 +2059,19 @@ fn preview(state: &BarState, bar: &BarTokens, middle: Rect) -> Option<El> {
         + body;
     let width = tokens::BAR_PREVIEW_WIDTH;
     // Anchor on the hovered tile's painted centre, not the display centre.
-    let capacity = app_capacity(middle.width);
+    let capacity = app_capacity(strip, island, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
     let slot = visible.iter().position(|&candidate| candidate == index);
-    let centre = middle_peak_center(state, middle).unwrap_or_else(|| {
+    let centre = middle_peak_center(state, island, strip, middle).unwrap_or_else(|| {
         slot.map_or(middle.center_x(), |slot| {
-            middle_strip_origin(middle, visible.len()) + middle_slot_pointer(slot, visible.len())
+            middle_strip_origin(strip, middle, visible.len(), capacity)
+                + middle_slot_pointer(state, slot, visible.len())
         })
     });
     let x = (centre - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
     // The label sits 8 pt above the magnified artwork; the preview stacks 8 pt
     // above the label so the caret lands on the label centre with no overlap.
-    let label_y = middle_peak_artwork_top(middle)
+    let label_y = middle_peak_artwork_top(strip, middle)
         - tokens::BAR_PANEL_ANCHOR_GAP
         - tokens::BAR_DOCK_LABEL_HEIGHT;
     let y = (label_y - tokens::BAR_PANEL_ANCHOR_GAP - height).max(0.0);

@@ -1149,6 +1149,35 @@ pub const MATERIAL_STATE_PRESSED: f32 = 0.10;
 /// Material dragged state layer.
 pub const MATERIAL_STATE_DRAGGED: f32 = 0.16;
 
+/// The Material island plate: the measured low container `#0F2123`.
+///
+/// A plate is the lowest tonal step, so a floating island never out-shines the
+/// panel that opens from it.
+pub const MATERIAL_SURFACE_CONTAINER_LOW: Color = MATERIAL_CONTAINER_LOW;
+
+/// The Material panel surface: the measured container `#152124`.
+pub const MATERIAL_SURFACE_CONTAINER: Color = MATERIAL_CONTAINER;
+
+/// A field, an off control tile, a menu or the preview card: `#182224`.
+pub const MATERIAL_SURFACE_CONTAINER_HIGH: Color = MATERIAL_CONTAINER_HOVER;
+
+/// The filled on-state and the active nav indicator: the measured on-primary
+/// role `#004850`.
+///
+/// The pair carries [`MATERIAL_ON_PRIMARY_CONTAINER`] ink so a selected control
+/// reads as a tonal fill, never as a border.
+pub const MATERIAL_PRIMARY_CONTAINER: Color = MATERIAL_ON_PRIMARY;
+
+/// The glyph and label ink on [`MATERIAL_PRIMARY_CONTAINER`]: the measured
+/// fixed primary `#A9ECF0`.
+pub const MATERIAL_ON_PRIMARY_CONTAINER: Color = MATERIAL_PRIMARY_FIXED;
+
+/// The disabled ink alpha: the on-surface role at 38%.
+pub const MATERIAL_STATE_DISABLED: f32 = 0.38;
+
+/// The disabled container alpha: the on-surface role at 12%.
+pub const MATERIAL_STATE_DISABLED_CONTAINER: f32 = 0.12;
+
 /// The Material primary text and outline: the measured inverse surface
 /// `#DBDEDB`.
 pub const MATERIAL_TEXT: Color = MATERIAL_INVERSE_SURFACE;
@@ -2217,8 +2246,6 @@ pub const BAR_PANEL_SEARCH_MIN_HEIGHT: f32 = 160.0;
 pub const BAR_PANEL_SEARCH_MAX_HEIGHT: f32 = 420.0;
 /// Width of the control-centre panel.
 pub const BAR_PANEL_CONTROL_WIDTH: f32 = 380.0;
-/// Height of the control-centre panel.
-pub const BAR_PANEL_CONTROL_HEIGHT: f32 = 470.0;
 /// Width of the notification panel.
 pub const BAR_PANEL_NOTIFICATIONS_WIDTH: f32 = 380.0;
 /// Smallest notification panel height.
@@ -2467,12 +2494,282 @@ pub const BAR_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0);
 /// Nothing bar label: 9 pt mono at 500 weight.
 pub const BAR_NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
-/// Material 3 Expressive spatial spring, fast (response 0.35, damping 0.82).
-pub const M3E_SPATIAL_FAST: Spring = Spring::new(0.35, 0.18);
-/// Material 3 Expressive spatial spring, default (response 0.5, damping 0.86).
-pub const M3E_SPATIAL_DEFAULT: Spring = Spring::new(0.5, 0.14);
-/// Material 3 Expressive effects spring (response 0.15, damping 1.0).
-pub const M3E_EFFECTS_FAST: Spring = Spring::new(0.15, 0.0);
+// ---------------------------------------------------------------------------
+// Material 3 Expressive: shapes, islands, panels, type and motion
+// ---------------------------------------------------------------------------
+
+/// M3 medium shape, 12 pt: list rows, fields and control tiles.
+pub const M3E_SHAPE_MD: f32 = 12.0;
+/// M3 large shape, 16 pt: the 56 pt island plates.
+pub const M3E_SHAPE_LG: f32 = 16.0;
+/// M3 extra-large shape, 28 pt: every floating panel.
+pub const M3E_SHAPE_XL: f32 = 28.0;
+
+// Island geometry. All three plates share one baseline: display bottom minus
+// the margin minus the plate height.
+
+/// Height of all three island plates.
+pub const M3E_ISLAND_HEIGHT: f32 = 56.0;
+/// Inner padding of every island plate.
+pub const M3E_ISLAND_PAD: f32 = 4.0;
+/// Gap between two plates, and between the status row and the clock.
+pub const M3E_ISLAND_SPACE: f32 = 12.0;
+/// Width of the left Start/search plate.
+pub const M3E_ISLAND_LEFT_WIDTH: f32 = 300.0;
+/// Width of the left plate when the display drops its search field: Start only.
+pub const M3E_ISLAND_LEFT_NARROW: f32 = 112.0;
+/// Width of the right tray/clock plate on the primary display.
+pub const M3E_ISLAND_RIGHT_WIDTH: f32 = 312.0;
+/// Width of the right plate on a secondary display: bell plus clock only.
+pub const M3E_ISLAND_RIGHT_SECONDARY: f32 = 180.0;
+/// Display width at which the full three-plate layout fits.
+///
+/// The full left plate, the full right plate, both 12 pt gaps and the narrowest
+/// middle plate. A display at least this wide draws the full-width plates; a
+/// narrower one uses the narrow plates so the three never overlap.
+pub const M3E_ISLAND_FULL_DISPLAY: f32 =
+    M3E_ISLAND_LEFT_WIDTH + M3E_ISLAND_RIGHT_WIDTH + M3E_ISLAND_SPACE * 2.0 + M3E_MIDDLE_MIN;
+/// Display width below which the narrow layout drops its search field and app
+/// plate.
+///
+/// The narrow left plate, the secondary right plate, both 12 pt gaps and the
+/// narrowest middle plate. Between this and [`M3E_ISLAND_FULL_DISPLAY`] the
+/// narrow plates keep the middle; below it the middle is dropped and the two
+/// side plates fit with one gap (320 pt exactly).
+pub const M3E_ISLAND_NARROW_DISPLAY: f32 =
+    M3E_ISLAND_LEFT_NARROW + M3E_ISLAND_RIGHT_SECONDARY + M3E_ISLAND_SPACE * 2.0 + M3E_MIDDLE_MIN;
+/// A square icon target: the Start button.
+pub const M3E_ICON_BUTTON: f32 = 48.0;
+/// The glyph inside every island target.
+pub const M3E_ICON: f32 = 24.0;
+/// The island and panel field height.
+pub const M3E_FIELD_HEIGHT: f32 = 48.0;
+/// The island search field width.
+pub const M3E_SEARCH_WIDTH: f32 = 236.0;
+/// Horizontal padding of the app plate around the nav slots.
+pub const M3E_NAV_PAD: f32 = 8.0;
+/// One nav slot: the paint and hit box of an app.
+pub const M3E_NAV_ITEM: f32 = 56.0;
+/// Width of the active nav indicator.
+pub const M3E_NAV_INDICATOR_W: f32 = 56.0;
+/// Height of the active nav indicator: 32, so a 16 pt radius is a full pill.
+pub const M3E_NAV_INDICATOR_H: f32 = 32.0;
+/// Gap between nav slots.
+pub const M3E_NAV_GAP: f32 = 4.0;
+/// Diameter of the running-state dot.
+pub const M3E_STATE_DOT: f32 = 4.0;
+/// The running dot's bottom inset inside its slot.
+pub const M3E_STATE_DOT_INSET: f32 = 6.0;
+/// Narrowest middle plate: one slot plus both pads.
+pub const M3E_MIDDLE_MIN: f32 = 72.0;
+/// Widest middle plate before the roster overflows.
+pub const M3E_MIDDLE_MAX: f32 = 560.0;
+/// Apps drawn in the middle plate before the overflow slot appears.
+pub const M3E_APP_CAPACITY: usize = 9;
+/// The tray target: a 40 pt square hit box around a 24 pt glyph.
+pub const M3E_TRAY_TARGET: f32 = 40.0;
+/// The clock block width.
+pub const M3E_CLOCK_WIDTH: f32 = 120.0;
+/// The strip reserved under the primary display for the islands: 56 + 8.
+pub const M3E_ISLAND_RESERVE: f32 = M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN;
+
+// Panel and component geometry. Panels are 360 wide, padded 16 and separated
+// by 12; rows are 48, fields 48 and control tiles 160 x 56.
+
+/// The width shared by every Material panel.
+pub const M3E_PANEL_WIDTH: f32 = 360.0;
+/// Panel content padding.
+pub const M3E_PANEL_PADDING: f32 = 16.0;
+/// Gap between two panel sections.
+pub const M3E_PANEL_GAP: f32 = 12.0;
+/// The panel title line.
+pub const M3E_TITLE_LINE: f32 = 24.0;
+/// The gap between a panel title and its subtitle.
+pub const M3E_HEADER_GAP: f32 = 4.0;
+/// The panel subtitle line.
+pub const M3E_SUBTITLE_LINE: f32 = 16.0;
+/// The panel header: title line, gap and subtitle line.
+pub const M3E_HEADER_HEIGHT: f32 = M3E_TITLE_LINE + M3E_HEADER_GAP + M3E_SUBTITLE_LINE;
+/// A section label's height.
+pub const M3E_SECTION_HEIGHT: f32 = 20.0;
+/// Space between a section (or card) title and its content.
+pub const M3E_TITLE_GAP: f32 = 8.0;
+/// A list row's height.
+pub const M3E_ROW_HEIGHT: f32 = 48.0;
+/// A list row's corner radius.
+pub const M3E_ROW_RADIUS: f32 = M3E_SHAPE_MD;
+/// Space between two 48 pt rows in a dense list or menu.
+pub const M3E_ROW_GAP: f32 = 4.0;
+/// The notification row height.
+pub const M3E_NOTIFICATION_ROW: f32 = 64.0;
+/// Space between two 64 pt notification rows.
+pub const M3E_NOTIFICATION_GAP: f32 = 8.0;
+/// A Start grid cell.
+pub const M3E_GRID_CELL: f32 = 76.0;
+/// The Start grid cell art.
+pub const M3E_GRID_ICON: f32 = 32.0;
+/// The gap between grid columns.
+pub const M3E_GRID_GAP: f32 = 8.0;
+/// A control tile's width.
+pub const M3E_CONTROL_TILE_W: f32 = 160.0;
+/// A control tile's height.
+pub const M3E_CONTROL_TILE_H: f32 = 56.0;
+/// A control tile's inner padding.
+pub const M3E_CONTROL_TILE_PAD: f32 = 12.0;
+/// A slider row's height.
+pub const M3E_SLIDER_ROW: f32 = 48.0;
+/// The slider track height.
+pub const M3E_SLIDER_TRACK: f32 = 4.0;
+/// The slider handle diameter.
+pub const M3E_SLIDER_HANDLE: f32 = 20.0;
+/// The gap between the slider track and its value label.
+pub const M3E_SLIDER_GAP: f32 = 8.0;
+/// The battery row's height.
+pub const M3E_BATTERY_ROW: f32 = 48.0;
+/// The control centre's power footer row.
+pub const M3E_POWER_ROW: f32 = 48.0;
+/// The calendar's week strip height.
+pub const M3E_WEEK_ROW: f32 = 48.0;
+/// The calendar's day-number block.
+pub const M3E_DAY_NUMBER: f32 = 40.0;
+/// The calendar's event row height.
+pub const M3E_EVENT_ROW: f32 = 48.0;
+/// The preview card's width.
+pub const M3E_PREVIEW_WIDTH: f32 = 260.0;
+/// The preview card's title line.
+pub const M3E_PREVIEW_TITLE: f32 = 20.0;
+/// One window row in the preview card.
+pub const M3E_PREVIEW_ROW: f32 = 32.0;
+/// The space between two window rows.
+pub const M3E_PREVIEW_GAP: f32 = 2.0;
+/// A menu's width.
+pub const M3E_MENU_WIDTH: f32 = 200.0;
+/// A menu's inner padding.
+pub const M3E_MENU_PADDING: f32 = 8.0;
+/// A menu item's height.
+pub const M3E_MENU_ITEM_H: f32 = 48.0;
+/// A menu's title line.
+pub const M3E_MENU_TITLE: f32 = 20.0;
+/// The gap between a menu title and its items.
+pub const M3E_MENU_TITLE_GAP: f32 = 8.0;
+/// A menu item's corner radius: M3 extra-small.
+pub const M3E_MENU_RADIUS: f32 = 4.0;
+/// The keyboard focus ring width.
+pub const M3E_FOCUS_RING: f32 = 3.0;
+
+// Panel heights. Every height is a const sum of the parts above, so a row or
+// padding change moves the panel instead of silently overflowing the overlay.
+
+/// The Start panel: header, field, two labelled grids and the All-apps row.
+pub const M3E_START_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_FIELD_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_SECTION_HEIGHT
+    + M3E_TITLE_GAP
+    + M3E_GRID_CELL
+    + M3E_PANEL_GAP
+    + M3E_SECTION_HEIGHT
+    + M3E_TITLE_GAP
+    + M3E_GRID_CELL
+    + M3E_PANEL_GAP
+    + M3E_ROW_HEIGHT;
+
+/// The Search panel: header, field and three result rows.
+pub const M3E_SEARCH_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_FIELD_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_ROW_HEIGHT * 3.0
+    + M3E_ROW_GAP * 2.0;
+
+/// The control centre: header, the tile row, two sliders, battery and power.
+pub const M3E_CONTROL_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_CONTROL_TILE_H
+    + M3E_PANEL_GAP
+    + M3E_SLIDER_ROW
+    + M3E_PANEL_GAP
+    + M3E_SLIDER_ROW
+    + M3E_PANEL_GAP
+    + M3E_BATTERY_ROW
+    + M3E_PANEL_GAP
+    + M3E_POWER_ROW;
+
+/// The notification panel: header and four 64 pt rows.
+pub const M3E_NOTIFICATIONS_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_NOTIFICATION_ROW * 4.0
+    + M3E_NOTIFICATION_GAP * 3.0;
+
+/// The calendar panel: header, week strip, day number and one event row.
+pub const M3E_CALENDAR_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_WEEK_ROW
+    + M3E_PANEL_GAP
+    + M3E_DAY_NUMBER
+    + M3E_PANEL_GAP
+    + M3E_EVENT_ROW;
+
+/// The overflow panel: header and four visible rows.
+pub const M3E_OVERFLOW_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_ROW_HEIGHT * 4.0
+    + M3E_ROW_GAP * 3.0;
+
+/// The preview card: title and four 32 pt window rows.
+pub const M3E_PREVIEW_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_PREVIEW_TITLE
+    + M3E_TITLE_GAP
+    + M3E_PREVIEW_ROW * 4.0
+    + M3E_PREVIEW_GAP * 3.0;
+
+/// The jump menu: title and three items.
+pub const M3E_JUMP_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0
+    + M3E_MENU_TITLE
+    + M3E_MENU_TITLE_GAP
+    + M3E_MENU_ITEM_H * 3.0
+    + M3E_ROW_GAP * 2.0;
+
+/// The bar context menu: two items.
+pub const M3E_BAR_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP;
+
+/// M3E label-large: 14 / 20, 0.1 tracking, medium.
+pub const M3E_LABEL_LARGE: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0).tracking(0.1);
+/// M3E label-medium: 12 / 16, 0.5 tracking, medium.
+pub const M3E_LABEL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).tracking(0.5);
+/// M3E title-medium: 16 / 24, 0.15 tracking, medium.
+pub const M3E_TITLE_MEDIUM: TextStyle = TextStyle::new(16.0, 500.0).lh(24.0).tracking(0.15);
+/// M3E body-large: 16 / 24, 0.5 tracking, regular.
+pub const M3E_BODY_LARGE: TextStyle = TextStyle::new(16.0, 400.0).lh(24.0).tracking(0.5);
+/// M3E headline-small: 24 / 32, regular.
+pub const M3E_HEADLINE_SMALL: TextStyle = TextStyle::new(24.0, 400.0).lh(32.0);
+
+/// Material 3 Expressive spatial spring, fast: 1400 stiffness at 0.9 damping
+/// (response 0.168 s, bounce 0.10). Indicator appear and move.
+pub const M3E_SPATIAL_FAST: Spring = Spring::new(0.168, 0.10);
+/// Material 3 Expressive spatial spring, default: 700 stiffness at 0.9 damping
+/// (response 0.238 s, bounce 0.10). Panel offset and the auto-hide slide.
+pub const M3E_SPATIAL_DEFAULT: Spring = Spring::new(0.238, 0.10);
+/// Material 3 Expressive effects spring: 3800 stiffness, critically damped
+/// (response 0.102 s, bounce 0). Hover, focus, dot and press.
+pub const M3E_EFFECTS_FAST: Spring = Spring::new(0.102, 0.0);
+
+/// M3E emphasised decelerate for a panel: 250 ms.
+pub const M3E_PANEL_ENTER: Curve = Curve::tween(0.25, Easing::cubic(0.05, 0.7, 0.1, 1.0));
+/// M3E emphasised accelerate for a panel: 180 ms.
+pub const M3E_PANEL_EXIT: Curve = Curve::tween(0.18, Easing::cubic(0.3, 0.0, 0.8, 0.15));
+/// M3E emphasised decelerate for a menu: 150 ms.
+pub const M3E_MENU_ENTER: Curve = Curve::tween(0.15, Easing::cubic(0.05, 0.7, 0.1, 1.0));
+/// M3E emphasised accelerate for a menu: 100 ms.
+pub const M3E_MENU_EXIT: Curve = Curve::tween(0.10, Easing::cubic(0.3, 0.0, 0.8, 0.15));
+
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 
@@ -2657,5 +2954,169 @@ pub fn mix(base: Color, tint: Color, fraction: f32) -> Color {
         g: base.g + (tint.g - base.g) * t,
         b: base.b + (tint.b - base.b) * t,
         a: base.a + (tint.a - base.a) * t,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The clear height a 540 pt island overlay leaves above its plates.
+    const ISLAND_ROOM: f32 =
+        BAR_ISLAND_WINDOW_HEIGHT - BAR_ISLAND_MARGIN - M3E_ISLAND_HEIGHT - BAR_ISLAND_MARGIN;
+
+    fn close(got: f32, want: f32, what: &str) {
+        assert!(
+            (got - want).abs() <= 0.001,
+            "{what}: the const sum is {got}, the design size is {want}"
+        );
+    }
+
+    #[test]
+    fn panel_heights_fit_the_overlay() {
+        assert_eq!(
+            M3E_HEADER_HEIGHT,
+            M3E_TITLE_LINE + M3E_HEADER_GAP + M3E_SUBTITLE_LINE,
+            "the header is the title line, its gap and the subtitle line"
+        );
+
+        let panels = [
+            (
+                "Start",
+                M3E_START_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_FIELD_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_SECTION_HEIGHT
+                    + M3E_TITLE_GAP
+                    + M3E_GRID_CELL
+                    + M3E_PANEL_GAP
+                    + M3E_SECTION_HEIGHT
+                    + M3E_TITLE_GAP
+                    + M3E_GRID_CELL
+                    + M3E_PANEL_GAP
+                    + M3E_ROW_HEIGHT,
+            ),
+            (
+                "Search",
+                M3E_SEARCH_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_FIELD_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_ROW_HEIGHT * 3.0
+                    + M3E_ROW_GAP * 2.0,
+            ),
+            (
+                "Control",
+                M3E_CONTROL_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_CONTROL_TILE_H
+                    + M3E_PANEL_GAP
+                    + M3E_SLIDER_ROW
+                    + M3E_PANEL_GAP
+                    + M3E_SLIDER_ROW
+                    + M3E_PANEL_GAP
+                    + M3E_BATTERY_ROW
+                    + M3E_PANEL_GAP
+                    + M3E_POWER_ROW,
+            ),
+            (
+                "Notifications",
+                M3E_NOTIFICATIONS_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_NOTIFICATION_ROW * 4.0
+                    + M3E_NOTIFICATION_GAP * 3.0,
+            ),
+            (
+                "Calendar",
+                M3E_CALENDAR_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_WEEK_ROW
+                    + M3E_PANEL_GAP
+                    + M3E_DAY_NUMBER
+                    + M3E_PANEL_GAP
+                    + M3E_EVENT_ROW,
+            ),
+            (
+                "Overflow",
+                M3E_OVERFLOW_PANEL_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_HEADER_HEIGHT
+                    + M3E_PANEL_GAP
+                    + M3E_ROW_HEIGHT * 4.0
+                    + M3E_ROW_GAP * 3.0,
+            ),
+            (
+                "Preview",
+                M3E_PREVIEW_HEIGHT,
+                M3E_PANEL_PADDING * 2.0
+                    + M3E_PREVIEW_TITLE
+                    + M3E_TITLE_GAP
+                    + M3E_PREVIEW_ROW * 4.0
+                    + M3E_PREVIEW_GAP * 3.0,
+            ),
+            (
+                "Jump menu",
+                M3E_JUMP_MENU_HEIGHT,
+                M3E_MENU_PADDING * 2.0
+                    + M3E_MENU_TITLE
+                    + M3E_MENU_TITLE_GAP
+                    + M3E_MENU_ITEM_H * 3.0
+                    + M3E_ROW_GAP * 2.0,
+            ),
+            (
+                "Bar menu",
+                M3E_BAR_MENU_HEIGHT,
+                M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP,
+            ),
+        ];
+        let designs = [
+            428.0, 300.0, 384.0, 368.0, 248.0, 292.0, 194.0, 196.0, 116.0,
+        ];
+        for ((name, height, parts), design) in panels.iter().zip(designs) {
+            assert!(
+                (height - parts).abs() <= 0.001,
+                "{name}: the height const is {height}, its parts sum to {parts}"
+            );
+            close(*height, design, name);
+            assert!(
+                *height <= ISLAND_ROOM,
+                "{name} is {height} high, more than the {ISLAND_ROOM} pt above the islands"
+            );
+        }
+    }
+
+    #[test]
+    fn the_island_reserve_is_the_plate_plus_its_margin() {
+        assert_eq!(M3E_ISLAND_RESERVE, M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN);
+        assert_eq!(M3E_ISLAND_RESERVE, 64.0);
+        assert_eq!(M3E_ISLAND_HEIGHT, 56.0);
+        assert_eq!(
+            M3E_NAV_ITEM, M3E_NAV_INDICATOR_W,
+            "the indicator spans the slot width"
+        );
+        assert_eq!(
+            M3E_NAV_INDICATOR_H / 2.0,
+            M3E_SHAPE_LG,
+            "the indicator's radius is half its height, so it is a full pill"
+        );
+        assert_eq!(
+            M3E_NAV_INDICATOR_W, M3E_NAV_ITEM,
+            "the indicator spans the slot"
+        );
+        assert_eq!(
+            M3E_NAV_INDICATOR_H, 32.0,
+            "the indicator is 32 high in a 56 slot"
+        );
     }
 }

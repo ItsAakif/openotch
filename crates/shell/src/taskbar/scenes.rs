@@ -74,6 +74,16 @@ pub fn app_spec() -> AppSpec<BarState> {
     }
 }
 
+/// Whether a scene name renders the three-island canvas.
+///
+/// Both island themes share one scene set and one overlay height, so the
+/// headless path selects the island spec from the name prefix instead of
+/// matching a theme.
+#[must_use]
+pub fn is_island_scene(name: &str) -> bool {
+    name.starts_with("taskbar-islands") || name.starts_with("taskbar-material-islands")
+}
+
 /// The three-island application specification, with its own taller canvas so
 /// the panels above the islands are inside the snapshot.
 #[must_use]
@@ -81,37 +91,70 @@ pub fn island_app_spec() -> AppSpec<BarState> {
     AppSpec {
         scenes: &[
             ("taskbar-islands", |state| {
-                islands_scene(state, IslandsScene::Rest)
+                islands_scene(state, IslandsScene::Rest, Theme::Ios)
             }),
             ("taskbar-islands-start", |state| {
-                islands_scene(state, IslandsScene::Start)
+                islands_scene(state, IslandsScene::Start, Theme::Ios)
             }),
             ("taskbar-islands-search", |state| {
-                islands_scene(state, IslandsScene::Search)
+                islands_scene(state, IslandsScene::Search, Theme::Ios)
             }),
             ("taskbar-islands-control", |state| {
-                islands_scene(state, IslandsScene::Control)
+                islands_scene(state, IslandsScene::Control, Theme::Ios)
             }),
             ("taskbar-islands-notifications", |state| {
-                islands_scene(state, IslandsScene::Notifications)
+                islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
             ("taskbar-islands-calendar", |state| {
-                islands_scene(state, IslandsScene::Calendar)
+                islands_scene(state, IslandsScene::Calendar, Theme::Ios)
             }),
             ("taskbar-islands-preview", |state| {
-                islands_scene(state, IslandsScene::Preview)
+                islands_scene(state, IslandsScene::Preview, Theme::Ios)
             }),
             ("taskbar-islands-menu", |state| {
-                islands_scene(state, IslandsScene::Menu)
+                islands_scene(state, IslandsScene::Menu, Theme::Ios)
             }),
             ("taskbar-islands-secondary", |state| {
-                islands_scene(state, IslandsScene::Secondary)
+                islands_scene(state, IslandsScene::Secondary, Theme::Ios)
             }),
             ("taskbar-islands-peek", |state| {
-                islands_scene(state, IslandsScene::Peek)
+                islands_scene(state, IslandsScene::Peek, Theme::Ios)
             }),
             ("taskbar-islands-overflow", |state| {
-                islands_scene(state, IslandsScene::Overflow)
+                islands_scene(state, IslandsScene::Overflow, Theme::Ios)
+            }),
+            ("taskbar-material-islands", |state| {
+                islands_scene(state, IslandsScene::Rest, Theme::Material)
+            }),
+            ("taskbar-material-islands-start", |state| {
+                islands_scene(state, IslandsScene::Start, Theme::Material)
+            }),
+            ("taskbar-material-islands-search", |state| {
+                islands_scene(state, IslandsScene::Search, Theme::Material)
+            }),
+            ("taskbar-material-islands-control", |state| {
+                islands_scene(state, IslandsScene::Control, Theme::Material)
+            }),
+            ("taskbar-material-islands-notifications", |state| {
+                islands_scene(state, IslandsScene::Notifications, Theme::Material)
+            }),
+            ("taskbar-material-islands-calendar", |state| {
+                islands_scene(state, IslandsScene::Calendar, Theme::Material)
+            }),
+            ("taskbar-material-islands-preview", |state| {
+                islands_scene(state, IslandsScene::Preview, Theme::Material)
+            }),
+            ("taskbar-material-islands-menu", |state| {
+                islands_scene(state, IslandsScene::Menu, Theme::Material)
+            }),
+            ("taskbar-material-islands-secondary", |state| {
+                islands_scene(state, IslandsScene::Secondary, Theme::Material)
+            }),
+            ("taskbar-material-islands-peek", |state| {
+                islands_scene(state, IslandsScene::Peek, Theme::Material)
+            }),
+            ("taskbar-material-islands-overflow", |state| {
+                islands_scene(state, IslandsScene::Overflow, Theme::Material)
             }),
         ],
         ..AppSpec::new(
@@ -139,9 +182,9 @@ enum IslandsScene {
     Overflow,
 }
 
-/// One deterministic three-island scene.
-fn islands_scene(state: &mut BarState, kind: IslandsScene) {
-    scene(state, Theme::Ios);
+/// One deterministic three-island scene for one island theme.
+fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
+    scene(state, theme);
     state.islands = true;
     state.edge_inset = tokens::BAR_ISLAND_MARGIN;
     state.taskbar_tray = false;
@@ -171,7 +214,11 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene) {
             let visible = state.apps.ordered();
             let slot = 1.min(visible.len().saturating_sub(1));
             state.hovered = visible.get(slot).copied();
-            state.pointer_x = Some(super::islands::middle_slot_pointer(slot, visible.len()));
+            state.pointer_x = Some(super::islands::middle_slot_pointer(
+                state,
+                slot,
+                visible.len(),
+            ));
         }
         IslandsScene::Menu => {
             // Anchor the menu on the slot of the app it belongs to, not on the
@@ -185,7 +232,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene) {
                     .position(|&candidate| candidate == index)
                     .unwrap_or(0);
                 state.menu = Some(MenuState {
-                    x: super::islands::middle_slot_center(frame.middle, slot, visible.len()),
+                    x: super::islands::middle_slot_center(state, frame.middle, slot, visible.len()),
                     y: frame.middle.y,
                     app: Some(app.id.clone()),
                 });
@@ -379,4 +426,89 @@ fn overflow_scene(state: &mut BarState) {
     state.flyout = FlyoutState::Overflow {
         anchor: frame.overflow.unwrap_or(frame.apps),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openotch_ui::rune::{Env, Runtime};
+
+    #[test]
+    fn is_island_scene_routes_both_prefixes() {
+        for name in [
+            "taskbar-islands",
+            "taskbar-islands-preview",
+            "taskbar-material-islands",
+            "taskbar-material-islands-overflow",
+        ] {
+            assert!(is_island_scene(name), "{name} renders the island canvas");
+        }
+        for name in [
+            "taskbar-off",
+            "taskbar-replace",
+            "taskbar-replace-split",
+            "taskbar-ios",
+            "taskbar-material",
+            "taskbar-haze",
+            "taskbar-nothing",
+            "taskbar-overflow",
+        ] {
+            assert!(
+                !is_island_scene(name),
+                "{name} keeps the single-body canvas"
+            );
+        }
+    }
+
+    #[test]
+    fn material_island_scene_names_route_to_the_island_spec() {
+        let spec = island_app_spec();
+        let names: Vec<_> = spec.scenes.iter().map(|(name, _)| *name).collect();
+        for name in [
+            "taskbar-material-islands",
+            "taskbar-material-islands-start",
+            "taskbar-material-islands-search",
+            "taskbar-material-islands-control",
+            "taskbar-material-islands-notifications",
+            "taskbar-material-islands-calendar",
+            "taskbar-material-islands-preview",
+            "taskbar-material-islands-menu",
+            "taskbar-material-islands-secondary",
+            "taskbar-material-islands-peek",
+            "taskbar-material-islands-overflow",
+        ] {
+            assert!(names.contains(&name), "missing scene {name}");
+            assert!(is_island_scene(name), "{name} routes to the island spec");
+        }
+        assert_eq!(
+            names.len(),
+            22,
+            "the island spec carries the iOS and Material sets"
+        );
+    }
+
+    #[test]
+    fn the_150_percent_material_scene_uses_the_island_spec() {
+        // A 150% headless render is the 1280 x 720 logical display; the island
+        // geometry is in points, so the plates stay 56 high with an 8 pt margin.
+        let mut state = BarState {
+            bar_width: 1280.0,
+            bar_height: 720.0,
+            ..BarState::default()
+        };
+        islands_scene(&mut state, IslandsScene::Rest, Theme::Material);
+        assert_eq!(state.theme, Theme::Material);
+        assert!(state.islands);
+        let frame = super::super::islands::frame(&state);
+        assert_eq!(frame.left.height, 56.0);
+        assert!((frame.left.bottom() - 712.0).abs() <= 0.5);
+        let mut rt = Runtime::new(state, view, (1280.0, 720.0), Env::new(true, 1.5));
+        rt.frame(0.0);
+        let left = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("island-left"))
+            .expect("the Material scene draws the left plate");
+        assert_eq!(left.rect[3], 56.0, "the 150% render keeps 56 point plates");
+    }
 }

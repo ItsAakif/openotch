@@ -14,8 +14,8 @@ use super::model::{BarApps, BarTray};
 use super::state::Event;
 use super::view::{app_plan, slide_offset};
 use super::{
-    BarMode, BarState, DockSize, ShellAction, State, app_spec, reserves_space, resting_height,
-    step, view,
+    BarMode, BarState, DockSize, ShellAction, State, app_spec, islands_resting_height,
+    reserves_space, resting_height, step, view,
 };
 
 /// A deterministic state for one theme.
@@ -299,6 +299,22 @@ fn the_reserved_height_is_the_visible_body_not_the_overlay_window() {
             - (tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN))
             .abs()
             < 1e-3
+    );
+}
+
+#[test]
+fn the_island_reservation_is_the_plate_plus_its_margin() {
+    assert!(
+        (islands_resting_height(Theme::Ios) - 66.0).abs() < 1e-3,
+        "iOS reserves the 58 pt middle plate plus the 8 pt margin"
+    );
+    assert!(
+        (islands_resting_height(Theme::Material) - 64.0).abs() < 1e-3,
+        "the Material islands reserve 56 + 8"
+    );
+    assert!(
+        (resting_height(Theme::Material, DockSize::Medium) - 48.0).abs() < 1e-3,
+        "the legacy Material bar still reserves its 48 pt body"
     );
 }
 

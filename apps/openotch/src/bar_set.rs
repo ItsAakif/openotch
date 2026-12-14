@@ -114,6 +114,9 @@ fn edge_inset(theme: Theme, islands: bool) -> f32 {
         // on the measured margin above it.
         Theme::Ios if islands => tokens::BAR_ISLAND_MARGIN,
         Theme::Ios => 0.0,
+        // The Material islands use the same 8 pt plate margin; the legacy
+        // 48 pt bar keeps its own bottom margin when islands are off.
+        Theme::Material if islands => tokens::BAR_ISLAND_MARGIN,
         Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
         Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
@@ -145,11 +148,13 @@ impl DisplayKey {
 
 /// The overlay height for one resolved theme.
 ///
-/// The dock is only as tall as its glass floor plus the peak label; the other
-/// themes keep the context-menu and overflow band above the body.
+/// The dock is only as tall as its glass floor plus the peak label; the
+/// Material islands need the 540 pt island canvas so their panels fit above
+/// the plates; the other themes keep the context-menu and overflow band above
+/// the body.
 fn window_height(theme: Theme, islands: bool) -> f32 {
     match theme {
-        Theme::Ios if islands => tokens::BAR_ISLAND_WINDOW_HEIGHT,
+        Theme::Ios | Theme::Material if islands => tokens::BAR_ISLAND_WINDOW_HEIGHT,
         Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
         Theme::Material | Theme::Haze | Theme::Nthing => tokens::BAR_WINDOW_HEIGHT,
     }
@@ -635,6 +640,9 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         islands: prefs.islands,
         edge_inset: edge_inset(prefs.resolved, prefs.islands),
         bar_width: spec.width,
+        // The overlay height is the surface's own, not the token default: the
+        // islands pin to the real bottom edge at any scale.
+        bar_height: spec.height,
         apps_tx: workers.apps_tx.clone(),
         shell_tx: Some(workers.shell_tx.clone()),
         ..bar::BarState::default()
@@ -672,6 +680,7 @@ fn apply_surface(
     state.is_primary = spec.primary;
     state.islands = prefs.islands;
     state.bar_width = spec.width;
+    state.bar_height = spec.height;
     state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
@@ -1115,6 +1124,38 @@ mod tests {
         let surfaces = lock(&factory.surfaces);
         let record = lock(&surfaces[0].record);
         assert_eq!(record.display, "\\\\.\\display2");
+    }
+
+    #[test]
+    fn material_islands_take_the_island_overlay_and_leave_the_legacy_bar_alone() {
+        assert_eq!(
+            window_height(Theme::Material, true),
+            tokens::BAR_ISLAND_WINDOW_HEIGHT,
+            "the Material islands need the 540 pt island canvas"
+        );
+        assert_eq!(
+            edge_inset(Theme::Material, true),
+            tokens::BAR_ISLAND_MARGIN,
+            "the Material plates sit on the measured 8 pt margin"
+        );
+        assert_eq!(
+            window_height(Theme::Material, false),
+            tokens::BAR_WINDOW_HEIGHT,
+            "islands off keeps the legacy 48 pt Material body"
+        );
+        assert_eq!(
+            edge_inset(Theme::Material, false),
+            tokens::BAR_BOTTOM_MARGIN,
+            "islands off keeps the legacy Material margin"
+        );
+        assert_eq!(
+            window_height(Theme::Ios, true),
+            tokens::BAR_ISLAND_WINDOW_HEIGHT
+        );
+        assert_eq!(
+            window_height(Theme::Ios, false),
+            tokens::BAR_DOCK_WINDOW_HEIGHT
+        );
     }
 
     #[test]

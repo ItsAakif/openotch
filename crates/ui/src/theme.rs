@@ -57,6 +57,15 @@ impl Theme {
     pub const fn uses_dynamic_color(self) -> bool {
         matches!(self, Theme::Material | Theme::Haze)
     }
+
+    /// Whether this shell draws the three floating islands.
+    ///
+    /// The iOS dock and the Material bar split into the same three-island
+    /// anatomy; Haze and Nothing keep the single body.
+    #[must_use]
+    pub const fn uses_islands(self) -> bool {
+        matches!(self, Theme::Ios | Theme::Material)
+    }
 }
 
 /// The glyph family a theme's rail uses.
@@ -363,11 +372,255 @@ impl BarTokens {
     }
 }
 
+/// The measured values the three floating islands render with.
+///
+/// One value per theme keeps the island anatomy on one token path: the view
+/// reads plate, slot, indicator, dot, clock and type from here instead of the
+/// theme's constants at every element. The iOS value is the measured glass
+/// anatomy; the Material plate joins in the Material slice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IslandTokens {
+    /// Plate fill.
+    pub plate: Color,
+    /// Plate corner radius.
+    pub plate_radius: f32,
+    /// Height of the left and right plates.
+    pub plate_height: f32,
+    /// Height of the centred app plate.
+    pub middle_height: f32,
+    /// Inner padding of a plate.
+    pub pad: f32,
+    /// Gap between the physical bottom edge and every plate.
+    pub margin: f32,
+    /// Gap between two plates.
+    pub space: f32,
+    /// Gap inside the left plate between Start and its search field.
+    pub gap: f32,
+    /// Width of one app slot.
+    pub slot: f32,
+    /// Height of one app slot.
+    pub slot_height: f32,
+    /// Corner radius of an app slot's hover fill.
+    pub slot_radius: f32,
+    /// Width of the active nav indicator.
+    pub indicator_width: f32,
+    /// Height of the active nav indicator.
+    pub indicator_height: f32,
+    /// Active nav indicator fill.
+    pub indicator: Color,
+    /// Ink drawn on the active nav indicator.
+    ///
+    /// It is also the neutral fallback glyph's ink when the foreground app has
+    /// no extracted icon: a real app icon is never tinted, so this is the only
+    /// place the on-primary-container role lands on the island.
+    pub indicator_ink: Color,
+    /// App and tray glyph size.
+    pub icon: f32,
+    /// Running-state dot diameter.
+    pub dot: f32,
+    /// The running dot's bottom inset inside its slot.
+    pub dot_inset: f32,
+    /// Clock block width.
+    pub clock_width: f32,
+    /// Clock time type.
+    pub clock_text: TextStyle,
+    /// Clock date type.
+    pub date_text: TextStyle,
+    /// One tray target's width.
+    pub tray_target: f32,
+    /// Gap between two tray targets.
+    pub tray_gap: f32,
+    /// Width of the left Start/search plate.
+    pub left_width: f32,
+    /// Width of the right plate on the primary display.
+    pub right_width: f32,
+    /// Width of the right plate on a secondary display.
+    pub right_secondary_width: f32,
+    /// Narrowest middle plate.
+    pub middle_min: f32,
+    /// Widest middle plate before the roster overflows.
+    pub middle_max: f32,
+    /// Gap between two app slots.
+    pub app_gap: f32,
+    /// Apps a middle plate may show before the overflow slot.
+    pub capacity: usize,
+}
+
+impl IslandTokens {
+    /// The measured iOS glass island anatomy.
+    ///
+    /// Every value is the constant the island view painted before the token
+    /// struct existed, so the move to tokens is provably free of visual change.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            plate: tokens::BAR_DOCK_GLASS_BOTTOM,
+            plate_radius: tokens::BAR_ISLAND_RADIUS,
+            plate_height: tokens::BAR_ISLAND_HEIGHT,
+            middle_height: tokens::BAR_ISLAND_MIDDLE_HEIGHT,
+            pad: tokens::BAR_ISLAND_PAD,
+            margin: tokens::BAR_ISLAND_MARGIN,
+            space: tokens::BAR_ISLAND_SPACE,
+            gap: tokens::BAR_ISLAND_GAP,
+            slot: tokens::BAR_ISLAND_TILE,
+            slot_height: tokens::BAR_ISLAND_TILE,
+            slot_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            // The iOS tile carries a selection ring, never a filled indicator:
+            // the indicator's box is the tile and its fill is clear.
+            indicator_width: tokens::BAR_ISLAND_TILE,
+            indicator_height: tokens::BAR_ISLAND_TILE,
+            indicator: tokens::TRANSPARENT,
+            indicator_ink: tokens::TEXT_PRIMARY,
+            icon: tokens::BAR_ISLAND_ICON,
+            dot: tokens::BAR_ISLAND_DOT,
+            dot_inset: tokens::BAR_ISLAND_DOT_INSET,
+            clock_width: tokens::BAR_ISLAND_CLOCK_WIDTH,
+            clock_text: tokens::BAR_ISLAND_CLOCK_TIME_TEXT,
+            date_text: tokens::BAR_ISLAND_CLOCK_DATE_TEXT,
+            tray_target: tokens::BAR_ISLAND_TRAY_TARGET,
+            tray_gap: tokens::BAR_ISLAND_TRAY_GAP,
+            left_width: tokens::BAR_ISLAND_LEFT_WIDTH,
+            right_width: tokens::BAR_ISLAND_RIGHT_WIDTH,
+            right_secondary_width: tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH,
+            middle_min: tokens::BAR_ISLAND_MIDDLE_MIN,
+            middle_max: tokens::BAR_ISLAND_MIDDLE_MAX,
+            app_gap: tokens::BAR_ISLAND_APP_GAP,
+            capacity: tokens::BAR_ISLAND_APP_CAPACITY,
+        }
+    }
+
+    /// The Material tonal island anatomy: three 56 pt plates with 16 pt
+    /// corners, a 56 pt nav slot, a filled 56 x 32 indicator and a 120 pt clock.
+    ///
+    /// Every value is the measured Material 3 Expressive island geometry. The
+    /// plate is a flat tonal container, so it carries no rim, shadow or glass.
+    #[must_use]
+    pub const fn material() -> Self {
+        Self {
+            plate: tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+            plate_radius: tokens::M3E_SHAPE_LG,
+            plate_height: tokens::M3E_ISLAND_HEIGHT,
+            middle_height: tokens::M3E_ISLAND_HEIGHT,
+            pad: tokens::M3E_ISLAND_PAD,
+            margin: tokens::BAR_ISLAND_MARGIN,
+            space: tokens::M3E_ISLAND_SPACE,
+            // Start target to search field.
+            gap: tokens::BAR_PANEL_GAP,
+            slot: tokens::M3E_NAV_ITEM,
+            slot_height: tokens::M3E_NAV_ITEM,
+            slot_radius: tokens::M3E_SHAPE_MD,
+            indicator_width: tokens::M3E_NAV_INDICATOR_W,
+            indicator_height: tokens::M3E_NAV_INDICATOR_H,
+            indicator: tokens::MATERIAL_PRIMARY_CONTAINER,
+            indicator_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            icon: tokens::M3E_ICON,
+            dot: tokens::M3E_STATE_DOT,
+            dot_inset: tokens::M3E_STATE_DOT_INSET,
+            clock_width: tokens::M3E_CLOCK_WIDTH,
+            clock_text: tokens::M3E_LABEL_LARGE,
+            date_text: tokens::M3E_LABEL_MEDIUM,
+            tray_target: tokens::M3E_TRAY_TARGET,
+            tray_gap: tokens::M3E_NAV_GAP,
+            left_width: tokens::M3E_ISLAND_LEFT_WIDTH,
+            right_width: tokens::M3E_ISLAND_RIGHT_WIDTH,
+            right_secondary_width: tokens::M3E_ISLAND_RIGHT_SECONDARY,
+            middle_min: tokens::M3E_MIDDLE_MIN,
+            middle_max: tokens::M3E_MIDDLE_MAX,
+            app_gap: tokens::M3E_NAV_GAP,
+            capacity: tokens::M3E_APP_CAPACITY,
+        }
+    }
+}
+
+/// The measured values the flyout panels render with.
+///
+/// The panel chrome is shared by every theme; this value is what the shared
+/// shell reads instead of the iOS constants, and the Material panel replaces it
+/// in the Material slice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelTokens {
+    /// Panel surface fill.
+    pub surface: Color,
+    /// Panel corner radius.
+    pub radius: f32,
+    /// Content padding.
+    pub padding: f32,
+    /// Gap between two panel sections.
+    pub gap: f32,
+    /// Header height.
+    pub header: f32,
+    /// Section label height.
+    pub section: f32,
+    /// List row height.
+    pub row: f32,
+    /// List row corner radius.
+    pub row_radius: f32,
+    /// Field height.
+    pub field: f32,
+    /// Menu corner radius.
+    pub menu_radius: f32,
+    /// Menu width.
+    pub menu_width: f32,
+    /// Menu item height.
+    pub menu_item: f32,
+    /// Control tile height.
+    pub tile: f32,
+    /// Whether the theme's sliders take pointer drags instead of step targets.
+    pub slider: bool,
+    /// Keyboard focus ring width.
+    pub focus_ring: f32,
+}
+
+impl PanelTokens {
+    /// The measured iOS panel chrome: radius 18, padding 12 and the glass body.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            surface: tokens::BAR_GLASS_BODY,
+            radius: tokens::BAR_PANEL_RADIUS,
+            padding: tokens::BAR_PANEL_PADDING,
+            gap: tokens::BAR_PANEL_GAP,
+            header: tokens::BAR_PANEL_HEADER_HEIGHT,
+            section: tokens::BAR_PANEL_SECTION_HEIGHT,
+            row: tokens::BAR_PANEL_ROW_HEIGHT,
+            row_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            field: tokens::BAR_PANEL_FIELD_HEIGHT,
+            menu_radius: tokens::BAR_MENU_RADIUS,
+            menu_width: tokens::BAR_MENU_WIDTH,
+            menu_item: tokens::BAR_MENU_ITEM_HEIGHT,
+            tile: tokens::BAR_CONTROL_TILE_HEIGHT,
+            slider: false,
+            focus_ring: tokens::BAR_ISLAND_RIM_WIDTH,
+        }
+    }
+}
 impl ThemeTokens {
     /// The floating bar values for this theme.
     #[must_use]
     pub fn bar(&self) -> BarTokens {
         BarTokens::from_theme_tokens(self)
+    }
+
+    /// The floating island values for this theme.
+    ///
+    /// Material draws its flat tonal plates; every other theme keeps the
+    /// measured iOS glass anatomy (only iOS and Material draw islands, see
+    /// [`Theme::uses_islands`]).
+    #[must_use]
+    pub fn islands(&self) -> IslandTokens {
+        match self.icon_set {
+            IconSet::Material => IslandTokens::material(),
+            IconSet::Ios | IconSet::Haze | IconSet::Nothing => IslandTokens::ios(),
+        }
+    }
+
+    /// The flyout panel values for this theme.
+    ///
+    /// The shared panel chrome keeps the measured iOS anatomy until the
+    /// Material panel tokens are wired; nothing changes by reading it.
+    #[must_use]
+    pub fn panel(&self) -> PanelTokens {
+        PanelTokens::ios()
     }
 }
 
@@ -670,7 +923,7 @@ impl ThemeTokens {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconSet, Theme, ThemeTokens};
+    use super::{IconSet, IslandTokens, PanelTokens, Theme, ThemeTokens};
 
     #[test]
     fn nothing_has_its_own_monochrome_hairline_tokens() {
@@ -1029,5 +1282,240 @@ mod tests {
             crate::tokens::NOTHING_ACCENT,
             "the live dot keeps the signature red"
         );
+    }
+
+    #[test]
+    fn ios_island_tokens_match_todays_constants() {
+        use crate::tokens;
+        let island = IslandTokens::ios();
+        assert_eq!(island.plate, tokens::BAR_DOCK_GLASS_BOTTOM);
+        assert_eq!(island.plate_radius, tokens::BAR_ISLAND_RADIUS);
+        assert_eq!(island.plate_height, tokens::BAR_ISLAND_HEIGHT);
+        assert_eq!(island.middle_height, tokens::BAR_ISLAND_MIDDLE_HEIGHT);
+        assert_eq!(island.pad, tokens::BAR_ISLAND_PAD);
+        assert_eq!(island.margin, tokens::BAR_ISLAND_MARGIN);
+        assert_eq!(island.space, tokens::BAR_ISLAND_SPACE);
+        assert_eq!(island.gap, tokens::BAR_ISLAND_GAP);
+        assert_eq!(island.slot, tokens::BAR_ISLAND_TILE);
+        assert_eq!(island.slot_height, tokens::BAR_ISLAND_TILE);
+        assert_eq!(island.slot_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(island.indicator_width, tokens::BAR_ISLAND_TILE);
+        assert_eq!(island.indicator_height, tokens::BAR_ISLAND_TILE);
+        assert_eq!(island.indicator, tokens::TRANSPARENT);
+        assert_eq!(island.indicator_ink, tokens::TEXT_PRIMARY);
+        assert_eq!(island.icon, tokens::BAR_ISLAND_ICON);
+        assert_eq!(island.dot, tokens::BAR_ISLAND_DOT);
+        assert_eq!(island.dot_inset, tokens::BAR_ISLAND_DOT_INSET);
+        assert_eq!(island.clock_width, tokens::BAR_ISLAND_CLOCK_WIDTH);
+        assert_eq!(island.clock_text, tokens::BAR_ISLAND_CLOCK_TIME_TEXT);
+        assert_eq!(island.date_text, tokens::BAR_ISLAND_CLOCK_DATE_TEXT);
+        assert_eq!(island.tray_target, tokens::BAR_ISLAND_TRAY_TARGET);
+        assert_eq!(island.tray_gap, tokens::BAR_ISLAND_TRAY_GAP);
+        assert_eq!(island.left_width, tokens::BAR_ISLAND_LEFT_WIDTH);
+        assert_eq!(island.right_width, tokens::BAR_ISLAND_RIGHT_WIDTH);
+        assert_eq!(
+            island.right_secondary_width,
+            tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH
+        );
+        assert_eq!(island.middle_min, tokens::BAR_ISLAND_MIDDLE_MIN);
+        assert_eq!(island.middle_max, tokens::BAR_ISLAND_MIDDLE_MAX);
+        assert_eq!(island.app_gap, tokens::BAR_ISLAND_APP_GAP);
+        assert_eq!(island.capacity, tokens::BAR_ISLAND_APP_CAPACITY);
+        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+            assert_eq!(
+                ThemeTokens::for_theme(theme).islands(),
+                island,
+                "{theme:?} keeps the measured iOS glass anatomy"
+            );
+        }
+        assert_ne!(
+            ThemeTokens::for_theme(Theme::Material).islands(),
+            island,
+            "Material paints its own tonal plates"
+        );
+        assert!(Theme::Ios.uses_islands());
+        assert!(Theme::Material.uses_islands());
+        assert!(!Theme::Haze.uses_islands());
+        assert!(!Theme::Nthing.uses_islands());
+    }
+
+    #[test]
+    fn material_island_tokens_match_the_spec() {
+        use crate::tokens;
+        let island = IslandTokens::material();
+        assert_eq!(island.plate, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
+        assert_eq!(island.plate, tokens::MATERIAL_CONTAINER_LOW);
+        assert_eq!(island.plate_height, 56.0);
+        assert_eq!(island.middle_height, 56.0);
+        assert_eq!(island.plate_radius, 16.0);
+        assert_eq!(island.pad, 4.0);
+        assert_eq!(island.margin, 8.0);
+        assert_eq!(island.space, 12.0);
+        assert_eq!(island.gap, 8.0, "Start to search field");
+        assert_eq!(island.slot, 56.0, "nav slot paint and hit");
+        assert_eq!(island.slot_height, 56.0);
+        assert_eq!(island.indicator_width, 56.0);
+        assert_eq!(island.indicator_height, 32.0);
+        assert_eq!(island.indicator, tokens::MATERIAL_PRIMARY_CONTAINER);
+        assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+        assert_eq!(island.icon, 24.0);
+        assert_eq!(island.dot, 4.0);
+        assert_eq!(island.dot_inset, 6.0);
+        assert_eq!(island.clock_width, 120.0);
+        assert_eq!(island.clock_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(island.date_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(island.tray_target, 40.0);
+        assert_eq!(island.tray_gap, 4.0);
+        assert_eq!(island.left_width, 300.0);
+        assert_eq!(island.right_width, 312.0);
+        assert_eq!(island.right_secondary_width, 180.0);
+        assert_eq!(island.middle_min, 72.0);
+        assert_eq!(island.middle_max, 560.0);
+        assert_eq!(island.app_gap, 4.0);
+        assert_eq!(island.capacity, 9);
+        assert_eq!(tokens::M3E_ISLAND_RESERVE, 64.0, "56 plus the 8 margin");
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Material).islands(),
+            island,
+            "Material reads the material value through the token path"
+        );
+        assert_ne!(
+            island.clock_text.family,
+            tokens::BAR_CLOCK_TEXT.family,
+            "the island clock is sans, never the mono bar clock"
+        );
+    }
+
+    #[test]
+    fn ios_panel_tokens_match_todays_constants() {
+        use crate::tokens;
+        let panel = PanelTokens::ios();
+        assert_eq!(panel.surface, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.radius, tokens::BAR_PANEL_RADIUS);
+        assert_eq!(panel.padding, tokens::BAR_PANEL_PADDING);
+        assert_eq!(panel.gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.header, tokens::BAR_PANEL_HEADER_HEIGHT);
+        assert_eq!(panel.section, tokens::BAR_PANEL_SECTION_HEIGHT);
+        assert_eq!(panel.row, tokens::BAR_PANEL_ROW_HEIGHT);
+        assert_eq!(panel.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(panel.field, tokens::BAR_PANEL_FIELD_HEIGHT);
+        assert_eq!(panel.menu_radius, tokens::BAR_MENU_RADIUS);
+        assert_eq!(panel.menu_width, tokens::BAR_MENU_WIDTH);
+        assert_eq!(panel.menu_item, tokens::BAR_MENU_ITEM_HEIGHT);
+        assert_eq!(panel.tile, tokens::BAR_CONTROL_TILE_HEIGHT);
+        assert!(!panel.slider, "iOS keeps its measured step targets");
+        assert_eq!(panel.focus_ring, tokens::BAR_ISLAND_RIM_WIDTH);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            assert_eq!(ThemeTokens::for_theme(theme).panel(), panel);
+        }
+    }
+
+    #[test]
+    fn material_tonal_roles_are_ordered() {
+        use crate::tokens;
+        let lowest = tokens::MATERIAL_PAGE.luminance();
+        let low = tokens::MATERIAL_SURFACE_CONTAINER_LOW.luminance();
+        let container = tokens::MATERIAL_SURFACE_CONTAINER.luminance();
+        let high = tokens::MATERIAL_SURFACE_CONTAINER_HIGH.luminance();
+        assert!(
+            lowest < low,
+            "the island plate sits above the page: {lowest} vs {low}"
+        );
+        assert!(
+            low < container,
+            "the panel sits above the plate: {low} vs {container}"
+        );
+        assert!(
+            container < high,
+            "a field sits above the panel: {container} vs {high}"
+        );
+        assert_eq!(
+            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+            tokens::MATERIAL_CONTAINER_LOW,
+            "the measured low container"
+        );
+        assert_eq!(
+            tokens::MATERIAL_SURFACE_CONTAINER,
+            tokens::MATERIAL_CONTAINER,
+            "the measured container"
+        );
+        assert_eq!(
+            tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            tokens::MATERIAL_CONTAINER_HOVER,
+            "the measured high container"
+        );
+        assert_eq!(
+            tokens::MATERIAL_PRIMARY_CONTAINER,
+            tokens::MATERIAL_ON_PRIMARY,
+            "the on-state fill is the measured #004850"
+        );
+        assert_eq!(
+            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            tokens::MATERIAL_PRIMARY_FIXED,
+            "the on-state ink is the measured #A9ECF0"
+        );
+        assert_eq!(tokens::MATERIAL_STATE_DISABLED_CONTAINER, 0.12);
+        assert_eq!(tokens::MATERIAL_STATE_DISABLED, 0.38);
+    }
+
+    #[test]
+    fn m3e_springs_match_the_named_stiffness() {
+        use crate::tokens;
+        for (spring, stiffness, zeta, name) in [
+            (tokens::M3E_SPATIAL_FAST, 1400.0, 0.9, "spatial fast"),
+            (tokens::M3E_SPATIAL_DEFAULT, 700.0, 0.9, "spatial default"),
+            (tokens::M3E_EFFECTS_FAST, 3800.0, 1.0, "effects fast"),
+        ] {
+            let error = (spring.stiffness() - stiffness).abs() / stiffness;
+            assert!(
+                error <= 0.02,
+                "{name}: stiffness {} is {:.1}% off {stiffness}",
+                spring.stiffness(),
+                error * 100.0
+            );
+            assert!(
+                (spring.zeta() - zeta).abs() <= 0.01,
+                "{name}: damping {} is not {zeta}",
+                spring.zeta()
+            );
+        }
+    }
+
+    #[test]
+    fn material_contrast_pairs() {
+        use crate::tokens;
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        for (ink, fill, name) in [
+            (
+                tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+                tokens::MATERIAL_PRIMARY_CONTAINER,
+                "on-primary-container on the on-state fill",
+            ),
+            (
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                "on-surface on the island plate",
+            ),
+            (
+                tokens::MATERIAL_ON_SURFACE_VARIANT,
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                "on-surface-variant on the island plate",
+            ),
+            (
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                "on-surface on the panel",
+            ),
+        ] {
+            let got = ratio(ink, fill);
+            assert!(got > 4.5, "{name} is {got:.2}:1, under the 4.5 floor");
+        }
     }
 }

@@ -38,7 +38,7 @@ const MAX_ICON_EDGE: i32 = 192;
 ///
 /// A failed or already-initialised call still returns a guard: the reason is
 /// ignored on purpose because a missing Shell property store degrades to a
-/// process-path identity and a monogram icon, never a panic.
+/// process-path identity and a neutral glyph, never a panic.
 pub(crate) struct ComGuard {
     /// Whether this guard owns the uninitialise call.
     uninit: bool,
@@ -74,7 +74,7 @@ pub(crate) enum IconSource {
     Path(PathBuf),
     /// A Shell parsing name, such as `shell:AppsFolder\\<AUMID>`.
     ParsingName(String),
-    /// No source was resolvable; the view shows a monogram.
+    /// No source was resolvable; the view shows a neutral glyph.
     None,
 }
 
@@ -110,7 +110,7 @@ impl IconSource {
 /// Render an icon source as straight-alpha RGBA at [`ICON_SIZE`].
 ///
 /// Returns `None` for a missing source or a Shell refusal; the view then draws
-/// the monogram tile instead of an empty row.
+/// a neutral glyph instead of an empty row.
 pub(crate) fn extract(source: &IconSource) -> Option<IconImage> {
     let parsing_name = match source {
         IconSource::Path(path) => path.to_string_lossy().to_string(),

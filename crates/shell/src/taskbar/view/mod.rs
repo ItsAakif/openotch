@@ -12,7 +12,7 @@ use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
-use openotch_ui::theme::{BarTokens, Theme};
+use openotch_ui::theme::{BarTokens, Theme, ThemeTokens};
 use openotch_ui::{icons, icons_haze, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::flyout::{FlyoutEvent, FlyoutState, step};
@@ -43,10 +43,10 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // requested here.
     let native_material = cx.window_backdrop_supported(WindowBackdrop::Acrylic)
         || cx.window_backdrop_supported(WindowBackdrop::Blur);
-    // The iOS dock can be split into the three floating islands. The legacy
-    // single-pill view stays for the deterministic scenes and for downgraded
-    // reads, so old baselines stay byte-identical.
-    if state.islands && state.theme == Theme::Ios {
+    // The iOS dock and the Material bar can be split into the three floating
+    // islands. The legacy single-body view stays for the deterministic scenes
+    // and for downgraded reads, so its baselines stay byte-identical.
+    if state.islands && state.theme.uses_islands() {
         return super::islands::view(state, &bar, native_material);
     }
     let body = match state.theme {
@@ -328,10 +328,12 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
 /// The visible height the three islands claim above the physical bottom edge.
 ///
 /// The tallest island plus its bottom margin; a static dock reserves exactly
-/// this strip and an auto-hidden one reserves nothing.
+/// this strip and an auto-hidden one reserves nothing. iOS reserves 66 pt, the
+/// Material plates 64 (56 + 8).
 #[must_use]
-pub fn islands_resting_height() -> f32 {
-    tokens::BAR_ISLAND_MIDDLE_HEIGHT.max(tokens::BAR_ISLAND_HEIGHT) + tokens::BAR_ISLAND_MARGIN
+pub fn islands_resting_height(theme: Theme) -> f32 {
+    let island = ThemeTokens::for_theme(theme).islands();
+    island.middle_height.max(island.plate_height) + island.margin
 }
 
 /// The distance the body has slid below the bottom edge.
@@ -476,6 +478,25 @@ pub(super) fn program_icon_sized(
         Theme::Material | Theme::Haze => (&icons_material::FOLDER, bar.text_secondary),
     };
     frame.child(icon(glyph, size).color(ink))
+}
+
+/// One app's own artwork with no theme tint, for the Material island slot.
+///
+/// The island indicator paints a filled tonal pill and the app's own icon on
+/// top. The legacy bar's foreground tint exists to sit on a dark tile, so the
+/// island must draw the untouched artwork rather than tint the icon in the
+/// pill's own colour.
+pub(super) fn program_icon_untainted(
+    state: &BarState,
+    index: usize,
+    bar: &BarTokens,
+    size: f32,
+) -> El {
+    let frame = el().size(size, size).center();
+    if let Some(pixels) = state.apps.icon(index) {
+        return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
+    }
+    frame.child(icon(&icons_material::FOLDER, size).color(bar.text_secondary))
 }
 
 /// Make one app target pressable, focusable and magnifying.

@@ -7,7 +7,7 @@ use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-use openotch_ui::theme::Theme;
+use openotch_ui::theme::{IslandTokens, Theme};
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
@@ -93,6 +93,41 @@ fn three_islands_are_separate_plates_with_clear_edges() {
         (right[1] + right[3] - (tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN))
             .abs()
             <= 0.5
+    );
+}
+
+#[test]
+fn the_frame_comes_from_island_tokens() {
+    let state = islands();
+    let base = super::islands::frame(&state);
+    let moved = super::islands::frame_with(
+        &state,
+        &IslandTokens {
+            margin: 24.0,
+            ..IslandTokens::ios()
+        },
+    );
+    assert!(
+        (base.left.y - moved.left.y).abs() > 1.0,
+        "a larger island margin must lift the left plate: {} vs {}",
+        base.left.y,
+        moved.left.y
+    );
+    assert!(
+        (base.right.y - moved.right.y).abs() > 1.0,
+        "the right plate follows the same margin"
+    );
+    assert!(
+        (base.left.x - moved.left.x).abs() > 1.0,
+        "the left plate keeps its margin from the display edge"
+    );
+    assert_eq!(
+        base.left.width, moved.left.width,
+        "the margin never changes a plate width"
+    );
+    assert_eq!(
+        base.middle.width, moved.middle.width,
+        "the margin never changes the middle plate width"
     );
 }
 
@@ -545,10 +580,12 @@ fn pressing_an_app_only_changes_foreground_and_keeps_the_order() {
 
 #[test]
 fn the_middle_slot_helper_names_a_slot_and_leaves_far_tiles_at_rest() {
-    let metrics = super::islands::middle_dock_metrics();
+    let state = islands();
+    let strip = super::islands::strip_of(&state);
+    let metrics = strip.metrics;
     let margin = super::geometry::dock_overflow_margin(&metrics);
-    let pointer = super::islands::middle_slot_pointer(2, 6);
-    let (slot, centre) = super::islands::middle_pointer_slot(pointer, 6)
+    let pointer = super::islands::middle_slot_pointer(&state, 2, 6);
+    let (slot, centre) = super::islands::middle_pointer_slot(&strip, pointer, 6)
         .expect("the helper's pointer lands on a visible slot");
     assert_eq!(slot, 2, "the helper points at the slot it names");
     assert!(
@@ -592,7 +629,11 @@ fn the_preview_scene_puts_the_peak_under_the_pointer_and_names_its_app() {
     let mut state = islands();
     let visible = state.apps.ordered();
     state.hovered = visible.get(1).copied();
-    state.pointer_x = Some(super::islands::middle_slot_pointer(1, visible.len()));
+    state.pointer_x = Some(super::islands::middle_slot_pointer(
+        &state,
+        1,
+        visible.len(),
+    ));
     let rt = runtime(state);
     assert!(
         rt.elements()
@@ -632,11 +673,11 @@ fn reduced_motion_anchors_the_preview_on_the_resting_slot() {
     let visible = state.apps.ordered();
     let slot = 1;
     state.hovered = visible.get(slot).copied();
-    state.pointer_x = Some(super::islands::middle_slot_pointer(slot, visible.len()) + 15.0);
+    state.pointer_x = Some(super::islands::middle_slot_pointer(&state, slot, visible.len()) + 15.0);
     let rt = runtime(state);
     let middle = element(&rt, "island-middle").rect;
     let middle_rect = super::geometry::Rect::new(middle[0], middle[1], middle[2], middle[3]);
-    let expected = super::islands::middle_slot_center(middle_rect, slot, visible.len())
+    let expected = super::islands::middle_slot_center(&rt.state, middle_rect, slot, visible.len())
         - tokens::BAR_PREVIEW_WIDTH / 2.0;
     let preview = element(&rt, "island-preview").rect;
     assert!(
@@ -792,4 +833,405 @@ fn every_island_scene_is_named_and_reusable() {
     ] {
         assert!(names.contains(&name), "missing scene {name}");
     }
+}
+
+/// A deterministic Material three-island state wide enough for the fixture.
+fn material_islands() -> BarState {
+    BarState {
+        theme: Theme::Material,
+        accent: tokens::MATERIAL_SECONDARY,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: TEST_WIDTH,
+        ..BarState::default()
+    }
+}
+
+/// Every element whose key starts with `prefix`.
+fn keyed(rt: &Runtime<BarState>, prefix: &str) -> Vec<ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with(prefix))
+        })
+        .collect()
+}
+
+#[test]
+fn material_is_three_56_plates_on_one_baseline() {
+    let rt = runtime(material_islands());
+    let left = element(&rt, "island-left").rect;
+    let middle = element(&rt, "island-middle").rect;
+    let right = element(&rt, "island-right").rect;
+    assert_eq!(left[3], 56.0, "the left plate is 56 high: {left:?}");
+    assert_eq!(middle[3], 56.0, "the middle plate is 56 high: {middle:?}");
+    assert_eq!(right[3], 56.0, "the right plate is 56 high: {right:?}");
+    assert_eq!(left[1], middle[1], "left and middle share a baseline");
+    assert_eq!(middle[1], right[1], "middle and right share a baseline");
+    let bottom = tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN;
+    for (name, rect) in [("left", left), ("middle", middle), ("right", right)] {
+        assert!(
+            (rect[1] + rect[3] - bottom).abs() <= 0.5,
+            "the {name} plate bottom is 8 above the display: {rect:?}"
+        );
+    }
+    assert_eq!(left[2], 300.0, "the left plate uses the island width");
+    assert_eq!(right[2], 312.0, "the right plate uses the status width");
+    assert!(
+        (middle[2] - (16.0 + 6.0 * 56.0 + 5.0 * 4.0)).abs() <= 0.5,
+        "the middle plate is pad plus six 56 pt slots on 4 pt gaps: {middle:?}"
+    );
+}
+
+#[test]
+fn material_middle_is_centred_and_never_overlaps() {
+    let rt = runtime(material_islands());
+    let left = element(&rt, "island-left").rect;
+    let middle = element(&rt, "island-middle").rect;
+    let right = element(&rt, "island-right").rect;
+    assert!(!overlaps(left, middle), "left and middle overlap");
+    assert!(!overlaps(middle, right), "middle and right overlap");
+    assert!(left[0] + left[2] <= middle[0]);
+    assert!(middle[0] + middle[2] <= right[0]);
+    assert!(
+        (middle[0] + middle[2] / 2.0 - TEST_WIDTH / 2.0).abs() <= 1.0,
+        "the middle plate is centred on the display: {middle:?}"
+    );
+}
+
+#[test]
+fn narrow_display_drops_the_search_field() {
+    let mut state = material_islands();
+    state.apps = BarApps::default();
+    state.bar_width = 380.0;
+    let island = state.tokens().islands();
+    let plate = super::islands::IslandPlate::of(state.theme);
+    let metrics = super::islands::metrics(&state, &island, plate);
+    assert_eq!(metrics.left_width, 112.0, "the narrow left plate");
+    assert_eq!(metrics.right_width, 180.0, "the secondary right plate");
+    assert_eq!(
+        metrics.middle_width, 0.0,
+        "380 pt is below the three-plate band, so the middle is dropped"
+    );
+    let frame = super::islands::frame(&state);
+    for (name, rect) in [
+        ("left", frame.left),
+        ("middle", frame.middle),
+        ("right", frame.right),
+    ] {
+        assert!(
+            rect.width >= 0.0 && rect.height >= 0.0 && rect.x >= 0.0 && rect.y >= 0.0,
+            "the {name} plate has no negative rect: {rect:?}"
+        );
+        assert!(rect.is_finite(), "the {name} plate stays finite: {rect:?}");
+    }
+    assert_eq!(frame.middle.width, 0.0, "the dropped middle owns no paint");
+    assert!(
+        frame.left.right() <= frame.right.x,
+        "the two side plates never overlap: {frame:?}"
+    );
+    let rt = runtime_sized(state, 380.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(
+        keyed(&rt, "island-search").is_empty(),
+        "the narrow display drops the search field"
+    );
+    assert!(
+        keyed(&rt, "island-middle").is_empty() && keyed(&rt, "island-app-").is_empty(),
+        "the dropped middle plate paints no strip"
+    );
+    assert_eq!(element(&rt, "island-start").rect[2], 48.0);
+    for key in ["island-wifi", "island-volume", "island-battery"] {
+        assert!(
+            keyed(&rt, key).is_empty(),
+            "the narrow right plate drops the status target {key}"
+        );
+    }
+    let right = element(&rt, "island-right").rect;
+    let bell = element(&rt, "island-bell").rect;
+    let clock = element(&rt, "island-clock").rect;
+    assert!(
+        bell[0] >= right[0] + 4.0,
+        "the bell stays inside the narrow right plate: {bell:?} vs {right:?}"
+    );
+    assert!(
+        clock[0] + clock[2] <= right[0] + right[2] - 4.0,
+        "the clock stays inside the narrow right plate: {clock:?} vs {right:?}"
+    );
+}
+
+#[test]
+fn material_has_no_magnification() {
+    let mut state = material_islands();
+    let visible = state.apps.ordered();
+    let slot = 1.min(visible.len().saturating_sub(1));
+    state.hovered = visible.get(slot).copied();
+    state.pointer_x = Some(super::islands::middle_slot_pointer(
+        &state,
+        slot,
+        visible.len(),
+    ));
+    let rt = runtime(state);
+    let tiles = keyed(&rt, "island-app-");
+    assert!(!tiles.is_empty(), "the strip paints its slots");
+    for tile in tiles {
+        assert!(
+            (tile.rect[2] - 56.0).abs() <= 0.5,
+            "every Material slot is its resting 56 wide: {:?}",
+            tile.rect
+        );
+        assert!(
+            (tile.rect[3] - 56.0).abs() <= 0.5,
+            "every Material slot is its resting 56 high: {:?}",
+            tile.rect
+        );
+    }
+}
+
+#[test]
+fn material_indicator_is_only_on_the_foreground_app() {
+    let state = material_islands();
+    let foreground = state
+        .apps
+        .foreground()
+        .expect("the fixture has a foreground app");
+    let order = state.apps.ordered();
+    let slot = order
+        .iter()
+        .position(|&index| index == foreground)
+        .expect("the foreground app is in the strip");
+    let rt = runtime(state);
+    let indicators = keyed(&rt, "island-indicator");
+    assert_eq!(
+        indicators.len(),
+        1,
+        "exactly one filled indicator: {indicators:?}"
+    );
+    let pill = indicators[0].rect;
+    assert_eq!(pill[2], 56.0, "the indicator is 56 wide: {pill:?}");
+    assert_eq!(pill[3], 32.0, "the indicator is 32 high: {pill:?}");
+    let tile = element(&rt, &format!("island-app-{slot}")).rect;
+    assert!(
+        (pill[0] - tile[0]).abs() <= 0.5,
+        "the indicator sits in the foreground slot: {pill:?} vs {tile:?}"
+    );
+    assert!(
+        (pill[1] + pill[3] / 2.0 - (tile[1] + tile[3] / 2.0)).abs() <= 0.5,
+        "the indicator is centred in its slot: {pill:?} vs {tile:?}"
+    );
+}
+
+#[test]
+fn material_press_in_the_slot_top_pad_activates() {
+    let mut state = material_islands();
+    let (tx, rx) = mpsc::sync_channel(4);
+    state.apps_tx = Some(tx);
+    // Notepad is the foreground app and the pinned first slot.
+    let mut rt = runtime(state);
+    let tile = element(&rt, "island-app-0").rect;
+    let x = tile[0] + tile[2] / 2.0;
+    let y = tile[1] + 4.0;
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    match rx.try_recv() {
+        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
+        other => panic!("expected an activation from the slot's top pad, got {other:?}"),
+    }
+}
+
+#[test]
+fn material_right_plate_has_no_divider_and_even_targets() {
+    let rt = runtime(material_islands());
+    assert!(
+        keyed(&rt, "island-separator").is_empty(),
+        "the Material tray draws no divider"
+    );
+    let mut targets: Vec<_> = [
+        "island-wifi",
+        "island-volume",
+        "island-battery",
+        "island-bell",
+    ]
+    .iter()
+    .map(|key| element(&rt, key).rect)
+    .collect();
+    targets.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+    for window in targets.windows(2) {
+        let gap = window[1][0] - (window[0][0] + window[0][2]);
+        assert!((gap - 4.0).abs() <= 0.5, "the tray gaps are even: {gap}");
+    }
+    for target in &targets {
+        assert_eq!((target[2], target[3]), (40.0, 40.0), "a 40 pt tray target");
+    }
+    let clock = element(&rt, "island-clock").rect;
+    assert_eq!((clock[2], clock[3]), (120.0, 48.0), "the 120 x 48 clock");
+    let bell = element(&rt, "island-bell").rect;
+    assert!(
+        (clock[0] - (bell[0] + bell[2]) - 12.0).abs() <= 0.5,
+        "the status run keeps a 12 pt gap before the clock: bell {bell:?}, clock {clock:?}"
+    );
+}
+
+#[test]
+fn material_clock_is_not_mono() {
+    let island = IslandTokens::material();
+    assert_eq!(island.clock_text, tokens::M3E_LABEL_LARGE);
+    assert_eq!(island.date_text, tokens::M3E_LABEL_MEDIUM);
+    assert_ne!(
+        island.clock_text.family,
+        tokens::BAR_CLOCK_TEXT.family,
+        "the Material clock is never the mono bar clock"
+    );
+}
+
+#[test]
+fn material_overflow_uses_the_more_glyph() {
+    let mut state = material_islands();
+    state.apps = BarApps::fixture_overflow();
+    let rt = runtime(state);
+    let overflow = element(&rt, "island-overflow").rect;
+    assert_eq!((overflow[2], overflow[3]), (56.0, 56.0));
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("island-running-dot")),
+        "the overflow slot carries no running dot"
+    );
+}
+
+#[test]
+fn material_layout_bands_never_overlap() {
+    for width in [
+        320.0_f32, 380.0, 400.0, 500.0, 707.0, 708.0, 960.0, 1280.0, 1920.0,
+    ] {
+        let mut state = material_islands();
+        // An empty roster asks for the narrowest middle plate, so the band
+        // boundaries are the display width alone.
+        state.apps = BarApps::default();
+        state.bar_width = width;
+        let frame = super::islands::frame(&state);
+        for (name, rect) in [
+            ("left", frame.left),
+            ("middle", frame.middle),
+            ("right", frame.right),
+        ] {
+            assert!(
+                rect.is_finite(),
+                "{width}: the {name} plate is finite: {rect:?}"
+            );
+            assert!(
+                rect.width >= 0.0 && rect.height >= 0.0,
+                "{width}: the {name} plate has no negative size: {rect:?}"
+            );
+            assert!(
+                rect.x >= 0.0 && rect.y >= 0.0,
+                "{width}: the {name} plate stays on the display: {rect:?}"
+            );
+            assert!(
+                rect.right() <= width + 0.5,
+                "{width}: the {name} plate stays inside the display: {rect:?}"
+            );
+            assert!(
+                (rect.bottom() - (tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN))
+                    .abs()
+                    <= 0.5,
+                "{width}: the {name} plate sits on the 8 pt baseline: {rect:?}"
+            );
+        }
+        assert!(
+            !frame.left.overlaps(frame.middle),
+            "{width}: left and middle overlap: {frame:?}"
+        );
+        assert!(
+            !frame.middle.overlaps(frame.right),
+            "{width}: middle and right overlap: {frame:?}"
+        );
+        assert!(
+            !frame.left.overlaps(frame.right),
+            "{width}: left and right overlap: {frame:?}"
+        );
+        assert!(
+            frame.left.right() <= frame.right.x,
+            "{width}: the side plates keep their order: {frame:?}"
+        );
+        if width >= tokens::M3E_ISLAND_FULL_DISPLAY {
+            assert_eq!(frame.left.width, 300.0, "{width}: full left plate");
+            assert_eq!(frame.right.width, 312.0, "{width}: full right plate");
+            assert!(
+                frame.middle.width > 0.0,
+                "{width}: the full band keeps the middle"
+            );
+        } else if width >= tokens::M3E_ISLAND_NARROW_DISPLAY {
+            assert_eq!(frame.left.width, 112.0, "{width}: narrow left plate");
+            assert_eq!(frame.right.width, 180.0, "{width}: narrow right plate");
+            assert!(
+                frame.middle.width > 0.0,
+                "{width}: the narrow band keeps the middle"
+            );
+        } else {
+            assert_eq!(frame.left.width, 112.0, "{width}: tiny left plate");
+            assert_eq!(frame.right.width, 180.0, "{width}: tiny right plate");
+            assert_eq!(
+                frame.middle.width, 0.0,
+                "{width}: the tiny band drops the middle"
+            );
+        }
+    }
+    // A dropped middle is not painted; a kept one is.
+    for (width, painted) in [(320.0, false), (380.0, false), (400.0, true), (708.0, true)] {
+        let mut state = material_islands();
+        state.apps = BarApps::default();
+        state.bar_width = width;
+        let rt = runtime_sized(state, width, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        assert_eq!(
+            !keyed(&rt, "island-middle").is_empty(),
+            painted,
+            "{width}: island-middle painted = {painted}"
+        );
+    }
+    assert_eq!(tokens::M3E_ISLAND_FULL_DISPLAY, 708.0);
+    assert_eq!(tokens::M3E_ISLAND_NARROW_DISPLAY, 388.0);
+}
+
+#[test]
+fn material_fallback_glyph_uses_the_indicator_ink() {
+    let state = material_islands();
+    let island = state.tokens().islands();
+    let bar = state.tokens().bar();
+    let with_icon = state
+        .apps
+        .snapshot
+        .apps
+        .iter()
+        .position(|app| app.icon.is_some())
+        .expect("the fixture keeps an app with an icon");
+    let without_icon = state
+        .apps
+        .snapshot
+        .apps
+        .iter()
+        .position(|app| app.icon.is_none())
+        .expect("the fixture keeps an app without an icon");
+    assert_eq!(
+        super::islands::slot_icon(&state, &island, &bar, with_icon, true),
+        super::islands::SlotIcon::Artwork,
+        "a real app icon is drawn as extracted artwork, never tinted"
+    );
+    assert_eq!(
+        super::islands::slot_icon(&state, &island, &bar, without_icon, true),
+        super::islands::SlotIcon::Fallback(island.indicator_ink),
+        "the foreground fallback glyph takes the on-primary-container ink"
+    );
+    assert_eq!(
+        super::islands::slot_icon(&state, &island, &bar, without_icon, false),
+        super::islands::SlotIcon::Fallback(bar.text_secondary),
+        "a background fallback keeps the secondary ink"
+    );
+    assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
 }

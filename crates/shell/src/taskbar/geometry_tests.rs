@@ -1,9 +1,9 @@
 //! Property-style tests for the pure bar geometry.
 
 use super::geometry::{
-    BarMetrics, ClusterLayout, ControlWidths, DockMetrics, LayoutInput, MonitorFrame, Rect, Size,
-    bottom_window_rect, capacity, dock_bounce_offset, dock_peak_width, dock_span, dock_tile_width,
-    dock_warp, layout, magnify,
+    BarMetrics, ClusterLayout, ControlWidths, DockMetrics, IslandMetrics, LayoutInput,
+    MonitorFrame, Rect, Size, bottom_window_rect, capacity, dock_bounce_offset, dock_peak_width,
+    dock_span, dock_tile_width, dock_warp, island_layout, layout, magnify,
 };
 
 fn metrics() -> BarMetrics {
@@ -411,4 +411,62 @@ fn invalid_dock_metrics_never_panic_or_produce_nan() {
     assert!(dock_warp(f32::NAN, &bad).is_finite());
     assert!(dock_span(0.0, 10.0, &bad).is_finite());
     assert!(dock_peak_width(&bad).is_finite());
+}
+
+#[test]
+fn island_layout_material_at_100_125_150_200() {
+    use openotch_ui::theme::IslandTokens;
+    let island = IslandTokens::material();
+    let requested = 16.0 + 9.0 * island.slot + 8.0 * island.app_gap;
+    for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+        let width = (1920.0 / scale).round();
+        let height = (1080.0 / scale).round();
+        let display = Rect::new(0.0, 0.0, width, height);
+        let metrics = IslandMetrics {
+            left_width: island.left_width,
+            middle_width: requested,
+            right_width: island.right_width,
+            side_height: island.plate_height,
+            middle_height: island.middle_height,
+            margin: island.margin,
+            gap: island.space,
+        };
+        let frame = island_layout(display, metrics);
+        for rect in [frame.left, frame.middle, frame.right] {
+            assert!(rect.is_finite(), "{scale}x: {rect:?} is finite");
+            assert!(
+                rect.width > 0.0 && rect.height > 0.0,
+                "{scale}x: {rect:?} has a positive size"
+            );
+            assert!(rect.x >= 0.0 && rect.y >= 0.0, "{scale}x: {rect:?}");
+            assert!(
+                rect.right() <= width + 0.5,
+                "{scale}x: {rect:?} stays on the display"
+            );
+            assert!(
+                rect.bottom() <= height + 0.5,
+                "{scale}x: {rect:?} stays above the bottom"
+            );
+            assert!(
+                (rect.height - island.plate_height).abs() <= 0.5,
+                "{scale}x: the plates stay 56 high, got {rect:?}"
+            );
+            assert!(
+                (rect.bottom() - (height - island.margin)).abs() <= 0.5,
+                "{scale}x: the plates keep the 8 pt margin, got {rect:?}"
+            );
+        }
+        assert!(!frame.left.overlaps(frame.middle), "{scale}x left overlaps");
+        assert!(
+            !frame.middle.overlaps(frame.right),
+            "{scale}x middle overlaps"
+        );
+        if frame.middle.width >= requested - 0.5 {
+            assert!(
+                (frame.middle.center_x() - width / 2.0).abs() <= 1.0,
+                "{scale}x: the unclamped middle plate is centred, got {:?}",
+                frame.middle
+            );
+        }
+    }
 }

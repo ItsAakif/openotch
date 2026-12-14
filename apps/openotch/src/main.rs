@@ -168,7 +168,7 @@ fn main() {
             } else if let Some(scene) = bar_scene.as_deref() {
                 vec![headless_bar_window(
                     display,
-                    scene.starts_with("taskbar-islands"),
+                    bar::scenes::is_island_scene(scene),
                 )]
             } else {
                 vec![headless_window(display, settings)]
@@ -513,8 +513,8 @@ impl LiveTaskbarWriter {
     /// The visible height the current bar reserves from the work area.
     fn reservation_thickness(&self) -> f32 {
         let prefs = *self.prefs();
-        if prefs.islands && prefs.resolved == Theme::Ios {
-            bar::islands_resting_height()
+        if prefs.islands && prefs.resolved.uses_islands() {
+            bar::islands_resting_height(prefs.resolved)
         } else {
             bar::resting_height(prefs.resolved, prefs.dock_size)
         }
