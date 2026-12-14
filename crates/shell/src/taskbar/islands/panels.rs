@@ -8,7 +8,7 @@
 
 use openotch_platform::notifications::{NotificationAccess, NotificationItem};
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{Align, El, col, el, icon, row, text};
+use openotch_ui::rune::{Align, El, Transition, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, IslandTokens, PanelTokens};
 use openotch_ui::{icons_ios, icons_material, tokens};
 
@@ -259,6 +259,11 @@ fn panel_shell(panel: &PanelTokens, bar: &BarTokens, rect: Rect, kind: FlyoutKin
         // Material paints one flat tonal surface: no rim, border, gradient,
         // shadow or elevation tint. The clip keeps scrolling content inside the
         // rounded silhouette.
+        //
+        // The panel rises from one anchor gap below its place and fades on the
+        // two named M3E curves. A Rune presence track carries one curve per
+        // side, so the offset rides the panel tweens rather than a second
+        // spring; Reduced Motion lands both at once.
         return col()
             .absolute(rect.x, rect.y)
             .w(rect.width)
@@ -271,6 +276,11 @@ fn panel_shell(panel: &PanelTokens, bar: &BarTokens, rect: Rect, kind: FlyoutKin
             .key(key)
             .hit()
             .role("dialog")
+            .transition(
+                Transition::offset(0.0, tokens::BAR_PANEL_ANCHOR_GAP)
+                    .combined(Transition::opacity()),
+            )
+            .transition_motion(tokens::M3E_PANEL_ENTER, tokens::M3E_PANEL_EXIT)
             .child(body);
     }
     // The rim is a filled plate one point larger than the panel: a stroked ring

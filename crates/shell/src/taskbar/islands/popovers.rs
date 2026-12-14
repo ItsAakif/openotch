@@ -8,7 +8,7 @@
 //! separators, while Material paints one flat tonal surface with no outline.
 
 use openotch_platform::taskbar::{AppId, AppsCommand};
-use openotch_ui::rune::{Color, El, col, el, icon, row, text};
+use openotch_ui::rune::{Anim, Color, El, Transition, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, IslandTokens, MenuTokens, PanelTokens};
 use openotch_ui::{icons, icons_ios, tokens};
 
@@ -182,6 +182,13 @@ pub(super) fn preview(
         .h(height)
         .key("island-preview")
         .child(body);
+    // The flat Material card fades in on the effects spring and leaves at
+    // once: no travel, and no ghost card lingering after the pointer moves.
+    if panel.rim <= 0.0 {
+        card = card
+            .transition(Transition::opacity())
+            .transition_motion(tokens::M3E_EFFECTS_FAST, Anim::INSTANT);
+    }
     if preview.caret {
         let caret_size = tokens::BAR_PREVIEW_CARET;
         let caret = el()
@@ -354,11 +361,14 @@ pub(super) fn jump_menu(state: &BarState, bar: &BarTokens, middle: Rect) -> Opti
                     .child(content),
             );
     } else {
+        // The flat menu is one fading box on the named menu curves.
         frame = frame
             .radius(menu.radius)
             .fill(fill)
             .padding(menu.padding)
             .hit()
+            .transition(Transition::opacity())
+            .transition_motion(tokens::M3E_MENU_ENTER, tokens::M3E_MENU_EXIT)
             .child(content);
     }
     Some(frame)
@@ -465,6 +475,12 @@ pub(crate) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
         .gap(menu.item_gap);
     if panel.rim > 0.0 {
         body = body.border(panel.rim, bar.rim).box_shadow(bar.shadow);
+    } else {
+        // The Material bar menu opens and closes on the same named curves as
+        // the app jump menu.
+        body = body
+            .transition(Transition::opacity())
+            .transition_motion(tokens::M3E_MENU_ENTER, tokens::M3E_MENU_EXIT);
     }
     Some(
         body.child(menu_item(

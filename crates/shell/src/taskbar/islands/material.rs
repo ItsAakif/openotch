@@ -12,7 +12,9 @@
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{Color, El, PointerPress, col, el, icon, row, text, text_input};
+use openotch_ui::rune::{
+    Color, El, PointerPress, Transition, col, el, icon, row, text, text_input,
+};
 use openotch_ui::theme::{BarTokens, IslandTokens};
 use openotch_ui::{icons, icons_material, tokens};
 
@@ -121,17 +123,26 @@ pub(super) fn slot(
         .label(super::super::view::app_label(app))
         .help(super::super::view::app_label(app));
     if foreground || layer > 0.0 {
-        let key = if foreground {
-            format!("island-indicator-{slot}")
+        // The indicator appears and changes slots on the spatial spring; a
+        // hover or drag layer fades on the effects spring. Presence is the
+        // only motion a fresh box has, so each box carries the one token its
+        // role names and Rune runs the same track under Reduced Motion.
+        let (key, motion) = if foreground {
+            (format!("island-indicator-{slot}"), tokens::M3E_SPATIAL_FAST)
         } else {
-            format!("island-slot-layer-{slot}")
+            (
+                format!("island-slot-layer-{slot}"),
+                tokens::M3E_EFFECTS_FAST,
+            )
         };
         body = body.child(
             el().size(indicator_w, indicator_h)
                 .radius(indicator_h / 2.0)
                 .fill(fill)
                 .absolute((width - indicator_w) / 2.0, (height - indicator_h) / 2.0)
-                .key(key),
+                .key(key)
+                .transition(Transition::opacity())
+                .transition_motion(motion, motion),
         );
     }
     let icon = match super::slot_icon(state, island, bar, index, foreground) {

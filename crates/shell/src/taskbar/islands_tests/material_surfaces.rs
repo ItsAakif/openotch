@@ -624,3 +624,180 @@ fn material_bar_context_menu_is_reachable_on_the_island_bar() {
         "an app jump menu never paints the bar context menu"
     );
 }
+
+/// An iOS island state with Start open, for the shared panel's motion.
+fn ios_start_state() -> BarState {
+    let mut state = islands();
+    let frame = super::super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    state
+}
+
+/// Open a Material panel from a pointer press, as a user does.
+fn press_open(state: BarState, key: &str) -> Runtime<BarState> {
+    let mut rt = runtime(state);
+    press(&mut rt, key);
+    rt
+}
+
+#[test]
+fn material_panel_and_menu_curves_are_the_m3e_values() {
+    use openotch_ui::rune::{Curve, Easing};
+
+    // M3E emphasized decelerate and accelerate, timed like the design names
+    // them. A view that swapped two of these would still compile, so the
+    // numbers are pinned here.
+    let decelerate = Easing::cubic(0.05, 0.7, 0.1, 1.0);
+    let accelerate = Easing::cubic(0.3, 0.0, 0.8, 0.15);
+    assert_eq!(tokens::M3E_PANEL_ENTER, Curve::tween(0.25, decelerate));
+    assert_eq!(tokens::M3E_PANEL_EXIT, Curve::tween(0.18, accelerate));
+    assert_eq!(tokens::M3E_MENU_ENTER, Curve::tween(0.15, decelerate));
+    assert_eq!(tokens::M3E_MENU_EXIT, Curve::tween(0.10, accelerate));
+}
+
+#[test]
+fn material_menu_lands_on_its_curve_before_the_panel() {
+    // Both surfaces open from a pointer input, so both entrances play. At
+    // 0.18 s the menu's 0.15 s curve has landed and the panel's 0.25 s curve
+    // has not, so each one reads its own named token. Rune's element info has
+    // no motion field, so this measures the presented opacity instead.
+    let mut panel = press_open(material_islands(), "island-start");
+    assert!(
+        element(&panel, "island-panel-start").opacity < 1.0,
+        "the panel starts its enter curve"
+    );
+
+    // Right-press the first visible slot, which opens that app's jump menu.
+    let state = material_islands();
+    let frame = super::super::islands::frame(&state);
+    let visible = state.apps.ordered();
+    let x = super::super::islands::middle_slot_center(&state, frame.middle, 0, visible.len());
+    let y = frame.middle.y + frame.middle.height / 2.0;
+    let mut menu = runtime(state);
+    menu.secondary_down(x, y);
+    menu.secondary_up(x, y);
+    menu.frame(0.0);
+    assert!(
+        element(&menu, "island-jump-menu").opacity < 1.0,
+        "the menu starts its enter curve"
+    );
+
+    panel.frame(0.18);
+    menu.frame(0.18);
+    assert_eq!(
+        element(&menu, "island-jump-menu").opacity,
+        1.0,
+        "the 0.15 s menu enter has landed"
+    );
+    assert!(
+        element(&panel, "island-panel-start").opacity < 1.0,
+        "the 0.25 s panel enter is still running"
+    );
+    panel.frame(0.10);
+    assert_eq!(
+        element(&panel, "island-panel-start").opacity,
+        1.0,
+        "the panel enter lands at 0.25 s"
+    );
+}
+
+#[test]
+fn material_panel_rises_from_one_anchor_gap() {
+    let settled = element(
+        &runtime(material_panel(FlyoutKind::Start, "")),
+        "island-panel-start",
+    )
+    .rect;
+    let mut rt = press_open(material_islands(), "island-start");
+    let opening = element(&rt, "island-panel-start").rect;
+    assert!(
+        (opening[1] - settled[1] - tokens::BAR_PANEL_ANCHOR_GAP).abs() <= 0.5,
+        "the panel starts one anchor gap below its place: {} vs {}",
+        opening[1],
+        settled[1]
+    );
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    let landed = element(&rt, "island-panel-start").rect;
+    assert!(
+        (landed[1] - settled[1]).abs() <= 0.5,
+        "the panel settles on its anchor"
+    );
+}
+
+#[test]
+fn reduced_motion_lands_the_material_panel_at_once() {
+    let settled = element(
+        &runtime(material_panel(FlyoutKind::Start, "")),
+        "island-panel-start",
+    )
+    .rect;
+    let mut state = material_islands();
+    state.reduce_motion = true;
+    let mut rt = press_open(state, "island-start");
+    assert_eq!(
+        element(&rt, "island-panel-start").rect,
+        settled,
+        "no travel: the panel is at its final place on the first frame"
+    );
+    for _ in 0..10 {
+        rt.frame(0.05);
+        assert_eq!(
+            element(&rt, "island-panel-start").rect,
+            settled,
+            "no overshoot: every later frame rests on the same place"
+        );
+    }
+}
+
+#[test]
+fn ios_panel_keeps_its_motion_without_travel() {
+    let settled = element(&runtime(ios_start_state()), "island-panel-start").rect;
+    let mut rt = runtime(islands());
+    press(&mut rt, "island-start");
+    let opening = element(&rt, "island-panel-start");
+    assert_eq!(
+        opening.rect, settled,
+        "the shared iOS panel still lands in place, as it always did"
+    );
+    assert!(opening.opacity < 1.0, "iOS keeps its own entrance fade");
+}
+
+#[test]
+fn material_focus_ring_is_keyboard_only_and_three_dips() {
+    assert_eq!(tokens::M3E_FOCUS_RING, 3.0);
+    assert_eq!(
+        material_islands().tokens().panel().focus_ring,
+        tokens::M3E_FOCUS_RING,
+        "the Material panel value carries the 3 pt ring"
+    );
+
+    // A pointer press moves focus into the bar but never rings it.
+    let mut rt = runtime(material_islands());
+    let (x, y) = rt.find("island-start").expect("Start is laid out");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(
+        rt.elements().iter().any(|element| element.focused),
+        "the press moves focus into the bar"
+    );
+    assert!(
+        rt.elements().iter().all(|element| !element.focus_visible),
+        "a click shows no focus ring"
+    );
+
+    // The keyboard path shows it: Tab lands on a focusable target.
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.focusable && element.focus_visible),
+        "Tab shows the keyboard focus ring"
+    );
+}

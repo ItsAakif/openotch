@@ -36,6 +36,18 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     if state.visibility == State::Off {
         return col().w_full().h_full();
     }
+    // Material's keyboard focus ring: the panel value's 3 pt width in the
+    // primary role, drawn just outside each target (radius + width) and only
+    // while the keyboard holds focus. Rune's default ring is already
+    // keyboard-only, so a pointer press focuses without ringing, and the 56 pt
+    // slot hit boxes stay untouched. iOS keeps Rune's own default ring.
+    if state.theme == Theme::Material {
+        cx.focus_ring(
+            state.tokens().panel().focus_ring,
+            0.0,
+            tokens::MATERIAL_PRIMARY,
+        );
+    }
     let bar = state.tokens().bar();
     // The iOS dock asks for Rune's per-element system material only when the
     // platform can draw glass behind a transparent overlay. Windows 11 reports
