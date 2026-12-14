@@ -203,6 +203,28 @@ fn nothing_never_falls_back_to_a_letter_monogram() {
 }
 
 #[test]
+fn the_legacy_bar_never_magnifies_outside_the_ios_dock() {
+    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+        let mut rt = runtime(bar(theme));
+        rt.frame(0.0);
+        let (x, y) = rt.find("bar-app-1").expect("first app target");
+        rt.pointer_move(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.hovered,
+            Some(1),
+            "{theme:?} still tracks the hovered app"
+        );
+        let tile = element(&rt, "bar-app-1");
+        assert!(
+            (tile.scale - 1.0).abs() < 0.001,
+            "{theme:?} must not magnify on hover, got scale {}",
+            tile.scale
+        );
+    }
+}
+
+#[test]
 fn pressing_an_app_sends_one_activation() {
     let (tx, rx) = mpsc::sync_channel(4);
     let mut state = bar(Theme::Ios);

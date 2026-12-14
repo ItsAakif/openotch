@@ -10,7 +10,7 @@ use openotch_ui::icons;
 use openotch_ui::rune::{
     Align, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
-use openotch_ui::theme::BarTokens;
+use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::BarState;
@@ -21,6 +21,7 @@ pub(super) fn search_panel(state: &BarState, bar: &BarTokens) -> El {
     let query = state.search_text.trim();
     let results = state.apps.search(query);
     let count = results.len();
+    let panel = state.tokens().panel();
     let mut list = col()
         .w_full()
         .grow(1.0)
@@ -30,37 +31,35 @@ pub(super) fn search_panel(state: &BarState, bar: &BarTokens) -> El {
     if results.is_empty() {
         let note = if query.is_empty() {
             String::from("No apps are open on this display")
+        } else if panel.quote_query {
+            format!("No apps match \"{query}\"")
         } else {
             String::from("No apps match")
         };
         list = list.child(
             el().w_full()
                 .grow(1.0)
-                .min_h(tokens::BAR_PANEL_EMPTY_HEIGHT)
+                .min_h(panel.empty)
                 .center()
-                .child(
-                    text(note)
-                        .font(tokens::BAR_PANEL_BODY_TEXT)
-                        .color(bar.text_secondary),
-                ),
+                .child(text(note).font(panel.empty_text).color(bar.text_secondary)),
         );
     }
     for index in results {
         if let Some(app) = entry(state, index) {
-            list = list.child(result_row(state, bar, index, app));
+            list = list.child(result_row(state, bar, &panel, index, app));
         }
     }
     col()
         .w_full()
         .h_full()
-        .gap(tokens::BAR_PANEL_GAP)
-        .child(header(bar, count))
-        .child(search_field(state, bar))
+        .gap(panel.gap)
+        .child(header(bar, &panel, count))
+        .child(search_field(state, bar, &panel))
         .child(list)
 }
 
 /// The Search header and the measured result count.
-fn header(bar: &BarTokens, count: usize) -> El {
+fn header(bar: &BarTokens, panel: &PanelTokens, count: usize) -> El {
     let count = match count {
         0 => String::from("No results"),
         1 => String::from("1 result"),
@@ -68,17 +67,17 @@ fn header(bar: &BarTokens, count: usize) -> El {
     };
     row()
         .w_full()
-        .h(tokens::BAR_PANEL_HEADER_HEIGHT)
+        .h(panel.header)
         .items_center()
-        .gap(tokens::BAR_PANEL_GAP)
+        .gap(panel.gap)
         .child(
             text(String::from("Search"))
-                .font(tokens::BAR_PANEL_HEADER_TEXT)
+                .font(panel.title_text)
                 .color(bar.text),
         )
         .child(
             text(count)
-                .font(tokens::BAR_PANEL_META_TEXT)
+                .font(panel.meta_text)
                 .color(bar.text_secondary)
                 .grow(1.0)
                 .align(Align::End)
@@ -87,19 +86,19 @@ fn header(bar: &BarTokens, count: usize) -> El {
 }
 
 /// The real single-line search field.
-fn search_field(state: &BarState, bar: &BarTokens) -> El {
+fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     row()
         .key("search-field-row")
         .w_full()
-        .h(tokens::BAR_PANEL_FIELD_HEIGHT)
-        .radius(tokens::BAR_PANEL_FIELD_HEIGHT / 2.0)
-        .fill(bar.segment)
-        .px(tokens::BAR_PANEL_PADDING)
-        .gap(tokens::BAR_ISLAND_GAP)
+        .h(panel.field)
+        .radius(panel.field_radius)
+        .fill(panel.field_fill)
+        .px(panel.padding)
+        .gap(panel.field_gap)
         .items_center()
-        .child(icon(&icons::SEARCH, tokens::BAR_ISLAND_TRAY_GLYPH).color(bar.text_secondary))
+        .child(icon(&icons::SEARCH, panel.field_icon).color(bar.text_secondary))
         .child(
-            text_input(&state.search_edit, bar.label_text)
+            text_input(&state.search_edit, panel.field_text)
                 .key("search-field")
                 .grow(1.0)
                 .min_w(0.0)
@@ -118,7 +117,13 @@ fn search_field(state: &BarState, bar: &BarTokens) -> El {
 }
 
 /// One result row with the keyboard cursor.
-fn result_row(state: &BarState, bar: &BarTokens, index: usize, app: &AppEntry) -> El {
+fn result_row(
+    state: &BarState,
+    bar: &BarTokens,
+    panel: &PanelTokens,
+    index: usize,
+    app: &AppEntry,
+) -> El {
     let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
     let id = app.id.clone();
     let focused = state.start_focus == Some(index);
@@ -133,23 +138,23 @@ fn result_row(state: &BarState, bar: &BarTokens, index: usize, app: &AppEntry) -
         .gap(tokens::BAR_LABEL_GAP)
         .child(
             text(app.name.clone())
-                .font(tokens::BAR_PANEL_TITLE_TEXT)
+                .font(panel.label_text)
                 .color(bar.text)
                 .truncate(),
         )
         .child(
             text(detail)
-                .font(tokens::BAR_PANEL_BODY_TEXT)
+                .font(panel.detail_text)
                 .color(bar.text_secondary)
                 .truncate(),
         );
     let mut row = row()
         .w_full()
-        .h(tokens::BAR_PANEL_SEARCH_ROW)
+        .h(panel.search_row)
         .key(format!("search-result-{index}"))
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
-        .px(tokens::BAR_PANEL_GAP)
-        .gap(tokens::BAR_PANEL_GAP)
+        .radius(panel.row_radius)
+        .px(panel.gap)
+        .gap(panel.gap)
         .items_center()
         .fill(if focused {
             bar.hover
@@ -171,7 +176,7 @@ fn result_row(state: &BarState, bar: &BarTokens, index: usize, app: &AppEntry) -
             index,
             app,
             bar,
-            tokens::BAR_PANEL_RECENT_ICON,
+            panel.recent_icon,
         ))
         .child(labels);
     if focused {

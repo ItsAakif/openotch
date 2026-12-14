@@ -2334,6 +2334,18 @@ pub const BAR_CONTROL_HANDLE: f32 = 20.0;
 pub const BAR_CONTROL_HANDLE_RING: f32 = 2.0;
 /// Height of one slider block: label line plus track line.
 pub const BAR_CONTROL_SLIDER_HEIGHT: f32 = 68.0;
+/// The measured iOS control-centre height: header, two radio tiles, two
+/// slider rows, the battery strip and the gaps between them.
+pub const BAR_CONTROL_PANEL_HEIGHT: f32 = BAR_PANEL_PADDING * 2.0
+    + BAR_PANEL_HEADER_HEIGHT
+    + BAR_PANEL_GAP
+    + BAR_CONTROL_TILE_HEIGHT
+    + BAR_PANEL_GAP
+    + BAR_CONTROL_SLIDER_HEIGHT * 2.0
+    + BAR_PANEL_GAP
+    + BAR_PANEL_GAP
+    + BAR_CONTROL_STEP
+    + BAR_PANEL_GAP;
 /// Start's section label type.
 pub const BAR_PANEL_SECTION_TEXT: TextStyle = TextStyle::new(10.0, 600.0);
 /// Start's section label height.
@@ -2656,6 +2668,9 @@ pub const M3E_MENU_TITLE_GAP: f32 = 8.0;
 pub const M3E_MENU_RADIUS: f32 = 4.0;
 /// The keyboard focus ring width.
 pub const M3E_FOCUS_RING: f32 = 3.0;
+/// The tallest panel a Material island can open above its plate: the overlay
+/// window minus the reserved island strip and the anchor margin (468).
+pub const M3E_PANEL_ROOM: f32 = BAR_ISLAND_WINDOW_HEIGHT - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
 
 // Panel heights. Every height is a const sum of the parts above, so a row or
 // padding change moves the panel instead of silently overflowing the overlay.
@@ -2744,6 +2759,8 @@ pub const M3E_BAR_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 
 pub const M3E_LABEL_LARGE: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0).tracking(0.1);
 /// M3E label-medium: 12 / 16, 0.5 tracking, medium.
 pub const M3E_LABEL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).tracking(0.5);
+/// M3E label-medium with zero tracking for a 76 pt Start grid label.
+pub const M3E_GRID_LABEL: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 /// M3E title-medium: 16 / 24, 0.15 tracking, medium.
 pub const M3E_TITLE_MEDIUM: TextStyle = TextStyle::new(16.0, 500.0).lh(24.0).tracking(0.15);
 /// M3E body-large: 16 / 24, 0.5 tracking, regular.

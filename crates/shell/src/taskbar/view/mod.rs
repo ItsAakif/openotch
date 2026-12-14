@@ -20,6 +20,7 @@ use super::geometry::{
     self, BarFrame, BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect,
     Size, StateMetrics,
 };
+pub(super) use super::islands::panels::{context_menu, notice_banner};
 use super::state::{Event, State, step as visibility_step};
 use super::{BarState, DockSize, ShellAction};
 
@@ -464,10 +465,11 @@ pub(super) fn program_icon_sized(
     let frame = el().size(size, size).center();
     if let Some(pixels) = state.apps.icon(index) {
         let mut art = el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit);
-        match state.theme {
-            Theme::Nthing => art = art.pixels_tint(bar.text),
-            Theme::Material if entry.foreground => art = art.pixels_tint(bar.on_accent),
-            _ => {}
+        // Nthing draws its monochrome skin. Every other theme keeps the
+        // extracted artwork exactly as the platform gave it: a tinted real icon
+        // reads as a placeholder, so only a missing-icon fallback takes ink.
+        if state.theme == Theme::Nthing {
+            art = art.pixels_tint(bar.text);
         }
         return frame.child(art);
     }
@@ -482,10 +484,8 @@ pub(super) fn program_icon_sized(
 
 /// One app's own artwork with no theme tint, for the Material island slot.
 ///
-/// The island indicator paints a filled tonal pill and the app's own icon on
-/// top. The legacy bar's foreground tint exists to sit on a dark tile, so the
-/// island must draw the untouched artwork rather than tint the icon in the
-/// pill's own colour.
+/// The indicator paints a filled tonal pill under the icon, so the artwork
+/// already has its contrast; tinting it again would read as a placeholder.
 pub(super) fn program_icon_untainted(
     state: &BarState,
     index: usize,
@@ -520,7 +520,10 @@ pub(super) fn app_button(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .scale(if state.hovered == Some(index) {
+        // The magnified ruler is the iOS dock's signature. Material, Haze and
+        // Nothing keep the hover and press state layers but never scale a tile:
+        // their bars are flat, so a scaled icon would read as a broken button.
+        .scale(if state.theme == Theme::Ios && state.hovered == Some(index) {
             tokens::BAR_MAGNIFY
         } else {
             1.0
@@ -860,34 +863,6 @@ pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     }
 }
 
-/// The themed right-click menu above the bar body.
-pub(super) fn context_menu(state: &BarState, bar: &BarTokens) -> Option<El> {
-    let menu = state.menu.as_ref()?;
-    let width = tokens::BAR_MENU_WIDTH;
-    let height = tokens::BAR_MENU_ITEM_HEIGHT * 2.0
-        + tokens::BAR_MENU_ITEM_GAP
-        + tokens::BAR_MENU_PADDING * 2.0;
-    let x = (menu.x - width / 2.0).clamp(0.0, (state.bar_width - width).max(0.0));
-    let y = (menu.y - height - tokens::BAR_MENU_GAP).max(0.0);
-    Some(
-        col()
-            .absolute(x, y)
-            .w(width)
-            .radius(tokens::BAR_MENU_RADIUS)
-            .fill(menu_fill(bar))
-            .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
-            .box_shadow(bar.shadow)
-            .padding(tokens::BAR_MENU_PADDING)
-            .gap(tokens::BAR_MENU_ITEM_GAP)
-            .child(menu_item(bar, "Task Manager", ShellAction::TaskManager))
-            .child(menu_item(
-                bar,
-                "Taskbar settings",
-                ShellAction::TaskbarSettings,
-            )),
-    )
-}
-
 /// The menu surface: the body where it is opaque, the chip where it is not.
 pub(super) fn menu_fill(bar: &BarTokens) -> Color {
     if bar.body.a >= 0.5 {
@@ -897,44 +872,21 @@ pub(super) fn menu_fill(bar: &BarTokens) -> Color {
     }
 }
 
-/// The visible honest notice above the bar.
+/// The status clock's compact date: `Sunday, December 6` becomes `Sun, Dec 6`.
 ///
-/// A mode or restore failure must be readable, not hidden in a tooltip. The
-/// banner names the reason and sits above the body without becoming a target.
-pub(super) fn notice_banner(bar: &BarTokens, notice: &str) -> El {
-    row()
-        .key("bar-notice")
-        .mb(tokens::BAR_OVERFLOW_GAP)
-        .radius(tokens::BAR_OVERFLOW_RADIUS)
-        .fill(menu_fill(bar))
-        .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim)
-        .padding(tokens::BAR_NESTED_PADDING)
-        .role("alert")
-        .label(notice.to_owned())
-        .child(
-            text(notice.to_owned())
-                .font(bar.label_text)
-                .color(bar.text_secondary),
-        )
-}
-
-/// One themed context-menu row.
-fn menu_item(bar: &BarTokens, title: &'static str, action: ShellAction) -> El {
-    row()
-        .h(tokens::BAR_MENU_ITEM_HEIGHT)
-        .w_full()
-        .radius(tokens::CONTROL_RADIUS)
-        .items_center()
-        .px(tokens::BAR_MENU_PADDING * 2.0)
-        .key(shell_key(&action))
-        .hit()
-        .role("button")
-        .label_static(title)
-        .focusable(true)
-        .hover(bar.hover)
-        .press_scale(tokens::PRESS_SCALE)
-        .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
-        .child(text(title).font(tokens::BAR_MENU_TEXT).color(bar.text))
+/// The tray clock reserves [`tokens::BAR_CLOCK_WIDTH`], so the status line
+/// shortens the weekday and month names rather than truncating the date with an
+/// ellipsis. The calendar panel still shows the full label.
+pub(super) fn compact_date(label: &str) -> String {
+    let Some((weekday, rest)) = label.split_once(',') else {
+        return label.to_owned();
+    };
+    let mut parts = rest.split_whitespace();
+    let (Some(month), Some(day)) = (parts.next(), parts.next()) else {
+        return label.to_owned();
+    };
+    let short = |word: &str| word.chars().take(3).collect::<String>();
+    format!("{}, {} {}", short(weekday.trim()), short(month), day)
 }
 
 /// The clock plus date column used by every tray; a press opens the real
@@ -950,8 +902,18 @@ pub(super) fn clock_column(
     } else {
         state.clock_label.clone()
     };
+    // The pure tray measure reserves [`tokens::BAR_CLOCK_WIDTH`], so the painted
+    // column claims the same width and never pushes the show-desktop sliver out
+    // of its own pill. The Material two-line clock shortens long weekday and
+    // month names so its label-medium date fits that reservation.
+    let date = if bar.date_compact {
+        compact_date(&state.date_label)
+    } else {
+        state.date_label.clone()
+    };
     col()
         .key("bar-clock-target")
+        .min_w(tokens::BAR_CLOCK_WIDTH)
         .items_start()
         .justify_center()
         .gap(tokens::BAR_LABEL_GAP)
@@ -971,9 +933,9 @@ pub(super) fn clock_column(
                 .color(bar.text),
         )
         .child(
-            text(state.date_label.clone())
+            text(date)
                 .key("bar-date")
-                .font(tokens::BAR_DATE_TEXT)
+                .font(bar.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
         )

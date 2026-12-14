@@ -232,6 +232,11 @@ pub struct BarTokens {
     pub magnify_motion: Spring,
     /// Clock face type.
     pub clock_text: TextStyle,
+    /// Date line under the clock.
+    pub date_text: TextStyle,
+    /// Whether the tray date shortens long weekday and month names so it fits
+    /// the clock reservation.
+    pub date_compact: bool,
     /// App and tray label type.
     pub label_text: TextStyle,
 }
@@ -273,6 +278,8 @@ impl BarTokens {
                 press_motion: rune::tok::motion::SNAPPY,
                 magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
+                date_text: tokens::BAR_DATE_TEXT,
+                date_compact: false,
                 label_text: tokens::BAR_LABEL_TEXT,
             },
             IconSet::Material => Self {
@@ -303,8 +310,12 @@ impl BarTokens {
                 hover_motion: tokens::M3E_EFFECTS_FAST,
                 press_motion: tokens::M3E_EFFECTS_FAST,
                 magnify_motion: tokens::M3E_SPATIAL_FAST,
-                clock_text: tokens::BAR_CLOCK_TEXT,
-                label_text: tokens::BAR_LABEL_TEXT,
+                // The legacy Material bar keeps the same sans clock and date
+                // as the Material islands; the mono face belongs to iOS.
+                clock_text: tokens::M3E_LABEL_LARGE,
+                date_text: tokens::M3E_LABEL_MEDIUM,
+                date_compact: true,
+                label_text: tokens::M3E_LABEL_MEDIUM,
             },
             IconSet::Haze => Self {
                 height: tokens::BAR_HAZE_HEIGHT,
@@ -335,6 +346,8 @@ impl BarTokens {
                 press_motion: rune::tok::motion::SNAPPY,
                 magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
+                date_text: tokens::BAR_DATE_TEXT,
+                date_compact: false,
                 label_text: tokens::BAR_LABEL_TEXT,
             },
             IconSet::Nothing => Self {
@@ -366,6 +379,8 @@ impl BarTokens {
                 press_motion: tokens::NOTHING_MOTION,
                 magnify_motion: tokens::NOTHING_MOTION,
                 clock_text: tokens::BAR_NOTHING_CLOCK_TEXT,
+                date_text: tokens::BAR_DATE_TEXT,
+                date_compact: false,
                 label_text: tokens::BAR_NOTHING_LABEL_TEXT,
             },
         }
@@ -535,12 +550,17 @@ impl IslandTokens {
 /// The measured values the flyout panels render with.
 ///
 /// The panel chrome is shared by every theme; this value is what the shared
-/// shell reads instead of the iOS constants, and the Material panel replaces it
-/// in the Material slice.
+/// shell and the panel bodies read instead of matching a theme in the view. The
+/// iOS value reproduces the measured glass panel exactly, and the Material
+/// value is the flat tonal panel from the M3E token set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelTokens {
     /// Panel surface fill.
     pub surface: Color,
+    /// Width of the painted rim, or zero for a borderless surface.
+    pub rim: f32,
+    /// Whether the panel paints its contact shadow.
+    pub shadow: bool,
     /// Panel corner radius.
     pub radius: f32,
     /// Content padding.
@@ -555,8 +575,18 @@ pub struct PanelTokens {
     pub row: f32,
     /// List row corner radius.
     pub row_radius: f32,
+    /// Search result row height.
+    pub search_row: f32,
     /// Field height.
     pub field: f32,
+    /// Field corner radius.
+    pub field_radius: f32,
+    /// Field fill.
+    pub field_fill: Color,
+    /// Magnifier glyph size inside a field.
+    pub field_icon: f32,
+    /// Gap between a field's glyph and its text.
+    pub field_gap: f32,
     /// Menu corner radius.
     pub menu_radius: f32,
     /// Menu width.
@@ -569,14 +599,79 @@ pub struct PanelTokens {
     pub slider: bool,
     /// Keyboard focus ring width.
     pub focus_ring: f32,
+    /// Start panel width.
+    pub start_width: f32,
+    /// Start panel design height.
+    pub start_height: f32,
+    /// Start panel floor: equal to `start_height` for a fixed panel.
+    pub start_min_height: f32,
+    /// Search panel width.
+    pub search_width: f32,
+    /// Search panel design height.
+    pub search_height: f32,
+    /// Search panel floor: equal to `search_height` for a fixed panel.
+    pub search_min_height: f32,
+    /// Control-centre width.
+    pub control_width: f32,
+    /// Control-centre height.
+    pub control_height: f32,
+    /// Notification-panel width.
+    pub notifications_width: f32,
+    /// Calendar-panel width.
+    pub calendar_width: f32,
+    /// Calendar-panel height.
+    pub calendar_height: f32,
+    /// Overflow-panel width.
+    pub overflow_width: f32,
+    /// Start grid cell height.
+    pub grid_cell: f32,
+    /// Start grid cell width; four cells and three gaps fill the inner width.
+    pub grid_cell_width: f32,
+    /// Start grid icon size.
+    pub grid_icon: f32,
+    /// Gap between two Start grid cells.
+    pub grid_gap: f32,
+    /// Start grid label type.
+    pub grid_text: TextStyle,
+    /// Fixed grid label width; zero keeps the text's intrinsic width.
+    pub grid_text_width: f32,
+    /// Recent/recommended cell height.
+    pub recent_height: f32,
+    /// Recent/recommended and list-row icon size.
+    pub recent_icon: f32,
+    /// Start footer height.
+    pub footer: f32,
+    /// Empty-state line height.
+    pub empty: f32,
+    /// Panel title type.
+    pub title_text: TextStyle,
+    /// Row name type.
+    pub label_text: TextStyle,
+    /// Row detail type.
+    pub detail_text: TextStyle,
+    /// Subtitle, count and date type.
+    pub meta_text: TextStyle,
+    /// Section label type.
+    pub section_text: TextStyle,
+    /// Field text type.
+    pub field_text: TextStyle,
+    /// Empty-state line type.
+    pub empty_text: TextStyle,
+    /// Whether the no-match line quotes the query.
+    pub quote_query: bool,
 }
 
 impl PanelTokens {
     /// The measured iOS panel chrome: radius 18, padding 12 and the glass body.
+    ///
+    /// Every value is the constant the shared panel painted before the token
+    /// struct existed, so reading it is provably free of visual change.
     #[must_use]
     pub const fn ios() -> Self {
         Self {
             surface: tokens::BAR_GLASS_BODY,
+            rim: tokens::BAR_ISLAND_RIM_WIDTH,
+            shadow: true,
             radius: tokens::BAR_PANEL_RADIUS,
             padding: tokens::BAR_PANEL_PADDING,
             gap: tokens::BAR_PANEL_GAP,
@@ -584,16 +679,116 @@ impl PanelTokens {
             section: tokens::BAR_PANEL_SECTION_HEIGHT,
             row: tokens::BAR_PANEL_ROW_HEIGHT,
             row_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            search_row: tokens::BAR_PANEL_SEARCH_ROW,
             field: tokens::BAR_PANEL_FIELD_HEIGHT,
+            field_radius: tokens::BAR_PANEL_FIELD_HEIGHT / 2.0,
+            field_fill: tokens::BAR_GLASS_RAISED,
+            field_icon: tokens::BAR_ISLAND_TRAY_GLYPH,
+            field_gap: tokens::BAR_ISLAND_GAP,
             menu_radius: tokens::BAR_MENU_RADIUS,
             menu_width: tokens::BAR_MENU_WIDTH,
             menu_item: tokens::BAR_MENU_ITEM_HEIGHT,
             tile: tokens::BAR_CONTROL_TILE_HEIGHT,
             slider: false,
             focus_ring: tokens::BAR_ISLAND_RIM_WIDTH,
+            start_width: tokens::BAR_PANEL_START_WIDTH,
+            start_height: tokens::BAR_PANEL_START_HEIGHT,
+            start_min_height: tokens::BAR_PANEL_START_MIN_HEIGHT,
+            search_width: tokens::BAR_PANEL_SEARCH_WIDTH,
+            search_height: tokens::BAR_PANEL_SEARCH_MAX_HEIGHT,
+            search_min_height: tokens::BAR_PANEL_SEARCH_MIN_HEIGHT,
+            control_width: tokens::BAR_PANEL_CONTROL_WIDTH,
+            control_height: tokens::BAR_CONTROL_PANEL_HEIGHT,
+            notifications_width: tokens::BAR_PANEL_NOTIFICATIONS_WIDTH,
+            calendar_width: tokens::BAR_PANEL_CALENDAR_WIDTH,
+            calendar_height: tokens::BAR_PANEL_CALENDAR_HEIGHT,
+            overflow_width: tokens::BAR_PANEL_WIDTH,
+            grid_cell: tokens::BAR_PANEL_TILE,
+            grid_cell_width: tokens::BAR_PANEL_CELL_MAX,
+            grid_icon: tokens::BAR_PANEL_PINNED_ICON,
+            grid_gap: tokens::BAR_PANEL_GAP,
+            grid_text: tokens::BAR_DOCK_LABEL_TEXT,
+            grid_text_width: 0.0,
+            recent_height: tokens::BAR_PANEL_RECENT_HEIGHT,
+            recent_icon: tokens::BAR_PANEL_RECENT_ICON,
+            footer: tokens::BAR_PANEL_FOOTER_HEIGHT,
+            empty: tokens::BAR_PANEL_EMPTY_HEIGHT,
+            title_text: tokens::BAR_PANEL_HEADER_TEXT,
+            label_text: tokens::BAR_PANEL_TITLE_TEXT,
+            detail_text: tokens::BAR_PANEL_BODY_TEXT,
+            meta_text: tokens::BAR_PANEL_META_TEXT,
+            section_text: tokens::BAR_PANEL_SECTION_TEXT,
+            field_text: tokens::BAR_LABEL_TEXT,
+            empty_text: tokens::BAR_PANEL_BODY_TEXT,
+            quote_query: false,
+        }
+    }
+
+    /// The Material panel chrome: radius 28, padding 16 and no rim or shadow.
+    ///
+    /// Every number is a named M3E token. The rim and the shadow are absent by
+    /// design, so `rim` stays zero and the shell paints one flat surface with no
+    /// border, gradient or elevation tint.
+    #[must_use]
+    pub const fn material() -> Self {
+        Self {
+            surface: tokens::MATERIAL_SURFACE_CONTAINER,
+            // No rim and no shadow are the Material design, not a missing value.
+            rim: 0.0,
+            shadow: false,
+            radius: tokens::M3E_SHAPE_XL,
+            padding: tokens::M3E_PANEL_PADDING,
+            gap: tokens::M3E_PANEL_GAP,
+            header: tokens::M3E_HEADER_HEIGHT,
+            section: tokens::M3E_SECTION_HEIGHT,
+            row: tokens::M3E_ROW_HEIGHT,
+            row_radius: tokens::M3E_ROW_RADIUS,
+            search_row: tokens::M3E_ROW_HEIGHT,
+            field: tokens::M3E_FIELD_HEIGHT,
+            field_radius: tokens::M3E_SHAPE_MD,
+            field_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            field_icon: tokens::M3E_ICON,
+            field_gap: tokens::BAR_PANEL_GAP,
+            menu_radius: tokens::M3E_MENU_RADIUS,
+            menu_width: tokens::M3E_MENU_WIDTH,
+            menu_item: tokens::M3E_MENU_ITEM_H,
+            tile: tokens::M3E_CONTROL_TILE_H,
+            slider: true,
+            focus_ring: tokens::M3E_FOCUS_RING,
+            start_width: tokens::M3E_PANEL_WIDTH,
+            start_height: tokens::M3E_PANEL_ROOM,
+            start_min_height: tokens::M3E_START_PANEL_HEIGHT,
+            search_width: tokens::M3E_PANEL_WIDTH,
+            search_height: tokens::M3E_SEARCH_PANEL_HEIGHT,
+            search_min_height: tokens::BAR_PANEL_SEARCH_MIN_HEIGHT,
+            control_width: tokens::M3E_PANEL_WIDTH,
+            control_height: tokens::M3E_CONTROL_PANEL_HEIGHT,
+            notifications_width: tokens::M3E_PANEL_WIDTH,
+            calendar_width: tokens::M3E_PANEL_WIDTH,
+            calendar_height: tokens::M3E_CALENDAR_PANEL_HEIGHT,
+            overflow_width: tokens::M3E_PANEL_WIDTH,
+            grid_cell: tokens::M3E_GRID_CELL,
+            grid_cell_width: tokens::M3E_GRID_CELL,
+            grid_icon: tokens::M3E_GRID_ICON,
+            grid_gap: tokens::M3E_GRID_GAP,
+            grid_text: tokens::M3E_GRID_LABEL,
+            grid_text_width: tokens::M3E_GRID_CELL - 2.0,
+            recent_height: tokens::M3E_ROW_HEIGHT,
+            recent_icon: tokens::BAR_PANEL_RECENT_ICON,
+            footer: tokens::M3E_POWER_ROW,
+            empty: tokens::M3E_ROW_HEIGHT,
+            title_text: tokens::M3E_TITLE_MEDIUM,
+            label_text: tokens::M3E_LABEL_LARGE,
+            detail_text: tokens::M3E_LABEL_MEDIUM,
+            meta_text: tokens::M3E_LABEL_MEDIUM,
+            section_text: tokens::M3E_LABEL_MEDIUM,
+            field_text: tokens::M3E_BODY_LARGE,
+            empty_text: tokens::M3E_LABEL_LARGE,
+            quote_query: true,
         }
     }
 }
+
 impl ThemeTokens {
     /// The floating bar values for this theme.
     #[must_use]
@@ -616,11 +811,15 @@ impl ThemeTokens {
 
     /// The flyout panel values for this theme.
     ///
-    /// The shared panel chrome keeps the measured iOS anatomy until the
-    /// Material panel tokens are wired; nothing changes by reading it.
+    /// Material draws the flat tonal panel chrome; every other theme keeps the
+    /// measured iOS glass panel (only iOS and Material open island panels, see
+    /// [`Theme::uses_islands`]).
     #[must_use]
     pub fn panel(&self) -> PanelTokens {
-        PanelTokens::ios()
+        match self.icon_set {
+            IconSet::Material => PanelTokens::material(),
+            IconSet::Ios | IconSet::Haze | IconSet::Nothing => PanelTokens::ios(),
+        }
     }
 }
 
@@ -1266,6 +1465,32 @@ mod tests {
     }
 
     #[test]
+    fn the_legacy_material_clock_is_sans_and_its_date_is_label_medium() {
+        use crate::tokens;
+        let material = ThemeTokens::for_theme(Theme::Material).bar();
+        assert_eq!(material.clock_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(material.date_text, tokens::M3E_LABEL_MEDIUM);
+        assert!(
+            material.date_compact,
+            "the Material date shortens to its block"
+        );
+        assert_ne!(
+            material.clock_text.family,
+            tokens::BAR_CLOCK_TEXT.family,
+            "the Material bar clock is never the mono face"
+        );
+        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+            let bar = ThemeTokens::for_theme(theme).bar();
+            assert_eq!(
+                bar.date_text,
+                tokens::BAR_DATE_TEXT,
+                "{theme:?} keeps its measured date face"
+            );
+            assert!(!bar.date_compact, "{theme:?} keeps its full date");
+        }
+    }
+
+    #[test]
     fn bar_accent_is_the_live_accent_and_nothing_keeps_its_red() {
         let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
         let haze = ThemeTokens::for_accent(Theme::Haze, accent, false).bar();
@@ -1405,9 +1630,139 @@ mod tests {
         assert_eq!(panel.tile, tokens::BAR_CONTROL_TILE_HEIGHT);
         assert!(!panel.slider, "iOS keeps its measured step targets");
         assert_eq!(panel.focus_ring, tokens::BAR_ISLAND_RIM_WIDTH);
-        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
-            assert_eq!(ThemeTokens::for_theme(theme).panel(), panel);
+        assert_eq!(panel.rim, tokens::BAR_ISLAND_RIM_WIDTH);
+        assert!(panel.shadow, "the iOS panel keeps its contact shadow");
+        assert_eq!(panel.search_row, tokens::BAR_PANEL_SEARCH_ROW);
+        assert_eq!(panel.field_radius, tokens::BAR_PANEL_FIELD_HEIGHT / 2.0);
+        assert_eq!(panel.field_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.field_icon, tokens::BAR_ISLAND_TRAY_GLYPH);
+        assert_eq!(panel.field_gap, tokens::BAR_ISLAND_GAP);
+        assert_eq!(panel.start_width, tokens::BAR_PANEL_START_WIDTH);
+        assert_eq!(panel.start_height, tokens::BAR_PANEL_START_HEIGHT);
+        assert_eq!(panel.start_min_height, tokens::BAR_PANEL_START_MIN_HEIGHT);
+        assert_eq!(panel.search_width, tokens::BAR_PANEL_SEARCH_WIDTH);
+        assert_eq!(panel.search_height, tokens::BAR_PANEL_SEARCH_MAX_HEIGHT);
+        assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
+        assert_eq!(panel.control_width, tokens::BAR_PANEL_CONTROL_WIDTH);
+        assert_eq!(panel.control_height, tokens::BAR_CONTROL_PANEL_HEIGHT);
+        assert_eq!(
+            panel.notifications_width,
+            tokens::BAR_PANEL_NOTIFICATIONS_WIDTH
+        );
+        assert_eq!(panel.calendar_width, tokens::BAR_PANEL_CALENDAR_WIDTH);
+        assert_eq!(panel.calendar_height, tokens::BAR_PANEL_CALENDAR_HEIGHT);
+        assert_eq!(panel.overflow_width, tokens::BAR_PANEL_WIDTH);
+        assert_eq!(panel.grid_cell, tokens::BAR_PANEL_TILE);
+        assert_eq!(panel.grid_cell_width, tokens::BAR_PANEL_CELL_MAX);
+        assert_eq!(panel.grid_icon, tokens::BAR_PANEL_PINNED_ICON);
+        assert_eq!(panel.grid_gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.grid_text, tokens::BAR_DOCK_LABEL_TEXT);
+        assert_eq!(panel.grid_text_width, 0.0);
+        assert_eq!(panel.recent_height, tokens::BAR_PANEL_RECENT_HEIGHT);
+        assert_eq!(panel.recent_icon, tokens::BAR_PANEL_RECENT_ICON);
+        assert_eq!(panel.footer, tokens::BAR_PANEL_FOOTER_HEIGHT);
+        assert_eq!(panel.empty, tokens::BAR_PANEL_EMPTY_HEIGHT);
+        assert_eq!(panel.title_text, tokens::BAR_PANEL_HEADER_TEXT);
+        assert_eq!(panel.label_text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(panel.detail_text, tokens::BAR_PANEL_BODY_TEXT);
+        assert_eq!(panel.meta_text, tokens::BAR_PANEL_META_TEXT);
+        assert_eq!(panel.section_text, tokens::BAR_PANEL_SECTION_TEXT);
+        assert_eq!(panel.field_text, tokens::BAR_LABEL_TEXT);
+        assert_eq!(panel.empty_text, tokens::BAR_PANEL_BODY_TEXT);
+        assert!(!panel.quote_query, "iOS keeps its measured copy");
+        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+            assert_eq!(
+                ThemeTokens::for_theme(theme).panel(),
+                panel,
+                "{theme:?} keeps the measured iOS glass panel"
+            );
         }
+        assert_ne!(
+            ThemeTokens::for_theme(Theme::Material).panel(),
+            panel,
+            "Material paints its own tonal panel"
+        );
+    }
+
+    #[test]
+    fn material_panel_tokens_match_the_spec() {
+        use crate::tokens;
+        let panel = PanelTokens::material();
+        assert_eq!(panel.surface, tokens::MATERIAL_SURFACE_CONTAINER);
+        assert_eq!(panel.surface, tokens::MATERIAL_CONTAINER);
+        assert_eq!(panel.rim, 0.0, "the Material panel has no rim");
+        assert!(!panel.shadow, "the Material panel has no shadow");
+        assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
+        assert_eq!(panel.radius, 28.0, "M3 large");
+        assert_eq!(panel.padding, tokens::M3E_PANEL_PADDING);
+        assert_eq!(panel.padding, 16.0);
+        assert_eq!(panel.gap, tokens::M3E_PANEL_GAP);
+        assert_eq!(panel.gap, 12.0);
+        assert_eq!(panel.header, tokens::M3E_HEADER_HEIGHT);
+        assert_eq!(panel.header, 44.0);
+        assert_eq!(panel.section, tokens::M3E_SECTION_HEIGHT);
+        assert_eq!(panel.section, 20.0);
+        assert_eq!(panel.row, tokens::M3E_ROW_HEIGHT);
+        assert_eq!(panel.row, 48.0);
+        assert_eq!(panel.row_radius, tokens::M3E_ROW_RADIUS);
+        assert_eq!(panel.row_radius, 12.0);
+        assert_eq!(panel.field, tokens::M3E_FIELD_HEIGHT);
+        assert_eq!(panel.field, 48.0);
+        assert_eq!(panel.field_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(panel.field_fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+        assert_eq!(panel.field_icon, tokens::M3E_ICON);
+        assert_eq!(panel.focus_ring, tokens::M3E_FOCUS_RING);
+        assert_eq!(panel.focus_ring, 3.0);
+        assert!(panel.slider, "Material sliders drag");
+        assert_eq!(panel.start_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.start_width, 360.0);
+        assert_eq!(panel.start_height, tokens::M3E_PANEL_ROOM);
+        assert_eq!(panel.start_height, 468.0);
+        assert_eq!(panel.start_min_height, tokens::M3E_START_PANEL_HEIGHT);
+        assert_eq!(panel.start_min_height, 428.0);
+        assert_eq!(panel.search_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.search_height, tokens::M3E_SEARCH_PANEL_HEIGHT);
+        assert_eq!(panel.search_height, 300.0);
+        assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
+        assert_eq!(panel.search_min_height, 160.0);
+        assert_eq!(panel.control_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.control_height, tokens::M3E_CONTROL_PANEL_HEIGHT);
+        assert_eq!(panel.control_height, 384.0);
+        assert_eq!(panel.notifications_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.calendar_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.calendar_height, tokens::M3E_CALENDAR_PANEL_HEIGHT);
+        assert_eq!(panel.overflow_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.grid_cell, 76.0);
+        assert_eq!(panel.grid_cell_width, 76.0);
+        assert_eq!(
+            panel.grid_cell_width * 4.0 + panel.grid_gap * 3.0,
+            panel.start_width - panel.padding * 2.0,
+            "four cells and three gaps fill the inner width"
+        );
+        assert_eq!(panel.grid_icon, tokens::M3E_GRID_ICON);
+        assert_eq!(panel.grid_icon, 32.0);
+        assert_eq!(panel.grid_text, tokens::M3E_GRID_LABEL);
+        assert_eq!(panel.grid_text.tracking, 0.0);
+        assert_eq!(panel.grid_text_width, tokens::M3E_GRID_CELL - 2.0);
+        assert_eq!(panel.grid_text_width, 74.0);
+        assert_eq!(panel.recent_height, 48.0);
+        assert_eq!(panel.recent_icon, 28.0);
+        assert_eq!(panel.footer, tokens::M3E_POWER_ROW);
+        assert_eq!(panel.footer, 48.0);
+        assert_eq!(panel.empty, tokens::M3E_ROW_HEIGHT);
+        assert_eq!(panel.title_text, tokens::M3E_TITLE_MEDIUM);
+        assert_eq!(panel.label_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.detail_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(panel.meta_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(panel.section_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(panel.field_text, tokens::M3E_BODY_LARGE);
+        assert_eq!(panel.empty_text, tokens::M3E_LABEL_LARGE);
+        assert!(panel.quote_query, "the no-match copy quotes the query");
+        assert_ne!(
+            panel.field_text.family,
+            tokens::BAR_CLOCK_TEXT.family,
+            "the panel fields are sans, never the mono bar clock"
+        );
     }
 
     #[test]

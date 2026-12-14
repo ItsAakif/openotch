@@ -20,7 +20,8 @@ use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
-use super::{PlatePress, compact_date, open_panel, open_search};
+use super::super::view::compact_date;
+use super::{PlatePress, open_panel, open_search};
 
 /// One state layer on the island plate: `MATERIAL_TEXT` at `alpha`.
 fn on_plate(alpha: f32) -> Color {

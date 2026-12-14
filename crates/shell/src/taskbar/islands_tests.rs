@@ -1199,6 +1199,211 @@ fn material_layout_bands_never_overlap() {
     assert_eq!(tokens::M3E_ISLAND_NARROW_DISPLAY, 388.0);
 }
 
+/// A Material island state with an open Start or Search panel.
+fn material_panel(kind: FlyoutKind, query: &str) -> BarState {
+    let mut state = material_islands();
+    state.set_search_text(query);
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(kind, frame.left);
+    state
+}
+
+#[test]
+fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
+    let state = material_panel(FlyoutKind::Start, "");
+    let frame = super::islands::frame(&state);
+    let panel_tokens = state.tokens().panel();
+    let plan = super::start::start_plan(2, 4, &panel_tokens);
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.rect[2], 360.0, "the Material Start panel is 360 wide");
+    let body = panel_tokens.section
+        + panel_tokens.gap
+        + panel_tokens.grid_cell
+        + panel_tokens.gap
+        + panel_tokens.section
+        + panel_tokens.gap
+        + 2.0 * panel_tokens.recent_height
+        + tokens::BAR_LABEL_GAP;
+    let parts = panel_tokens.padding * 2.0
+        + panel_tokens.header
+        + panel_tokens.gap
+        + panel_tokens.field
+        + panel_tokens.gap
+        + body
+        + panel_tokens.gap
+        + panel_tokens.footer;
+    assert_eq!(parts, 458.0, "two pinned, four recent and the chrome");
+    assert_eq!(panel.rect[3], parts, "the panel is exactly its part sum");
+    assert_eq!(panel.rect[3], plan.height);
+    assert!(
+        panel.rect[3] <= tokens::M3E_PANEL_ROOM,
+        "the panel stays inside the 468 pt room: {}",
+        panel.rect[3]
+    );
+    assert!(
+        (panel.rect[1] + panel.rect[3] - (frame.left.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs()
+            <= 0.5,
+        "the Start panel sits 8 pt above the left plate"
+    );
+    let footer = element(&rt, "start-footer").rect;
+    for row in keyed(&rt, "start-app-")
+        .iter()
+        .chain(keyed(&rt, "start-recent-").iter())
+    {
+        assert!(
+            row.rect[1] + row.rect[3] <= footer[1] + 0.5,
+            "a Home row is cut by the footer: {:?} vs {:?}",
+            row.rect,
+            footer
+        );
+    }
+    assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
+    assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
+    assert!(
+        panel.border_color.is_none(),
+        "the Material panel paints no border"
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.fill != tokens::BAR_PANEL_RIM_FILL),
+        "the Material panel paints no outer rim plate"
+    );
+}
+
+#[test]
+fn material_start_grid_cells_are_76_with_four_columns() {
+    let state = material_panel(FlyoutKind::Start, "");
+    let label_width = state.tokens().panel().grid_text_width;
+    let rt = runtime(state);
+    let cells = keyed(&rt, "start-app-");
+    assert_eq!(cells.len(), 2, "the fixture pins two apps");
+    for cell in &cells {
+        assert_eq!(
+            (cell.rect[2], cell.rect[3]),
+            (76.0, 76.0),
+            "a Material grid cell is 76 x 76: {:?}",
+            cell.rect
+        );
+    }
+    assert_eq!(
+        tokens::BAR_PANEL_GRID_COLUMNS as f32 * 76.0 + 3.0 * tokens::M3E_GRID_GAP,
+        328.0
+    );
+    let field = element(&rt, "start-search-row");
+    assert_eq!(field.rect[3], 48.0, "the Start field is 48 high");
+    assert_eq!(field.radius, tokens::M3E_SHAPE_MD, "the field is r12");
+    assert_eq!(field.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+    for name in ["Notepad", "Media Player"] {
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("missing the {name} grid label"));
+        assert!(
+            !label.text_cut,
+            "the pinned label {name} must render fully, got {:?}",
+            label.text
+        );
+        assert!(
+            (label.rect[2] - label_width).abs() <= 0.5,
+            "the {name} label fills its {label_width} pt cell: {:?}",
+            label.rect
+        );
+    }
+}
+
+#[test]
+fn material_search_panel_is_content_high_and_quotes_a_miss() {
+    let state = material_panel(FlyoutKind::Spotlight, "zzz");
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-search");
+    assert_eq!(
+        panel.rect[2], 360.0,
+        "the Material Search panel is 360 wide"
+    );
+    assert_eq!(
+        panel.rect[3], 196.0,
+        "one empty row is padding, header, field and one row"
+    );
+    assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
+    assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("No apps match \"zzz\"")),
+        "the Material no-match line quotes the typed query"
+    );
+    let field = element(&rt, "search-field-row");
+    assert_eq!(field.rect[3], 48.0, "the Search field is 48 high");
+    assert_eq!(field.radius, tokens::M3E_SHAPE_MD);
+}
+
+#[test]
+fn material_search_height_is_content_driven() {
+    let state = material_panel(FlyoutKind::Spotlight, "note");
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-search");
+    assert_eq!(
+        panel.rect[3], 196.0,
+        "one result is padding, header, field and one row"
+    );
+    let state = material_panel(FlyoutKind::Spotlight, "");
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-search");
+    assert_eq!(
+        panel.rect[3], 300.0,
+        "a full roster stops at the three-row design height"
+    );
+}
+
+#[test]
+fn material_start_caps_the_home_rows_and_reports_the_rest() {
+    let mut state = material_panel(FlyoutKind::Start, "");
+    for index in 0..state.apps.snapshot.apps.len() {
+        if !state.apps.snapshot.apps[index].pinned {
+            let id = state.apps.snapshot.apps[index].id.clone();
+            state.apps.toggle_pin(&id);
+        }
+    }
+    assert_eq!(state.apps.pinned_indices().len(), 6);
+    let rt = runtime(state);
+    assert_eq!(
+        keyed(&rt, "start-app-").len(),
+        4,
+        "the Material home draws one four-cell pinned row"
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("2 more pinned")),
+        "the rest is reported in a more line"
+    );
+    let panel = element(&rt, "island-panel-start");
+    assert!(
+        panel.rect[3] <= tokens::M3E_PANEL_ROOM,
+        "a capped home still fits the 468 pt room: {}",
+        panel.rect[3]
+    );
+    let footer = element(&rt, "start-footer").rect;
+    let more = element(&rt, "start-pinned-more").rect;
+    assert!(
+        more[1] + more[3] <= footer[1] + 0.5,
+        "the more line stays above the footer: {more:?} vs {footer:?}"
+    );
+}
+
+#[test]
+fn material_search_rows_are_48_with_a_28_icon() {
+    let state = material_panel(FlyoutKind::Spotlight, "note");
+    let rt = runtime(state);
+    let row = element(&rt, "search-result-1");
+    assert_eq!(row.rect[3], 48.0, "a Material result row is 48 high");
+    assert_eq!(row.radius, tokens::M3E_ROW_RADIUS);
+    assert_eq!(tokens::BAR_PANEL_RECENT_ICON, 28.0);
+}
+
 #[test]
 fn material_fallback_glyph_uses_the_indicator_ink() {
     let state = material_islands();
