@@ -1,0 +1,483 @@
+//! F5 port tests: catalog, recent files, pins and their poll wiring.
+
+use std::collections::HashSet;
+use std::sync::mpsc;
+
+use openotch_platform::clock;
+use openotch_platform::recent::{
+    FIXTURE_NOW_UNIX_SECS, RecentCommand, RecentEntry, RecentEvent, RecentSnapshot,
+};
+use openotch_platform::taskbar::{AppId, CatalogCommand, CatalogEvent, CatalogLauncher, IconImage};
+use openotch_ui::rune::Tx;
+
+use super::model::{AppHit, BarApps, BarCatalog, BarRecent, NEW_APP_WINDOW_SECS, is_new_app};
+use super::{BarState, State, poll};
+
+fn base_state() -> BarState {
+    BarState {
+        visibility: State::Shown,
+        apps: BarApps::fixture(),
+        ..BarState::default()
+    }
+}
+
+fn warm_clock(state: &mut BarState) {
+    let (hour, minute, _) = clock::now_hms();
+    state.set_clock(hour, minute);
+    state.tray.requested = true;
+}
+
+fn tiny_image(fill: u8) -> IconImage {
+    IconImage::new(2, 2, vec![fill; 16]).expect("2 x 2 RGBA")
+}
+
+#[test]
+fn set_pins_sanitizes_reflags_snapshot_and_survives_apply() {
+    let mut apps = BarApps::fixture();
+    let id = apps.snapshot.apps[2].id.clone();
+    let pins = vec![
+        String::from("  "),
+        format!(" {} ", id.as_str()),
+        id.as_str().to_owned(),
+        String::from("unknown-app"),
+        String::from("bad\nid"),
+    ];
+    apps.set_pins(&pins);
+    assert_eq!(
+        apps.pin_ids(),
+        vec![id.as_str().to_owned(), String::from("unknown-app")]
+    );
+    assert!(apps.is_pinned(&id));
+    assert!(apps.snapshot.apps[2].pinned);
+    assert!(
+        !apps.snapshot.apps[1].pinned,
+        "set_pins reflags entries to the persisted membership"
+    );
+
+    let snapshot = apps.snapshot.clone();
+    apps.apply(snapshot);
+    assert!(apps.is_pinned(&id));
+    assert!(apps.snapshot.apps[2].pinned);
+    assert_eq!(apps.pin_ids().len(), 2);
+}
+
+#[test]
+fn bar_state_toggle_pin_persists_and_reports_stopped_channels() {
+    let mut state = base_state();
+    let id = state.apps.snapshot.apps[2].id.clone();
+    assert!(state.toggle_pin(&id));
+    assert!(state.apps.is_pinned(&id));
+    assert!(
+        state.notice.is_none(),
+        "a headless run without pins_tx stays silent"
+    );
+
+    let (tx, rx) = mpsc::channel();
+    state.pins_tx = Some(tx);
+    state.notice = None;
+    assert!(!state.toggle_pin(&id));
+    assert_eq!(rx.try_recv(), Ok(Vec::<String>::new()));
+    assert!(state.notice.is_none());
+
+    assert!(state.toggle_pin(&id));
+    assert_eq!(rx.try_recv(), Ok(vec![id.as_str().to_owned()]));
+    drop(rx);
+    assert!(!state.toggle_pin(&id));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Pinned apps could not be saved")
+    );
+}
+
+#[test]
+fn is_new_app_uses_a_strict_seven_day_window_and_ignores_zero() {
+    assert!(!is_new_app(0, FIXTURE_NOW_UNIX_SECS));
+    assert!(!is_new_app(0, 0));
+    let now = 1_800_000_000u64;
+    assert!(is_new_app(now, now));
+    assert!(is_new_app(now + 500, now), "a future install is new");
+    assert!(is_new_app(now - (NEW_APP_WINDOW_SECS - 1), now));
+    assert!(!is_new_app(now - NEW_APP_WINDOW_SECS, now));
+    assert!(!is_new_app(now - NEW_APP_WINDOW_SECS - 1, now));
+}
+
+#[test]
+fn catalog_fixture_is_twenty_sorted_apps_with_one_new() {
+    let first = BarApps::fixture_catalog();
+    let second = BarApps::fixture_catalog();
+    assert_eq!(first, second);
+    assert_eq!(first.entries.len(), 20);
+    assert!(first.unavailable.is_none());
+
+    let names: Vec<String> = first
+        .entries
+        .iter()
+        .map(|entry| entry.name.to_lowercase())
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted, "fixture entries are A-Z");
+
+    let ids: HashSet<&str> = first
+        .entries
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), first.entries.len(), "fixture ids are unique");
+
+    let new_entries: Vec<_> = first
+        .entries
+        .iter()
+        .filter(|entry| is_new_app(entry.installed_at, FIXTURE_NOW_UNIX_SECS))
+        .collect();
+    assert_eq!(new_entries.len(), 1);
+    assert_eq!(new_entries[0].name, "Photos");
+    assert_eq!(
+        new_entries[0].installed_at,
+        FIXTURE_NOW_UNIX_SECS - 2 * 86_400
+    );
+    assert!(
+        first
+            .entries
+            .iter()
+            .all(|entry| entry.icon.is_some() && !entry.name.is_empty())
+    );
+    assert!(
+        first
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.launcher, CatalogLauncher::Aumid(_)))
+    );
+    assert!(
+        first
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.launcher, CatalogLauncher::Exe(_)))
+    );
+    assert!(
+        first
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.launcher, CatalogLauncher::Shortcut(_)))
+    );
+
+    let catalog = BarCatalog::fixture();
+    assert_eq!(catalog.snapshot, first);
+    assert!(catalog.icon(0).is_some());
+    assert!(catalog.entry(0).is_some());
+    assert!(catalog.entry(20).is_none());
+    assert_eq!(catalog.search(""), (0..20).collect::<Vec<_>>());
+    assert_eq!(
+        catalog.search("note"),
+        vec![10, 15],
+        "Notepad and Sticky Notes keep A-Z order"
+    );
+    let first_id = first.entries[0].id.clone();
+    assert_eq!(
+        catalog
+            .entry_by_id(&first_id)
+            .map(|entry| entry.name.as_str()),
+        Some(first.entries[0].name.as_str())
+    );
+    assert!(catalog.entry_by_id(&AppId::new("missing")).is_none());
+}
+
+#[test]
+fn catalog_apply_and_set_unavailable_upload_capped_icons() {
+    let mut catalog = BarCatalog::default();
+    let entries: Vec<_> = (0..70)
+        .map(|index| openotch_platform::taskbar::CatalogEntry {
+            id: AppId::new(format!("app-{index:02}")),
+            name: format!("App {index:02}"),
+            installed_at: 0,
+            launcher: CatalogLauncher::Exe(std::path::PathBuf::from(r"C:\app.exe")),
+            icon: Some(tiny_image(index as u8)),
+        })
+        .collect();
+    catalog.apply(openotch_platform::taskbar::CatalogSnapshot {
+        entries,
+        unavailable: None,
+    });
+    assert!(catalog.icon(0).is_some());
+    assert!(catalog.icon(63).is_some());
+    assert!(catalog.icon(64).is_none());
+    assert!(catalog.set_unavailable("catalog stopped"));
+    assert!(!catalog.set_unavailable("catalog stopped"));
+    assert_eq!(
+        catalog.snapshot.unavailable.as_deref(),
+        Some("catalog stopped")
+    );
+}
+
+#[test]
+fn recent_fixture_applies_and_uploads_only_eight_icons() {
+    let fixture = BarRecent::fixture();
+    assert_eq!(fixture.snapshot, RecentSnapshot::fixture());
+    assert_eq!(fixture.snapshot.entries.len(), 6);
+    assert!(!fixture.is_empty());
+
+    let entries: Vec<_> = (0..10)
+        .map(|index| RecentEntry {
+            name: format!("File {index}"),
+            path: std::path::PathBuf::from(format!(r"C:\Openotch\File {index}.txt")),
+            used_unix_secs: 100 - index,
+            icon: Some(tiny_image(index as u8)),
+        })
+        .collect();
+    let mut recent = BarRecent::default();
+    recent.apply(RecentSnapshot {
+        entries,
+        unavailable: None,
+    });
+    assert_eq!(
+        recent.entry(0).map(|entry| entry.name.as_str()),
+        Some("File 0")
+    );
+    assert!(recent.icon(0).is_some());
+    assert!(recent.icon(7).is_some());
+    assert!(recent.icon(8).is_none());
+    assert!(recent.set_unavailable("recent failed"));
+    assert_eq!(
+        recent.snapshot.unavailable.as_deref(),
+        Some("recent failed")
+    );
+}
+
+#[test]
+fn search_all_lists_running_matches_then_catalog_only_matches() {
+    let mut state = base_state();
+    state.catalog = BarCatalog::fixture();
+    let empty: Vec<AppHit> = state
+        .apps
+        .search("")
+        .into_iter()
+        .map(AppHit::Running)
+        .collect();
+    assert_eq!(state.search_all("   "), empty);
+
+    let calc = state.search_all("calc");
+    assert_eq!(calc, vec![AppHit::Running(2)]);
+    assert!(
+        state.catalog.search("calc").iter().any(|&index| state
+            .catalog
+            .entry(index)
+            .is_some_and(|entry| entry.id == state.apps.snapshot.apps[2].id)),
+        "the fixture's running Calculator matches the catalog id and is excluded"
+    );
+
+    let notes = state.search_all("note");
+    let running = state
+        .apps
+        .search("note")
+        .into_iter()
+        .map(AppHit::Running)
+        .collect::<Vec<_>>();
+    assert!(!running.is_empty());
+    assert_eq!(&notes[..running.len()], &running[..]);
+    let catalog_only: Vec<AppHit> = notes[running.len()..].to_vec();
+    assert_eq!(
+        catalog_only,
+        vec![AppHit::Catalog(10), AppHit::Catalog(15)],
+        "catalog matches follow in A-Z order"
+    );
+}
+
+#[test]
+fn launch_catalog_handles_missing_worker_busy_stopped_and_unknown() {
+    let mut state = base_state();
+    state.catalog = BarCatalog::fixture();
+    let entry = state.catalog.snapshot.entries[0].clone();
+    assert!(!state.launch_catalog(&entry.id));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Installed apps are unavailable in this run")
+    );
+
+    state.notice = None;
+    assert!(!state.launch_catalog(&AppId::new("missing")));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("This app is not in the installed catalog")
+    );
+
+    let (tx, rx) = mpsc::sync_channel(1);
+    state.catalog_tx = Some(tx);
+    state.notice = None;
+    assert!(state.launch_catalog(&entry.id));
+    assert!(state.notice.is_none());
+    assert_eq!(
+        rx.try_recv(),
+        Ok(CatalogCommand::Launch {
+            name: entry.name.clone(),
+            launcher: entry.launcher.clone(),
+        })
+    );
+
+    let (tx, rx) = mpsc::sync_channel(1);
+    tx.send(CatalogCommand::Shutdown).expect("fill the queue");
+    state.catalog_tx = Some(tx);
+    assert!(!state.launch_catalog(&entry.id));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("The installed app catalog is busy")
+    );
+    drop(rx);
+    assert!(!state.launch_catalog(&entry.id));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("The installed app catalog has stopped")
+    );
+}
+
+#[test]
+fn activate_recent_handles_missing_worker_busy_stopped_and_bad_index() {
+    let mut state = base_state();
+    state.recent = BarRecent::fixture();
+    let path = state.recent.snapshot.entries[0].path.clone();
+    assert!(!state.activate_recent(0));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Recent files are unavailable in this run")
+    );
+    assert!(!state.activate_recent(99));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("That recent file is no longer available")
+    );
+
+    let (tx, rx) = mpsc::sync_channel(1);
+    state.recent_tx = Some(tx);
+    state.notice = None;
+    assert!(state.activate_recent(0));
+    assert_eq!(rx.try_recv(), Ok(RecentCommand::Open { path }));
+    assert!(state.notice.is_none());
+
+    let (tx, rx) = mpsc::sync_channel(1);
+    tx.send(RecentCommand::Shutdown).expect("fill the queue");
+    state.recent_tx = Some(tx);
+    assert!(!state.activate_recent(0));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("The recent-files worker is busy")
+    );
+    drop(rx);
+    assert!(!state.activate_recent(0));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("The recent-files worker has stopped")
+    );
+}
+
+#[test]
+fn catalog_and_recent_events_apply_snapshots_and_set_notices() {
+    let mut state = base_state();
+    let catalog = BarApps::fixture_catalog();
+    assert!(state.apply_catalog_event(CatalogEvent::Snapshot(catalog.clone())));
+    assert_eq!(state.catalog.snapshot, catalog);
+    assert!(state.catalog.icon(0).is_some());
+    assert!(state.apply_catalog_event(CatalogEvent::Failed(String::from(
+        "Windows could not open Alarm"
+    ))));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Windows could not open Alarm")
+    );
+    assert!(
+        !state.apply_catalog_event(CatalogEvent::Failed(String::from(
+            "Windows could not open Alarm"
+        )))
+    );
+
+    let recent = RecentSnapshot::fixture();
+    assert!(state.apply_recent_event(RecentEvent::Snapshot(recent.clone())));
+    assert_eq!(state.recent.snapshot, recent);
+    assert!(state.apply_recent_event(RecentEvent::Failed(String::from(
+        "Windows could not open Plan.pdf"
+    ))));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Windows could not open Plan.pdf")
+    );
+}
+
+#[test]
+fn hidden_poll_clears_catalog_and_recent_requested_flags() {
+    let mut state = base_state();
+    state.visibility = State::Off;
+    state.catalog.requested = true;
+    state.recent.requested = true;
+    let mut tx = Tx::default();
+    assert!(!poll(&mut state, 0.0, &mut tx));
+    assert!(!state.catalog.requested);
+    assert!(!state.recent.requested);
+}
+
+#[test]
+fn visible_poll_requests_catalog_and_recent_once_per_showing() {
+    let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
+    let (recent_tx, recent_rx) = mpsc::sync_channel(2);
+    let mut state = base_state();
+    warm_clock(&mut state);
+    state.catalog_tx = Some(catalog_tx);
+    state.recent_tx = Some(recent_tx);
+    let mut tx = Tx::default();
+    let _ = poll(&mut state, 0.0, &mut tx);
+    assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+    assert_eq!(recent_rx.try_recv(), Ok(RecentCommand::Refresh));
+    assert!(state.catalog.requested);
+    assert!(state.recent.requested);
+
+    let _ = poll(&mut state, 0.0, &mut tx);
+    assert!(catalog_rx.try_recv().is_err(), "one refresh per showing");
+    assert!(recent_rx.try_recv().is_err(), "one refresh per showing");
+}
+
+#[test]
+fn a_full_catalog_queue_leaves_the_flag_false_for_the_next_wake() {
+    let (catalog_tx, catalog_rx) = mpsc::sync_channel(1);
+    catalog_tx
+        .send(CatalogCommand::Shutdown)
+        .expect("fill the bounded queue");
+    let (recent_tx, _recent_rx) = mpsc::sync_channel(2);
+    let mut state = base_state();
+    warm_clock(&mut state);
+    state.catalog_tx = Some(catalog_tx);
+    state.recent_tx = Some(recent_tx);
+    let mut tx = Tx::default();
+    let _ = poll(&mut state, 0.0, &mut tx);
+    assert!(!state.catalog.requested, "a full queue retries next wake");
+    assert!(state.recent.requested);
+    assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Shutdown));
+
+    let _ = poll(&mut state, 0.0, &mut tx);
+    assert!(state.catalog.requested);
+    assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+}
+
+#[test]
+fn visible_poll_without_workers_sets_honest_unavailable_states_on_primary() {
+    let mut state = base_state();
+    warm_clock(&mut state);
+    let mut tx = Tx::default();
+    assert!(poll(&mut state, 0.0, &mut tx));
+    assert_eq!(
+        state.catalog.snapshot.unavailable.as_deref(),
+        Some("Installed apps are unavailable in this run")
+    );
+    assert_eq!(
+        state.recent.snapshot.unavailable.as_deref(),
+        Some("Recent files are unavailable in this run")
+    );
+    assert!(state.catalog.requested);
+    assert!(state.recent.requested);
+    assert!(!poll(&mut state, 0.0, &mut tx), "steady state is not dirty");
+
+    let mut other = base_state();
+    other.is_primary = false;
+    other.catalog = BarCatalog::default();
+    other.recent = BarRecent::default();
+    warm_clock(&mut other);
+    assert!(!poll(&mut other, 0.0, &mut tx));
+    assert!(other.catalog.error.is_none());
+    assert!(other.recent.error.is_none());
+}

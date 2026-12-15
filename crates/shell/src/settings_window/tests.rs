@@ -1293,6 +1293,7 @@ struct FakeTaskbar {
     acrylic: std::sync::Mutex<Vec<bool>>,
     dock_sizes: std::sync::Mutex<Vec<DockSize>>,
     trays: std::sync::Mutex<Vec<bool>>,
+    pins: std::sync::Mutex<Vec<Vec<String>>>,
     mode_error: Option<String>,
 }
 
@@ -1306,6 +1307,7 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
+            pins: std::sync::Mutex::new(Vec::new()),
             mode_error: None,
         })
     }
@@ -1319,6 +1321,7 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
+            pins: std::sync::Mutex::new(Vec::new()),
             mode_error: Some(String::from(reason)),
         })
     }
@@ -1360,6 +1363,13 @@ impl FakeTaskbar {
 
     fn tray_calls(&self) -> Vec<bool> {
         self.trays
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn pins_calls(&self) -> Vec<Vec<String>> {
+        self.pins
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1420,6 +1430,12 @@ impl TaskbarWriter for FakeTaskbar {
     fn set_all_displays(&self, _enabled: bool) {}
 
     fn set_takeover_ack(&self, _ack: bool) {}
+
+    fn set_taskbar_pins(&self, pins: &[String]) {
+        if let Ok(mut calls) = self.pins.lock() {
+            calls.push(pins.to_vec());
+        }
+    }
 }
 
 #[test]
@@ -2592,5 +2608,58 @@ fn ctrl_k_also_focuses_search() {
     assert!(
         element(&rt, "settings-search").focused,
         "Ctrl+K focuses the search field"
+    );
+}
+
+#[test]
+fn current_settings_preserves_taskbar_pins() {
+    let state = SettingsWindowState {
+        taskbar_pins: vec![String::from("notepad"), String::from("unknown-app")],
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(
+        state.current_settings().taskbar_pins,
+        vec![String::from("notepad"), String::from("unknown-app")]
+    );
+}
+
+#[test]
+fn taskbar_writer_reset_clears_pins() {
+    let fake = FakeTaskbar::new();
+    fake.set_taskbar_pins(&[String::from("notepad")]);
+    assert_eq!(
+        fake.pins_calls(),
+        vec![vec![String::from("notepad")]],
+        "the writer records the non-empty list"
+    );
+    TaskbarWriter::reset(fake.as_ref());
+    assert_eq!(
+        fake.pins_calls().last(),
+        Some(&Vec::<String>::new()),
+        "reset clears pins through the writer"
+    );
+}
+
+#[test]
+fn settings_reset_clears_taskbar_pins_and_persists_defaults() {
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        taskbar_pins: vec![String::from("notepad")],
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+    let _ = state.press_reset_at(1.0);
+    assert!(!state.taskbar_pins.is_empty(), "the first press only arms");
+    let _ = state.press_reset_at(2.0);
+    assert!(state.taskbar_pins.is_empty());
+    let persisted = rx.try_recv().expect("reset persists default settings");
+    assert!(persisted.taskbar_pins.is_empty());
+    assert_eq!(
+        fake.pins_calls().last(),
+        Some(&Vec::<String>::new()),
+        "reset clears pins through the live writer"
     );
 }

@@ -14,8 +14,12 @@ use openotch_platform::notifications::{
 };
 use openotch_platform::power::PowerAction;
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
+use openotch_platform::recent::{FIXTURE_NOW_UNIX_SECS, RecentEntry, RecentSnapshot};
 use openotch_platform::system::SystemSnapshot;
-use openotch_platform::taskbar::{AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, IconImage};
+use openotch_platform::taskbar::{
+    AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, CatalogEntry, CatalogLauncher,
+    CatalogSnapshot, IconImage,
+};
 use openotch_ui::rune::Pixels;
 
 use super::fixture_icons::FixtureIcon;
@@ -25,6 +29,22 @@ use crate::system::SystemState;
 /// roster at 48, and every one of those apps can appear in Start or the
 /// overflow panel, so the whole roster keeps its extracted artwork.
 pub const MAX_BAR_ICONS: usize = 48;
+/// Longest catalog prefix whose icons are uploaded on the UI thread.
+pub const MAX_BAR_CATALOG_ICONS: usize = 64;
+/// Longest recent-file list whose icons are uploaded on the UI thread.
+pub const MAX_BAR_RECENT_ICONS: usize = 8;
+/// How long an installed app counts as new for the Start chip, in seconds.
+pub const NEW_APP_WINDOW_SECS: u64 = 7 * 86_400;
+
+/// Whether an app installed at `installed_at` still carries the New chip.
+///
+/// A zero install time (packaged apps and unknown times) is never new; a
+/// future timestamp relative to `now` counts as new because it is inside the
+/// seven-day window. The boundary is strict: exactly seven days is not new.
+#[must_use]
+pub fn is_new_app(installed_at: u64, now: u64) -> bool {
+    installed_at != 0 && now.saturating_sub(installed_at) < NEW_APP_WINDOW_SECS
+}
 
 /// The bar's view state for the app worker.
 #[derive(Clone, Default)]
@@ -133,6 +153,28 @@ impl BarApps {
             app.pinned = pinned;
         }
         pinned
+    }
+
+    /// Replace the dock's own pin list from persisted settings.
+    ///
+    /// The list is sanitized first, then rebuilt as [`AppId`] values and
+    /// re-applied to the current snapshot so pinned flags match the saved list
+    /// without waiting for a new two-phase roster.
+    pub fn set_pins(&mut self, pins: &[String]) {
+        let sanitized = crate::config::sanitize_taskbar_pins(pins);
+        self.local_pins = sanitized.into_iter().map(AppId::new).collect();
+        for app in &mut self.snapshot.apps {
+            app.pinned = self.local_pins.iter().any(|id| id == &app.id);
+        }
+    }
+
+    /// The dock's own pinned ids, in pin order, for persistence.
+    #[must_use]
+    pub fn pin_ids(&self) -> Vec<String> {
+        self.local_pins
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect()
     }
 
     /// Move the app at `from` in the visible order to `to`, clamping both.
@@ -365,6 +407,327 @@ impl BarApps {
     pub fn foreground(&self) -> Option<usize> {
         self.snapshot.apps.iter().position(|app| app.foreground)
     }
+
+    /// The deterministic installed-app fixture: twenty A-Z entries, one New.
+    ///
+    /// Icons reuse the painted fixture marks so the fixture renders without
+    /// the Shell. Exactly one entry ("Photos") was installed two days before
+    /// [`FIXTURE_NOW_UNIX_SECS`]; the others are unknown or older than the
+    /// seven-day New window.
+    #[must_use]
+    pub fn fixture_catalog() -> CatalogSnapshot {
+        let new_at = FIXTURE_NOW_UNIX_SECS.saturating_sub(2 * 86_400);
+        let old_at = FIXTURE_NOW_UNIX_SECS.saturating_sub(30 * 86_400);
+        let explorer = FixtureIcon::Explorer.art();
+        let notepad = FixtureIcon::Notepad.art();
+        let calculator = FixtureIcon::Calculator.art();
+        let media = FixtureIcon::MediaPlayer.art();
+        let terminal = FixtureIcon::Terminal.art();
+        let extra0 = FixtureIcon::Extra(0).art();
+        let extra1 = FixtureIcon::Extra(1).art();
+        let extra2 = FixtureIcon::Extra(2).art();
+        let extra3 = FixtureIcon::Extra(3).art();
+        let extra4 = FixtureIcon::Extra(4).art();
+        let extra5 = FixtureIcon::Extra(5).art();
+        let entries = vec![
+            catalog_aumid(
+                "Alarms",
+                "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App",
+                0,
+                &extra0,
+            ),
+            catalog_aumid(
+                "Calculator",
+                "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+                old_at,
+                &calculator,
+            ),
+            catalog_shortcut("Calendar", r"C:\Openotch\Apps\Calendar.lnk", 0, &extra1),
+            catalog_aumid(
+                "Camera",
+                "Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+                0,
+                &extra2,
+            ),
+            catalog_aumid(
+                "Clock",
+                "Microsoft.WindowsAlarms_8wekyb3d8bbwe!ClockApp",
+                0,
+                &extra3,
+            ),
+            catalog_exe(
+                "Command Prompt",
+                r"C:\Windows\System32\cmd.exe",
+                0,
+                &terminal,
+            ),
+            catalog_shortcut(
+                "Design Review",
+                r"C:\Openotch\Apps\Design Review.lnk",
+                0,
+                &extra4,
+            ),
+            catalog_exe("File Explorer", r"C:\Windows\explorer.exe", 0, &explorer),
+            catalog_exe(
+                "Media Player",
+                r"C:\Openotch\Apps\Media Player.exe",
+                0,
+                &media,
+            ),
+            catalog_aumid(
+                "Microsoft Store",
+                "Microsoft.WindowsStore_8wekyb3d8bbwe!App",
+                0,
+                &extra5,
+            ),
+            catalog_exe(
+                "Notepad",
+                r"C:\Windows\System32\Notepad.exe",
+                old_at,
+                &notepad,
+            ),
+            catalog_shortcut("Paint", r"C:\Openotch\Apps\Paint.lnk", 0, &extra0),
+            catalog_aumid(
+                "Photos",
+                "Microsoft.Windows.Photos_8wekyb3d8bbwe!App",
+                new_at,
+                &extra1,
+            ),
+            catalog_shortcut("Settings", r"C:\Openotch\Apps\Settings.lnk", 0, &extra2),
+            catalog_exe(
+                "Snipping Tool",
+                r"C:\Openotch\Apps\Snipping Tool.exe",
+                0,
+                &extra3,
+            ),
+            catalog_aumid(
+                "Sticky Notes",
+                "Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App",
+                0,
+                &extra4,
+            ),
+            catalog_exe("Terminal", r"C:\Windows\System32\wt.exe", 0, &terminal),
+            catalog_aumid(
+                "Weather",
+                "Microsoft.BingWeather_8wekyb3d8bbwe!App",
+                0,
+                &extra5,
+            ),
+            catalog_shortcut(
+                "Windows Security",
+                r"C:\Openotch\Apps\Windows Security.lnk",
+                0,
+                &extra0,
+            ),
+            catalog_exe("WordPad", r"C:\Openotch\Apps\WordPad.exe", 0, &extra1),
+        ];
+        CatalogSnapshot {
+            entries,
+            unavailable: None,
+        }
+    }
+}
+
+/// One packaged fixture catalog entry.
+fn catalog_aumid(name: &str, aumid: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
+    CatalogEntry {
+        id: AppId::new(format!("shell:AppsFolder\\{aumid}")),
+        name: String::from(name),
+        installed_at,
+        launcher: CatalogLauncher::Aumid(String::from(aumid)),
+        icon: Some(icon.clone()),
+    }
+}
+
+/// One executable fixture catalog entry.
+fn catalog_exe(name: &str, path: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
+    CatalogEntry {
+        id: AppId::new(path.to_lowercase()),
+        name: String::from(name),
+        installed_at,
+        launcher: CatalogLauncher::Exe(std::path::PathBuf::from(path)),
+        icon: Some(icon.clone()),
+    }
+}
+
+/// One shortcut fallback fixture catalog entry.
+fn catalog_shortcut(name: &str, path: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
+    let lower = path.to_lowercase();
+    CatalogEntry {
+        id: AppId::new(format!("lnk:{lower}")),
+        name: String::from(name),
+        installed_at,
+        launcher: CatalogLauncher::Shortcut(std::path::PathBuf::from(path)),
+        icon: Some(icon.clone()),
+    }
+}
+
+/// The installed-app catalog and its uploaded icons.
+#[derive(Clone, Default)]
+pub struct BarCatalog {
+    /// The most recent catalog snapshot.
+    pub snapshot: CatalogSnapshot,
+    /// Whether this showing has already asked the worker for a refresh.
+    pub requested: bool,
+    /// The last failure, kept over the last good snapshot.
+    pub error: Option<String>,
+    /// Uploaded icons, aligned with the first [`MAX_BAR_CATALOG_ICONS`] entries.
+    icons: Vec<Option<Pixels>>,
+}
+
+impl BarCatalog {
+    /// Replace the catalog and upload its first icon window once on the UI thread.
+    pub fn apply(&mut self, snapshot: CatalogSnapshot) {
+        self.error = snapshot.unavailable.clone();
+        self.icons = snapshot
+            .entries
+            .iter()
+            .take(MAX_BAR_CATALOG_ICONS)
+            .map(|entry| entry.icon.as_ref().and_then(upload))
+            .collect();
+        self.snapshot = snapshot;
+    }
+
+    /// Record a failure under the last good snapshot; returns whether the
+    /// visible reason changed.
+    pub fn set_unavailable(&mut self, reason: impl Into<String>) -> bool {
+        let reason = reason.into();
+        if self.error.as_deref() == Some(reason.as_str()) {
+            return false;
+        }
+        self.error = Some(reason.clone());
+        self.snapshot.unavailable = Some(reason);
+        true
+    }
+
+    /// The uploaded icon for the entry at snapshot `index`.
+    #[must_use]
+    pub fn icon(&self, index: usize) -> Option<&Pixels> {
+        self.icons.get(index).and_then(Option::as_ref)
+    }
+
+    /// The entry at snapshot `index`.
+    #[must_use]
+    pub fn entry(&self, index: usize) -> Option<&CatalogEntry> {
+        self.snapshot.entries.get(index)
+    }
+
+    /// The entry with `id`, if the catalog still holds it.
+    #[must_use]
+    pub fn entry_by_id(&self, id: &AppId) -> Option<&CatalogEntry> {
+        self.snapshot.entries.iter().find(|entry| &entry.id == id)
+    }
+
+    /// Whether the snapshot names no installed app.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.snapshot.entries.is_empty()
+    }
+
+    /// Snapshot indices whose name contains `query`, in A-Z order.
+    ///
+    /// An empty query returns every entry in A-Z order. The platform already
+    /// sorts snapshots; the explicit sort here keeps the contract true for
+    /// fixtures and hand-built snapshots too.
+    #[must_use]
+    pub fn search(&self, query: &str) -> Vec<usize> {
+        let needle = query.trim().to_lowercase();
+        let mut indices: Vec<usize> = self
+            .snapshot
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| needle.is_empty() || entry.name.to_lowercase().contains(&needle))
+            .map(|(index, _)| index)
+            .collect();
+        indices.sort_by_cached_key(|&index| {
+            let entry = &self.snapshot.entries[index];
+            (entry.name.to_lowercase(), entry.id.as_str().to_owned())
+        });
+        indices
+    }
+
+    /// The deterministic catalog fixture applied through [`Self::apply`].
+    #[must_use]
+    pub fn fixture() -> Self {
+        let mut catalog = Self::default();
+        catalog.apply(BarApps::fixture_catalog());
+        catalog
+    }
+}
+
+/// The recent-file list and its uploaded icons.
+#[derive(Clone, Default)]
+pub struct BarRecent {
+    /// The most recent recent-files snapshot.
+    pub snapshot: RecentSnapshot,
+    /// Whether this showing has already asked the worker for a refresh.
+    pub requested: bool,
+    /// The last failure, kept over the last good snapshot.
+    pub error: Option<String>,
+    /// Uploaded icons, aligned with the first [`MAX_BAR_RECENT_ICONS`] entries.
+    icons: Vec<Option<Pixels>>,
+}
+
+impl BarRecent {
+    /// Replace the recent list and upload its icons once on the UI thread.
+    pub fn apply(&mut self, snapshot: RecentSnapshot) {
+        self.error = snapshot.unavailable.clone();
+        self.icons = snapshot
+            .entries
+            .iter()
+            .take(MAX_BAR_RECENT_ICONS)
+            .map(|entry| entry.icon.as_ref().and_then(upload))
+            .collect();
+        self.snapshot = snapshot;
+    }
+
+    /// Record a failure under the last good snapshot; returns whether the
+    /// visible reason changed.
+    pub fn set_unavailable(&mut self, reason: impl Into<String>) -> bool {
+        let reason = reason.into();
+        if self.error.as_deref() == Some(reason.as_str()) {
+            return false;
+        }
+        self.error = Some(reason.clone());
+        self.snapshot.unavailable = Some(reason);
+        true
+    }
+
+    /// The uploaded icon for the entry at snapshot `index`.
+    #[must_use]
+    pub fn icon(&self, index: usize) -> Option<&Pixels> {
+        self.icons.get(index).and_then(Option::as_ref)
+    }
+
+    /// The entry at snapshot `index`.
+    #[must_use]
+    pub fn entry(&self, index: usize) -> Option<&RecentEntry> {
+        self.snapshot.entries.get(index)
+    }
+
+    /// Whether the snapshot names no recent file.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.snapshot.entries.is_empty()
+    }
+
+    /// The deterministic recent-files fixture applied through [`Self::apply`].
+    #[must_use]
+    pub fn fixture() -> Self {
+        let mut recent = Self::default();
+        recent.apply(RecentSnapshot::fixture());
+        recent
+    }
+}
+
+/// One search result across the running roster and the installed catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppHit {
+    /// An index into [`BarApps::snapshot`]'s apps.
+    Running(usize),
+    /// An index into [`BarCatalog::snapshot`]'s entries.
+    Catalog(usize),
 }
 
 /// Keep the pinned apps and the apps that own a window on `monitor_name`.

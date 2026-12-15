@@ -115,7 +115,7 @@ pub(crate) fn jump_menu(
         },
         pinned,
         move |s: &mut BarState| {
-            s.apps.toggle_pin(&pin_id);
+            s.toggle_pin(&pin_id);
             s.menu = None;
         },
     ));

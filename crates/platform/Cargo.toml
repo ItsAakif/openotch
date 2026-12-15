@@ -81,6 +81,11 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Security",
+    # The installed-app catalog and recent-files worker read Start Menu and
+    # Recent .lnk shortcuts through IShellLinkW/IPersistFile (FILE_FIND_DATA
+    # for GetPath) and SHGetKnownFolderItem/IShellFolder enumeration (Shell
+    # Common PIDLs); catalog/recent launch opens paths with ShellExecuteW.
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
@@ -93,7 +98,9 @@ windows = { version = "0.62", features = [
     "Win32_System_WinRT",
     "Win32_System_Wmi",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -2633,6 +2633,7 @@ mod tests {
                 taskbar_auto_hide: true,
                 taskbar_search_bar: false,
                 taskbar_acrylic: false,
+                taskbar_pins: Vec::new(),
             }
         );
         assert_eq!(

@@ -11,11 +11,12 @@
 //! Activation is a short worker command, exactly as the panel's Apps tab does
 //! it.
 
-use std::sync::mpsc::{Sender, SyncSender};
+use std::sync::mpsc::{Sender, SyncSender, TrySendError};
 
 use openotch_platform::clock;
 use openotch_platform::power::{PowerAction, PowerResult};
-use openotch_platform::taskbar::AppsCommand;
+use openotch_platform::recent::{RecentCommand, RecentEvent};
+use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
@@ -35,6 +36,8 @@ pub mod islands;
 mod islands_tests;
 pub mod model;
 mod panels;
+#[cfg(test)]
+mod ports_tests;
 pub mod scenes;
 mod search;
 mod start;
@@ -48,7 +51,8 @@ mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use model::{
-    BarApps, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState, filter_snapshot, user_name_from,
+    AppHit, BarApps, BarCatalog, BarRecent, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState,
+    NEW_APP_WINDOW_SECS, filter_snapshot, is_new_app, user_name_from,
 };
 pub use scenes::{app_spec, island_app_spec};
 pub use state::{Event, State, reserves_space, step};
@@ -131,10 +135,20 @@ pub struct BarState {
     pub acrylic: bool,
     /// The app roster and uploaded icons.
     pub apps: BarApps,
+    /// The installed-app catalog and uploaded icons.
+    pub catalog: BarCatalog,
+    /// The recent-files list and uploaded icons.
+    pub recent: BarRecent,
     /// The read-only tray snapshots and their workers.
     pub tray: BarTray,
     /// Forwards refresh and activation commands to the app worker.
     pub apps_tx: Option<SyncSender<AppsCommand>>,
+    /// Forwards refresh and launch commands to the catalog worker.
+    pub catalog_tx: Option<SyncSender<CatalogCommand>>,
+    /// Forwards refresh and open commands to the recent-files worker.
+    pub recent_tx: Option<SyncSender<RecentCommand>>,
+    /// Persists the dock's pin list through the shared pin worker.
+    pub pins_tx: Option<Sender<Vec<String>>>,
     /// Forwards Start/Search/Task View and the context-menu actions to the
     /// native shell worker.
     pub shell_tx: Option<Sender<ShellAction>>,
@@ -214,8 +228,13 @@ impl Default for BarState {
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
+            catalog: BarCatalog::default(),
+            recent: BarRecent::default(),
             tray: BarTray::default(),
             apps_tx: None,
+            catalog_tx: None,
+            recent_tx: None,
+            pins_tx: None,
             shell_tx: None,
             menu: None,
             flyout: FlyoutState::None,
@@ -244,6 +263,159 @@ impl BarState {
     #[must_use]
     pub fn tokens(&self) -> ThemeTokens {
         ThemeTokens::for_accent(self.theme, self.accent, false)
+    }
+
+    /// Toggle one app's pin on the dock and persist the new list.
+    ///
+    /// Returns the new pinned state. The local flag always flips immediately.
+    /// A live surface sends its full pin list through `pins_tx`; a stopped
+    /// channel sets an honest notice so the press never pretends the list was
+    /// saved. A headless scene has no channel and stays silent.
+    pub fn toggle_pin(&mut self, id: &AppId) -> bool {
+        let pinned = self.apps.toggle_pin(id);
+        let failed = match &self.pins_tx {
+            // The channel is unbounded, so this send never blocks the UI
+            // thread; it only fails when the live pin worker has stopped.
+            Some(tx) => tx.send(self.apps.pin_ids()).is_err(),
+            None => false,
+        };
+        if failed {
+            self.notice = Some(String::from("Pinned apps could not be saved"));
+        }
+        pinned
+    }
+
+    /// Search the running roster and the installed catalog together.
+    ///
+    /// An empty query returns the running roster in dock order only. A typed
+    /// query returns matching running apps in dock order first, then catalog
+    /// entries whose name matches and whose id is not already in the running
+    /// roster, in A-Z order.
+    #[must_use]
+    pub fn search_all(&self, query: &str) -> Vec<AppHit> {
+        if query.trim().is_empty() {
+            return self
+                .apps
+                .search("")
+                .into_iter()
+                .map(AppHit::Running)
+                .collect();
+        }
+        let mut hits: Vec<AppHit> = self
+            .apps
+            .search(query)
+            .into_iter()
+            .map(AppHit::Running)
+            .collect();
+        let running_ids: Vec<&AppId> = self.apps.snapshot.apps.iter().map(|app| &app.id).collect();
+        for index in self.catalog.search(query) {
+            if let Some(entry) = self.catalog.entry(index)
+                && !running_ids.contains(&&entry.id)
+            {
+                hits.push(AppHit::Catalog(index));
+            }
+        }
+        hits
+    }
+
+    /// Ask the catalog worker to launch one installed app.
+    ///
+    /// Returns `true` when the command was queued. An unknown id, a missing
+    /// channel or a stopped/full channel sets an honest notice and returns
+    /// `false`.
+    pub fn launch_catalog(&mut self, id: &AppId) -> bool {
+        let Some(entry) = self.catalog.entry_by_id(id).cloned() else {
+            self.notice = Some(String::from("This app is not in the installed catalog"));
+            return false;
+        };
+        let Some(tx) = &self.catalog_tx else {
+            self.notice = Some(String::from("Installed apps are unavailable in this run"));
+            return false;
+        };
+        let command = CatalogCommand::Launch {
+            name: entry.name,
+            launcher: entry.launcher,
+        };
+        match tx.try_send(command) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.notice = Some(String::from("The installed app catalog is busy"));
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.notice = Some(String::from("The installed app catalog has stopped"));
+                false
+            }
+        }
+    }
+
+    /// Ask the recent-files worker to open one snapshot entry.
+    ///
+    /// Returns `true` when the command was queued. A missing entry, a missing
+    /// channel or a stopped/full channel sets an honest notice and returns
+    /// `false`.
+    pub fn activate_recent(&mut self, index: usize) -> bool {
+        let Some(entry) = self.recent.entry(index).cloned() else {
+            self.notice = Some(String::from("That recent file is no longer available"));
+            return false;
+        };
+        let Some(tx) = &self.recent_tx else {
+            self.notice = Some(String::from("Recent files are unavailable in this run"));
+            return false;
+        };
+        match tx.try_send(RecentCommand::Open { path: entry.path }) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.notice = Some(String::from("The recent-files worker is busy"));
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.notice = Some(String::from("The recent-files worker has stopped"));
+                false
+            }
+        }
+    }
+
+    /// Apply one catalog worker event.
+    ///
+    /// A snapshot replaces the list and uploads icons; a launch failure only
+    /// sets the visible notice so the last good catalog stays usable. Returns
+    /// whether the event changed visible state.
+    pub fn apply_catalog_event(&mut self, event: CatalogEvent) -> bool {
+        match event {
+            CatalogEvent::Snapshot(snapshot) => {
+                self.catalog.apply(snapshot);
+                true
+            }
+            CatalogEvent::Failed(reason) => {
+                if self.notice.as_deref() == Some(reason.as_str()) {
+                    return false;
+                }
+                self.notice = Some(reason);
+                true
+            }
+        }
+    }
+
+    /// Apply one recent-files worker event.
+    ///
+    /// A snapshot replaces the list; a failure sets the visible notice. Scan
+    /// failures already travel as a snapshot's `unavailable` field. Returns
+    /// whether the event changed visible state.
+    pub fn apply_recent_event(&mut self, event: RecentEvent) -> bool {
+        match event {
+            RecentEvent::Snapshot(snapshot) => {
+                self.recent.apply(snapshot);
+                true
+            }
+            RecentEvent::Failed(reason) => {
+                if self.notice.as_deref() == Some(reason.as_str()) {
+                    return false;
+                }
+                self.notice = Some(reason);
+                true
+            }
+        }
     }
 
     /// Whether the bar's interactive surface is on screen.
@@ -348,6 +520,8 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         // A hidden bar arms no wake and forgets the last showing, so the next
         // show asks the workers exactly once more.
         state.apps.requested = false;
+        state.catalog.requested = false;
+        state.recent.requested = false;
         state.tray.requested = false;
         state.hovered = None;
         state.pointer_x = None;
@@ -381,6 +555,53 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
                 changed |= state
                     .apps
                     .set_unavailable("App enumeration is unavailable in this run");
+            }
+            None => {}
+        }
+    }
+    if !state.catalog.requested {
+        match &state.catalog_tx {
+            Some(tx) => match tx.try_send(CatalogCommand::Refresh) {
+                Ok(()) => state.catalog.requested = true,
+                // A full queue leaves the flag false so the next wake retries;
+                // the existing minute wake is the only timer.
+                Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => {
+                    state.catalog.requested = true;
+                    changed |= state
+                        .catalog
+                        .set_unavailable("The installed app catalog has stopped");
+                }
+            },
+            None if state.is_primary
+                && state.catalog.is_empty()
+                && state.catalog.error.is_none() =>
+            {
+                state.catalog.requested = true;
+                changed |= state
+                    .catalog
+                    .set_unavailable("Installed apps are unavailable in this run");
+            }
+            None => {}
+        }
+    }
+    if !state.recent.requested {
+        match &state.recent_tx {
+            Some(tx) => match tx.try_send(RecentCommand::Refresh) {
+                Ok(()) => state.recent.requested = true,
+                Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => {
+                    state.recent.requested = true;
+                    changed |= state
+                        .recent
+                        .set_unavailable("The recent-files worker has stopped");
+                }
+            },
+            None if state.is_primary && state.recent.is_empty() && state.recent.error.is_none() => {
+                state.recent.requested = true;
+                changed |= state
+                    .recent
+                    .set_unavailable("Recent files are unavailable in this run");
             }
             None => {}
         }

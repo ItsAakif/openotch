@@ -26,8 +26,15 @@ use openotch_platform::notifications::{
 };
 use openotch_platform::power::{PowerAction, PowerResult, PowerService};
 use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
-use openotch_platform::taskbar::{self, AppsCommand, AppsEvent, AppsSnapshot};
-use openotch_shell::config::{BarMode, DockSize, TaskbarLayout};
+#[cfg(not(test))]
+use openotch_platform::recent::RecentService;
+use openotch_platform::recent::{RecentCommand, RecentEvent};
+#[cfg(not(test))]
+use openotch_platform::taskbar::CatalogService;
+use openotch_platform::taskbar::{
+    self, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand, CatalogEvent,
+};
+use openotch_shell::config::{BarMode, DockSize, TaskbarLayout, sanitize_taskbar_pins};
 use openotch_shell::taskbar as bar;
 use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
@@ -252,10 +259,17 @@ pub(crate) struct SurfaceSpec {
     pub(crate) follow_pointer: bool,
 }
 
+/// Persists one sanitized pin list through the settings writer.
+pub(crate) type PinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
+
 /// The command channels one surface shares with its siblings.
 #[derive(Clone)]
 pub(crate) struct BarWorkers {
     pub(crate) apps_tx: Option<SyncSender<AppsCommand>>,
+    pub(crate) catalog_tx: Option<SyncSender<CatalogCommand>>,
+    pub(crate) recent_tx: Option<SyncSender<RecentCommand>>,
+    pub(crate) pins: Option<Sender<Vec<String>>>,
+    pub(crate) pin_values: Arc<Mutex<Vec<String>>>,
     pub(crate) shell_tx: Sender<bar::ShellAction>,
     pub(crate) audio_tx: Option<Sender<AudioCommand>>,
     pub(crate) radios_tx: Option<Sender<RadioCommand>>,
@@ -266,7 +280,12 @@ pub(crate) struct BarWorkers {
 }
 
 impl BarWorkers {
-    fn start(surfaces: Arc<Mutex<Vec<SurfaceEntry>>>, roster: Arc<Mutex<AppsSnapshot>>) -> Self {
+    fn start(
+        surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+        roster: Arc<Mutex<AppsSnapshot>>,
+        pin_values: Arc<Mutex<Vec<String>>>,
+        pins_tx: Sender<Vec<String>>,
+    ) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
         spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
         let (apps_tx, apps_rx) = match taskbar::spawn() {
@@ -278,6 +297,54 @@ impl BarWorkers {
         };
         if let Some(events) = apps_rx {
             spawn_apps_fanout(events, Arc::clone(&surfaces), roster);
+        }
+        // Unit tests install fake channels on primary surfaces, so the live
+        // catalog/recent workers are never spawned from the test binary.
+        #[cfg(not(test))]
+        let (catalog_tx, catalog_rx) = match CatalogService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar catalog worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (catalog_tx, catalog_rx): (
+            Option<SyncSender<CatalogCommand>>,
+            Option<Receiver<CatalogEvent>>,
+        ) = (None, None);
+        if let Some(events) = catalog_rx {
+            spawn_tray_fanout(
+                "openotch-bar-catalog",
+                events,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, event: CatalogEvent| {
+                    state.apply_catalog_event(event);
+                },
+            );
+        }
+        #[cfg(not(test))]
+        let (recent_tx, recent_rx) = match RecentService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar recent-files worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (recent_tx, recent_rx): (
+            Option<SyncSender<RecentCommand>>,
+            Option<Receiver<RecentEvent>>,
+        ) = (None, None);
+        if let Some(events) = recent_rx {
+            spawn_tray_fanout(
+                "openotch-bar-recent",
+                events,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, event: RecentEvent| {
+                    state.apply_recent_event(event);
+                },
+            );
         }
         let (audio_tx, audio_rx) = match AudioService::start() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
@@ -379,6 +446,10 @@ impl BarWorkers {
         }
         Self {
             apps_tx,
+            catalog_tx,
+            recent_tx,
+            pins: Some(pins_tx),
+            pin_values,
             shell_tx,
             audio_tx,
             radios_tx,
@@ -449,6 +520,8 @@ pub(crate) struct LiveBarSet {
     factory: Box<SurfaceFactory>,
     workers: Option<BarWorkers>,
     roster: Arc<Mutex<AppsSnapshot>>,
+    pins: Arc<Mutex<Vec<String>>>,
+    ui_pins_tx: Sender<Vec<String>>,
     all_displays: bool,
     follow_pointer: bool,
     preferred: Option<DisplayKey>,
@@ -456,12 +529,25 @@ pub(crate) struct LiveBarSet {
 }
 
 impl LiveBarSet {
-    fn new(factory: Box<SurfaceFactory>) -> Self {
+    /// Build a set with persisted pins and an optional settings sink.
+    fn new_with_pins(
+        factory: Box<SurfaceFactory>,
+        initial_pins: Vec<String>,
+        persist: Option<PinsSink>,
+    ) -> Self {
+        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_pins)));
+        let (worker_tx, worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
+        let (ui_pins_tx, ui_pins_rx) = mpsc::channel::<Vec<String>>();
+        spawn_pins_worker(worker_rx, Arc::clone(&surfaces), Arc::clone(&pins), persist);
+        spawn_pins_relay(ui_pins_rx, worker_tx);
         Self {
-            surfaces: Arc::new(Mutex::new(Vec::new())),
+            surfaces,
             factory,
             workers: None,
             roster: Arc::new(Mutex::new(AppsSnapshot::default())),
+            pins,
+            ui_pins_tx,
             all_displays: true,
             follow_pointer: false,
             preferred: None,
@@ -469,46 +555,62 @@ impl LiveBarSet {
         }
     }
 
+    /// Forward one pin list through the shared relay; `false` when the pin worker stopped.
+    ///
+    /// Both surfaces and the settings Reset path use the same queue so a pin
+    /// toggle already in flight is never overtaken by a later Reset.
+    pub(crate) fn set_pins(&self, pins: &[String]) -> bool {
+        self.ui_pins_tx.send(pins.to_vec()).is_ok()
+    }
+
     /// The production set: each surface is a Rune overlay.
-    pub(crate) fn live(app: AppHandle<NotchState>) -> Self {
-        Self::new(Box::new(move |spec, workers, prefs, roster| {
-            let app = app.clone();
-            let spec = spec.clone();
-            let roster = roster.clone();
-            let state = state_for(&spec, workers, prefs);
-            let overlay = app.overlay(move || {
-                let mut state = state;
-                state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
-                let options = OverlayOptions {
-                    // Pin to the monitor's physical bottom instead of
-                    // `OverlayPlacement::Edge`: the takeover appbar shrinks the
-                    // work area, and an edge anchor would float above the strip
-                    // the bar itself reserved.
-                    placement: Some(OverlayPlacement::Rect {
-                        x: spec.placement.x,
-                        y: spec.placement.y,
-                        width: spec.placement.width,
-                        height: spec.placement.height,
-                    }),
-                    display: spec.target.clone(),
-                    follow_pointer: spec.follow_pointer,
-                    input: OverlayInput::Regions,
-                    keys: KeyPolicy::None,
-                    exclude_from_capture: prefs.exclude_from_capture,
-                    ..Default::default()
-                };
-                let mut configured =
-                    OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
-                        .options(options)
-                        .release_gpu_when_hidden()
-                        .poll(bar_poll);
-                if prefs.acrylic {
-                    configured = configured.window_backdrop(WindowBackdrop::Acrylic);
-                }
-                (configured, state)
-            });
-            Some(Box::new(OverlaySurface(overlay)))
-        }))
+    pub(crate) fn live(
+        app: AppHandle<NotchState>,
+        initial_pins: Vec<String>,
+        persist: Option<PinsSink>,
+    ) -> Self {
+        Self::new_with_pins(
+            Box::new(move |spec, workers, prefs, roster| {
+                let app = app.clone();
+                let spec = spec.clone();
+                let roster = roster.clone();
+                let state = state_for(&spec, workers, prefs);
+                let overlay = app.overlay(move || {
+                    let mut state = state;
+                    state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
+                    let options = OverlayOptions {
+                        // Pin to the monitor's physical bottom instead of
+                        // `OverlayPlacement::Edge`: the takeover appbar shrinks the
+                        // work area, and an edge anchor would float above the strip
+                        // the bar itself reserved.
+                        placement: Some(OverlayPlacement::Rect {
+                            x: spec.placement.x,
+                            y: spec.placement.y,
+                            width: spec.placement.width,
+                            height: spec.placement.height,
+                        }),
+                        display: spec.target.clone(),
+                        follow_pointer: spec.follow_pointer,
+                        input: OverlayInput::Regions,
+                        keys: KeyPolicy::None,
+                        exclude_from_capture: prefs.exclude_from_capture,
+                        ..Default::default()
+                    };
+                    let mut configured =
+                        OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
+                            .options(options)
+                            .release_gpu_when_hidden()
+                            .poll(bar_poll);
+                    if prefs.acrylic {
+                        configured = configured.window_backdrop(WindowBackdrop::Acrylic);
+                    }
+                    (configured, state)
+                });
+                Some(Box::new(OverlaySurface(overlay)))
+            }),
+            initial_pins,
+            persist,
+        )
     }
 
     /// The display the single-surface mode should use.
@@ -659,6 +761,8 @@ impl LiveBarSet {
             self.workers = Some(BarWorkers::start(
                 Arc::clone(&self.surfaces),
                 Arc::clone(&self.roster),
+                Arc::clone(&self.pins),
+                self.ui_pins_tx.clone(),
             ));
         }
     }
@@ -751,6 +855,9 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         shell_tx: Some(workers.shell_tx.clone()),
         ..bar::BarState::default()
     };
+    let initial_pins = lock(&workers.pin_values).clone();
+    state.apps.set_pins(&initial_pins);
+    state.pins_tx = workers.pins.clone();
     if spec.primary {
         state.tray = bar::BarTray {
             audio_tx: workers.audio_tx.clone(),
@@ -761,6 +868,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             power_tx: workers.power_tx.clone(),
             ..bar::BarTray::default()
         };
+        state.catalog_tx = workers.catalog_tx.clone();
+        state.recent_tx = workers.recent_tx.clone();
     }
     state
 }
@@ -797,6 +906,9 @@ fn apply_surface(
     state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
+    state.pins_tx = workers.pins.clone();
+    let pins = lock(&workers.pin_values).clone();
+    state.apps.set_pins(&pins);
     if spec.primary {
         state.tray.audio_tx = workers.audio_tx.clone();
         state.tray.radios_tx = workers.radios_tx.clone();
@@ -804,8 +916,16 @@ fn apply_surface(
         state.tray.brightness_tx = workers.brightness_tx.clone();
         state.tray.media_tx = workers.media_tx.clone();
         state.tray.power_tx = workers.power_tx.clone();
+        state.catalog_tx = workers.catalog_tx.clone();
+        state.recent_tx = workers.recent_tx.clone();
     } else {
         state.tray = bar::BarTray::default();
+        state.catalog = bar::BarCatalog::default();
+        state.recent = bar::BarRecent::default();
+        state.catalog_tx = None;
+        state.recent_tx = None;
+        state.catalog.requested = false;
+        state.recent.requested = false;
     }
 }
 
@@ -842,6 +962,56 @@ fn spawn_apps_fanout(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: bar app fan-out unavailable: {error}");
+    }
+}
+
+/// Forward surface pin updates from the unbounded UI sender into the bounded
+/// worker queue; the relay blocks on the worker, never on the UI thread.
+fn spawn_pins_relay(updates: Receiver<Vec<String>>, worker: SyncSender<Vec<String>>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-pins-queue"))
+        .spawn(move || {
+            for update in updates {
+                if worker.send(update).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar pin queue unavailable: {error}");
+    }
+}
+
+/// Apply pin-list updates from every surface and persist the sanitized list.
+///
+/// The worker owns the shared pin value so the next surface starts from the
+/// latest list, forwards the list to the settings sink once, and updates every
+/// open surface's [`bar::BarApps::set_pins`].
+fn spawn_pins_worker(
+    updates: Receiver<Vec<String>>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    pins: Arc<Mutex<Vec<String>>>,
+    persist: Option<PinsSink>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-pins"))
+        .spawn(move || {
+            for update in updates {
+                let clean = sanitize_taskbar_pins(&update);
+                *lock(&pins) = clean.clone();
+                if let Some(persist) = &persist {
+                    persist(&clean);
+                }
+                for entry in lock(&surfaces).iter() {
+                    let pins = clean.clone();
+                    entry.surface.update_state(Box::new(move |state| {
+                        state.apps.set_pins(&pins);
+                    }));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar pin worker unavailable: {error}");
     }
 }
 
@@ -955,6 +1125,9 @@ mod tests {
         bar_height: f32,
         mode: BarMode,
         tray: bool,
+        pins: Vec<String>,
+        catalog: bool,
+        recent: bool,
         placement: Option<geometry::Rect>,
     }
 
@@ -975,6 +1148,9 @@ mod tests {
             record.bar_height = state.bar_height;
             record.mode = state.mode;
             record.tray = state.tray.audio_tx.is_some();
+            record.pins = state.apps.pin_ids();
+            record.catalog = state.catalog_tx.is_some();
+            record.recent = state.recent_tx.is_some();
         }
 
         fn place(&self, rect: geometry::Rect) {
@@ -1004,17 +1180,29 @@ mod tests {
         }
 
         fn make(self: &Arc<Self>) -> LiveBarSet {
+            self.make_with_pins(Vec::new(), None)
+        }
+
+        fn make_with_pins(
+            self: &Arc<Self>,
+            initial_pins: Vec<String>,
+            persist: Option<PinsSink>,
+        ) -> LiveBarSet {
             let factory = Arc::clone(self);
-            LiveBarSet::new(Box::new(move |_spec, _workers, _prefs, _roster| {
-                factory.created.fetch_add(1, Ordering::SeqCst);
-                let surface = Arc::new(FakeSurface {
-                    record: Arc::new(Mutex::new(FakeRecord::default())),
-                    shown: Arc::new(AtomicBool::new(false)),
-                    closed: Arc::new(AtomicBool::new(false)),
-                });
-                lock(&factory.surfaces).push(Arc::clone(&surface));
-                Some(Box::new(FakeSurfaceHandle(surface)))
-            }))
+            LiveBarSet::new_with_pins(
+                Box::new(move |_spec, _workers, _prefs, _roster| {
+                    factory.created.fetch_add(1, Ordering::SeqCst);
+                    let surface = Arc::new(FakeSurface {
+                        record: Arc::new(Mutex::new(FakeRecord::default())),
+                        shown: Arc::new(AtomicBool::new(false)),
+                        closed: Arc::new(AtomicBool::new(false)),
+                    });
+                    lock(&factory.surfaces).push(Arc::clone(&surface));
+                    Some(Box::new(FakeSurfaceHandle(surface)))
+                }),
+                initial_pins,
+                persist,
+            )
         }
     }
 
@@ -1366,6 +1554,10 @@ mod tests {
         let (media_tx, media_rx) = mpsc::channel();
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
+            catalog_tx: None,
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -1448,6 +1640,10 @@ mod tests {
         let (power_tx, power_rx) = mpsc::channel();
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
+            catalog_tx: None,
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -1511,5 +1707,159 @@ mod tests {
             !crate::open_settings_from_ui(&mut state),
             "the same notice changes nothing"
         );
+    }
+
+    fn wait_for_fake_pins(factory: &FakeFactory, expected: &[String]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let matched = {
+                let surfaces = lock(&factory.surfaces);
+                surfaces.iter().all(|surface| {
+                    let record = lock(&surface.record);
+                    record.pins == expected
+                })
+            };
+            if matched {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "pins did not reach the fake surface"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn pins_worker_updates_surfaces_and_persists_sanitized_ids() {
+        let factory = FakeFactory::new();
+        let (sink_tx, sink_rx) = mpsc::channel::<Vec<String>>();
+        let persist: PinsSink = Arc::new(move |pins: &[String]| {
+            let _ = sink_tx.send(pins.to_vec());
+        });
+        let mut set = factory.make_with_pins(vec![String::from("notepad")], Some(persist));
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        set.show(&displays, prefs());
+        wait_for_fake_pins(&factory, &[String::from("notepad")]);
+
+        assert!(set.set_pins(&[
+            String::from("  calculator "),
+            String::new(),
+            String::from("calculator"),
+            String::from("bad\nid"),
+            String::from("notepad"),
+        ]));
+        let persisted = sink_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("sanitized pins reach the settings sink");
+        assert_eq!(
+            persisted,
+            vec![String::from("calculator"), String::from("notepad")]
+        );
+        wait_for_fake_pins(
+            &factory,
+            &[String::from("calculator"), String::from("notepad")],
+        );
+
+        assert!(set.set_pins(&[]));
+        let cleared = sink_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("cleared pins reach the settings sink");
+        assert!(cleared.is_empty());
+        wait_for_fake_pins(&factory, &[]);
+    }
+
+    #[test]
+    fn catalog_and_recent_follow_the_primary_while_pins_follow_every_surface() {
+        let (apps_tx, _apps_rx) = mpsc::sync_channel(1);
+        let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
+        let (recent_tx, recent_rx) = mpsc::sync_channel(2);
+        let (pins_tx, pins_rx) = mpsc::channel();
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: Some(apps_tx),
+            catalog_tx: Some(catalog_tx),
+            recent_tx: Some(recent_tx),
+            pins: Some(pins_tx),
+            pin_values: Arc::new(Mutex::new(vec![String::from("notepad")])),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            power_tx: None,
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let secondary = SurfaceSpec {
+            name: String::from("secondary"),
+            primary: false,
+            ..primary.clone()
+        };
+        let primary_state = state_for(&primary, &workers, prefs());
+        let mut secondary_state = state_for(&secondary, &workers, prefs());
+        let notepad = openotch_platform::taskbar::AppId::new("notepad");
+        assert!(primary_state.catalog_tx.is_some());
+        assert!(primary_state.recent_tx.is_some());
+        assert!(primary_state.pins_tx.is_some());
+        assert!(secondary_state.catalog_tx.is_none());
+        assert!(secondary_state.recent_tx.is_none());
+        assert!(
+            secondary_state.pins_tx.is_some(),
+            "a pin toggle on any live surface must persist"
+        );
+        assert!(primary_state.apps.is_pinned(&notepad));
+        assert!(secondary_state.apps.is_pinned(&notepad));
+
+        primary_state
+            .catalog_tx
+            .as_ref()
+            .expect("primary catalog sender")
+            .try_send(CatalogCommand::Refresh)
+            .expect("catalog refresh queued");
+        assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+        primary_state
+            .recent_tx
+            .as_ref()
+            .expect("primary recent sender")
+            .try_send(RecentCommand::Refresh)
+            .expect("recent refresh queued");
+        assert_eq!(recent_rx.try_recv(), Ok(RecentCommand::Refresh));
+        primary_state
+            .pins_tx
+            .as_ref()
+            .expect("primary pins sender")
+            .send(vec![String::from("notepad")])
+            .expect("pins queued");
+        assert_eq!(pins_rx.try_recv(), Ok(vec![String::from("notepad")]));
+
+        let calculator = openotch_platform::taskbar::AppId::new("calculator");
+        assert!(secondary_state.toggle_pin(&calculator));
+        assert_eq!(
+            pins_rx.try_recv(),
+            Ok(vec![String::from("notepad"), String::from("calculator")]),
+            "a pin toggle on a secondary surface reaches the shared pin channel"
+        );
+
+        apply_surface(&mut secondary_state, prefs(), &primary, &workers);
+        assert!(secondary_state.catalog_tx.is_some());
+        assert!(secondary_state.recent_tx.is_some());
+        assert!(secondary_state.pins_tx.is_some());
+        apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
+        assert!(secondary_state.catalog_tx.is_none());
+        assert!(secondary_state.recent_tx.is_none());
+        assert!(secondary_state.pins_tx.is_some());
+        assert!(secondary_state.catalog.error.is_none());
+        assert!(secondary_state.recent.error.is_none());
+        assert!(!secondary_state.catalog.requested);
+        assert!(!secondary_state.recent.requested);
     }
 }

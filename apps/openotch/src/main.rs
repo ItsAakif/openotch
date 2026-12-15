@@ -15,7 +15,7 @@
 mod bar_set;
 mod shell_integration;
 
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -23,11 +23,11 @@ use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
-use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout};
+use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout, sanitize_taskbar_pins};
 use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::taskbar as bar;
 
-use bar_set::{BarPrefs, DisplayKey, LiveBarSet};
+use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility, app_spec,
@@ -323,6 +323,8 @@ struct LiveTaskbarWriter {
 
 impl LiveTaskbarWriter {
     /// Capture the launch-time displays and appearance for the bar.
+    // The composition root passes the resolved launch spec in one call.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         app: AppHandle<NotchState>,
         displays: Vec<Display>,
@@ -331,6 +333,7 @@ impl LiveTaskbarWriter {
         monitor: appbar::Monitor,
         accent: Color,
         settings: &Settings,
+        settings_writer: SettingsWriter,
     ) -> Self {
         let prefs = Arc::new(Mutex::new(BarPrefs {
             resolved: settings.resolved_bar_theme(),
@@ -350,7 +353,8 @@ impl LiveTaskbarWriter {
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
         }));
-        let mut bars = LiveBarSet::live(app);
+        let pins_sink: PinsSink = Arc::new(move |pins: &[String]| settings_writer.set_pins(pins));
+        let mut bars = LiveBarSet::live(app, settings.taskbar_pins.clone(), Some(pins_sink));
         bars.set_preferred(preferred);
         bars.set_follow_pointer(follow_pointer);
         bars.set_all_displays(settings.taskbar_all_displays, &displays, *lock(&prefs));
@@ -773,6 +777,12 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.prefs().takeover_ack = ack;
     }
 
+    fn set_taskbar_pins(&self, pins: &[String]) {
+        if !self.bars().set_pins(pins) {
+            eprintln!("openotch: could not save pinned apps: the pin worker has stopped");
+        }
+    }
+
     fn shutdown(&self) {
         // Contract order on exit: restore the native taskbar, close the overlay,
         // then remove the reservation.
@@ -799,20 +809,120 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Receive shape changes on a background thread and persist each one.
-///
-/// The unbounded channel is non-blocking for the UI. A failed save is reported
-/// on stderr only; it never interrupts the frame loop.
-fn spawn_settings_writer() -> Sender<Settings> {
-    let (tx, rx) = mpsc::channel::<Settings>();
-    std::thread::spawn(move || {
-        for settings in rx {
-            if let Err(error) = store::save(SETTINGS_FILE, &settings) {
-                eprintln!("openotch: could not save settings: {error}");
+/// One write for the single settings writer thread.
+#[derive(Debug)]
+enum SettingsWrite {
+    /// Persist a full settings snapshot; the writer forces the latest pins.
+    Save(Settings),
+    /// Replace the persisted pin list and save the full latest settings.
+    Pins(Vec<String>),
+}
+
+/// Pure merge state for the settings writer, testable without disk I/O.
+#[derive(Debug)]
+struct SettingsWriterCore {
+    latest: Settings,
+}
+
+impl SettingsWriterCore {
+    /// Start from the loaded settings with a sanitized pin list.
+    fn new(initial: Settings) -> Self {
+        let mut latest = initial;
+        latest.taskbar_pins = sanitize_taskbar_pins(&latest.taskbar_pins);
+        Self { latest }
+    }
+
+    /// Apply one write and return the full settings snapshot to persist.
+    ///
+    /// A stale settings-window save can never clobber pins: [`Save`] always
+    /// takes the writer's latest pin list. [`Pins`] sanitizes the new list and
+    /// saves the whole latest settings snapshot atomically.
+    ///
+    /// [`Save`]: SettingsWrite::Save
+    /// [`Pins`]: SettingsWrite::Pins
+    fn apply(&mut self, write: SettingsWrite) -> Settings {
+        match write {
+            SettingsWrite::Save(mut settings) => {
+                settings.taskbar_pins = self.latest.taskbar_pins.clone();
+                self.latest = settings.clone();
+                settings
+            }
+            SettingsWrite::Pins(pins) => {
+                self.latest.taskbar_pins = sanitize_taskbar_pins(&pins);
+                self.latest.clone()
             }
         }
-    });
-    tx
+    }
+}
+
+/// The settings writer handle shared by the settings window and the bar pins.
+///
+/// The existing [`Sender<Settings>`] channel is preserved for every caller; a
+/// small proxy forwards each snapshot into the bounded writer queue so one
+/// thread owns [`SettingsWriterCore::latest`] and every store save.
+#[derive(Clone)]
+pub(crate) struct SettingsWriter {
+    settings_tx: Sender<Settings>,
+    pins_tx: SyncSender<SettingsWrite>,
+}
+
+impl SettingsWriter {
+    /// The legacy settings channel used by the window and the notch.
+    fn settings_tx(&self) -> Sender<Settings> {
+        self.settings_tx.clone()
+    }
+
+    /// Replace the persisted pin list through the single writer thread.
+    ///
+    /// A briefly full queue waits on this background caller; a stopped writer
+    /// is reported on stderr and the in-memory bar pins still stand.
+    pub(crate) fn set_pins(&self, pins: &[String]) {
+        // Called from the background pins worker, never the UI thread, so a
+        // briefly full writer queue can wait; only a stopped writer fails.
+        if let Err(error) = self.pins_tx.send(SettingsWrite::Pins(pins.to_vec())) {
+            eprintln!("openotch: could not save pinned apps: {error}");
+        }
+    }
+}
+
+/// Receive shape changes and pin updates on one background writer thread.
+///
+/// The unbounded settings channel is non-blocking for the UI. A failed save is
+/// reported on stderr only; it never interrupts the frame loop.
+fn spawn_settings_writer(initial: Settings) -> SettingsWriter {
+    let (command_tx, command_rx) = mpsc::sync_channel::<SettingsWrite>(8);
+    let (settings_tx, settings_rx) = mpsc::channel::<Settings>();
+    let proxy_tx = command_tx.clone();
+    let proxy = std::thread::Builder::new()
+        .name(String::from("openotch-settings-proxy"))
+        .spawn(move || {
+            for settings in settings_rx {
+                if proxy_tx.send(SettingsWrite::Save(settings)).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(error) = proxy {
+        eprintln!("openotch: settings proxy thread unavailable: {error}");
+    }
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-settings-write"))
+        .spawn(move || {
+            let mut core = SettingsWriterCore::new(initial);
+            for write in command_rx {
+                let settings = core.apply(write);
+                if let Err(error) = store::save(SETTINGS_FILE, &settings) {
+                    eprintln!("openotch: could not save settings: {error}");
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: settings writer thread unavailable: {error}");
+    }
+    SettingsWriter {
+        settings_tx,
+        pins_tx: command_tx,
+    }
 }
 
 /// The live settings-window factory, installed once by [`live_window`].
@@ -901,6 +1011,7 @@ impl SettingsOpener {
             taskbar_auto_hide: settings.taskbar_auto_hide,
             taskbar_search_bar: settings.taskbar_search_bar,
             taskbar_acrylic: settings.taskbar_acrylic,
+            taskbar_pins: settings.taskbar_pins.clone(),
             clipboard_count: Some(self.clipboard_count.clone()),
             monitors: self.monitors.clone(),
             launch_at_startup: settings.launch_at_startup,
@@ -1079,6 +1190,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         taskbar_auto_hide: settings.taskbar_auto_hide,
         taskbar_search_bar: settings.taskbar_search_bar,
         taskbar_acrylic: settings.taskbar_acrylic,
+        taskbar_pins: settings.taskbar_pins.clone(),
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
         exclude_from_capture: settings.exclude_from_capture,
@@ -1249,7 +1361,8 @@ fn live_window(
             None
         }
     };
-    let settings_tx = spawn_settings_writer();
+    let settings_writer = spawn_settings_writer(settings.clone());
+    let settings_tx = settings_writer.settings_tx();
     let clipboard_count = ClipboardCount::new();
     // Live-only clipboard copy worker. Headless runs start nothing, so a row
     // press never touches the real clipboard in tests.
@@ -1371,6 +1484,7 @@ fn live_window(
         bar_monitor,
         accent_color,
         &settings,
+        settings_writer,
     ));
     // Hot-plug and primary changes arrive on the UI thread with the updated
     // list; the writer reconciles surfaces without a per-frame query.
@@ -1470,6 +1584,60 @@ fn live_window(
     WindowSpec::from_app("host", app)
         .configured_options(host)
         .into()
+}
+
+#[cfg(test)]
+mod settings_writer_tests {
+    use super::{Settings, SettingsWrite, SettingsWriterCore};
+
+    #[test]
+    fn stale_saves_preserve_the_latest_pins() {
+        let mut core = SettingsWriterCore::new(Settings {
+            taskbar_pins: vec![String::from("notepad")],
+            ..Settings::default()
+        });
+        let saved = core.apply(SettingsWrite::Save(Settings {
+            taskbar_pins: Vec::new(),
+            ..Settings::default()
+        }));
+        assert_eq!(saved.taskbar_pins, vec![String::from("notepad")]);
+
+        let pinned = core.apply(SettingsWrite::Pins(vec![
+            String::from("  calculator  "),
+            String::from(""),
+            String::from("calculator"),
+            String::from("bad\nid"),
+        ]));
+        assert_eq!(pinned.taskbar_pins, vec![String::from("calculator")]);
+
+        let stale = core.apply(SettingsWrite::Save(Settings::default()));
+        assert_eq!(
+            stale.taskbar_pins,
+            vec![String::from("calculator")],
+            "a settings-window save never clobbers pins"
+        );
+    }
+
+    #[test]
+    fn initial_pins_are_sanitized_and_saves_keep_other_fields() {
+        let mut core = SettingsWriterCore::new(Settings {
+            taskbar_pins: vec![
+                String::from("  "),
+                String::from(" notepad "),
+                String::from("notepad"),
+            ],
+            ..Settings::default()
+        });
+        assert_eq!(core.latest.taskbar_pins, vec![String::from("notepad")]);
+
+        let saved = core.apply(SettingsWrite::Save(Settings {
+            reduce_motion: true,
+            ..Settings::default()
+        }));
+        assert!(saved.reduce_motion);
+        assert_eq!(saved.taskbar_pins, vec![String::from("notepad")]);
+        assert!(core.latest.reduce_motion);
+    }
 }
 
 #[cfg(test)]

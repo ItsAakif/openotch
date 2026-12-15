@@ -18,14 +18,20 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 
 mod activate;
+pub mod catalog;
 mod enumerate;
 pub mod guard;
-mod icon_cache;
-mod icons;
+pub(crate) mod icon_cache;
+pub(crate) mod icons;
 pub mod native;
 pub mod shell;
+pub(crate) mod shortcut;
 pub mod takeover;
 
+pub use catalog::{
+    CatalogCommand, CatalogEntry, CatalogError, CatalogEvent, CatalogLauncher, CatalogService,
+    CatalogSnapshot, MAX_CATALOG, MAX_CATALOG_ICONS,
+};
 pub use native::NativeTaskbar;
 pub use shell::{
     open_notification_center, open_quick_settings, open_search, open_search_with_text,

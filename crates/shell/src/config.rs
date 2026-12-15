@@ -25,6 +25,10 @@ pub const MIN_CLIPBOARD_LIMIT: u16 = 10;
 pub const MAX_CLIPBOARD_LIMIT: u16 = 200;
 /// The default number of text entries kept in memory.
 pub const DEFAULT_CLIPBOARD_LIMIT: u16 = 50;
+/// Most pinned bar app ids kept in the settings file.
+pub const MAX_TASKBAR_PINS: usize = 64;
+/// Longest pinned bar app id kept in the settings file, in bytes.
+pub const MAX_TASKBAR_PIN_LEN: usize = 512;
 
 /// What opens the notch, before any click pins it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,6 +334,12 @@ pub struct Settings {
     /// Beta: ask DWM for acrylic behind the glass bar. Falls back to the tint.
     #[serde(default)]
     pub taskbar_acrylic: bool,
+    /// App identities the user pinned to the bar, in pin order.
+    ///
+    /// Unknown well-formed ids stay in the file so a later build can resolve
+    /// them; views ignore ids that are not in the installed catalog or roster.
+    #[serde(default)]
+    pub taskbar_pins: Vec<String>,
     /// Whether hovering or a press opens the notch.
     #[serde(default, deserialize_with = "deserialize_open_on")]
     pub open_on: OpenTrigger,
@@ -396,6 +406,7 @@ impl Default for Settings {
             taskbar_auto_hide: true,
             taskbar_search_bar: false,
             taskbar_acrylic: false,
+            taskbar_pins: Vec::new(),
             open_on: OpenTrigger::Hover,
             hover_open_delay_ms: default_hover_open_delay_ms(),
             hover_leave_delay_ms: default_hover_leave_delay_ms(),
@@ -463,6 +474,7 @@ impl Settings {
         self.hover_leave_delay_ms = self.hover_leave_delay_ms.min(MAX_HOVER_LEAVE_DELAY_MS);
         self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
         self.nothing_name = clamp_nothing_name(&self.nothing_name);
+        self.taskbar_pins = sanitize_taskbar_pins(&self.taskbar_pins);
         // The iOS shell is always glass. A file that saved Black or Graphite
         // still loads, but its surface maps to glass in memory; the Material
         // shell keeps the saved preset.
@@ -538,6 +550,33 @@ pub const fn default_material_secondary() -> [u8; 3] {
 #[must_use]
 pub fn clamp_clipboard_limit(value: u16) -> u16 {
     value.clamp(MIN_CLIPBOARD_LIMIT, MAX_CLIPBOARD_LIMIT)
+}
+
+/// Clean a persisted pin list: trim, drop empty or malformed ids, dedupe first-wins and cap.
+///
+/// An id is rejected when it is blank, carries a control character or is
+/// longer than [`MAX_TASKBAR_PIN_LEN`] bytes. At most [`MAX_TASKBAR_PINS`]
+/// ids survive. The helper is pure so loading and live toggles share one rule.
+#[must_use]
+pub fn sanitize_taskbar_pins(pins: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(pins.len().min(MAX_TASKBAR_PINS));
+    for raw in pins {
+        if out.len() >= MAX_TASKBAR_PINS {
+            break;
+        }
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > MAX_TASKBAR_PIN_LEN
+            || trimmed.chars().any(char::is_control)
+        {
+            continue;
+        }
+        if out.iter().any(|existing| existing == trimmed) {
+            continue;
+        }
+        out.push(trimmed.to_owned());
+    }
+    out
 }
 
 /// Trim control characters and cap a Nothing name plate at its visible limit.
@@ -1394,5 +1433,57 @@ mod tests {
             !peeking.taskbar_reserve_space,
             "auto-hide never reserves, even if a stale file asked for it"
         );
+    }
+
+    #[test]
+    fn taskbar_pins_default_empty_and_round_trip_unknown_ids() {
+        assert!(Settings::default().taskbar_pins.is_empty());
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":12}"#).expect("a missing pin list defaults");
+        assert!(missing.taskbar_pins.is_empty());
+
+        let settings = Settings {
+            taskbar_pins: vec![
+                String::from("notepad"),
+                String::from("shell:AppsFolder\\Pkg!App"),
+                String::from("unknown-future-id"),
+            ],
+            ..Settings::default()
+        };
+        let encoded = serde_json::to_string(&settings).expect("settings serialise");
+        let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+        assert_eq!(back.taskbar_pins, settings.taskbar_pins);
+        assert_eq!(back.normalize().schema, CURRENT_SCHEMA);
+    }
+
+    #[test]
+    fn sanitize_taskbar_pins_trims_drops_malformed_dedupes_and_caps() {
+        let mut pins = vec![
+            String::from("  notepad  "),
+            String::new(),
+            String::from("   "),
+            String::from("bad\nid"),
+            String::from("long-"),
+            String::from("notepad"),
+            "x".repeat(MAX_TASKBAR_PIN_LEN + 1),
+        ];
+        pins.push("b".repeat(MAX_TASKBAR_PIN_LEN));
+        let clean = sanitize_taskbar_pins(&pins);
+        assert_eq!(clean[0], "notepad");
+        assert_eq!(clean[1], "long-");
+        assert_eq!(clean[2], "b".repeat(MAX_TASKBAR_PIN_LEN));
+        assert_eq!(clean.len(), 3);
+
+        let mut many: Vec<String> = (0..100).map(|index| format!("app-{index}")).collect();
+        many.insert(1, String::from("app-0"));
+        let capped = sanitize_taskbar_pins(&many);
+        assert_eq!(capped.len(), MAX_TASKBAR_PINS);
+        assert_eq!(capped[0], "app-0");
+        assert_eq!(capped[1], "app-1");
+
+        let loaded: Settings =
+            serde_json::from_str(r#"{"schema":12,"taskbar_pins":["  a  ","","a","bad\u0007id"]}"#)
+                .expect("a hand-edited pin list loads");
+        assert_eq!(loaded.normalize().taskbar_pins, vec![String::from("a")]);
     }
 }

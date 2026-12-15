@@ -43,6 +43,7 @@ pub mod notifications;
 pub mod paths;
 pub mod power;
 pub mod radios;
+pub mod recent;
 pub mod startup;
 pub mod store;
 pub mod system;

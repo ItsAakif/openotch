@@ -183,6 +183,8 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
+    /// Persist and apply the dock's pinned app ids.
+    fn set_taskbar_pins(&self, pins: &[String]);
     /// Remove every live taskbar effect, used by the tray Quit path.
     fn shutdown(&self) {
         if let Err(reason) = self.set_mode(crate::config::BarMode::Off) {
@@ -201,6 +203,7 @@ pub trait TaskbarWriter: Send + Sync {
         self.set_auto_hide(crate::config::default_taskbar_auto_hide());
         self.set_search_bar(false);
         self.set_acrylic(false);
+        self.set_taskbar_pins(&[]);
     }
 }
 
@@ -293,6 +296,9 @@ pub struct SettingsWindowState {
     pub taskbar_search_bar: bool,
     /// Beta acrylic opt-in for the glass bar.
     pub taskbar_acrylic: bool,
+    /// The dock's persisted pinned app ids, preserved across saves and cleared
+    /// by Reset through [`TaskbarWriter::set_taskbar_pins`].
+    pub taskbar_pins: Vec<String>,
     /// Why the last live replacement request was refused, if any.
     ///
     /// The switch stays off on a failure and the row shows this reason instead
@@ -368,6 +374,7 @@ impl Default for SettingsWindowState {
             taskbar_auto_hide: true,
             taskbar_search_bar: false,
             taskbar_acrylic: false,
+            taskbar_pins: Vec::new(),
             taskbar_error: None,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
@@ -431,6 +438,7 @@ impl SettingsWindowState {
             taskbar_auto_hide: self.taskbar_auto_hide,
             taskbar_search_bar: self.taskbar_search_bar,
             taskbar_acrylic: self.taskbar_acrylic,
+            taskbar_pins: self.taskbar_pins.clone(),
         }
     }
 
@@ -937,6 +945,7 @@ impl SettingsWindowState {
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
         self.taskbar_search_bar = defaults.taskbar_search_bar;
         self.taskbar_acrylic = defaults.taskbar_acrylic;
+        self.taskbar_pins = defaults.taskbar_pins.clone();
         self.taskbar_error = None;
         self.persist();
         if let Some(overlay) = &self.overlay {
