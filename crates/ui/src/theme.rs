@@ -72,16 +72,21 @@ impl Theme {
     }
 }
 
-/// The glyph family a theme's rail uses.
+/// The icon alias module a theme's rail uses.
+///
+/// Every theme draws the same Apache-2.0 Material Symbols Rounded catalogue
+/// in [`crate::icons_ms`]; the variant only selects which alias module (and
+/// its legacy names) a renderer names. Skin differences live in ink and size
+/// tokens, never in a second glyph family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconSet {
-    /// The iOS line icons in `icons_ios`.
+    /// The iOS alias module `icons_ios`.
     Ios,
-    /// The Material glyphs in `icons_material`.
+    /// The Material alias module `icons_material`.
     Material,
-    /// The boxy Haze glyphs in `icons_haze`.
+    /// The Haze alias module `icons_haze`.
     Haze,
-    /// The monochrome Nothing glyphs in `icons_nothing`.
+    /// The Nothing alias module `icons_nothing`.
     Nothing,
 }
 
@@ -167,7 +172,7 @@ pub struct ThemeTokens {
     pub card_radius: f32,
     /// The theme's type scale.
     pub type_scale: TypeScale,
-    /// The theme's icon family.
+    /// The icon alias module the theme's rail uses.
     pub icon_set: IconSet,
 }
 

@@ -1,0 +1,71 @@
+# Third-party notices
+
+Openotch's icon catalogue bundles glyphs from the two Apache-2.0 sources below.
+The two identity marks in `crates/ui/src/icons.rs` (`WORDMARK`, `WINDOWS`) are
+original Openotch drawings and are not from either source. The project's own
+licence is in `LICENSE`.
+
+The full Apache License, Version 2.0 text for both sources is in
+`LICENSE-APACHE-2.0` (exact copy of the `google/material-design-icons`
+`LICENSE` file at the pinned commit: 11,357 bytes, SHA-256
+`58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd`).
+
+## Google Material Symbols Rounded
+
+- Source: Google Material Symbols Rounded,
+  [`google/material-design-icons`](https://github.com/google/material-design-icons),
+  commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`.
+- Copyright: Google LLC.
+- Licence: Apache License, Version 2.0 (see `LICENSE-APACHE-2.0`).
+- Files used (paths relative to the repository root):
+  `symbols/web/<symbol>/materialsymbolsrounded/<symbol>_24px.svg` (fill0,
+  weight 400) for:
+  `add`, `airplanemode_active`, `accessibility_new`, `battery_android_alert`, `battery_android_bolt`, `battery_android_full`, `battery_android_question`, `bedtime`, `bluetooth`, `bluetooth_connected`, `brightness_high`, `calculate`, `calendar_month`, `call`, `cast`, `chevron_left`, `chevron_right`, `content_copy`, `description`, `download`, `expand_more`, `folder`, `grid_view`, `headphones`, `language`, `lock`, `memory`, `mic`, `monitoring`, `more_horiz`, `music_note`, `network_wifi`, `nightlight`, `notifications`, `notifications_active`, `notifications_off`, `pause`, `person`, `photo_camera`, `play_arrow`, `power_settings_new`, `push_pin`, `restart_alt`, `schedule`, `search`, `send`, `settings`, `settings_ethernet`, `skip_next`, `skip_previous`, `speed`, `timer`, `tune`, `volume_down`, `volume_off`, `volume_up`, `wifi`, `wifi_off`.
+- Fill1 files (`<symbol>_fill1_24px.svg`, weight 400) for:
+  `bedtime`, `brightness_high`, `nightlight`, `volume_down`, `volume_off`, `volume_up`.
+- On-state overrides: at the pinned commit `wifi_fill1_24px.svg` is
+  byte-identical to `wifi_24px.svg` and `bluetooth_fill1_24px.svg` is
+  byte-identical to `bluetooth_24px.svg`. The catalogue's `WIFI_FILLED` const
+  (icon name `openotch-ms-network_wifi`) therefore uses
+  `network_wifi_24px.svg` (fill0) as the solid fan on state, and
+  `BLUETOOTH_FILLED` (icon name `openotch-ms-bluetooth_connected`) uses
+  `bluetooth_connected_24px.svg` (fill0) as the connected on state. `WIFI` and
+  `BLUETOOTH` keep the `wifi` and `bluetooth` outline symbols.
+- Modifications: each SVG's single `<path d="...">` was extracted to a Rust
+  `const` and wrapped as
+  `<svg viewBox="0 -960 960 960"><path fill="currentColor" d="..."/></svg>`;
+  `fill="currentColor"` was added so the element's colour applies. The
+  upstream `xmlns`, `height` and `width` attributes are not copied. One
+  source file, `push_pin_24px.svg`, ships at the pinned commit as a legacy
+  24-grid asset without a `viewBox`; its path was scaled 40x and shifted by
+  `-960` on the y axis onto the 960 grid so it renders with the same family.
+  No other geometry was changed.
+- No endorsement: Google LLC does not sponsor or endorse Openotch or this use
+  of Material Symbols. The Material Symbols name is used only for attribution;
+  Openotch UI copy never names Google, Android or Material You.
+
+## Android Open Source Project (AOSP) `ic_hotspot`
+
+- Source file: `packages/SystemUI/res/drawable/ic_hotspot.xml` from
+  [`aosp-mirror/platform_frameworks_base`](https://github.com/aosp-mirror/platform_frameworks_base),
+  commit `ad29e938d4976913a62f9c01713583e5b4c278b2`.
+- Copyright: Copyright (C) 2017 The Android Open Source Project.
+- Licence: Apache License, Version 2.0 (the source file carries the standard
+  Apache-2.0 header; see `LICENSE-APACHE-2.0`). The upstream frameworks_base
+  `NOTICE` at the same commit (18,182 bytes) is included verbatim as
+  `NOTICE-AOSP` alongside this file, per Apache-2.0 section 4(d); its Android
+  Code notice reads "Copyright 2005-2008 The Android Open Source Project".
+- Modifications: the single `android:pathData` string was extracted to a Rust
+  `const` on its original 24 grid (`view: 24.0`),
+  `android:fillColor="#FFFFFF"` was replaced with `fill="currentColor"`, and
+  the icon name is `openotch-aosp-ic_hotspot`. The vector's 18dp width/height
+  and XML/vector wrapper are not copied.
+- No endorsement: The Android Open Source Project does not sponsor or endorse
+  Openotch.
+
+## Removed third-party notice
+
+The former `crates/ui/src/icons_material.rs` carried outline paths derived
+from the MIT-licensed kubai-icons set (Copyright (c) 2026 Kubai087 and the
+Kubai Icons contributors). These paths and that MIT notice have been removed;
+no kubai-icons code or assets remain in the icon catalogue.

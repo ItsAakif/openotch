@@ -1,220 +1,319 @@
-//! The iOS-theme line icons for the quick settings and tab surfaces.
+//! iOS alias layer over the shared Material Symbols Rounded icon set.
 //!
-//! Every icon is an original 24-unit SVG document drawn in the element's
-//! `currentColor` with a 1.75-unit stroke, round caps and joins, and a nominal
-//! 20 pt box, so it stays legible and inherits the surrounding text colour.
-//! None of these are copied from a proprietary package.
+//! The iOS theme keeps its ink and size tokens; its glyphs are the shared
+//! icons in [`crate::icons_ms`]. The `&str` SVG statics and `*_ICON` statics
+//! below keep every existing iOS caller compiling and point at the same shared
+//! values (no second icon family; see `app/THIRD_PARTY_NOTICES.md`).
 
 use rune::Icon;
 
-/// Now playing: an eighth note.
-pub static MUSIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18V6.5c3.5-1 6-2.2 7.5-4"/><circle cx="7.5" cy="18" r="2.5"/></svg>"#;
+use crate::icons_ms;
 
-/// The web and search entry point.
-pub static GLOBE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.5" ry="8.5"/><path d="M3.8 9h16.4M3.8 15h16.4"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::MUSIC`].
+pub static MUSIC: &str = icons_ms::MUSIC.body;
 
-/// Notifications: a bell with a clapper.
-pub static BELL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16.5v-5.5a5 5 0 0 1 10 0v5.5"/><path d="M5 16.5h14M12 6V3.5M10 3.5h4"/><path d="M9.8 19.5a2.2 2.2 0 0 0 4.4 0"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::GLOBE`].
+pub static GLOBE: &str = icons_ms::GLOBE.body;
 
-/// Files and the shelf.
-pub static FOLDER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19V6.5a1.5 1.5 0 0 1 1.5-1.5h3.8l2.2 2.6h8.5a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::BELL`].
+pub static BELL: &str = icons_ms::BELL.body;
 
-/// Clipboard history: a board with its clip and ruled lines.
-pub static CLIPBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="16" rx="2.5"/><rect x="9" y="3.25" width="6" height="3.5" rx="1.5"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4.5"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::FOLDER`].
+pub static FOLDER: &str = icons_ms::FOLDER.body;
 
-/// The app grid: four rounded squares.
-pub static GRID: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::CLIPBOARD`].
+pub static CLIPBOARD: &str = icons_ms::CLIPBOARD.body;
 
-/// Quick controls: three vertical faders.
-pub static SLIDERS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="7" width="5" height="3.5" rx="1.75"/><rect x="9.5" y="13.5" width="5" height="3.5" rx="1.75"/><rect x="15.5" y="9" width="5" height="3.5" rx="1.75"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::GRID`]. Legacy iOS name; closest shared glyph is `grid_view` (alias `GRID`).
+pub static GRID: &str = icons_ms::GRID.body;
 
-/// The More drawer: a 3 x 3 grid of dots.
-pub static DOTS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="6" r="1.35" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="6" cy="18" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="18" r="1.35" fill="currentColor" stroke="none"/><circle cx="18" cy="18" r="1.35" fill="currentColor" stroke="none"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::SLIDERS`].
+pub static SLIDERS: &str = icons_ms::SLIDERS.body;
 
-/// The phone handset, used by Send to phone.
-pub static PHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.2c0-1 .8-1.9 1.8-1.9 1.4 0 2.7.2 3.9.7.9.3 1.3 1.3 1 2.2l-.7 2a11.4 11.4 0 0 0 4.4 4.4l2-.7c.9-.3 1.9.1 2.2 1 .5 1.2.7 2.5.7 3.9 0 1-.8 1.9-1.8 1.9A16.3 16.3 0 0 1 4.5 6.2z"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::DOTS`]. Legacy 3x3 dots now map to `more_horiz` per spec 4.3.
+pub static DOTS: &str = icons_ms::DOTS.body;
 
-/// Audio output: over-ear headphones.
-pub static HEADPHONES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6.5" rx="2"/><rect x="16.5" y="13.5" width="4" height="6.5" rx="2"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::PHONE`].
+pub static PHONE: &str = icons_ms::PHONE.body;
 
-/// Settings: an eight-tooth cog with a centre hole.
-pub static GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 12L19.9 15.3L16.5 16.5L15.3 19.9L12 18.4L8.7 19.9L7.5 16.5L4.1 15.3L5.6 12L4.1 8.7L7.5 7.5L8.7 4.1L12 5.6L15.3 4.1L16.5 7.5L19.9 8.7z"/><circle cx="12" cy="12" r="3"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::HEADPHONES`].
+pub static HEADPHONES: &str = icons_ms::HEADPHONES.body;
 
-/// The collapsed pill clock.
-pub static CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::GEAR`].
+pub static GEAR: &str = icons_ms::GEAR.body;
 
-/// Battery charge.
-pub static BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="18" height="13" rx="3.5"/><path d="M22 10v4"/><rect x="4.75" y="8.25" width="8.5" height="7.5" rx="1.5" fill="currentColor" stroke="none"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::CLOCK`]. Closest shared glyph is Material `schedule` (`CLOCK`).
+pub static CLOCK: &str = icons_ms::CLOCK.body;
 
-/// Battery charging: the same battery with one clean bolt inside.
-pub static BATTERY_CHARGING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="18" height="13" rx="3.5"/><path d="M22 10v4"/><path d="M13.6 7.2 9 12.7h3.2L10.4 17l4.9-5.9h-3.2z" fill="currentColor" stroke="none"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::BATTERY`].
+pub static BATTERY: &str = icons_ms::BATTERY.body;
 
-/// Wi-Fi signal: three arcs and a dot.
-pub static WIFI: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.7a13 13 0 0 1 16.8 0M6.4 12.2a9 9 0 0 1 11.2 0M9.4 15.6a4.5 4.5 0 0 1 5.2 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::BATTERY_CHARGING`].
+pub static BATTERY_CHARGING: &str = icons_ms::BATTERY_CHARGING.body;
 
-/// Audio output with one wave.
-pub static VOLUME_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 10a4 4 0 0 1 0 4"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::WIFI`].
+pub static WIFI: &str = icons_ms::WIFI.body;
 
-/// Audio output with two waves.
-pub static VOLUME_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 9.5a4.5 4.5 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::VOLUME_DOWN`].
+pub static VOLUME_DOWN: &str = icons_ms::VOLUME_DOWN.body;
 
-/// Muted audio output.
-pub static MUTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::VOLUME_UP`].
+pub static VOLUME_UP: &str = icons_ms::VOLUME_UP.body;
 
-/// Task View: two overlapping windows.
-pub static TASK_VIEW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="12" height="9.5" rx="2"/><path d="M8.5 18.5h10a2 2 0 0 0 2-2v-7"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::MUTE`]. Mute glyph is Material `volume_off`.
+pub static MUTE: &str = icons_ms::MUTE.body;
 
-/// A thumbtack, used to pin one clipboard entry.
-pub static PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8"/><path d="M9.5 4v4l-2 3h9l-2-3V4"/><path d="M12 11v9.5"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::TASK_VIEW`]. Legacy overlapping windows now map to `grid_view` per spec 4.3.
+pub static TASK_VIEW: &str = icons_ms::TASK_VIEW.body;
 
-/// Add: a plus.
-pub static PLUS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::PIN`].
+pub static PIN: &str = icons_ms::PIN.body;
 
-/// Disclosure: a chevron pointing down.
-pub static CHEVRON_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::PLUS`].
+pub static PLUS: &str = icons_ms::PLUS.body;
 
-/// Input: a microphone with its cradle.
-pub static MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M6 11.5c0 3.3 2.7 6 6 6s6-2.7 6-6"/><path d="M12 17.5V21M9 21h6"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::CHEVRON_DOWN`].
+pub static CHEVRON_DOWN: &str = icons_ms::CHEVRON_DOWN.body;
 
-/// Camera capture.
-pub static CAMERA: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8.5 7l1.4-2.5h4.2L15.5 7"/><circle cx="12" cy="13.5" r="3.5"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::MIC`].
+pub static MIC: &str = icons_ms::MIC.body;
 
-/// Download: an arrow into a tray.
-pub static DOWNLOAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 16.5v1a2.5 2.5 0 0 0 2.5 2.5h11a2.5 2.5 0 0 0 2.5-2.5v-1"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::CAMERA`].
+pub static CAMERA: &str = icons_ms::CAMERA.body;
 
-/// Send: a folded paper plane.
-pub static SEND: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3.5 10l6.5 4 4 6.5z"/><path d="M21 3l-11 11"/></svg>"#;
+/// iOS SVG string alias of [`crate::icons_ms::DOWNLOAD`].
+pub static DOWNLOAD: &str = icons_ms::DOWNLOAD.body;
 
-/// Wrap one iOS SVG document as a reusable icon value.
-const fn icon(name: &'static str, body: &'static str) -> Icon {
-    Icon::svg(name, body)
-}
+/// iOS SVG string alias of [`crate::icons_ms::SEND`].
+pub static SEND: &str = icons_ms::SEND.body;
 
-/// The iOS rail clock icon.
-pub static CLOCK_ICON: Icon = icon("openotch-ios-clock", CLOCK);
-/// The iOS rail now-playing icon.
-pub static MUSIC_ICON: Icon = icon("openotch-ios-music", MUSIC);
-/// The iOS rail web icon.
-pub static GLOBE_ICON: Icon = icon("openotch-ios-globe", GLOBE);
-/// The iOS rail notification icon.
-pub static BELL_ICON: Icon = icon("openotch-ios-bell", BELL);
-/// The iOS rail files icon.
-pub static FOLDER_ICON: Icon = icon("openotch-ios-folder", FOLDER);
-/// The iOS rail clipboard icon.
-pub static CLIPBOARD_ICON: Icon = icon("openotch-ios-clipboard", CLIPBOARD);
-/// The iOS rail calculator icon.
-pub static GRID_ICON: Icon = icon("openotch-ios-grid", GRID);
-/// The iOS rail quick-controls icon.
-pub static SLIDERS_ICON: Icon = icon("openotch-ios-sliders", SLIDERS);
-/// The iOS rail More icon.
-pub static DOTS_ICON: Icon = icon("openotch-ios-dots", DOTS);
-/// The iOS rail calls icon.
-pub static PHONE_ICON: Icon = icon("openotch-ios-phone", PHONE);
-/// The iOS rail headphones icon.
-pub static HEADPHONES_ICON: Icon = icon("openotch-ios-headphones", HEADPHONES);
-/// The iOS rail settings icon.
-pub static GEAR_ICON: Icon = icon("openotch-ios-gear", GEAR);
-/// The collapsed-bar battery icon.
-pub static BATTERY_ICON: Icon = icon("openotch-ios-battery", BATTERY);
-/// The collapsed-bar charging battery icon.
-pub static BATTERY_CHARGING_ICON: Icon = icon("openotch-ios-battery-charging", BATTERY_CHARGING);
-/// The bar tray Wi-Fi icon.
-pub static WIFI_ICON: Icon = icon("openotch-ios-wifi", WIFI);
-/// The bar tray lower-volume icon.
-pub static VOLUME_DOWN_ICON: Icon = icon("openotch-ios-volume-down", VOLUME_DOWN);
-/// The bar tray higher-volume icon.
-pub static VOLUME_UP_ICON: Icon = icon("openotch-ios-volume-up", VOLUME_UP);
-/// The bar tray muted-volume icon.
-pub static MUTE_ICON: Icon = icon("openotch-ios-mute", MUTE);
-/// The bar control Task View icon.
-pub static TASK_VIEW_ICON: Icon = icon("openotch-ios-task-view", TASK_VIEW);
-/// The Calls tab microphone icon.
-pub static MIC_ICON: Icon = icon("openotch-ios-mic", MIC);
-/// The Calls tab camera icon.
-pub static CAMERA_ICON: Icon = icon("openotch-ios-camera", CAMERA);
-/// The Quick links add icon.
-pub static PLUS_ICON: Icon = icon("openotch-ios-plus", PLUS);
-/// The Shelf drop icon.
-pub static DOWNLOAD_ICON: Icon = icon("openotch-ios-download", DOWNLOAD);
-/// The panel scroll affordance chevron; the up button rotates it 180 degrees.
-pub static CHEVRON_DOWN_ICON: Icon = icon("openotch-ios-chevron-down", CHEVRON_DOWN);
-/// The Start footer and power-menu power glyph.
-pub static POWER_ICON: Icon = crate::icons::POWER;
-/// The power-menu lock glyph.
-pub static LOCK_ICON: Icon = crate::icons::LOCK;
-/// The power-menu sleep glyph.
-pub static SLEEP_ICON: Icon = crate::icons::SLEEP;
-/// The power-menu restart glyph.
-pub static RESTART_ICON: Icon = crate::icons::RESTART;
-/// The power-menu shut-down glyph.
-pub static SHUTDOWN_ICON: Icon = crate::icons::SHUTDOWN;
-/// Navigation: a left-pointing chevron.
-pub static CHEVRON_LEFT_ICON: Icon = crate::icons::CHEVRON_LEFT;
-/// Navigation: a right-pointing chevron.
-pub static CHEVRON_RIGHT_ICON: Icon = crate::icons::CHEVRON_RIGHT;
-/// The account fallback glyph.
-pub static USER_ICON: Icon = crate::icons::USER;
-/// Airplane mode.
-pub static AIRPLANE_ICON: Icon = crate::icons::AIRPLANE;
-/// Cast.
-pub static CAST_ICON: Icon = crate::icons::CAST;
-/// Accessibility.
-pub static ACCESSIBILITY_ICON: Icon = crate::icons::ACCESSIBILITY;
-/// A recent file.
-pub static FILE_ICON: Icon = crate::icons::FILE;
+/// iOS glyph alias of [`crate::icons_ms::CLOCK`]. Closest shared glyph is Material `schedule` (`CLOCK`).
+pub static CLOCK_ICON: Icon = icons_ms::CLOCK;
+
+/// iOS glyph alias of [`crate::icons_ms::MUSIC`].
+pub static MUSIC_ICON: Icon = icons_ms::MUSIC;
+
+/// iOS glyph alias of [`crate::icons_ms::GLOBE`].
+pub static GLOBE_ICON: Icon = icons_ms::GLOBE;
+
+/// iOS glyph alias of [`crate::icons_ms::BELL`].
+pub static BELL_ICON: Icon = icons_ms::BELL;
+
+/// iOS glyph alias of [`crate::icons_ms::FOLDER`].
+pub static FOLDER_ICON: Icon = icons_ms::FOLDER;
+
+/// iOS glyph alias of [`crate::icons_ms::CLIPBOARD`].
+pub static CLIPBOARD_ICON: Icon = icons_ms::CLIPBOARD;
+
+/// iOS glyph alias of [`crate::icons_ms::GRID`]. Legacy iOS name; closest shared glyph is `grid_view` (alias `GRID`).
+pub static GRID_ICON: Icon = icons_ms::GRID;
+
+/// iOS glyph alias of [`crate::icons_ms::SLIDERS`].
+pub static SLIDERS_ICON: Icon = icons_ms::SLIDERS;
+
+/// iOS glyph alias of [`crate::icons_ms::DOTS`]. Legacy 3x3 dots now map to `more_horiz` per spec 4.3.
+pub static DOTS_ICON: Icon = icons_ms::DOTS;
+
+/// iOS glyph alias of [`crate::icons_ms::PHONE`].
+pub static PHONE_ICON: Icon = icons_ms::PHONE;
+
+/// iOS glyph alias of [`crate::icons_ms::HEADPHONES`].
+pub static HEADPHONES_ICON: Icon = icons_ms::HEADPHONES;
+
+/// iOS glyph alias of [`crate::icons_ms::GEAR`].
+pub static GEAR_ICON: Icon = icons_ms::GEAR;
+
+/// iOS glyph alias of [`crate::icons_ms::BATTERY`].
+pub static BATTERY_ICON: Icon = icons_ms::BATTERY;
+
+/// iOS glyph alias of [`crate::icons_ms::BATTERY_CHARGING`].
+pub static BATTERY_CHARGING_ICON: Icon = icons_ms::BATTERY_CHARGING;
+
+/// iOS glyph alias of [`crate::icons_ms::WIFI`].
+pub static WIFI_ICON: Icon = icons_ms::WIFI;
+
+/// iOS glyph alias of [`crate::icons_ms::VOLUME_DOWN`].
+pub static VOLUME_DOWN_ICON: Icon = icons_ms::VOLUME_DOWN;
+
+/// iOS glyph alias of [`crate::icons_ms::VOLUME_UP`].
+pub static VOLUME_UP_ICON: Icon = icons_ms::VOLUME_UP;
+
+/// iOS glyph alias of [`crate::icons_ms::MUTE`]. Mute glyph is Material `volume_off`.
+pub static MUTE_ICON: Icon = icons_ms::MUTE;
+
+/// iOS glyph alias of [`crate::icons_ms::TASK_VIEW`]. Legacy overlapping windows now map to `grid_view` per spec 4.3.
+pub static TASK_VIEW_ICON: Icon = icons_ms::TASK_VIEW;
+
+/// iOS glyph alias of [`crate::icons_ms::MIC`].
+pub static MIC_ICON: Icon = icons_ms::MIC;
+
+/// iOS glyph alias of [`crate::icons_ms::CAMERA`].
+pub static CAMERA_ICON: Icon = icons_ms::CAMERA;
+
+/// iOS glyph alias of [`crate::icons_ms::PLUS`].
+pub static PLUS_ICON: Icon = icons_ms::PLUS;
+
+/// iOS glyph alias of [`crate::icons_ms::DOWNLOAD`].
+pub static DOWNLOAD_ICON: Icon = icons_ms::DOWNLOAD;
+
+/// iOS glyph alias of [`crate::icons_ms::CHEVRON_DOWN`].
+pub static CHEVRON_DOWN_ICON: Icon = icons_ms::CHEVRON_DOWN;
+
+/// iOS glyph alias of [`crate::icons_ms::POWER`].
+pub static POWER_ICON: Icon = icons_ms::POWER;
+
+/// iOS glyph alias of [`crate::icons_ms::LOCK`].
+pub static LOCK_ICON: Icon = icons_ms::LOCK;
+
+/// iOS glyph alias of [`crate::icons_ms::SLEEP`].
+pub static SLEEP_ICON: Icon = icons_ms::SLEEP;
+
+/// iOS glyph alias of [`crate::icons_ms::RESTART`].
+pub static RESTART_ICON: Icon = icons_ms::RESTART;
+
+/// iOS glyph alias of [`crate::icons_ms::SHUTDOWN`].
+pub static SHUTDOWN_ICON: Icon = icons_ms::SHUTDOWN;
+
+/// iOS glyph alias of [`crate::icons_ms::CHEVRON_LEFT`].
+pub static CHEVRON_LEFT_ICON: Icon = icons_ms::CHEVRON_LEFT;
+
+/// iOS glyph alias of [`crate::icons_ms::CHEVRON_RIGHT`].
+pub static CHEVRON_RIGHT_ICON: Icon = icons_ms::CHEVRON_RIGHT;
+
+/// iOS glyph alias of [`crate::icons_ms::USER`].
+pub static USER_ICON: Icon = icons_ms::USER;
+
+/// iOS glyph alias of [`crate::icons_ms::AIRPLANE`].
+pub static AIRPLANE_ICON: Icon = icons_ms::AIRPLANE;
+
+/// iOS glyph alias of [`crate::icons_ms::CAST`].
+pub static CAST_ICON: Icon = icons_ms::CAST;
+
+/// iOS glyph alias of [`crate::icons_ms::ACCESSIBILITY`].
+pub static ACCESSIBILITY_ICON: Icon = icons_ms::ACCESSIBILITY;
+
+/// iOS glyph alias of [`crate::icons_ms::FILE`].
+pub static FILE_ICON: Icon = icons_ms::FILE;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons_ms;
 
     #[test]
-    fn every_icon_is_a_current_color_svg() {
-        let icons = [
-            ("MUSIC", MUSIC),
-            ("GLOBE", GLOBE),
-            ("BELL", BELL),
-            ("FOLDER", FOLDER),
-            ("CLIPBOARD", CLIPBOARD),
-            ("GRID", GRID),
-            ("SLIDERS", SLIDERS),
-            ("DOTS", DOTS),
-            ("PHONE", PHONE),
-            ("HEADPHONES", HEADPHONES),
-            ("GEAR", GEAR),
-            ("CLOCK", CLOCK),
-            ("BATTERY", BATTERY),
-            ("BATTERY_CHARGING", BATTERY_CHARGING),
-            ("WIFI", WIFI),
-            ("VOLUME_DOWN", VOLUME_DOWN),
-            ("VOLUME_UP", VOLUME_UP),
-            ("MUTE", MUTE),
-            ("TASK_VIEW", TASK_VIEW),
-            ("PIN", PIN),
-            ("PLUS", PLUS),
-            ("CHEVRON_DOWN", CHEVRON_DOWN),
-            ("MIC", MIC),
-            ("CAMERA", CAMERA),
-            ("DOWNLOAD", DOWNLOAD),
-            ("SEND", SEND),
+    fn every_svg_static_is_a_shared_body_on_the_960_grid() {
+        let svgs: [(&str, &str, &str); 26] = [
+            ("MUSIC", MUSIC, icons_ms::MUSIC.body),
+            ("GLOBE", GLOBE, icons_ms::GLOBE.body),
+            ("BELL", BELL, icons_ms::BELL.body),
+            ("FOLDER", FOLDER, icons_ms::FOLDER.body),
+            ("CLIPBOARD", CLIPBOARD, icons_ms::CLIPBOARD.body),
+            ("GRID", GRID, icons_ms::GRID.body),
+            ("SLIDERS", SLIDERS, icons_ms::SLIDERS.body),
+            ("DOTS", DOTS, icons_ms::DOTS.body),
+            ("PHONE", PHONE, icons_ms::PHONE.body),
+            ("HEADPHONES", HEADPHONES, icons_ms::HEADPHONES.body),
+            ("GEAR", GEAR, icons_ms::GEAR.body),
+            ("CLOCK", CLOCK, icons_ms::CLOCK.body),
+            ("BATTERY", BATTERY, icons_ms::BATTERY.body),
+            (
+                "BATTERY_CHARGING",
+                BATTERY_CHARGING,
+                icons_ms::BATTERY_CHARGING.body,
+            ),
+            ("WIFI", WIFI, icons_ms::WIFI.body),
+            ("VOLUME_DOWN", VOLUME_DOWN, icons_ms::VOLUME_DOWN.body),
+            ("VOLUME_UP", VOLUME_UP, icons_ms::VOLUME_UP.body),
+            ("MUTE", MUTE, icons_ms::MUTE.body),
+            ("TASK_VIEW", TASK_VIEW, icons_ms::TASK_VIEW.body),
+            ("PIN", PIN, icons_ms::PIN.body),
+            ("PLUS", PLUS, icons_ms::PLUS.body),
+            ("CHEVRON_DOWN", CHEVRON_DOWN, icons_ms::CHEVRON_DOWN.body),
+            ("MIC", MIC, icons_ms::MIC.body),
+            ("CAMERA", CAMERA, icons_ms::CAMERA.body),
+            ("DOWNLOAD", DOWNLOAD, icons_ms::DOWNLOAD.body),
+            ("SEND", SEND, icons_ms::SEND.body),
         ];
+        for (name, svg, shared) in svgs {
+            assert_eq!(svg, shared, "{name} body");
+            assert!(
+                svg.starts_with(r#"<svg viewBox="0 -960 960 960">"#),
+                "{name} root viewBox"
+            );
+            assert!(svg.contains(r#"fill="currentColor""#), "{name} paint");
+            assert!(!svg.contains("<script"), "{name} script");
+            assert!(!svg.contains("javascript"), "{name} javascript");
+        }
+    }
 
-        for (name, svg) in icons {
-            assert!(
-                svg.starts_with("<svg"),
-                "{name} is not an inline SVG document"
-            );
-            assert!(
-                svg.contains("currentColor"),
-                "{name} does not paint with currentColor"
-            );
-            assert!(
-                svg.contains(r#"viewBox="0 0 24 24""#),
-                "{name} does not use the 24-unit grid"
-            );
-            assert!(
-                svg.contains(r#"stroke-width="1.75""#),
-                "{name} does not use the 1.75-unit stroke"
-            );
+    #[test]
+    fn every_icon_static_aliases_the_shared_catalogue() {
+        let icons: [(&str, &Icon, &Icon); 36] = [
+            ("CLOCK_ICON", &CLOCK_ICON, &icons_ms::CLOCK),
+            ("MUSIC_ICON", &MUSIC_ICON, &icons_ms::MUSIC),
+            ("GLOBE_ICON", &GLOBE_ICON, &icons_ms::GLOBE),
+            ("BELL_ICON", &BELL_ICON, &icons_ms::BELL),
+            ("FOLDER_ICON", &FOLDER_ICON, &icons_ms::FOLDER),
+            ("CLIPBOARD_ICON", &CLIPBOARD_ICON, &icons_ms::CLIPBOARD),
+            ("GRID_ICON", &GRID_ICON, &icons_ms::GRID),
+            ("SLIDERS_ICON", &SLIDERS_ICON, &icons_ms::SLIDERS),
+            ("DOTS_ICON", &DOTS_ICON, &icons_ms::DOTS),
+            ("PHONE_ICON", &PHONE_ICON, &icons_ms::PHONE),
+            ("HEADPHONES_ICON", &HEADPHONES_ICON, &icons_ms::HEADPHONES),
+            ("GEAR_ICON", &GEAR_ICON, &icons_ms::GEAR),
+            ("BATTERY_ICON", &BATTERY_ICON, &icons_ms::BATTERY),
+            (
+                "BATTERY_CHARGING_ICON",
+                &BATTERY_CHARGING_ICON,
+                &icons_ms::BATTERY_CHARGING,
+            ),
+            ("WIFI_ICON", &WIFI_ICON, &icons_ms::WIFI),
+            (
+                "VOLUME_DOWN_ICON",
+                &VOLUME_DOWN_ICON,
+                &icons_ms::VOLUME_DOWN,
+            ),
+            ("VOLUME_UP_ICON", &VOLUME_UP_ICON, &icons_ms::VOLUME_UP),
+            ("MUTE_ICON", &MUTE_ICON, &icons_ms::MUTE),
+            ("TASK_VIEW_ICON", &TASK_VIEW_ICON, &icons_ms::TASK_VIEW),
+            ("MIC_ICON", &MIC_ICON, &icons_ms::MIC),
+            ("CAMERA_ICON", &CAMERA_ICON, &icons_ms::CAMERA),
+            ("PLUS_ICON", &PLUS_ICON, &icons_ms::PLUS),
+            ("DOWNLOAD_ICON", &DOWNLOAD_ICON, &icons_ms::DOWNLOAD),
+            (
+                "CHEVRON_DOWN_ICON",
+                &CHEVRON_DOWN_ICON,
+                &icons_ms::CHEVRON_DOWN,
+            ),
+            ("POWER_ICON", &POWER_ICON, &icons_ms::POWER),
+            ("LOCK_ICON", &LOCK_ICON, &icons_ms::LOCK),
+            ("SLEEP_ICON", &SLEEP_ICON, &icons_ms::SLEEP),
+            ("RESTART_ICON", &RESTART_ICON, &icons_ms::RESTART),
+            ("SHUTDOWN_ICON", &SHUTDOWN_ICON, &icons_ms::SHUTDOWN),
+            (
+                "CHEVRON_LEFT_ICON",
+                &CHEVRON_LEFT_ICON,
+                &icons_ms::CHEVRON_LEFT,
+            ),
+            (
+                "CHEVRON_RIGHT_ICON",
+                &CHEVRON_RIGHT_ICON,
+                &icons_ms::CHEVRON_RIGHT,
+            ),
+            ("USER_ICON", &USER_ICON, &icons_ms::USER),
+            ("AIRPLANE_ICON", &AIRPLANE_ICON, &icons_ms::AIRPLANE),
+            ("CAST_ICON", &CAST_ICON, &icons_ms::CAST),
+            (
+                "ACCESSIBILITY_ICON",
+                &ACCESSIBILITY_ICON,
+                &icons_ms::ACCESSIBILITY,
+            ),
+            ("FILE_ICON", &FILE_ICON, &icons_ms::FILE),
+        ];
+        for (name, icon, shared) in icons {
+            assert_eq!(icon.name, shared.name, "{name} name");
+            assert_eq!(icon.view, shared.view, "{name} view");
+            assert_eq!(icon.body, shared.body, "{name} body");
         }
     }
 }

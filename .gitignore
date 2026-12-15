@@ -15,6 +15,8 @@
 # Only the top-level README is tracked.
 *.md
 !README.md
+# Legal attribution required in the app repository.
+!THIRD_PARTY_NOTICES.md
 
 # Local tooling and machine state
 /.idea/
