@@ -990,12 +990,17 @@ fn headless_bar_window(display: &Display, islands: bool) -> AnyWindowSpec {
         1.0
     };
     let width = (display.size.0 as f32 / scale).max(tokens::BAR_WIDTH);
+    let logical_h = display.size.1 as f32 / scale;
     let state = bar::BarState {
         bar_width: width,
-        // The headless overlay is the whole display, not the live 540 pt
-        // window, so the islands must measure the display's own height at
-        // whatever scale the snapshot renders.
-        bar_height: (display.size.1 as f32 / scale).max(tokens::BAR_ISLAND_WINDOW_HEIGHT),
+        // The headless overlay is the whole display, so the islands use the
+        // same adaptive clamp the live overlay computes for their logical
+        // height; the non-island bar keeps its legacy full height.
+        bar_height: if islands {
+            bar::geometry::island_window_height(logical_h)
+        } else {
+            logical_h.max(tokens::BAR_ISLAND_WINDOW_HEIGHT)
+        },
         edge_inset: if islands {
             tokens::BAR_ISLAND_MARGIN
         } else {

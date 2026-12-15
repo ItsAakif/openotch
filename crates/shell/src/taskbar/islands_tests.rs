@@ -5,12 +5,14 @@ use std::sync::mpsc;
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
-use openotch_platform::taskbar::AppsCommand;
+use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{IslandTokens, Theme};
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
+use super::geometry::Rect;
+use super::islands::panels::{PanelRoom, panel_display, panel_room};
 use super::model::{BarApps, BarTray, MenuState};
 use super::{BarState, StartPage, State};
 
@@ -49,6 +51,64 @@ fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> 
     );
     runtime.frame(0.0);
     runtime
+}
+
+/// The runtime panel room above one island anchor for a state's overlay.
+fn room_for(state: &BarState, anchor: Rect) -> PanelRoom {
+    let display = Rect::new(0.0, 0.0, state.bar_width, state.bar_height);
+    panel_room(anchor, panel_display(display))
+}
+
+/// Open one flyout on its measured anchor at an explicit overlay height.
+fn open_flyout(mut state: BarState, kind: FlyoutKind, bar_height: f32) -> (BarState, Rect) {
+    state.bar_height = bar_height;
+    if kind == FlyoutKind::Spotlight {
+        state.set_search_text("note");
+    }
+    if kind == FlyoutKind::Overflow {
+        state.apps = BarApps::fixture_overflow();
+    }
+    let frame = super::islands::frame(&state);
+    let anchor = match kind {
+        FlyoutKind::Start | FlyoutKind::Spotlight => frame.left,
+        FlyoutKind::Overflow => frame.middle,
+        _ => frame.right,
+    };
+    state.flyout = FlyoutState::open(kind, anchor);
+    (state, anchor)
+}
+
+/// An iOS island Start state whose pinned roster is taller than the room.
+fn ios_many_pinned_start_state(overlay_h: f32) -> BarState {
+    let mut state = islands();
+    state.bar_height = overlay_h;
+    let mut snapshot = state.apps.snapshot.clone();
+    let template = snapshot
+        .apps
+        .first()
+        .expect("the fixture keeps at least one app")
+        .clone();
+    for index in 0..24 {
+        let mut app = template.clone();
+        app.id = AppId::new(format!("pinned-{index}"));
+        app.name = format!("Pinned {index}");
+        app.pinned = true;
+        app.running = false;
+        app.foreground = false;
+        app.windows.clear();
+        app.icon = None;
+        snapshot.apps.push(app);
+    }
+    state.apps.apply(snapshot);
+    for index in 0..state.apps.snapshot.apps.len() {
+        if !state.apps.snapshot.apps[index].pinned {
+            let id = state.apps.snapshot.apps[index].id.clone();
+            state.apps.toggle_pin(&id);
+        }
+    }
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    state
 }
 
 /// One laid-out element with a key.
@@ -1363,8 +1423,10 @@ fn material_panel(kind: FlyoutKind, query: &str) -> BarState {
 fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
     let state = material_panel(FlyoutKind::Start, "");
     let frame = super::islands::frame(&state);
+    let room = room_for(&state, frame.left);
+    assert_eq!(room.height, tokens::M3E_PANEL_ROOM);
     let panel_tokens = state.tokens().panel();
-    let plan = super::start::start_plan(2, 4, &panel_tokens);
+    let plan = super::start::start_plan(2, 4, &panel_tokens, room);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start");
     assert_eq!(panel.rect[2], 360.0, "the Material Start panel is 360 wide");
@@ -1421,6 +1483,139 @@ fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
             .all(|element| element.fill != tokens::BAR_PANEL_RIM_FILL),
         "the Material panel paints no outer rim plate"
     );
+}
+
+#[test]
+fn runtime_rooms_follow_the_adaptive_overlay_height() {
+    for (overlay_h, material_room, ios_room) in [
+        (540.0, 468.0, 472.0),
+        (720.0, 648.0, 652.0),
+        (744.0, 672.0, 676.0),
+    ] {
+        let mut material = material_islands();
+        material.bar_height = overlay_h;
+        let material_frame = super::islands::frame(&material);
+        let room = room_for(&material, material_frame.left);
+        assert_eq!(room.height, material_room, "Material room at {overlay_h}");
+        assert_eq!(
+            room.width,
+            material.bar_width - 2.0 * tokens::BAR_ISLAND_MARGIN,
+            "Material room width keeps both island margins"
+        );
+        assert!(room.height <= tokens::M3E_PANEL_ROOM_MAX);
+
+        let mut ios = islands();
+        ios.bar_height = overlay_h;
+        let ios_frame = super::islands::frame(&ios);
+        let room = room_for(&ios, ios_frame.left);
+        assert_eq!(room.height, ios_room, "iOS room at {overlay_h}");
+        assert!(room.height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
+    }
+    assert_eq!(tokens::M3E_PANEL_ROOM_MAX, 672.0);
+    assert_eq!(tokens::BAR_PANEL_ROOM_MAX_IOS, 676.0);
+}
+
+#[test]
+fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
+    // Material at 2x: the fixture is its exact 458 pt part sum inside the 468 room.
+    let state = material_panel(FlyoutKind::Start, "");
+    let frame = super::islands::frame(&state);
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-start").rect;
+    assert_eq!(panel[3], 458.0, "the Material Start remains its part sum");
+    assert!(panel[3] <= tokens::M3E_PANEL_ROOM);
+    assert!(panel[1] >= 0.0, "the panel top stays inside the display");
+    assert!(
+        (panel[1] + panel[3] - (frame.left.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5,
+        "the panel stays anchored one gap above its plate"
+    );
+
+    // Material at 1.5x: the room grows to 648 while the current planner keeps 458.
+    let (state, anchor) = open_flyout(material_islands(), FlyoutKind::Start, 720.0);
+    let room = room_for(&state, anchor);
+    assert_eq!(room.height, 648.0);
+    let rt = runtime_sized(state, TEST_WIDTH, 720.0);
+    let panel = element(&rt, "island-panel-start").rect;
+    assert_eq!(panel[3], 458.0);
+    assert!(panel[3] <= room.height);
+    assert!(panel[1] >= 0.0);
+    assert!((panel[1] + panel[3] - (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5);
+
+    // iOS: a tall roster clamps to the room at both 2x and 1.5x.
+    for (overlay_h, expected_room) in [(540.0, 472.0), (720.0, 652.0)] {
+        let state = ios_many_pinned_start_state(overlay_h);
+        let frame = super::islands::frame(&state);
+        let room = room_for(&state, frame.left);
+        assert_eq!(room.height, expected_room);
+        let rt = runtime_sized(state, TEST_WIDTH, overlay_h);
+        let panel = element(&rt, "island-panel-start").rect;
+        assert_eq!(
+            panel[3], expected_room,
+            "the iOS Start clamps to the room at {overlay_h}"
+        );
+        assert!(panel[3] <= room.height);
+        assert!(panel[1] >= 0.0, "the panel top stays inside the display");
+        assert!(
+            (panel[1] + panel[3] - (frame.left.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5,
+            "the clamped panel still sits on the anchor gap"
+        );
+    }
+}
+
+#[test]
+fn every_panel_fits_its_runtime_room_at_2x_and_150_percent() {
+    let kinds = [
+        (FlyoutKind::Start, "island-panel-start"),
+        (FlyoutKind::Spotlight, "island-panel-search"),
+        (FlyoutKind::QuickSettings, "island-panel-control"),
+        (FlyoutKind::Notifications, "island-panel-notifications"),
+        (FlyoutKind::Calendar, "island-panel-calendar"),
+        (FlyoutKind::Overflow, "island-panel-overflow"),
+    ];
+    for (overlay_h, material_room, ios_room) in [(540.0, 468.0, 472.0), (720.0, 648.0, 652.0)] {
+        // The minimum content of every panel fits both the 2x and 1.5x rooms.
+        assert!(tokens::M3E_START_PANEL_HEIGHT <= material_room);
+        assert!(tokens::BAR_PANEL_START_MIN_HEIGHT <= ios_room);
+        assert!(tokens::BAR_PANEL_SEARCH_MIN_HEIGHT <= material_room);
+        assert!(tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT <= material_room);
+        for (kind, key) in kinds {
+            let (material, material_anchor) = open_flyout(material_islands(), kind, overlay_h);
+            assert_eq!(room_for(&material, material_anchor).height, material_room);
+            let rt = runtime_sized(material, TEST_WIDTH, overlay_h);
+            let panel = element(&rt, key).rect;
+            assert!(
+                panel[3] > 0.0 && panel[3] <= material_room,
+                "Material {key} at {overlay_h} fits the {material_room} room: {panel:?}"
+            );
+            assert!(
+                panel[1] >= 0.0,
+                "Material {key} stays below the display top"
+            );
+            assert!(
+                (panel[1] + panel[3] - (material_anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs()
+                    <= 0.5,
+                "Material {key} stays anchored above its plate"
+            );
+
+            let (ios, ios_anchor) = open_flyout(islands(), kind, overlay_h);
+            let ios_actual_room = room_for(&ios, ios_anchor).height;
+            assert!(ios_actual_room > 0.0 && ios_actual_room <= ios_room);
+            if kind != FlyoutKind::Overflow {
+                assert_eq!(ios_actual_room, ios_room);
+            }
+            let rt = runtime_sized(ios, TEST_WIDTH, overlay_h);
+            let panel = element(&rt, key).rect;
+            assert!(
+                panel[3] > 0.0 && panel[3] <= ios_room,
+                "iOS {key} at {overlay_h} fits the {ios_room} room: {panel:?}"
+            );
+            assert!(panel[1] >= 0.0, "iOS {key} stays below the display top");
+            assert!(
+                (panel[1] + panel[3] - (ios_anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5,
+                "iOS {key} stays anchored above its plate"
+            );
+        }
+    }
 }
 
 #[test]

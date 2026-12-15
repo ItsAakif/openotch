@@ -5,6 +5,7 @@ use openotch_platform::notifications::NotificationAccess;
 use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::tokens;
 
+use super::super::islands::panels::PanelRoom;
 use super::*;
 
 /// A Material island state with a right-plate flyout open.
@@ -91,13 +92,27 @@ fn material_panel_sizes_match_the_spec() {
 
     let state = right_panel(FlyoutKind::QuickSettings);
     let control = state.tokens().panel();
+    let material_room = PanelRoom {
+        width: tokens::M3E_PANEL_WIDTH,
+        height: tokens::M3E_PANEL_ROOM,
+    };
     assert_eq!(
-        super::super::control_centre::panel_height(&control),
+        super::super::control_centre::panel_height(&control, material_room),
         384.0,
         "the control centre is its part sum including the power footer"
     );
+    let ios_room = PanelRoom {
+        width: tokens::BAR_PANEL_CONTROL_WIDTH,
+        height: tokens::BAR_ISLAND_WINDOW_HEIGHT
+            - tokens::BAR_ISLAND_MARGIN
+            - tokens::BAR_ISLAND_HEIGHT
+            - tokens::BAR_ISLAND_MARGIN,
+    };
     assert_eq!(
-        super::super::control_centre::panel_height(&openotch_ui::theme::PanelTokens::ios()),
+        super::super::control_centre::panel_height(
+            &openotch_ui::theme::PanelTokens::ios(),
+            ios_room
+        ),
         332.0,
         "the iOS control panel keeps its measured height"
     );

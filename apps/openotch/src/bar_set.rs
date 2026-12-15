@@ -146,15 +146,15 @@ impl DisplayKey {
     }
 }
 
-/// The overlay height for one resolved theme.
+/// The overlay height for one resolved theme and display logical height.
 ///
-/// The dock is only as tall as its glass floor plus the peak label; the
-/// Material islands need the 540 pt island canvas so their panels fit above
-/// the plates; the other themes keep the context-menu and overflow band above
-/// the body.
-fn window_height(theme: Theme, islands: bool) -> f32 {
+/// The dock is only as tall as its glass floor plus the peak label; the iOS and
+/// Material islands clamp the display's logical height to the adaptive
+/// 540..744 pt island canvas so their panels fit above the plates; the other
+/// themes keep the context-menu and overflow band above the body.
+fn window_height(theme: Theme, islands: bool, logical_h: f32) -> f32 {
     match theme {
-        Theme::Ios | Theme::Material if islands => tokens::BAR_ISLAND_WINDOW_HEIGHT,
+        Theme::Ios | Theme::Material if islands => geometry::island_window_height(logical_h),
         Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
         Theme::Material | Theme::Haze | Theme::Nthing => tokens::BAR_WINDOW_HEIGHT,
     }
@@ -176,7 +176,7 @@ struct DisplayInfo {
 }
 
 impl DisplayInfo {
-    fn from_display(display: &Display, height: f32) -> Self {
+    fn from_display(display: &Display, theme: Theme, islands: bool) -> Self {
         let key = DisplayKey::from_display(display);
         let target = if let Some(id) = display.id.clone() {
             DisplayTarget::Id(id)
@@ -192,6 +192,12 @@ impl DisplayInfo {
             tokens::BAR_WIDTH
         }
         .max(tokens::BAR_WIDTH);
+        let logical_h = if display.scale > 0.0 {
+            display.size.1 as f32 / display.scale as f32
+        } else {
+            0.0
+        };
+        let height = window_height(theme, islands, logical_h);
         let placement =
             geometry::bottom_window_rect(display.size, display.scale as f32, width, height);
         Self {
@@ -512,10 +518,9 @@ impl LiveBarSet {
 
     /// Reconcile the open surfaces with `displays` incrementally.
     pub(crate) fn sync(&mut self, displays: &[Display], prefs: BarPrefs) {
-        let height = window_height(prefs.resolved, prefs.islands);
         let info: Vec<DisplayInfo> = displays
             .iter()
-            .map(|display| DisplayInfo::from_display(display, height))
+            .map(|display| DisplayInfo::from_display(display, prefs.resolved, prefs.islands))
             .collect();
         let desired: Vec<DisplayInfo> = if self.all_displays {
             info
@@ -827,6 +832,7 @@ mod tests {
         display: String,
         primary: bool,
         width: f32,
+        bar_height: f32,
         mode: BarMode,
         tray: bool,
         placement: Option<geometry::Rect>,
@@ -846,6 +852,7 @@ mod tests {
             record.display = state.display;
             record.primary = state.is_primary;
             record.width = state.bar_width;
+            record.bar_height = state.bar_height;
             record.mode = state.mode;
             record.tray = state.tray.audio_tx.is_some();
         }
@@ -1129,33 +1136,107 @@ mod tests {
     #[test]
     fn material_islands_take_the_island_overlay_and_leave_the_legacy_bar_alone() {
         assert_eq!(
-            window_height(Theme::Material, true),
+            window_height(Theme::Material, true, 540.0),
             tokens::BAR_ISLAND_WINDOW_HEIGHT,
-            "the Material islands need the 540 pt island canvas"
+            "the Material islands keep the 540 pt floor at 2x"
         );
         assert_eq!(
             edge_inset(Theme::Material, true),
             tokens::BAR_ISLAND_MARGIN,
             "the Material plates sit on the measured 8 pt margin"
         );
-        assert_eq!(
-            window_height(Theme::Material, false),
-            tokens::BAR_WINDOW_HEIGHT,
-            "islands off keeps the legacy 48 pt Material body"
-        );
+        for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+            assert_eq!(
+                window_height(theme, false, 1080.0),
+                tokens::BAR_WINDOW_HEIGHT,
+                "islands off keeps the legacy 48 pt body for {theme:?}"
+            );
+        }
         assert_eq!(
             edge_inset(Theme::Material, false),
             tokens::BAR_BOTTOM_MARGIN,
             "islands off keeps the legacy Material margin"
         );
         assert_eq!(
-            window_height(Theme::Ios, true),
+            window_height(Theme::Ios, true, 540.0),
             tokens::BAR_ISLAND_WINDOW_HEIGHT
         );
         assert_eq!(
-            window_height(Theme::Ios, false),
+            window_height(Theme::Ios, false, 1080.0),
             tokens::BAR_DOCK_WINDOW_HEIGHT
         );
+    }
+
+    #[test]
+    fn island_overlay_height_uses_each_displays_logical_scale() {
+        for theme in [Theme::Ios, Theme::Material] {
+            assert_eq!(
+                window_height(theme, true, 1080.0),
+                744.0,
+                "{theme:?} at 100% clamps to the adaptive maximum"
+            );
+            assert_eq!(
+                window_height(theme, true, 720.0),
+                720.0,
+                "{theme:?} at 150% uses the logical height"
+            );
+            assert_eq!(
+                window_height(theme, true, 540.0),
+                540.0,
+                "{theme:?} at 200% keeps the 540 floor"
+            );
+        }
+    }
+
+    #[test]
+    fn islands_get_one_overlay_height_per_display_scale() {
+        for theme in [Theme::Ios, Theme::Material] {
+            let factory = FakeFactory::new();
+            let mut set = factory.make();
+            let displays = [
+                Display {
+                    size: (1920, 1080),
+                    scale: 1.0,
+                    ..display("\\\\.\\DISPLAY1", true, (0, 0))
+                },
+                Display {
+                    size: (1920, 1080),
+                    scale: 1.5,
+                    ..display("\\\\.\\DISPLAY2", false, (1920, 0))
+                },
+                Display {
+                    size: (1920, 1080),
+                    scale: 2.0,
+                    ..display("\\\\.\\DISPLAY3", false, (3840, 0))
+                },
+            ];
+            let island_prefs = BarPrefs {
+                resolved: theme,
+                islands: true,
+                ..prefs()
+            };
+            set.show(&displays, island_prefs);
+            let surfaces = lock(&factory.surfaces);
+            assert_eq!(surfaces.len(), 3);
+            let heights: Vec<_> = surfaces
+                .iter()
+                .map(|surface| {
+                    let record = lock(&surface.record);
+                    (
+                        record
+                            .placement
+                            .expect("the island surface is placed")
+                            .height,
+                        record.bar_height,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                heights,
+                vec![(744.0, 744.0), (720.0, 720.0), (540.0, 540.0),],
+                "{theme:?} surfaces keep their own logical height in spec and state"
+            );
+        }
     }
 
     #[test]

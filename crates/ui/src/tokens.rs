@@ -2081,8 +2081,25 @@ pub const BAR_DOCK_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT;
 // the Start, search, control-centre, calendar, notification, preview and jump
 // surfaces can open above them without resizing the window.
 
-/// The live overlay height for the three-island dock, including panel room.
+/// The legacy and minimum live overlay height for the three-island dock, including panel room.
+///
+/// 540 pt is the 2x baseline and the floor of the adaptive range; the live
+/// overlay grows with the display's logical height up to
+/// [`BAR_ISLAND_WINDOW_HEIGHT_MAX`].
 pub const BAR_ISLAND_WINDOW_HEIGHT: f32 = 540.0;
+/// Largest adaptive live overlay height for the three-island dock: 744 pt.
+///
+/// At 100% and 125% scaling a 1080p display asks for 744 pt; 150% gives 720 pt
+/// and 200% keeps the 540 pt floor. The clamp lives in
+/// `taskbar::geometry::island_window_height`.
+pub const BAR_ISLAND_WINDOW_HEIGHT_MAX: f32 = 744.0;
+/// Largest iOS panel room at the adaptive overlay maximum: 676 pt.
+///
+/// Computed from [`BAR_ISLAND_WINDOW_HEIGHT_MAX`] by removing both
+/// [`BAR_ISLAND_MARGIN`] gaps and the [`BAR_ISLAND_HEIGHT`] plate:
+/// 744 - 8 - 52 - 8 = 676.
+pub const BAR_PANEL_ROOM_MAX_IOS: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT_MAX - BAR_ISLAND_MARGIN - BAR_ISLAND_HEIGHT - BAR_ISLAND_MARGIN;
 /// The gap between the islands and the physical bottom edge.
 pub const BAR_ISLAND_MARGIN: f32 = 8.0;
 /// Height of the left and right islands.
@@ -2671,9 +2688,17 @@ pub const M3E_MENU_TITLE_GAP: f32 = 8.0;
 pub const M3E_MENU_RADIUS: f32 = 4.0;
 /// The keyboard focus ring width.
 pub const M3E_FOCUS_RING: f32 = 3.0;
-/// The tallest panel a Material island can open above its plate: the overlay
-/// window minus the reserved island strip and the anchor margin (468).
+/// The tallest panel a Material island can open above its plate at the 540 pt
+/// minimum overlay: the overlay window minus the reserved island strip and the
+/// anchor margin (468).
 pub const M3E_PANEL_ROOM: f32 = BAR_ISLAND_WINDOW_HEIGHT - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
+/// The tallest Material panel room at the adaptive overlay maximum: 672 pt.
+///
+/// Computed as [`BAR_ISLAND_WINDOW_HEIGHT_MAX`] minus
+/// [`M3E_ISLAND_RESERVE`] and [`BAR_ISLAND_MARGIN`]:
+/// 744 - 64 - 8 = 672.
+pub const M3E_PANEL_ROOM_MAX: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT_MAX - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
 
 // Panel heights. Every height is a const sum of the parts above, so a row or
 // padding change moves the panel instead of silently overflowing the overlay.

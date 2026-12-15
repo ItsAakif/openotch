@@ -16,10 +16,11 @@ use openotch_ui::{icons, icons_ios};
 
 use super::BarState;
 use super::StartPage;
+use super::islands::panels::PanelRoom;
 use super::view::{activate, app_label, entry};
 
 /// The Start panel body.
-pub(super) fn start_panel(state: &BarState, bar: &BarTokens) -> El {
+pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) -> El {
     let query = state.search_text.trim();
     let panel = state.tokens().panel();
     let body = if !query.is_empty() {
@@ -27,14 +28,14 @@ pub(super) fn start_panel(state: &BarState, bar: &BarTokens) -> El {
     } else if state.start_page == StartPage::All {
         all_apps(state, bar, &panel)
     } else {
-        home(state, bar, &panel)
+        home(state, bar, &panel, room)
     };
     col()
         .w_full()
         .h_full()
         .gap(panel.gap)
         .child(header(state, bar, &panel))
-        .child(search_field(state, bar, &panel))
+        .child(search_field(state, bar, &panel, room))
         .child(body)
         .child(footer(bar, &panel))
 }
@@ -97,7 +98,7 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
 }
 
 /// The real single-line search field.
-fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: PanelRoom) -> El {
     row()
         .key("start-search-row")
         .w_full()
@@ -122,8 +123,10 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
                     s.sync_search_text();
                     s.start_focus = first_result(s);
                 })
-                .on_input_key(start_key)
-                .on_submit(|s: &mut BarState, _tx| activate_focused(s)),
+                .on_input_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+                    start_key(s, event, tx, room)
+                })
+                .on_submit(move |s: &mut BarState, _tx| activate_focused(s, room)),
         )
 }
 
@@ -131,10 +134,10 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
 ///
 /// The plan decides how many apps the panel can show. A capped block reports
 /// the rest in a compact "N more" line, so the footer never cuts a row.
-fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: PanelRoom) -> El {
     let pinned = state.apps.pinned_indices();
     let recent = state.apps.recent_indices();
-    let plan = start_plan(pinned.len(), recent.len(), panel);
+    let plan = start_plan(pinned.len(), recent.len(), panel, room);
     let pinned_shown = &pinned[..plan.pinned_shown.min(pinned.len())];
     let recent_shown = &recent[..plan.recent_shown.min(recent.len())];
     let mut body = col()
@@ -309,10 +312,14 @@ pub(super) fn start_plan(
     pinned_count: usize,
     recent_count: usize,
     panel: &PanelTokens,
+    room: PanelRoom,
 ) -> StartPlan {
+    // The panel floor is never relaxed, even on a display shorter than it; the
+    // outer panel size still clamps the final height to the room.
+    let max_height = room.height.max(panel.start_min_height);
     if panel.rim > 0.0 {
         let height = (home_chrome(panel) + ios_home_body(panel, pinned_count, recent_count))
-            .clamp(panel.start_min_height, panel.start_height);
+            .clamp(panel.start_min_height, max_height);
         return StartPlan {
             pinned_shown: pinned_count,
             pinned_more: 0,
@@ -325,14 +332,14 @@ pub(super) fn start_plan(
     let pinned_more = pinned_count - pinned_shown;
     let mut recent_shown = recent_count.min(RECENT_COLUMNS * RECENT_ROWS);
     let mut recent_more = recent_count - recent_shown;
-    let max_body = (panel.start_height - home_chrome(panel)).max(0.0);
+    let max_body = (max_height - home_chrome(panel)).max(0.0);
     let mut body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
     while body > max_body && recent_shown > 0 {
         recent_shown = recent_shown.saturating_sub(RECENT_COLUMNS);
         recent_more = recent_count - recent_shown;
         body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
     }
-    let height = (home_chrome(panel) + body).clamp(panel.start_min_height, panel.start_height);
+    let height = (home_chrome(panel) + body).clamp(panel.start_min_height, max_height);
     StartPlan {
         pinned_shown,
         pinned_more,
@@ -346,13 +353,14 @@ pub(super) fn start_plan(
 ///
 /// Home plans its visible rows; the All-apps and query pages scroll, so they
 /// ask for every row and let the panel's floor and room bound the height.
-pub(super) fn panel_height(state: &BarState, panel: &PanelTokens) -> f32 {
+pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
     let query = state.search_text.trim();
     if query.is_empty() && state.start_page == StartPage::Home {
         return start_plan(
             state.apps.pinned_indices().len(),
             state.apps.recent_indices().len(),
             panel,
+            room,
         )
         .height;
     }
@@ -372,7 +380,10 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens) -> f32 {
             rows as f32 * panel.row + rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
         }
     };
-    (home_chrome(panel) + rows).clamp(panel.start_min_height, panel.start_height)
+    (home_chrome(panel) + rows).clamp(
+        panel.start_min_height,
+        room.height.max(panel.start_min_height),
+    )
 }
 
 /// The "All apps" action inside the Pinned header.
@@ -818,7 +829,7 @@ fn empty_note(bar: &BarTokens, panel: &PanelTokens, note: impl Into<String>) -> 
 }
 
 /// The selectable apps on the current Start page.
-fn selectable(state: &BarState) -> Vec<usize> {
+fn selectable(state: &BarState, room: PanelRoom) -> Vec<usize> {
     let query = state.search_text.trim();
     if !query.is_empty() {
         return state.apps.search(query);
@@ -830,6 +841,7 @@ fn selectable(state: &BarState) -> Vec<usize> {
                 state.apps.pinned_indices().len(),
                 state.apps.recent_indices().len(),
                 &panel,
+                room,
             );
             home_order(state, &plan)
         }
@@ -875,8 +887,8 @@ fn first_result(state: &BarState) -> Option<usize> {
 }
 
 /// Move the visible cursor by `delta`, clamped to the current list.
-fn move_focus(state: &mut BarState, delta: isize) {
-    let order = selectable(state);
+fn move_focus(state: &mut BarState, delta: isize, room: PanelRoom) {
+    let order = selectable(state, room);
     if order.is_empty() {
         state.start_focus = None;
         return;
@@ -890,7 +902,7 @@ fn move_focus(state: &mut BarState, delta: isize) {
 }
 
 /// The Start field's key handler.
-fn start_key(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
+fn start_key(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx, room: PanelRoom) -> bool {
     match event.key {
         Key::Escape => {
             if state.search_text.trim().is_empty() {
@@ -909,7 +921,7 @@ fn start_key(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
             } else {
                 1
             };
-            move_focus(state, -step);
+            move_focus(state, -step, room);
             true
         }
         Key::Down => {
@@ -919,19 +931,19 @@ fn start_key(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
             } else {
                 1
             };
-            move_focus(state, step);
+            move_focus(state, step, room);
             true
         }
         Key::Left if state.search_text.trim().is_empty() => {
-            move_focus(state, -1);
+            move_focus(state, -1, room);
             true
         }
         Key::Right if state.search_text.trim().is_empty() => {
-            move_focus(state, 1);
+            move_focus(state, 1, room);
             true
         }
         Key::Enter => {
-            activate_focused(state);
+            activate_focused(state, room);
             true
         }
         _ => false,
@@ -939,8 +951,8 @@ fn start_key(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
 }
 
 /// Launch the app under the visible cursor.
-fn activate_focused(state: &mut BarState) {
-    let order = selectable(state);
+fn activate_focused(state: &mut BarState, room: PanelRoom) {
+    let order = selectable(state, room);
     let index = state
         .start_focus
         .filter(|focus| order.contains(focus))

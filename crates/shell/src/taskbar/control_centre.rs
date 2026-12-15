@@ -17,10 +17,19 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::BarState;
+use super::islands::panels::PanelRoom;
 use super::islands::{panel_header, request_audio, request_brightness, request_radio};
 
 /// The control-centre body.
-pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32) -> El {
+///
+/// The height planner clamps to `room`; the body keeps its current rows until
+/// a later slice reflows it.
+pub(super) fn control_centre(
+    state: &BarState,
+    bar: &BarTokens,
+    panel_width: f32,
+    _room: PanelRoom,
+) -> El {
     let panel = state.tokens().panel();
     let flat = panel.rim <= 0.0;
     let tray = &state.tray;
@@ -156,13 +165,13 @@ pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32
     body
 }
 
-/// The whole control-centre height for one panel value.
+/// The whole control-centre height for one panel value and runtime room.
 ///
 /// Every row is a part of the sum, so a row change cannot silently overflow the
 /// overlay. The iOS value is [`tokens::BAR_CONTROL_PANEL_HEIGHT`]; the Material
 /// value is [`tokens::M3E_CONTROL_PANEL_HEIGHT`], which includes the documented
-/// power footer row.
-pub(super) fn panel_height(panel: &PanelTokens) -> f32 {
+/// power footer row. The result clamps to the room above the island anchor.
+pub(super) fn panel_height(panel: &PanelTokens, room: PanelRoom) -> f32 {
     let flat = panel.rim <= 0.0;
     let slider = if flat {
         tokens::M3E_SLIDER_ROW
@@ -187,7 +196,7 @@ pub(super) fn panel_height(panel: &PanelTokens) -> f32 {
     if power > 0.0 {
         height += panel.gap + power;
     }
-    height
+    height.min(room.height)
 }
 
 /// The ink of a disabled Material control: on-surface at 38%.

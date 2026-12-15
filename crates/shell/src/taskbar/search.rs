@@ -14,10 +14,14 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::BarState;
+use super::islands::panels::PanelRoom;
 use super::view::{activate, app_label, entry};
 
 /// The search panel body.
-pub(super) fn search_panel(state: &BarState, bar: &BarTokens) -> El {
+///
+/// The height planner clamps to `room`; the body keeps its current flow until
+/// a later slice reflows it into the room.
+pub(super) fn search_panel(state: &BarState, bar: &BarTokens, _room: PanelRoom) -> El {
     let query = state.search_text.trim();
     let results = state.apps.search(query);
     let count = results.len();

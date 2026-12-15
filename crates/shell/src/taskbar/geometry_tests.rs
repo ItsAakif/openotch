@@ -3,7 +3,7 @@
 use super::geometry::{
     BarMetrics, ClusterLayout, ControlWidths, DockMetrics, IslandMetrics, LayoutInput,
     MonitorFrame, Rect, Size, bottom_window_rect, capacity, dock_bounce_offset, dock_peak_width,
-    dock_span, dock_tile_width, dock_warp, island_layout, layout, magnify,
+    dock_span, dock_tile_width, dock_warp, island_layout, island_window_height, layout, magnify,
 };
 
 fn metrics() -> BarMetrics {
@@ -177,6 +177,34 @@ fn the_same_dip_layout_holds_at_every_scale() {
         request.monitor.scale = scale;
         let frame = layout(&request);
         assert_eq!(frame, base, "DIP layout must not depend on scale {scale}");
+    }
+}
+
+#[test]
+fn island_window_height_clamps_between_the_floor_and_the_adaptive_maximum() {
+    assert_eq!(
+        island_window_height(384.0),
+        540.0,
+        "short displays keep 540"
+    );
+    assert_eq!(island_window_height(540.0), 540.0, "the 2x baseline");
+    assert_eq!(
+        island_window_height(720.0),
+        720.0,
+        "150% uses its full height"
+    );
+    assert_eq!(island_window_height(744.0), 744.0, "the adaptive maximum");
+    assert_eq!(
+        island_window_height(1080.0),
+        744.0,
+        "tall displays clamp to 744"
+    );
+    for invalid in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(
+            island_window_height(invalid),
+            540.0,
+            "invalid logical height {invalid} falls back to the 540 default"
+        );
     }
 }
 

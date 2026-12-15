@@ -10,6 +10,8 @@
 //! display-local (`bounds` starts at zero), and rectangles use exclusive
 //! right/bottom edges.
 
+use openotch_ui::tokens;
+
 /// A point-space rectangle with exclusive right and bottom edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -232,6 +234,23 @@ pub fn bottom_window_rect(display: (u32, u32), scale: f32, width: f32, height: f
         (logical_height - height).max(0.0),
         width,
         height,
+    )
+}
+
+/// The adaptive island overlay height for one display's logical height.
+///
+/// The three-island dock keeps its 540 pt floor on short displays and grows to
+/// the 744 pt maximum on 100%/125% displays, so panels get the room the display
+/// actually has without resizing the overlay when a flyout opens. A non-finite
+/// or non-positive height falls back to the 540 pt legacy default.
+#[must_use]
+pub fn island_window_height(logical_h: f32) -> f32 {
+    if !logical_h.is_finite() || logical_h <= 0.0 {
+        return tokens::BAR_ISLAND_WINDOW_HEIGHT;
+    }
+    logical_h.clamp(
+        tokens::BAR_ISLAND_WINDOW_HEIGHT,
+        tokens::BAR_ISLAND_WINDOW_HEIGHT_MAX,
     )
 }
 

@@ -18,6 +18,38 @@ use super::super::geometry::{IslandFrame, Rect, Size};
 use super::super::view::{activate, app_label, entry, menu_fill};
 use super::{IslandPlate, Strip, app_capacity, split_order};
 
+/// The room a flyout panel may occupy above its island anchor.
+///
+/// Computed once per panel from the anchor and the safe display area so every
+/// height planner clamps to the same runtime room instead of a fixed overlay
+/// constant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PanelRoom {
+    /// Maximum panel width inside the safe display area, in points.
+    pub width: f32,
+    /// Maximum panel height above the anchor, in points.
+    pub height: f32,
+}
+
+/// The display area held one island margin inside the overlay edges.
+pub(crate) fn panel_display(display: Rect) -> Rect {
+    let inset = tokens::BAR_ISLAND_MARGIN;
+    Rect::new(
+        display.x + inset,
+        display.y,
+        (display.width - inset * 2.0).max(1.0),
+        display.height,
+    )
+}
+
+/// The panel room above `anchor` inside the safe display area.
+pub(crate) fn panel_room(anchor: Rect, safe_display: Rect) -> PanelRoom {
+    PanelRoom {
+        width: safe_display.width,
+        height: (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - safe_display.y).max(1.0),
+    }
+}
+
 /// The open flyout panel, placed above its island.
 pub(super) fn panel(
     state: &BarState,
@@ -31,23 +63,14 @@ pub(super) fn panel(
     let kind = state.flyout.kind()?;
     let anchor = state.flyout.anchor()?;
     let panel = state.tokens().panel();
-    let (width, height) = panel_size(state, island, strip, kind, frame, &panel);
     // Keep every panel a margin inside the display so its rim is never cut by
     // the screenshot or the overlay edge.
-    let inset = tokens::BAR_ISLAND_MARGIN;
-    let safe_display = Rect::new(
-        display.x + inset,
-        display.y,
-        (display.width - inset * 2.0).max(1.0),
-        display.height,
-    );
+    let safe_display = panel_display(display);
     // A panel never covers the island it opens from: the design height is
     // clamped to the room above the anchor on short displays.
-    let room = (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - safe_display.y).max(1.0);
-    let size = Size {
-        width: width.min(safe_display.width),
-        height: height.min(room),
-    };
+    let room = panel_room(anchor, safe_display);
+    let (width, height) = panel_size(state, island, strip, kind, frame, &panel, room);
+    let size = Size { width, height };
     let placed = match kind {
         FlyoutKind::Start => Rect::new(
             anchor.x.clamp(
@@ -70,20 +93,20 @@ pub(super) fn panel(
         _ => FlyoutState::anchor_for(safe_display, size, anchor, tokens::BAR_PANEL_ANCHOR_GAP),
     };
     let body = match kind {
-        FlyoutKind::Start => super::super::start::start_panel(state, bar),
-        FlyoutKind::Spotlight => super::super::search::search_panel(state, bar),
+        FlyoutKind::Start => super::super::start::start_panel(state, bar, room),
+        FlyoutKind::Spotlight => super::super::search::search_panel(state, bar, room),
         FlyoutKind::QuickSettings => {
-            super::super::control_centre::control_centre(state, bar, size.width)
+            super::super::control_centre::control_centre(state, bar, size.width, room)
         }
-        FlyoutKind::Notifications => notifications_panel(state, bar, &panel),
-        FlyoutKind::Calendar => calendar_panel(state, bar, &panel),
-        FlyoutKind::Overflow => overflow_panel(state, bar, island, strip, frame, &panel),
+        FlyoutKind::Notifications => notifications_panel(state, bar, &panel, room),
+        FlyoutKind::Calendar => calendar_panel(state, bar, &panel, room),
+        FlyoutKind::Overflow => overflow_panel(state, bar, island, strip, frame, &panel, room),
         FlyoutKind::Clipboard => return None,
     };
     Some(panel_shell(&panel, bar, placed, kind, body))
 }
 
-/// The measured panel size for one flyout.
+/// The measured panel size for one flyout, clamped to its runtime room.
 fn panel_size(
     state: &BarState,
     island: &IslandTokens,
@@ -91,16 +114,17 @@ fn panel_size(
     kind: FlyoutKind,
     frame: &IslandFrame,
     panel: &PanelTokens,
+    room: PanelRoom,
 ) -> (f32, f32) {
-    match kind {
+    let (width, height) = match kind {
         FlyoutKind::Start => (
             panel.start_width,
-            super::super::start::panel_height(state, panel),
+            super::super::start::panel_height(state, panel, room),
         ),
         FlyoutKind::Clipboard => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_HEIGHT),
         FlyoutKind::QuickSettings => (
             panel.control_width,
-            super::super::control_centre::panel_height(panel),
+            super::super::control_centre::panel_height(panel, room),
         ),
         FlyoutKind::Spotlight => {
             let count = state.apps.search(state.search_text.trim()).len();
@@ -111,21 +135,22 @@ fn panel_size(
                     + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
             };
             let height = panel.padding * 2.0 + panel.header + panel.gap * 2.0 + panel.field + rows;
-            (
-                panel.search_width,
-                height.clamp(panel.search_min_height, panel.search_height),
-            )
+            let height = height
+                .clamp(panel.search_min_height, panel.search_height)
+                .min(room.height);
+            (panel.search_width, height)
         }
         FlyoutKind::Notifications => (
             panel.notifications_width,
-            notifications_height(state, panel),
+            notifications_height(state, panel, room),
         ),
-        FlyoutKind::Calendar => (panel.calendar_width, panel.calendar_height),
+        FlyoutKind::Calendar => (panel.calendar_width, panel.calendar_height.min(room.height)),
         FlyoutKind::Overflow => (
             panel.overflow_width,
-            overflow_height(state, island, strip, frame, panel),
+            overflow_height(state, island, strip, frame, panel, room),
         ),
-    }
+    };
+    (width.min(room.width), height.min(room.height))
 }
 
 /// The content-driven notification height for one panel value.
@@ -133,7 +158,7 @@ fn panel_size(
 /// The list shows one to four rows; the footer is always present. iOS keeps
 /// its measured floor, ceiling and one extra gap of breathing room. Material
 /// stops at four 64 pt rows and the 420 pt cap.
-fn notifications_height(state: &BarState, panel: &PanelTokens) -> f32 {
+fn notifications_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
     let allowed = state.tray.notifications.access == NotificationAccess::Allowed;
     let count = if allowed {
         state.tray.notifications.items.len().clamp(1, 4)
@@ -155,14 +180,15 @@ fn notifications_height(state: &BarState, panel: &PanelTokens) -> f32 {
         + count.saturating_sub(1) as f32 * row_gap
         + panel.footer
         + slack;
-    if flat {
+    let height = if flat {
         height.min(tokens::M3E_NOTIFICATIONS_MAX_HEIGHT)
     } else {
         height.clamp(
             tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT,
             tokens::BAR_PANEL_NOTIFICATIONS_MAX_HEIGHT,
         )
-    }
+    };
+    height.min(room.height)
 }
 
 /// The content-driven overflow height for one panel value.
@@ -172,6 +198,7 @@ fn overflow_height(
     strip: &Strip,
     frame: &IslandFrame,
     panel: &PanelTokens,
+    room: PanelRoom,
 ) -> f32 {
     let capacity = app_capacity(strip, island, frame.middle.width);
     let (_, overflow) = split_order(state.apps.ordered(), capacity);
@@ -194,7 +221,7 @@ fn overflow_height(
     } else {
         tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT
     };
-    height.min(max)
+    height.min(max).min(room.height)
 }
 
 /// The overflow roster's header, padding and bottom breathing room.
@@ -413,7 +440,15 @@ pub(super) fn panel_app_row(
 }
 
 /// The bell's notification panel.
-fn notifications_panel(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+///
+/// The height planner clamps to `room`; the body keeps its fixed rows until a
+/// later slice reflows the list into the room.
+fn notifications_panel(
+    state: &BarState,
+    bar: &BarTokens,
+    panel: &PanelTokens,
+    _room: PanelRoom,
+) -> El {
     let flat = panel.rim <= 0.0;
     let tray = &state.tray;
     let allowed = tray.notifications.access == NotificationAccess::Allowed;
@@ -600,7 +635,10 @@ fn clear_notifications(state: &mut BarState) {
 }
 
 /// The clock's calendar panel.
-fn calendar_panel(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+///
+/// The planner clamps the height to `room`; the body keeps its fixed content
+/// until a later slice reflows it.
+fn calendar_panel(state: &BarState, bar: &BarTokens, panel: &PanelTokens, _room: PanelRoom) -> El {
     let flat = panel.rim <= 0.0;
     let today = state
         .date_label
@@ -772,6 +810,9 @@ fn empty_note(bar: &BarTokens, panel: &PanelTokens, note: String) -> El {
 }
 
 /// The overflow panel: the apps that did not fit the middle island.
+///
+/// The height planner clamps to `room`; the body keeps its current rows until a
+/// later slice reflows them.
 fn overflow_panel(
     state: &BarState,
     bar: &BarTokens,
@@ -779,6 +820,7 @@ fn overflow_panel(
     strip: &Strip,
     frame: &IslandFrame,
     panel: &PanelTokens,
+    _room: PanelRoom,
 ) -> El {
     let flat = panel.rim <= 0.0;
     let capacity = app_capacity(strip, island, frame.middle.width);
