@@ -644,9 +644,8 @@ fn middle_peak_center(
 
 /// The island-local y of the top of the magnified artwork.
 ///
-/// The peak tile is bottom-aligned with the plate and its artwork keeps the
-/// resting bottom inset, so the artwork top is the plate bottom minus half the
-/// scaled resting tile plus artwork.
+/// The tile is centred in the plate and the artwork is centred in the tile, so
+/// the scaled artwork top is the plate centre minus half the scaled artwork.
 fn middle_peak_artwork_top(strip: &Strip, middle: Rect) -> f32 {
     let metrics = &strip.metrics;
     let painted = dock_peak_width(metrics);
@@ -655,7 +654,7 @@ fn middle_peak_artwork_top(strip: &Strip, middle: Rect) -> f32 {
     } else {
         1.0
     };
-    middle.bottom() - (metrics.tile + metrics.artwork) * 0.5 * scale
+    middle.center_y() - metrics.artwork * scale * 0.5
 }
 
 /// The island-local x of the strip's left edge.
@@ -864,7 +863,9 @@ fn app_strip(
         None => rest,
     };
 
-    let mut tiles = row().h(strip_height).items_end();
+    // The iOS tile is a square shorter than the plate, so it centres on the
+    // plate; the Material slot fills the strip, where centre equals end.
+    let mut tiles = row().h(strip_height).items_center();
     let mut slots: Vec<DockSlot<usize>> = Vec::with_capacity(visible.len());
     let mut rest = 0.0;
     let mut total = 0.0;

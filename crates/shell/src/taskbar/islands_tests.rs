@@ -627,6 +627,155 @@ fn hovering_every_warped_slot_marks_the_app_under_it() {
 }
 
 #[test]
+fn ios_island_artwork_is_centred_and_the_running_dot_clears_it() {
+    let state = islands();
+    let visible = state.apps.ordered();
+    let rt = runtime(state);
+    let middle = element(&rt, "island-middle").rect;
+    let plate_centre = middle[1] + middle[3] / 2.0;
+    let mut dots = 0;
+    for (slot, &index) in visible.iter().enumerate() {
+        let app = &rt.state.apps.snapshot.apps[index];
+        let tile = element(&rt, &format!("island-app-{slot}")).rect;
+        let artwork = element(&rt, &format!("island-artwork-{slot}")).rect;
+        let tile_centre_y = tile[1] + tile[3] / 2.0;
+        let artwork_centre_y = artwork[1] + artwork[3] / 2.0;
+        assert!(
+            (artwork_centre_y - plate_centre).abs() <= 0.5,
+            "slot {slot} artwork centre {artwork_centre_y} must equal the plate centre {plate_centre}"
+        );
+        assert!(
+            (tile_centre_y - plate_centre).abs() <= 0.5,
+            "slot {slot} tile centre {tile_centre_y} must equal the plate centre {plate_centre}"
+        );
+        assert!(
+            (tile[2] - tokens::BAR_ISLAND_TILE).abs() <= 0.5
+                && (tile[3] - tokens::BAR_ISLAND_TILE).abs() <= 0.5,
+            "slot {slot} keeps its 40x40 slot: {tile:?}"
+        );
+        assert!(
+            (artwork[3] - tokens::BAR_ISLAND_ICON).abs() <= 0.5,
+            "slot {slot} artwork stays 28 pt: {artwork:?}"
+        );
+        assert!(
+            (artwork[0] + artwork[2] / 2.0 - (tile[0] + tile[2] / 2.0)).abs() <= 0.5,
+            "slot {slot} artwork stays centred in its ring"
+        );
+        if app.running || app.foreground {
+            dots += 1;
+            let dot = element(&rt, &format!("island-dot-{slot}")).rect;
+            let gap = dot[1] - (artwork[1] + artwork[3]);
+            assert!(
+                gap >= tokens::BAR_ISLAND_DOT_GAP - 0.01,
+                "slot {slot} dot overlaps the artwork: gap {gap}"
+            );
+            assert!(
+                (dot[0] + dot[2] / 2.0 - (artwork[0] + artwork[2] / 2.0)).abs() <= 0.5,
+                "slot {slot} dot stays centred under the artwork"
+            );
+            assert!(
+                dot[1] >= middle[1] && dot[1] + dot[3] <= middle[1] + middle[3],
+                "slot {slot} dot stays inside the plate: {dot:?} vs {middle:?}"
+            );
+            assert!(
+                (dot[2] - tokens::BAR_ISLAND_DOT).abs() <= 0.5
+                    && (dot[3] - tokens::BAR_ISLAND_DOT).abs() <= 0.5,
+                "slot {slot} dot keeps its token size: {dot:?}"
+            );
+        }
+    }
+    assert!(
+        dots > 0,
+        "the fixture must exercise at least one running dot"
+    );
+
+    // At the magnification peak the ring scales with the artwork, the dot stays
+    // clear and inside the plate, and the label sits 8 pt above the artwork.
+    for slot in 0..visible.len() {
+        let mut state = islands();
+        state.hovered = Some(visible[slot]);
+        state.pointer_x = Some(super::islands::middle_slot_pointer(
+            &state,
+            slot,
+            visible.len(),
+        ));
+        let rt = runtime(state);
+        let middle = element(&rt, "island-middle").rect;
+        let tile = element(&rt, &format!("island-app-{slot}")).rect;
+        let artwork = element(&rt, &format!("island-artwork-{slot}")).rect;
+        let dot = element(&rt, &format!("island-dot-{slot}")).rect;
+        let label = element(&rt, "island-magnify-label").rect;
+        let scale = tile[2] / tokens::BAR_ISLAND_TILE;
+        assert!(
+            scale > 1.4 && scale < 1.5,
+            "slot {slot} peaks near 1.5x, got {scale}"
+        );
+        assert!(
+            (tile[2] - tile[3]).abs() <= 0.5,
+            "slot {slot} peak tile stays square: {tile:?}"
+        );
+        assert!(
+            (artwork[3] - tokens::BAR_ISLAND_ICON * scale).abs() <= 0.5,
+            "slot {slot} artwork scales with its tile: {artwork:?} at {scale}x"
+        );
+        let tile_centre_x = tile[0] + tile[2] / 2.0;
+        let tile_centre_y = tile[1] + tile[3] / 2.0;
+        let artwork_centre_x = artwork[0] + artwork[2] / 2.0;
+        let artwork_centre_y = artwork[1] + artwork[3] / 2.0;
+        assert!(
+            (tile_centre_x - artwork_centre_x).abs() <= 0.5
+                && (tile_centre_y - artwork_centre_y).abs() <= 0.5,
+            "slot {slot} ring stays centred on the scaled artwork"
+        );
+        let gap = dot[1] - (artwork[1] + artwork[3]);
+        assert!(
+            gap >= tokens::BAR_ISLAND_DOT_GAP - 0.01,
+            "slot {slot} peak dot overlaps the artwork: gap {gap}"
+        );
+        assert!(
+            (dot[0] + dot[2] / 2.0 - artwork_centre_x).abs() <= 0.5,
+            "slot {slot} peak dot stays centred under the artwork"
+        );
+        assert!(
+            dot[1] >= middle[1] && dot[1] + dot[3] <= middle[1] + middle[3],
+            "slot {slot} peak dot stays inside the plate: {dot:?} vs {middle:?}"
+        );
+        assert!(
+            (dot[2] - tokens::BAR_ISLAND_DOT).abs() <= 0.5
+                && (dot[3] - tokens::BAR_ISLAND_DOT).abs() <= 0.5,
+            "slot {slot} peak dot keeps its token size: {dot:?}"
+        );
+        assert!(
+            (artwork[1] - (label[1] + label[3]) - tokens::BAR_PANEL_ANCHOR_GAP).abs() <= 0.5,
+            "slot {slot} label must sit 8 pt above the artwork: label {label:?}, artwork {artwork:?}"
+        );
+    }
+
+    // The strip row is shared with Material, whose 56 pt slot fills its 56 pt
+    // plate. Centring the row must leave every Material slot rect unchanged and
+    // must not introduce the iOS-only artwork or dot keys.
+    let material = runtime(material_islands());
+    let material_middle = element(&material, "island-middle").rect;
+    let material_centre = material_middle[1] + material_middle[3] / 2.0;
+    assert!(
+        keyed(&material, "island-artwork-").is_empty()
+            && keyed(&material, "island-dot-").is_empty(),
+        "the iOS-only artwork and dot keys stay out of Material"
+    );
+    for slot in 0..material.state.apps.ordered().len() {
+        let tile = element(&material, &format!("island-app-{slot}")).rect;
+        assert!(
+            (tile[3] - tokens::M3E_NAV_ITEM).abs() <= 0.5,
+            "Material slot {slot} keeps its 56 pt height: {tile:?}"
+        );
+        assert!(
+            (tile[1] + tile[3] / 2.0 - material_centre).abs() <= 0.5,
+            "Material slot {slot} stays centred in its plate: {tile:?} vs {material_centre}"
+        );
+    }
+}
+
+#[test]
 fn the_preview_scene_puts_the_peak_under_the_pointer_and_names_its_app() {
     let mut state = islands();
     let visible = state.apps.ordered();

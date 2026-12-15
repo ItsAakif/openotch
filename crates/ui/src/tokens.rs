@@ -2229,6 +2229,8 @@ pub const BAR_ISLAND_APP_CAPACITY: usize = 10;
 pub const BAR_ISLAND_DOT: f32 = 4.0;
 /// Distance from a middle tile's bottom edge to its running dot.
 pub const BAR_ISLAND_DOT_INSET: f32 = 4.0;
+/// Clear gap between the iOS running dot and the artwork above it.
+pub const BAR_ISLAND_DOT_GAP: f32 = 2.0;
 /// Width of the remaining list panels (the overflow roster and clipboard).
 pub const BAR_PANEL_WIDTH: f32 = 360.0;
 /// Height of the remaining list panels (the overflow roster and clipboard).

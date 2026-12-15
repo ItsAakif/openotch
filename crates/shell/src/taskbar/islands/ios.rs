@@ -95,15 +95,17 @@ pub(super) fn app_tile(
     };
     let artwork_size = metrics.artwork * scale;
     let artwork_radius = metrics.artwork_radius * scale;
-    let bottom_inset = (metrics.tile - metrics.artwork) / 2.0 * scale;
-    let artwork_top = (width - bottom_inset - artwork_size).max(0.0);
-    let dot_top = (width - island.dot_inset - island.dot).max(0.0);
+    let artwork_top = (width - artwork_size) / 2.0;
+    // The dot keeps its token size and sits a named gap under the artwork, so
+    // it stays clear of the artwork and inside the plate at every scale.
+    let dot_top = artwork_top + artwork_size + tokens::BAR_ISLAND_DOT_GAP;
 
     let artwork = el()
         .size(artwork_size, artwork_size)
         .radius(artwork_radius)
         .continuous_corners()
         .absolute((width - artwork_size) / 2.0, artwork_top)
+        .key(format!("island-artwork-{slot}"))
         .center()
         .child(super::super::view::program_icon_sized(
             state,
@@ -128,6 +130,7 @@ pub(super) fn app_tile(
                 .h(island.dot)
                 .radius(island.dot / 2.0)
                 .fill(tokens::BAR_DOCK_DOT)
+                .key(format!("island-dot-{slot}"))
                 .absolute((width - island.dot) / 2.0, dot_top),
         );
     }
