@@ -35,6 +35,8 @@ pub mod islands;
 #[cfg(test)]
 mod islands_tests;
 pub mod model;
+#[cfg(test)]
+mod nothing_tests;
 mod panels;
 #[cfg(test)]
 mod ports_tests;
@@ -54,7 +56,7 @@ pub use model::{
     AppHit, BarApps, BarCatalog, BarRecent, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState,
     NEW_APP_WINDOW_SECS, filter_snapshot, is_new_app, user_name_from,
 };
-pub use scenes::{app_spec, island_app_spec};
+pub use scenes::{BarSceneClass, app_spec, island_app_spec, nthing_app_spec, scene_class};
 pub use state::{Event, State, reserves_space, step};
 pub use time::relative_time;
 pub use view::{islands_resting_height, resting_height, view};

@@ -599,7 +599,6 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-tray",
             "taskbar-material",
             "taskbar-haze",
-            "taskbar-nothing",
             "taskbar-overflow"
         ]
     );

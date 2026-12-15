@@ -176,6 +176,35 @@ pub struct ThemeTokens {
     pub icon_set: IconSet,
 }
 
+/// How a bar's tray clock shortens the full date label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarDateStyle {
+    /// Full label, e.g. `Sunday, December 6`.
+    Full,
+    /// Shortened label, e.g. `Sun, Dec 6`.
+    Compact,
+    /// Shortened uppercase label, e.g. `SUN, DEC 6`.
+    CompactUpper,
+}
+
+/// Horizontal alignment of the tray clock column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClockAlign {
+    /// Leading aligned: the legacy iOS, Material and Haze trays.
+    Start,
+    /// Centred in the clock column: the Nothing tray.
+    Center,
+}
+
+/// Where a tray target anchors its unread notification dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnreadDotAnchor {
+    /// The target's top-right corner: the legacy iOS, Material and Haze trays.
+    TargetCorner,
+    /// The glyph's top-right corner: Nothing's full-height tray targets.
+    GlyphCorner,
+}
+
 /// The measured values the floating bottom bar renders with.
 ///
 /// One value per theme keeps the four bar anatomies on the same token path:
@@ -213,6 +242,8 @@ pub struct BarTokens {
     pub chip: Color,
     /// Hovered app-target fill.
     pub hover: Color,
+    /// Press state overlay; transparent for themes that keep hover-only layers.
+    pub press: Color,
     /// Primary bar text and glyphs.
     pub text: Color,
     /// Secondary bar text (date, window counts).
@@ -223,14 +254,10 @@ pub struct BarTokens {
     pub accent: Color,
     /// Running-state dot.
     pub live: Color,
-    /// Deterministic Haze tile tints.
-    pub tile_tints: [Color; 6],
     /// Whether the body paints as glass (tint plus rim) by default.
     pub glass: bool,
     /// Whether to paint the static Haze grain over the body.
     pub grain: bool,
-    /// Whether app glyphs render as monograms instead of program icons.
-    pub monochrome: bool,
     /// Floating contact shadow.
     pub shadow: Shadow,
     /// Hover and press spring.
@@ -243,11 +270,40 @@ pub struct BarTokens {
     pub clock_text: TextStyle,
     /// Date line under the clock.
     pub date_text: TextStyle,
-    /// Whether the tray date shortens long weekday and month names so it fits
-    /// the clock reservation.
-    pub date_compact: bool,
+    /// How the tray shortens the full date label.
+    pub date_style: BarDateStyle,
     /// App and tray label type.
     pub label_text: TextStyle,
+    /// Width of one tray hit target.
+    pub tray_target: f32,
+    /// Height of one tray hit target.
+    pub tray_height: f32,
+    /// Glyph size inside a tray target.
+    pub tray_glyph: f32,
+    /// Gap between the five tray indicator targets.
+    pub tray_gap: f32,
+    /// Gap between the tray targets, the clock and the show-desktop sliver.
+    pub tray_section_gap: f32,
+    /// Outer padding of the tray pill in the pure tray-width measure.
+    pub tray_padding: f32,
+    /// Width of the clock column.
+    pub clock_width: f32,
+    /// Horizontal alignment of the clock's time and date.
+    pub clock_align: ClockAlign,
+    /// Width of the trailing show-desktop sliver.
+    pub show_desktop_width: f32,
+    /// Ink of a present battery glyph.
+    pub battery_live: Color,
+    /// Fill of the unread notification dot.
+    pub unread_dot: Color,
+    /// Diameter of the unread notification dot.
+    pub unread_size: f32,
+    /// Inset of the unread notification dot from its target corner.
+    pub unread_inset: f32,
+    /// Anchor the unread dot to the target corner or the glyph corner.
+    pub unread_anchor: UnreadDotAnchor,
+    /// Optional hairline ink around the unread dot.
+    pub unread_ink: Option<Color>,
 }
 
 impl BarTokens {
@@ -273,23 +329,37 @@ impl BarTokens {
                 segment: tokens::BAR_GLASS_RAISED,
                 chip: tokens::BAR_GLASS_RAISED,
                 hover: tokens::GLASS_HOVER,
+                press: tokens::TRANSPARENT,
                 text: tokens::TEXT_PRIMARY,
                 text_secondary: tokens::TEXT_SECONDARY,
                 on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::ACCENT_GREEN,
-                tile_tints: tokens::BAR_TILE_TINTS,
                 glass: true,
                 grain: false,
-                monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
                 hover_motion: rune::tok::motion::SNAPPY,
                 press_motion: rune::tok::motion::SNAPPY,
                 magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 date_text: tokens::BAR_DATE_TEXT,
-                date_compact: false,
+                date_style: BarDateStyle::Full,
                 label_text: tokens::BAR_LABEL_TEXT,
+                tray_target: tokens::BAR_SYSTEM_TARGET,
+                tray_height: tokens::BAR_IOS_TILE,
+                tray_glyph: tokens::BAR_SYSTEM_GLYPH,
+                tray_gap: tokens::BAR_TRAY_GAP,
+                tray_section_gap: tokens::BAR_TRAY_GAP,
+                tray_padding: tokens::BAR_TRAY_PADDING,
+                clock_width: tokens::BAR_CLOCK_WIDTH,
+                clock_align: ClockAlign::Start,
+                show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
+                battery_live: tokens::ACCENT_GREEN,
+                unread_dot: tokens::ACCENT_RED,
+                unread_size: tokens::BAR_UNREAD_DOT,
+                unread_inset: tokens::BAR_UNREAD_DOT_INSET,
+                unread_anchor: UnreadDotAnchor::TargetCorner,
+                unread_ink: None,
             },
             IconSet::Material => Self {
                 height: tokens::BAR_MATERIAL_HEIGHT,
@@ -306,15 +376,14 @@ impl BarTokens {
                 segment: tokens::MATERIAL_CONTAINER,
                 chip: tokens::MATERIAL_CONTAINER_LOW,
                 hover: tokens::MATERIAL_CONTAINER_HOVER,
+                press: tokens::TRANSPARENT,
                 text: tokens::MATERIAL_TEXT,
                 text_secondary: tokens::MATERIAL_TEXT_SECONDARY,
                 on_accent: tokens::MATERIAL_ON_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::ACCENT_GREEN,
-                tile_tints: tokens::BAR_TILE_TINTS,
                 glass: false,
                 grain: false,
-                monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
                 hover_motion: tokens::M3E_EFFECTS_FAST,
                 press_motion: tokens::M3E_EFFECTS_FAST,
@@ -323,8 +392,23 @@ impl BarTokens {
                 // as the Material islands; the mono face belongs to iOS.
                 clock_text: tokens::M3E_LABEL_LARGE,
                 date_text: tokens::M3E_LABEL_MEDIUM,
-                date_compact: true,
+                date_style: BarDateStyle::Compact,
                 label_text: tokens::M3E_LABEL_MEDIUM,
+                tray_target: tokens::BAR_SYSTEM_TARGET,
+                tray_height: tokens::BAR_APP_BUTTON_HEIGHT,
+                tray_glyph: tokens::BAR_SYSTEM_GLYPH,
+                tray_gap: tokens::BAR_TRAY_GAP,
+                tray_section_gap: tokens::BAR_TRAY_GAP,
+                tray_padding: tokens::BAR_TRAY_PADDING,
+                clock_width: tokens::BAR_CLOCK_WIDTH,
+                clock_align: ClockAlign::Start,
+                show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
+                battery_live: tokens::ACCENT_GREEN,
+                unread_dot: tokens::ACCENT_RED,
+                unread_size: tokens::BAR_UNREAD_DOT,
+                unread_inset: tokens::BAR_UNREAD_DOT_INSET,
+                unread_anchor: UnreadDotAnchor::TargetCorner,
+                unread_ink: None,
             },
             IconSet::Haze => Self {
                 height: tokens::BAR_HAZE_HEIGHT,
@@ -341,57 +425,103 @@ impl BarTokens {
                 segment: tokens::HAZE_RAISED,
                 chip: tokens::HAZE_RAISED,
                 hover: tokens::HAZE_HOVER,
+                press: tokens::TRANSPARENT,
                 text: tokens::TEXT_PRIMARY,
                 text_secondary: tokens::TEXT_SECONDARY,
                 on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
                 live: tokens::HAZE_ACCENT,
-                tile_tints: tokens::BAR_TILE_TINTS,
                 glass: false,
                 grain: true,
-                monochrome: false,
                 shadow: tokens::BAR_DROP_SHADOW,
                 hover_motion: rune::tok::motion::SNAPPY,
                 press_motion: rune::tok::motion::SNAPPY,
                 magnify_motion: rune::tok::motion::POP,
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 date_text: tokens::BAR_DATE_TEXT,
-                date_compact: false,
+                date_style: BarDateStyle::Full,
                 label_text: tokens::BAR_LABEL_TEXT,
+                tray_target: tokens::BAR_SYSTEM_TARGET,
+                tray_height: tokens::BAR_APP_BUTTON_HEIGHT,
+                tray_glyph: tokens::BAR_SYSTEM_GLYPH,
+                tray_gap: tokens::BAR_TRAY_GAP,
+                tray_section_gap: tokens::BAR_TRAY_GAP,
+                tray_padding: tokens::BAR_TRAY_PADDING,
+                clock_width: tokens::BAR_CLOCK_WIDTH,
+                clock_align: ClockAlign::Start,
+                show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
+                battery_live: tokens::ACCENT_GREEN,
+                unread_dot: tokens::ACCENT_RED,
+                unread_size: tokens::BAR_UNREAD_DOT,
+                unread_inset: tokens::BAR_UNREAD_DOT_INSET,
+                unread_anchor: UnreadDotAnchor::TargetCorner,
+                unread_ink: None,
             },
             IconSet::Nothing => Self {
                 height: tokens::BAR_NOTHING_HEIGHT,
                 radius: tokens::BAR_NOTHING_RADIUS,
                 icon_size: tokens::BAR_NOTHING_ICON,
-                tile_size: tokens::BAR_NOTHING_CHIP,
-                button_height: tokens::BAR_NOTHING_CHIP,
-                tile_radius: tokens::BAR_NOTHING_CHIP_RADIUS,
-                padding: tokens::BAR_NOTHING_GUTTER,
-                gap: tokens::BAR_NOTHING_GAP,
+                tile_size: tokens::NOTHING_PLATE,
+                button_height: tokens::NOTHING_PLATE,
+                tile_radius: tokens::NOTHING_PLATE_RADIUS,
+                padding: tokens::NOTHING_BAR_GUTTER,
+                gap: tokens::NOTHING_BAR_GAP,
                 width: tokens::BAR_WIDTH,
-                body: tokens::TRANSPARENT,
+                body: tokens::NOTHING_BODY,
                 rim: tokens::NOTHING_HAIRLINE,
-                segment: tokens::BAR_NOTHING_CHIP_FILL,
-                chip: tokens::BAR_NOTHING_CHIP_FILL,
+                segment: tokens::NOTHING_RAISED,
+                chip: tokens::NOTHING_RAISED,
                 hover: tokens::NOTHING_HOVER,
+                press: tokens::NOTHING_PRESS,
                 text: tokens::NOTHING_TEXT,
                 text_secondary: tokens::NOTHING_TEXT_SECONDARY,
                 on_accent: tokens::NOTHING_TEXT,
                 accent: tokens.accent,
                 live: tokens::NOTHING_ACCENT,
-                tile_tints: tokens::BAR_TILE_TINTS,
                 glass: false,
                 grain: false,
-                monochrome: true,
                 shadow: tokens::BAR_DROP_SHADOW,
                 hover_motion: tokens::NOTHING_MOTION,
                 press_motion: tokens::NOTHING_MOTION,
                 magnify_motion: tokens::NOTHING_MOTION,
-                clock_text: tokens::BAR_NOTHING_CLOCK_TEXT,
-                date_text: tokens::BAR_DATE_TEXT,
-                date_compact: false,
-                label_text: tokens::BAR_NOTHING_LABEL_TEXT,
+                clock_text: tokens::NOTHING_BAR_CLOCK_TEXT,
+                date_text: tokens::NOTHING_DATE_TEXT,
+                date_style: BarDateStyle::CompactUpper,
+                label_text: tokens::NOTHING_LABEL_TEXT,
+                tray_target: tokens::NOTHING_TRAY_TARGET,
+                tray_height: tokens::BAR_NOTHING_HEIGHT,
+                tray_glyph: tokens::NOTHING_TRAY_GLYPH,
+                tray_gap: tokens::NOTHING_TRAY_GAP,
+                tray_section_gap: tokens::NOTHING_TRAY_SECTION_GAP,
+                tray_padding: 0.0,
+                clock_width: tokens::NOTHING_CLOCK_WIDTH,
+                clock_align: ClockAlign::Center,
+                show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
+                battery_live: tokens::NOTHING_TEXT,
+                unread_dot: tokens::NOTHING_ACCENT,
+                unread_size: tokens::NOTHING_UNREAD_DOT,
+                unread_inset: tokens::NOTHING_UNREAD_INSET,
+                unread_anchor: UnreadDotAnchor::GlyphCorner,
+                unread_ink: Some(tokens::NOTHING_TEXT),
             },
+        }
+    }
+
+    /// The `(x, y)` offset of the unread dot inside one tray target.
+    ///
+    /// Legacy trays badge the target's top-right corner; Nothing's full-height
+    /// tray targets badge the top-right corner of the centred glyph instead.
+    #[must_use]
+    pub fn unread_dot_offset(&self) -> (f32, f32) {
+        match self.unread_anchor {
+            UnreadDotAnchor::TargetCorner => (
+                self.tray_target - self.unread_size - self.unread_inset,
+                self.unread_inset,
+            ),
+            UnreadDotAnchor::GlyphCorner => (
+                self.tray_target / 2.0 + self.tray_glyph / 2.0 - self.unread_size / 2.0,
+                self.tray_height / 2.0 - self.tray_glyph / 2.0 - self.unread_size / 2.0,
+            ),
         }
     }
 }
@@ -1441,6 +1571,194 @@ impl PanelTokens {
             preview: PreviewTokens::material(),
         }
     }
+
+    /// The Nothing hairline panel: opaque near-black, 1 pt hairline, 22 pt corners.
+    ///
+    /// Every value comes from the Nothing tokens: Hairline style, a solid
+    /// hairline rim, zero travel fade motion, white focus ring, 6 x 76 grid
+    /// and the 2 x 48 recommended list.
+    #[must_use]
+    pub fn nothing() -> Self {
+        Self {
+            surface: tokens::NOTHING_BODY,
+            rim: tokens::NOTHING_HAIRLINE_WIDTH,
+            shadow: false,
+            style: PanelStyle::Hairline,
+            rim_style: RimStyle::Solid,
+            body_top: tokens::NOTHING_BODY,
+            body_bottom: tokens::NOTHING_BODY,
+            rim_top: tokens::NOTHING_HAIRLINE,
+            rim_bottom: tokens::NOTHING_HAIRLINE,
+            drop_shadow: tokens::BAR_DROP_SHADOW,
+            crown: false,
+            grain: false,
+            focus_ring_color: Some(tokens::NOTHING_TEXT),
+            panel_motion: PanelMotionKind::Fade,
+            state_hover: tokens::NOTHING_HOVER,
+            state_focus: tokens::NOTHING_HOVER,
+            state_press: tokens::NOTHING_PRESS,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_PANEL_PADDING,
+            gap: tokens::NOTHING_PANEL_GAP,
+            header: tokens::NOTHING_HEADER_HEIGHT,
+            section: tokens::NOTHING_SECTION,
+            row: tokens::NOTHING_ROW_HEIGHT,
+            row_radius: tokens::NOTHING_ROW_RADIUS,
+            row_icon: tokens::NOTHING_ROW_ICON,
+            row_padding: tokens::NOTHING_ROW_PADDING,
+            row_label_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            row_detail_text: tokens::NOTHING_LABEL_TEXT,
+            row_dedup_detail: false,
+            list_gap: tokens::NOTHING_PANEL_GAP,
+            search_row: tokens::NOTHING_ROW_HEIGHT,
+            field: tokens::NOTHING_FIELD_H,
+            field_radius: tokens::NOTHING_FIELD_H / 2.0,
+            field_fill: tokens::NOTHING_RAISED,
+            field_icon: tokens::NOTHING_FIELD_ICON,
+            field_gap: tokens::NOTHING_PANEL_GAP,
+            menu_radius: tokens::NOTHING_PANEL_RADIUS,
+            menu_width: tokens::NOTHING_JUMP_WIDTH,
+            menu_item: tokens::NOTHING_MENU_ITEM,
+            tile: tokens::NOTHING_QS_TILE_H,
+            slider: true,
+            focus_ring: tokens::NOTHING_FOCUS_RING,
+            start_width: tokens::NOTHING_START_WIDTH,
+            start_max_height: tokens::NOTHING_START_MAX_HEIGHT,
+            start_min_height: tokens::NOTHING_START_MIN_HEIGHT,
+            search_width: tokens::NOTHING_SEARCH_WIDTH,
+            search_height: tokens::NOTHING_PANEL_ROOM_MAX,
+            search_min_height: tokens::NOTHING_SEARCH_MIN_HEIGHT,
+            control_width: tokens::NOTHING_QS_WIDTH,
+            control_height: tokens::NOTHING_QS_H,
+            notifications_width: tokens::NOTHING_CENTRE_WIDTH,
+            calendar_width: tokens::NOTHING_CENTRE_WIDTH,
+            calendar_height: tokens::NOTHING_CAL_BLOCK,
+            overflow_width: tokens::NOTHING_OVERFLOW_WIDTH,
+            grid_cell: tokens::NOTHING_GRID_CELL_H,
+            grid_cell_width: tokens::NOTHING_GRID_COL_WIDTH,
+            grid_icon: tokens::NOTHING_GRID_ICON,
+            grid_gap: tokens::NOTHING_GRID_GAP,
+            grid_text: tokens::NOTHING_LABEL_TEXT,
+            grid_text_width: tokens::NOTHING_GRID_COL_WIDTH,
+            recent_height: tokens::NOTHING_RECENT_H,
+            recent_icon: tokens::NOTHING_RECENT_ICON,
+            footer: tokens::NOTHING_FOOTER_H,
+            empty: tokens::NOTHING_ROW_HEIGHT,
+            title_text: tokens::NOTHING_TITLE_TEXT,
+            label_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            detail_text: tokens::NOTHING_LABEL_TEXT,
+            meta_text: tokens::NOTHING_LABEL_TEXT,
+            section_text: tokens::NOTHING_LABEL_TEXT,
+            field_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            empty_text: tokens::NOTHING_BODY_TEXT,
+            quote_query: true,
+            centre_width: tokens::NOTHING_CENTRE_WIDTH,
+            notification_row: tokens::NOTHING_NOTIF_ROW,
+            notification_gap: tokens::NOTHING_NOTIF_GAP,
+            notification_slack: 0.0,
+            notification_row_padding: tokens::NOTHING_ROW_PADDING,
+            notification_min_height: 0.0,
+            notification_max_height: tokens::NOTHING_NOTIF_MAX_HEIGHT,
+            notification_meta_line: false,
+            notification_icon_plate: true,
+            overflow_max_height: tokens::NOTHING_OVERFLOW_MAX_HEIGHT,
+            empty_note_stretched: false,
+            clear_height: tokens::NOTHING_CLEAR_H,
+            clear_radius: tokens::NOTHING_CLEAR_H / 2.0,
+            clear_fill: tokens::TRANSPARENT,
+            clear_text: tokens::NOTHING_LABEL_TEXT,
+            clear_ink: tokens::NOTHING_TEXT,
+            clear_motion: true,
+            footer_target: tokens::NOTHING_FOOTER_TARGET,
+            chip_h: tokens::NOTHING_CHIP_H,
+            chip_r: tokens::NOTHING_CHIP_R,
+            chip_fill: tokens::NOTHING_ACCENT,
+            chip_ink: tokens::NOTHING_TEXT,
+            menu_surface: tokens::NOTHING_BODY,
+            disabled_alpha: 0.32,
+            panel_travel: 0.0,
+            enter_motion: tokens::NOTHING_FADE,
+            exit_motion: tokens::NOTHING_FADE,
+            grid_columns: tokens::NOTHING_START_GRID_COLUMNS,
+            fallback_4: tokens::PANEL_FALLBACK_4_WIDTH,
+            fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
+            recent_columns: tokens::NOTHING_RECENT_COLUMNS,
+            recent_rows_max: tokens::NOTHING_RECENT_ROWS_MAX,
+            start_plan: StartPlanKind::CapToRoom,
+            calendar: CalendarTokens {
+                header: tokens::NOTHING_CAL_HEADER,
+                weekday: tokens::NOTHING_CAL_WEEKDAY,
+                weeks: tokens::NOTHING_CAL_WEEKS,
+                cell_h: tokens::NOTHING_CAL_CELL_H,
+                cell_r: tokens::NOTHING_CAL_TODAY / 2.0,
+                today: tokens::NOTHING_CAL_TODAY,
+                nav: tokens::NOTHING_CAL_NAV,
+                event: tokens::NOTHING_CAL_EVENT,
+                gap: tokens::NOTHING_PANEL_GAP,
+                week_row: tokens::NOTHING_CAL_WEEKDAY,
+                today_row: tokens::NOTHING_CAL_TODAY,
+                week_gap: tokens::BAR_LABEL_GAP,
+                week_radius: tokens::NOTHING_CAL_TODAY / 2.0,
+                active_fill: tokens::NOTHING_ACCENT,
+                active_ink: Some(tokens::NOTHING_TEXT),
+                day_text: tokens::NOTHING_TITLE_TEXT,
+                today_fill: tokens::NOTHING_RAISED,
+                today_padding: tokens::NOTHING_PANEL_GAP,
+            },
+            media: MediaTokens {
+                card_h: tokens::NOTHING_QS_MEDIA_H,
+                art: tokens::NOTHING_QS_MEDIA_ART,
+                art_r: tokens::NOTHING_QS_MEDIA_ART_R,
+                action: tokens::NOTHING_QS_MEDIA_TARGET,
+                play: tokens::NOTHING_QS_MEDIA_TARGET,
+                progress: tokens::NOTHING_QS_MEDIA_PROGRESS,
+                surface: tokens::NOTHING_RAISED,
+            },
+            quick: QuickTokens {
+                columns: 2,
+                tile_h: tokens::NOTHING_QS_TILE_H,
+                tile_icon: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                tile_gap: tokens::NOTHING_QS_GAP,
+                toggle_rows: tokens::NOTHING_QS_TOGGLE_ROW,
+                toggle_count: tokens::NOTHING_QS_TOGGLE_COUNT,
+                toggle_slot: tokens::NOTHING_QS_TOGGLE_SLOT,
+                toggle_circle: tokens::NOTHING_QS_TOGGLE_CIRCLE,
+                toggle_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                status_row: tokens::NOTHING_QS_STATUS_H,
+                tile_radius: tokens::NOTHING_RADIUS,
+                tile_padding: tokens::NOTHING_QS_TILE_PADDING,
+                tile_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                tile_circle: 0.0,
+                tile_circle_wash_alpha: 0.0,
+                tile_on_wash_alpha: 0.0,
+                tile_on_fill: Some(tokens::NOTHING_RAISED),
+                tile_on_ink: Some(tokens::NOTHING_TEXT),
+                tile_off_fill: tokens::NOTHING_RAISED,
+                tile_disabled_fill: tokens::NOTHING_RAISED,
+                tile_disabled_ink: tokens::NOTHING_TEXT_FAINT,
+                tile_hover_on: tokens::NOTHING_HOVER,
+                tile_hover_off: tokens::NOTHING_HOVER,
+                tile_disable_unavailable: true,
+                tile_detail_secondary: true,
+                tile_wifi_state_glyph: false,
+                slider_row: tokens::NOTHING_QS_SLIDER_H,
+                battery_row: tokens::NOTHING_QS_BATTERY_H,
+                power_row: 0.0,
+                battery_fill: tokens::TRANSPARENT,
+                battery_radius: tokens::NOTHING_RADIUS,
+                battery_padding: 0.0,
+                battery_gap: tokens::NOTHING_PANEL_GAP,
+                battery_icon: tokens::NOTHING_TRAY_GLYPH,
+                battery_charging_ink: tokens::NOTHING_TEXT,
+                battery_unavailable_icon_ink: tokens::NOTHING_TEXT_FAINT,
+                battery_unavailable_text_ink: tokens::NOTHING_TEXT_FAINT,
+                battery_text: tokens::NOTHING_LABEL_TEXT,
+            },
+            jump: MenuTokens::jump_nothing(),
+            bar_menu: MenuTokens::bar_nothing(),
+            preview: PreviewTokens::nothing(),
+        }
+    }
 }
 
 impl ThemeTokens {
@@ -1472,7 +1790,9 @@ impl ThemeTokens {
     pub fn panel(&self) -> PanelTokens {
         match self.icon_set {
             IconSet::Material => PanelTokens::material(),
-            IconSet::Ios | IconSet::Haze | IconSet::Nothing => PanelTokens::ios(),
+            IconSet::Nothing => PanelTokens::nothing(),
+            // Haze keeps the iOS panel until H1 gives it its own sheet panel.
+            IconSet::Ios | IconSet::Haze => PanelTokens::ios(),
         }
     }
 }
@@ -1777,8 +2097,8 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::{
-        IconSet, IslandTokens, PanelMotionKind, PanelStyle, PanelTokens, RimStyle, StartPlanKind,
-        Theme, ThemeTokens,
+        BarDateStyle, ClockAlign, IconSet, IslandTokens, MenuTokens, PanelMotionKind, PanelStyle,
+        PanelTokens, PreviewTokens, RimStyle, StartPlanKind, Theme, ThemeTokens, UnreadDotAnchor,
     };
     use rune::Curve;
 
@@ -2061,6 +2381,7 @@ mod tests {
 
     #[test]
     fn bar_tokens_keep_the_four_measured_anatomies() {
+        use crate::tokens;
         let ios = ThemeTokens::for_theme(Theme::Ios).bar();
         let material = ThemeTokens::for_theme(Theme::Material).bar();
         let haze = ThemeTokens::for_theme(Theme::Haze).bar();
@@ -2079,46 +2400,118 @@ mod tests {
             );
         }
 
-        assert_eq!(ios.height, crate::tokens::BAR_IOS_HEIGHT);
-        assert_eq!(ios.tile_size, crate::tokens::BAR_IOS_TILE);
-        assert_eq!(ios.button_height, crate::tokens::BAR_IOS_TILE);
-        assert_eq!(ios.icon_size, crate::tokens::BAR_IOS_ICON);
-        assert_eq!(ios.gap, crate::tokens::BAR_IOS_GAP);
-        assert_eq!(material.height, crate::tokens::BAR_MATERIAL_HEIGHT);
-        assert_eq!(haze.height, crate::tokens::BAR_HAZE_HEIGHT);
-        assert_eq!(nothing.height, crate::tokens::BAR_NOTHING_HEIGHT);
-        assert_eq!(nothing.tile_size, crate::tokens::BAR_NOTHING_CHIP);
-        assert_eq!(nothing.button_height, crate::tokens::BAR_NOTHING_CHIP);
-        assert_eq!(nothing.icon_size, crate::tokens::BAR_NOTHING_ICON);
+        // iOS, Material and Haze keep their legacy bar values byte for byte.
+        assert_eq!(ios.height, tokens::BAR_IOS_HEIGHT);
+        assert_eq!(ios.tile_size, tokens::BAR_IOS_TILE);
+        assert_eq!(ios.button_height, tokens::BAR_IOS_TILE);
+        assert_eq!(ios.icon_size, tokens::BAR_IOS_ICON);
+        assert_eq!(ios.gap, tokens::BAR_IOS_GAP);
+        assert_eq!(ios.padding, tokens::BAR_IOS_GUTTER);
+        assert_eq!(ios.tray_target, tokens::BAR_SYSTEM_TARGET);
+        assert_eq!(ios.tray_height, tokens::BAR_IOS_TILE);
+        assert_eq!(ios.tray_glyph, tokens::BAR_SYSTEM_GLYPH);
+        assert_eq!(ios.tray_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(ios.tray_section_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(ios.tray_padding, tokens::BAR_TRAY_PADDING);
+        assert_eq!(ios.clock_width, tokens::BAR_CLOCK_WIDTH);
+        assert_eq!(ios.show_desktop_width, tokens::BAR_SHOW_DESKTOP_WIDTH);
+        assert_eq!(ios.battery_live, tokens::ACCENT_GREEN);
+        assert_eq!(ios.unread_dot, tokens::ACCENT_RED);
+        assert_eq!(ios.unread_size, tokens::BAR_UNREAD_DOT);
+        assert_eq!(ios.unread_inset, tokens::BAR_UNREAD_DOT_INSET);
+        assert_eq!(ios.unread_ink, None);
+        assert_eq!(ios.press, tokens::TRANSPARENT);
+        assert_eq!(ios.date_style, BarDateStyle::Full);
+        assert_eq!(ios.clock_align, ClockAlign::Start);
+        assert_eq!(ios.unread_anchor, UnreadDotAnchor::TargetCorner);
+
+        assert_eq!(material.height, tokens::BAR_MATERIAL_HEIGHT);
+        assert_eq!(material.tray_target, tokens::BAR_SYSTEM_TARGET);
+        assert_eq!(material.tray_height, tokens::BAR_APP_BUTTON_HEIGHT);
+        assert_eq!(material.tray_glyph, tokens::BAR_SYSTEM_GLYPH);
+        assert_eq!(material.tray_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(material.tray_section_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(material.tray_padding, tokens::BAR_TRAY_PADDING);
+        assert_eq!(material.clock_width, tokens::BAR_CLOCK_WIDTH);
+        assert_eq!(material.battery_live, tokens::ACCENT_GREEN);
+        assert_eq!(material.unread_dot, tokens::ACCENT_RED);
+        assert_eq!(material.unread_size, tokens::BAR_UNREAD_DOT);
+        assert_eq!(material.date_style, BarDateStyle::Compact);
+        assert_eq!(material.clock_align, ClockAlign::Start);
+        assert_eq!(material.unread_anchor, UnreadDotAnchor::TargetCorner);
+
+        assert_eq!(haze.height, tokens::BAR_HAZE_HEIGHT);
+        assert_eq!(haze.tray_target, tokens::BAR_SYSTEM_TARGET);
+        assert_eq!(haze.tray_height, tokens::BAR_APP_BUTTON_HEIGHT);
+        assert_eq!(haze.tray_glyph, tokens::BAR_SYSTEM_GLYPH);
+        assert_eq!(haze.tray_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(haze.tray_section_gap, tokens::BAR_TRAY_GAP);
+        assert_eq!(haze.tray_padding, tokens::BAR_TRAY_PADDING);
+        assert_eq!(haze.clock_width, tokens::BAR_CLOCK_WIDTH);
+        assert_eq!(haze.battery_live, tokens::ACCENT_GREEN);
+        assert_eq!(haze.unread_dot, tokens::ACCENT_RED);
+        assert_eq!(haze.unread_size, tokens::BAR_UNREAD_DOT);
+        assert_eq!(haze.date_style, BarDateStyle::Full);
+        assert_eq!(haze.clock_align, ClockAlign::Start);
+        assert_eq!(haze.unread_anchor, UnreadDotAnchor::TargetCorner);
 
         assert!(ios.glass, "iOS is the glass theme");
-        assert!(!ios.grain && !ios.monochrome);
-        assert_eq!(ios.body, crate::tokens::BAR_GLASS_BODY);
-        assert_eq!(ios.on_accent, crate::tokens::TEXT_PRIMARY);
+        assert!(!ios.grain);
+        assert_eq!(ios.body, tokens::BAR_GLASS_BODY);
+        assert_eq!(ios.on_accent, tokens::TEXT_PRIMARY);
 
         assert!(!material.glass && !material.grain);
-        assert_eq!(material.body, crate::tokens::BAR_MATERIAL_BODY);
-        assert_eq!(material.segment, crate::tokens::MATERIAL_CONTAINER);
-        assert_eq!(material.chip, crate::tokens::MATERIAL_CONTAINER_LOW);
-        assert_eq!(material.on_accent, crate::tokens::MATERIAL_ON_PRIMARY);
-        assert_eq!(material.gap, crate::tokens::BAR_MATERIAL_GAP);
-        assert_eq!(material.padding, crate::tokens::BAR_MATERIAL_GUTTER);
-        assert_eq!(material.radius, crate::tokens::BAR_MATERIAL_RADIUS);
+        assert_eq!(material.body, tokens::BAR_MATERIAL_BODY);
+        assert_eq!(material.segment, tokens::MATERIAL_CONTAINER);
+        assert_eq!(material.chip, tokens::MATERIAL_CONTAINER_LOW);
+        assert_eq!(material.on_accent, tokens::MATERIAL_ON_PRIMARY);
+        assert_eq!(material.gap, tokens::BAR_MATERIAL_GAP);
+        assert_eq!(material.padding, tokens::BAR_MATERIAL_GUTTER);
+        assert_eq!(material.radius, tokens::BAR_MATERIAL_RADIUS);
 
         assert!(haze.grain, "Haze draws its static grain");
-        assert!(!haze.monochrome);
-        assert_eq!(haze.body, crate::tokens::BAR_HAZE_BODY);
-        assert_eq!(haze.tile_tints, crate::tokens::BAR_TILE_TINTS);
-        assert_eq!(haze.gap, crate::tokens::BAR_HAZE_GAP);
-        assert_eq!(haze.padding, crate::tokens::BAR_HAZE_GUTTER);
+        assert_eq!(haze.body, tokens::BAR_HAZE_BODY);
+        assert_eq!(haze.gap, tokens::BAR_HAZE_GAP);
+        assert_eq!(haze.padding, tokens::BAR_HAZE_GUTTER);
 
-        assert!(nothing.monochrome, "Nothing tints real glyphs");
-        assert_eq!(nothing.chip, crate::tokens::BAR_NOTHING_CHIP_FILL);
-        assert_eq!(nothing.chip.a, 1.0, "Nothing chips are opaque");
-        assert_eq!(nothing.gap, crate::tokens::BAR_NOTHING_GAP);
-        assert_eq!(nothing.padding, crate::tokens::BAR_NOTHING_GUTTER);
-        assert_eq!(nothing.clock_text, crate::tokens::BAR_NOTHING_CLOCK_TEXT);
-        assert_eq!(nothing.live, crate::tokens::NOTHING_ACCENT);
+        // Nothing: one opaque capsule of 40 pt plates, red state marks and the
+        // quiet hairline tray geometry.
+        assert_eq!(nothing.height, tokens::BAR_NOTHING_HEIGHT);
+        assert_eq!(nothing.radius, tokens::BAR_NOTHING_RADIUS);
+        assert_eq!(nothing.tile_size, tokens::NOTHING_PLATE);
+        assert_eq!(nothing.button_height, tokens::NOTHING_PLATE);
+        assert_eq!(nothing.tile_radius, tokens::NOTHING_PLATE_RADIUS);
+        assert_eq!(nothing.icon_size, tokens::BAR_NOTHING_ICON);
+        assert_eq!(nothing.gap, tokens::NOTHING_BAR_GAP);
+        assert_eq!(nothing.padding, tokens::NOTHING_BAR_GUTTER);
+        assert_eq!(nothing.body, tokens::NOTHING_BODY);
+        assert_eq!(nothing.body.a, 1.0, "the capsule is opaque");
+        assert_eq!(nothing.rim, tokens::NOTHING_HAIRLINE);
+        assert_eq!(nothing.chip, tokens::NOTHING_RAISED);
+        assert_eq!(nothing.chip.hex(), "#101011ff");
+        assert_eq!(nothing.hover, tokens::NOTHING_HOVER);
+        assert_eq!(nothing.press, tokens::NOTHING_PRESS);
+        assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
+        assert_ne!(nothing.clock_text, tokens::NOTHING_CLOCK_TEXT);
+        assert_eq!(nothing.date_text, tokens::NOTHING_DATE_TEXT);
+        assert_eq!(nothing.date_style, BarDateStyle::CompactUpper);
+        assert_eq!(nothing.live, tokens::NOTHING_ACCENT);
+        assert_eq!(nothing.tray_target, tokens::NOTHING_TRAY_TARGET);
+        assert_eq!(nothing.tray_height, tokens::BAR_NOTHING_HEIGHT);
+        assert_eq!(nothing.tray_glyph, tokens::NOTHING_TRAY_GLYPH);
+        assert_eq!(nothing.tray_gap, tokens::NOTHING_TRAY_GAP);
+        assert_eq!(nothing.tray_section_gap, tokens::NOTHING_TRAY_SECTION_GAP);
+        assert_eq!(nothing.tray_padding, 0.0);
+        assert_eq!(nothing.clock_width, tokens::NOTHING_CLOCK_WIDTH);
+        assert_eq!(nothing.clock_align, ClockAlign::Center);
+        assert_eq!(nothing.unread_anchor, UnreadDotAnchor::GlyphCorner);
+        assert_eq!(nothing.show_desktop_width, tokens::BAR_SHOW_DESKTOP_WIDTH);
+        assert_eq!(nothing.battery_live, tokens::NOTHING_TEXT);
+        assert_ne!(nothing.battery_live, tokens::ACCENT_GREEN);
+        assert_eq!(nothing.unread_dot, tokens::NOTHING_ACCENT);
+        assert_eq!(nothing.unread_size, tokens::NOTHING_UNREAD_DOT);
+        assert_eq!(nothing.unread_inset, tokens::NOTHING_UNREAD_INSET);
+        assert_eq!(nothing.unread_ink, Some(tokens::NOTHING_TEXT));
         assert_ne!(nothing.body, material.body);
     }
 
@@ -2128,24 +2521,25 @@ mod tests {
         let material = ThemeTokens::for_theme(Theme::Material).bar();
         assert_eq!(material.clock_text, tokens::M3E_LABEL_LARGE);
         assert_eq!(material.date_text, tokens::M3E_LABEL_MEDIUM);
-        assert!(
-            material.date_compact,
-            "the Material date shortens to its block"
-        );
+        assert_eq!(material.date_style, BarDateStyle::Compact);
         assert_ne!(
             material.clock_text.family,
             tokens::BAR_CLOCK_TEXT.family,
             "the Material bar clock is never the mono face"
         );
-        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+        for theme in [Theme::Ios, Theme::Haze] {
             let bar = ThemeTokens::for_theme(theme).bar();
             assert_eq!(
                 bar.date_text,
                 tokens::BAR_DATE_TEXT,
                 "{theme:?} keeps its measured date face"
             );
-            assert!(!bar.date_compact, "{theme:?} keeps its full date");
+            assert_eq!(bar.date_style, BarDateStyle::Full);
         }
+        let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
+        assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
+        assert_eq!(nothing.date_text, tokens::NOTHING_DATE_TEXT);
+        assert_eq!(nothing.date_style, BarDateStyle::CompactUpper);
     }
 
     #[test]
@@ -2550,7 +2944,7 @@ mod tests {
             tokens::TEXT_PRIMARY
         );
         assert_eq!(panel.quick.battery_text, tokens::BAR_PANEL_TITLE_TEXT);
-        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+        for theme in [Theme::Ios, Theme::Haze] {
             assert_eq!(
                 ThemeTokens::for_theme(theme).panel(),
                 panel,
@@ -2561,6 +2955,11 @@ mod tests {
             ThemeTokens::for_theme(Theme::Material).panel(),
             panel,
             "Material paints its own tonal panel"
+        );
+        assert_ne!(
+            ThemeTokens::for_theme(Theme::Nthing).panel(),
+            panel,
+            "Nothing paints its own hairline panel"
         );
     }
 
@@ -2913,6 +3312,341 @@ mod tests {
             tokens::BAR_CLOCK_TEXT.family,
             "the panel fields are sans, never the mono bar clock"
         );
+    }
+
+    #[test]
+    fn nothing_panel_tokens_match_the_spec() {
+        use crate::tokens;
+        let panel = PanelTokens::nothing();
+        assert_eq!(panel.surface, tokens::NOTHING_BODY);
+        assert_eq!(panel.rim, tokens::NOTHING_HAIRLINE_WIDTH);
+        assert_eq!(panel.rim, 1.0);
+        assert!(!panel.shadow);
+        assert_eq!(panel.style, PanelStyle::Hairline);
+        assert_eq!(panel.rim_style, RimStyle::Solid);
+        assert_eq!(panel.body_top, tokens::NOTHING_BODY);
+        assert_eq!(panel.body_bottom, tokens::NOTHING_BODY);
+        assert_eq!(panel.rim_top, tokens::NOTHING_HAIRLINE);
+        assert_eq!(panel.rim_bottom, tokens::NOTHING_HAIRLINE);
+        assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
+        assert!(!panel.crown);
+        assert!(!panel.grain);
+        assert_eq!(panel.focus_ring_color, Some(tokens::NOTHING_TEXT));
+        assert_eq!(panel.panel_motion, PanelMotionKind::Fade);
+        assert_eq!(panel.state_hover, tokens::NOTHING_HOVER);
+        assert_eq!(panel.state_focus, tokens::NOTHING_HOVER);
+        assert_eq!(panel.state_press, tokens::NOTHING_PRESS);
+        assert_eq!(panel.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(panel.radius, 22.0);
+        assert_eq!(panel.padding, tokens::NOTHING_PANEL_PADDING);
+        assert_eq!(panel.gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.header, tokens::NOTHING_HEADER_HEIGHT);
+        assert_eq!(panel.header, 24.0);
+        assert_eq!(panel.section, tokens::NOTHING_SECTION);
+        assert_eq!(panel.section, 16.0);
+        assert_eq!(panel.row, tokens::NOTHING_ROW_HEIGHT);
+        assert_eq!(panel.row, 40.0);
+        assert_eq!(panel.row_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(panel.row_radius, 12.0);
+        assert_eq!(panel.row_icon, tokens::NOTHING_ROW_ICON);
+        assert_eq!(panel.row_padding, tokens::NOTHING_ROW_PADDING);
+        assert_eq!(panel.row_padding, 8.0);
+        assert_eq!(panel.row_label_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(panel.row_detail_text, tokens::NOTHING_LABEL_TEXT);
+        assert!(!panel.row_dedup_detail);
+        assert_eq!(panel.list_gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.list_gap, 8.0);
+        assert_eq!(panel.search_row, tokens::NOTHING_ROW_HEIGHT);
+        assert_eq!(panel.field, tokens::NOTHING_FIELD_H);
+        assert_eq!(panel.field, 40.0);
+        assert_eq!(panel.field_radius, 20.0);
+        assert_eq!(panel.field_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.field_radius, panel.field / 2.0);
+        assert_eq!(panel.field_icon, tokens::NOTHING_FIELD_ICON);
+        assert_eq!(panel.field_gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.menu_radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(panel.menu_width, tokens::NOTHING_JUMP_WIDTH);
+        assert_eq!(panel.menu_item, tokens::NOTHING_MENU_ITEM);
+        assert_eq!(panel.tile, tokens::NOTHING_QS_TILE_H);
+        assert!(panel.slider, "Nothing sliders drag");
+        assert_eq!(panel.focus_ring, tokens::NOTHING_FOCUS_RING);
+        assert_eq!(panel.focus_ring, 1.5);
+        assert_eq!(panel.start_width, tokens::NOTHING_START_WIDTH);
+        assert_eq!(panel.start_width, 560.0);
+        assert_eq!(panel.start_max_height, tokens::NOTHING_START_MAX_HEIGHT);
+        assert_eq!(panel.start_max_height, 676.0);
+        assert_eq!(panel.start_min_height, tokens::NOTHING_START_MIN_HEIGHT);
+        assert_eq!(panel.start_min_height, 284.0);
+        assert_eq!(panel.search_width, tokens::NOTHING_SEARCH_WIDTH);
+        assert_eq!(panel.search_width, 420.0);
+        assert_eq!(panel.search_height, tokens::NOTHING_PANEL_ROOM_MAX);
+        assert_eq!(panel.search_min_height, tokens::NOTHING_SEARCH_MIN_HEIGHT);
+        assert_eq!(panel.search_min_height, 160.0);
+        assert_eq!(panel.control_width, tokens::NOTHING_QS_WIDTH);
+        assert_eq!(panel.control_width, 380.0);
+        assert_eq!(panel.control_height, tokens::NOTHING_QS_H);
+        assert_eq!(panel.control_height, 416.0);
+        assert_eq!(panel.notifications_width, tokens::NOTHING_CENTRE_WIDTH);
+        assert_eq!(panel.calendar_width, tokens::NOTHING_CENTRE_WIDTH);
+        assert_eq!(panel.calendar_height, tokens::NOTHING_CAL_BLOCK);
+        assert_eq!(panel.calendar_height, 240.0);
+        assert_eq!(panel.overflow_width, tokens::NOTHING_OVERFLOW_WIDTH);
+        assert_eq!(panel.overflow_width, 360.0);
+        assert_eq!(panel.grid_cell, tokens::NOTHING_GRID_CELL_H);
+        assert_eq!(panel.grid_cell, 76.0);
+        assert_eq!(panel.grid_cell_width, tokens::NOTHING_GRID_COL_WIDTH);
+        assert_eq!(panel.grid_columns, 6);
+        assert_eq!(
+            panel.grid_cell_width * 6.0 + panel.grid_gap * 5.0,
+            panel.start_width - panel.padding * 2.0,
+            "six columns and five gaps fill the 528 pt inner width"
+        );
+        assert_eq!(panel.grid_icon, tokens::NOTHING_GRID_ICON);
+        assert_eq!(panel.grid_icon, 32.0);
+        assert_eq!(panel.grid_gap, tokens::NOTHING_GRID_GAP);
+        assert_eq!(panel.grid_gap, 8.0);
+        assert_eq!(panel.grid_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.grid_text_width, tokens::NOTHING_GRID_COL_WIDTH);
+        assert_eq!(panel.recent_height, tokens::NOTHING_RECENT_H);
+        assert_eq!(panel.recent_height, 48.0);
+        assert_eq!(panel.recent_icon, tokens::NOTHING_RECENT_ICON);
+        assert_eq!(panel.recent_icon, 28.0);
+        assert_eq!(panel.recent_columns, tokens::NOTHING_RECENT_COLUMNS);
+        assert_eq!(panel.recent_columns, 2);
+        assert_eq!(panel.recent_rows_max, tokens::NOTHING_RECENT_ROWS_MAX);
+        assert_eq!(panel.footer, tokens::NOTHING_FOOTER_H);
+        assert_eq!(panel.footer, 48.0);
+        assert_eq!(panel.footer_target, tokens::NOTHING_FOOTER_TARGET);
+        assert_eq!(panel.footer_target, 28.0);
+        assert_eq!(panel.empty, tokens::NOTHING_ROW_HEIGHT);
+        assert_eq!(panel.title_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.label_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(panel.detail_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.meta_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.section_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.field_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(panel.empty_text, tokens::NOTHING_BODY_TEXT);
+        assert!(panel.quote_query);
+        assert_eq!(panel.centre_width, tokens::NOTHING_CENTRE_WIDTH);
+        assert_eq!(panel.centre_width, 380.0);
+        assert_eq!(panel.notification_row, tokens::NOTHING_NOTIF_ROW);
+        assert_eq!(panel.notification_row, 56.0);
+        assert_eq!(panel.notification_gap, tokens::NOTHING_NOTIF_GAP);
+        assert_eq!(panel.notification_gap, 4.0);
+        assert_eq!(panel.notification_slack, 0.0);
+        assert_eq!(panel.notification_row_padding, tokens::NOTHING_ROW_PADDING);
+        assert_eq!(panel.notification_min_height, 0.0);
+        assert_eq!(
+            panel.notification_max_height,
+            tokens::NOTHING_NOTIF_MAX_HEIGHT
+        );
+        assert!(!panel.notification_meta_line);
+        assert!(panel.notification_icon_plate);
+        assert_eq!(
+            panel.overflow_max_height,
+            tokens::NOTHING_OVERFLOW_MAX_HEIGHT
+        );
+        assert!(!panel.empty_note_stretched);
+        assert_eq!(panel.clear_height, tokens::NOTHING_CLEAR_H);
+        assert_eq!(panel.clear_height, 32.0);
+        assert_eq!(panel.clear_radius, 16.0);
+        assert_eq!(panel.clear_fill, tokens::TRANSPARENT);
+        assert_eq!(panel.clear_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.clear_ink, tokens::NOTHING_TEXT);
+        assert!(panel.clear_motion);
+        assert_eq!(panel.chip_h, tokens::NOTHING_CHIP_H);
+        assert_eq!(panel.chip_h, 20.0);
+        assert_eq!(panel.chip_r, tokens::NOTHING_CHIP_R);
+        assert_eq!(panel.chip_r, 10.0);
+        assert_eq!(panel.chip_fill, tokens::NOTHING_ACCENT);
+        assert_eq!(panel.chip_ink, tokens::NOTHING_TEXT);
+        assert_eq!(panel.menu_surface, tokens::NOTHING_BODY);
+        assert_eq!(panel.disabled_alpha, 0.32);
+        assert_eq!(panel.panel_travel, 0.0);
+        assert_eq!(panel.enter_motion, tokens::NOTHING_FADE);
+        assert_eq!(panel.exit_motion, tokens::NOTHING_FADE);
+        assert_eq!(panel.start_plan, StartPlanKind::CapToRoom);
+        assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
+        assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
+
+        assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.tile_h, tokens::NOTHING_QS_TILE_H);
+        assert_eq!(panel.quick.tile_gap, tokens::NOTHING_QS_GAP);
+        assert_eq!(panel.quick.toggle_rows, tokens::NOTHING_QS_TOGGLE_ROW);
+        assert_eq!(panel.quick.toggle_count, tokens::NOTHING_QS_TOGGLE_COUNT);
+        assert_eq!(panel.quick.toggle_slot, tokens::NOTHING_QS_TOGGLE_SLOT);
+        assert_eq!(panel.quick.toggle_circle, tokens::NOTHING_QS_TOGGLE_CIRCLE);
+        assert_eq!(panel.quick.toggle_glyph, tokens::NOTHING_QS_TOGGLE_GLYPH);
+        assert_eq!(panel.quick.status_row, tokens::NOTHING_QS_STATUS_H);
+        assert_eq!(panel.quick.tile_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(panel.quick.tile_padding, tokens::NOTHING_QS_TILE_PADDING);
+        assert_eq!(panel.quick.tile_glyph, tokens::NOTHING_QS_TOGGLE_GLYPH);
+        assert_eq!(panel.quick.tile_circle, 0.0);
+        assert_eq!(panel.quick.tile_on_fill, Some(tokens::NOTHING_RAISED));
+        assert_eq!(panel.quick.tile_on_ink, Some(tokens::NOTHING_TEXT));
+        assert_eq!(panel.quick.tile_off_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.quick.tile_disabled_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.quick.tile_disabled_ink, tokens::NOTHING_TEXT_FAINT);
+        assert_eq!(panel.quick.tile_hover_on, tokens::NOTHING_HOVER);
+        assert_eq!(panel.quick.tile_hover_off, tokens::NOTHING_HOVER);
+        assert!(panel.quick.tile_disable_unavailable);
+        assert!(panel.quick.tile_detail_secondary);
+        assert!(!panel.quick.tile_wifi_state_glyph);
+        assert_eq!(panel.quick.slider_row, tokens::NOTHING_QS_SLIDER_H);
+        assert_eq!(panel.quick.slider_row, 48.0);
+        assert_eq!(panel.quick.battery_row, tokens::NOTHING_QS_BATTERY_H);
+        assert_eq!(panel.quick.battery_row, 40.0);
+        assert_eq!(panel.quick.power_row, 0.0);
+        assert_eq!(panel.quick.battery_fill, tokens::TRANSPARENT);
+        assert_eq!(panel.quick.battery_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(panel.quick.battery_padding, 0.0);
+        assert_eq!(panel.quick.battery_gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.quick.battery_icon, tokens::NOTHING_TRAY_GLYPH);
+        assert_eq!(panel.quick.battery_charging_ink, tokens::NOTHING_TEXT);
+        assert_ne!(panel.quick.battery_charging_ink, tokens::ACCENT_GREEN);
+        assert_eq!(
+            panel.quick.battery_unavailable_icon_ink,
+            tokens::NOTHING_TEXT_FAINT
+        );
+        assert_eq!(
+            panel.quick.battery_unavailable_text_ink,
+            tokens::NOTHING_TEXT_FAINT
+        );
+        assert_eq!(panel.quick.battery_text, tokens::NOTHING_LABEL_TEXT);
+
+        assert_eq!(panel.media.card_h, tokens::NOTHING_QS_MEDIA_H);
+        assert_eq!(panel.media.card_h, 64.0);
+        assert_eq!(panel.media.art, tokens::NOTHING_QS_MEDIA_ART);
+        assert_eq!(panel.media.art, 40.0);
+        assert_eq!(panel.media.art_r, tokens::NOTHING_QS_MEDIA_ART_R);
+        assert_eq!(panel.media.art_r, 8.0);
+        assert_eq!(panel.media.action, tokens::NOTHING_QS_MEDIA_TARGET);
+        assert_eq!(panel.media.play, tokens::NOTHING_QS_MEDIA_TARGET);
+        assert_eq!(panel.media.action, 32.0);
+        assert_eq!(panel.media.progress, tokens::NOTHING_QS_MEDIA_PROGRESS);
+        assert_eq!(panel.media.progress, 2.0);
+        assert_eq!(panel.media.surface, tokens::NOTHING_RAISED);
+
+        assert_eq!(panel.calendar.header, tokens::NOTHING_CAL_HEADER);
+        assert_eq!(panel.calendar.weekday, tokens::NOTHING_CAL_WEEKDAY);
+        assert_eq!(panel.calendar.weeks, tokens::NOTHING_CAL_WEEKS);
+        assert_eq!(panel.calendar.cell_h, tokens::NOTHING_CAL_CELL_H);
+        assert_eq!(panel.calendar.cell_h, 26.0);
+        assert_eq!(panel.calendar.cell_r, tokens::NOTHING_CAL_TODAY / 2.0);
+        assert_eq!(panel.calendar.today, tokens::NOTHING_CAL_TODAY);
+        assert_eq!(panel.calendar.today, 22.0);
+        assert_eq!(panel.calendar.nav, tokens::NOTHING_CAL_NAV);
+        assert_eq!(panel.calendar.event, tokens::NOTHING_CAL_EVENT);
+        assert_eq!(panel.calendar.gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.calendar.week_row, tokens::NOTHING_CAL_WEEKDAY);
+        assert_eq!(panel.calendar.today_row, tokens::NOTHING_CAL_TODAY);
+        assert_eq!(panel.calendar.week_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(panel.calendar.week_radius, tokens::NOTHING_CAL_TODAY / 2.0);
+        assert_eq!(panel.calendar.active_fill, tokens::NOTHING_ACCENT);
+        assert_eq!(panel.calendar.active_ink, Some(tokens::NOTHING_TEXT));
+        assert_eq!(panel.calendar.day_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.calendar.today_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.calendar.today_padding, tokens::NOTHING_PANEL_GAP);
+
+        let jump = MenuTokens::jump_nothing();
+        assert_eq!(jump.width, tokens::NOTHING_JUMP_WIDTH);
+        assert_eq!(jump.width, 220.0);
+        assert_eq!(jump.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(jump.radius, 22.0);
+        assert_eq!(jump.padding, tokens::NOTHING_MENU_PADDING);
+        assert_eq!(jump.padding, 6.0);
+        assert_eq!(jump.header, tokens::NOTHING_JUMP_HEADER);
+        assert_eq!(jump.header, 44.0);
+        assert_eq!(jump.header_icon, tokens::NOTHING_ROW_ICON);
+        assert_eq!(jump.item, tokens::NOTHING_MENU_ITEM);
+        assert_eq!(jump.item, 36.0);
+        assert_eq!(jump.item_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(jump.item_radius, 16.0);
+        assert_eq!(jump.glyph, tokens::NOTHING_MENU_GLYPH);
+        assert_eq!(jump.row_padding, tokens::NOTHING_ROW_PADDING);
+        assert_eq!(jump.text, tokens::NOTHING_MENU_TEXT);
+        assert_eq!(jump.surface, Some(tokens::NOTHING_BODY));
+        assert!(!jump.separators);
+        assert!(jump.animated);
+        assert_eq!(jump.enter_motion, tokens::NOTHING_FADE);
+        assert_eq!(jump.exit_motion, tokens::NOTHING_FADE);
+        assert!(!jump.exit_instant);
+
+        let bar_menu = MenuTokens::bar_nothing();
+        assert_eq!(bar_menu.width, tokens::NOTHING_BAR_MENU_WIDTH);
+        assert_eq!(bar_menu.width, 188.0);
+        assert_eq!(bar_menu.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(bar_menu.padding, tokens::NOTHING_MENU_PADDING);
+        assert_eq!(bar_menu.padding, 6.0);
+        assert_eq!(bar_menu.header, 0.0);
+        assert_eq!(bar_menu.item, tokens::NOTHING_MENU_ITEM);
+        assert_eq!(bar_menu.item_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(bar_menu.surface, Some(tokens::NOTHING_BODY));
+        assert!(!bar_menu.separators);
+        assert!(bar_menu.animated);
+        assert_eq!(bar_menu.enter_motion, tokens::NOTHING_FADE);
+        assert_eq!(bar_menu.exit_motion, tokens::NOTHING_FADE);
+        assert!(!bar_menu.exit_instant);
+
+        let preview = PreviewTokens::nothing();
+        assert_eq!(preview.width, tokens::NOTHING_PREVIEW_WIDTH);
+        assert_eq!(preview.width, 260.0);
+        assert_eq!(preview.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(preview.radius, 22.0);
+        assert_eq!(preview.padding, tokens::NOTHING_PANEL_PADDING);
+        assert_eq!(preview.padding, 16.0);
+        assert_eq!(preview.title, tokens::NOTHING_HEADER_HEIGHT);
+        assert_eq!(preview.row, tokens::NOTHING_PREVIEW_ROW);
+        assert_eq!(preview.row, 40.0);
+        assert_eq!(preview.surface, Some(tokens::NOTHING_BODY));
+        assert!(!preview.caret, "the Nothing preview has no caret");
+        assert_eq!(preview.close, tokens::NOTHING_FOOTER_TARGET);
+        assert_eq!(preview.close_glyph, tokens::NOTHING_MENU_GLYPH);
+        assert!(preview.animated);
+        assert_eq!(preview.enter_motion, tokens::NOTHING_FADE);
+        assert_eq!(preview.exit_motion, tokens::NOTHING_FADE);
+        assert!(!preview.exit_instant);
+
+        assert_eq!(panel.jump, jump);
+        assert_eq!(panel.bar_menu, bar_menu);
+        assert_eq!(panel.preview, preview);
+        assert_eq!(ThemeTokens::for_theme(Theme::Nthing).panel(), panel);
+        assert_ne!(ThemeTokens::for_theme(Theme::Ios).panel(), panel);
+        assert_ne!(ThemeTokens::for_theme(Theme::Haze).panel(), panel);
+        assert_ne!(ThemeTokens::for_theme(Theme::Material).panel(), panel);
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Haze).panel(),
+            PanelTokens::ios(),
+            "Haze keeps the iOS panel until H1"
+        );
+    }
+
+    #[test]
+    fn nothing_panel_heights_and_contrast_fit_the_rooms() {
+        use crate::tokens;
+        let panel = PanelTokens::nothing();
+        assert!(panel.control_height <= tokens::NOTHING_PANEL_ROOM);
+        assert!(panel.start_max_height <= tokens::NOTHING_PANEL_ROOM_MAX);
+        assert!(
+            tokens::NOTHING_CENTRE_FIXED_HEIGHT + panel.notification_row
+                <= tokens::NOTHING_PANEL_ROOM
+        );
+        assert!(
+            panel.grid_columns(panel.start_width - panel.padding * 2.0) == 6,
+            "Nothing Start keeps six columns at 528 pt inner width"
+        );
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        let chip = ratio(panel.chip_ink, panel.chip_fill);
+        assert!(chip >= 4.5, "Nothing chip ink is {chip:.2}:1");
+        let body = ratio(tokens::NOTHING_TEXT, panel.surface);
+        assert!(body >= 4.5, "Nothing label ink is {body:.2}:1");
     }
 
     #[test]

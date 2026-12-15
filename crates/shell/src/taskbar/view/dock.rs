@@ -366,7 +366,7 @@ fn tray_plate(
     metrics: &DockMetrics,
     native_material: bool,
 ) -> El {
-    let width = super::tray_width();
+    let width = super::tray_width(bar);
     let height = metrics.floor_height;
     glass_plate(width, height, native_material)
         .key("bar-ios-tray")

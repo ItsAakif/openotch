@@ -1742,6 +1742,264 @@ pub const NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0).mono();
 /// Nothing caption and status: 9 pt Geist Mono at 500 weight.
 pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
+/// The 40 DIP Nothing plate shared by Start, Search, apps and the overflow slot.
+pub const NOTHING_PLATE: f32 = 40.0;
+/// Corner radius of one 40 DIP Nothing plate: fully round at 20 DIP.
+pub const NOTHING_PLATE_RADIUS: f32 = 20.0;
+/// Corner radius of every Nothing panel, menu and preview card: 22 DIP.
+pub const NOTHING_PANEL_RADIUS: f32 = 22.0;
+/// Corner radius of a Nothing list row: 12 DIP.
+pub const NOTHING_ROW_RADIUS: f32 = 12.0;
+/// Height of a Nothing list row: 40 DIP.
+pub const NOTHING_ROW_HEIGHT: f32 = 40.0;
+/// Icon size inside a Nothing list row: 24 DIP.
+pub const NOTHING_ROW_ICON: f32 = 24.0;
+/// Horizontal padding inside a Nothing row: 8 DIP.
+pub const NOTHING_ROW_PADDING: f32 = 8.0;
+/// Height of a Nothing section label line: 16 DIP.
+pub const NOTHING_SECTION: f32 = 16.0;
+/// Hit target of the Nothing Start footer gear and power controls: 28 DIP.
+pub const NOTHING_FOOTER_TARGET: f32 = 28.0;
+/// Diameter of the Nothing running-state dot: 4 DIP.
+pub const NOTHING_STATE_DOT: f32 = 4.0;
+/// Width of the Nothing foreground-state capsule: 12 DIP.
+pub const NOTHING_STATE_CAPSULE_W: f32 = 12.0;
+/// Height of the Nothing foreground-state capsule: 4 DIP.
+pub const NOTHING_STATE_CAPSULE_H: f32 = 4.0;
+/// Bottom inset of the Nothing running and foreground state mark: 3 DIP.
+pub const NOTHING_STATE_INSET: f32 = 3.0;
+/// Nothing press state wash: white at 9%.
+pub const NOTHING_PRESS: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.09,
+};
+/// Width of the Nothing keyboard focus ring: 1.5 DIP.
+pub const NOTHING_FOCUS_RING: f32 = 1.5;
+/// Nothing bar date and secondary mono caption: 9 pt / 500 Geist Mono.
+pub const NOTHING_DATE_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
+/// Nothing bar clock face: 20 pt dot-matrix at 500 weight.
+///
+/// Distinct from the 22 pt notch clock NOTHING_CLOCK_TEXT, so the bar restyle
+/// never moves the notch output.
+pub const NOTHING_BAR_CLOCK_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(22.0);
+/// Nothing list row title: 12 pt / 500 Geist.
+pub const NOTHING_ROW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+/// Nothing menu and dialog item label: 13 pt / 500 Geist.
+pub const NOTHING_MENU_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
+/// Nothing user name in the Start footer: 13 pt / 600 Geist.
+pub const NOTHING_NAME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+
+/// Gap between Nothing plate targets: 6 DIP pitch step.
+pub const NOTHING_BAR_GAP: f32 = 6.0;
+/// Inner gutter of the Nothing single capsule: 6 DIP.
+pub const NOTHING_BAR_GUTTER: f32 = 6.0;
+/// Fallback folder glyph inside a Nothing app plate: 20 DIP.
+pub const NOTHING_APP_FALLBACK: f32 = 20.0;
+/// Width of one Nothing tray hit target: 36 DIP.
+pub const NOTHING_TRAY_TARGET: f32 = 36.0;
+/// Glyph size inside a Nothing tray target: 20 DIP.
+pub const NOTHING_TRAY_GLYPH: f32 = 20.0;
+/// Gap between the five Nothing tray targets: 2 DIP.
+pub const NOTHING_TRAY_GAP: f32 = 2.0;
+/// Gap between the tray targets, the clock and the show-desktop sliver: 8 DIP.
+pub const NOTHING_TRAY_SECTION_GAP: f32 = 8.0;
+/// Width of the Nothing tray clock column: 96 DIP.
+pub const NOTHING_CLOCK_WIDTH: f32 = 96.0;
+/// Diameter of the Nothing unread notification dot: 4 DIP.
+pub const NOTHING_UNREAD_DOT: f32 = 4.0;
+/// Inset of the Nothing unread dot from the bell target corner: 3 DIP.
+pub const NOTHING_UNREAD_INSET: f32 = 3.0;
+/// Fixed width of the honest empty-roster note inside the Nothing capsule.
+pub const NOTHING_NOTE_WIDTH: f32 = 132.0;
+
+/// Diameter of one dot in the 3 x 3 Nothing Start mark: 3 DIP.
+pub const NOTHING_START_MARK_DOT: f32 = 3.0;
+/// Centre-to-centre pitch of the Nothing Start mark: 7 DIP.
+pub const NOTHING_START_MARK_PITCH: f32 = 7.0;
+/// Edge of the Nothing Start mark box: 17 DIP (3 * 3 + 2 * 4 gap).
+pub const NOTHING_START_MARK_BOX: f32 = 17.0;
+/// Columns and rows in the Nothing Start mark.
+pub const NOTHING_START_MARK_GRID: usize = 3;
+/// Dots in the Nothing Start mark.
+pub const NOTHING_START_MARK_COUNT: usize = NOTHING_START_MARK_GRID * NOTHING_START_MARK_GRID;
+
+/// Width of the Nothing Start panel: 560 DIP.
+pub const NOTHING_START_WIDTH: f32 = 560.0;
+/// Columns in the Nothing Start pinned grid.
+pub const NOTHING_START_GRID_COLUMNS: usize = 6;
+/// Gap between Nothing Start grid cells: 8 DIP.
+pub const NOTHING_GRID_GAP: f32 = 8.0;
+/// Height of one Nothing Start grid cell: 76 DIP.
+pub const NOTHING_GRID_CELL_H: f32 = 76.0;
+/// Icon size inside one Nothing Start grid cell: 32 DIP.
+pub const NOTHING_GRID_ICON: f32 = 32.0;
+/// Width of one Nothing Start grid cell: (528 - 40) / 6 = 81.33 DIP.
+pub const NOTHING_GRID_COL_WIDTH: f32 =
+    (NOTHING_START_WIDTH - NOTHING_PANEL_PADDING * 2.0 - NOTHING_GRID_GAP * 5.0)
+        / NOTHING_START_GRID_COLUMNS as f32;
+/// Recommended app columns in Nothing Start.
+pub const NOTHING_RECENT_COLUMNS: usize = 2;
+/// Most recommended rows Nothing Start plans to keep.
+pub const NOTHING_RECENT_ROWS_MAX: usize = 3;
+/// Height of one Nothing recommended row: 48 DIP.
+pub const NOTHING_RECENT_H: f32 = 48.0;
+/// Icon size inside a Nothing recommended row: 28 DIP.
+pub const NOTHING_RECENT_ICON: f32 = 28.0;
+/// Height of the Nothing Start footer: 48 DIP.
+pub const NOTHING_FOOTER_H: f32 = 48.0;
+/// Height of the Nothing Start header line: 40 DIP.
+pub const NOTHING_START_HEADER_H: f32 = 40.0;
+/// Height of the Nothing Start panel at its floor.
+pub const NOTHING_START_MIN_HEIGHT: f32 = NOTHING_PANEL_PADDING * 2.0
+    + NOTHING_START_HEADER_H
+    + NOTHING_PANEL_GAP
+    + NOTHING_FIELD_H
+    + NOTHING_PANEL_GAP
+    + NOTHING_SECTION
+    + NOTHING_PANEL_GAP
+    + NOTHING_GRID_CELL_H
+    + NOTHING_PANEL_GAP
+    + NOTHING_FOOTER_H;
+/// Height of a Nothing form field: 40 DIP.
+pub const NOTHING_FIELD_H: f32 = 40.0;
+/// Magnifier glyph size inside a Nothing field: 18 DIP.
+pub const NOTHING_FIELD_ICON: f32 = 18.0;
+/// Height of a Nothing NEW chip: 20 DIP.
+pub const NOTHING_CHIP_H: f32 = 20.0;
+/// Corner radius of a Nothing chip: 10 DIP.
+pub const NOTHING_CHIP_R: f32 = 10.0;
+/// Width of the Nothing Search panel: 420 DIP.
+pub const NOTHING_SEARCH_WIDTH: f32 = 420.0;
+/// Minimum height of the Nothing Search panel: 160 DIP.
+pub const NOTHING_SEARCH_MIN_HEIGHT: f32 = 160.0;
+/// Width of the Nothing overflow apps panel: 360 DIP.
+pub const NOTHING_OVERFLOW_WIDTH: f32 = 360.0;
+/// Width of the deferred Nothing tray overflow panel: 280 DIP.
+pub const NOTHING_TRAY_OVERFLOW_WIDTH: f32 = 280.0;
+/// Width of the Nothing quick settings panel: 380 DIP.
+pub const NOTHING_QS_WIDTH: f32 = 380.0;
+/// Height of the Nothing quick settings panel: 416 DIP.
+pub const NOTHING_QS_H: f32 = 416.0;
+/// Width of one Nothing connectivity tile: 170 DIP.
+pub const NOTHING_QS_TILE_W: f32 = 170.0;
+/// Height of one Nothing connectivity tile: 56 DIP.
+pub const NOTHING_QS_TILE_H: f32 = 56.0;
+/// Gap between Nothing quick settings rows: 10 DIP.
+pub const NOTHING_QS_GAP: f32 = 10.0;
+/// Height of the Nothing battery row: 40 DIP.
+pub const NOTHING_QS_BATTERY_H: f32 = 40.0;
+/// Height of the Nothing media card: 64 DIP.
+pub const NOTHING_QS_MEDIA_H: f32 = 64.0;
+/// Artwork edge in the Nothing media card: 40 DIP.
+pub const NOTHING_QS_MEDIA_ART: f32 = 40.0;
+/// Artwork corner radius in the Nothing media card: 8 DIP.
+pub const NOTHING_QS_MEDIA_ART_R: f32 = 8.0;
+/// Previous, play and next target size in the Nothing media card: 32 DIP.
+pub const NOTHING_QS_MEDIA_TARGET: f32 = 32.0;
+/// Progress line height in the Nothing media card: 2 DIP.
+pub const NOTHING_QS_MEDIA_PROGRESS: f32 = 2.0;
+/// Height of one Nothing slider row: 48 DIP.
+pub const NOTHING_QS_SLIDER_H: f32 = 48.0;
+/// Height of the Nothing quick-toggle row: 36 DIP.
+pub const NOTHING_QS_TOGGLE_ROW: f32 = 36.0;
+/// Diameter of one Nothing quick-toggle circle: 32 DIP.
+pub const NOTHING_QS_TOGGLE_CIRCLE: f32 = 32.0;
+/// Glyph size inside one Nothing quick-toggle circle: 18 DIP.
+pub const NOTHING_QS_TOGGLE_GLYPH: f32 = 18.0;
+/// Number of Nothing quick-toggle slots.
+pub const NOTHING_QS_TOGGLE_COUNT: usize = 9;
+/// Width of one Nothing quick-toggle slot: the 348 pt inner row over 9.
+pub const NOTHING_QS_TOGGLE_SLOT: f32 =
+    (NOTHING_QS_WIDTH - NOTHING_PANEL_PADDING * 2.0) / NOTHING_QS_TOGGLE_COUNT as f32;
+/// Height of the Nothing quick-settings status row: 32 DIP.
+pub const NOTHING_QS_STATUS_H: f32 = 32.0;
+/// Inner padding of a Nothing connectivity tile: 12 DIP.
+pub const NOTHING_QS_TILE_PADDING: f32 = 12.0;
+/// Width of the Nothing notification centre: 380 DIP.
+pub const NOTHING_CENTRE_WIDTH: f32 = 380.0;
+/// Header height of the Nothing calendar block: 24 DIP.
+pub const NOTHING_CAL_HEADER: f32 = 24.0;
+/// Weekday strip height of the Nothing calendar: 16 DIP.
+pub const NOTHING_CAL_WEEKDAY: f32 = 16.0;
+/// Week rows in the Nothing month calendar.
+pub const NOTHING_CAL_WEEKS: usize = 6;
+/// Height of one Nothing calendar day cell: 26 DIP.
+pub const NOTHING_CAL_CELL_H: f32 = 26.0;
+/// Diameter of the Nothing calendar today disc: 22 DIP.
+pub const NOTHING_CAL_TODAY: f32 = 22.0;
+/// Navigation target in the Nothing calendar header: 24 DIP.
+pub const NOTHING_CAL_NAV: f32 = 24.0;
+/// Event row height in the Nothing calendar block: 32 DIP.
+pub const NOTHING_CAL_EVENT: f32 = 32.0;
+/// Gap below the Nothing calendar grid before its event line: 12 DIP.
+pub const NOTHING_CAL_BLOCK_GAP: f32 = 12.0;
+/// Height of the Nothing calendar block: 240 DIP.
+pub const NOTHING_CAL_BLOCK: f32 = NOTHING_CAL_HEADER
+    + NOTHING_CAL_WEEKDAY
+    + NOTHING_CAL_WEEKS as f32 * NOTHING_CAL_CELL_H
+    + NOTHING_CAL_EVENT
+    + NOTHING_CAL_BLOCK_GAP;
+/// Height of one Nothing notification row: 56 DIP.
+pub const NOTHING_NOTIF_ROW: f32 = 56.0;
+/// Gap between Nothing notification rows: 4 DIP.
+pub const NOTHING_NOTIF_GAP: f32 = 4.0;
+/// Height of the Nothing notification section heading: 20 DIP.
+pub const NOTHING_NOTIF_SECTION: f32 = 20.0;
+/// Width of the Nothing Clear-all button: 96 DIP.
+pub const NOTHING_CLEAR_W: f32 = 96.0;
+/// Height of the Nothing Clear-all button: 32 DIP.
+pub const NOTHING_CLEAR_H: f32 = 32.0;
+/// Fixed chrome of the Nothing combined centre: padding, calendar, section and clear.
+pub const NOTHING_CENTRE_FIXED_HEIGHT: f32 = NOTHING_PANEL_PADDING * 2.0
+    + NOTHING_CAL_BLOCK
+    + NOTHING_PANEL_GAP
+    + NOTHING_SECTION
+    + NOTHING_PANEL_GAP
+    + NOTHING_CLEAR_H;
+/// Width of the Nothing power menu: 220 DIP.
+pub const NOTHING_POWER_WIDTH: f32 = 220.0;
+/// Height of one Nothing power menu row: 40 DIP.
+pub const NOTHING_POWER_ROW: f32 = 40.0;
+/// Padding inside the Nothing power menu: 8 DIP.
+pub const NOTHING_POWER_PADDING: f32 = 8.0;
+/// Width of the Nothing app jump menu: 220 DIP.
+pub const NOTHING_JUMP_WIDTH: f32 = 220.0;
+/// Height of the Nothing app jump menu header: 44 DIP.
+pub const NOTHING_JUMP_HEADER: f32 = 44.0;
+/// Width of the Nothing bar context menu: 188 DIP.
+pub const NOTHING_BAR_MENU_WIDTH: f32 = 188.0;
+/// Padding inside a Nothing menu card: 6 DIP.
+pub const NOTHING_MENU_PADDING: f32 = 6.0;
+/// Height of one Nothing menu item: 36 DIP.
+pub const NOTHING_MENU_ITEM: f32 = 36.0;
+/// Glyph size inside a Nothing menu item: 16 DIP.
+pub const NOTHING_MENU_GLYPH: f32 = 16.0;
+/// Width of the Nothing app window preview card: 260 DIP.
+pub const NOTHING_PREVIEW_WIDTH: f32 = 260.0;
+/// Height of one Nothing preview window row: 40 DIP.
+pub const NOTHING_PREVIEW_ROW: f32 = 40.0;
+
+// Panel rooms. The Nothing capsule is 52 high with an 8 pt bottom margin, so
+// the 540 pt minimum overlay leaves 472 pt above it and the 744 pt adaptive
+// maximum leaves 676 pt.
+
+/// Clear panel room above the Nothing capsule at the 540 pt overlay floor.
+pub const NOTHING_PANEL_ROOM: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT - BAR_THEME_BOTTOM_MARGIN * 2.0 - BAR_NOTHING_HEIGHT;
+/// Clear panel room above the Nothing capsule at the 744 pt overlay maximum.
+pub const NOTHING_PANEL_ROOM_MAX: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT_MAX - BAR_THEME_BOTTOM_MARGIN * 2.0 - BAR_NOTHING_HEIGHT;
+/// Largest height the Nothing overflow apps panel may paint.
+pub const NOTHING_OVERFLOW_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
+/// Largest height the Nothing notification centre may paint.
+pub const NOTHING_NOTIF_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
+/// Tallest height the Nothing Start panel may grow to: the 676 pt maximum room.
+pub const NOTHING_START_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
+
 // ---------------------------------------------------------------------------
 // Bottom bar (ADR-0002 Stage B)
 // ---------------------------------------------------------------------------
@@ -1988,22 +2246,20 @@ pub const BAR_HAZE_GUTTER: f32 = 6.0;
 pub const BAR_NOTHING_HEIGHT: f32 = 52.0;
 /// Nthing continuous capsule radius.
 pub const BAR_NOTHING_RADIUS: f32 = 26.0;
-/// Nthing chip width and height: a 52 pt capsule.
-pub const BAR_NOTHING_CHIP: f32 = 52.0;
-/// Nthing chip radius.
-pub const BAR_NOTHING_CHIP_RADIUS: f32 = 26.0;
-/// Nthing monochrome glyph size: 26 pt.
+/// Nthing plate edge: the 40 pt square shared by every bar target.
+pub const BAR_NOTHING_CHIP: f32 = NOTHING_PLATE;
+/// Nthing plate radius: fully round at 20 pt.
+pub const BAR_NOTHING_CHIP_RADIUS: f32 = NOTHING_PLATE_RADIUS;
+/// Nthing program artwork size: 26 pt.
 pub const BAR_NOTHING_ICON: f32 = 26.0;
-/// Nthing gap between chips.
-pub const BAR_NOTHING_GAP: f32 = 10.0;
-/// Nthing leading/trailing gutter.
-pub const BAR_NOTHING_GUTTER: f32 = 16.0;
-/// Nthing state dot: 4 pt red.
-pub const BAR_NOTHING_DOT: f32 = 4.0;
-/// Nthing clock face: the bundled dot-matrix display face.
-pub const BAR_NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(22.0);
+/// Nthing gap between plates: 6 pt pitch.
+pub const BAR_NOTHING_GAP: f32 = NOTHING_BAR_GAP;
+/// Nthing capsule leading/trailing gutter: 6 pt.
+pub const BAR_NOTHING_GUTTER: f32 = NOTHING_BAR_GUTTER;
+/// Nthing running-state dot: 4 pt red.
+pub const BAR_NOTHING_DOT: f32 = NOTHING_STATE_DOT;
+/// Nthing bar clock face: 20 pt dot-matrix, distinct from the 22 pt notch clock.
+pub const BAR_NOTHING_CLOCK_TEXT: TextStyle = NOTHING_BAR_CLOCK_TEXT;
 
 /// Monogram fallback radius as a fraction of the icon slot.
 pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
@@ -2607,13 +2863,8 @@ pub const BAR_HAZE_BODY: Color = Color {
     a: 0.95,
 };
 
-/// Nothing chip: the near-black body, opaque so chips never read as glass.
-pub const BAR_NOTHING_CHIP_FILL: Color = Color {
-    r: 0.003_346_5,
-    g: 0.003_346_5,
-    b: 0.003_676_5,
-    a: 1.0,
-};
+/// Nothing plate fill: the #101011 raised surface, opaque so plates never read as glass.
+pub const BAR_NOTHING_CHIP_FILL: Color = NOTHING_RAISED;
 
 /// The floating body's contact shadow: black at 35%, 10 pt down, 8 pt inset.
 pub const BAR_DROP_SHADOW: Shadow = Shadow {
@@ -3027,10 +3278,12 @@ pub const M3E_MENU_EXIT: Curve = Curve::tween(0.10, Easing::cubic(0.3, 0.0, 0.8,
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 
-/// The six deterministic tint slots Haze paints app tiles with.
+/// The six deterministic tint slots the legacy Haze bar tiles use.
 ///
 /// The tiles take a stable slot from the app's index, so a fixture renders the
-/// same colours on every run and no tint depends on the live accent.
+/// same colours on every run and no tint depends on the live accent. Only the
+/// legacy single-body Haze arm reads this now; H1 removes it when Haze moves
+/// to the three islands.
 pub const BAR_TILE_TINTS: [Color; 6] = [
     ACCENT_CYAN,
     ACCENT_AMBER,
@@ -3040,7 +3293,7 @@ pub const BAR_TILE_TINTS: [Color; 6] = [
     ACCENT_RED,
 ];
 
-/// Haze app-tile tint alpha over the near-black body.
+/// Legacy Haze app-tile tint alpha over the near-black body; removed in H1.
 pub const BAR_HAZE_TILE_TINT: f32 = 0.22;
 
 /// Mix a fractional accent into a Nothing surface without ever tinting the body.
@@ -3593,5 +3846,157 @@ mod tests {
             M3E_NAV_INDICATOR_H, 32.0,
             "the indicator is 32 high in a 56 slot"
         );
+    }
+
+    #[test]
+    fn nothing_tokens_match_the_design() {
+        assert_eq!(NOTHING_PLATE, 40.0);
+        assert_eq!(NOTHING_PLATE_RADIUS, 20.0);
+        assert_eq!(NOTHING_PANEL_RADIUS, 22.0);
+        assert_eq!(NOTHING_ROW_RADIUS, 12.0);
+        assert_eq!(NOTHING_PANEL_PADDING, 16.0);
+        assert_eq!(NOTHING_PANEL_GAP, 8.0);
+        assert_eq!(NOTHING_SECTION, 16.0);
+        assert_eq!(NOTHING_FOOTER_TARGET, 28.0);
+        assert_eq!(NOTHING_STATE_DOT, 4.0);
+        assert_eq!(NOTHING_STATE_CAPSULE_W, 12.0);
+        assert_eq!(NOTHING_STATE_CAPSULE_H, 4.0);
+        assert_eq!(NOTHING_STATE_INSET, 3.0);
+        assert_eq!(NOTHING_FOCUS_RING, 1.5);
+        assert_eq!(NOTHING_PRESS.a, 0.09);
+        assert_eq!(BAR_NOTHING_HEIGHT, 52.0);
+        assert_eq!(BAR_NOTHING_RADIUS, 26.0);
+        assert_eq!(BAR_NOTHING_CHIP, NOTHING_PLATE);
+        assert_eq!(BAR_NOTHING_CHIP_RADIUS, NOTHING_PLATE_RADIUS);
+        assert_eq!(NOTHING_TRAY_TARGET, 36.0);
+        assert_eq!(NOTHING_TRAY_GLYPH, 20.0);
+        assert_eq!(NOTHING_TRAY_GAP, 2.0);
+        assert_eq!(NOTHING_TRAY_SECTION_GAP, 8.0);
+        assert_eq!(NOTHING_CLOCK_WIDTH, 96.0);
+        assert_eq!(NOTHING_BAR_CLOCK_TEXT.size, 20.0);
+        assert_eq!(
+            NOTHING_BAR_CLOCK_TEXT.family,
+            Family::Named(crate::fonts::DISPLAY_FAMILY)
+        );
+        assert_eq!(
+            NOTHING_CLOCK_TEXT.size, 22.0,
+            "the notch clock stays at its 22 pt face"
+        );
+        assert_eq!(NOTHING_DATE_TEXT.size, 9.0);
+        assert_eq!(NOTHING_DATE_TEXT.weight, 500.0);
+        assert_eq!(NOTHING_DATE_TEXT.family, NOTHING_CAPTION_TEXT.family);
+
+        assert_eq!(NOTHING_START_MARK_DOT, 3.0);
+        assert_eq!(NOTHING_START_MARK_PITCH, 7.0);
+        assert_eq!(NOTHING_START_MARK_BOX, 17.0);
+        assert_eq!(NOTHING_START_MARK_COUNT, 9);
+        close(
+            NOTHING_START_MARK_GRID as f32 * NOTHING_START_MARK_DOT
+                + (NOTHING_START_MARK_GRID - 1) as f32
+                    * (NOTHING_START_MARK_PITCH - NOTHING_START_MARK_DOT),
+            NOTHING_START_MARK_BOX,
+            "the 3 x 3 Start mark box",
+        );
+
+        assert_eq!(NOTHING_START_WIDTH, 560.0);
+        assert_eq!(NOTHING_START_GRID_COLUMNS, 6);
+        close(
+            NOTHING_GRID_COL_WIDTH,
+            (528.0 - 40.0) / 6.0,
+            "grid column width",
+        );
+        close(
+            NOTHING_GRID_COL_WIDTH * 6.0 + NOTHING_GRID_GAP * 5.0,
+            NOTHING_START_WIDTH - NOTHING_PANEL_PADDING * 2.0,
+            "six columns and five gaps fill the 528 pt inner width",
+        );
+        assert_eq!(NOTHING_GRID_CELL_H, 76.0);
+        assert_eq!(NOTHING_GRID_ICON, 32.0);
+        assert_eq!(NOTHING_RECENT_COLUMNS, 2);
+        assert_eq!(NOTHING_RECENT_H, 48.0);
+        assert_eq!(NOTHING_RECENT_ICON, 28.0);
+        assert_eq!(NOTHING_FOOTER_H, 48.0);
+        assert_eq!(NOTHING_FIELD_H, 40.0);
+        assert_eq!(NOTHING_CHIP_H, 20.0);
+        assert_eq!(NOTHING_CHIP_R, 10.0);
+
+        let rows = NOTHING_QS_TILE_H
+            + NOTHING_QS_BATTERY_H
+            + NOTHING_QS_MEDIA_H
+            + NOTHING_QS_SLIDER_H * 2.0
+            + NOTHING_QS_TOGGLE_ROW
+            + NOTHING_QS_STATUS_H;
+        close(rows, 324.0, "the quick settings row stack");
+        close(
+            NOTHING_PANEL_PADDING * 2.0 + NOTHING_QS_GAP * 6.0 + rows,
+            NOTHING_QS_H,
+            "quick settings height",
+        );
+        assert_eq!(NOTHING_QS_H, 416.0);
+        assert_eq!(NOTHING_QS_TILE_W, 170.0);
+        assert_eq!(NOTHING_QS_GAP, 10.0);
+        const {
+            assert!(
+                NOTHING_QS_TILE_W * 2.0 <= NOTHING_QS_WIDTH - NOTHING_PANEL_PADDING * 2.0,
+                "the two 170 pt tiles fit the 348 pt inner width"
+            );
+        }
+        assert_eq!(NOTHING_QS_TOGGLE_COUNT, 9);
+        const {
+            assert!(NOTHING_QS_TOGGLE_CIRCLE <= NOTHING_QS_TOGGLE_SLOT);
+        }
+        close(NOTHING_QS_MEDIA_ART, 40.0, "media artwork");
+        close(NOTHING_QS_MEDIA_TARGET, 32.0, "media action target");
+
+        assert_eq!(NOTHING_CAL_BLOCK, 240.0);
+        close(
+            NOTHING_CAL_HEADER
+                + NOTHING_CAL_WEEKDAY
+                + NOTHING_CAL_WEEKS as f32 * NOTHING_CAL_CELL_H
+                + NOTHING_CAL_EVENT
+                + NOTHING_CAL_BLOCK_GAP,
+            NOTHING_CAL_BLOCK,
+            "the six-week calendar block",
+        );
+        assert_eq!(NOTHING_CAL_TODAY, 22.0);
+        assert_eq!(NOTHING_NOTIF_ROW, 56.0);
+        assert_eq!(NOTHING_CLEAR_W, 96.0);
+        assert_eq!(NOTHING_CLEAR_H, 32.0);
+        close(NOTHING_CENTRE_FIXED_HEIGHT, 336.0, "centre fixed chrome");
+        const {
+            assert!(NOTHING_CENTRE_FIXED_HEIGHT + NOTHING_NOTIF_ROW <= NOTHING_PANEL_ROOM);
+        }
+        assert_eq!(NOTHING_PANEL_ROOM, 472.0);
+        assert_eq!(NOTHING_PANEL_ROOM_MAX, 676.0);
+        const {
+            assert!(NOTHING_QS_H <= NOTHING_PANEL_ROOM);
+        }
+        assert_eq!(NOTHING_START_MAX_HEIGHT, 676.0);
+        assert_eq!(NOTHING_START_MIN_HEIGHT, 284.0);
+        const {
+            assert!(NOTHING_START_MIN_HEIGHT <= NOTHING_PANEL_ROOM);
+        }
+        assert_eq!(NOTHING_POWER_WIDTH, 220.0);
+        assert_eq!(NOTHING_POWER_ROW, 40.0);
+        assert_eq!(NOTHING_JUMP_WIDTH, 220.0);
+        assert_eq!(NOTHING_JUMP_HEADER, 44.0);
+        assert_eq!(NOTHING_BAR_MENU_WIDTH, 188.0);
+        assert_eq!(NOTHING_MENU_ITEM, 36.0);
+        assert_eq!(NOTHING_PREVIEW_WIDTH, 260.0);
+        assert_eq!(NOTHING_PREVIEW_ROW, 40.0);
+    }
+
+    #[test]
+    fn nothing_text_on_the_accent_meets_the_contrast_floor() {
+        let ratio = |a: Color, b: Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        let got = ratio(NOTHING_TEXT, NOTHING_ACCENT);
+        assert!(got >= 4.5, "Nothing chip ink is {got:.2}:1 on the accent");
     }
 }

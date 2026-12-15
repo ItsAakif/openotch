@@ -168,7 +168,7 @@ fn main() {
             } else if let Some(scene) = bar_scene.as_deref() {
                 vec![headless_bar_window(
                     display,
-                    bar::scenes::is_island_scene(scene),
+                    bar::scenes::scene_class(scene),
                 )]
             } else {
                 vec![headless_window(display, settings)]
@@ -1114,12 +1114,14 @@ fn headless_window(display: &Display, settings: Settings) -> AnyWindowSpec {
         .into()
 }
 
-/// Headless export for the four `taskbar-*` scenes.
+/// Headless export for the `taskbar-*` scenes.
 ///
 /// The window is the full display, exactly like the notch export, so the bar
 /// lands at the bottom edge with its real margin and the same view the live
 /// overlay draws. Rune's `--scale` renders the same scene at 100% or 150%.
-fn headless_bar_window(display: &Display, islands: bool) -> AnyWindowSpec {
+/// The Nothing class uses the adaptive 540..744 overlay height (720 at 150%)
+/// and its own 720 x 540 canvas, matching the live Nthing surface.
+fn headless_bar_window(display: &Display, class: bar::BarSceneClass) -> AnyWindowSpec {
     let scale = if display.scale > 0.0 {
         display.scale as f32
     } else {
@@ -1127,27 +1129,31 @@ fn headless_bar_window(display: &Display, islands: bool) -> AnyWindowSpec {
     };
     let width = (display.size.0 as f32 / scale).max(tokens::BAR_WIDTH);
     let logical_h = display.size.1 as f32 / scale;
+    let adaptive = matches!(
+        class,
+        bar::BarSceneClass::Islands | bar::BarSceneClass::Nothing
+    );
     let state = bar::BarState {
         bar_width: width,
-        // The headless overlay is the whole display, so the islands use the
-        // same adaptive clamp the live overlay computes for their logical
-        // height; the non-island bar keeps its legacy full height.
-        bar_height: if islands {
+        // The headless overlay is the whole display, so the islands and the
+        // Nothing capsule use the same adaptive clamp the live overlay computes
+        // for their logical height; the legacy bar keeps its full height.
+        bar_height: if adaptive {
             bar::geometry::island_window_height(logical_h)
         } else {
             logical_h.max(tokens::BAR_ISLAND_WINDOW_HEIGHT)
         },
-        edge_inset: if islands {
+        edge_inset: if adaptive {
             tokens::BAR_ISLAND_MARGIN
         } else {
             tokens::BAR_BOTTOM_MARGIN
         },
         ..bar::BarState::default()
     };
-    let spec = if islands {
-        bar::island_app_spec()
-    } else {
-        bar::app_spec()
+    let spec = match class {
+        bar::BarSceneClass::Islands => bar::island_app_spec(),
+        bar::BarSceneClass::Nothing => bar::nthing_app_spec(),
+        bar::BarSceneClass::Legacy => bar::app_spec(),
     };
     let app = App::new(spec).init(move || state.clone());
     WindowSpec::from_app("taskbar", app)

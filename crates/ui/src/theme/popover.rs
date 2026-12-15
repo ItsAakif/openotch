@@ -165,6 +165,60 @@ impl MenuTokens {
             exit_instant: false,
         }
     }
+
+    /// The Nothing app jump menu: 220 wide, r22, header 44 and 36 pt rows.
+    #[must_use]
+    pub const fn jump_nothing() -> Self {
+        Self {
+            width: tokens::NOTHING_JUMP_WIDTH,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_MENU_PADDING,
+            header: tokens::NOTHING_JUMP_HEADER,
+            header_icon: tokens::NOTHING_ROW_ICON,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::NOTHING_MENU_ITEM,
+            item_gap: 0.0,
+            item_radius: tokens::NOTHING_RADIUS,
+            glyph: tokens::NOTHING_MENU_GLYPH,
+            row_padding: tokens::NOTHING_ROW_PADDING,
+            header_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            text: tokens::NOTHING_MENU_TEXT,
+            surface: Some(tokens::NOTHING_BODY),
+            separators: false,
+            animated: true,
+            enter_motion: tokens::NOTHING_FADE,
+            exit_motion: tokens::NOTHING_FADE,
+            exit_instant: false,
+        }
+    }
+
+    /// The Nothing bar context menu: 188 wide, r22, 6 pt pad and 36 pt rows.
+    #[must_use]
+    pub const fn bar_nothing() -> Self {
+        Self {
+            width: tokens::NOTHING_BAR_MENU_WIDTH,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_MENU_PADDING,
+            header: 0.0,
+            header_icon: 0.0,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::NOTHING_MENU_ITEM,
+            item_gap: 0.0,
+            item_radius: tokens::NOTHING_RADIUS,
+            glyph: 0.0,
+            row_padding: tokens::NOTHING_ROW_PADDING,
+            header_text: tokens::NOTHING_MENU_TEXT,
+            text: tokens::NOTHING_MENU_TEXT,
+            surface: Some(tokens::NOTHING_BODY),
+            separators: false,
+            animated: true,
+            enter_motion: tokens::NOTHING_FADE,
+            exit_motion: tokens::NOTHING_FADE,
+            exit_instant: false,
+        }
+    }
 }
 
 /// The measured values the app window preview renders with.
@@ -253,6 +307,30 @@ impl PreviewTokens {
             enter_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
             exit_motion: Curve::Instant,
             exit_instant: true,
+        }
+    }
+
+    /// The Nothing preview: 260 wide, r22, 16 pt pad, 40 pt rows, no caret.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self {
+            width: tokens::NOTHING_PREVIEW_WIDTH,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_PANEL_PADDING,
+            title: tokens::NOTHING_HEADER_HEIGHT,
+            title_gap: tokens::NOTHING_PANEL_GAP,
+            row: tokens::NOTHING_PREVIEW_ROW,
+            row_gap: tokens::BAR_LABEL_GAP,
+            title_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            row_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            surface: Some(tokens::NOTHING_BODY),
+            caret: false,
+            close: tokens::NOTHING_FOOTER_TARGET,
+            close_glyph: tokens::NOTHING_MENU_GLYPH,
+            animated: true,
+            enter_motion: tokens::NOTHING_FADE,
+            exit_motion: tokens::NOTHING_FADE,
+            exit_instant: false,
         }
     }
 }

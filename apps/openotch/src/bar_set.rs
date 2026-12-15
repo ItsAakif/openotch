@@ -162,13 +162,15 @@ impl DisplayKey {
 ///
 /// The dock is only as tall as its glass floor plus the peak label; the iOS and
 /// Material islands clamp the display's logical height to the adaptive
-/// 540..744 pt island canvas so their panels fit above the plates; the other
-/// themes keep the context-menu and overflow band above the body.
+/// 540..744 pt island canvas so their panels fit above the plates. The Nothing
+/// capsule always takes that adaptive 540..744 pt overlay so its full panels
+/// open above the bar; Haze keeps the legacy band until H1 moves it to islands.
 fn window_height(theme: Theme, islands: bool, logical_h: f32) -> f32 {
     match theme {
+        Theme::Nthing => geometry::island_window_height(logical_h),
         Theme::Ios | Theme::Material if islands => geometry::island_window_height(logical_h),
         Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
-        Theme::Material | Theme::Haze | Theme::Nthing => tokens::BAR_WINDOW_HEIGHT,
+        Theme::Material | Theme::Haze => tokens::BAR_WINDOW_HEIGHT,
     }
 }
 
@@ -1453,13 +1455,33 @@ mod tests {
             tokens::BAR_ISLAND_MARGIN,
             "the Material plates sit on the measured 8 pt margin"
         );
-        for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+        for theme in [Theme::Material, Theme::Haze] {
             assert_eq!(
                 window_height(theme, false, 1080.0),
                 tokens::BAR_WINDOW_HEIGHT,
                 "islands off keeps the legacy 48 pt body for {theme:?}"
             );
         }
+        assert_eq!(
+            window_height(Theme::Nthing, false, 1080.0),
+            744.0,
+            "Nothing always takes the adaptive overlay even with islands off"
+        );
+        assert_eq!(
+            window_height(Theme::Nthing, true, 1080.0),
+            744.0,
+            "Nothing ignores the islands switch"
+        );
+        assert_eq!(
+            edge_inset(Theme::Nthing, false),
+            tokens::BAR_THEME_BOTTOM_MARGIN,
+            "Nothing keeps its 8 pt bottom margin"
+        );
+        assert_eq!(
+            edge_inset(Theme::Nthing, true),
+            tokens::BAR_THEME_BOTTOM_MARGIN,
+            "Nothing keeps its 8 pt bottom margin regardless of islands"
+        );
         assert_eq!(
             edge_inset(Theme::Material, false),
             tokens::BAR_BOTTOM_MARGIN,
@@ -1477,23 +1499,77 @@ mod tests {
 
     #[test]
     fn island_overlay_height_uses_each_displays_logical_scale() {
-        for theme in [Theme::Ios, Theme::Material] {
+        for (theme, islands) in [
+            (Theme::Ios, true),
+            (Theme::Material, true),
+            (Theme::Nthing, false),
+            (Theme::Nthing, true),
+        ] {
             assert_eq!(
-                window_height(theme, true, 1080.0),
+                window_height(theme, islands, 1080.0),
                 744.0,
                 "{theme:?} at 100% clamps to the adaptive maximum"
             );
             assert_eq!(
-                window_height(theme, true, 720.0),
+                window_height(theme, islands, 720.0),
                 720.0,
                 "{theme:?} at 150% uses the logical height"
             );
             assert_eq!(
-                window_height(theme, true, 540.0),
+                window_height(theme, islands, 540.0),
                 540.0,
                 "{theme:?} at 200% keeps the 540 floor"
             );
         }
+    }
+
+    #[test]
+    fn nothing_surfaces_use_the_adaptive_height_without_the_islands_flag() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            Display {
+                size: (1920, 1080),
+                scale: 1.0,
+                ..display("\\\\.\\DISPLAY1", true, (0, 0))
+            },
+            Display {
+                size: (1920, 1080),
+                scale: 1.5,
+                ..display("\\\\.\\DISPLAY2", false, (1920, 0))
+            },
+            Display {
+                size: (1920, 1080),
+                scale: 2.0,
+                ..display("\\\\.\\DISPLAY3", false, (3840, 0))
+            },
+        ];
+        let nothing_prefs = BarPrefs {
+            resolved: Theme::Nthing,
+            islands: false,
+            ..prefs()
+        };
+        set.show(&displays, nothing_prefs);
+        let surfaces = lock(&factory.surfaces);
+        assert_eq!(surfaces.len(), 3);
+        let heights: Vec<_> = surfaces
+            .iter()
+            .map(|surface| {
+                let record = lock(&surface.record);
+                (
+                    record
+                        .placement
+                        .expect("the Nothing surface is placed")
+                        .height,
+                    record.bar_height,
+                )
+            })
+            .collect();
+        assert_eq!(
+            heights,
+            vec![(744.0, 744.0), (720.0, 720.0), (540.0, 540.0)],
+            "Nothing surfaces keep their own logical height in spec and state"
+        );
     }
 
     #[test]

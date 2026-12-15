@@ -12,7 +12,7 @@ use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
-use openotch_ui::theme::{BarTokens, Theme, ThemeTokens};
+use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme, ThemeTokens};
 use openotch_ui::{icons, icons_haze, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::flyout::{FlyoutEvent, FlyoutState, step};
@@ -28,7 +28,7 @@ use super::{BarState, DockSize, ShellAction};
 mod dock;
 mod haze;
 mod material;
-mod nothing;
+pub(super) mod nothing;
 
 /// Build the bar view for the full overlay canvas.
 pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
@@ -36,11 +36,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     if state.visibility == State::Off {
         return col().w_full().h_full();
     }
-    // Material's keyboard focus ring: the panel value's 3 pt width in the
-    // primary role, drawn just outside each target (radius + width) and only
-    // while the keyboard holds focus. Rune's default ring is already
-    // keyboard-only, so a pointer press focuses without ringing, and the 56 pt
-    // slot hit boxes stay untouched. iOS keeps Rune's own default ring.
+    // Material and Nothing keyboard focus rings: the panel value's width in
+    // the primary role (Material 3 pt, Nothing 1.5 pt), drawn just outside each
+    // target (radius + width) and only while the keyboard holds focus. Rune's
+    // default ring is already keyboard-only, so a pointer press focuses without
+    // ringing, and the slot hit boxes stay untouched. iOS and Haze keep Rune's
+    // own default ring.
     let panel = state.tokens().panel();
     if let Some(color) = panel.focus_ring_color {
         cx.focus_ring(panel.focus_ring, 0.0, color);
@@ -208,7 +209,7 @@ pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
             search: search_width,
             gap: bar.gap,
         },
-        tray_width: tray_width(),
+        tray_width: tray_width(bar),
         app_gap: bar.gap,
         state: StateMetrics {
             running_width: tokens::BAR_STATE_RUNNING_WIDTH,
@@ -224,12 +225,12 @@ pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
 /// targets, gaps, clock column and trailing sliver so capacity follows the real
 /// content.
 #[must_use]
-fn tray_width() -> f32 {
-    let targets = 5.0 * tokens::BAR_SYSTEM_TARGET;
-    let gaps = 6.0 * tokens::BAR_TRAY_GAP;
-    let clock = tokens::BAR_CLOCK_WIDTH;
-    let sliver = tokens::BAR_SHOW_DESKTOP_WIDTH;
-    targets + gaps + clock + sliver + tokens::BAR_TRAY_PADDING * 2.0
+pub(super) fn tray_width(bar: &BarTokens) -> f32 {
+    let targets = 5.0 * bar.tray_target;
+    let gaps = 4.0 * bar.tray_gap + 2.0 * bar.tray_section_gap;
+    let clock = bar.clock_width;
+    let sliver = bar.show_desktop_width;
+    targets + gaps + clock + sliver + bar.tray_padding * 2.0
 }
 
 /// The pure frame for this state. The display width is the live overlay width
@@ -371,6 +372,7 @@ pub(super) fn slide_offset(
 pub(super) struct BarGlyphs {
     pub start: &'static Icon,
     pub search: &'static Icon,
+    pub chevron: &'static Icon,
     pub wifi: &'static Icon,
     pub volume_up: &'static Icon,
     pub volume_down: &'static Icon,
@@ -386,6 +388,7 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Ios => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
+            chevron: &icons::CHEVRON_DOWN,
             wifi: &icons_ios::WIFI_ICON,
             volume_up: &icons_ios::VOLUME_UP_ICON,
             volume_down: &icons_ios::VOLUME_DOWN_ICON,
@@ -397,6 +400,7 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Material => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
+            chevron: &icons::CHEVRON_DOWN,
             wifi: &icons_material::WIFI,
             volume_up: &icons_material::VOLUME_UP,
             volume_down: &icons_material::VOLUME_DOWN,
@@ -408,6 +412,7 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Haze => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
+            chevron: &icons::CHEVRON_DOWN,
             wifi: &icons_haze::WIFI,
             volume_up: &icons_haze::VOLUME_UP,
             volume_down: &icons_haze::VOLUME_DOWN,
@@ -419,6 +424,7 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
         Theme::Nthing => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons_nothing::SEARCH,
+            chevron: &icons_nothing::CHEVRON_DOWN,
             wifi: &icons_nothing::WIFI,
             volume_up: &icons_nothing::VOLUME_UP,
             volume_down: &icons_nothing::VOLUME_DOWN,
@@ -464,9 +470,11 @@ pub(super) fn program_icon(
 
 /// One program icon at an explicit edge.
 ///
-/// The 192 px extracted artwork is fitted into a 24 pt panel slot or a 28 pt
-/// island slot. When extraction genuinely failed the slot gets a neutral app
-/// glyph, never a tinted monogram plate that reads as a broken icon.
+/// The 192 px extracted artwork is fitted into the requested slot with its
+/// original colours: a real app icon is never tinted or monochromed, because
+/// that reads as a placeholder. Nothing routes to the untainted helper so its
+/// missing-icon fallback is the 20 pt folder glyph; every other theme keeps its
+/// measured fallback and ink.
 pub(super) fn program_icon_sized(
     state: &BarState,
     index: usize,
@@ -474,30 +482,30 @@ pub(super) fn program_icon_sized(
     bar: &BarTokens,
     size: f32,
 ) -> El {
+    if state.theme == Theme::Nthing {
+        return program_icon_untainted(state, index, bar, size);
+    }
     let frame = el().size(size, size).center();
     if let Some(pixels) = state.apps.icon(index) {
-        let mut art = el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit);
-        // Nthing draws its monochrome skin. Every other theme keeps the
-        // extracted artwork exactly as the platform gave it: a tinted real icon
-        // reads as a placeholder, so only a missing-icon fallback takes ink.
-        if state.theme == Theme::Nthing {
-            art = art.pixels_tint(bar.text);
-        }
-        return frame.child(art);
+        return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     }
     let (glyph, ink) = match state.theme {
-        Theme::Nthing => (&icons_nothing::FOLDER, bar.text),
         Theme::Material if entry.foreground => (&icons_material::FOLDER, bar.on_accent),
         Theme::Ios => (&icons_ios::GRID_ICON, bar.text_secondary),
-        Theme::Material | Theme::Haze => (&icons_material::FOLDER, bar.text_secondary),
+        // Nothing returned above; the arm keeps the match exhaustive without a
+        // panic in production.
+        Theme::Nthing | Theme::Material | Theme::Haze => {
+            (&icons_material::FOLDER, bar.text_secondary)
+        }
     };
     frame.child(icon(glyph, size).color(ink))
 }
 
-/// One app's own artwork with no theme tint, for the Material island slot.
+/// One app's own artwork with no theme tint, for the islands and the Nothing bar.
 ///
-/// The indicator paints a filled tonal pill under the icon, so the artwork
-/// already has its contrast; tinting it again would read as a placeholder.
+/// The extracted artwork keeps its colours; the indicator or dark plate already
+/// gives it contrast. Nothing's missing-icon fallback is its 20 DIP folder glyph
+/// in secondary ink, never a letter monogram plate.
 pub(super) fn program_icon_untainted(
     state: &BarState,
     index: usize,
@@ -507,6 +515,11 @@ pub(super) fn program_icon_untainted(
     let frame = el().size(size, size).center();
     if let Some(pixels) = state.apps.icon(index) {
         return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
+    }
+    if state.theme == Theme::Nthing {
+        return frame.child(
+            icon(&icons_nothing::FOLDER, tokens::NOTHING_APP_FALLBACK).color(bar.text_secondary),
+        );
     }
     frame.child(icon(&icons_material::FOLDER, size).color(bar.text_secondary))
 }
@@ -710,9 +723,9 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
     };
     let (battery_glyph, battery_color) = match tray.system.snapshot.battery_percent {
         Some(_) if tray.system.snapshot.charging == Some(true) => {
-            (glyph.battery_charging, tokens::ACCENT_GREEN)
+            (glyph.battery_charging, bar.battery_live)
         }
-        Some(_) => (glyph.battery, tokens::ACCENT_GREEN),
+        Some(_) => (glyph.battery, bar.battery_live),
         None => (glyph.battery, bar.text_secondary),
     };
     let notification_color = if tray.notifications.access
@@ -722,14 +735,16 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
     } else {
         bar.text_secondary
     };
-    let mut tray_row = row()
-        .gap(tokens::BAR_ITEM_GAP)
+    let unread = tray.unread_notifications();
+    let dot = (unread > 0).then_some(bar.unread_dot);
+    let targets = row()
+        .gap(bar.tray_gap)
         .items_center()
         .child(tray_target(
             bar,
             surface,
             TrayItem {
-                glyph: &icons::CHEVRON_DOWN,
+                glyph: glyph.chevron,
                 label: String::from("Show hidden icons"),
                 action: ShellAction::HiddenIcons,
                 key: "bar-hidden-icons",
@@ -772,23 +787,23 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
                 color: battery_color,
                 dot: None,
             },
+        ))
+        .child(tray_target(
+            bar,
+            surface,
+            TrayItem {
+                glyph: glyph.bell,
+                label: tray.notifications_label(),
+                action: ShellAction::NotificationCenter,
+                key: "bar-notifications",
+                color: notification_color,
+                dot,
+            },
         ));
-    let unread = tray.unread_notifications();
-    let dot = (unread > 0).then_some(tokens::ACCENT_RED);
-    tray_row = tray_row.child(tray_target(
-        bar,
-        surface,
-        TrayItem {
-            glyph: glyph.bell,
-            label: tray.notifications_label(),
-            action: ShellAction::NotificationCenter,
-            key: "bar-notifications",
-            color: notification_color,
-            dot,
-        },
-    ));
-    tray_row
-        .gap(tokens::BAR_TRAY_GAP)
+    row()
+        .gap(bar.tray_section_gap)
+        .items_center()
+        .child(targets)
         .child(clock_column(
             state,
             bar,
@@ -811,7 +826,7 @@ pub(super) struct TrayItem {
 /// One tray indicator that opens the real Windows surface it names.
 pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El {
     let mut target = el()
-        .size(tokens::BAR_SYSTEM_TARGET, bar.button_height)
+        .size(bar.tray_target, bar.tray_height)
         .key(item.key)
         .radius(bar.tile_radius)
         .fill(surface)
@@ -824,21 +839,24 @@ pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El
         .hover(bar.hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(bar.press_motion, bar.press_motion)
+        .press_motion(bar.press_motion, bar.press_motion);
+    if bar.press.a > 0.0 {
+        target = target.press(bar.press);
+    }
+    target = target
         .on_press(move |s: &mut BarState| request_shell(s, item.action.clone()))
-        .child(icon(item.glyph, tokens::BAR_SYSTEM_GLYPH).color(item.color));
+        .child(icon(item.glyph, bar.tray_glyph).color(item.color));
     if let Some(dot) = item.dot {
-        target = target.child(
-            el().size(tokens::BAR_UNREAD_DOT, tokens::BAR_UNREAD_DOT)
-                .radius(tokens::BAR_UNREAD_DOT / 2.0)
-                .fill(dot)
-                .absolute(
-                    tokens::BAR_SYSTEM_TARGET
-                        - tokens::BAR_UNREAD_DOT
-                        - tokens::BAR_UNREAD_DOT_INSET,
-                    tokens::BAR_UNREAD_DOT_INSET,
-                ),
-        );
+        let (dot_x, dot_y) = bar.unread_dot_offset();
+        let mut dot_el = el()
+            .size(bar.unread_size, bar.unread_size)
+            .radius(bar.unread_size / 2.0)
+            .fill(dot)
+            .absolute(dot_x, dot_y);
+        if let Some(ink) = bar.unread_ink {
+            dot_el = dot_el.border(tokens::NOTHING_HAIRLINE_WIDTH, ink);
+        }
+        target = target.child(dot_el);
     }
     target
 }
@@ -846,7 +864,7 @@ pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El
 /// The trailing sliver that minimizes every window, exactly like the Windows
 /// show-desktop button.
 pub(super) fn show_desktop_sliver(bar: &BarTokens) -> El {
-    el().w(tokens::BAR_SHOW_DESKTOP_WIDTH)
+    el().w(bar.show_desktop_width)
         .h_full()
         .key("bar-show-desktop")
         .hit()
@@ -887,7 +905,7 @@ pub(super) fn menu_fill(bar: &BarTokens) -> Color {
 
 /// The status clock's compact date: `Sunday, December 6` becomes `Sun, Dec 6`.
 ///
-/// The tray clock reserves [`tokens::BAR_CLOCK_WIDTH`], so the status line
+/// The tray clock reserves [`BarTokens::clock_width`], so the status line
 /// shortens the weekday and month names rather than truncating the date with an
 /// ellipsis. The calendar panel still shows the full label.
 pub(super) fn compact_date(label: &str) -> String {
@@ -915,19 +933,19 @@ pub(super) fn clock_column(
     } else {
         state.clock_label.clone()
     };
-    // The pure tray measure reserves [`tokens::BAR_CLOCK_WIDTH`], so the painted
-    // column claims the same width and never pushes the show-desktop sliver out
-    // of its own pill. The Material two-line clock shortens long weekday and
-    // month names so its label-medium date fits that reservation.
-    let date = if bar.date_compact {
-        compact_date(&state.date_label)
-    } else {
-        state.date_label.clone()
+    // The pure tray measure reserves [`bar.clock_width`], so the painted column
+    // claims the same width and never pushes the show-desktop sliver out of its
+    // own pill. Material shortens the date to its block and Nothing uppercases
+    // the short mono date so both fit their reservation.
+    let date = match bar.date_style {
+        BarDateStyle::Full => state.date_label.clone(),
+        BarDateStyle::Compact => compact_date(&state.date_label),
+        BarDateStyle::CompactUpper => nothing::nothing_date(&state.date_label),
     };
-    col()
+    let column = col()
         .key("bar-clock-target")
-        .min_w(tokens::BAR_CLOCK_WIDTH)
-        .items_start()
+        .min_w(bar.clock_width)
+        .h(bar.tray_height)
         .justify_center()
         .gap(tokens::BAR_LABEL_GAP)
         .hit()
@@ -937,7 +955,12 @@ pub(super) fn clock_column(
         .hover(bar.hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
-        .press_motion(bar.press_motion, bar.press_motion)
+        .press_motion(bar.press_motion, bar.press_motion);
+    let column = match bar.clock_align {
+        ClockAlign::Start => column.items_start(),
+        ClockAlign::Center => column.items_center(),
+    };
+    column
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(
             text(time)
@@ -1035,16 +1058,20 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
 ///
 /// iOS paints a paint-only 40 pt dock tile with a mono running dot and no
 /// Windows foreground pill. Material paints the selected 44 pt primary circle
-/// inside a dark tile. Nthing paints an opaque 52 pt chip with a 4 pt red live
-/// dot. Haze paints a raised tile from its deterministic tint.
+/// inside a dark tile. Nothing paints a 40 pt r20 plate with untinted artwork,
+/// a white-5% hover, white-9% press and a red state mark (4 pt dot while
+/// running, 12 x 4 capsule while foreground). Haze keeps its legacy hue tiles
+/// until H1 moves it to the three islands.
 pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
     let width = bar.tile_size;
     let height = bar.button_height;
     let mut target = el().size(width, height).center().radius(bar.tile_radius);
     match state.theme {
-        Theme::Nthing => target = target.fill(bar.chip),
+        Theme::Nthing => target = target.fill(bar.chip).press(bar.press),
         Theme::Haze => {
-            let tint = bar.tile_tints[index % bar.tile_tints.len()];
+            // Kept for the legacy Haze body until H1 replaces the hue tiles
+            // with island plates; BAR_TILE_TINTS and BAR_HAZE_TILE_TINT go then.
+            let tint = tokens::BAR_TILE_TINTS[index % tokens::BAR_TILE_TINTS.len()];
             target = target
                 .fill(tint.alpha(tokens::BAR_HAZE_TILE_TINT))
                 .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim);
@@ -1074,8 +1101,8 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
             }
         }
         Theme::Nthing => {
-            if entry.running || entry.foreground {
-                target = target.child(state_dot(tokens::BAR_NOTHING_DOT, bar.live, width, height));
+            if let Some(mark) = nothing::state_mark(bar, entry, width, height) {
+                target = target.child(mark);
             }
         }
         Theme::Material => {

@@ -59,7 +59,6 @@ pub fn app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-haze", |state| scene(state, Theme::Haze)),
-            ("taskbar-nothing", |state| scene(state, Theme::Nthing)),
             ("taskbar-overflow", overflow_scene),
         ],
         ..AppSpec::new(
@@ -82,6 +81,35 @@ pub fn app_spec() -> AppSpec<BarState> {
 #[must_use]
 pub fn is_island_scene(name: &str) -> bool {
     name.starts_with("taskbar-islands") || name.starts_with("taskbar-material-islands")
+}
+
+/// Whether a scene name renders the Nothing capsule canvas.
+#[must_use]
+pub fn is_nthing_scene(name: &str) -> bool {
+    name.starts_with("taskbar-nothing")
+}
+
+/// Which app specification renders one `taskbar-*` scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarSceneClass {
+    /// The legacy single-body bar canvas.
+    Legacy,
+    /// The three-island canvas.
+    Islands,
+    /// The adaptive 720 x 540 Nothing capsule canvas.
+    Nothing,
+}
+
+/// Classify one scene name into the canvas spec that renders it.
+#[must_use]
+pub fn scene_class(name: &str) -> BarSceneClass {
+    if is_island_scene(name) {
+        BarSceneClass::Islands
+    } else if is_nthing_scene(name) {
+        BarSceneClass::Nothing
+    } else {
+        BarSceneClass::Legacy
+    }
 }
 
 /// The three-island application specification, with its own taller canvas so
@@ -159,6 +187,23 @@ pub fn island_app_spec() -> AppSpec<BarState> {
         ],
         ..AppSpec::new(
             "Openotch Islands",
+            (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+            BarState::default,
+            view,
+        )
+    }
+}
+
+/// The Nothing application specification, with its own adaptive 720 x 540 canvas.
+///
+/// N1 carries only the resting capsule; N2-N4 add the Nthing Start, Search,
+/// quick-settings, centre, menu, preview and overflow scenes here.
+#[must_use]
+pub fn nthing_app_spec() -> AppSpec<BarState> {
+    AppSpec {
+        scenes: &[("taskbar-nothing", |state| scene(state, Theme::Nthing))],
+        ..AppSpec::new(
+            "Openotch Nothing",
             (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
             BarState::default,
             view,
@@ -435,6 +480,18 @@ mod tests {
 
     #[test]
     fn is_island_scene_routes_both_prefixes() {
+        assert_eq!(scene_class("taskbar-nothing"), BarSceneClass::Nothing);
+        assert_eq!(scene_class("taskbar-nothing-start"), BarSceneClass::Nothing);
+        assert_eq!(scene_class("taskbar-islands"), BarSceneClass::Islands);
+        assert_eq!(
+            scene_class("taskbar-material-islands"),
+            BarSceneClass::Islands
+        );
+        assert_eq!(scene_class("taskbar-haze"), BarSceneClass::Legacy);
+        assert!(is_nthing_scene("taskbar-nothing"));
+        assert!(is_nthing_scene("taskbar-nothing-start"));
+        assert!(!is_nthing_scene("taskbar-islands"));
+        assert!(!is_nthing_scene("taskbar-haze"));
         for name in [
             "taskbar-islands",
             "taskbar-islands-preview",
@@ -510,5 +567,33 @@ mod tests {
             .find(|element| element.key.as_deref() == Some("island-left"))
             .expect("the Material scene draws the left plate");
         assert_eq!(left.rect[3], 56.0, "the 150% render keeps 56 point plates");
+    }
+
+    #[test]
+    fn nothing_scene_spec_keeps_the_rest_scene_and_canvas() {
+        let spec = nthing_app_spec();
+        let names: Vec<_> = spec.scenes.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, vec!["taskbar-nothing"]);
+        assert_eq!(
+            spec.size,
+            (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT)
+        );
+        assert_eq!(spec.size, (720.0, 540.0));
+        let mut state = BarState::default();
+        (spec.scenes[0].1)(&mut state);
+        assert_eq!(state.theme, Theme::Nthing);
+        assert_eq!(state.visibility, State::Shown);
+        assert_eq!(state.edge_inset, tokens::BAR_THEME_BOTTOM_MARGIN);
+        assert_eq!(state.edge_inset, 8.0);
+        assert!(!is_island_scene("taskbar-nothing"));
+        // The legacy spec no longer carries the Nothing scene.
+        let legacy = app_spec();
+        assert!(
+            legacy
+                .scenes
+                .iter()
+                .all(|(name, _)| *name != "taskbar-nothing"),
+            "taskbar-nothing lives in nthing_app_spec now"
+        );
     }
 }
