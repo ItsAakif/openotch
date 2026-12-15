@@ -21,26 +21,24 @@ use openotch_ui::rune::{Color, Drag, El, Phase, PointerPress, el, icon, row, tex
 use openotch_ui::theme::{BarTokens, IslandTokens, Theme};
 use openotch_ui::tokens;
 
+use super::BarState;
 use super::State as Visibility;
-use super::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
+use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::{
     DockMetrics, DockSlot, IslandFrame, IslandMetrics, Rect, dock_edge, dock_hit_test,
     dock_overflow_margin, dock_peak_width, dock_span, island_layout,
 };
 use super::model::{DockDrag, MenuState};
+use super::panels::PanelHost;
+pub(super) use super::panels::open_panel;
+use super::panels::{context_menu, jump_menu, preview};
 use super::state::Event;
 use super::state::step as visibility_step;
 use super::view::{activate, entry};
-use super::{BarState, StartPage};
-use panels::panel;
-pub(super) use panels::panel_header;
-use popovers::{context_menu, jump_menu, preview};
 use tray::tray_row;
 
 mod ios;
 mod material;
-pub(super) mod panels;
-pub(super) mod popovers;
 mod tray;
 
 /// Build the complete three-island view for the overlay canvas.
@@ -112,16 +110,24 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             root = root.child(label);
         }
     }
-    if let Some(panel) = panel(state, bar, &island, plate, &strip, &frame, display) {
+    let panel_tokens = state.tokens().panel();
+    if let Some(host) = panel_host(state, &frame, plate, display)
+        && let Some(panel) = super::panels::panel(state, bar, &host)
+    {
         root = root.child(panel);
     }
-    if let Some(menu) = jump_menu(state, bar, frame.middle) {
-        root = root.child(menu);
+    if let Some(menu_state) = state.menu.as_ref() {
+        if let Some(menu) = jump_menu(state, bar, &panel_tokens, menu_state.x, frame.middle.y) {
+            root = root.child(menu);
+        }
+        if let Some(menu) = context_menu(state, bar, &panel_tokens, menu_state.x, menu_state.y) {
+            root = root.child(menu);
+        }
     }
-    if let Some(menu) = context_menu(state, bar) {
-        root = root.child(menu);
-    }
-    if middle_painted && let Some(preview) = preview(state, bar, &island, &strip, frame.middle) {
+    if middle_painted
+        && let Some((anchor_x, anchor_y)) = preview_anchor(state, &island, &strip, frame.middle)
+        && let Some(preview) = preview(state, bar, &panel_tokens, anchor_x, anchor_y)
+    {
         root = root.child(preview);
     }
     if let Some(notice) = &state.notice {
@@ -554,22 +560,83 @@ fn open_search(state: &mut BarState, anchor: Rect) {
     state.start_focus = None;
 }
 
-/// Open one of the island panels, replacing any open flyout.
+/// The host a panel anchors to for the open flyout kind.
 ///
-/// Opening Quick Settings asks the media worker for one fresh snapshot; no
-/// flyout arms a timer and the minute poll never refreshes media.
-fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
-    let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
-    state.flyout = next;
-    state.hovered = None;
-    state.menu = None;
-    state.start_focus = None;
-    if kind == FlyoutKind::Start {
-        state.start_page = StartPage::Home;
-    }
-    if kind == FlyoutKind::QuickSettings {
-        state.tray.request_media();
-    }
+/// The left island uses its 40 pt Start target as the Start anchor and the
+/// search field's left edge for Spotlight; the right and middle plates anchor
+/// their own bodies. Start keeps zero inset so its measured left edge does not
+/// move while Spotlight lands on the real field.
+fn panel_host(
+    state: &BarState,
+    frame: &IslandFrame,
+    plate: IslandPlate,
+    display: Rect,
+) -> Option<PanelHost> {
+    let kind = state.flyout.kind()?;
+    let anchor = match kind {
+        FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => frame.right,
+        FlyoutKind::Overflow => frame.middle,
+        FlyoutKind::Start | FlyoutKind::Spotlight | FlyoutKind::Clipboard => frame.left,
+    };
+    let inset_x = if kind == FlyoutKind::Spotlight {
+        search_field_left(anchor, plate) - anchor.x
+    } else {
+        0.0
+    };
+    Some(PanelHost {
+        display,
+        anchor,
+        inset_x,
+    })
+}
+
+/// The search field's left edge inside the left island.
+///
+/// iOS places its field after the 40 pt Start target; Material after its 48 pt
+/// target on the 8 pt Start-to-field gap, so the Search panel lands on the real
+/// field in either theme.
+fn search_field_left(island: Rect, plate: IslandPlate) -> f32 {
+    let offset = match plate {
+        IslandPlate::Glass => {
+            tokens::BAR_ISLAND_PAD + tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_GAP
+        }
+        IslandPlate::Tonal => {
+            tokens::M3E_ISLAND_PAD + tokens::M3E_ICON_BUTTON + tokens::BAR_PANEL_GAP
+        }
+    };
+    island.x + offset
+}
+
+/// The preview's display-coordinate anchor centre and bottom edge.
+fn preview_anchor(
+    state: &BarState,
+    island: &IslandTokens,
+    strip: &Strip,
+    middle: Rect,
+) -> Option<(f32, f32)> {
+    let index = state.hovered?;
+    let _ = entry(state, index)?;
+    let preview = state.tokens().panel().preview;
+    // Anchor on the hovered tile's painted centre, not the display centre.
+    let capacity = app_capacity(strip, island, middle.width);
+    let (visible, overflow) = split_order(state.apps.ordered(), capacity);
+    let slot = visible.iter().position(|&candidate| candidate == index);
+    let centre = middle_peak_center(state, island, strip, middle).unwrap_or_else(|| {
+        slot.map_or(middle.center_x(), |slot| {
+            middle_strip_origin(strip, middle, visible.len(), capacity, !overflow.is_empty())
+                + middle_slot_pointer(state, slot, visible.len())
+        })
+    });
+    // The iOS label sits 8 pt above the magnified artwork and the preview stacks
+    // above the label; the flat Material card sits 8 pt above its plate.
+    let anchor_y = if preview.caret {
+        middle_peak_artwork_top(strip, middle)
+            - tokens::BAR_PANEL_ANCHOR_GAP
+            - tokens::BAR_DOCK_LABEL_HEIGHT
+    } else {
+        middle.y
+    };
+    Some((centre, anchor_y))
 }
 
 /// The strip-local pointer x for the centre of one visible slot.
@@ -828,6 +895,14 @@ fn app_capacity(strip: &Strip, island: &IslandTokens, width: f32) -> usize {
     // spilling one into the overflow tile on a rounding error.
     ((inner / pitch + 0.01).floor() as usize)
         .clamp(1, island.capacity.min(tokens::BAR_APP_CAPACITY_MAX))
+}
+
+/// The visible and overflow app indices for a middle plate of the given width.
+pub(crate) fn island_split(state: &BarState, width: f32) -> (Vec<usize>, Vec<usize>) {
+    let island = state.tokens().islands();
+    let strip = Strip::of(&island, IslandPlate::of(state.theme));
+    let capacity = app_capacity(&strip, &island, width);
+    split_order(state.apps.ordered(), capacity)
 }
 
 /// The app strip: one hit region, paint-only tiles.

@@ -604,6 +604,24 @@ pub struct CalendarTokens {
     pub event: f32,
     /// Gap between the calendar grid and its event line.
     pub gap: f32,
+    /// Weekday strip height in the centre panel.
+    pub week_row: f32,
+    /// Today row height in the centre panel.
+    pub today_row: f32,
+    /// Gap between weekday cells.
+    pub week_gap: f32,
+    /// Weekday cell corner radius.
+    pub week_radius: f32,
+    /// Active weekday fill.
+    pub active_fill: Color,
+    /// Active weekday ink; `None` uses the live accent.
+    pub active_ink: Option<Color>,
+    /// Day numeral type.
+    pub day_text: TextStyle,
+    /// Today row fill.
+    pub today_fill: Color,
+    /// Horizontal and inner gap of the today row.
+    pub today_padding: f32,
 }
 
 /// The quick-settings media card geometry.
@@ -648,6 +666,108 @@ pub struct QuickTokens {
     pub toggle_glyph: f32,
     /// Status or battery/gear row height.
     pub status_row: f32,
+    /// Connectivity tile corner radius.
+    pub tile_radius: f32,
+    /// Horizontal padding inside a connectivity tile.
+    pub tile_padding: f32,
+    /// Glyph size inside a connectivity tile.
+    pub tile_glyph: f32,
+    /// Diameter of the tile's glyph circle; zero paints the bare glyph.
+    pub tile_circle: f32,
+    /// Wash alpha behind an on tile's glyph circle.
+    pub tile_circle_wash_alpha: f32,
+    /// Wash alpha of an on tile when the fill follows the live accent.
+    pub tile_on_wash_alpha: f32,
+    /// Explicit on-tile fill; `None` uses the live accent wash.
+    pub tile_on_fill: Option<Color>,
+    /// Explicit on-tile ink; `None` uses the live accent.
+    pub tile_on_ink: Option<Color>,
+    /// Off-tile fill.
+    pub tile_off_fill: Color,
+    /// Disabled-tile fill.
+    pub tile_disabled_fill: Color,
+    /// Disabled-tile ink.
+    pub tile_disabled_ink: Color,
+    /// Hovered on-tile fill.
+    pub tile_hover_on: Color,
+    /// Hovered off-tile fill.
+    pub tile_hover_off: Color,
+    /// Whether an unavailable radio disables its tile.
+    pub tile_disable_unavailable: bool,
+    /// Whether the tile detail uses the secondary ink instead of the tile ink.
+    pub tile_detail_secondary: bool,
+    /// Whether the Wi-Fi glyph swaps to a filled glyph while on.
+    pub tile_wifi_state_glyph: bool,
+    /// Height of one slider row.
+    pub slider_row: f32,
+    /// Height of the battery row.
+    pub battery_row: f32,
+    /// Height of the power footer row; zero hides it.
+    pub power_row: f32,
+    /// Battery row fill.
+    pub battery_fill: Color,
+    /// Battery row corner radius.
+    pub battery_radius: f32,
+    /// Battery row horizontal padding.
+    pub battery_padding: f32,
+    /// Gap inside the battery row.
+    pub battery_gap: f32,
+    /// Glyph size inside the battery row.
+    pub battery_icon: f32,
+    /// Charging glyph ink in the battery row.
+    pub battery_charging_ink: Color,
+    /// Unavailable battery glyph ink.
+    pub battery_unavailable_icon_ink: Color,
+    /// Unavailable battery label/value ink.
+    pub battery_unavailable_text_ink: Color,
+    /// Battery row text type.
+    pub battery_text: TextStyle,
+}
+
+/// The family a panel's surface belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelStyle {
+    /// The measured iOS glass panel.
+    Glass,
+    /// The Material tonal panel.
+    Tonal,
+    /// The Nothing hairline panel.
+    Hairline,
+    /// The Haze sheet panel.
+    Sheet,
+}
+
+/// How a panel paints its rim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RimStyle {
+    /// An opaque filled plate behind the body, as iOS glass uses.
+    FilledPlate,
+    /// A vertical gradient border, as a Haze sheet uses.
+    BorderGradient,
+    /// A single solid hairline border.
+    Solid,
+    /// No rim at all, as the Material tonal panel uses.
+    None,
+}
+
+/// How a panel plays its entrance and exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelMotionKind {
+    /// The measured default presence motion with no extra travel.
+    Default,
+    /// Rise from the travel distance while fading in.
+    Rise,
+    /// Fade in place with no travel.
+    Fade,
+}
+
+/// How the Start home planner fits apps into the room above its anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartPlanKind {
+    /// Draw every app and clamp the scrolling body to the room.
+    ShowAllThenClamp,
+    /// Cap the pinned and recent blocks to the room and report the rest.
+    CapToRoom,
 }
 
 /// The measured values the flyout panels render with.
@@ -667,6 +787,28 @@ pub struct PanelTokens {
     pub rim: f32,
     /// Whether the panel paints its contact shadow.
     pub shadow: bool,
+    /// The panel surface family.
+    pub style: PanelStyle,
+    /// How the panel paints its rim.
+    pub rim_style: RimStyle,
+    /// Top of the panel body gradient.
+    pub body_top: Color,
+    /// Bottom of the panel body gradient.
+    pub body_bottom: Color,
+    /// Top rim or plate fill colour.
+    pub rim_top: Color,
+    /// Bottom rim colour.
+    pub rim_bottom: Color,
+    /// Floating contact shadow.
+    pub drop_shadow: Shadow,
+    /// Whether the shell paints the top crown light.
+    pub crown: bool,
+    /// Whether the shell paints the static grain layer.
+    pub grain: bool,
+    /// Focus ring colour; `None` keeps Rune's default ring.
+    pub focus_ring_color: Option<Color>,
+    /// Panel entrance and exit motion recipe.
+    pub panel_motion: PanelMotionKind,
     /// Hover state layer on the panel surface.
     pub state_hover: Color,
     /// Keyboard-focus state layer on the panel surface.
@@ -687,6 +829,18 @@ pub struct PanelTokens {
     pub row: f32,
     /// List row corner radius.
     pub row_radius: f32,
+    /// List row app icon size.
+    pub row_icon: f32,
+    /// Horizontal padding inside a list row.
+    pub row_padding: f32,
+    /// List row name type.
+    pub row_label_text: TextStyle,
+    /// List row detail type.
+    pub row_detail_text: TextStyle,
+    /// Whether a list row deduplicates a window title matching its app name.
+    pub row_dedup_detail: bool,
+    /// Gap between rows in a list.
+    pub list_gap: f32,
     /// Search result row height.
     pub search_row: f32,
     /// Field height.
@@ -775,6 +929,37 @@ pub struct PanelTokens {
     pub centre_width: f32,
     /// Notification row height in the combined centre.
     pub notification_row: f32,
+    /// Gap between notification rows.
+    pub notification_gap: f32,
+    /// Extra breathing room below the notification rows.
+    pub notification_slack: f32,
+    /// Horizontal padding inside a notification row.
+    pub notification_row_padding: f32,
+    /// Smallest notification panel height.
+    pub notification_min_height: f32,
+    /// Largest notification panel height.
+    pub notification_max_height: f32,
+    /// Whether a notification draws one app and time meta line instead of a
+    /// body line with a right-aligned time.
+    pub notification_meta_line: bool,
+    /// Whether a notification paints its icon in a rounded plate.
+    pub notification_icon_plate: bool,
+    /// Largest overflow panel height.
+    pub overflow_max_height: f32,
+    /// Whether an empty list draws a stretched centred note.
+    pub empty_note_stretched: bool,
+    /// Clear-all footer button height.
+    pub clear_height: f32,
+    /// Clear-all footer button corner radius.
+    pub clear_radius: f32,
+    /// Clear-all footer button fill.
+    pub clear_fill: Color,
+    /// Clear-all footer text type.
+    pub clear_text: TextStyle,
+    /// Clear-all footer ink.
+    pub clear_ink: Color,
+    /// Whether the clear-all button attaches hover and press motion.
+    pub clear_motion: bool,
     /// Footer gear/power hit target.
     pub footer_target: f32,
     /// "New" chip height.
@@ -805,6 +990,8 @@ pub struct PanelTokens {
     pub recent_columns: usize,
     /// Most recommended/recent rows shown.
     pub recent_rows_max: usize,
+    /// How the Start home planner fits its apps into the room.
+    pub start_plan: StartPlanKind,
     /// Month calendar geometry.
     pub calendar: CalendarTokens,
     /// Quick-settings media card geometry.
@@ -845,6 +1032,17 @@ impl PanelTokens {
             surface: tokens::BAR_GLASS_BODY,
             rim: tokens::BAR_ISLAND_RIM_WIDTH,
             shadow: true,
+            style: PanelStyle::Glass,
+            rim_style: RimStyle::FilledPlate,
+            body_top: tokens::BAR_GLASS_BODY,
+            body_bottom: tokens::BAR_GLASS_BODY,
+            rim_top: tokens::BAR_PANEL_RIM_FILL,
+            rim_bottom: tokens::BAR_PANEL_RIM_FILL,
+            drop_shadow: tokens::BAR_DROP_SHADOW,
+            crown: true,
+            grain: false,
+            focus_ring_color: None,
+            panel_motion: PanelMotionKind::Default,
             state_hover: tokens::GLASS_HOVER,
             state_focus: tokens::GLASS_HOVER,
             state_press: tokens::GLASS_HOVER,
@@ -855,6 +1053,12 @@ impl PanelTokens {
             section: tokens::BAR_PANEL_SECTION_HEIGHT,
             row: tokens::BAR_PANEL_ROW_HEIGHT,
             row_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            row_icon: tokens::BAR_PANEL_ICON,
+            row_padding: tokens::BAR_PANEL_PADDING,
+            row_label_text: tokens::BAR_LABEL_TEXT,
+            row_detail_text: tokens::BAR_DATE_TEXT,
+            row_dedup_detail: false,
+            list_gap: tokens::BAR_PANEL_GAP,
             search_row: tokens::BAR_PANEL_SEARCH_ROW,
             field: tokens::BAR_PANEL_FIELD_HEIGHT,
             field_radius: tokens::BAR_PANEL_FIELD_HEIGHT / 2.0,
@@ -898,7 +1102,22 @@ impl PanelTokens {
             empty_text: tokens::BAR_PANEL_BODY_TEXT,
             quote_query: false,
             centre_width: tokens::BAR_CENTRE_WIDTH,
-            notification_row: tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT,
+            notification_row: tokens::BAR_PANEL_NOTIFICATION_ROW,
+            notification_gap: tokens::BAR_LABEL_GAP,
+            notification_slack: tokens::BAR_PANEL_GAP,
+            notification_row_padding: tokens::BAR_PANEL_GAP,
+            notification_min_height: tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT,
+            notification_max_height: tokens::BAR_PANEL_NOTIFICATIONS_MAX_HEIGHT,
+            notification_meta_line: false,
+            notification_icon_plate: true,
+            overflow_max_height: tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT,
+            empty_note_stretched: false,
+            clear_height: tokens::BAR_CONTROL_STEP,
+            clear_radius: tokens::BAR_CONTROL_STEP / 2.0,
+            clear_fill: tokens::BAR_GLASS_RAISED,
+            clear_text: tokens::BAR_PANEL_TITLE_TEXT,
+            clear_ink: tokens::TEXT_PRIMARY,
+            clear_motion: false,
             footer_target: tokens::BAR_PANEL_FOOTER_TARGET,
             chip_h: tokens::BAR_CHIP_HEIGHT,
             chip_r: tokens::BAR_CHIP_RADIUS,
@@ -914,6 +1133,7 @@ impl PanelTokens {
             fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
             recent_columns: tokens::BAR_PANEL_RECENT_COLUMNS,
             recent_rows_max: tokens::BAR_PANEL_RECENT_ROWS_MAX,
+            start_plan: StartPlanKind::ShowAllThenClamp,
             calendar: CalendarTokens {
                 header: tokens::BAR_CAL_HEADER,
                 weekday: tokens::BAR_CAL_WEEKDAY,
@@ -924,6 +1144,15 @@ impl PanelTokens {
                 nav: tokens::BAR_CAL_NAV,
                 event: tokens::BAR_CAL_EVENT,
                 gap: tokens::BAR_CAL_GAP,
+                week_row: tokens::BAR_PANEL_WEEK_HEIGHT,
+                today_row: tokens::BAR_PANEL_TODAY_HEIGHT,
+                week_gap: tokens::BAR_LABEL_GAP,
+                week_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+                active_fill: tokens::GLASS_HOVER,
+                active_ink: None,
+                day_text: tokens::BAR_PANEL_DAY_TEXT,
+                today_fill: tokens::BAR_GLASS_RAISED,
+                today_padding: tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP,
             },
             media: MediaTokens {
                 card_h: tokens::BAR_QS_MEDIA_CARD,
@@ -945,6 +1174,34 @@ impl PanelTokens {
                 toggle_circle: tokens::BAR_QS_TOGGLE_CIRCLE,
                 toggle_glyph: tokens::BAR_QS_TOGGLE_GLYPH,
                 status_row: tokens::BAR_QS_STATUS_ROW,
+                tile_radius: tokens::BAR_CONTROL_TILE_RADIUS,
+                tile_padding: tokens::BAR_CONTROL_CIRCLE * 0.3,
+                tile_glyph: tokens::BAR_CONTROL_CIRCLE_GLYPH,
+                tile_circle: tokens::BAR_CONTROL_CIRCLE,
+                tile_circle_wash_alpha: tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA,
+                tile_on_wash_alpha: tokens::BAR_CONTROL_ON_WASH_ALPHA,
+                tile_on_fill: None,
+                tile_on_ink: None,
+                tile_off_fill: tokens::BAR_GLASS_RAISED,
+                tile_disabled_fill: tokens::BAR_GLASS_RAISED,
+                tile_disabled_ink: tokens::TEXT_SECONDARY,
+                tile_hover_on: tokens::GLASS_HOVER,
+                tile_hover_off: tokens::GLASS_HOVER,
+                tile_disable_unavailable: false,
+                tile_detail_secondary: true,
+                tile_wifi_state_glyph: false,
+                slider_row: tokens::BAR_CONTROL_SLIDER_HEIGHT,
+                battery_row: tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP,
+                power_row: 0.0,
+                battery_fill: tokens::BAR_GLASS_RAISED,
+                battery_radius: tokens::BAR_PANEL_PADDING,
+                battery_padding: tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP,
+                battery_gap: tokens::BAR_PANEL_GAP,
+                battery_icon: tokens::BAR_ISLAND_TRAY_GLYPH,
+                battery_charging_ink: tokens::ACCENT_GREEN,
+                battery_unavailable_icon_ink: tokens::TEXT_SECONDARY,
+                battery_unavailable_text_ink: tokens::TEXT_PRIMARY,
+                battery_text: tokens::BAR_PANEL_TITLE_TEXT,
             },
             jump: MenuTokens::jump_ios(),
             bar_menu: MenuTokens::bar_ios(),
@@ -964,6 +1221,17 @@ impl PanelTokens {
             // No rim and no shadow are the Material design, not a missing value.
             rim: 0.0,
             shadow: false,
+            style: PanelStyle::Tonal,
+            rim_style: RimStyle::None,
+            body_top: tokens::MATERIAL_SURFACE_CONTAINER,
+            body_bottom: tokens::MATERIAL_SURFACE_CONTAINER,
+            rim_top: tokens::TRANSPARENT,
+            rim_bottom: tokens::TRANSPARENT,
+            drop_shadow: tokens::BAR_DROP_SHADOW,
+            crown: false,
+            grain: false,
+            focus_ring_color: Some(tokens::MATERIAL_PRIMARY),
+            panel_motion: PanelMotionKind::Rise,
             state_hover: tokens::state_layer(
                 tokens::MATERIAL_SURFACE_CONTAINER,
                 tokens::MATERIAL_TEXT,
@@ -986,6 +1254,12 @@ impl PanelTokens {
             section: tokens::M3E_SECTION_HEIGHT,
             row: tokens::M3E_ROW_HEIGHT,
             row_radius: tokens::M3E_ROW_RADIUS,
+            row_icon: tokens::M3E_ICON,
+            row_padding: 0.0,
+            row_label_text: tokens::M3E_LABEL_LARGE,
+            row_detail_text: tokens::M3E_LABEL_MEDIUM,
+            row_dedup_detail: true,
+            list_gap: 0.0,
             search_row: tokens::M3E_ROW_HEIGHT,
             field: tokens::M3E_FIELD_HEIGHT,
             field_radius: tokens::M3E_SHAPE_MD,
@@ -1030,6 +1304,21 @@ impl PanelTokens {
             quote_query: true,
             centre_width: tokens::M3E_PANEL_WIDTH,
             notification_row: tokens::M3E_NOTIFICATION_ROW,
+            notification_gap: 0.0,
+            notification_slack: 0.0,
+            notification_row_padding: 0.0,
+            notification_min_height: 0.0,
+            notification_max_height: tokens::M3E_NOTIFICATIONS_MAX_HEIGHT,
+            notification_meta_line: true,
+            notification_icon_plate: false,
+            overflow_max_height: tokens::M3E_OVERFLOW_MAX_HEIGHT,
+            empty_note_stretched: true,
+            clear_height: tokens::M3E_POWER_ROW,
+            clear_radius: tokens::M3E_ROW_RADIUS,
+            clear_fill: tokens::TRANSPARENT,
+            clear_text: tokens::M3E_LABEL_LARGE,
+            clear_ink: tokens::MATERIAL_PRIMARY,
+            clear_motion: true,
             footer_target: tokens::M3E_FOOTER_TARGET,
             chip_h: tokens::M3E_CHIP_HEIGHT,
             chip_r: tokens::M3E_CHIP_RADIUS,
@@ -1040,11 +1329,15 @@ impl PanelTokens {
             panel_travel: tokens::M3E_PANEL_TRAVEL,
             enter_motion: tokens::M3E_PANEL_ENTER,
             exit_motion: tokens::M3E_PANEL_EXIT,
-            grid_columns: tokens::M3E_START_GRID_COLUMNS,
+            // R1 keeps today's legacy four-column Material grid until F9
+            // opts into the six-column M3E Start value.
+            grid_columns: tokens::BAR_PANEL_GRID_COLUMNS,
             fallback_4: tokens::PANEL_FALLBACK_4_WIDTH,
             fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
             recent_columns: tokens::M3E_RECENT_COLUMNS,
-            recent_rows_max: tokens::M3E_RECENT_ROWS_MAX,
+            // Today's Material Home caps the Recommended block at two rows.
+            recent_rows_max: 2,
+            start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
                 header: tokens::M3E_CAL_HEADER,
                 weekday: tokens::M3E_CAL_WEEKDAY,
@@ -1055,6 +1348,15 @@ impl PanelTokens {
                 nav: tokens::M3E_CAL_NAV,
                 event: tokens::M3E_CAL_EVENT,
                 gap: tokens::M3E_TITLE_GAP,
+                week_row: tokens::M3E_WEEK_ROW,
+                today_row: tokens::M3E_DAY_NUMBER,
+                week_gap: tokens::M3E_NAV_GAP,
+                week_radius: tokens::M3E_WEEK_ROW / 2.0,
+                active_fill: tokens::MATERIAL_PRIMARY_CONTAINER,
+                active_ink: Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
+                day_text: tokens::M3E_HEADLINE_SMALL,
+                today_fill: tokens::TRANSPARENT,
+                today_padding: tokens::M3E_PANEL_GAP,
             },
             media: MediaTokens {
                 card_h: tokens::M3E_QS_MEDIA_H,
@@ -1076,6 +1378,58 @@ impl PanelTokens {
                 toggle_circle: 0.0,
                 toggle_glyph: 0.0,
                 status_row: tokens::M3E_QS_BATTERY_H,
+                tile_radius: tokens::M3E_SHAPE_MD,
+                tile_padding: tokens::M3E_CONTROL_TILE_PAD,
+                tile_glyph: tokens::M3E_ICON,
+                tile_circle: 0.0,
+                tile_circle_wash_alpha: 0.0,
+                tile_on_wash_alpha: 0.0,
+                tile_on_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
+                tile_on_ink: Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
+                tile_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+                tile_disabled_fill: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_DISABLED_CONTAINER,
+                ),
+                tile_disabled_ink: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_DISABLED,
+                ),
+                tile_hover_on: tokens::state_layer(
+                    tokens::MATERIAL_PRIMARY_CONTAINER,
+                    tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+                    tokens::MATERIAL_STATE_HOVER,
+                ),
+                tile_hover_off: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_HOVER,
+                ),
+                tile_disable_unavailable: true,
+                tile_detail_secondary: false,
+                tile_wifi_state_glyph: true,
+                slider_row: tokens::M3E_SLIDER_ROW,
+                battery_row: tokens::M3E_BATTERY_ROW,
+                power_row: tokens::M3E_POWER_ROW,
+                battery_fill: tokens::TRANSPARENT,
+                battery_radius: 0.0,
+                battery_padding: 0.0,
+                battery_gap: tokens::M3E_PANEL_GAP,
+                battery_icon: tokens::M3E_ICON,
+                battery_charging_ink: tokens::MATERIAL_PRIMARY,
+                battery_unavailable_icon_ink: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_DISABLED,
+                ),
+                battery_unavailable_text_ink: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_DISABLED,
+                ),
+                battery_text: tokens::M3E_LABEL_LARGE,
             },
             jump: MenuTokens::jump_material(),
             bar_menu: MenuTokens::bar_material(),
@@ -1417,7 +1771,11 @@ impl ThemeTokens {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconSet, IslandTokens, PanelTokens, Theme, ThemeTokens};
+    use super::{
+        IconSet, IslandTokens, PanelMotionKind, PanelStyle, PanelTokens, RimStyle, StartPlanKind,
+        Theme, ThemeTokens,
+    };
+    use rune::Curve;
 
     #[test]
     fn nothing_has_its_own_monochrome_hairline_tokens() {
@@ -1935,6 +2293,48 @@ mod tests {
         assert_eq!(panel.focus_ring, tokens::BAR_ISLAND_RIM_WIDTH);
         assert_eq!(panel.rim, tokens::BAR_ISLAND_RIM_WIDTH);
         assert!(panel.shadow, "the iOS panel keeps its contact shadow");
+        assert_eq!(panel.style, PanelStyle::Glass);
+        assert_eq!(panel.rim_style, RimStyle::FilledPlate);
+        assert_eq!(panel.body_top, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.body_bottom, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.rim_top, tokens::BAR_PANEL_RIM_FILL);
+        assert_eq!(panel.rim_bottom, tokens::BAR_PANEL_RIM_FILL);
+        assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
+        assert!(panel.crown, "iOS paints the top crown light");
+        assert!(!panel.grain, "iOS paints no static grain");
+        assert_eq!(panel.focus_ring_color, None);
+        assert_eq!(panel.panel_motion, PanelMotionKind::Default);
+        assert_eq!(panel.row_icon, tokens::BAR_PANEL_ICON);
+        assert_eq!(panel.row_padding, tokens::BAR_PANEL_PADDING);
+        assert_eq!(panel.row_label_text, tokens::BAR_LABEL_TEXT);
+        assert_eq!(panel.row_detail_text, tokens::BAR_DATE_TEXT);
+        assert!(!panel.row_dedup_detail);
+        assert_eq!(panel.list_gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.notification_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(panel.notification_slack, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.notification_row_padding, tokens::BAR_PANEL_GAP);
+        assert_eq!(
+            panel.notification_min_height,
+            tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT
+        );
+        assert_eq!(
+            panel.notification_max_height,
+            tokens::BAR_PANEL_NOTIFICATIONS_MAX_HEIGHT
+        );
+        assert!(!panel.notification_meta_line);
+        assert!(panel.notification_icon_plate);
+        assert_eq!(
+            panel.overflow_max_height,
+            tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT
+        );
+        assert!(!panel.empty_note_stretched);
+        assert_eq!(panel.clear_height, tokens::BAR_CONTROL_STEP);
+        assert_eq!(panel.clear_radius, tokens::BAR_CONTROL_STEP / 2.0);
+        assert_eq!(panel.clear_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.clear_text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(panel.clear_ink, tokens::TEXT_PRIMARY);
+        assert!(!panel.clear_motion);
+        assert_eq!(panel.start_plan, StartPlanKind::ShowAllThenClamp);
         assert_eq!(panel.state_hover, tokens::GLASS_HOVER);
         assert_eq!(panel.state_focus, tokens::GLASS_HOVER);
         assert_eq!(panel.state_press, tokens::GLASS_HOVER);
@@ -1980,11 +2380,8 @@ mod tests {
         assert!(!panel.quote_query, "iOS keeps its measured copy");
         assert_eq!(panel.centre_width, tokens::BAR_CENTRE_WIDTH);
         assert_eq!(panel.centre_width, 380.0);
-        assert_eq!(
-            panel.notification_row,
-            tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT
-        );
-        assert_eq!(panel.notification_row, 56.0);
+        assert_eq!(panel.notification_row, tokens::BAR_PANEL_NOTIFICATION_ROW);
+        assert_eq!(panel.notification_row, 64.0);
         assert_eq!(panel.footer_target, tokens::BAR_PANEL_FOOTER_TARGET);
         assert_eq!(panel.footer_target, 28.0);
         assert_eq!(panel.chip_h, tokens::BAR_CHIP_HEIGHT);
@@ -2065,6 +2462,14 @@ mod tests {
         assert_eq!(panel.bar_menu.item_radius, tokens::CONTROL_RADIUS);
         assert_eq!(panel.bar_menu.surface, None);
         assert!(!panel.bar_menu.separators);
+        assert!(!panel.bar_menu.animated, "the iOS bar menu has no entrance");
+        assert_eq!(panel.bar_menu.enter_motion, tokens::BAR_PANEL_ENTER);
+        assert_eq!(panel.bar_menu.exit_motion, tokens::BAR_PANEL_ENTER);
+        assert!(!panel.bar_menu.exit_instant);
+        assert!(!panel.jump.animated, "the iOS jump menu has no entrance");
+        assert_eq!(panel.jump.enter_motion, tokens::BAR_PANEL_ENTER);
+        assert_eq!(panel.jump.exit_motion, tokens::BAR_PANEL_ENTER);
+        assert!(!panel.jump.exit_instant);
         assert_eq!(panel.preview.width, tokens::BAR_PREVIEW_WIDTH);
         assert_eq!(panel.preview.radius, tokens::BAR_PANEL_RADIUS);
         assert_eq!(panel.preview.padding, tokens::BAR_PANEL_PADDING);
@@ -2078,6 +2483,68 @@ mod tests {
         assert!(panel.preview.caret, "the iOS preview points at its tile");
         assert_eq!(panel.preview.close, tokens::BAR_JUMP_GLYPH);
         assert_eq!(panel.preview.close_glyph, tokens::BAR_JUMP_GLYPH);
+        assert!(!panel.preview.animated);
+        assert_eq!(panel.preview.enter_motion, tokens::BAR_PANEL_ENTER);
+        assert_eq!(panel.preview.exit_motion, tokens::BAR_PANEL_ENTER);
+        assert!(!panel.preview.exit_instant);
+        assert_eq!(panel.calendar.week_row, tokens::BAR_PANEL_WEEK_HEIGHT);
+        assert_eq!(panel.calendar.today_row, tokens::BAR_PANEL_TODAY_HEIGHT);
+        assert_eq!(panel.calendar.week_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(panel.calendar.week_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(panel.calendar.active_fill, tokens::GLASS_HOVER);
+        assert_eq!(panel.calendar.active_ink, None);
+        assert_eq!(panel.calendar.day_text, tokens::BAR_PANEL_DAY_TEXT);
+        assert_eq!(panel.calendar.today_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(
+            panel.calendar.today_padding,
+            tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP
+        );
+        assert_eq!(panel.quick.tile_radius, tokens::BAR_CONTROL_TILE_RADIUS);
+        assert_eq!(panel.quick.tile_padding, tokens::BAR_CONTROL_CIRCLE * 0.3);
+        assert_eq!(panel.quick.tile_glyph, tokens::BAR_CONTROL_CIRCLE_GLYPH);
+        assert_eq!(panel.quick.tile_circle, tokens::BAR_CONTROL_CIRCLE);
+        assert_eq!(
+            panel.quick.tile_circle_wash_alpha,
+            tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA
+        );
+        assert_eq!(
+            panel.quick.tile_on_wash_alpha,
+            tokens::BAR_CONTROL_ON_WASH_ALPHA
+        );
+        assert_eq!(panel.quick.tile_on_fill, None);
+        assert_eq!(panel.quick.tile_on_ink, None);
+        assert_eq!(panel.quick.tile_off_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.quick.tile_disabled_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.quick.tile_disabled_ink, tokens::TEXT_SECONDARY);
+        assert_eq!(panel.quick.tile_hover_on, tokens::GLASS_HOVER);
+        assert_eq!(panel.quick.tile_hover_off, tokens::GLASS_HOVER);
+        assert!(!panel.quick.tile_disable_unavailable);
+        assert!(panel.quick.tile_detail_secondary);
+        assert!(!panel.quick.tile_wifi_state_glyph);
+        assert_eq!(panel.quick.slider_row, tokens::BAR_CONTROL_SLIDER_HEIGHT);
+        assert_eq!(
+            panel.quick.battery_row,
+            tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP
+        );
+        assert_eq!(panel.quick.power_row, 0.0);
+        assert_eq!(panel.quick.battery_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.quick.battery_radius, tokens::BAR_PANEL_PADDING);
+        assert_eq!(
+            panel.quick.battery_padding,
+            tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP
+        );
+        assert_eq!(panel.quick.battery_gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.quick.battery_icon, tokens::BAR_ISLAND_TRAY_GLYPH);
+        assert_eq!(panel.quick.battery_charging_ink, tokens::ACCENT_GREEN);
+        assert_eq!(
+            panel.quick.battery_unavailable_icon_ink,
+            tokens::TEXT_SECONDARY
+        );
+        assert_eq!(
+            panel.quick.battery_unavailable_text_ink,
+            tokens::TEXT_PRIMARY
+        );
+        assert_eq!(panel.quick.battery_text, tokens::BAR_PANEL_TITLE_TEXT);
         for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
             assert_eq!(
                 ThemeTokens::for_theme(theme).panel(),
@@ -2100,6 +2567,42 @@ mod tests {
         assert_eq!(panel.surface, tokens::MATERIAL_CONTAINER);
         assert_eq!(panel.rim, 0.0, "the Material panel has no rim");
         assert!(!panel.shadow, "the Material panel has no shadow");
+        assert_eq!(panel.style, PanelStyle::Tonal);
+        assert_eq!(panel.rim_style, RimStyle::None);
+        assert_eq!(panel.body_top, tokens::MATERIAL_SURFACE_CONTAINER);
+        assert_eq!(panel.body_bottom, tokens::MATERIAL_SURFACE_CONTAINER);
+        assert_eq!(panel.rim_top, tokens::TRANSPARENT);
+        assert_eq!(panel.rim_bottom, tokens::TRANSPARENT);
+        assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
+        assert!(!panel.crown);
+        assert!(!panel.grain);
+        assert_eq!(panel.focus_ring_color, Some(tokens::MATERIAL_PRIMARY));
+        assert_eq!(panel.panel_motion, PanelMotionKind::Rise);
+        assert_eq!(panel.row_icon, tokens::M3E_ICON);
+        assert_eq!(panel.row_padding, 0.0);
+        assert_eq!(panel.row_label_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.row_detail_text, tokens::M3E_LABEL_MEDIUM);
+        assert!(panel.row_dedup_detail);
+        assert_eq!(panel.list_gap, 0.0);
+        assert_eq!(panel.notification_gap, 0.0);
+        assert_eq!(panel.notification_slack, 0.0);
+        assert_eq!(panel.notification_row_padding, 0.0);
+        assert_eq!(panel.notification_min_height, 0.0);
+        assert_eq!(
+            panel.notification_max_height,
+            tokens::M3E_NOTIFICATIONS_MAX_HEIGHT
+        );
+        assert!(panel.notification_meta_line);
+        assert!(!panel.notification_icon_plate);
+        assert_eq!(panel.overflow_max_height, tokens::M3E_OVERFLOW_MAX_HEIGHT);
+        assert!(panel.empty_note_stretched);
+        assert_eq!(panel.clear_height, tokens::M3E_POWER_ROW);
+        assert_eq!(panel.clear_radius, tokens::M3E_ROW_RADIUS);
+        assert_eq!(panel.clear_fill, tokens::TRANSPARENT);
+        assert_eq!(panel.clear_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.clear_ink, tokens::MATERIAL_PRIMARY);
+        assert!(panel.clear_motion);
+        assert_eq!(panel.start_plan, StartPlanKind::CapToRoom);
         assert_eq!(panel.state_hover.hex(), "#253033ff");
         assert_eq!(panel.state_focus.hex(), "#293436ff");
         assert_eq!(panel.state_press.hex(), "#293436ff");
@@ -2194,16 +2697,22 @@ mod tests {
         assert_eq!(panel.panel_travel, 8.0);
         assert_eq!(panel.enter_motion, tokens::M3E_PANEL_ENTER);
         assert_eq!(panel.exit_motion, tokens::M3E_PANEL_EXIT);
-        assert_eq!(panel.grid_columns, tokens::M3E_START_GRID_COLUMNS);
-        assert_eq!(panel.grid_columns, 6);
+        assert_eq!(
+            panel.grid_columns,
+            tokens::BAR_PANEL_GRID_COLUMNS,
+            "Material keeps today's four columns until F9"
+        );
+        assert_eq!(panel.grid_columns, 4);
         assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
         assert_eq!(panel.fallback_4, 500.0);
         assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
         assert_eq!(panel.fallback_3, 380.0);
         assert_eq!(panel.recent_columns, tokens::M3E_RECENT_COLUMNS);
         assert_eq!(panel.recent_columns, 2);
-        assert_eq!(panel.recent_rows_max, tokens::M3E_RECENT_ROWS_MAX);
-        assert_eq!(panel.recent_rows_max, 3);
+        assert_eq!(
+            panel.recent_rows_max, 2,
+            "Material keeps today's two Recommended rows until F9"
+        );
         assert_eq!(panel.calendar.header, tokens::M3E_CAL_HEADER);
         assert_eq!(panel.calendar.weekday, tokens::M3E_CAL_WEEKDAY);
         assert_eq!(panel.calendar.weeks, tokens::M3E_CAL_WEEKS);
@@ -2214,6 +2723,21 @@ mod tests {
         assert_eq!(panel.calendar.nav, tokens::M3E_CAL_NAV);
         assert_eq!(panel.calendar.event, tokens::M3E_CAL_EVENT);
         assert_eq!(panel.calendar.gap, tokens::M3E_TITLE_GAP);
+        assert_eq!(panel.calendar.week_row, tokens::M3E_WEEK_ROW);
+        assert_eq!(panel.calendar.today_row, tokens::M3E_DAY_NUMBER);
+        assert_eq!(panel.calendar.week_gap, tokens::M3E_NAV_GAP);
+        assert_eq!(panel.calendar.week_radius, tokens::M3E_WEEK_ROW / 2.0);
+        assert_eq!(
+            panel.calendar.active_fill,
+            tokens::MATERIAL_PRIMARY_CONTAINER
+        );
+        assert_eq!(
+            panel.calendar.active_ink,
+            Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER)
+        );
+        assert_eq!(panel.calendar.day_text, tokens::M3E_HEADLINE_SMALL);
+        assert_eq!(panel.calendar.today_fill, tokens::TRANSPARENT);
+        assert_eq!(panel.calendar.today_padding, tokens::M3E_PANEL_GAP);
         assert_eq!(panel.media.card_h, tokens::M3E_QS_MEDIA_H);
         assert_eq!(panel.media.art, tokens::M3E_QS_MEDIA_ART);
         assert_eq!(panel.media.art_r, tokens::M3E_QS_MEDIA_ART_R);
@@ -2233,6 +2757,85 @@ mod tests {
         assert_eq!(panel.quick.toggle_circle, 0.0);
         assert_eq!(panel.quick.toggle_glyph, 0.0);
         assert_eq!(panel.quick.status_row, tokens::M3E_QS_BATTERY_H);
+        assert_eq!(panel.quick.tile_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(panel.quick.tile_padding, tokens::M3E_CONTROL_TILE_PAD);
+        assert_eq!(panel.quick.tile_glyph, tokens::M3E_ICON);
+        assert_eq!(panel.quick.tile_circle, 0.0);
+        assert_eq!(panel.quick.tile_circle_wash_alpha, 0.0);
+        assert_eq!(panel.quick.tile_on_wash_alpha, 0.0);
+        assert_eq!(
+            panel.quick.tile_on_fill,
+            Some(tokens::MATERIAL_PRIMARY_CONTAINER)
+        );
+        assert_eq!(
+            panel.quick.tile_on_ink,
+            Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER)
+        );
+        assert_eq!(
+            panel.quick.tile_off_fill,
+            tokens::MATERIAL_SURFACE_CONTAINER_HIGH
+        );
+        assert_eq!(
+            panel.quick.tile_disabled_fill,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED_CONTAINER
+            )
+        );
+        assert_eq!(
+            panel.quick.tile_disabled_ink,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED
+            )
+        );
+        assert_eq!(
+            panel.quick.tile_hover_on,
+            tokens::state_layer(
+                tokens::MATERIAL_PRIMARY_CONTAINER,
+                tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+                tokens::MATERIAL_STATE_HOVER
+            )
+        );
+        assert_eq!(
+            panel.quick.tile_hover_off,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER
+            )
+        );
+        assert!(panel.quick.tile_disable_unavailable);
+        assert!(!panel.quick.tile_detail_secondary);
+        assert!(panel.quick.tile_wifi_state_glyph);
+        assert_eq!(panel.quick.slider_row, tokens::M3E_SLIDER_ROW);
+        assert_eq!(panel.quick.battery_row, tokens::M3E_BATTERY_ROW);
+        assert_eq!(panel.quick.power_row, tokens::M3E_POWER_ROW);
+        assert_eq!(panel.quick.battery_fill, tokens::TRANSPARENT);
+        assert_eq!(panel.quick.battery_radius, 0.0);
+        assert_eq!(panel.quick.battery_padding, 0.0);
+        assert_eq!(panel.quick.battery_gap, tokens::M3E_PANEL_GAP);
+        assert_eq!(panel.quick.battery_icon, tokens::M3E_ICON);
+        assert_eq!(panel.quick.battery_charging_ink, tokens::MATERIAL_PRIMARY);
+        assert_eq!(
+            panel.quick.battery_unavailable_icon_ink,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED
+            )
+        );
+        assert_eq!(
+            panel.quick.battery_unavailable_text_ink,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED
+            )
+        );
+        assert_eq!(panel.quick.battery_text, tokens::M3E_LABEL_LARGE);
         assert_eq!(panel.jump.width, tokens::M3E_MENU_WIDTH);
         assert_eq!(panel.jump.width, 200.0);
         assert_eq!(panel.jump.radius, tokens::M3E_MENU_RADIUS);
@@ -2285,6 +2888,21 @@ mod tests {
         assert!(!panel.preview.caret, "Material draws no caret");
         assert_eq!(panel.preview.close, 32.0);
         assert_eq!(panel.preview.close_glyph, 24.0);
+        assert!(panel.preview.animated);
+        assert_eq!(
+            panel.preview.enter_motion,
+            Curve::Spring(tokens::M3E_EFFECTS_FAST)
+        );
+        assert_eq!(panel.preview.exit_motion, Curve::Instant);
+        assert!(panel.preview.exit_instant);
+        assert!(panel.jump.animated);
+        assert_eq!(panel.jump.enter_motion, tokens::M3E_MENU_ENTER);
+        assert_eq!(panel.jump.exit_motion, tokens::M3E_MENU_EXIT);
+        assert!(!panel.jump.exit_instant);
+        assert!(panel.bar_menu.animated);
+        assert_eq!(panel.bar_menu.enter_motion, tokens::M3E_MENU_ENTER);
+        assert_eq!(panel.bar_menu.exit_motion, tokens::M3E_MENU_EXIT);
+        assert!(!panel.bar_menu.exit_instant);
         assert_ne!(
             panel.field_text.family,
             tokens::BAR_CLOCK_TEXT.family,
@@ -2438,15 +3056,19 @@ mod tests {
 
     #[test]
     fn panel_grid_columns_follow_the_inner_width_thresholds() {
-        for panel in [PanelTokens::ios(), PanelTokens::material()] {
-            assert_eq!(panel.grid_columns, 6);
-            assert_eq!(panel.grid_columns(536.0), 6);
-            assert_eq!(panel.grid_columns(500.0), 6);
-            assert_eq!(panel.grid_columns(499.9), 4);
-            assert_eq!(panel.grid_columns(380.0), 4);
-            assert_eq!(panel.grid_columns(379.9), 3);
-            assert_eq!(panel.grid_columns(0.0), 3);
-        }
+        let ios = PanelTokens::ios();
+        assert_eq!(ios.grid_columns, 6);
+        assert_eq!(ios.grid_columns(536.0), 6);
+        assert_eq!(ios.grid_columns(500.0), 6);
+        assert_eq!(ios.grid_columns(499.9), 4);
+        assert_eq!(ios.grid_columns(380.0), 4);
+        assert_eq!(ios.grid_columns(379.9), 3);
+        assert_eq!(ios.grid_columns(0.0), 3);
+        let material = PanelTokens::material();
+        assert_eq!(material.grid_columns, 4);
+        assert_eq!(material.grid_columns(536.0), 4);
+        assert_eq!(material.grid_columns(380.0), 4);
+        assert_eq!(material.grid_columns(379.9), 3);
     }
 
     #[test]

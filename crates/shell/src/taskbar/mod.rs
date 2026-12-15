@@ -34,6 +34,7 @@ pub mod islands;
 #[cfg(test)]
 mod islands_tests;
 pub mod model;
+mod panels;
 pub mod scenes;
 mod search;
 mod start;

@@ -20,8 +20,8 @@ use super::geometry::{
     self, BarFrame, BarMetrics, ClusterLayout, ControlWidths, LayoutInput, MonitorFrame, Rect,
     Size, StateMetrics,
 };
-pub(super) use super::islands::panels::notice_banner;
-pub(super) use super::islands::popovers::context_menu;
+pub(super) use super::panels::context_menu;
+pub(super) use super::panels::notice_banner;
 use super::state::{Event, State, step as visibility_step};
 use super::{BarState, DockSize, ShellAction};
 
@@ -41,12 +41,9 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // while the keyboard holds focus. Rune's default ring is already
     // keyboard-only, so a pointer press focuses without ringing, and the 56 pt
     // slot hit boxes stay untouched. iOS keeps Rune's own default ring.
-    if state.theme == Theme::Material {
-        cx.focus_ring(
-            state.tokens().panel().focus_ring,
-            0.0,
-            tokens::MATERIAL_PRIMARY,
-        );
+    let panel = state.tokens().panel();
+    if let Some(color) = panel.focus_ring_color {
+        cx.focus_ring(panel.focus_ring, 0.0, color);
     }
     let bar = state.tokens().bar();
     // The iOS dock asks for Rune's per-element system material only when the
@@ -174,7 +171,9 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                 }),
         );
     }
-    if let Some(menu) = context_menu(state, &bar) {
+    if let Some(menu_state) = state.menu.as_ref()
+        && let Some(menu) = context_menu(state, &bar, &panel, menu_state.x, menu_state.y)
+    {
         root = root.child(menu);
     }
     root

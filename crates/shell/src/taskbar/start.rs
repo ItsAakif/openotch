@@ -10,13 +10,13 @@ use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::{
     Align, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
-use openotch_ui::theme::{BarTokens, PanelTokens};
+use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
 use openotch_ui::tokens;
 use openotch_ui::{icons, icons_ios};
 
 use super::BarState;
 use super::StartPage;
-use super::islands::panels::PanelRoom;
+use super::panels::PanelRoom;
 use super::view::{activate, app_label, entry};
 
 /// The Start panel body.
@@ -228,11 +228,6 @@ pub(super) struct StartPlan {
     pub height: f32,
 }
 
-/// The Recommended list's two columns.
-const RECENT_COLUMNS: usize = 2;
-/// The Recommended rows the Material Home shows before its more line.
-const RECENT_ROWS: usize = 2;
-
 /// The panel chrome above and below the Home body.
 fn home_chrome(panel: &PanelTokens) -> f32 {
     panel.padding * 2.0
@@ -252,7 +247,7 @@ fn home_body(
     recent_shown: usize,
     recent_more: usize,
 ) -> f32 {
-    let pinned_rows = pinned_shown.div_ceil(tokens::BAR_PANEL_GRID_COLUMNS);
+    let pinned_rows = pinned_shown.div_ceil(panel.grid_columns);
     let pinned_content = if pinned_shown == 0 && pinned_more == 0 {
         panel.empty
     } else if pinned_shown == 0 {
@@ -260,7 +255,7 @@ fn home_body(
     } else {
         pinned_rows as f32 * panel.grid_cell + pinned_rows.saturating_sub(1) as f32 * panel.grid_gap
     };
-    let recent_rows = recent_shown.div_ceil(RECENT_COLUMNS);
+    let recent_rows = recent_shown.div_ceil(panel.recent_columns);
     let recent_content = if recent_shown == 0 && recent_more == 0 {
         panel.empty
     } else if recent_shown == 0 {
@@ -290,7 +285,7 @@ fn home_body(
 /// The iOS Home body: every row drawn, exactly the measured content height.
 fn ios_home_body(panel: &PanelTokens, pinned: usize, recent: usize) -> f32 {
     let pinned_rows = pinned.div_ceil(tokens::BAR_PANEL_GRID_COLUMNS).max(1);
-    let recent_rows = recent.div_ceil(RECENT_COLUMNS).max(1);
+    let recent_rows = recent.div_ceil(panel.recent_columns).max(1);
     panel.section
         + panel.gap
         + pinned_rows as f32 * panel.grid_cell
@@ -317,35 +312,39 @@ pub(super) fn start_plan(
     // The panel floor is never relaxed, even on a display shorter than it; the
     // outer panel size still clamps the final height to the room.
     let max_height = room.height.max(panel.start_min_height);
-    if panel.rim > 0.0 {
-        let height = (home_chrome(panel) + ios_home_body(panel, pinned_count, recent_count))
-            .clamp(panel.start_min_height, max_height);
-        return StartPlan {
-            pinned_shown: pinned_count,
-            pinned_more: 0,
-            recent_shown: recent_count,
-            recent_more: 0,
-            height,
-        };
-    }
-    let pinned_shown = pinned_count.min(tokens::BAR_PANEL_GRID_COLUMNS);
-    let pinned_more = pinned_count - pinned_shown;
-    let mut recent_shown = recent_count.min(RECENT_COLUMNS * RECENT_ROWS);
-    let mut recent_more = recent_count - recent_shown;
-    let max_body = (max_height - home_chrome(panel)).max(0.0);
-    let mut body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
-    while body > max_body && recent_shown > 0 {
-        recent_shown = recent_shown.saturating_sub(RECENT_COLUMNS);
-        recent_more = recent_count - recent_shown;
-        body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
-    }
-    let height = (home_chrome(panel) + body).clamp(panel.start_min_height, max_height);
-    StartPlan {
-        pinned_shown,
-        pinned_more,
-        recent_shown,
-        recent_more,
-        height,
+    match panel.start_plan {
+        StartPlanKind::ShowAllThenClamp => {
+            let height = (home_chrome(panel) + ios_home_body(panel, pinned_count, recent_count))
+                .clamp(panel.start_min_height, max_height);
+            StartPlan {
+                pinned_shown: pinned_count,
+                pinned_more: 0,
+                recent_shown: recent_count,
+                recent_more: 0,
+                height,
+            }
+        }
+        StartPlanKind::CapToRoom => {
+            let pinned_shown = pinned_count.min(panel.grid_columns);
+            let pinned_more = pinned_count - pinned_shown;
+            let mut recent_shown = recent_count.min(panel.recent_columns * panel.recent_rows_max);
+            let mut recent_more = recent_count - recent_shown;
+            let max_body = (max_height - home_chrome(panel)).max(0.0);
+            let mut body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
+            while body > max_body && recent_shown > 0 {
+                recent_shown = recent_shown.saturating_sub(panel.recent_columns);
+                recent_more = recent_count - recent_shown;
+                body = home_body(panel, pinned_shown, pinned_more, recent_shown, recent_more);
+            }
+            let height = (home_chrome(panel) + body).clamp(panel.start_min_height, max_height);
+            StartPlan {
+                pinned_shown,
+                pinned_more,
+                recent_shown,
+                recent_more,
+                height,
+            }
+        }
     }
 }
 
@@ -376,7 +375,7 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
         if count == 0 {
             panel.empty
         } else {
-            let rows = count.div_ceil(RECENT_COLUMNS);
+            let rows = count.div_ceil(panel.recent_columns);
             rows as f32 * panel.row + rows.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
         }
     };

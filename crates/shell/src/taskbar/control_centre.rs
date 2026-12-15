@@ -17,8 +17,8 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::BarState;
-use super::islands::panels::PanelRoom;
-use super::islands::{panel_header, request_audio, request_brightness, request_radio};
+use super::islands::{request_audio, request_brightness, request_radio};
+use super::panels::{PanelRoom, panel_header};
 
 /// The control-centre body.
 ///
@@ -31,7 +31,6 @@ pub(super) fn control_centre(
     _room: PanelRoom,
 ) -> El {
     let panel = state.tokens().panel();
-    let flat = panel.rim <= 0.0;
     let tray = &state.tray;
     let wifi_on = tray.radios.wifi == Some(true);
     let bt_on = tray.radios.bluetooth == Some(true);
@@ -53,7 +52,7 @@ pub(super) fn control_centre(
     } else {
         0
     };
-    let wifi_glyph = if flat {
+    let wifi_glyph = if panel.quick.tile_wifi_state_glyph {
         if wifi_on {
             &icons_material::WIFI_FILLED
         } else {
@@ -117,7 +116,7 @@ pub(super) fn control_centre(
             col()
                 .w_full()
                 .gap(panel.gap)
-                .child(if flat {
+                .child(if panel.slider {
                     material_slider(
                         bar,
                         &panel,
@@ -148,18 +147,14 @@ pub(super) fn control_centre(
                         },
                     )
                 })
-                .child(if flat {
+                .child(if panel.slider {
                     material_brightness_slider(state, bar, &panel, panel_width)
                 } else {
                     brightness_slider(state, bar, panel_width)
                 }),
         )
-        .child(if flat {
-            material_battery_row(state, bar, &panel)
-        } else {
-            battery_strip(state, bar)
-        });
-    if flat {
+        .child(battery_row(state, bar, &panel));
+    if panel.quick.power_row > 0.0 {
         body = body.child(material_power_row(bar, &panel));
     }
     body
@@ -172,19 +167,7 @@ pub(super) fn control_centre(
 /// value is [`tokens::M3E_CONTROL_PANEL_HEIGHT`], which includes the documented
 /// power footer row. The result clamps to the room above the island anchor.
 pub(super) fn panel_height(panel: &PanelTokens, room: PanelRoom) -> f32 {
-    let flat = panel.rim <= 0.0;
-    let slider = if flat {
-        tokens::M3E_SLIDER_ROW
-    } else {
-        tokens::BAR_CONTROL_SLIDER_HEIGHT
-    };
-    let battery = if flat {
-        tokens::M3E_BATTERY_ROW
-    } else {
-        tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP
-    };
-    let power = if flat { tokens::M3E_POWER_ROW } else { 0.0 };
-    let sliders = slider * 2.0 + panel.gap;
+    let sliders = panel.quick.slider_row * 2.0 + panel.gap;
     let mut height = panel.padding * 2.0
         + panel.header
         + panel.gap
@@ -192,9 +175,9 @@ pub(super) fn panel_height(panel: &PanelTokens, room: PanelRoom) -> f32 {
         + panel.gap
         + sliders
         + panel.gap
-        + battery;
-    if power > 0.0 {
-        height += panel.gap + power;
+        + panel.quick.battery_row;
+    if panel.quick.power_row > 0.0 {
+        height += panel.gap + panel.quick.power_row;
     }
     height.min(room.height)
 }
@@ -208,22 +191,11 @@ fn disabled_ink(panel: &PanelTokens) -> openotch_ui::rune::Color {
     )
 }
 
-/// The fill of a disabled Material control: the low container at 12%.
-fn disabled_fill() -> openotch_ui::rune::Color {
-    tokens::state_layer(
-        tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-        tokens::MATERIAL_TEXT,
-        tokens::MATERIAL_STATE_DISABLED_CONTAINER,
-    )
-}
-
 /// One radio tile: glyph, title and state.
 ///
-/// The iOS tile keeps its accent wash and 36 pt circle. The Material tile is a
-/// flat tonal container with a 24 pt glyph, no border and no circle: an on tile
-/// is `primary-container` with `on-primary-container` ink, an off tile is
-/// `surface-container-high` with `on-surface-variant` ink, and an unknown radio
-/// is the 12% disabled container with 38% ink and no press.
+/// Every visual choice comes from the panel's quick tokens: the iOS tile keeps
+/// its accent wash and glyph circle, while the tonal tile is a flat tonal
+/// container with a bare glyph, its own disabled tones and no circle.
 #[allow(clippy::too_many_arguments)]
 fn tile(
     bar: &BarTokens,
@@ -236,25 +208,23 @@ fn tile(
     on: bool,
     command: RadioCommand,
 ) -> El {
-    let flat = panel.rim <= 0.0;
-    let disabled = flat && !available;
+    let quick = &panel.quick;
+    let disabled = quick.tile_disable_unavailable && !available;
+    let on_fill = quick
+        .tile_on_fill
+        .unwrap_or_else(|| bar.accent.alpha(quick.tile_on_wash_alpha));
     let fill = if disabled {
-        disabled_fill()
-    } else if on && flat {
-        tokens::MATERIAL_PRIMARY_CONTAINER
+        quick.tile_disabled_fill
     } else if on {
-        bar.accent.alpha(tokens::BAR_CONTROL_ON_WASH_ALPHA)
-    } else if flat {
-        tokens::MATERIAL_SURFACE_CONTAINER_HIGH
+        on_fill
     } else {
-        bar.segment
+        quick.tile_off_fill
     };
+    let on_ink = quick.tile_on_ink.unwrap_or(bar.accent);
     let ink = if disabled {
-        disabled_ink(panel)
-    } else if on && flat {
-        tokens::MATERIAL_ON_PRIMARY_CONTAINER
+        quick.tile_disabled_ink
     } else if on {
-        bar.accent
+        on_ink
     } else {
         bar.text_secondary
     };
@@ -266,38 +236,19 @@ fn tile(
         "turn on"
     };
     let label = format!("{title}: {action}");
-    let hover = if !flat {
-        bar.hover
-    } else if on {
-        tokens::state_layer(
-            tokens::MATERIAL_PRIMARY_CONTAINER,
-            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
-            tokens::MATERIAL_STATE_HOVER,
-        )
+    let hover = if on {
+        quick.tile_hover_on
     } else {
-        tokens::state_layer(
-            tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
-            tokens::MATERIAL_TEXT,
-            tokens::MATERIAL_STATE_HOVER,
-        )
-    };
-    let radius = if flat {
-        tokens::M3E_SHAPE_MD
-    } else {
-        tokens::BAR_CONTROL_TILE_RADIUS
+        quick.tile_hover_off
     };
     let mut body = row()
         .grow(1.0)
         .min_w(tokens::BAR_CONTROL_TILE_MIN_WIDTH)
         .h(panel.tile)
         .key(key)
-        .radius(radius)
+        .radius(quick.tile_radius)
         .fill(fill)
-        .px(if flat {
-            tokens::M3E_CONTROL_TILE_PAD
-        } else {
-            tokens::BAR_CONTROL_CIRCLE * 0.3
-        })
+        .px(quick.tile_padding)
         .gap(panel.gap)
         .items_center()
         .role("button")
@@ -313,25 +264,27 @@ fn tile(
             .press_motion(bar.press_motion, bar.press_motion)
             .on_press(move |s: &mut BarState| request_radio(s, command));
     }
-    if flat {
-        body = body.child(icon(glyph, tokens::M3E_ICON).color(ink));
-    } else {
+    if quick.tile_circle > 0.0 {
+        let circle_fill = if on {
+            bar.accent.alpha(quick.tile_circle_wash_alpha)
+        } else {
+            panel.state_hover
+        };
         body = body.child(
-            el().size(tokens::BAR_CONTROL_CIRCLE, tokens::BAR_CONTROL_CIRCLE)
-                .radius(tokens::BAR_CONTROL_CIRCLE / 2.0)
-                .fill(if on {
-                    bar.accent.alpha(tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA)
-                } else {
-                    bar.hover
-                })
+            el().size(quick.tile_circle, quick.tile_circle)
+                .radius(quick.tile_circle / 2.0)
+                .fill(circle_fill)
                 .center()
-                .child(icon(glyph, tokens::BAR_CONTROL_CIRCLE_GLYPH).color(if on {
-                    bar.accent
-                } else {
-                    bar.text_secondary
-                })),
+                .child(icon(glyph, quick.tile_glyph).color(ink)),
         );
+    } else {
+        body = body.child(icon(glyph, quick.tile_glyph).color(ink));
     }
+    let detail_ink = if quick.tile_detail_secondary {
+        bar.text_secondary
+    } else {
+        ink
+    };
     body.child(
         col()
             .grow(1.0)
@@ -341,7 +294,7 @@ fn tile(
             .child(
                 text(detail)
                     .font(panel.meta_text)
-                    .color(if flat { ink } else { bar.text_secondary })
+                    .color(detail_ink)
                     .truncate(),
             ),
     )
@@ -882,62 +835,33 @@ fn battery_value(state: &BarState) -> String {
     }
 }
 
-/// The iOS read-only battery strip.
-fn battery_strip(state: &BarState, bar: &BarTokens) -> El {
-    let snapshot = &state.tray.system.snapshot;
-    let charging = snapshot.charging == Some(true);
-    let value = battery_value(state);
-    row()
-        .w_full()
-        .h(tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP)
-        .key("control-battery")
-        .radius(tokens::BAR_PANEL_PADDING)
-        .fill(bar.segment)
-        .px(tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP)
-        .gap(tokens::BAR_PANEL_GAP)
-        .items_center()
-        .role("status")
-        .label(state.tray.battery_label())
-        .child(
-            icon(
-                if charging {
-                    &icons_material::BATTERY_CHARGING
-                } else {
-                    &icons_material::BATTERY
-                },
-                tokens::BAR_ISLAND_TRAY_GLYPH,
-            )
-            .color(if charging {
-                tokens::ACCENT_GREEN
-            } else {
-                bar.text_secondary
-            }),
-        )
-        .child(
-            text(String::from("Battery"))
-                .font(tokens::BAR_PANEL_TITLE_TEXT)
-                .color(bar.text)
-                .grow(1.0),
-        )
-        .child(
-            text(value)
-                .font(tokens::BAR_PANEL_TITLE_TEXT)
-                .color(bar.text),
-        )
-}
-
-/// The Material battery row: a 48 pt flat status line with honest ink.
-fn material_battery_row(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+/// The read-only battery row, in the iOS strip or tonal flat anatomy.
+fn battery_row(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+    let quick = &panel.quick;
     let snapshot = &state.tray.system.snapshot;
     let known = snapshot.battery_percent.is_some();
     let charging = snapshot.charging == Some(true);
     let value = battery_value(state);
-    let ink = if known { bar.text } else { disabled_ink(panel) };
+    let ink = if known {
+        bar.text
+    } else {
+        quick.battery_unavailable_text_ink
+    };
+    let icon_ink = if charging {
+        quick.battery_charging_ink
+    } else if known {
+        bar.text_secondary
+    } else {
+        quick.battery_unavailable_icon_ink
+    };
     row()
         .w_full()
-        .h(tokens::M3E_BATTERY_ROW)
+        .h(quick.battery_row)
         .key("control-battery")
-        .gap(panel.gap)
+        .radius(quick.battery_radius)
+        .fill(quick.battery_fill)
+        .px(quick.battery_padding)
+        .gap(quick.battery_gap)
         .items_center()
         .role("status")
         .label(state.tray.battery_label())
@@ -948,32 +872,26 @@ fn material_battery_row(state: &BarState, bar: &BarTokens, panel: &PanelTokens) 
                 } else {
                     &icons_material::BATTERY
                 },
-                tokens::M3E_ICON,
+                quick.battery_icon,
             )
-            .color(if charging {
-                tokens::MATERIAL_PRIMARY
-            } else if known {
-                bar.text_secondary
-            } else {
-                disabled_ink(panel)
-            }),
+            .color(icon_ink),
         )
         .child(
             text(String::from("Battery"))
-                .font(tokens::M3E_LABEL_LARGE)
+                .font(quick.battery_text)
                 .color(ink)
                 .grow(1.0),
         )
-        .child(text(value).font(tokens::M3E_LABEL_LARGE).color(ink))
+        .child(text(value).font(quick.battery_text).color(ink))
 }
 
 /// The Material power footer row: a 48 pt row that posts the honest notice.
 fn material_power_row(bar: &BarTokens, panel: &PanelTokens) -> El {
     row()
         .w_full()
-        .h(tokens::M3E_POWER_ROW)
+        .h(panel.quick.power_row)
         .key("control-power")
-        .radius(tokens::M3E_SHAPE_MD)
+        .radius(panel.row_radius)
         .gap(panel.gap)
         .items_center()
         .hit()
@@ -994,14 +912,14 @@ fn material_power_row(bar: &BarTokens, panel: &PanelTokens) -> El {
         .child(power_glyph(bar, panel))
         .child(
             text(String::from("Power"))
-                .font(tokens::M3E_LABEL_LARGE)
+                .font(panel.label_text)
                 .color(bar.text),
         )
 }
 
 /// A power ring with a stem and a gap at the top, on the panel surface.
 fn power_glyph(bar: &BarTokens, panel: &PanelTokens) -> El {
-    let glyph = tokens::M3E_ICON;
+    let glyph = panel.row_icon;
     let stroke = tokens::BAR_PANEL_POWER_STROKE;
     el().size(glyph, glyph)
         .child(

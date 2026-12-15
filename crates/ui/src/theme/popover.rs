@@ -6,8 +6,8 @@
 //! values exactly; Material reads the M3E menu and preview anatomy, which has
 //! no rim, shadow, caret or separator.
 
-use rune::Color;
 use rune::tok::TextStyle;
+use rune::{Color, Curve};
 
 use crate::tokens;
 
@@ -46,6 +46,15 @@ pub struct MenuTokens {
     pub surface: Option<Color>,
     /// Whether a hairline separates the header and the items.
     pub separators: bool,
+    /// Whether the menu animates its entrance and exit.
+    pub animated: bool,
+    /// Enter motion curve; used only when `animated` is true.
+    pub enter_motion: Curve,
+    /// Exit motion curve; used only when `animated` is true and the exit is
+    /// not instant.
+    pub exit_motion: Curve,
+    /// Whether leaving lands at once instead of using `exit_motion`.
+    pub exit_instant: bool,
 }
 
 impl MenuTokens {
@@ -69,6 +78,10 @@ impl MenuTokens {
             text: tokens::BAR_MENU_TEXT,
             surface: None,
             separators: true,
+            animated: false,
+            enter_motion: tokens::BAR_PANEL_ENTER,
+            exit_motion: tokens::BAR_PANEL_ENTER,
+            exit_instant: false,
         }
     }
 
@@ -92,6 +105,10 @@ impl MenuTokens {
             text: tokens::M3E_LABEL_LARGE,
             surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW),
             separators: false,
+            animated: true,
+            enter_motion: tokens::M3E_MENU_ENTER,
+            exit_motion: tokens::M3E_MENU_EXIT,
+            exit_instant: false,
         }
     }
 
@@ -115,6 +132,10 @@ impl MenuTokens {
             text: tokens::BAR_MENU_TEXT,
             surface: None,
             separators: false,
+            animated: false,
+            enter_motion: tokens::BAR_PANEL_ENTER,
+            exit_motion: tokens::BAR_PANEL_ENTER,
+            exit_instant: false,
         }
     }
 
@@ -138,6 +159,10 @@ impl MenuTokens {
             text: tokens::M3E_LABEL_LARGE,
             surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
             separators: false,
+            animated: true,
+            enter_motion: tokens::M3E_MENU_ENTER,
+            exit_motion: tokens::M3E_MENU_EXIT,
+            exit_instant: false,
         }
     }
 }
@@ -171,6 +196,15 @@ pub struct PreviewTokens {
     pub close: f32,
     /// Close glyph size.
     pub close_glyph: f32,
+    /// Whether the card animates its entrance and exit.
+    pub animated: bool,
+    /// Enter motion curve; used only when `animated` is true.
+    pub enter_motion: Curve,
+    /// Exit motion curve; used when `animated` is true and the exit is not
+    /// instant.
+    pub exit_motion: Curve,
+    /// Whether leaving lands at once instead of using `exit_motion`.
+    pub exit_instant: bool,
 }
 
 impl PreviewTokens {
@@ -191,6 +225,10 @@ impl PreviewTokens {
             caret: true,
             close: tokens::BAR_JUMP_GLYPH,
             close_glyph: tokens::BAR_JUMP_GLYPH,
+            animated: false,
+            enter_motion: tokens::BAR_PANEL_ENTER,
+            exit_motion: tokens::BAR_PANEL_ENTER,
+            exit_instant: false,
         }
     }
 
@@ -211,6 +249,10 @@ impl PreviewTokens {
             caret: false,
             close: tokens::M3E_PREVIEW_ROW,
             close_glyph: tokens::M3E_ICON,
+            animated: true,
+            enter_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
+            exit_motion: Curve::Instant,
+            exit_instant: true,
         }
     }
 }

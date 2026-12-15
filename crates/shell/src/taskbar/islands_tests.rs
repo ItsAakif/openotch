@@ -13,8 +13,8 @@ use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::Rect;
-use super::islands::panels::{PanelRoom, panel_display, panel_room};
 use super::model::{BarApps, BarTray, MenuState};
+use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
 use super::{BarState, StartPage, State};
 
 mod material_surfaces;
@@ -1537,6 +1537,78 @@ fn runtime_rooms_follow_the_adaptive_overlay_height() {
     }
     assert_eq!(tokens::M3E_PANEL_ROOM_MAX, 672.0);
     assert_eq!(tokens::BAR_PANEL_ROOM_MAX_IOS, 676.0);
+}
+
+#[test]
+fn host_places_start_at_inset_x() {
+    let display = Rect::new(0.0, 0.0, 960.0, 540.0);
+    let safe = panel_display(display);
+    let size = super::geometry::Size {
+        width: 560.0,
+        height: 400.0,
+    };
+    let host = PanelHost {
+        display,
+        anchor: Rect::new(8.0, 472.0, 300.0, 52.0),
+        inset_x: 54.0,
+    };
+    let placed = anchor_for_kind(FlyoutKind::Start, safe, size, &host);
+    assert_eq!(placed.x, 62.0, "Start places at anchor.x + inset_x");
+    assert_eq!(
+        placed.y,
+        472.0 - tokens::BAR_PANEL_ANCHOR_GAP - 400.0,
+        "Start sits one anchor gap above the plate"
+    );
+    assert_eq!((placed.width, placed.height), (560.0, 400.0));
+    let clamped = PanelHost {
+        anchor: Rect::new(900.0, 472.0, 10.0, 52.0),
+        ..host
+    };
+    let placed = anchor_for_kind(FlyoutKind::Start, safe, size, &clamped);
+    assert_eq!(
+        placed.x,
+        safe.right() - 560.0,
+        "Start clamps inside the safe display"
+    );
+    assert_eq!(placed.x + placed.width, safe.right());
+    let centered = PanelHost {
+        inset_x: 0.0,
+        ..host
+    };
+    let placed = anchor_for_kind(FlyoutKind::Start, safe, size, &centered);
+    assert_eq!(placed.x, 8.0, "zero inset keeps the plate's left edge");
+}
+
+#[test]
+fn nthing_sized_host_room_472_to_676() {
+    use openotch_ui::theme::{PanelStyle, PanelTokens, RimStyle};
+    let mut panel = PanelTokens::ios();
+    panel.style = PanelStyle::Hairline;
+    panel.rim_style = RimStyle::Solid;
+    for (overlay_h, expected) in [(540.0, 472.0), (720.0, 652.0), (744.0, 676.0)] {
+        let state = ios_many_pinned_start_state(overlay_h);
+        let display = Rect::new(0.0, 0.0, state.bar_width, overlay_h);
+        let host = PanelHost {
+            display,
+            anchor: Rect::new(
+                tokens::BAR_ISLAND_MARGIN,
+                overlay_h - tokens::BAR_ISLAND_MARGIN - tokens::BAR_ISLAND_HEIGHT,
+                300.0,
+                tokens::BAR_ISLAND_HEIGHT,
+            ),
+            inset_x: 0.0,
+        };
+        let safe = panel_display(display);
+        let room = panel_room(host.anchor, safe);
+        assert_eq!(room.height, expected, "room at {overlay_h}");
+        let (width, height) = panel_size(&state, &panel, FlyoutKind::Start, &host, room);
+        assert_eq!(width, panel.start_width.min(room.width));
+        assert_eq!(
+            height, expected,
+            "a tall Start fills the {expected} room at {overlay_h}"
+        );
+        assert!(height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
+    }
 }
 
 #[test]

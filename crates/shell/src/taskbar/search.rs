@@ -14,7 +14,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::BarState;
-use super::islands::panels::PanelRoom;
+use super::panels::PanelRoom;
 use super::view::{activate, app_label, entry};
 
 /// The search panel body.

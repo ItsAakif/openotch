@@ -1,0 +1,106 @@
+//! The shared panel host, shell and popovers.
+//!
+//! One host places and sizes every flyout panel above its anchor, paints the
+//! shell from panel tokens and builds the shared Start, Search, Quick Settings,
+//! notification, calendar and overflow bodies. The island view and later
+//! non-island themes call the same panel entry point.
+
+use openotch_ui::rune::{Align, El, el, row, text};
+use openotch_ui::theme::{BarTokens, PanelTokens};
+
+use super::flyout::{FlyoutEvent, FlyoutKind, step as flyout_step};
+use super::geometry::{Rect, Size};
+use super::{BarState, StartPage};
+
+mod centre;
+mod host;
+mod overflow;
+mod popovers;
+mod shell;
+
+pub(crate) use host::{
+    PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size,
+};
+pub(crate) use overflow::notice_banner;
+#[cfg(test)]
+pub(crate) use overflow::overflow_plan;
+pub(crate) use popovers::{context_menu, jump_menu, preview};
+
+/// The open flyout panel, placed above its host anchor.
+pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Option<El> {
+    let kind = state.flyout.kind()?;
+    let panel = state.tokens().panel();
+    let safe_display = panel_display(host.display);
+    let room = panel_room(host.anchor, safe_display);
+    let (width, height) = panel_size(state, &panel, kind, host, room);
+    let size = Size { width, height };
+    let placed = anchor_for_kind(kind, safe_display, size, host);
+    let body = match kind {
+        FlyoutKind::Start => super::start::start_panel(state, bar, room),
+        FlyoutKind::Spotlight => super::search::search_panel(state, bar, room),
+        FlyoutKind::QuickSettings => {
+            super::control_centre::control_centre(state, bar, size.width, room)
+        }
+        FlyoutKind::Notifications => centre::notifications_panel(state, bar, &panel, room),
+        FlyoutKind::Calendar => centre::calendar_panel(state, bar, &panel, room),
+        FlyoutKind::Overflow => overflow::overflow_panel(state, bar, &panel, host.anchor.width),
+        FlyoutKind::Clipboard => return None,
+    };
+    Some(shell::panel_shell(&panel, bar, placed, kind, body))
+}
+
+/// Open one of the panels, replacing any open flyout.
+///
+/// Opening Quick Settings asks the media worker for one fresh snapshot; no
+/// flyout arms a timer and the minute poll never refreshes media.
+pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
+    let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
+    state.flyout = next;
+    state.hovered = None;
+    state.menu = None;
+    state.start_focus = None;
+    if kind == FlyoutKind::Start {
+        state.start_page = StartPage::Home;
+    }
+    if kind == FlyoutKind::QuickSettings {
+        state.tray.request_media();
+    }
+}
+
+/// A panel header with an optional right-aligned meta line.
+pub(crate) fn panel_header(
+    bar: &BarTokens,
+    panel: &PanelTokens,
+    title: &str,
+    meta: Option<String>,
+) -> El {
+    let mut header = row()
+        .w_full()
+        .h(panel.header)
+        .items_center()
+        .gap(panel.gap)
+        .child(
+            text(title.to_owned())
+                .font(panel.title_text)
+                .color(bar.text),
+        );
+    if let Some(meta) = meta {
+        header = header.child(
+            text(meta)
+                .font(panel.meta_text)
+                .color(bar.text_secondary)
+                .grow(1.0)
+                .align(Align::End)
+                .truncate(),
+        );
+    }
+    header
+}
+
+/// A centred empty or error line inside a panel.
+pub(super) fn empty_note(bar: &BarTokens, panel: &PanelTokens, note: String) -> El {
+    el().w_full()
+        .h(panel.empty)
+        .center()
+        .child(text(note).font(panel.empty_text).color(bar.text_secondary))
+}

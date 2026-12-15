@@ -5,7 +5,7 @@ use openotch_platform::notifications::NotificationAccess;
 use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::tokens;
 
-use super::super::islands::panels::PanelRoom;
+use super::super::panels::PanelRoom;
 use super::*;
 
 /// A Material island state with a right-plate flyout open.
@@ -480,11 +480,11 @@ fn material_calendar_is_360_by_248_with_a_selected_pill() {
 fn material_overflow_sizes_to_whole_rows_and_reports_the_rest() {
     let panel_tokens = material_islands().tokens().panel();
     assert_eq!(
-        super::super::islands::panels::overflow_plan(4, &panel_tokens),
+        super::super::panels::overflow_plan(4, &panel_tokens),
         (4, 0)
     );
     assert_eq!(
-        super::super::islands::panels::overflow_plan(6, &panel_tokens),
+        super::super::panels::overflow_plan(6, &panel_tokens),
         (3, 3)
     );
 
