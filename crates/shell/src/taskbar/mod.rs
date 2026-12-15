@@ -14,6 +14,7 @@
 use std::sync::mpsc::{Sender, SyncSender};
 
 use openotch_platform::clock;
+use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
@@ -69,6 +70,8 @@ pub enum ShellAction {
     TaskManager,
     /// Settings > Personalization > Taskbar.
     TaskbarSettings,
+    /// Open Openotch's settings window through the host opener.
+    OpenSettings,
     /// The real Windows Quick Settings surface (Win+A): Wi-Fi, volume, battery.
     QuickSettings,
     /// The real Windows notification centre (Win+N): the clock and the bell.
@@ -182,6 +185,9 @@ pub struct BarState {
     /// The display name shown in Start's footer: the live `USERNAME` trimmed,
     /// or [`DEFAULT_USER_NAME`] for headless scenes and an empty environment.
     pub user_name: String,
+    /// Whether the host installed the settings opener for this live surface.
+    /// Headless scenes keep `false` and disable the gear.
+    pub settings_available: bool,
     /// Whether this surface owns the tray indicators and their workers. Only
     /// the primary display sets this, so a multi-display setup has one tray.
     pub is_primary: bool,
@@ -226,6 +232,7 @@ impl Default for BarState {
             bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
             display: String::new(),
             user_name: String::from(DEFAULT_USER_NAME),
+            settings_available: false,
             is_primary: true,
         }
     }
@@ -274,6 +281,55 @@ impl BarState {
         self.clock_ampm = clock::format_hm_ampm(hour, minute);
         self.clock_hhmm = packed;
         changed
+    }
+
+    /// Ask the power worker to perform one action.
+    ///
+    /// Returns `true` when the request reached the worker. With no attached
+    /// worker or a stopped worker, sets an honest notice and returns `false`.
+    pub fn send_power(&mut self, action: PowerAction) -> bool {
+        let notice = match &self.tray.power_tx {
+            Some(tx) if tx.send(action).is_ok() => return true,
+            Some(_) => "The power worker has stopped",
+            None => "Power actions are unavailable in this run",
+        };
+        let notice = String::from(notice);
+        self.tray.power_error = Some(notice.clone());
+        self.notice = Some(notice);
+        false
+    }
+
+    /// Apply one power worker result to the visible notice.
+    ///
+    /// A failure shows an action-specific honest notice. A success clears only
+    /// the notice this state set after a power failure, so an unrelated notice
+    /// from another feature is preserved. Returns whether the visible notice
+    /// changed.
+    pub fn apply_power_result(&mut self, result: PowerResult) -> bool {
+        match result.result {
+            Err(reason) => {
+                let notice = result.action.failure_notice(&reason);
+                if self.notice.as_deref() == Some(notice.as_str())
+                    && self.tray.power_error.as_deref() == Some(notice.as_str())
+                {
+                    return false;
+                }
+                self.tray.power_error = Some(notice.clone());
+                self.notice = Some(notice);
+                true
+            }
+            Ok(()) => {
+                let Some(power_notice) = self.tray.power_error.take() else {
+                    return false;
+                };
+                if self.notice.as_deref() == Some(power_notice.as_str()) {
+                    self.notice = None;
+                    true
+                } else {
+                    false
+                }
+            }
+        }
     }
 }
 

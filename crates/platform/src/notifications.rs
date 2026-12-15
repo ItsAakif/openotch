@@ -1,10 +1,12 @@
 //! Windows toast notifications for the Notifications tab.
 //!
 //! One worker thread initialises WinRT in the multithreaded apartment, obtains
-//! the current `UserNotificationListener`, requests access once and then answers
-//! each refresh with one snapshot. Only toast notifications are read:
-//! `GetNotificationsAsync(NotificationKinds::Toast)` is the single source. No
-//! notification database, file or network request is involved.
+//! the current `UserNotificationListener`, requests access once and then
+//! answers each command with one snapshot: refresh re-reads toasts, and clear
+//! all removes them through Windows and re-reads the remaining state. Only
+//! toast notifications are read: `GetNotificationsAsync(NotificationKinds::Toast)`
+//! is the single source. No notification database, file or network request is
+//! involved.
 //!
 //! Access is the first fact: an unpackaged desktop app is commonly
 //! `Unspecified` or `Denied`. In that case the snapshot carries the exact
@@ -70,6 +72,8 @@ const TOAST_GENERIC: &str = "ToastGeneric";
 pub enum NotificationCommand {
     /// Re-read the current toast notifications and send one snapshot.
     Refresh,
+    /// Clear every toast through Windows and send the resulting snapshot.
+    ClearAll,
 }
 
 /// The Windows notification-listener permission at one snapshot.
@@ -246,12 +250,15 @@ fn run(commands: Receiver<NotificationCommand>, snapshots: Sender<NotificationSn
     let mut access = AccessState::default();
     let mut icons = IconCache::default();
 
-    while let Ok(NotificationCommand::Refresh) = commands.recv() {
+    while let Ok(command) = commands.recv() {
         if listener.is_none() {
             listener = UserNotificationListener::Current().ok();
         }
         let snapshot = match listener.as_ref() {
-            Some(current) => read_snapshot(current, &mut access, &mut icons),
+            Some(current) => match command {
+                NotificationCommand::Refresh => read_snapshot(current, &mut access, &mut icons),
+                NotificationCommand::ClearAll => clear_snapshot(current, &mut access, &mut icons),
+            },
             None => NotificationSnapshot {
                 access: NotificationAccess::Unspecified,
                 items: Vec::new(),
@@ -320,12 +327,50 @@ fn read_snapshot(
 ) -> NotificationSnapshot {
     let status = access.refresh(listener);
     if status != NotificationAccess::Allowed {
-        return NotificationSnapshot {
-            access: status,
-            items: Vec::new(),
-            reason: access.reason.clone(),
-        };
+        return unavailable_snapshot(status, access.reason.clone());
     }
+    read_allowed_snapshot(listener, icons)
+}
+
+/// Clear every toast when the listener is allowed, then report the real state.
+fn clear_snapshot(
+    listener: &UserNotificationListener,
+    access: &mut AccessState,
+    icons: &mut IconCache,
+) -> NotificationSnapshot {
+    let status = access.refresh(listener);
+    if status != NotificationAccess::Allowed {
+        // An unavailable listener is reported exactly as a refresh would report
+        // it; clearing must never invent an empty list.
+        return unavailable_snapshot(status, access.reason.clone());
+    }
+    let clear = listener
+        .ClearNotifications()
+        .map_err(|error| error.to_string());
+    if let Err(error) = &clear {
+        eprintln!("openotch: could not clear notifications: {error}");
+    }
+    let snapshot = read_allowed_snapshot(listener, icons);
+    apply_clear_result(snapshot, clear)
+}
+
+/// The honest snapshot for a listener that cannot read notifications.
+fn unavailable_snapshot(
+    access: NotificationAccess,
+    reason: Option<String>,
+) -> NotificationSnapshot {
+    NotificationSnapshot {
+        access,
+        items: Vec::new(),
+        reason,
+    }
+}
+
+/// Read notifications for an allowed listener, or keep the read failure honest.
+fn read_allowed_snapshot(
+    listener: &UserNotificationListener,
+    icons: &mut IconCache,
+) -> NotificationSnapshot {
     match read_items(listener, icons) {
         Ok(items) => NotificationSnapshot {
             access: NotificationAccess::Allowed,
@@ -337,6 +382,34 @@ fn read_snapshot(
             items: Vec::new(),
             reason: Some(reason),
         },
+    }
+}
+
+/// Apply a clear result to a freshly read snapshot.
+///
+/// A denied or unspecified listener is returned unchanged: the worker never
+/// fabricates a cleared list for a listener it cannot use. For an allowed
+/// listener, success keeps the read snapshot's reason (cleared on a normal
+/// read), while a failed clear keeps the real re-read items and adds an honest
+/// reason the UI can show. Pure so the success, failure and denied cases are
+/// unit-tested without Windows.
+fn apply_clear_result(
+    mut snapshot: NotificationSnapshot,
+    clear: Result<(), String>,
+) -> NotificationSnapshot {
+    if snapshot.access != NotificationAccess::Allowed {
+        return snapshot;
+    }
+    match clear {
+        Ok(()) => snapshot,
+        Err(reason) => {
+            let clear_reason = format!("Could not clear notifications: {reason}");
+            snapshot.reason = Some(match snapshot.reason.take() {
+                Some(read_reason) => format!("{clear_reason}; {read_reason}"),
+                None => clear_reason,
+            });
+            snapshot
+        }
     }
 }
 
@@ -789,6 +862,74 @@ mod tests {
             NotificationError::Runtime(String::from("blocked"))
                 .to_string()
                 .contains("blocked")
+        );
+    }
+
+    #[test]
+    fn clear_result_reports_failure_and_keeps_denied_snapshots_unchanged() {
+        let denied = NotificationSnapshot {
+            access: NotificationAccess::Denied,
+            items: Vec::new(),
+            reason: NotificationAccess::Denied.reason(),
+        };
+        assert_eq!(
+            apply_clear_result(denied.clone(), Ok(())),
+            denied,
+            "a denied listener is never faked empty by a clear"
+        );
+        assert_eq!(
+            apply_clear_result(denied.clone(), Err(String::from("no access"))),
+            denied,
+            "a denied listener keeps the same honest reason"
+        );
+        let unspecified = NotificationSnapshot::empty();
+        assert_eq!(
+            apply_clear_result(unspecified.clone(), Ok(())),
+            unspecified,
+            "an unspecified listener keeps its snapshot"
+        );
+
+        let allowed = NotificationSnapshot {
+            access: NotificationAccess::Allowed,
+            items: vec![item(7, 120)],
+            reason: None,
+        };
+        let failed = apply_clear_result(allowed.clone(), Err(String::from("access denied")));
+        assert_eq!(
+            failed.items, allowed.items,
+            "a failed clear keeps the real re-read items"
+        );
+        assert_eq!(
+            failed.reason.as_deref(),
+            Some("Could not clear notifications: access denied")
+        );
+
+        let read_failed = NotificationSnapshot {
+            access: NotificationAccess::Allowed,
+            items: Vec::new(),
+            reason: Some(String::from("listing failed")),
+        };
+        let combined = apply_clear_result(read_failed, Err(String::from("access denied")));
+        let reason = combined.reason.as_deref().unwrap_or_default();
+        assert!(reason.contains("Could not clear notifications: access denied"));
+        assert!(reason.contains("listing failed"));
+    }
+
+    #[test]
+    fn clear_success_leaves_no_clear_reason() {
+        let cleared = NotificationSnapshot {
+            access: NotificationAccess::Allowed,
+            items: Vec::new(),
+            reason: None,
+        };
+        let success = apply_clear_result(cleared, Ok(()));
+        assert_eq!(success.access, NotificationAccess::Allowed);
+        assert!(success.items.is_empty());
+        assert!(success.reason.is_none(), "success clears the reason");
+        assert_ne!(
+            NotificationCommand::Refresh,
+            NotificationCommand::ClearAll,
+            "clear all is a distinct command"
         );
     }
 }

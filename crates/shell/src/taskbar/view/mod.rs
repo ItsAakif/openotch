@@ -584,6 +584,7 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::SearchText(_) => "bar-search-field",
         ShellAction::TaskManager => "bar-menu-taskmgr",
         ShellAction::TaskbarSettings => "bar-menu-taskbar",
+        ShellAction::OpenSettings => "bar-settings",
         ShellAction::QuickSettings => "bar-quick-settings",
         ShellAction::NotificationCenter => "bar-notifications-centre",
         ShellAction::HiddenIcons => "bar-hidden-icons",

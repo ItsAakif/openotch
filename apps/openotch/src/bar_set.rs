@@ -2,9 +2,11 @@
 //!
 //! One overlay exists per connected display when `taskbar_all_displays` is on;
 //! otherwise the preferred notch display owns the only surface. The app roster,
-//! the native shell worker and the audio, radio, notification, brightness and
-//! media workers are created once and fanned out to every surface. Only the
-//! primary surface draws the tray indicators and carries their command channels.
+//! the native shell worker and the audio, radio, notification, brightness,
+//! media and power workers are created once and fanned out to every surface.
+//! Only the primary surface draws the tray indicators and carries their command
+//! channels. A bar settings request only sets a thread-safe flag and wakes the
+//! overlay so the UI poll opens the host settings window on the UI thread.
 //!
 //! The set reconciles from the display list the event loop hands to
 //! `App::on_displays`: a removed display's overlay closes, a new one opens and a
@@ -12,6 +14,7 @@
 //! or re-enumerates the desktop for reconciliation.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -21,6 +24,7 @@ use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationCommand, NotificationService, NotificationSnapshot,
 };
+use openotch_platform::power::{PowerAction, PowerResult, PowerService};
 use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
 use openotch_platform::taskbar::{self, AppsCommand, AppsEvent, AppsSnapshot};
 use openotch_shell::config::{BarMode, DockSize, TaskbarLayout};
@@ -29,7 +33,7 @@ use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
 use openotch_ui::rune::{
     AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, WindowBackdrop,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, WindowBackdrop,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -258,12 +262,13 @@ pub(crate) struct BarWorkers {
     pub(crate) notifications_tx: Option<Sender<NotificationCommand>>,
     pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
     pub(crate) media_tx: Option<Sender<MediaCommand>>,
+    pub(crate) power_tx: Option<Sender<PowerAction>>,
 }
 
 impl BarWorkers {
     fn start(surfaces: Arc<Mutex<Vec<SurfaceEntry>>>, roster: Arc<Mutex<AppsSnapshot>>) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
-        spawn_shell_worker(shell_rx);
+        spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -355,6 +360,23 @@ impl BarWorkers {
                 },
             );
         }
+        let (power_tx, power_rx) = match PowerService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar power worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(results) = power_rx {
+            spawn_tray_fanout(
+                "openotch-bar-power",
+                results,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, result: PowerResult| {
+                    state.apply_power_result(result);
+                },
+            );
+        }
         Self {
             apps_tx,
             shell_tx,
@@ -363,6 +385,7 @@ impl BarWorkers {
             notifications_tx,
             brightness_tx,
             media_tx,
+            power_tx,
         }
     }
 }
@@ -478,7 +501,7 @@ impl LiveBarSet {
                     OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
                         .options(options)
                         .release_gpu_when_hidden()
-                        .poll(bar::poll);
+                        .poll(bar_poll);
                 if prefs.acrylic {
                     configured = configured.window_backdrop(WindowBackdrop::Acrylic);
                 }
@@ -641,6 +664,60 @@ impl LiveBarSet {
     }
 }
 
+/// A one-shot thread-safe request to open the settings window.
+#[derive(Default)]
+struct PendingSettings(AtomicBool);
+
+impl PendingSettings {
+    /// Create an empty request flag.
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    /// Mark one settings request pending from any thread.
+    fn request(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Drain the pending request on the UI thread.
+    fn take(&self) -> bool {
+        self.0.swap(false, Ordering::AcqRel)
+    }
+}
+
+/// Set by the shell worker and drained by the live bar poll on the UI thread.
+static SETTINGS_REQUEST: PendingSettings = PendingSettings::new();
+
+/// The live bar poll: the shell's poll plus the queued settings-open request.
+///
+/// The overlay poll runs on the UI thread, so draining the request here is
+/// where the host's settings window may be created. A fallback notice redraws
+/// the bar; a clean open leaves the bar state untouched.
+fn bar_poll(state: &mut bar::BarState, t: f64, tx: &mut Tx) -> bool {
+    let mut changed = bar::poll(state, t, tx);
+    if SETTINGS_REQUEST.take() {
+        changed |= crate::open_settings_from_ui(state);
+    }
+    changed
+}
+
+/// Signal a pending settings request and wake every bar poll to drain it.
+///
+/// `OverlayHandle::update` marks the overlay dirty even when the state closure
+/// changes nothing, so the next UI frame runs the bar poll. Every surface is
+/// woken because a single-surface bar can live on a non-primary display; with
+/// no surface open there is nothing to show, so no stale request is left.
+fn wake_settings_poll(surfaces: &Mutex<Vec<SurfaceEntry>>) {
+    let entries = lock(surfaces);
+    if entries.is_empty() {
+        return;
+    }
+    SETTINGS_REQUEST.request();
+    for entry in entries.iter() {
+        entry.surface.update_state(Box::new(|_state| {}));
+    }
+}
+
 /// Build the initial state for one surface; icon upload happens on the UI
 /// thread inside the overlay's build closure.
 fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::BarState {
@@ -662,6 +739,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         acrylic: prefs.acrylic,
         display: spec.name.clone(),
         user_name: live_user_name(),
+        settings_available: crate::settings_available(),
         is_primary: spec.primary,
         islands: prefs.islands,
         edge_inset: edge_inset(prefs.resolved, prefs.islands),
@@ -680,6 +758,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             notifications_tx: workers.notifications_tx.clone(),
             brightness_tx: workers.brightness_tx.clone(),
             media_tx: workers.media_tx.clone(),
+            power_tx: workers.power_tx.clone(),
             ..bar::BarTray::default()
         };
     }
@@ -710,6 +789,7 @@ fn apply_surface(
     state.acrylic = prefs.acrylic;
     state.display.clone_from(&spec.name);
     state.user_name = live_user_name();
+    state.settings_available = crate::settings_available();
     state.is_primary = spec.primary;
     state.islands = prefs.islands;
     state.bar_width = spec.width;
@@ -723,6 +803,7 @@ fn apply_surface(
         state.tray.notifications_tx = workers.notifications_tx.clone();
         state.tray.brightness_tx = workers.brightness_tx.clone();
         state.tray.media_tx = workers.media_tx.clone();
+        state.tray.power_tx = workers.power_tx.clone();
     } else {
         state.tray = bar::BarTray::default();
     }
@@ -794,12 +875,22 @@ fn spawn_tray_fanout<T, F>(
 }
 
 /// Run Start, Search and the context-menu actions on one worker.
-fn spawn_shell_worker(actions: Receiver<bar::ShellAction>) {
+fn spawn_shell_worker(
+    actions: Receiver<bar::ShellAction>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+) {
     let spawned = std::thread::Builder::new()
         .name(String::from("openotch-bar-shell"))
         .spawn(move || {
             for action in actions {
                 let result: Result<(), String> = match action {
+                    bar::ShellAction::OpenSettings => {
+                        // The worker never creates a window: it sets the
+                        // thread-safe request and wakes the overlays so the UI
+                        // poll opens the host opener on the UI thread.
+                        wake_settings_poll(&surfaces);
+                        Ok(())
+                    }
                     bar::ShellAction::Start => {
                         taskbar::open_start_menu().map_err(|error| error.to_string())
                     }
@@ -1281,6 +1372,7 @@ mod tests {
             notifications_tx: None,
             brightness_tx: None,
             media_tx: Some(media_tx),
+            power_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("\\\\.\\display1"),
@@ -1346,6 +1438,78 @@ mod tests {
             factory.created.load(Ordering::SeqCst),
             2,
             "one initial surface and one added when all displays turned on"
+        );
+    }
+
+    #[test]
+    fn power_tx_and_settings_availability_follow_the_primary_surface() {
+        let (apps_tx, _apps_rx) = mpsc::sync_channel(1);
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (power_tx, power_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: Some(apps_tx),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            power_tx: Some(power_tx),
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let secondary = SurfaceSpec {
+            name: String::from("secondary"),
+            primary: false,
+            ..primary.clone()
+        };
+        let mut primary_state = state_for(&primary, &workers, prefs());
+        let mut secondary_state = state_for(&secondary, &workers, prefs());
+        assert!(primary_state.tray.power_available());
+        assert!(!secondary_state.tray.power_available());
+        assert!(!primary_state.settings_available);
+        assert!(!secondary_state.settings_available);
+        assert!(primary_state.send_power(PowerAction::Lock));
+        assert_eq!(power_rx.try_recv(), Ok(PowerAction::Lock));
+        apply_surface(&mut secondary_state, prefs(), &primary, &workers);
+        assert!(secondary_state.tray.power_available());
+        apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
+        assert!(secondary_state.tray.power_tx.is_none());
+    }
+
+    #[test]
+    fn pending_settings_request_drains_once_for_the_ui_poll() {
+        let pending = PendingSettings::default();
+        assert!(!pending.take());
+        pending.request();
+        pending.request();
+        assert!(pending.take(), "queued requests drain together");
+        assert!(!pending.take(), "the poll drains the flag exactly once");
+    }
+
+    #[test]
+    fn opening_settings_without_an_opener_sets_an_honest_notice() {
+        let mut state = bar::BarState::default();
+        assert!(
+            !crate::settings_available(),
+            "the test process installs no live settings opener"
+        );
+        assert!(!state.settings_available);
+        assert!(crate::open_settings_from_ui(&mut state));
+        assert_eq!(
+            state.notice.as_deref(),
+            Some("Settings are unavailable in this run")
+        );
+        assert!(
+            !crate::open_settings_from_ui(&mut state),
+            "the same notice changes nothing"
         );
     }
 }

@@ -11,7 +11,9 @@
 //! name and injects the volume media keys; the pure calendar module builds the
 //! six-week month grid from the clock's structured local date; the
 //! brightness service reads and writes the primary display's DDC/CI brightness; the
-//! radio service reads and toggles the Wi-Fi and Bluetooth radios; the
+//! radio service reads and toggles the Wi-Fi and Bluetooth radios; the power
+//! worker performs lock, sleep, restart and shut down on request and reports
+//! failures honestly; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
@@ -39,6 +41,7 @@ pub mod instance;
 pub mod media;
 pub mod notifications;
 pub mod paths;
+pub mod power;
 pub mod radios;
 pub mod startup;
 pub mod store;

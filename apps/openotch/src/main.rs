@@ -939,6 +939,31 @@ impl SettingsOpener {
     }
 }
 
+/// Whether the host installed the settings opener that live bar surfaces use.
+pub(crate) fn settings_available() -> bool {
+    SETTINGS_OPENER.get().is_some()
+}
+
+/// Open the settings window from a UI-thread request, or record an honest
+/// fallback notice when no opener is installed.
+///
+/// The bar's live poll calls this on the UI thread after the shell worker has
+/// only set a pending flag. Returns whether the visible bar notice changed;
+/// opening the settings window itself does not change bar state.
+pub(crate) fn open_settings_from_ui(state: &mut bar::BarState) -> bool {
+    if let Some(opener) = SETTINGS_OPENER.get() {
+        opener.show();
+        return false;
+    }
+    eprintln!("openotch: settings opener unavailable; the settings window was not opened");
+    let notice = String::from("Settings are unavailable in this run");
+    if state.notice.as_deref() == Some(notice.as_str()) {
+        return false;
+    }
+    state.notice = Some(notice);
+    true
+}
+
 /// The shell's poll plus the live-only lazy settings window.
 ///
 /// The panel's Settings gear reads `NotchState::settings_window` and does
@@ -1367,16 +1392,13 @@ fn live_window(
     } else {
         openotch_shell::config::BarMode::Off
     };
-    if startup_mode != openotch_shell::config::BarMode::Off
-        && let Err(reason) = taskbar.set_mode(startup_mode)
-    {
-        eprintln!("openotch: {reason}");
-    }
 
     // The separate settings window is created on first request - a tray click,
-    // the panel's gear or the live-only `--settings` flag - so startup holds
-    // no hidden window and no second GPU surface. It keeps OS chrome and focus:
-    // it is not an overlay and never click-through.
+    // the panel's gear, the bar's gear or the live-only `--settings` flag - so
+    // startup holds no hidden window and no second GPU surface. It keeps OS
+    // chrome and focus: it is not an overlay and never click-through. Install
+    // the opener before the bar surfaces are created so their gear knows the
+    // host can open it.
     let ((_, _), (work_w, work_h)) = display.work_area();
     let scale = if display.scale > 0.0 {
         display.scale as f32
@@ -1404,8 +1426,18 @@ fn live_window(
         handle: Mutex::new(None),
     });
 
+    // The panel's gear is filled by `poll` once the panel first opens; bar
+    // surfaces read whether this opener is installed before they are created.
+    let _ = SETTINGS_OPENER.set(Arc::clone(&opener));
+
     if open_settings {
         opener.show();
+    }
+
+    if startup_mode != openotch_shell::config::BarMode::Off
+        && let Err(reason) = taskbar.set_mode(startup_mode)
+    {
+        eprintln!("openotch: {reason}");
     }
 
     // Live-only shell integration: the tray icon, its Settings item and the
@@ -1417,8 +1449,6 @@ fn live_window(
         clipboard_count,
         Some(taskbar as Arc<dyn TaskbarWriter>),
     );
-    // The panel's gear is filled by `poll` once the panel first opens.
-    let _ = SETTINGS_OPENER.set(opener);
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

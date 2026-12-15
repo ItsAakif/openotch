@@ -12,6 +12,7 @@ use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationItem, NotificationSnapshot,
 };
+use openotch_platform::power::PowerAction;
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_platform::system::SystemSnapshot;
 use openotch_platform::taskbar::{AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, IconImage};
@@ -450,6 +451,9 @@ pub struct BarTray {
     pub notifications: NotificationSnapshot,
     /// Now-playing track and transport state.
     pub media: MediaSnapshot,
+    /// The last power failure notice shown, kept so a later success clears only
+    /// its own notice and never clobbers an unrelated one.
+    pub power_error: Option<String>,
     /// Requests an audio refresh while the bar is visible.
     pub audio_tx: Option<Sender<AudioCommand>>,
     /// Requests a radio refresh while the bar is visible.
@@ -460,6 +464,8 @@ pub struct BarTray {
     pub brightness_tx: Option<Sender<BrightnessCommand>>,
     /// Requests a media refresh or transport change.
     pub media_tx: Option<Sender<MediaCommand>>,
+    /// Requests a system power action.
+    pub power_tx: Option<Sender<PowerAction>>,
     /// Whether this showing has already asked the workers once.
     pub requested: bool,
 }
@@ -473,22 +479,26 @@ impl Default for BarTray {
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             media: MediaSnapshot::empty(),
+            power_error: None,
             audio_tx: None,
             radios_tx: None,
             notifications_tx: None,
             brightness_tx: None,
             media_tx: None,
+            power_tx: None,
             requested: false,
         }
     }
 }
 
 impl BarTray {
-    /// Ask every live tray worker except media once and sample the machine.
+    /// Ask the audio, radio, notification and brightness workers once and
+    /// sample the machine.
     ///
     /// Media is refreshed through [`Self::request_media`] when Quick Settings
-    /// opens, not by this minute poll. Returns whether the synchronous battery
-    /// sample changed a visible value; worker snapshots wake the view
+    /// opens, not by this minute poll; power actions are sent on demand through
+    /// the power channel and have no refresh. Returns whether the synchronous
+    /// battery sample changed a visible value; worker snapshots wake the view
     /// themselves. A stopped worker leaves the loud state at its honest
     /// unavailable value.
     pub fn request_refresh(&mut self) -> bool {
@@ -551,6 +561,34 @@ impl BarTray {
         };
         if tx.send(command).is_err() {
             self.media = MediaSnapshot::empty();
+            return false;
+        }
+        true
+    }
+
+    /// Whether a power worker channel is attached to this tray.
+    ///
+    /// Headless scenes and secondary displays have no channel, so the power
+    /// menu draws its disabled reason. A present channel does not promise the
+    /// worker is still alive; a failed send sets an honest notice.
+    #[must_use]
+    pub fn power_available(&self) -> bool {
+        self.power_tx.is_some()
+    }
+
+    /// Ask the notification worker to clear every toast and send a fresh snapshot.
+    ///
+    /// Returns `true` when the request reached the worker. With no worker
+    /// attached it returns `false` and changes nothing; a stopped worker resets
+    /// the snapshot to the honest empty value and returns `false`. The worker's
+    /// next snapshot reports the remaining rows or an honest failure reason, so
+    /// F8/F11 call this from the Clear all button while items and a sender exist.
+    pub fn clear_notifications(&mut self) -> bool {
+        let Some(tx) = &self.notifications_tx else {
+            return false;
+        };
+        if tx.send(NotificationCommand::ClearAll).is_err() {
+            self.notifications = NotificationSnapshot::empty();
             return false;
         }
         true

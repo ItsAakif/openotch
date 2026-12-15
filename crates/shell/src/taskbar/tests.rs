@@ -3,6 +3,8 @@
 use std::sync::mpsc;
 
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
+use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{ElementInfo, Env, Runtime, WindowBackdrop};
 use openotch_ui::theme::{Theme, ThemeTokens};
@@ -1084,4 +1086,107 @@ fn tray_and_clock_targets_request_the_real_windows_surfaces() {
         press(&mut rt, key);
         assert_eq!(rx.try_recv(), Ok(action), "{key} must open its surface");
     }
+}
+
+#[test]
+fn send_power_reports_missing_and_stopped_workers_and_forwards_actions() {
+    let mut state = bar(Theme::Ios);
+    assert!(!state.tray.power_available());
+    assert!(!state.send_power(PowerAction::Lock));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Power actions are unavailable in this run")
+    );
+    let (tx, rx) = mpsc::channel();
+    state.notice = None;
+    state.tray.power_tx = Some(tx);
+    assert!(state.tray.power_available());
+    assert!(state.send_power(PowerAction::Sleep));
+    assert_eq!(rx.try_recv(), Ok(PowerAction::Sleep));
+    assert_eq!(state.notice, None);
+    drop(rx);
+    assert!(!state.send_power(PowerAction::Restart));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("The power worker has stopped")
+    );
+}
+
+#[test]
+fn power_results_show_failures_and_only_clear_the_power_notice() {
+    let mut state = bar(Theme::Ios);
+    assert!(state.apply_power_result(PowerResult {
+        action: PowerAction::Restart,
+        result: Err(String::from("access denied")),
+    }));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Could not restart this PC: access denied")
+    );
+    assert!(
+        !state.apply_power_result(PowerResult {
+            action: PowerAction::Restart,
+            result: Err(String::from("access denied")),
+        }),
+        "the same notice changes nothing"
+    );
+    state.notice = Some(String::from("Clipboard copied"));
+    assert!(
+        !state.apply_power_result(PowerResult {
+            action: PowerAction::Restart,
+            result: Ok(()),
+        }),
+        "a success never clears an unrelated notice"
+    );
+    assert_eq!(state.notice.as_deref(), Some("Clipboard copied"));
+    assert!(state.apply_power_result(PowerResult {
+        action: PowerAction::Shutdown,
+        result: Err(String::from("denied")),
+    }));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Could not shut down this PC: denied")
+    );
+    assert!(state.apply_power_result(PowerResult {
+        action: PowerAction::Shutdown,
+        result: Ok(()),
+    }));
+    assert_eq!(state.notice, None);
+    assert!(!state.apply_power_result(PowerResult {
+        action: PowerAction::Lock,
+        result: Ok(()),
+    }));
+}
+
+#[test]
+fn clear_notifications_sends_clear_all_and_handles_missing_or_stopped_workers() {
+    let mut tray = BarTray::fixture();
+    let before = tray.notifications.clone();
+    assert!(!tray.clear_notifications(), "no worker attached");
+    assert_eq!(
+        tray.notifications, before,
+        "a missing worker changes nothing"
+    );
+    let (tx, rx) = mpsc::channel();
+    tray.notifications_tx = Some(tx);
+    assert!(tray.clear_notifications());
+    assert_eq!(rx.try_recv(), Ok(NotificationCommand::ClearAll));
+    drop(rx);
+    assert!(!tray.clear_notifications(), "stopped worker");
+    assert_eq!(tray.notifications, NotificationSnapshot::empty());
+}
+
+#[test]
+fn open_settings_maps_to_the_bar_command_and_headless_settings_stay_unavailable() {
+    assert!(!BarState::default().settings_available);
+    assert!(!bar(Theme::Ios).settings_available);
+    assert_eq!(
+        super::view::shell_key(&ShellAction::OpenSettings),
+        "bar-settings"
+    );
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Ios);
+    state.shell_tx = Some(tx);
+    super::view::request_shell(&mut state, ShellAction::OpenSettings);
+    assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
 }
