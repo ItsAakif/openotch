@@ -138,6 +138,30 @@ pub static PLUS_ICON: Icon = icon("openotch-ios-plus", PLUS);
 pub static DOWNLOAD_ICON: Icon = icon("openotch-ios-download", DOWNLOAD);
 /// The panel scroll affordance chevron; the up button rotates it 180 degrees.
 pub static CHEVRON_DOWN_ICON: Icon = icon("openotch-ios-chevron-down", CHEVRON_DOWN);
+/// The Start footer and power-menu power glyph.
+pub static POWER_ICON: Icon = crate::icons::POWER;
+/// The power-menu lock glyph.
+pub static LOCK_ICON: Icon = crate::icons::LOCK;
+/// The power-menu sleep glyph.
+pub static SLEEP_ICON: Icon = crate::icons::SLEEP;
+/// The power-menu restart glyph.
+pub static RESTART_ICON: Icon = crate::icons::RESTART;
+/// The power-menu shut-down glyph.
+pub static SHUTDOWN_ICON: Icon = crate::icons::SHUTDOWN;
+/// Navigation: a left-pointing chevron.
+pub static CHEVRON_LEFT_ICON: Icon = crate::icons::CHEVRON_LEFT;
+/// Navigation: a right-pointing chevron.
+pub static CHEVRON_RIGHT_ICON: Icon = crate::icons::CHEVRON_RIGHT;
+/// The account fallback glyph.
+pub static USER_ICON: Icon = crate::icons::USER;
+/// Airplane mode.
+pub static AIRPLANE_ICON: Icon = crate::icons::AIRPLANE;
+/// Cast.
+pub static CAST_ICON: Icon = crate::icons::CAST;
+/// Accessibility.
+pub static ACCESSIBILITY_ICON: Icon = crate::icons::ACCESSIBILITY;
+/// A recent file.
+pub static FILE_ICON: Icon = crate::icons::FILE;
 
 #[cfg(test)]
 mod tests {

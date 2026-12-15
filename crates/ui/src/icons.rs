@@ -197,3 +197,127 @@ pub const NOTIFICATIONS: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 3.2 1 4.8 1.8 5.7.3.35.06.8-.35.8H5.05c-.41 0-.65-.45-.35-.8C5.5 14.8 6.5 13.2 6.5 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
 };
+
+/// Power: a broken ring with a vertical stem.
+pub const POWER: Icon = Icon {
+    name: "openotch-power",
+    view: 24.0,
+    body: r#"<path d="M7.05 6.46A7.5 7.5 0 1 0 16.95 6.46" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.5V9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Lock: a padlock with a rounded body and keyhole.
+pub const LOCK: Icon = Icon {
+    name: "openotch-lock",
+    view: 24.0,
+    body: r#"<rect x="5.5" y="10.5" width="13" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="15" r="1.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 16.3v1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Sleep: a crescent moon.
+pub const SLEEP: Icon = Icon {
+    name: "openotch-sleep",
+    view: 24.0,
+    body: r#"<path d="M19.4 14.2A8.2 8.2 0 1 1 9.8 4.8a7 7 0 0 0 9.6 9.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Restart: a circular arrow with a corner arrowhead.
+pub const RESTART: Icon = Icon {
+    name: "openotch-restart",
+    view: 24.0,
+    body: r#"<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 6.7h3.7V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Shut down: a power ring with a long stem.
+pub const SHUTDOWN: Icon = Icon {
+    name: "openotch-shutdown",
+    view: 24.0,
+    body: r#"<path d="M8.2 5.4A8 8 0 1 0 15.8 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3v8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Navigation: a left-pointing chevron.
+pub const CHEVRON_LEFT: Icon = Icon {
+    name: "openotch-chevron-left",
+    view: 24.0,
+    body: r#"<path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Navigation: a right-pointing chevron.
+pub const CHEVRON_RIGHT: Icon = Icon {
+    name: "openotch-chevron-right",
+    view: 24.0,
+    body: r#"<path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Account: a head and shoulders outline.
+pub const USER: Icon = Icon {
+    name: "openotch-user",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 19.5c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// Airplane mode: a top-down airplane outline.
+pub const AIRPLANE: Icon = Icon {
+    name: "openotch-airplane",
+    view: 24.0,
+    body: r#"<path d="M12 2.5L13.5 4.5V9.2L20.5 12.8V14.6L13.5 13V16.8L15.8 18.4V19.8L12 19L8.2 19.8V18.4L10.5 16.8V13L3.5 14.6V12.8L10.5 9.2V4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Cast: a display outline with casting arcs in its lower-left corner.
+pub const CAST: Icon = Icon {
+    name: "openotch-cast",
+    view: 24.0,
+    body: r#"<rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12.5a6.5 6.5 0 0 1 6.5 6.5M3 16a3 3 0 0 1 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="3.5" cy="19" r="0.8" fill="currentColor" stroke="none"/>"#,
+};
+
+/// Accessibility: a universal-access figure.
+pub const ACCESSIBILITY: Icon = Icon {
+    name: "openotch-accessibility",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 8.5c2 .8 4.2 1.2 6.5 1.2s4.5-.4 6.5-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 9.8v5.2M12 15l-3 5.5M12 15l3 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+/// File: a document with a folded corner and text lines.
+pub const FILE: Icon = Icon {
+    name: "openotch-file",
+    view: 24.0,
+    body: r#"<path d="M6.5 3.5h7.2L18.5 8.3v10.2a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 3.5v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 13h7M8.5 16.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>"#,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_panel_glyphs_follow_the_house_line_style() {
+        for icon in [
+            &POWER,
+            &LOCK,
+            &SLEEP,
+            &RESTART,
+            &SHUTDOWN,
+            &CHEVRON_LEFT,
+            &CHEVRON_RIGHT,
+            &USER,
+            &AIRPLANE,
+            &CAST,
+            &ACCESSIBILITY,
+            &FILE,
+        ] {
+            assert_eq!(icon.view, 24.0, "{} view box", icon.name);
+            assert!(
+                icon.name.starts_with("openotch-"),
+                "{} keeps the Openotch glyph prefix",
+                icon.name
+            );
+            assert!(
+                icon.body.contains("stroke=\"currentColor\""),
+                "{} must inherit the element colour",
+                icon.name
+            );
+            assert!(
+                icon.body.contains(r#"stroke-width="1.8""#),
+                "{} must use the 1.8 outline stroke",
+                icon.name
+            );
+        }
+    }
+}

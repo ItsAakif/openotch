@@ -286,6 +286,31 @@ pub const MORE: Icon = crate::icons::MORE;
 /// The Openotch settings-header wordmark (not from the icon set).
 pub const WORDMARK: Icon = crate::icons::WORDMARK;
 
+/// The shared Openotch power glyph (not from the icon set).
+pub const POWER: Icon = crate::icons::POWER;
+/// The shared Openotch padlock glyph (not from the icon set).
+pub const LOCK: Icon = crate::icons::LOCK;
+/// The shared Openotch crescent glyph (not from the icon set).
+pub const SLEEP: Icon = crate::icons::SLEEP;
+/// The shared Openotch circular-arrow glyph (not from the icon set).
+pub const RESTART: Icon = crate::icons::RESTART;
+/// The shared Openotch power-ring glyph (not from the icon set).
+pub const SHUTDOWN: Icon = crate::icons::SHUTDOWN;
+/// The shared Openotch left chevron (not from the icon set).
+pub const CHEVRON_LEFT: Icon = crate::icons::CHEVRON_LEFT;
+/// The shared Openotch right chevron (not from the icon set).
+pub const CHEVRON_RIGHT: Icon = crate::icons::CHEVRON_RIGHT;
+/// The shared Openotch account outline (not from the icon set).
+pub const USER: Icon = crate::icons::USER;
+/// The shared Openotch airplane outline (not from the icon set).
+pub const AIRPLANE: Icon = crate::icons::AIRPLANE;
+/// The shared Openotch cast outline (not from the icon set).
+pub const CAST: Icon = crate::icons::CAST;
+/// The shared Openotch accessibility figure (not from the icon set).
+pub const ACCESSIBILITY: Icon = crate::icons::ACCESSIBILITY;
+/// The shared Openotch document outline (not from the icon set).
+pub const FILE: Icon = crate::icons::FILE;
+
 #[cfg(test)]
 mod tests {
     use super::*;

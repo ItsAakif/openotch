@@ -39,12 +39,16 @@ mod start;
 mod state;
 #[cfg(test)]
 mod tests;
+pub mod time;
+#[cfg(test)]
+mod time_tests;
 mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use model::{BarApps, BarTray, DockDrag, MenuState, filter_snapshot};
 pub use scenes::{app_spec, island_app_spec};
 pub use state::{Event, State, reserves_space, step};
+pub use time::relative_time;
 pub use view::{islands_resting_height, resting_height, view};
 
 /// A native shell action the bar can ask for.

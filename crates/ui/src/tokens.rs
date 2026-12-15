@@ -1220,6 +1220,13 @@ pub const MATERIAL_TRACK: Color = Color {
     a: 1.0,
 };
 
+/// Material menu surface: the low tonal container.
+pub const MATERIAL_MENU_SURFACE: Color = MATERIAL_SURFACE_CONTAINER_LOW;
+/// Material "New" chip fill: the primary tonal container.
+pub const MATERIAL_CHIP_FILL: Color = MATERIAL_PRIMARY_CONTAINER;
+/// Material "New" chip ink: the content colour on primary-container.
+pub const MATERIAL_CHIP_INK: Color = MATERIAL_ON_PRIMARY_CONTAINER;
+
 /// The six secondary colours the Appearance picker offers, as sRGB bytes.
 ///
 /// Teal is first because it is the measured Material default. The list is the
@@ -2354,18 +2361,127 @@ pub const BAR_CONTROL_HANDLE: f32 = 20.0;
 pub const BAR_CONTROL_HANDLE_RING: f32 = 2.0;
 /// Height of one slider block: label line plus track line.
 pub const BAR_CONTROL_SLIDER_HEIGHT: f32 = 68.0;
-/// The measured iOS control-centre height: header, two radio tiles, two
-/// slider rows, the battery strip and the gaps between them.
+/// The full-panel iOS quick-settings height: two connectivity tiles, battery,
+/// media card, two sliders, toggles, status row and the six gaps between them:
+/// 24 + 64 + 40 + 72 + 136 + 40 + 28 + 48 = 452 pt.
 pub const BAR_CONTROL_PANEL_HEIGHT: f32 = BAR_PANEL_PADDING * 2.0
-    + BAR_PANEL_HEADER_HEIGHT
-    + BAR_PANEL_GAP
-    + BAR_CONTROL_TILE_HEIGHT
-    + BAR_PANEL_GAP
+    + BAR_QS_TILE_HEIGHT
+    + BAR_QS_BATTERY_HEIGHT
+    + BAR_QS_MEDIA_CARD
     + BAR_CONTROL_SLIDER_HEIGHT * 2.0
-    + BAR_PANEL_GAP
-    + BAR_PANEL_GAP
-    + BAR_CONTROL_STEP
-    + BAR_PANEL_GAP;
+    + BAR_QS_TOGGLE_ROW
+    + BAR_QS_STATUS_ROW
+    + BAR_PANEL_GAP * 6.0;
+/// Start grid columns for the full-panel iOS Start layout.
+///
+/// Kept beside the legacy [`BAR_PANEL_GRID_COLUMNS`] so the Start slice can
+/// flip the view and the token together without moving other panels.
+pub const BAR_PANEL_START_GRID_COLUMNS: usize = 6;
+/// One full-panel iOS Start grid cell height: 88 pt.
+pub const BAR_PANEL_TILE_HEIGHT: f32 = 88.0;
+/// One pinned app icon in the full-panel iOS Start grid: 44 pt.
+pub const BAR_PANEL_GRID_ICON: f32 = 44.0;
+/// One recommended/recent row in the full-panel iOS Start panel: 48 pt.
+pub const BAR_PANEL_RECENT_ROW_HEIGHT: f32 = 48.0;
+/// Recommended app columns in the full-panel iOS Start panel.
+pub const BAR_PANEL_RECENT_COLUMNS: usize = 2;
+/// Most recent-app rows the iOS Start panel shows.
+pub const BAR_PANEL_RECENT_ROWS_MAX: usize = 3;
+/// Full-panel iOS Start footer row height: 48 pt.
+pub const BAR_PANEL_FOOTER_ROW_HEIGHT: f32 = 48.0;
+/// The Start footer's gear/power hit target: 28 pt.
+pub const BAR_PANEL_FOOTER_TARGET: f32 = 28.0;
+/// One notification row in the combined iOS centre: 56 pt.
+pub const BAR_PANEL_NOTIFICATION_ROW_HEIGHT: f32 = 56.0;
+/// Combined iOS notification/calendar centre width: 380 pt.
+pub const BAR_CENTRE_WIDTH: f32 = 380.0;
+/// Combined iOS centre Clear-all footer height: 32 pt.
+pub const BAR_CENTRE_FOOTER: f32 = 32.0;
+/// Quick-settings connectivity tile columns on iOS.
+pub const BAR_QS_COLUMNS: usize = 2;
+/// One iOS quick-settings tile height: 64 pt.
+pub const BAR_QS_TILE_HEIGHT: f32 = 64.0;
+/// One iOS quick-settings tile corner radius: 16 pt.
+pub const BAR_QS_TILE_RADIUS: f32 = 16.0;
+/// One iOS quick-settings tile glyph: 20 pt.
+pub const BAR_QS_TILE_GLYPH: f32 = 20.0;
+/// The iOS quick-settings battery strip height: 40 pt.
+pub const BAR_QS_BATTERY_HEIGHT: f32 = 40.0;
+/// The iOS quick-settings media card height: 72 pt.
+pub const BAR_QS_MEDIA_CARD: f32 = 72.0;
+/// The iOS media card artwork size: 48 pt.
+pub const BAR_QS_MEDIA_ART: f32 = 48.0;
+/// The iOS media card artwork corner radius: 8 pt.
+pub const BAR_QS_MEDIA_ART_RADIUS: f32 = 8.0;
+/// The iOS media card previous/next target: 28 pt.
+pub const BAR_QS_MEDIA_ACTION: f32 = 28.0;
+/// The iOS media card play/pause target: 36 pt.
+pub const BAR_QS_MEDIA_PLAY: f32 = 36.0;
+/// The iOS media card progress line height: 2 pt.
+pub const BAR_QS_MEDIA_PROGRESS: f32 = 2.0;
+/// The iOS quick-settings toggle row height: 40 pt.
+pub const BAR_QS_TOGGLE_ROW: f32 = 40.0;
+/// Number of toggle slots in the iOS quick-settings row.
+pub const BAR_QS_TOGGLE_COUNT: usize = 9;
+/// One iOS toggle slot size: 36 pt.
+pub const BAR_QS_TOGGLE_SLOT: f32 = 36.0;
+/// The circle inside an iOS toggle slot: 32 pt.
+pub const BAR_QS_TOGGLE_CIRCLE: f32 = 32.0;
+/// The glyph inside an iOS toggle circle: 18 pt.
+pub const BAR_QS_TOGGLE_GLYPH: f32 = 18.0;
+/// The iOS quick-settings status row height: 28 pt.
+pub const BAR_QS_STATUS_ROW: f32 = 28.0;
+/// Calendar month-header height: 24 pt.
+pub const BAR_CAL_HEADER: f32 = 24.0;
+/// Calendar weekday strip height: 16 pt.
+pub const BAR_CAL_WEEKDAY: f32 = 16.0;
+/// Week rows in a month calendar grid.
+pub const BAR_CAL_WEEKS: usize = 6;
+/// One calendar day cell height: 28 pt.
+pub const BAR_CAL_CELL_H: f32 = 28.0;
+/// The calendar's today disc diameter: 24 pt.
+pub const BAR_CAL_TODAY: f32 = 24.0;
+/// Calendar previous/next navigation target: 24 pt.
+pub const BAR_CAL_NAV: f32 = 24.0;
+/// Calendar event line height: 32 pt.
+pub const BAR_CAL_EVENT: f32 = 32.0;
+/// Gap inside the calendar block: 4 pt.
+pub const BAR_CAL_GAP: f32 = 4.0;
+/// The six-week iOS calendar block: header, weekday, weeks, events and gap.
+///
+/// 24 + 16 + 6 * 28 + 32 + 4 = 244 pt.
+pub const BAR_CAL_BLOCK_HEIGHT: f32 = BAR_CAL_HEADER
+    + BAR_CAL_WEEKDAY
+    + BAR_CAL_WEEKS as f32 * BAR_CAL_CELL_H
+    + BAR_CAL_EVENT
+    + BAR_CAL_GAP;
+/// Power-menu popover width: 220 pt.
+pub const BAR_POWER_MENU_WIDTH: f32 = 220.0;
+/// One power-menu row height: 40 pt.
+pub const BAR_POWER_MENU_ITEM: f32 = 40.0;
+/// Disabled ink opacity on iOS: 38%.
+pub const BAR_DISABLED_ALPHA: f32 = 0.38;
+/// "New" chip height in All apps: 20 pt.
+pub const BAR_CHIP_HEIGHT: f32 = 20.0;
+/// "New" chip corner radius: 10 pt.
+pub const BAR_CHIP_RADIUS: f32 = 10.0;
+/// iOS "New" chip fill: the cyan accent at 16% wash.
+pub const BAR_CHIP_FILL: Color = Color {
+    r: ACCENT_CYAN.r,
+    g: ACCENT_CYAN.g,
+    b: ACCENT_CYAN.b,
+    a: 0.16,
+};
+/// iOS "New" chip ink: the cyan accent.
+pub const BAR_CHIP_INK: Color = ACCENT_CYAN;
+/// iOS panel enter curve: 220 ms emphasized decelerate.
+pub const BAR_PANEL_ENTER: Curve = Curve::tween(0.22, Easing::cubic(0.2, 0.0, 0.0, 1.0));
+/// iOS panel rise in points: 14 pt.
+pub const BAR_PANEL_TRAVEL: f32 = 14.0;
+/// Grid fallback threshold: six columns at 500 pt inner width and wider.
+pub const PANEL_FALLBACK_4_WIDTH: f32 = 500.0;
+/// Grid fallback threshold: four columns at 380 pt inner width and wider.
+pub const PANEL_FALLBACK_3_WIDTH: f32 = 380.0;
 /// Start's section label type.
 pub const BAR_PANEL_SECTION_TEXT: TextStyle = TextStyle::new(10.0, 600.0);
 /// Start's section label height.
@@ -2700,6 +2816,65 @@ pub const M3E_PANEL_ROOM: f32 = BAR_ISLAND_WINDOW_HEIGHT - M3E_ISLAND_RESERVE - 
 pub const M3E_PANEL_ROOM_MAX: f32 =
     BAR_ISLAND_WINDOW_HEIGHT_MAX - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
 
+/// The full-panel Material Start width: 560 pt.
+pub const M3E_START_WIDTH: f32 = 560.0;
+/// Start grid columns for the full-panel Material layout.
+pub const M3E_START_GRID_COLUMNS: usize = 6;
+/// Recommended app columns in the Material Start panel.
+pub const M3E_RECENT_COLUMNS: usize = 2;
+/// Most recent-app rows the Material Start panel shows.
+pub const M3E_RECENT_ROWS_MAX: usize = 3;
+/// Material Start footer row height: 48 pt.
+pub const M3E_FOOTER_HEIGHT: f32 = 48.0;
+/// The Start footer's gear/power hit target: 40 pt.
+pub const M3E_FOOTER_TARGET: f32 = 40.0;
+/// Start footer avatar diameter: 28 pt.
+pub const M3E_AVATAR: f32 = 28.0;
+/// "New" chip height: 24 pt.
+pub const M3E_CHIP_HEIGHT: f32 = 24.0;
+/// "New" chip corner radius: 8 pt.
+pub const M3E_CHIP_RADIUS: f32 = 8.0;
+/// "New" chip horizontal padding: 8 pt.
+pub const M3E_CHIP_PAD: f32 = 8.0;
+/// Material Start's maximum height at the adaptive overlay maximum: 672 pt.
+pub const M3E_START_MAX_HEIGHT: f32 = M3E_PANEL_ROOM_MAX;
+/// Quick-settings tile columns in Material.
+pub const M3E_QS_COLUMNS: usize = 3;
+/// Gap between Material quick-settings tiles: 12 pt.
+pub const M3E_QS_TILE_GAP: f32 = 12.0;
+/// Material quick-settings tile glyph size: 20 pt.
+pub const M3E_QS_TILE_ICON: f32 = 20.0;
+/// Material quick-settings media card height: 64 pt.
+pub const M3E_QS_MEDIA_H: f32 = 64.0;
+/// Material media card artwork size: 40 pt.
+pub const M3E_QS_MEDIA_ART: f32 = 40.0;
+/// Material media card artwork corner radius: 8 pt.
+pub const M3E_QS_MEDIA_ART_R: f32 = 8.0;
+/// Material media card control target: 40 pt.
+pub const M3E_QS_MEDIA_TARGET: f32 = 40.0;
+/// Material media card progress line height: 4 pt.
+pub const M3E_QS_MEDIA_PROGRESS: f32 = 4.0;
+/// Material quick-settings battery/gear row height: 48 pt.
+pub const M3E_QS_BATTERY_H: f32 = 48.0;
+/// Material calendar month-header height: 24 pt.
+pub const M3E_CAL_HEADER: f32 = 24.0;
+/// Material calendar weekday strip height: 16 pt.
+pub const M3E_CAL_WEEKDAY: f32 = 16.0;
+/// Week rows in a Material month calendar grid.
+pub const M3E_CAL_WEEKS: usize = 6;
+/// One Material calendar day cell height: 28 pt.
+pub const M3E_CAL_CELL_H: f32 = 28.0;
+/// The Material calendar's today disc diameter: 24 pt.
+pub const M3E_CAL_TODAY: f32 = 24.0;
+/// Material calendar previous/next navigation target: 28 pt.
+pub const M3E_CAL_NAV: f32 = 28.0;
+/// Material calendar event line height: 36 pt.
+pub const M3E_CAL_EVENT: f32 = 36.0;
+/// The Material centre Clear-all button height: 40 pt.
+pub const M3E_CLEAR_ALL_H: f32 = 40.0;
+/// Material panel vertical travel: 8 pt.
+pub const M3E_PANEL_TRAVEL: f32 = 8.0;
+
 // Panel heights. Every height is a const sum of the parts above, so a row or
 // padding change moves the panel instead of silently overflowing the overlay.
 
@@ -2788,6 +2963,34 @@ pub const M3E_JUMP_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0
 
 /// The bar context menu: two items.
 pub const M3E_BAR_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP;
+
+/// The Material quick settings: padding, 3x2 tiles, media card, two sliders,
+/// battery/gear row and four gaps: 32 + 124 + 64 + 96 + 48 + 48 = 412 pt.
+pub const M3E_QS_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_CONTROL_TILE_H * 2.0
+    + M3E_QS_TILE_GAP
+    + M3E_QS_MEDIA_H
+    + M3E_SLIDER_ROW * 2.0
+    + M3E_QS_BATTERY_H
+    + M3E_PANEL_GAP * 4.0;
+
+/// The six-week Material calendar block: header, weekday, weeks, events and
+/// the 8 pt title gap: 24 + 16 + 6 * 28 + 36 + 8 = 252 pt.
+pub const M3E_CAL_BLOCK_HEIGHT: f32 = M3E_CAL_HEADER
+    + M3E_CAL_WEEKDAY
+    + M3E_CAL_WEEKS as f32 * M3E_CAL_CELL_H
+    + M3E_CAL_EVENT
+    + M3E_TITLE_GAP;
+
+/// The Material notification centre's fixed base: padding, calendar block,
+/// section, two 8 pt gaps and the Clear-all button:
+/// 32 + 252 + 12 + 20 + 8 + 8 + 40 = 372 pt.
+pub const M3E_CENTRE_FIXED_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_CAL_BLOCK_HEIGHT
+    + M3E_PANEL_GAP
+    + M3E_SECTION_HEIGHT
+    + M3E_TITLE_GAP * 2.0
+    + M3E_CLEAR_ALL_H;
 
 /// M3E label-large: 14 / 20, 0.1 tracking, medium.
 pub const M3E_LABEL_LARGE: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0).tracking(0.1);
@@ -3038,9 +3241,13 @@ pub fn state_layer(base: Color, tint: Color, fraction: f32) -> Color {
 mod tests {
     use super::*;
 
-    /// The clear height a 540 pt island overlay leaves above its plates.
+    /// The clear height a 540 pt material island overlay leaves above its plates.
     const ISLAND_ROOM: f32 =
         BAR_ISLAND_WINDOW_HEIGHT - BAR_ISLAND_MARGIN - M3E_ISLAND_HEIGHT - BAR_ISLAND_MARGIN;
+
+    /// The clear height a 540 pt iOS island overlay leaves above its plates.
+    const IOS_ISLAND_ROOM: f32 =
+        BAR_ISLAND_WINDOW_HEIGHT - BAR_ISLAND_MARGIN * 2.0 - BAR_ISLAND_HEIGHT;
 
     fn close(got: f32, want: f32, what: &str) {
         assert!(
@@ -3203,6 +3410,165 @@ mod tests {
                 "{name} is {height} high, more than the {ISLAND_ROOM} pt above the islands"
             );
         }
+    }
+
+    #[test]
+    fn full_panel_tokens_match_the_design_values() {
+        close(BAR_PANEL_TILE_HEIGHT, 88.0, "iOS tile height");
+        assert_eq!(BAR_PANEL_START_GRID_COLUMNS, 6);
+        assert_eq!(BAR_PANEL_RECENT_COLUMNS, 2);
+        assert_eq!(BAR_PANEL_RECENT_ROWS_MAX, 3);
+        close(BAR_PANEL_GRID_ICON, 44.0, "iOS grid icon");
+        close(BAR_PANEL_RECENT_ROW_HEIGHT, 48.0, "iOS recent row");
+        close(BAR_PANEL_FOOTER_ROW_HEIGHT, 48.0, "iOS footer row");
+        close(BAR_PANEL_FOOTER_TARGET, 28.0, "iOS footer target");
+        close(
+            BAR_PANEL_NOTIFICATION_ROW_HEIGHT,
+            56.0,
+            "iOS notification row",
+        );
+        close(BAR_QS_TILE_HEIGHT, 64.0, "iOS quick tile");
+        close(BAR_QS_TILE_RADIUS, 16.0, "iOS quick tile radius");
+        close(BAR_QS_TILE_GLYPH, 20.0, "iOS quick tile glyph");
+        close(BAR_QS_BATTERY_HEIGHT, 40.0, "iOS battery strip");
+        close(BAR_QS_MEDIA_CARD, 72.0, "iOS media card");
+        close(BAR_QS_MEDIA_ART, 48.0, "iOS media art");
+        close(BAR_QS_MEDIA_ART_RADIUS, 8.0, "iOS media art radius");
+        close(BAR_QS_MEDIA_ACTION, 28.0, "iOS media action");
+        close(BAR_QS_MEDIA_PLAY, 36.0, "iOS media play");
+        close(BAR_QS_MEDIA_PROGRESS, 2.0, "iOS media progress");
+        close(BAR_QS_TOGGLE_ROW, 40.0, "iOS toggle row");
+        assert_eq!(BAR_QS_TOGGLE_COUNT, 9);
+        close(BAR_QS_TOGGLE_SLOT, 36.0, "iOS toggle slot");
+        close(BAR_QS_TOGGLE_CIRCLE, 32.0, "iOS toggle circle");
+        close(BAR_QS_TOGGLE_GLYPH, 18.0, "iOS toggle glyph");
+        close(BAR_QS_STATUS_ROW, 28.0, "iOS status row");
+        close(BAR_CENTRE_WIDTH, 380.0, "iOS centre width");
+        close(BAR_CENTRE_FOOTER, 32.0, "iOS centre footer");
+        assert_eq!(BAR_QS_COLUMNS, 2);
+        close(BAR_CAL_HEADER, 24.0, "iOS calendar header");
+        close(BAR_CAL_WEEKDAY, 16.0, "iOS calendar weekday");
+        assert_eq!(BAR_CAL_WEEKS, 6);
+        close(BAR_CAL_CELL_H, 28.0, "iOS calendar cell");
+        close(BAR_CAL_TODAY, 24.0, "iOS calendar today");
+        close(BAR_CAL_NAV, 24.0, "iOS calendar nav");
+        close(BAR_CAL_EVENT, 32.0, "iOS calendar event");
+        close(BAR_CAL_GAP, 4.0, "iOS calendar gap");
+        close(BAR_POWER_MENU_WIDTH, 220.0, "iOS power menu width");
+        close(BAR_POWER_MENU_ITEM, 40.0, "iOS power menu item");
+        close(BAR_DISABLED_ALPHA, 0.38, "iOS disabled alpha");
+        close(BAR_CHIP_HEIGHT, 20.0, "iOS chip height");
+        close(BAR_CHIP_RADIUS, 10.0, "iOS chip radius");
+        close(BAR_CHIP_FILL.a, 0.16, "iOS chip wash alpha");
+        assert_eq!(BAR_CHIP_INK, ACCENT_CYAN);
+        close(BAR_PANEL_TRAVEL, 14.0, "iOS panel travel");
+        assert_eq!(
+            BAR_PANEL_ENTER,
+            Curve::tween(0.22, Easing::cubic(0.2, 0.0, 0.0, 1.0))
+        );
+        close(PANEL_FALLBACK_4_WIDTH, 500.0, "four-column fallback");
+        close(PANEL_FALLBACK_3_WIDTH, 380.0, "three-column fallback");
+
+        close(M3E_START_WIDTH, 560.0, "Material Start width");
+        assert_eq!(M3E_START_GRID_COLUMNS, 6);
+        assert_eq!(M3E_RECENT_COLUMNS, 2);
+        assert_eq!(M3E_RECENT_ROWS_MAX, 3);
+        close(M3E_FOOTER_HEIGHT, 48.0, "Material footer height");
+        close(M3E_FOOTER_TARGET, 40.0, "Material footer target");
+        close(M3E_AVATAR, 28.0, "Material avatar");
+        close(M3E_CHIP_HEIGHT, 24.0, "Material chip height");
+        close(M3E_CHIP_RADIUS, 8.0, "Material chip radius");
+        close(M3E_CHIP_PAD, 8.0, "Material chip pad");
+        assert_eq!(M3E_START_MAX_HEIGHT, M3E_PANEL_ROOM_MAX);
+        assert_eq!(M3E_START_MAX_HEIGHT, 672.0);
+        assert_eq!(M3E_QS_COLUMNS, 3);
+        close(M3E_QS_TILE_GAP, 12.0, "Material quick tile gap");
+        close(M3E_QS_TILE_ICON, 20.0, "Material quick tile icon");
+        close(M3E_QS_MEDIA_H, 64.0, "Material media card");
+        close(M3E_QS_MEDIA_ART, 40.0, "Material media art");
+        close(M3E_QS_MEDIA_ART_R, 8.0, "Material media art radius");
+        close(M3E_QS_MEDIA_TARGET, 40.0, "Material media target");
+        close(M3E_QS_MEDIA_PROGRESS, 4.0, "Material media progress");
+        close(M3E_QS_BATTERY_H, 48.0, "Material battery row");
+        close(M3E_CAL_HEADER, 24.0, "Material calendar header");
+        close(M3E_CAL_WEEKDAY, 16.0, "Material calendar weekday");
+        assert_eq!(M3E_CAL_WEEKS, 6);
+        close(M3E_CAL_CELL_H, 28.0, "Material calendar cell");
+        close(M3E_CAL_TODAY, 24.0, "Material calendar today");
+        close(M3E_CAL_NAV, 28.0, "Material calendar nav");
+        close(M3E_CAL_EVENT, 36.0, "Material calendar event");
+        close(M3E_CLEAR_ALL_H, 40.0, "Material clear all");
+        close(M3E_PANEL_TRAVEL, 8.0, "Material panel travel");
+        assert_eq!(MATERIAL_MENU_SURFACE, MATERIAL_SURFACE_CONTAINER_LOW);
+        assert_eq!(MATERIAL_CHIP_FILL, MATERIAL_PRIMARY_CONTAINER);
+        assert_eq!(MATERIAL_CHIP_INK, MATERIAL_ON_PRIMARY_CONTAINER);
+    }
+
+    #[test]
+    fn full_panel_heights_fit_the_minimum_rooms() {
+        assert_eq!(BAR_PANEL_ROOM_MAX_IOS, 676.0);
+        assert_eq!(M3E_PANEL_ROOM_MAX, 672.0);
+        close(M3E_PANEL_ROOM, 468.0, "Material minimum room");
+        close(IOS_ISLAND_ROOM, 472.0, "iOS minimum room");
+
+        close(BAR_CONTROL_PANEL_HEIGHT, 452.0, "iOS quick settings");
+        const {
+            assert!(
+                BAR_CONTROL_PANEL_HEIGHT <= IOS_ISLAND_ROOM,
+                "iOS quick settings stay inside the 472 pt minimum room"
+            )
+        };
+        close(M3E_QS_HEIGHT, 412.0, "Material quick settings");
+        const {
+            assert!(
+                M3E_QS_HEIGHT <= M3E_PANEL_ROOM,
+                "Material quick settings stay inside the 468 pt minimum room"
+            )
+        };
+
+        close(BAR_CAL_BLOCK_HEIGHT, 244.0, "iOS calendar block");
+        close(M3E_CAL_BLOCK_HEIGHT, 252.0, "Material calendar block");
+        const {
+            assert!(BAR_CAL_BLOCK_HEIGHT <= IOS_ISLAND_ROOM);
+            assert!(M3E_CAL_BLOCK_HEIGHT <= M3E_PANEL_ROOM);
+        }
+        assert_eq!(
+            M3E_CAL_WEEKS as f32 * M3E_CAL_CELL_H,
+            168.0,
+            "the month grid is six 28 pt rows"
+        );
+
+        close(M3E_CENTRE_FIXED_HEIGHT, 372.0, "Material centre fixed base");
+        const {
+            assert!(M3E_CENTRE_FIXED_HEIGHT <= M3E_PANEL_ROOM);
+            assert!(
+                M3E_CENTRE_FIXED_HEIGHT + M3E_NOTIFICATION_ROW <= M3E_PANEL_ROOM,
+                "the fixed centre base plus one 64 pt row fits the 468 pt room"
+            );
+        }
+    }
+
+    #[test]
+    fn full_panel_chip_pairs_meet_the_contrast_floor() {
+        let ratio = |a: Color, b: Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        let material = ratio(MATERIAL_CHIP_INK, MATERIAL_CHIP_FILL);
+        assert!(
+            material >= 4.5,
+            "Material New chip ink is {material:.2}:1, under the 4.5 floor"
+        );
+        let ios_fill = state_layer(BAR_GLASS_BODY, BAR_CHIP_INK, BAR_CHIP_FILL.a);
+        let ios = ratio(BAR_CHIP_INK, ios_fill);
+        assert!(
+            ios >= 4.5,
+            "iOS New chip ink is {ios:.2}:1 on its accent wash, under the 4.5 floor"
+        );
     }
 
     #[test]

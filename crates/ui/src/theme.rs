@@ -6,7 +6,7 @@
 //! keeps its tonal surfaces, and Nothing has its own monochrome hairline set.
 
 use rune::tok::TextStyle;
-use rune::{Color, Shadow, Spring};
+use rune::{Color, Curve, Shadow, Spring};
 
 use crate::tokens;
 
@@ -583,12 +583,82 @@ impl IslandTokens {
     }
 }
 
+/// The month calendar geometry shared by the iOS and Material centres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CalendarTokens {
+    /// Month header height.
+    pub header: f32,
+    /// Weekday strip height.
+    pub weekday: f32,
+    /// Week rows in a month grid.
+    pub weeks: usize,
+    /// One day cell's height.
+    pub cell_h: f32,
+    /// Day-cell corner radius, matching the today disc radius.
+    pub cell_r: f32,
+    /// Today disc diameter.
+    pub today: f32,
+    /// Previous/next navigation target size.
+    pub nav: f32,
+    /// Event row height.
+    pub event: f32,
+    /// Gap between the calendar grid and its event line.
+    pub gap: f32,
+}
+
+/// The quick-settings media card geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MediaTokens {
+    /// Card height.
+    pub card_h: f32,
+    /// Artwork size.
+    pub art: f32,
+    /// Artwork corner radius.
+    pub art_r: f32,
+    /// Previous/next action target.
+    pub action: f32,
+    /// Play/pause target.
+    pub play: f32,
+    /// Progress line height.
+    pub progress: f32,
+    /// Card surface fill.
+    pub surface: Color,
+}
+
+/// The quick-settings tile, toggle and status geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuickTokens {
+    /// Tile columns.
+    pub columns: usize,
+    /// Tile height.
+    pub tile_h: f32,
+    /// Tile glyph size.
+    pub tile_icon: f32,
+    /// Gap between tiles.
+    pub tile_gap: f32,
+    /// Toggle row height; zero when the theme has no separate toggle row.
+    pub toggle_rows: f32,
+    /// Number of toggle slots; zero when the theme has no separate toggle row.
+    pub toggle_count: usize,
+    /// One toggle slot size.
+    pub toggle_slot: f32,
+    /// Toggle circle diameter.
+    pub toggle_circle: f32,
+    /// Glyph size inside a toggle circle.
+    pub toggle_glyph: f32,
+    /// Status or battery/gear row height.
+    pub status_row: f32,
+}
+
 /// The measured values the flyout panels render with.
 ///
 /// The panel chrome is shared by every theme; this value is what the shared
 /// shell and the panel bodies read instead of matching a theme in the view. The
 /// iOS value reproduces the measured glass panel exactly, and the Material
-/// value is the flat tonal panel from the M3E token set.
+/// value is the flat tonal panel from the M3E token set. Fields added for the
+/// full-panel redesign carry their design values now; fields that existing
+/// views still read keep today's measured values until their owning slice
+/// opts in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelTokens {
     /// Panel surface fill.
@@ -643,9 +713,9 @@ pub struct PanelTokens {
     pub focus_ring: f32,
     /// Start panel width.
     pub start_width: f32,
-    /// Start panel design height.
-    pub start_height: f32,
-    /// Start panel floor: equal to `start_height` for a fixed panel.
+    /// Largest height the Start panel may grow to.
+    pub start_max_height: f32,
+    /// Start panel floor: equal to `start_max_height` for a fixed panel.
     pub start_min_height: f32,
     /// Search panel width.
     pub search_width: f32,
@@ -667,7 +737,7 @@ pub struct PanelTokens {
     pub overflow_width: f32,
     /// Start grid cell height.
     pub grid_cell: f32,
-    /// Start grid cell width; four cells and three gaps fill the inner width.
+    /// Start grid cell width; the grid's columns and gaps fill the inner width.
     pub grid_cell_width: f32,
     /// Start grid icon size.
     pub grid_icon: f32,
@@ -701,6 +771,46 @@ pub struct PanelTokens {
     pub empty_text: TextStyle,
     /// Whether the no-match line quotes the query.
     pub quote_query: bool,
+    /// Combined notification/calendar centre width.
+    pub centre_width: f32,
+    /// Notification row height in the combined centre.
+    pub notification_row: f32,
+    /// Footer gear/power hit target.
+    pub footer_target: f32,
+    /// "New" chip height.
+    pub chip_h: f32,
+    /// "New" chip corner radius.
+    pub chip_r: f32,
+    /// "New" chip fill.
+    pub chip_fill: Color,
+    /// "New" chip ink.
+    pub chip_ink: Color,
+    /// Popover menu surface fill.
+    pub menu_surface: Color,
+    /// Disabled ink opacity.
+    pub disabled_alpha: f32,
+    /// Panel rise travel in points.
+    pub panel_travel: f32,
+    /// Panel enter motion curve.
+    pub enter_motion: Curve,
+    /// Panel exit motion curve.
+    pub exit_motion: Curve,
+    /// Maximum Start grid columns.
+    pub grid_columns: usize,
+    /// Inner width at which the Start grid falls to four columns.
+    pub fallback_4: f32,
+    /// Inner width at which the Start grid falls to three columns.
+    pub fallback_3: f32,
+    /// Recommended/recent app columns.
+    pub recent_columns: usize,
+    /// Most recommended/recent rows shown.
+    pub recent_rows_max: usize,
+    /// Month calendar geometry.
+    pub calendar: CalendarTokens,
+    /// Quick-settings media card geometry.
+    pub media: MediaTokens,
+    /// Quick-settings tile, toggle and status geometry.
+    pub quick: QuickTokens,
     /// The app jump menu values.
     pub jump: MenuTokens,
     /// The bar's right-click menu values.
@@ -710,6 +820,21 @@ pub struct PanelTokens {
 }
 
 impl PanelTokens {
+    /// The Start grid column count that fits `inner_width`.
+    ///
+    /// Six columns at or above 500 pt, four down to 380 pt, and three below
+    /// that. The thresholds come from the theme's fallback tokens.
+    #[must_use]
+    pub fn grid_columns(&self, inner_width: f32) -> usize {
+        if inner_width >= self.fallback_4 {
+            self.grid_columns
+        } else if inner_width >= self.fallback_3 {
+            4
+        } else {
+            3
+        }
+    }
+
     /// The measured iOS panel chrome: radius 18, padding 12 and the glass body.
     ///
     /// Every value is the constant the shared panel painted before the token
@@ -743,7 +868,7 @@ impl PanelTokens {
             slider: false,
             focus_ring: tokens::BAR_ISLAND_RIM_WIDTH,
             start_width: tokens::BAR_PANEL_START_WIDTH,
-            start_height: tokens::BAR_PANEL_START_HEIGHT,
+            start_max_height: tokens::BAR_PANEL_START_HEIGHT,
             start_min_height: tokens::BAR_PANEL_START_MIN_HEIGHT,
             search_width: tokens::BAR_PANEL_SEARCH_WIDTH,
             search_height: tokens::BAR_PANEL_SEARCH_MAX_HEIGHT,
@@ -772,6 +897,55 @@ impl PanelTokens {
             field_text: tokens::BAR_LABEL_TEXT,
             empty_text: tokens::BAR_PANEL_BODY_TEXT,
             quote_query: false,
+            centre_width: tokens::BAR_CENTRE_WIDTH,
+            notification_row: tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT,
+            footer_target: tokens::BAR_PANEL_FOOTER_TARGET,
+            chip_h: tokens::BAR_CHIP_HEIGHT,
+            chip_r: tokens::BAR_CHIP_RADIUS,
+            chip_fill: tokens::BAR_CHIP_FILL,
+            chip_ink: tokens::BAR_CHIP_INK,
+            menu_surface: tokens::BAR_GLASS_BODY,
+            disabled_alpha: tokens::BAR_DISABLED_ALPHA,
+            panel_travel: tokens::BAR_PANEL_TRAVEL,
+            enter_motion: tokens::BAR_PANEL_ENTER,
+            exit_motion: tokens::BAR_PANEL_ENTER,
+            grid_columns: tokens::BAR_PANEL_START_GRID_COLUMNS,
+            fallback_4: tokens::PANEL_FALLBACK_4_WIDTH,
+            fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
+            recent_columns: tokens::BAR_PANEL_RECENT_COLUMNS,
+            recent_rows_max: tokens::BAR_PANEL_RECENT_ROWS_MAX,
+            calendar: CalendarTokens {
+                header: tokens::BAR_CAL_HEADER,
+                weekday: tokens::BAR_CAL_WEEKDAY,
+                weeks: tokens::BAR_CAL_WEEKS,
+                cell_h: tokens::BAR_CAL_CELL_H,
+                cell_r: tokens::BAR_CAL_TODAY / 2.0,
+                today: tokens::BAR_CAL_TODAY,
+                nav: tokens::BAR_CAL_NAV,
+                event: tokens::BAR_CAL_EVENT,
+                gap: tokens::BAR_CAL_GAP,
+            },
+            media: MediaTokens {
+                card_h: tokens::BAR_QS_MEDIA_CARD,
+                art: tokens::BAR_QS_MEDIA_ART,
+                art_r: tokens::BAR_QS_MEDIA_ART_RADIUS,
+                action: tokens::BAR_QS_MEDIA_ACTION,
+                play: tokens::BAR_QS_MEDIA_PLAY,
+                progress: tokens::BAR_QS_MEDIA_PROGRESS,
+                surface: tokens::BAR_GLASS_RAISED,
+            },
+            quick: QuickTokens {
+                columns: tokens::BAR_QS_COLUMNS,
+                tile_h: tokens::BAR_QS_TILE_HEIGHT,
+                tile_icon: tokens::BAR_QS_TILE_GLYPH,
+                tile_gap: tokens::BAR_PANEL_GAP,
+                toggle_rows: tokens::BAR_QS_TOGGLE_ROW,
+                toggle_count: tokens::BAR_QS_TOGGLE_COUNT,
+                toggle_slot: tokens::BAR_QS_TOGGLE_SLOT,
+                toggle_circle: tokens::BAR_QS_TOGGLE_CIRCLE,
+                toggle_glyph: tokens::BAR_QS_TOGGLE_GLYPH,
+                status_row: tokens::BAR_QS_STATUS_ROW,
+            },
             jump: MenuTokens::jump_ios(),
             bar_menu: MenuTokens::bar_ios(),
             preview: PreviewTokens::ios(),
@@ -825,13 +999,13 @@ impl PanelTokens {
             slider: true,
             focus_ring: tokens::M3E_FOCUS_RING,
             start_width: tokens::M3E_PANEL_WIDTH,
-            start_height: tokens::M3E_PANEL_ROOM,
+            start_max_height: tokens::M3E_START_MAX_HEIGHT,
             start_min_height: tokens::M3E_START_PANEL_HEIGHT,
             search_width: tokens::M3E_PANEL_WIDTH,
             search_height: tokens::M3E_SEARCH_PANEL_HEIGHT,
             search_min_height: tokens::BAR_PANEL_SEARCH_MIN_HEIGHT,
             control_width: tokens::M3E_PANEL_WIDTH,
-            control_height: tokens::M3E_CONTROL_PANEL_HEIGHT,
+            control_height: tokens::M3E_QS_HEIGHT,
             notifications_width: tokens::M3E_PANEL_WIDTH,
             calendar_width: tokens::M3E_PANEL_WIDTH,
             calendar_height: tokens::M3E_CALENDAR_PANEL_HEIGHT,
@@ -854,6 +1028,55 @@ impl PanelTokens {
             field_text: tokens::M3E_BODY_LARGE,
             empty_text: tokens::M3E_LABEL_LARGE,
             quote_query: true,
+            centre_width: tokens::M3E_PANEL_WIDTH,
+            notification_row: tokens::M3E_NOTIFICATION_ROW,
+            footer_target: tokens::M3E_FOOTER_TARGET,
+            chip_h: tokens::M3E_CHIP_HEIGHT,
+            chip_r: tokens::M3E_CHIP_RADIUS,
+            chip_fill: tokens::MATERIAL_CHIP_FILL,
+            chip_ink: tokens::MATERIAL_CHIP_INK,
+            menu_surface: tokens::MATERIAL_MENU_SURFACE,
+            disabled_alpha: tokens::MATERIAL_STATE_DISABLED,
+            panel_travel: tokens::M3E_PANEL_TRAVEL,
+            enter_motion: tokens::M3E_PANEL_ENTER,
+            exit_motion: tokens::M3E_PANEL_EXIT,
+            grid_columns: tokens::M3E_START_GRID_COLUMNS,
+            fallback_4: tokens::PANEL_FALLBACK_4_WIDTH,
+            fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
+            recent_columns: tokens::M3E_RECENT_COLUMNS,
+            recent_rows_max: tokens::M3E_RECENT_ROWS_MAX,
+            calendar: CalendarTokens {
+                header: tokens::M3E_CAL_HEADER,
+                weekday: tokens::M3E_CAL_WEEKDAY,
+                weeks: tokens::M3E_CAL_WEEKS,
+                cell_h: tokens::M3E_CAL_CELL_H,
+                cell_r: tokens::M3E_CAL_TODAY / 2.0,
+                today: tokens::M3E_CAL_TODAY,
+                nav: tokens::M3E_CAL_NAV,
+                event: tokens::M3E_CAL_EVENT,
+                gap: tokens::M3E_TITLE_GAP,
+            },
+            media: MediaTokens {
+                card_h: tokens::M3E_QS_MEDIA_H,
+                art: tokens::M3E_QS_MEDIA_ART,
+                art_r: tokens::M3E_QS_MEDIA_ART_R,
+                action: tokens::M3E_QS_MEDIA_TARGET,
+                play: tokens::M3E_QS_MEDIA_TARGET,
+                progress: tokens::M3E_QS_MEDIA_PROGRESS,
+                surface: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            },
+            quick: QuickTokens {
+                columns: tokens::M3E_QS_COLUMNS,
+                tile_h: tokens::M3E_CONTROL_TILE_H,
+                tile_icon: tokens::M3E_QS_TILE_ICON,
+                tile_gap: tokens::M3E_QS_TILE_GAP,
+                toggle_rows: 0.0,
+                toggle_count: 0,
+                toggle_slot: 0.0,
+                toggle_circle: 0.0,
+                toggle_glyph: 0.0,
+                status_row: tokens::M3E_QS_BATTERY_H,
+            },
             jump: MenuTokens::jump_material(),
             bar_menu: MenuTokens::bar_material(),
             preview: PreviewTokens::material(),
@@ -1721,13 +1944,15 @@ mod tests {
         assert_eq!(panel.field_icon, tokens::BAR_ISLAND_TRAY_GLYPH);
         assert_eq!(panel.field_gap, tokens::BAR_ISLAND_GAP);
         assert_eq!(panel.start_width, tokens::BAR_PANEL_START_WIDTH);
-        assert_eq!(panel.start_height, tokens::BAR_PANEL_START_HEIGHT);
+        assert_eq!(panel.start_max_height, tokens::BAR_PANEL_START_HEIGHT);
+        assert_eq!(panel.start_max_height, 600.0);
         assert_eq!(panel.start_min_height, tokens::BAR_PANEL_START_MIN_HEIGHT);
         assert_eq!(panel.search_width, tokens::BAR_PANEL_SEARCH_WIDTH);
         assert_eq!(panel.search_height, tokens::BAR_PANEL_SEARCH_MAX_HEIGHT);
         assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
         assert_eq!(panel.control_width, tokens::BAR_PANEL_CONTROL_WIDTH);
         assert_eq!(panel.control_height, tokens::BAR_CONTROL_PANEL_HEIGHT);
+        assert_eq!(panel.control_height, 452.0);
         assert_eq!(
             panel.notifications_width,
             tokens::BAR_PANEL_NOTIFICATIONS_WIDTH
@@ -1753,6 +1978,68 @@ mod tests {
         assert_eq!(panel.field_text, tokens::BAR_LABEL_TEXT);
         assert_eq!(panel.empty_text, tokens::BAR_PANEL_BODY_TEXT);
         assert!(!panel.quote_query, "iOS keeps its measured copy");
+        assert_eq!(panel.centre_width, tokens::BAR_CENTRE_WIDTH);
+        assert_eq!(panel.centre_width, 380.0);
+        assert_eq!(
+            panel.notification_row,
+            tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT
+        );
+        assert_eq!(panel.notification_row, 56.0);
+        assert_eq!(panel.footer_target, tokens::BAR_PANEL_FOOTER_TARGET);
+        assert_eq!(panel.footer_target, 28.0);
+        assert_eq!(panel.chip_h, tokens::BAR_CHIP_HEIGHT);
+        assert_eq!(panel.chip_h, 20.0);
+        assert_eq!(panel.chip_r, tokens::BAR_CHIP_RADIUS);
+        assert_eq!(panel.chip_r, 10.0);
+        assert_eq!(panel.chip_fill, tokens::BAR_CHIP_FILL);
+        assert_eq!(panel.chip_fill.a, 0.16);
+        assert_eq!(panel.chip_ink, tokens::BAR_CHIP_INK);
+        assert_eq!(panel.chip_ink, tokens::ACCENT_CYAN);
+        assert_eq!(panel.menu_surface, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.disabled_alpha, tokens::BAR_DISABLED_ALPHA);
+        assert_eq!(panel.disabled_alpha, 0.38);
+        assert_eq!(panel.panel_travel, tokens::BAR_PANEL_TRAVEL);
+        assert_eq!(panel.panel_travel, 14.0);
+        assert_eq!(panel.enter_motion, tokens::BAR_PANEL_ENTER);
+        assert_eq!(panel.exit_motion, tokens::BAR_PANEL_ENTER);
+        assert_eq!(panel.grid_columns, tokens::BAR_PANEL_START_GRID_COLUMNS);
+        assert_eq!(panel.grid_columns, 6);
+        assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
+        assert_eq!(panel.fallback_4, 500.0);
+        assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
+        assert_eq!(panel.fallback_3, 380.0);
+        assert_eq!(panel.recent_columns, tokens::BAR_PANEL_RECENT_COLUMNS);
+        assert_eq!(panel.recent_columns, 2);
+        assert_eq!(panel.recent_rows_max, tokens::BAR_PANEL_RECENT_ROWS_MAX);
+        assert_eq!(panel.recent_rows_max, 3);
+        assert_eq!(panel.calendar.header, tokens::BAR_CAL_HEADER);
+        assert_eq!(panel.calendar.weekday, tokens::BAR_CAL_WEEKDAY);
+        assert_eq!(panel.calendar.weeks, tokens::BAR_CAL_WEEKS);
+        assert_eq!(panel.calendar.weeks, 6);
+        assert_eq!(panel.calendar.cell_h, tokens::BAR_CAL_CELL_H);
+        assert_eq!(panel.calendar.cell_r, tokens::BAR_CAL_TODAY / 2.0);
+        assert_eq!(panel.calendar.today, tokens::BAR_CAL_TODAY);
+        assert_eq!(panel.calendar.nav, tokens::BAR_CAL_NAV);
+        assert_eq!(panel.calendar.event, tokens::BAR_CAL_EVENT);
+        assert_eq!(panel.calendar.gap, tokens::BAR_CAL_GAP);
+        assert_eq!(panel.media.card_h, tokens::BAR_QS_MEDIA_CARD);
+        assert_eq!(panel.media.art, tokens::BAR_QS_MEDIA_ART);
+        assert_eq!(panel.media.art_r, tokens::BAR_QS_MEDIA_ART_RADIUS);
+        assert_eq!(panel.media.action, tokens::BAR_QS_MEDIA_ACTION);
+        assert_eq!(panel.media.play, tokens::BAR_QS_MEDIA_PLAY);
+        assert_eq!(panel.media.progress, tokens::BAR_QS_MEDIA_PROGRESS);
+        assert_eq!(panel.media.surface, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.quick.columns, tokens::BAR_QS_COLUMNS);
+        assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.tile_h, tokens::BAR_QS_TILE_HEIGHT);
+        assert_eq!(panel.quick.tile_icon, tokens::BAR_QS_TILE_GLYPH);
+        assert_eq!(panel.quick.tile_gap, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.quick.toggle_rows, tokens::BAR_QS_TOGGLE_ROW);
+        assert_eq!(panel.quick.toggle_count, tokens::BAR_QS_TOGGLE_COUNT);
+        assert_eq!(panel.quick.toggle_slot, tokens::BAR_QS_TOGGLE_SLOT);
+        assert_eq!(panel.quick.toggle_circle, tokens::BAR_QS_TOGGLE_CIRCLE);
+        assert_eq!(panel.quick.toggle_glyph, tokens::BAR_QS_TOGGLE_GLYPH);
+        assert_eq!(panel.quick.status_row, tokens::BAR_QS_STATUS_ROW);
         assert_eq!(panel.jump.width, tokens::BAR_JUMP_WIDTH);
         assert_eq!(panel.jump.radius, tokens::BAR_PANEL_RADIUS);
         assert_eq!(
@@ -1839,9 +2126,12 @@ mod tests {
         assert_eq!(panel.focus_ring, 3.0);
         assert!(panel.slider, "Material sliders drag");
         assert_eq!(panel.start_width, tokens::M3E_PANEL_WIDTH);
-        assert_eq!(panel.start_width, 360.0);
-        assert_eq!(panel.start_height, tokens::M3E_PANEL_ROOM);
-        assert_eq!(panel.start_height, 468.0);
+        assert_eq!(
+            panel.start_width, 360.0,
+            "Material keeps the legacy 360 width until F9 flips to M3E_START_WIDTH"
+        );
+        assert_eq!(panel.start_max_height, tokens::M3E_START_MAX_HEIGHT);
+        assert_eq!(panel.start_max_height, 672.0);
         assert_eq!(panel.start_min_height, tokens::M3E_START_PANEL_HEIGHT);
         assert_eq!(panel.start_min_height, 428.0);
         assert_eq!(panel.search_width, tokens::M3E_PANEL_WIDTH);
@@ -1850,8 +2140,8 @@ mod tests {
         assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
         assert_eq!(panel.search_min_height, 160.0);
         assert_eq!(panel.control_width, tokens::M3E_PANEL_WIDTH);
-        assert_eq!(panel.control_height, tokens::M3E_CONTROL_PANEL_HEIGHT);
-        assert_eq!(panel.control_height, 384.0);
+        assert_eq!(panel.control_height, tokens::M3E_QS_HEIGHT);
+        assert_eq!(panel.control_height, 412.0);
         assert_eq!(panel.notifications_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_height, tokens::M3E_CALENDAR_PANEL_HEIGHT);
@@ -1882,6 +2172,67 @@ mod tests {
         assert_eq!(panel.field_text, tokens::M3E_BODY_LARGE);
         assert_eq!(panel.empty_text, tokens::M3E_LABEL_LARGE);
         assert!(panel.quote_query, "the no-match copy quotes the query");
+        assert_eq!(panel.centre_width, tokens::M3E_PANEL_WIDTH);
+        assert_eq!(panel.centre_width, 360.0);
+        assert_eq!(panel.notification_row, tokens::M3E_NOTIFICATION_ROW);
+        assert_eq!(panel.notification_row, 64.0);
+        assert_eq!(panel.footer_target, tokens::M3E_FOOTER_TARGET);
+        assert_eq!(panel.footer_target, 40.0);
+        assert_eq!(panel.chip_h, tokens::M3E_CHIP_HEIGHT);
+        assert_eq!(panel.chip_h, 24.0);
+        assert_eq!(panel.chip_r, tokens::M3E_CHIP_RADIUS);
+        assert_eq!(panel.chip_r, 8.0);
+        assert_eq!(panel.chip_fill, tokens::MATERIAL_CHIP_FILL);
+        assert_eq!(panel.chip_fill, tokens::MATERIAL_PRIMARY_CONTAINER);
+        assert_eq!(panel.chip_ink, tokens::MATERIAL_CHIP_INK);
+        assert_eq!(panel.chip_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+        assert_eq!(panel.menu_surface, tokens::MATERIAL_MENU_SURFACE);
+        assert_eq!(panel.menu_surface, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
+        assert_eq!(panel.disabled_alpha, tokens::MATERIAL_STATE_DISABLED);
+        assert_eq!(panel.disabled_alpha, 0.38);
+        assert_eq!(panel.panel_travel, tokens::M3E_PANEL_TRAVEL);
+        assert_eq!(panel.panel_travel, 8.0);
+        assert_eq!(panel.enter_motion, tokens::M3E_PANEL_ENTER);
+        assert_eq!(panel.exit_motion, tokens::M3E_PANEL_EXIT);
+        assert_eq!(panel.grid_columns, tokens::M3E_START_GRID_COLUMNS);
+        assert_eq!(panel.grid_columns, 6);
+        assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
+        assert_eq!(panel.fallback_4, 500.0);
+        assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
+        assert_eq!(panel.fallback_3, 380.0);
+        assert_eq!(panel.recent_columns, tokens::M3E_RECENT_COLUMNS);
+        assert_eq!(panel.recent_columns, 2);
+        assert_eq!(panel.recent_rows_max, tokens::M3E_RECENT_ROWS_MAX);
+        assert_eq!(panel.recent_rows_max, 3);
+        assert_eq!(panel.calendar.header, tokens::M3E_CAL_HEADER);
+        assert_eq!(panel.calendar.weekday, tokens::M3E_CAL_WEEKDAY);
+        assert_eq!(panel.calendar.weeks, tokens::M3E_CAL_WEEKS);
+        assert_eq!(panel.calendar.weeks, 6);
+        assert_eq!(panel.calendar.cell_h, tokens::M3E_CAL_CELL_H);
+        assert_eq!(panel.calendar.cell_r, tokens::M3E_CAL_TODAY / 2.0);
+        assert_eq!(panel.calendar.today, tokens::M3E_CAL_TODAY);
+        assert_eq!(panel.calendar.nav, tokens::M3E_CAL_NAV);
+        assert_eq!(panel.calendar.event, tokens::M3E_CAL_EVENT);
+        assert_eq!(panel.calendar.gap, tokens::M3E_TITLE_GAP);
+        assert_eq!(panel.media.card_h, tokens::M3E_QS_MEDIA_H);
+        assert_eq!(panel.media.art, tokens::M3E_QS_MEDIA_ART);
+        assert_eq!(panel.media.art_r, tokens::M3E_QS_MEDIA_ART_R);
+        assert_eq!(panel.media.action, tokens::M3E_QS_MEDIA_TARGET);
+        assert_eq!(panel.media.play, tokens::M3E_QS_MEDIA_TARGET);
+        assert_eq!(panel.media.progress, tokens::M3E_QS_MEDIA_PROGRESS);
+        assert_eq!(panel.media.surface, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+        assert_eq!(panel.quick.columns, tokens::M3E_QS_COLUMNS);
+        assert_eq!(panel.quick.columns, 3);
+        assert_eq!(panel.quick.tile_h, tokens::M3E_CONTROL_TILE_H);
+        assert_eq!(panel.quick.tile_h, 56.0);
+        assert_eq!(panel.quick.tile_icon, tokens::M3E_QS_TILE_ICON);
+        assert_eq!(panel.quick.tile_gap, tokens::M3E_QS_TILE_GAP);
+        assert_eq!(panel.quick.toggle_rows, 0.0);
+        assert_eq!(panel.quick.toggle_count, 0);
+        assert_eq!(panel.quick.toggle_slot, 0.0);
+        assert_eq!(panel.quick.toggle_circle, 0.0);
+        assert_eq!(panel.quick.toggle_glyph, 0.0);
+        assert_eq!(panel.quick.status_row, tokens::M3E_QS_BATTERY_H);
         assert_eq!(panel.jump.width, tokens::M3E_MENU_WIDTH);
         assert_eq!(panel.jump.width, 200.0);
         assert_eq!(panel.jump.radius, tokens::M3E_MENU_RADIUS);
@@ -2057,5 +2408,66 @@ mod tests {
             let got = ratio(ink, fill);
             assert!(got > 4.5, "{name} is {got:.2}:1, under the 4.5 floor");
         }
+    }
+
+    #[test]
+    fn panel_heights_and_start_max_fit_the_minimum_rooms() {
+        use crate::tokens;
+        let ios = PanelTokens::ios();
+        let material = PanelTokens::material();
+        assert_eq!(ios.control_height, 452.0);
+        assert!(
+            ios.control_height
+                <= tokens::BAR_ISLAND_WINDOW_HEIGHT
+                    - tokens::BAR_ISLAND_HEIGHT
+                    - tokens::BAR_ISLAND_MARGIN * 2.0,
+            "iOS quick settings fit the 472 pt minimum room"
+        );
+        assert_eq!(material.control_height, 412.0);
+        assert!(material.control_height <= tokens::M3E_PANEL_ROOM);
+        assert_eq!(ios.start_max_height, 600.0);
+        assert!(ios.start_max_height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
+        assert_eq!(material.start_max_height, 672.0);
+        assert!(material.start_max_height <= tokens::M3E_PANEL_ROOM_MAX);
+        assert_eq!(tokens::M3E_CENTRE_FIXED_HEIGHT, 372.0);
+        assert!(
+            tokens::M3E_CENTRE_FIXED_HEIGHT + material.notification_row <= tokens::M3E_PANEL_ROOM,
+            "the centre fixed base plus one notification row fits 468 pt"
+        );
+    }
+
+    #[test]
+    fn panel_grid_columns_follow_the_inner_width_thresholds() {
+        for panel in [PanelTokens::ios(), PanelTokens::material()] {
+            assert_eq!(panel.grid_columns, 6);
+            assert_eq!(panel.grid_columns(536.0), 6);
+            assert_eq!(panel.grid_columns(500.0), 6);
+            assert_eq!(panel.grid_columns(499.9), 4);
+            assert_eq!(panel.grid_columns(380.0), 4);
+            assert_eq!(panel.grid_columns(379.9), 3);
+            assert_eq!(panel.grid_columns(0.0), 3);
+        }
+    }
+
+    #[test]
+    fn panel_chip_pairs_meet_the_contrast_floor() {
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        let material = PanelTokens::material();
+        let material_ratio = ratio(material.chip_ink, material.chip_fill);
+        assert!(
+            material_ratio >= 4.5,
+            "Material chip ink is {material_ratio:.2}:1"
+        );
+        let ios = PanelTokens::ios();
+        let fill = crate::tokens::state_layer(ios.menu_surface, ios.chip_ink, ios.chip_fill.a);
+        let ios_ratio = ratio(ios.chip_ink, fill);
+        assert!(ios_ratio >= 4.5, "iOS chip ink is {ios_ratio:.2}:1");
     }
 }
