@@ -2,9 +2,9 @@
 //!
 //! One overlay exists per connected display when `taskbar_all_displays` is on;
 //! otherwise the preferred notch display owns the only surface. The app roster,
-//! the native shell worker and the audio, radio and notification workers are
-//! created once and fanned out to every surface. Only the primary surface draws
-//! the tray indicators and carries their command channels.
+//! the native shell worker and the audio, radio, notification, brightness and
+//! media workers are created once and fanned out to every surface. Only the
+//! primary surface draws the tray indicators and carries their command channels.
 //!
 //! The set reconciles from the display list the event loop hands to
 //! `App::on_displays`: a removed display's overlay closes, a new one opens and a
@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
+use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationCommand, NotificationService, NotificationSnapshot,
 };
@@ -256,6 +257,7 @@ pub(crate) struct BarWorkers {
     pub(crate) radios_tx: Option<Sender<RadioCommand>>,
     pub(crate) notifications_tx: Option<Sender<NotificationCommand>>,
     pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
+    pub(crate) media_tx: Option<Sender<MediaCommand>>,
 }
 
 impl BarWorkers {
@@ -336,6 +338,23 @@ impl BarWorkers {
                 },
             );
         }
+        let (media_tx, media_rx) = match MediaService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar media worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = media_rx {
+            spawn_tray_fanout(
+                "openotch-bar-media",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: MediaSnapshot| {
+                    state.tray.media = snapshot;
+                },
+            );
+        }
         Self {
             apps_tx,
             shell_tx,
@@ -343,6 +362,7 @@ impl BarWorkers {
             radios_tx,
             notifications_tx,
             brightness_tx,
+            media_tx,
         }
     }
 }
@@ -641,6 +661,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         reduce_motion: prefs.reduce_motion,
         acrylic: prefs.acrylic,
         display: spec.name.clone(),
+        user_name: live_user_name(),
         is_primary: spec.primary,
         islands: prefs.islands,
         edge_inset: edge_inset(prefs.resolved, prefs.islands),
@@ -658,10 +679,16 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             radios_tx: workers.radios_tx.clone(),
             notifications_tx: workers.notifications_tx.clone(),
             brightness_tx: workers.brightness_tx.clone(),
+            media_tx: workers.media_tx.clone(),
             ..bar::BarTray::default()
         };
     }
     state
+}
+
+/// The live display name from `USERNAME`, falling back to `Openotch`.
+fn live_user_name() -> String {
+    bar::user_name_from(std::env::var("USERNAME").ok().as_deref())
 }
 
 /// Update a live surface after a display move, primary change or prefs change.
@@ -682,6 +709,7 @@ fn apply_surface(
     state.reduce_motion = prefs.reduce_motion;
     state.acrylic = prefs.acrylic;
     state.display.clone_from(&spec.name);
+    state.user_name = live_user_name();
     state.is_primary = spec.primary;
     state.islands = prefs.islands;
     state.bar_width = spec.width;
@@ -694,6 +722,7 @@ fn apply_surface(
         state.tray.radios_tx = workers.radios_tx.clone();
         state.tray.notifications_tx = workers.notifications_tx.clone();
         state.tray.brightness_tx = workers.brightness_tx.clone();
+        state.tray.media_tx = workers.media_tx.clone();
     } else {
         state.tray = bar::BarTray::default();
     }
@@ -1237,6 +1266,65 @@ mod tests {
                 "{theme:?} surfaces keep their own logical height in spec and state"
             );
         }
+    }
+
+    #[test]
+    fn media_tx_and_user_name_follow_the_primary_surface() {
+        let (apps_tx, _apps_rx) = mpsc::sync_channel(1);
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (media_tx, media_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: Some(apps_tx),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: Some(media_tx),
+        };
+        let primary = SurfaceSpec {
+            name: String::from("\\\\.\\display1"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let secondary = SurfaceSpec {
+            name: String::from("\\\\.\\display2"),
+            primary: false,
+            ..primary.clone()
+        };
+        let mut primary_state = state_for(&primary, &workers, prefs());
+        let mut secondary_state = state_for(&secondary, &workers, prefs());
+        let expected_name = bar::user_name_from(std::env::var("USERNAME").ok().as_deref());
+        assert_eq!(bar::BarState::default().user_name, "Openotch");
+        assert_eq!(primary_state.user_name, expected_name);
+        assert_eq!(secondary_state.user_name, expected_name);
+        assert!(primary_state.tray.media_tx.is_some());
+        assert!(secondary_state.tray.media_tx.is_none());
+        assert_eq!(bar::user_name_from(None), "Openotch");
+        assert_eq!(bar::user_name_from(Some("  ")), "Openotch");
+        assert_eq!(bar::user_name_from(Some("  Ada  ")), "Ada");
+
+        assert!(!primary_state.tray.request_media());
+        assert_eq!(media_rx.try_recv(), Ok(MediaCommand::Refresh));
+        assert!(media_rx.try_recv().is_err());
+
+        apply_surface(&mut secondary_state, prefs(), &primary, &workers);
+        assert!(
+            secondary_state.tray.media_tx.is_some(),
+            "a promoted surface owns the media channel"
+        );
+        assert!(!secondary_state.tray.request_media());
+        assert_eq!(media_rx.try_recv(), Ok(MediaCommand::Refresh));
+        apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
+        assert!(
+            secondary_state.tray.media_tx.is_none(),
+            "a demoted surface drops the media channel"
+        );
+        assert_eq!(secondary_state.tray.media, MediaSnapshot::empty());
     }
 
     #[test]

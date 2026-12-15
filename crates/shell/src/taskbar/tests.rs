@@ -2,6 +2,7 @@
 
 use std::sync::mpsc;
 
+use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{ElementInfo, Env, Runtime, WindowBackdrop};
 use openotch_ui::theme::{Theme, ThemeTokens};
@@ -979,6 +980,89 @@ fn a_secondary_bar_omits_the_tray_targets() {
         "the secondary surface owns no tray workers or indicators"
     );
     assert!(rt.find("bar-clock-target").is_none());
+}
+
+#[test]
+fn media_fixture_is_deterministic_and_playing() {
+    let media = BarTray::fixture_media();
+    assert_eq!(media, BarTray::fixture_media());
+    assert!(media.available);
+    assert!(media.playing);
+    assert!(!media.title.is_empty());
+    assert!(!media.artist.is_empty());
+    assert!(media.duration_secs > media.position_secs);
+    assert!(media.artwork.is_none(), "the fixture reads no artwork");
+    assert_eq!(
+        BarTray::fixture().media,
+        MediaSnapshot::empty(),
+        "the default control-centre fixture keeps nothing playing"
+    );
+    assert_eq!(BarTray::default().media, MediaSnapshot::empty());
+}
+
+#[test]
+fn request_media_sends_once_and_reports_a_stopped_worker_honestly() {
+    let mut tray = BarTray {
+        media: BarTray::fixture_media(),
+        ..BarTray::default()
+    };
+    assert!(!tray.request_media(), "no worker attached changes nothing");
+    assert!(tray.media.available);
+    let (tx, rx) = mpsc::channel();
+    tray.media_tx = Some(tx);
+    assert!(
+        !tray.request_media(),
+        "a live send is not itself a visible change"
+    );
+    assert_eq!(rx.try_recv(), Ok(MediaCommand::Refresh));
+    assert!(rx.try_recv().is_err(), "one open sends one refresh");
+    drop(rx);
+    assert!(
+        tray.request_media(),
+        "a stopped worker clears visible media"
+    );
+    assert_eq!(tray.media, MediaSnapshot::empty());
+    assert!(
+        !tray.request_media(),
+        "already empty is not a visible change"
+    );
+}
+
+#[test]
+fn send_media_forwards_commands_and_clears_on_a_stopped_worker() {
+    let mut tray = BarTray {
+        media: BarTray::fixture_media(),
+        ..BarTray::default()
+    };
+    assert!(!tray.send_media(MediaCommand::Next), "no worker attached");
+    assert!(tray.media.available, "a missing worker invents no state");
+    let (tx, rx) = mpsc::channel();
+    tray.media_tx = Some(tx);
+    assert!(tray.send_media(MediaCommand::TogglePlayPause));
+    assert_eq!(rx.try_recv(), Ok(MediaCommand::TogglePlayPause));
+    assert!(tray.send_media(MediaCommand::SeekTo { fraction_bp: 5_000 }));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(MediaCommand::SeekTo { fraction_bp: 5_000 })
+    );
+    drop(rx);
+    assert!(!tray.send_media(MediaCommand::Previous));
+    assert_eq!(tray.media, MediaSnapshot::empty());
+}
+
+#[test]
+fn user_name_trims_and_falls_back_to_openotch() {
+    assert_eq!(super::DEFAULT_USER_NAME, "Openotch");
+    assert_eq!(super::user_name_from(None), "Openotch");
+    assert_eq!(super::user_name_from(Some("")), "Openotch");
+    assert_eq!(super::user_name_from(Some("  \t ")), "Openotch");
+    assert_eq!(super::user_name_from(Some("  Ada  ")), "Ada");
+    assert_eq!(BarState::default().user_name, "Openotch");
+    assert_eq!(
+        bar(Theme::Ios).user_name,
+        "Openotch",
+        "the headless fixture keeps the default name"
+    );
 }
 
 #[test]

@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 
 use openotch_platform::audio::{AudioCommand, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
+use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationItem, NotificationSnapshot,
 };
@@ -412,9 +413,26 @@ pub struct MenuState {
     pub app: Option<AppId>,
 }
 
+/// The name the bar shows when the environment carries no real user name.
+pub const DEFAULT_USER_NAME: &str = "Openotch";
+
+/// Resolve the bar's display name from a raw `USERNAME` environment value.
+///
+/// A missing, empty or whitespace-only value falls back to
+/// [`DEFAULT_USER_NAME`]; a real value is trimmed. The helper is pure so the
+/// headless scenes and tests never touch the process environment.
+#[must_use]
+pub fn user_name_from(value: Option<&str>) -> String {
+    value
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(DEFAULT_USER_NAME)
+        .to_owned()
+}
+
 /// The read-only tray indicators and their worker channels.
 ///
-/// The four snapshots are the same values the notch panel reads; the bar never
+/// The snapshots are the same values the notch panel reads; the bar never
 /// invents a percentage. A missing endpoint or listener leaves its snapshot in
 /// the honest unavailable state and the view names the reason instead of
 /// drawing a fake value.
@@ -422,7 +440,7 @@ pub struct MenuState {
 pub struct BarTray {
     /// Wi-Fi and Bluetooth radio state.
     pub radios: RadioSnapshot,
-    /// Output volume and mute state.
+    /// Output volume, mute state and output device name.
     pub audio: AudioSnapshot,
     /// CPU, memory and battery sample.
     pub system: SystemState,
@@ -430,6 +448,8 @@ pub struct BarTray {
     pub brightness: BrightnessSnapshot,
     /// Toast notification history and listener access.
     pub notifications: NotificationSnapshot,
+    /// Now-playing track and transport state.
+    pub media: MediaSnapshot,
     /// Requests an audio refresh while the bar is visible.
     pub audio_tx: Option<Sender<AudioCommand>>,
     /// Requests a radio refresh while the bar is visible.
@@ -438,6 +458,8 @@ pub struct BarTray {
     pub notifications_tx: Option<Sender<NotificationCommand>>,
     /// Requests a brightness refresh or change.
     pub brightness_tx: Option<Sender<BrightnessCommand>>,
+    /// Requests a media refresh or transport change.
+    pub media_tx: Option<Sender<MediaCommand>>,
     /// Whether this showing has already asked the workers once.
     pub requested: bool,
 }
@@ -450,21 +472,25 @@ impl Default for BarTray {
             system: SystemState::default(),
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
+            media: MediaSnapshot::empty(),
             audio_tx: None,
             radios_tx: None,
             notifications_tx: None,
             brightness_tx: None,
+            media_tx: None,
             requested: false,
         }
     }
 }
 
 impl BarTray {
-    /// Ask every live worker once and sample the machine.
+    /// Ask every live tray worker except media once and sample the machine.
     ///
-    /// Returns whether the synchronous battery sample changed a visible value;
-    /// worker snapshots wake the view themselves. A stopped worker leaves the
-    /// loud state at its honest unavailable value.
+    /// Media is refreshed through [`Self::request_media`] when Quick Settings
+    /// opens, not by this minute poll. Returns whether the synchronous battery
+    /// sample changed a visible value; worker snapshots wake the view
+    /// themselves. A stopped worker leaves the loud state at its honest
+    /// unavailable value.
     pub fn request_refresh(&mut self) -> bool {
         let mut changed = self.system.sample();
         if let Some(tx) = &self.audio_tx
@@ -492,6 +518,62 @@ impl BarTray {
             changed = true;
         }
         changed
+    }
+
+    /// Ask the media worker for one fresh snapshot.
+    ///
+    /// Sends [`MediaCommand::Refresh`] only when a worker channel exists. A
+    /// stopped worker resets the snapshot to the honest empty value and reports
+    /// whether that changed a visible value; a successful send returns `false`
+    /// because the worker's snapshot wakes the view itself. No sender is a
+    /// headless or unavailable run and changes nothing.
+    pub fn request_media(&mut self) -> bool {
+        let Some(tx) = &self.media_tx else {
+            return false;
+        };
+        if tx.send(MediaCommand::Refresh).is_err() {
+            let changed = self.media != MediaSnapshot::empty();
+            self.media = MediaSnapshot::empty();
+            return changed;
+        }
+        false
+    }
+
+    /// Forward one transport command to the media worker.
+    ///
+    /// Returns `true` when the command reached the worker. With no attached
+    /// worker it returns `false` without inventing state; if the worker
+    /// stopped it clears the snapshot to the honest empty value and returns
+    /// `false` so the caller can report the failure.
+    pub fn send_media(&mut self, command: MediaCommand) -> bool {
+        let Some(tx) = &self.media_tx else {
+            return false;
+        };
+        if tx.send(command).is_err() {
+            self.media = MediaSnapshot::empty();
+            return false;
+        }
+        true
+    }
+
+    /// The deterministic playing-media fixture shared by the panel scenes and
+    /// tests.
+    ///
+    /// It carries a fixed track, position and duration with no artwork and
+    /// performs no disk, network or OS read. [`Self::fixture`] keeps
+    /// [`MediaSnapshot::empty`] so the default control centre still shows its
+    /// honest nothing-playing state.
+    #[must_use]
+    pub fn fixture_media() -> MediaSnapshot {
+        MediaSnapshot {
+            title: String::from("Headless Fixture"),
+            artist: String::from("Openotch Scene"),
+            playing: true,
+            position_secs: 46,
+            duration_secs: 180,
+            available: true,
+            artwork: None,
+        }
     }
 
     /// The number of toasts that count as unread for the dot.
@@ -594,6 +676,7 @@ impl BarTray {
                 volume_percent: 62,
                 muted: false,
                 available: true,
+                output_name: Some(String::from("Speakers")),
             },
             brightness: BrightnessSnapshot {
                 percent: Some(74),

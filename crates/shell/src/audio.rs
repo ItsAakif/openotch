@@ -81,6 +81,7 @@ mod tests {
             volume_percent: 62,
             muted: true,
             available: true,
+            output_name: Some(String::from("Speakers")),
         }));
         assert!(state.available);
         assert!(state.muted);
@@ -94,6 +95,7 @@ mod tests {
                 volume_percent: 62,
                 muted: true,
                 available: true,
+                output_name: Some(String::from("Speakers")),
             }),
             "a repeated snapshot is not a change"
         );
@@ -102,6 +104,7 @@ mod tests {
             volume_percent: 67,
             muted: false,
             available: true,
+            output_name: None,
         }));
         assert_eq!(state.volume_label(), "67%");
         assert_eq!(state.state_label(), "On");
@@ -114,6 +117,7 @@ mod tests {
             volume_percent: 200,
             muted: false,
             available: true,
+            output_name: None,
         }));
         assert_eq!(state.volume_percent, MAX_VOLUME_PERCENT);
         assert_eq!(state.volume_label(), "100%");

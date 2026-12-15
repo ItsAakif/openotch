@@ -7,7 +7,9 @@
 //! foreground watcher reports fullscreen foreground windows from Win32 events;
 //! the clipboard watcher reports text copied in any application; the media
 //! service reads and controls the current Windows media session; the audio
-//! service reads the output mute state and injects the volume media keys; the
+//! service reads the output volume, mute state and default endpoint friendly
+//! name and injects the volume media keys; the pure calendar module builds the
+//! six-week month grid from the clock's structured local date; the
 //! brightness service reads and writes the primary display's DDC/CI brightness; the
 //! radio service reads and toggles the Wi-Fi and Bluetooth radios; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
@@ -25,6 +27,7 @@ pub mod accent;
 pub mod appbar;
 pub mod audio;
 pub mod brightness;
+pub mod calendar;
 pub mod clipboard;
 pub mod clock;
 pub mod foreground;

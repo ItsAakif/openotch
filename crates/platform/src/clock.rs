@@ -41,6 +41,16 @@ pub fn today_label() -> String {
     format!("{}, {} {}", now.format("%A"), now.format("%B"), now.day())
 }
 
+/// The current local date as `(year, month, day)`, with `month` in `1..=12`.
+///
+/// The shell stores this structured date so views never call the clock; the
+/// calendar marks today from the stored triple with
+/// `calendar::MonthGrid::select_today`.
+pub fn today_ymd() -> (i32, u8, u8) {
+    let now = Local::now();
+    (now.year(), now.month() as u8, now.day() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +75,23 @@ mod tests {
     fn evening_is_pm_without_a_leading_hour_zero() {
         assert_eq!(format_hhmm(13, 7), "1:07");
         assert_eq!(format_hhmm(23, 59), "11:59");
+    }
+
+    #[test]
+    fn today_ymd_is_a_valid_local_calendar_date() {
+        let (year, month, day) = today_ymd();
+        assert!((2000..=9999).contains(&year), "unexpected year {year}");
+        assert!((1..=12).contains(&month), "month {month} is out of range");
+        let max_day = match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 => 29,
+            _ => 0,
+        };
+        assert!(
+            (1..=max_day).contains(&day),
+            "day {day} is out of range for {year}-{month}"
+        );
     }
 
     #[test]

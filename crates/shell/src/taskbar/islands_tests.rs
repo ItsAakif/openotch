@@ -4,6 +4,7 @@ use std::sync::mpsc;
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
+use openotch_platform::media::MediaCommand;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
@@ -418,6 +419,29 @@ fn the_control_centre_toggles_radio_audio_and_brightness() {
         bright_rx.try_recv().expect("one brightness command"),
         BrightnessCommand::SetPercent(64)
     );
+}
+
+#[test]
+fn opening_quick_settings_requests_one_media_refresh() {
+    let mut state = islands();
+    let (tx, rx) = mpsc::channel();
+    state.tray.media_tx = Some(tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "island-volume");
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::QuickSettings));
+    assert_eq!(rx.try_recv(), Ok(MediaCommand::Refresh));
+    assert!(rx.try_recv().is_err(), "opening sends exactly one refresh");
+}
+
+#[test]
+fn opening_start_does_not_request_media() {
+    let mut state = islands();
+    let (tx, rx) = mpsc::channel();
+    state.tray.media_tx = Some(tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "island-start");
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(rx.try_recv().is_err(), "Start is not a media surface");
 }
 
 #[test]

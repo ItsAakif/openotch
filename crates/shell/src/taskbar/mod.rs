@@ -45,7 +45,9 @@ mod time_tests;
 mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
-pub use model::{BarApps, BarTray, DockDrag, MenuState, filter_snapshot};
+pub use model::{
+    BarApps, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState, filter_snapshot, user_name_from,
+};
 pub use scenes::{app_spec, island_app_spec};
 pub use state::{Event, State, reserves_space, step};
 pub use time::relative_time;
@@ -177,6 +179,9 @@ pub struct BarState {
     /// is filtered to windows on this display; empty means the deterministic
     /// fixture or a headless scene and shows every app.
     pub display: String,
+    /// The display name shown in Start's footer: the live `USERNAME` trimmed,
+    /// or [`DEFAULT_USER_NAME`] for headless scenes and an empty environment.
+    pub user_name: String,
     /// Whether this surface owns the tray indicators and their workers. Only
     /// the primary display sets this, so a multi-display setup has one tray.
     pub is_primary: bool,
@@ -220,6 +225,7 @@ impl Default for BarState {
             bar_width: tokens::BAR_WIDTH,
             bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
             display: String::new(),
+            user_name: String::from(DEFAULT_USER_NAME),
             is_primary: true,
         }
     }

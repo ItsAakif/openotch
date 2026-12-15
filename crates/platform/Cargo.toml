@@ -51,8 +51,10 @@ windows-sys = { version = "0.61", features = [
 # transport and album-art thumbnail (`Storage_Streams` for the thumbnail's
 # random-access stream and `Graphics_Imaging` for the bitmap decoder and
 # software bitmap), plus MTA initialisation for the media worker thread. The
-# audio worker adds Core Audio's `IAudioEndpointVolume`; the endpoint `Activate`
-# signature needs COM structured storage and the variant types it references.
+# audio worker adds Core Audio's `IAudioEndpointVolume` and reads the default
+# render endpoint's friendly name (`PKEY_Device_FriendlyName` from
+# FunctionDiscovery); the endpoint `Activate` signature needs COM structured
+# storage and the variant types it references.
 # Launch at login writes the current user's Run value through the registry
 # module. The brightness worker adds the WMI locator/service and method objects
 # plus `VARIANT` input parameters (Wmi + Ole) for the internal-panel fallback.
@@ -63,6 +65,7 @@ windows = { version = "0.62", features = [
     "ApplicationModel",
     "Devices_Radios",
     "Foundation",
+    "Win32_Devices_FunctionDiscovery",
     "Graphics_Imaging",
     "Media_Control",
     "Storage_Streams",

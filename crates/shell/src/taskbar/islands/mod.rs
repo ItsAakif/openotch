@@ -555,6 +555,9 @@ fn open_search(state: &mut BarState, anchor: Rect) {
 }
 
 /// Open one of the island panels, replacing any open flyout.
+///
+/// Opening Quick Settings asks the media worker for one fresh snapshot; no
+/// flyout arms a timer and the minute poll never refreshes media.
 fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
     state.flyout = next;
@@ -563,6 +566,9 @@ fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.start_focus = None;
     if kind == FlyoutKind::Start {
         state.start_page = StartPage::Home;
+    }
+    if kind == FlyoutKind::QuickSettings {
+        state.tray.request_media();
     }
 }
 

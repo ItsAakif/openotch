@@ -1,24 +1,28 @@
-//! Master output volume and mute for the Controls tab.
+//! Master output volume, mute and device name for the Controls tab.
 //!
 //! One worker thread initialises COM in the multithreaded apartment, obtains the
 //! default render endpoint's `IAudioEndpointVolume`, and then blocks on the
-//! command channel. `Refresh` reads the master volume scalar and mute flag;
-//! `SetPercent` writes a dragged 0..100 value; `VolumeUp`/`VolumeDown` step the
-//! scalar by 5 percent and clamp to 0..100; `ToggleMute` flips the mute flag.
-//! Every command sends one snapshot, and an
-//! unavailable endpoint or COM failure sends `available: false` instead of
-//! panicking. The Windows volume media key is used only when endpoint activation
-//! fails. The worker never polls on its own and exits when the command channel
-//! closes.
+//! command channel. `Refresh` reads the master volume scalar, mute flag and the
+//! default render endpoint's friendly name; `SetPercent` writes a dragged 0..100
+//! value; `VolumeUp`/`VolumeDown` step the scalar by 5 percent and clamp to
+//! 0..100; `ToggleMute` flips the mute flag. Every command sends one snapshot,
+//! and an unavailable endpoint or COM failure sends `available: false` with no
+//! device name instead of panicking. The Windows volume media key is used only
+//! when endpoint activation fails. The worker never polls on its own and exits
+//! when the command channel closes.
 #![allow(unsafe_code)]
 
+use std::ffi::c_void;
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize, STGM_READ,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, VK_VOLUME_DOWN, VK_VOLUME_UP, keybd_event,
@@ -45,7 +49,7 @@ pub enum AudioCommand {
 }
 
 /// The observable state of the default render endpoint.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AudioSnapshot {
     /// Master volume in whole percent, `0..=100`.
     pub volume_percent: u8,
@@ -53,6 +57,10 @@ pub struct AudioSnapshot {
     pub muted: bool,
     /// Whether the endpoint volume and mute state could be read.
     pub available: bool,
+    /// The default render endpoint's trimmed friendly name, when one could be
+    /// read; blank, missing or failed reads stay `None` so the view omits the
+    /// device line instead of drawing an empty label.
+    pub output_name: Option<String>,
 }
 
 impl AudioSnapshot {
@@ -63,8 +71,21 @@ impl AudioSnapshot {
             volume_percent: 0,
             muted: false,
             available: false,
+            output_name: None,
         }
     }
+}
+
+/// Normalise a raw endpoint friendly name for [`AudioSnapshot::output_name`].
+///
+/// Surrounding whitespace is trimmed and a blank or missing name becomes
+/// `None`. This is the pure conversion seam for the worker's COM read; it
+/// never invents a fallback device name.
+#[must_use]
+pub fn output_name_from(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// Why the audio worker could not start.
@@ -197,7 +218,10 @@ fn run(commands: Receiver<AudioCommand>, snapshots: Sender<AudioSnapshot>) {
                 None => press_volume_key(VK_VOLUME_DOWN),
             },
         }
-        if snapshots.send(snapshot(volume.as_ref())).is_err() {
+        if snapshots
+            .send(snapshot(volume.as_ref(), enumerator.as_ref()))
+            .is_err()
+        {
             break;
         }
     }
@@ -295,8 +319,11 @@ fn scalar_from_percent(percent: u8) -> f32 {
     f32::from(percent.min(MAX_VOLUME_PERCENT)) / 100.0
 }
 
-/// Read the current volume and mute state into a snapshot.
-fn snapshot(volume: Option<&IAudioEndpointVolume>) -> AudioSnapshot {
+/// Read the current volume, mute and endpoint name into a snapshot.
+fn snapshot(
+    volume: Option<&IAudioEndpointVolume>,
+    enumerator: Option<&IMMDeviceEnumerator>,
+) -> AudioSnapshot {
     let Some(volume) = volume else {
         return AudioSnapshot::unavailable();
     };
@@ -306,11 +333,49 @@ fn snapshot(volume: Option<&IAudioEndpointVolume>) -> AudioSnapshot {
     let Ok(muted) = read_mute(volume) else {
         return AudioSnapshot::unavailable();
     };
+    let raw_name = enumerator.and_then(endpoint_friendly_name);
     AudioSnapshot {
         volume_percent: percent_from_scalar(scalar),
         muted,
         available: true,
+        output_name: output_name_from(raw_name.as_deref()),
     }
+}
+
+/// Read the default render endpoint's friendly name as raw Windows text.
+///
+/// Any failure on the device, property store or property read yields `None`;
+/// the snapshot still reports the volume when only the name is unavailable.
+/// The caller normalises blank names through [`output_name_from`].
+fn endpoint_friendly_name(enumerator: &IMMDeviceEnumerator) -> Option<String> {
+    // Use the same role as `activate_volume` so the name describes the
+    // endpoint whose volume and mute state the snapshot reports.
+    // SAFETY: `enumerator` is a live COM interface on this worker thread.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }.ok()?;
+    // SAFETY: `device` is a live COM interface on this worker thread.
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
+    // SAFETY: the key is the documented static PKEY and the store is live.
+    let mut variant = unsafe { store.GetValue(&PKEY_Device_FriendlyName) }.ok()?;
+    // SAFETY: `variant` is a live PROPVARIANT from the store.
+    let text = unsafe { PropVariantToStringAlloc(&variant) }
+        .ok()
+        .and_then(|pointer| {
+            // Check for null before `to_string`, which reads through the
+            // pointer (`wcslen`); on success the API allocates a string.
+            if pointer.is_null() {
+                return None;
+            }
+            // SAFETY: the pointer is a non-null, null-terminated string that
+            // `PropVariantToStringAlloc` allocated with `CoTaskMemAlloc`.
+            let value = unsafe { pointer.to_string() }.ok();
+            // SAFETY: `PropVariantToStringAlloc` allocated this buffer with
+            // `CoTaskMemAlloc`; ownership is released exactly once here.
+            unsafe { CoTaskMemFree(Some(pointer.0 as *const c_void)) };
+            value
+        });
+    // SAFETY: the variant is not used after this clear.
+    let _ = unsafe { PropVariantClear(&mut variant) };
+    text
 }
 
 /// Inject one Windows volume media key as a keydown plus a keyup.
@@ -330,11 +395,34 @@ mod tests {
 
     #[test]
     fn missing_interface_is_unavailable_with_zero_volume() {
-        let snapshot = snapshot(None);
+        let snapshot = snapshot(None, None);
         assert!(!snapshot.available);
         assert!(!snapshot.muted);
         assert_eq!(snapshot.volume_percent, 0);
+        assert_eq!(snapshot.output_name, None);
         assert_eq!(snapshot, AudioSnapshot::unavailable());
+    }
+
+    #[test]
+    fn output_name_trims_and_drops_blank_or_missing_names() {
+        assert_eq!(
+            output_name_from(Some("  Speakers (Realtek) \t")),
+            Some(String::from("Speakers (Realtek)"))
+        );
+        assert_eq!(
+            output_name_from(Some("Headphones")),
+            Some(String::from("Headphones"))
+        );
+        assert_eq!(output_name_from(Some("")), None);
+        assert_eq!(output_name_from(Some("   \t  ")), None);
+        assert_eq!(output_name_from(None), None);
+    }
+
+    #[test]
+    fn unavailable_and_default_snapshots_carry_no_output_name() {
+        assert_eq!(AudioSnapshot::unavailable().output_name, None);
+        assert_eq!(AudioSnapshot::default().output_name, None);
+        assert_eq!(AudioSnapshot::default(), AudioSnapshot::unavailable());
     }
 
     #[test]
