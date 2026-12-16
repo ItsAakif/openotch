@@ -15,7 +15,7 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::Rect;
 use super::model::{BarApps, BarTray, MenuState};
 use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
-use super::{BarState, StartPage, State};
+use super::{AppHit, BarState, StartFocus, StartPage, State};
 
 mod haze;
 mod material_surfaces;
@@ -942,7 +942,7 @@ fn start_lists_every_app_and_keeps_a_keyboard_cursor() {
     rt.frame(0.0);
     assert_eq!(
         rt.state.start_focus,
-        Some(1),
+        Some(StartFocus::Hit(AppHit::Running(1))),
         "Down puts the cursor on the Notepad result"
     );
     rt.key(KeyEvent {
@@ -1057,7 +1057,13 @@ fn every_island_scene_is_named_and_reusable() {
     for name in [
         "taskbar-islands",
         "taskbar-islands-start",
+        "taskbar-islands-start-pinned-many",
+        "taskbar-islands-start-all",
+        "taskbar-islands-start-recommended-many",
+        "taskbar-islands-start-focus",
         "taskbar-islands-search",
+        "taskbar-islands-search-empty",
+        "taskbar-islands-power-menu",
         "taskbar-islands-control",
         "taskbar-islands-notifications",
         "taskbar-islands-calendar",
@@ -1589,7 +1595,11 @@ fn nthing_sized_host_room_472_to_676() {
     let mut panel = PanelTokens::ios();
     panel.style = PanelStyle::Hairline;
     panel.rim_style = RimStyle::Solid;
-    for (overlay_h, expected) in [(540.0, 472.0), (720.0, 652.0), (744.0, 676.0)] {
+    for (overlay_h, expected_room, expected_height) in [
+        (540.0, 472.0, 460.0),
+        (720.0, 652.0, 652.0),
+        (744.0, 676.0, 652.0),
+    ] {
         let state = ios_many_pinned_start_state(overlay_h);
         let display = Rect::new(0.0, 0.0, state.bar_width, overlay_h);
         let host = PanelHost {
@@ -1604,13 +1614,14 @@ fn nthing_sized_host_room_472_to_676() {
         };
         let safe = panel_display(display);
         let room = panel_room(host.anchor, safe);
-        assert_eq!(room.height, expected, "room at {overlay_h}");
+        assert_eq!(room.height, expected_room, "room at {overlay_h}");
         let (width, height) = panel_size(&state, &panel, FlyoutKind::Start, &host, room);
         assert_eq!(width, panel.start_width.min(room.width));
         assert_eq!(
-            height, expected,
-            "a tall Start fills the {expected} room at {overlay_h}"
+            height, expected_height,
+            "the planner clamps its content to the {expected_room} room at {overlay_h}"
         );
+        assert!(height <= expected_room);
         assert!(height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
     }
 }
@@ -1641,8 +1652,10 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
     assert!(panel[1] >= 0.0);
     assert!((panel[1] + panel[3] - (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5);
 
-    // iOS: a tall roster clamps to the room at both 2x and 1.5x.
-    for (overlay_h, expected_room) in [(540.0, 472.0), (720.0, 652.0)] {
+    // iOS: the planner fills what fits and clamps to the room at 2x and 1.5x.
+    for (overlay_h, expected_room, expected_height) in
+        [(540.0, 472.0, 460.0), (720.0, 652.0, 652.0)]
+    {
         let state = ios_many_pinned_start_state(overlay_h);
         let frame = super::islands::frame(&state);
         let room = room_for(&state, frame.left);
@@ -1650,8 +1663,8 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
         let rt = runtime_sized(state, TEST_WIDTH, overlay_h);
         let panel = element(&rt, "island-panel-start").rect;
         assert_eq!(
-            panel[3], expected_room,
-            "the iOS Start clamps to the room at {overlay_h}"
+            panel[3], expected_height,
+            "the iOS Start fits the {expected_room} room at {overlay_h}"
         );
         assert!(panel[3] <= room.height);
         assert!(panel[1] >= 0.0, "the panel top stays inside the display");

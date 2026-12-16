@@ -17,7 +17,9 @@ use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::AppId;
 use openotch_ui::icons;
-use openotch_ui::rune::{Color, Drag, El, Phase, PointerPress, el, icon, row, text, text_input};
+use openotch_ui::rune::{
+    Color, Drag, El, KeyEvent, Phase, PointerPress, Tx, el, icon, row, text, text_input,
+};
 use openotch_ui::theme::{BarTokens, IslandTokens, Theme};
 use openotch_ui::tokens;
 
@@ -44,8 +46,14 @@ mod tray;
 
 /// Build the complete three-island view for the overlay canvas.
 pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
-    let mut root = el().w_full().h_full().key("island-root").on_hover_change(
-        |s: &mut BarState, inside, tx| {
+    let mut root = el()
+        .w_full()
+        .h_full()
+        .key("island-root")
+        .on_key_preview(|s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+            super::power_menu::key_preview(s, event, tx)
+        })
+        .on_hover_change(|s: &mut BarState, inside, tx| {
             let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
             if effects.changed {
                 s.visibility = next;
@@ -53,8 +61,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
                     tx.animated();
                 }
             }
-        },
-    );
+        });
     let display = display_rect(state);
     let slid = state.auto_hide && state.visibility == Visibility::Peek;
     if slid {
@@ -112,10 +119,13 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         }
     }
     let panel_tokens = state.tokens().panel();
-    if let Some(host) = panel_host(state, &frame, plate, display)
-        && let Some(panel) = super::panels::panel(state, bar, &host)
-    {
-        root = root.child(panel);
+    if let Some(host) = panel_host(state, &frame, plate, display) {
+        if let Some(panel) = super::panels::panel(state, bar, &host) {
+            root = root.child(panel);
+        }
+        if let Some(power) = super::power_menu::power_menu(state, bar, &panel_tokens, &host) {
+            root = root.child(power);
+        }
     }
     if let Some(menu_state) = state.menu.as_ref() {
         if let Some(menu) = jump_menu(state, bar, &panel_tokens, menu_state.x, frame.middle.y) {
@@ -600,6 +610,8 @@ fn open_search(state: &mut BarState, anchor: Rect) {
     state.hovered = None;
     state.menu = None;
     state.start_focus = None;
+    state.close_power_menu();
+    state.load_panel_search();
 }
 
 /// The host a panel anchors to for the open flyout kind.
@@ -1223,6 +1235,7 @@ fn open_jump(state: &mut BarState, app: AppId, press: PointerPress) {
     });
     state.hovered = None;
     state.flyout.close();
+    state.close_power_menu();
 }
 
 /// The app's name from the current roster.

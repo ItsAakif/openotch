@@ -19,12 +19,13 @@ mod popovers;
 mod shell;
 
 pub(crate) use host::{
-    PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size,
+    PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size, start_panel_rect,
 };
 pub(crate) use overflow::notice_banner;
 #[cfg(test)]
 pub(crate) use overflow::overflow_plan;
 pub(crate) use popovers::{context_menu, jump_menu, preview};
+pub(crate) use shell::{PopoverClip, popover_surface};
 
 /// The open flyout panel, placed above its host anchor.
 pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Option<El> {
@@ -59,8 +60,10 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.hovered = None;
     state.menu = None;
     state.start_focus = None;
+    state.close_power_menu();
     if kind == FlyoutKind::Start {
         state.start_page = StartPage::Home;
+        state.load_panel_search();
     }
     if kind == FlyoutKind::QuickSettings {
         state.tray.request_media();

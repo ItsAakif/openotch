@@ -10,9 +10,12 @@ use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
-use super::model::{BarApps, BarTray, MenuState};
+use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
-use super::{BarMode, BarState, DockSize, StartPage, TaskbarLayout, view};
+use super::{
+    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, StartFocus, StartPage,
+    TaskbarLayout, view,
+};
 
 /// The bar application specification, including every snapshot scene.
 #[must_use]
@@ -128,6 +131,24 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-search", |state| {
                 islands_scene(state, IslandsScene::Search, Theme::Ios)
             }),
+            ("taskbar-islands-start-pinned-many", |state| {
+                islands_scene(state, IslandsScene::StartPinnedMany, Theme::Ios)
+            }),
+            ("taskbar-islands-start-all", |state| {
+                islands_scene(state, IslandsScene::StartAll, Theme::Ios)
+            }),
+            ("taskbar-islands-start-recommended-many", |state| {
+                islands_scene(state, IslandsScene::StartRecommendedMany, Theme::Ios)
+            }),
+            ("taskbar-islands-start-focus", |state| {
+                islands_scene(state, IslandsScene::StartFocus, Theme::Ios)
+            }),
+            ("taskbar-islands-search-empty", |state| {
+                islands_scene(state, IslandsScene::SearchEmpty, Theme::Ios)
+            }),
+            ("taskbar-islands-power-menu", |state| {
+                islands_scene(state, IslandsScene::PowerMenu, Theme::Ios)
+            }),
             ("taskbar-islands-control", |state| {
                 islands_scene(state, IslandsScene::Control, Theme::Ios)
             }),
@@ -226,7 +247,13 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
 enum IslandsScene {
     Rest,
     Start,
+    StartPinnedMany,
+    StartAll,
+    StartRecommendedMany,
+    StartFocus,
     Search,
+    SearchEmpty,
+    PowerMenu,
     Control,
     Notifications,
     Calendar,
@@ -247,11 +274,75 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
     match kind {
         IslandsScene::Rest => {}
         IslandsScene::Start => {
+            if theme == Theme::Ios {
+                state.catalog = BarCatalog::fixture();
+            }
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
+        IslandsScene::StartPinnedMany => {
+            state.apps = BarApps::fixture_pinned_many();
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::StartAll => {
+            // A short catalog keeps the sections, running row and New chip
+            // inside the snapshot while the live page still scrolls.
+            let mut snapshot = state.apps.snapshot.clone();
+            snapshot.apps.retain(|app| app.name == "Calculator");
+            state.apps.apply(snapshot);
+            let names = [
+                "Calculator",
+                "Photos",
+                "Settings",
+                "Snipping Tool",
+                "Sticky Notes",
+            ];
+            let entries = BarApps::fixture_catalog()
+                .entries
+                .into_iter()
+                .filter(|entry| names.contains(&entry.name.as_str()))
+                .collect();
+            state.catalog = BarCatalog::default();
+            state
+                .catalog
+                .apply(openotch_platform::taskbar::CatalogSnapshot {
+                    entries,
+                    unavailable: None,
+                });
+            state.start_page = StartPage::All;
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::StartRecommendedMany => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::StartFocus => {
+            state.catalog = BarCatalog::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+            state.start_focus = Some(StartFocus::Pinned(1));
+        }
         IslandsScene::Search => {
+            if theme == Theme::Ios {
+                state.catalog = BarCatalog::fixture();
+            }
             state.set_search_text("note");
             state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+        }
+        IslandsScene::SearchEmpty => {
+            state.catalog = BarCatalog::fixture();
+            state.set_search_text("zzz");
+            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+        }
+        IslandsScene::PowerMenu => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+            state.power_menu = PowerMenuState::Open {
+                armed: None,
+                focus: None,
+            };
         }
         IslandsScene::Control => {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
@@ -324,9 +415,15 @@ fn scene(state: &mut BarState, theme: Theme) {
         Theme::Ios => tokens::ACCENT_CYAN,
     };
     state.apps = BarApps::fixture();
+    state.catalog = BarCatalog::default();
+    state.recent = BarRecent::default();
     state.tray = BarTray::fixture();
     state.menu = None;
     state.flyout = FlyoutState::None;
+    state.power_menu = PowerMenuState::Closed;
+    state.now_unix_secs = FIXTURE_NOW_UNIX_SECS;
+    state.settings_available = false;
+    state.user_name = String::from(super::DEFAULT_USER_NAME);
     state.edge_inset = theme_bottom_margin(theme);
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");
@@ -560,7 +657,7 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            25,
+            31,
             "the island spec carries the iOS, Material and Haze sets"
         );
     }
@@ -616,6 +713,58 @@ mod tests {
             .expect("the peek scene exists");
         assert!(peek.auto_hide);
         assert_eq!(peek.visibility, State::Peek);
+    }
+
+    #[test]
+    fn ios_start_scene_arms_set_their_fixtures() {
+        let spec = island_app_spec();
+        let build = |name: &str| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState::default();
+            builder(&mut state);
+            state
+        };
+        let pinned = build("taskbar-islands-start-pinned-many");
+        assert_eq!(pinned.apps.pinned_indices().len(), 20);
+        assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
+        assert_eq!(pinned.recent.snapshot.entries.len(), 6);
+        assert!(matches!(pinned.flyout, FlyoutState::Start { .. }));
+        let all = build("taskbar-islands-start-all");
+        assert_eq!(all.start_page, StartPage::All);
+        assert!(
+            all.catalog
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name == "Photos")
+        );
+        let recommended = build("taskbar-islands-start-recommended-many");
+        assert_eq!(recommended.recent.snapshot.entries.len(), 6);
+        let focus = build("taskbar-islands-start-focus");
+        assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+        let search = build("taskbar-islands-search");
+        assert_eq!(search.search_text, "note");
+        assert_eq!(search.catalog.snapshot.entries.len(), 20);
+        let empty = build("taskbar-islands-search-empty");
+        assert_eq!(empty.search_text, "zzz");
+        let power = build("taskbar-islands-power-menu");
+        assert!(matches!(power.flyout, FlyoutState::Start { .. }));
+        assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));
+        assert!(!power.tray.power_available());
+        for name in [
+            "taskbar-islands-start-pinned-many",
+            "taskbar-islands-start-all",
+            "taskbar-islands-start-recommended-many",
+            "taskbar-islands-start-focus",
+            "taskbar-islands-search-empty",
+            "taskbar-islands-power-menu",
+        ] {
+            assert!(is_island_scene(name), "{name} routes to the island spec");
+        }
     }
 
     #[test]

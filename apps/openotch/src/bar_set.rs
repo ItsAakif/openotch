@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
+use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationCommand, NotificationService, NotificationSnapshot,
@@ -856,6 +857,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         display: spec.name.clone(),
         user_name: live_user_name(),
         settings_available: crate::settings_available(),
+        now_unix_secs: clock::now_unix_secs(),
         is_primary: spec.primary,
         islands: islands_enabled(prefs.resolved, prefs.islands),
         edge_inset: edge_inset(prefs.resolved, prefs.islands),

@@ -2972,6 +2972,24 @@ pub const BAR_PANEL_RECENT_ROWS_MAX: usize = 3;
 pub const BAR_PANEL_FOOTER_ROW_HEIGHT: f32 = 48.0;
 /// The Start footer's gear/power hit target: 28 pt.
 pub const BAR_PANEL_FOOTER_TARGET: f32 = 28.0;
+/// Full-panel iOS Start field height: 40 pt.
+pub const BAR_PANEL_START_FIELD_HEIGHT: f32 = 40.0;
+/// Full-panel iOS Start field corner radius: 20 pt.
+pub const BAR_PANEL_START_FIELD_RADIUS: f32 = BAR_PANEL_START_FIELD_HEIGHT / 2.0;
+/// Start and Search field text: 13 pt at 500 weight.
+pub const BAR_PANEL_FIELD_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
+/// Width of one full-panel iOS Start grid cell: (560 - 24 - 5 * 8) / 6.
+pub const BAR_PANEL_START_CELL_WIDTH: f32 =
+    (BAR_PANEL_START_WIDTH - BAR_PANEL_PADDING * 2.0 - BAR_PANEL_GAP * 5.0)
+        / BAR_PANEL_START_GRID_COLUMNS as f32;
+/// Full-panel iOS Start grid label: 11 pt at 500 weight.
+pub const BAR_PANEL_GRID_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+/// Height of one full-panel Start "N more" line: 36 pt.
+pub const BAR_PANEL_MORE_HEIGHT: f32 = 36.0;
+/// Horizontal gap between the two Recommended columns on iOS: 6 pt.
+pub const BAR_PANEL_RECENT_COL_GAP: f32 = 6.0;
+/// Vertical gap between Recommended rows on iOS: 8 pt.
+pub const BAR_PANEL_RECENT_ROW_GAP: f32 = 8.0;
 /// One notification row in the combined iOS centre: 56 pt.
 pub const BAR_PANEL_NOTIFICATION_ROW_HEIGHT: f32 = 56.0;
 /// Combined iOS notification/calendar centre width: 380 pt.
@@ -3040,6 +3058,8 @@ pub const BAR_CAL_BLOCK_HEIGHT: f32 = BAR_CAL_HEADER
 pub const BAR_POWER_MENU_WIDTH: f32 = 220.0;
 /// One power-menu row height: 40 pt.
 pub const BAR_POWER_MENU_ITEM: f32 = 40.0;
+/// Height of the power menu's unavailable reason row: 32 pt.
+pub const BAR_POWER_MENU_REASON_HEIGHT: f32 = 32.0;
 /// Disabled ink opacity on iOS: 38%.
 pub const BAR_DISABLED_ALPHA: f32 = 0.38;
 /// "New" chip height in All apps: 20 pt.
@@ -3982,6 +4002,22 @@ mod tests {
         close(BAR_PANEL_RECENT_ROW_HEIGHT, 48.0, "iOS recent row");
         close(BAR_PANEL_FOOTER_ROW_HEIGHT, 48.0, "iOS footer row");
         close(BAR_PANEL_FOOTER_TARGET, 28.0, "iOS footer target");
+        close(BAR_PANEL_START_FIELD_HEIGHT, 40.0, "iOS Start field height");
+        close(BAR_PANEL_START_FIELD_RADIUS, 20.0, "iOS Start field radius");
+        assert_eq!(BAR_PANEL_FIELD_TEXT.size, 13.0);
+        assert_eq!(BAR_PANEL_FIELD_TEXT.weight, 500.0);
+        close(BAR_PANEL_START_CELL_WIDTH, 82.666_7, "iOS Start cell width");
+        assert_eq!(
+            BAR_PANEL_START_GRID_COLUMNS as f32 * BAR_PANEL_START_CELL_WIDTH
+                + BAR_PANEL_GAP * (BAR_PANEL_START_GRID_COLUMNS as f32 - 1.0),
+            BAR_PANEL_START_WIDTH - BAR_PANEL_PADDING * 2.0,
+            "six cells and five gaps fill the inner Start width"
+        );
+        assert_eq!(BAR_PANEL_GRID_TEXT.size, 11.0);
+        assert_eq!(BAR_PANEL_GRID_TEXT.weight, 500.0);
+        close(BAR_PANEL_MORE_HEIGHT, 36.0, "iOS more line");
+        close(BAR_PANEL_RECENT_COL_GAP, 6.0, "iOS recent column gap");
+        close(BAR_PANEL_RECENT_ROW_GAP, 8.0, "iOS recent row gap");
         close(
             BAR_PANEL_NOTIFICATION_ROW_HEIGHT,
             56.0,
@@ -4016,6 +4052,11 @@ mod tests {
         close(BAR_CAL_GAP, 4.0, "iOS calendar gap");
         close(BAR_POWER_MENU_WIDTH, 220.0, "iOS power menu width");
         close(BAR_POWER_MENU_ITEM, 40.0, "iOS power menu item");
+        close(
+            BAR_POWER_MENU_REASON_HEIGHT,
+            32.0,
+            "iOS power menu reason row",
+        );
         close(BAR_DISABLED_ALPHA, 0.38, "iOS disabled alpha");
         close(BAR_CHIP_HEIGHT, 20.0, "iOS chip height");
         close(BAR_CHIP_RADIUS, 10.0, "iOS chip radius");

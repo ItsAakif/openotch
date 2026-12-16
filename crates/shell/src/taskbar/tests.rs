@@ -245,7 +245,7 @@ fn pressing_an_app_sends_one_activation() {
     assert_eq!(
         rx.try_recv(),
         Ok(AppsCommand::Activate {
-            app: openotch_platform::taskbar::AppId::new("notepad"),
+            app: openotch_platform::taskbar::AppId::new(r"c:\windows\system32\notepad.exe"),
             hwnd: 101,
         })
     );
@@ -856,7 +856,7 @@ fn pressing_the_warped_dock_strip_activates_the_mapped_app() {
     assert_eq!(
         rx.try_recv(),
         Ok(AppsCommand::Activate {
-            app: openotch_platform::taskbar::AppId::new("media-player"),
+            app: openotch_platform::taskbar::AppId::new(r"c:\openotch\apps\media player.exe"),
             hwnd: 105,
         }),
         "the strip maps the press to the icon it paints under the pointer"

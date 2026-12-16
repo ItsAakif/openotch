@@ -170,7 +170,7 @@ pub(super) fn panel_shell(
 
 /// Whether a popover surface clips its outer paint to the card radius.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PopoverClip {
+pub(crate) enum PopoverClip {
     /// Clip the outer surface to its rounded corners.
     Rounded,
     /// Leave the outer surface unclipped.
@@ -178,7 +178,7 @@ pub(super) enum PopoverClip {
 }
 
 /// The shared painted surface behind a popover card.
-pub(super) fn popover_surface(
+pub(crate) fn popover_surface(
     panel: &PanelTokens,
     _bar: &BarTokens,
     fill: Color,

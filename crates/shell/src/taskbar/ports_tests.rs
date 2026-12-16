@@ -90,6 +90,34 @@ fn bar_state_toggle_pin_persists_and_reports_stopped_channels() {
 }
 
 #[test]
+fn pinned_many_fixture_is_twenty_a_to_z_pinned_apps_aligned_with_the_catalog() {
+    let apps = BarApps::fixture_pinned_many();
+    let pinned = apps.pinned_indices();
+    assert_eq!(pinned.len(), 20);
+    let names: Vec<String> = pinned
+        .iter()
+        .filter_map(|&index| apps.snapshot.apps.get(index).map(|app| app.name.clone()))
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted, "A-Z pinned order");
+    assert_eq!(names.first().map(String::as_str), Some("Alarms"));
+    assert_eq!(names.last().map(String::as_str), Some("WordPad"));
+    assert!(pinned.iter().all(|&index| apps.snapshot.apps[index].pinned));
+    let catalog = BarApps::fixture_catalog();
+    let photos = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.name == "Photos")
+        .expect("Photos in catalog");
+    assert!(
+        apps.snapshot.apps.iter().any(|app| app.id == photos.id),
+        "the pinned helper shares ids with the catalog for dedupe"
+    );
+    assert!(is_new_app(photos.installed_at, FIXTURE_NOW_UNIX_SECS));
+}
+
+#[test]
 fn is_new_app_uses_a_strict_seven_day_window_and_ignores_zero() {
     assert!(!is_new_app(0, FIXTURE_NOW_UNIX_SECS));
     assert!(!is_new_app(0, 0));
@@ -277,8 +305,8 @@ fn search_all_lists_running_matches_then_catalog_only_matches() {
     let catalog_only: Vec<AppHit> = notes[running.len()..].to_vec();
     assert_eq!(
         catalog_only,
-        vec![AppHit::Catalog(10), AppHit::Catalog(15)],
-        "catalog matches follow in A-Z order"
+        vec![AppHit::Catalog(15)],
+        "the aligned Notepad id dedupes; only Sticky Notes remains catalog-only"
     );
 }
 
@@ -398,6 +426,27 @@ fn catalog_and_recent_events_apply_snapshots_and_set_notices() {
         state.notice.as_deref(),
         Some("Windows could not open Plan.pdf")
     );
+}
+
+#[test]
+fn visible_poll_updates_the_stored_clock_on_the_first_reading() {
+    let mut state = base_state();
+    state.tray.requested = true;
+    assert_eq!(state.now_unix_secs, FIXTURE_NOW_UNIX_SECS);
+    let mut tx = Tx::default();
+    let before = clock::now_unix_secs();
+    let _ = poll(&mut state, 0.0, &mut tx);
+    let after = clock::now_unix_secs();
+    assert!(
+        state.now_unix_secs >= before && state.now_unix_secs <= after,
+        "poll stored the live clock: {} not in {before}..={after}",
+        state.now_unix_secs
+    );
+    let stored = state.now_unix_secs;
+    let _ = poll(&mut state, 0.0, &mut tx);
+    assert_eq!(state.now_unix_secs, stored, "same minute keeps the value");
+    assert!(!state.set_now_unix_secs(stored));
+    assert!(state.set_now_unix_secs(stored + 60));
 }
 
 #[test]

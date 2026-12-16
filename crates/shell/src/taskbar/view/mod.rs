@@ -109,6 +109,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             s.menu = None;
             let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
             s.flyout = next;
+            s.close_power_menu();
         })
         .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
             s.menu = Some(super::MenuState {
@@ -560,6 +561,7 @@ pub(super) fn app_button(
 pub(super) fn activate(state: &mut BarState, app: openotch_platform::taskbar::AppId, hwnd: i64) {
     state.menu = None;
     state.flyout.close();
+    state.close_power_menu();
     if hwnd == 0 {
         state.notice = Some(String::from("This app has no window to activate"));
         return;
@@ -872,6 +874,7 @@ pub(super) fn show_desktop_sliver(bar: &BarTokens) -> El {
 pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     state.menu = None;
     state.flyout.close();
+    state.close_power_menu();
     match &state.shell_tx {
         Some(shell_tx) => {
             if shell_tx.send(action).is_err() {

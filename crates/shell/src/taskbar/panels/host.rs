@@ -80,6 +80,14 @@ pub(crate) fn anchor_for_kind(
     }
 }
 
+/// The placed Start panel rectangle for the current host and state.
+pub(crate) fn start_panel_rect(state: &BarState, panel: &PanelTokens, host: &PanelHost) -> Rect {
+    let safe = panel_display(host.display);
+    let room = panel_room(host.anchor, safe);
+    let (width, height) = panel_size(state, panel, FlyoutKind::Start, host, room);
+    anchor_for_kind(FlyoutKind::Start, safe, Size { width, height }, host)
+}
+
 /// The measured panel size for one flyout, clamped to its runtime room.
 pub(crate) fn panel_size(
     state: &BarState,
@@ -98,20 +106,10 @@ pub(crate) fn panel_size(
             panel.control_width,
             super::super::control_centre::panel_height(panel, room),
         ),
-        FlyoutKind::Spotlight => {
-            let count = state.apps.search(state.search_text.trim()).len();
-            let rows = if count == 0 {
-                panel.empty
-            } else {
-                count as f32 * panel.search_row
-                    + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
-            };
-            let height = panel.padding * 2.0 + panel.header + panel.gap * 2.0 + panel.field + rows;
-            let height = height
-                .clamp(panel.search_min_height, panel.search_height)
-                .min(room.height);
-            (panel.search_width, height)
-        }
+        FlyoutKind::Spotlight => (
+            panel.search_width,
+            super::super::search::panel_height(state, panel, room),
+        ),
         FlyoutKind::Notifications => (
             panel.notifications_width,
             centre::notifications_height(state, panel, room),

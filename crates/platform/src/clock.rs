@@ -51,6 +51,14 @@ pub fn today_ymd() -> (i32, u8, u8) {
     (now.year(), now.month() as u8, now.day() as u8)
 }
 
+/// The current local wall-clock time as Unix seconds since the epoch.
+///
+/// The shell stores this value in the bar state so Start's relative times and
+/// the New chip never read a clock from the view.
+pub fn now_unix_secs() -> u64 {
+    u64::try_from(Local::now().timestamp()).unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +100,11 @@ mod tests {
             (1..=max_day).contains(&day),
             "day {day} is out of range for {year}-{month}"
         );
+    }
+
+    #[test]
+    fn unix_seconds_are_after_the_calendar_floor() {
+        assert!(now_unix_secs() > 1_700_000_000);
     }
 
     #[test]

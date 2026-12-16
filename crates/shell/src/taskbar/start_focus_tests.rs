@@ -1,0 +1,298 @@
+//! iOS Start keyboard focus, footer and scroll-into-view tests.
+
+use std::sync::mpsc;
+
+use openotch_platform::taskbar::AppsCommand;
+use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use openotch_ui::theme::Theme;
+use openotch_ui::tokens;
+
+use super::flyout::{FlyoutKind, FlyoutState};
+use super::model::{AppHit, BarApps, BarCatalog, BarRecent, BarTray};
+use super::power_menu::PowerMenuState;
+use super::{BarState, ShellAction, StartFocus, StartFooter, StartPage, State};
+
+const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
+
+fn ios_state() -> BarState {
+    BarState {
+        theme: Theme::Ios,
+        accent: tokens::ACCENT_CYAN,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: TEST_WIDTH,
+        ..BarState::default()
+    }
+}
+
+fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
+    let mut rt = Runtime::new(
+        state,
+        super::view::view,
+        (width, height),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn open_start(mut state: BarState, bar_height: f32) -> BarState {
+    state.bar_height = bar_height;
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    state
+}
+
+fn element(rt: &Runtime<BarState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+fn press(rt: &mut Runtime<BarState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+}
+
+fn focus_field(rt: &mut Runtime<BarState>) {
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
+}
+
+fn key(rt: &mut Runtime<BarState>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+}
+
+fn text_style(rt: &Runtime<BarState>, label: &str) -> (f32, f32) {
+    let element = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("missing text {label:?}"));
+    let style = element
+        .text_style
+        .unwrap_or_else(|| panic!("{label:?} has no style"));
+    (style.size, style.weight)
+}
+
+fn has_text(rt: &Runtime<BarState>, label: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(label))
+}
+
+#[test]
+fn keyboard_focus_steps_the_grid_and_lists_and_activates() {
+    let mut state = ios_state();
+    state.apps = BarApps::fixture_pinned_many();
+    state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    state.start_focus = Some(StartFocus::Pinned(0));
+    let state = open_start(state, 720.0);
+    let mut rt = runtime_sized(state, TEST_WIDTH, 720.0);
+    focus_field(&mut rt);
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.state.start_focus, Some(StartFocus::Pinned(6)));
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.state.start_focus, Some(StartFocus::Pinned(12)));
+    key(&mut rt, Key::Up);
+    assert_eq!(rt.state.start_focus, Some(StartFocus::Pinned(6)));
+    key(&mut rt, Key::Left);
+    assert_eq!(rt.state.start_focus, Some(StartFocus::Pinned(5)));
+    key(&mut rt, Key::Right);
+    assert_eq!(rt.state.start_focus, Some(StartFocus::Pinned(6)));
+
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::sync_channel(4);
+    state.apps_tx = Some(tx);
+    state.start_focus = Some(StartFocus::Pinned(1));
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    key(&mut rt, Key::Enter);
+    match rx.try_recv() {
+        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
+        other => panic!("expected the pinned app to launch, got {other:?}"),
+    }
+    assert!(rx.try_recv().is_err());
+
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    state.set_search_text("note");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    key(&mut rt, Key::Down);
+    assert_eq!(
+        rt.state.start_focus,
+        Some(StartFocus::Hit(AppHit::Running(1)))
+    );
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.search_text, "");
+    assert!(
+        rt.state.flyout.is_open(),
+        "the first Escape clears the query"
+    );
+}
+
+#[test]
+fn keyboard_focus_footer_gear_and_power_and_escape_priority() {
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::channel();
+    state.shell_tx = Some(tx);
+    state.settings_available = true;
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let gear = element(&rt, "start-gear");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert!(gear.focusable);
+    focus_field(&mut rt);
+    rt.update(|s, _| s.start_focus = Some(StartFocus::Footer(StartFooter::Gear)));
+    rt.frame(0.0);
+    key(&mut rt, Key::Enter);
+    assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
+
+    let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let gear = element(&rt, "start-gear");
+    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(!gear.focusable, "the disabled gear never takes focus");
+
+    let mut state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.power_menu = PowerMenuState::Open {
+        armed: None,
+        focus: None,
+    };
+    state.set_search_text("note");
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.power_menu, PowerMenuState::Closed);
+    assert!(
+        rt.state.flyout.is_open(),
+        "Escape closed only the power menu"
+    );
+    assert_eq!(rt.state.search_text, "note");
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.search_text, "");
+    assert!(rt.state.flyout.is_open());
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.flyout.is_open());
+
+    let mut state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state.clone(), TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    press(&mut rt, "start-power");
+    assert!(matches!(rt.state.power_menu, PowerMenuState::Open { .. }));
+    press(&mut rt, "start-power");
+    assert_eq!(rt.state.power_menu, PowerMenuState::Closed);
+    state.start_focus = Some(StartFocus::Footer(StartFooter::Power));
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    key(&mut rt, Key::Enter);
+    assert!(matches!(rt.state.power_menu, PowerMenuState::Open { .. }));
+}
+
+#[test]
+fn footer_initial_and_user_name_render_and_disabled_gear_is_dim() {
+    assert_eq!(super::start::user_initial("Openotch"), Some('O'));
+    assert_eq!(super::start::user_initial("  ada"), Some('A'));
+    assert_eq!(super::start::user_initial("123"), None);
+    let mut state = ios_state();
+    state.user_name = String::from("ada");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(has_text(&rt, "A"));
+    assert!(has_text(&rt, "ada"));
+    assert_eq!(text_style(&rt, "ada"), (13.0, 600.0));
+    let mut state = ios_state();
+    state.user_name = String::from("123");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(has_text(&rt, "123"));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|el| el.text.as_deref() != Some("1"))
+    );
+}
+
+#[test]
+fn all_apps_scroll_keeps_the_cursor_visible() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    state.start_page = StartPage::All;
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    for _ in 0..19 {
+        key(&mut rt, Key::Down);
+    }
+    let focus = rt.state.start_focus.expect("a row is focused");
+    let StartFocus::Hit(hit) = focus else {
+        panic!("expected a hit, got {focus:?}");
+    };
+    let key = super::start::hit_key("start-app-row", hit);
+    for _ in 0..30 {
+        rt.frame(0.05);
+    }
+    let target = element(&rt, &key).rect;
+    let panel = element(&rt, "island-panel-start").rect;
+    assert!(
+        target[1] >= panel[1] && target[1] + target[3] <= panel[1] + panel[3],
+        "the focused row {:?} stays inside the panel {:?}",
+        target,
+        panel
+    );
+}
+
+#[test]
+fn typing_edits_the_panel_field_and_escape_clears_then_closes() {
+    let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    for ch in ["n", "o", "t", "e"] {
+        key(&mut rt, Key::Text(String::from(ch)));
+    }
+    assert_eq!(rt.state.search_text, "note");
+    assert_eq!(rt.state.panel_search_edit.text, "note");
+    assert_eq!(rt.state.search_edit.text, "note");
+    assert_eq!(
+        rt.state.start_focus,
+        Some(StartFocus::Hit(AppHit::Running(1)))
+    );
+    assert!(element(&rt, "start-result-1").label.is_some());
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.search_text, "");
+    assert_eq!(rt.state.panel_search_edit.text, "");
+    assert!(rt.state.flyout.is_open(), "Escape clears the query first");
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.flyout.is_open(), "the second Escape closes Start");
+}
+
+#[test]
+fn enabled_gear_press_opens_settings_and_closes_start() {
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::channel();
+    state.shell_tx = Some(tx);
+    state.settings_available = true;
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert_eq!(
+        element(&rt, "start-gear").label.as_deref(),
+        Some("Settings")
+    );
+    press(&mut rt, "start-gear");
+    assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
+    assert!(!rt.state.flyout.is_open());
+}

@@ -318,7 +318,7 @@ impl BarApps {
         let mut state = Self::default();
         let apps = vec![
             fixture_entry(
-                "explorer",
+                r"c:\windows\explorer.exe",
                 "File Explorer",
                 false,
                 false,
@@ -326,7 +326,7 @@ impl BarApps {
                 Some(FixtureIcon::Explorer.art()),
             ),
             fixture_entry(
-                "notepad",
+                r"c:\windows\system32\notepad.exe",
                 "Notepad",
                 true,
                 true,
@@ -342,7 +342,7 @@ impl BarApps {
                 Some(FixtureIcon::Calculator.art()),
             ),
             fixture_entry(
-                "media-player",
+                r"c:\openotch\apps\media player.exe",
                 "Media Player",
                 true,
                 false,
@@ -350,7 +350,7 @@ impl BarApps {
                 Some(FixtureIcon::MediaPlayer.art()),
             ),
             fixture_entry(
-                "terminal",
+                r"c:\windows\system32\wt.exe",
                 "Windows Terminal",
                 false,
                 false,
@@ -358,7 +358,7 @@ impl BarApps {
                 Some(FixtureIcon::Terminal.art()),
             ),
             fixture_entry(
-                "design-review",
+                r"lnk:c:\openotch\apps\design review.lnk",
                 "Design Review Studio",
                 false,
                 false,
@@ -525,6 +525,35 @@ impl BarApps {
             entries,
             unavailable: None,
         }
+    }
+
+    /// The deterministic twenty-app pinned fixture: the installed A-Z names.
+    ///
+    /// Every entry reuses a catalog id, name and artwork so the pinned grid,
+    /// All apps and search dedupe against the installed catalog; all twenty
+    /// are pinned and none is running. "Photos" stays the catalog's New entry.
+    #[must_use]
+    pub fn fixture_pinned_many() -> Self {
+        let mut state = Self::default();
+        let apps = Self::fixture_catalog()
+            .entries
+            .into_iter()
+            .map(|entry| AppEntry {
+                id: entry.id,
+                name: entry.name,
+                pinned: true,
+                running: false,
+                foreground: false,
+                windows: Vec::new(),
+                icon: entry.icon,
+            })
+            .collect();
+        state.apply(AppsSnapshot {
+            apps,
+            generated_at: 0,
+            unavailable: None,
+        });
+        state
     }
 }
 

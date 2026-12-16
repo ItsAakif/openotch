@@ -277,6 +277,95 @@ impl MenuTokens {
     }
 }
 
+/// The measured values the shared power menu renders with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PowerMenuTokens {
+    /// Menu width.
+    pub width: f32,
+    /// Menu corner radius.
+    pub radius: f32,
+    /// Content padding.
+    pub padding: f32,
+    /// One action row height.
+    pub item: f32,
+    /// Gap between action rows.
+    pub item_gap: f32,
+    /// Leading action glyph size.
+    pub glyph: f32,
+    /// Action label type.
+    pub text: TextStyle,
+    /// Height of the unavailable reason row.
+    pub reason_h: f32,
+    /// Surface fill; `None` keeps the bar's measured menu fill.
+    pub surface: Option<Color>,
+}
+
+impl PowerMenuTokens {
+    /// The iOS power menu: 220 wide, r12 glass, 8 pt pad and four 40 pt rows.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            width: tokens::BAR_POWER_MENU_WIDTH,
+            radius: tokens::BAR_MENU_RADIUS,
+            padding: tokens::BAR_PANEL_GAP,
+            item: tokens::BAR_POWER_MENU_ITEM,
+            item_gap: tokens::BAR_LABEL_GAP,
+            glyph: tokens::BAR_JUMP_GLYPH,
+            text: tokens::BAR_PANEL_TITLE_TEXT,
+            reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
+            surface: None,
+        }
+    }
+
+    /// The Material power menu: 200 wide, r4, 8 pt pad and four 48 pt rows.
+    #[must_use]
+    pub const fn material() -> Self {
+        Self {
+            width: tokens::M3E_MENU_WIDTH,
+            radius: tokens::M3E_MENU_RADIUS,
+            padding: tokens::M3E_MENU_PADDING,
+            item: tokens::M3E_MENU_ITEM_H,
+            item_gap: tokens::M3E_ROW_GAP,
+            glyph: tokens::M3E_ICON,
+            text: tokens::M3E_LABEL_LARGE,
+            reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
+            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW),
+        }
+    }
+
+    /// The Nothing power menu: 220 wide, hairline r22, 8 pt pad and 40 pt rows.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self {
+            width: tokens::NOTHING_POWER_WIDTH,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_POWER_PADDING,
+            item: tokens::NOTHING_POWER_ROW,
+            item_gap: 0.0,
+            glyph: tokens::NOTHING_MENU_GLYPH,
+            text: tokens::NOTHING_MENU_TEXT,
+            reason_h: tokens::NOTHING_POWER_ROW,
+            surface: Some(tokens::NOTHING_BODY),
+        }
+    }
+
+    /// The Haze power menu: 220 wide, r12 sheet, 8 pt pad and 40 pt rows.
+    #[must_use]
+    pub const fn haze() -> Self {
+        Self {
+            width: tokens::HAZE_PANEL_POWER_WIDTH,
+            radius: tokens::HAZE_MENU_RADIUS,
+            padding: tokens::HAZE_MENU_PADDING,
+            item: tokens::HAZE_PANEL_POWER_ROW,
+            item_gap: tokens::HAZE_MENU_ITEM_GAP,
+            glyph: tokens::HAZE_JUMP_GLYPH,
+            text: tokens::HAZE_PANEL_LABEL_TEXT,
+            reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
+            surface: Some(tokens::HAZE_PAGE),
+        }
+    }
+}
+
 /// The measured values the app window preview renders with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PreviewTokens {

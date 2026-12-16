@@ -47,6 +47,7 @@ pub(super) fn plate(
             PlatePress::Close => {
                 s.menu = None;
                 s.flyout.close();
+                s.close_power_menu();
             }
             PlatePress::Start => open_panel(s, FlyoutKind::Start, rect),
         })
@@ -58,6 +59,7 @@ pub(super) fn plate(
             });
             s.hovered = None;
             s.flyout.close();
+            s.close_power_menu();
         })
 }
 

@@ -40,9 +40,16 @@ mod nothing_tests;
 mod panels;
 #[cfg(test)]
 mod ports_tests;
+mod power_menu;
+#[cfg(test)]
+mod power_menu_tests;
 pub mod scenes;
 mod search;
 mod start;
+#[cfg(test)]
+mod start_focus_tests;
+#[cfg(test)]
+mod start_tests;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -56,6 +63,8 @@ pub use model::{
     AppHit, BarApps, BarCatalog, BarRecent, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState,
     NEW_APP_WINDOW_SECS, filter_snapshot, is_new_app, user_name_from,
 };
+pub use openotch_platform::recent::FIXTURE_NOW_UNIX_SECS;
+pub use power_menu::PowerMenuState;
 pub use scenes::{BarSceneClass, app_spec, island_app_spec, nthing_app_spec, scene_class};
 pub use state::{Event, State, reserves_space, step};
 pub use time::relative_time;
@@ -99,6 +108,30 @@ pub enum StartPage {
     All,
 }
 
+/// The keyboard cursor in Start or Search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartFocus {
+    /// A pinned app cell, by running-roster snapshot index.
+    Pinned(usize),
+    /// A recent-file row, by recent-snapshot index.
+    RecentFile(usize),
+    /// A running fallback app in Recommended, by snapshot index.
+    RecentApp(usize),
+    /// A search or All-apps hit.
+    Hit(AppHit),
+    /// A footer target.
+    Footer(StartFooter),
+}
+
+/// Which Start footer target owns the keyboard cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartFooter {
+    /// The settings gear.
+    Gear,
+    /// The power target that opens the power menu.
+    Power,
+}
+
 /// Everything the bar view and poll read.
 #[derive(Clone)]
 pub struct BarState {
@@ -125,12 +158,17 @@ pub struct BarState {
     pub search_bar: bool,
     /// The text a search-field press submits to the native shell.
     pub search_text: String,
-    /// The editable model behind the island search field and the Start panel.
+    /// The editable model behind the island search field.
     pub search_edit: TextEdit,
+    /// The editable model behind the Start and Spotlight panel fields.
+    ///
+    /// It is separate from `search_edit` so Rune's per-field focus flag sync never
+    /// collides while the island field stays mounted behind an open panel.
+    pub panel_search_edit: TextEdit,
     /// Which page the Start panel shows.
     pub start_page: StartPage,
-    /// The keyboard cursor in Start or Search, as a snapshot app index.
-    pub start_focus: Option<usize>,
+    /// The keyboard cursor in Start or Search.
+    pub start_focus: Option<StartFocus>,
     /// Whether motion is instant.
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
@@ -158,6 +196,13 @@ pub struct BarState {
     pub menu: Option<MenuState>,
     /// The one open flyout above the bar, or none.
     pub flyout: FlyoutState,
+    /// The bar's stored wall clock in Unix seconds for relative times and New.
+    ///
+    /// Headless scenes keep [`FIXTURE_NOW_UNIX_SECS`]; the live minute poll
+    /// refreshes it so the view never reads a clock.
+    pub now_unix_secs: u64,
+    /// The shared power menu state above Start's footer.
+    pub power_menu: PowerMenuState,
     /// The 12-hour clock label.
     pub clock_label: String,
     /// The same time with an AM/PM suffix for the iOS tray.
@@ -225,6 +270,7 @@ impl Default for BarState {
             search_bar: false,
             search_text: String::new(),
             search_edit: TextEdit::default(),
+            panel_search_edit: TextEdit::default(),
             start_page: StartPage::Home,
             start_focus: None,
             reduce_motion: false,
@@ -240,6 +286,8 @@ impl Default for BarState {
             shell_tx: None,
             menu: None,
             flyout: FlyoutState::None,
+            now_unix_secs: FIXTURE_NOW_UNIX_SECS,
+            power_menu: PowerMenuState::Closed,
             clock_label: String::from("9:41"),
             clock_ampm: String::from("9:41 AM"),
             date_label: String::from("Sunday, December 6"),
@@ -429,12 +477,43 @@ impl BarState {
         self.visibility == State::Shown
     }
 
+    /// Close the shared power menu, if it is open.
+    pub fn close_power_menu(&mut self) {
+        self.power_menu = PowerMenuState::Closed;
+    }
+
+    /// Replace the stored wall clock and report whether relative times moved.
+    ///
+    /// The live poll calls this on the minute change; scenes and tests set it
+    /// directly so views never touch a system clock.
+    pub fn set_now_unix_secs(&mut self, now: u64) -> bool {
+        if self.now_unix_secs == now {
+            return false;
+        }
+        self.now_unix_secs = now;
+        true
+    }
+
     /// Replace the search text and its editable model together, so a scene or
     /// a test sees the same query the field shows.
     pub fn set_search_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.search_text = text.clone();
-        self.search_edit = TextEdit::new(text);
+        self.search_edit.replace_text(text.clone());
+        self.panel_search_edit.replace_text(text);
+        self.start_focus = None;
+    }
+
+    /// Copy the stored query into the Start/Search panel field model.
+    pub fn load_panel_search(&mut self) {
+        self.panel_search_edit = TextEdit::new(self.search_text.clone());
+    }
+
+    /// Clear every search field model and the stored query together.
+    pub fn clear_search(&mut self) {
+        self.search_text.clear();
+        self.search_edit.clear();
+        self.panel_search_edit.clear();
         self.start_focus = None;
     }
 
@@ -532,12 +611,17 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.start_focus = None;
         state.menu = None;
         state.flyout.close();
+        state.close_power_menu();
         return false;
     }
+    let first_clock = state.clock_hhmm == u16::MAX;
     let (hour, minute, second) = clock::now_hms();
     let mut changed = state.set_clock(hour, minute);
     if changed {
         state.date_label = clock::today_label();
+    }
+    if first_clock || changed {
+        state.set_now_unix_secs(clock::now_unix_secs());
     }
     // The tray is read once on the first showing and again when the minute
     // changes; it never adds a per-second wake.
