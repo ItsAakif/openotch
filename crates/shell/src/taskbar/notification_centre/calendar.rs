@@ -174,7 +174,7 @@ fn month_nav_button(
             }
         })
         .on_key(close_on_escape)
-        .child(icon(glyph, tokens::BAR_JUMP_GLYPH).color(bar.text_secondary))
+        .child(icon(glyph, panel.calendar.nav_glyph).color(bar.text_secondary))
 }
 
 /// The 24 pt Today target, resetting the calendar cursor to today's month.

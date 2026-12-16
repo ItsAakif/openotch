@@ -1,12 +1,11 @@
 //! The Quick Settings panel above the right island.
 //!
-//! Token capability chooses the anatomy: `quick.stacked` paints the token-driven
-//! stacked body from the panel's Quick, Media and shared tokens; false keeps the
-//! flat Material legacy body verbatim until F10. The stacked body supports
-//! connectivity rows or a filled grid, step or drag sliders, optional toggles,
-//! an optional status row and a combined battery/gear row. No body matches on a
-//! theme or icon set: every colour, size and gap is read from PanelTokens,
-//! BarTokens or the shared icon catalogue.
+//! Every theme paints the token-driven stacked body from the panel's Quick,
+//! Media and shared tokens. It supports connectivity rows or a filled grid,
+//! step or drag sliders, optional toggles, an optional status row and a
+//! combined battery/gear row. No body matches on a theme or icon set: every
+//! colour, size and gap is read from PanelTokens, BarTokens or the shared icon
+//! catalogue.
 
 use openotch_ui::rune::{El, Key, KeyEvent, Tx, col, el};
 use openotch_ui::theme::{BarTokens, PanelTokens};
@@ -15,47 +14,32 @@ use super::BarState;
 use super::panels::PanelRoom;
 
 mod footer;
-mod legacy;
 mod media;
 mod sliders;
 mod tiles;
 mod toggles;
 
 #[cfg(test)]
-pub(super) use legacy::slider_percent;
+pub(super) use sliders::drag_percent;
 
-/// The control-centre body for the current token capability.
+/// The control-centre body for one panel value and panel width.
 ///
-/// Material's `quick.stacked == false` dispatch keeps its legacy body
-/// byte-identical; every stacked theme reads its own panel tokens and fits the
-/// height returned by [`panel_height`].
-pub(super) fn control_centre(
-    state: &BarState,
-    bar: &BarTokens,
-    panel_width: f32,
-    room: PanelRoom,
-) -> El {
+/// Every theme reads its own panel tokens and fits the height returned by
+/// [`panel_height`].
+pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32) -> El {
     let panel = state.tokens().panel();
-    if panel.quick.stacked {
-        stacked(state, bar, &panel, panel_width)
-    } else {
-        legacy::control_centre(state, bar, panel_width, room)
-    }
+    stacked(state, bar, &panel, panel_width)
 }
 
 /// The control-centre height for one panel value and runtime room.
 ///
-/// The legacy Material formula (384 pt) is unchanged until F10. The stacked
-/// formula sums only the visible token sections and their row gaps: padding,
-/// optional header, tile rows, media, two sliders, optional toggles, battery
-/// and status rows. `combine_battery_gear` folds battery and gear into one
-/// row and drops the date status row. That gives iOS 452, Material 412,
-/// Nothing 416 and Haze 460 before the room clamp. The result clamps to the
-/// room, never below the Start minimum.
+/// The formula sums only the visible token sections and their row gaps:
+/// padding, optional header, tile rows, media, two sliders, optional toggles,
+/// battery and status rows. `combine_battery_gear` folds battery and gear
+/// into one row and drops the date status row. That gives iOS 452, Material
+/// 412, Nothing 416 and Haze 460 before the room clamp. The result clamps to
+/// the room, never below the Start minimum.
 pub(super) fn panel_height(panel: &PanelTokens, room: PanelRoom) -> f32 {
-    if !panel.quick.stacked {
-        return legacy::panel_height(panel, room);
-    }
     stacked_height(panel).min(room.height.max(panel.start_min_height))
 }
 

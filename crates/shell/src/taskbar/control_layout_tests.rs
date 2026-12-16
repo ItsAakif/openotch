@@ -1,9 +1,7 @@
 //! Token-driven Quick Settings layouts across all four themes.
 //!
-//! Material's target tokens are rendered through the stacked body while its
-//! production dispatch stays on the legacy body until F10; Nothing and Haze
-//! use the same stacked body with their own tokens. Every command goes to a
-//! fake channel; no test runs a real worker.
+//! Every theme uses the same stacked body with its own tokens. Every command
+//! goes to a fake channel; no test runs a real worker.
 
 use std::sync::mpsc;
 
@@ -48,7 +46,7 @@ fn stacked_token_capabilities_match_the_four_themes() {
     assert_eq!(ios.quick.slider_step_target, 28.0);
 
     let material = PanelTokens::material();
-    assert!(!material.quick.stacked, "legacy dispatch until F10");
+    assert!(material.quick.stacked, "Material paints the stacked body");
     assert_eq!(material.quick.layout, QuickLayout::Grid);
     assert_eq!(material.quick.tile_rows, 2);
     assert_eq!(material.quick.columns, 3);
@@ -98,9 +96,8 @@ fn material_stacked_grid_drag_sliders_and_combined_row() {
     state.tray.radios_tx = Some(radio_tx);
     state.tray.audio_tx = Some(audio_tx);
     state.tray.brightness_tx = Some(bright_tx);
-    let mut panel = PanelTokens::material();
-    panel.quick.stacked = true;
-    let mut rt = open_stacked(state, panel);
+    let panel = PanelTokens::material();
+    let mut rt = open_control(state);
 
     let wifi = element(&rt, "control-wifi");
     assert_eq!((wifi.rect[3], wifi.radius), (56.0, 12.0));
@@ -244,9 +241,7 @@ fn material_stacked_grid_drag_sliders_and_combined_row() {
     state.settings_available = true;
     let (shell_tx, shell_rx) = mpsc::channel();
     state.shell_tx = Some(shell_tx);
-    let mut panel = PanelTokens::material();
-    panel.quick.stacked = true;
-    let mut rt = open_stacked(state, panel);
+    let mut rt = open_control(state);
     let gear = element(&rt, "control-gear");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
     assert!(gear.focusable);
@@ -263,9 +258,7 @@ fn material_drag_sliders_disable_without_handles_or_focus() {
     let (bright_tx, bright_rx) = mpsc::channel();
     state.tray.audio_tx = Some(audio_tx);
     state.tray.brightness_tx = Some(bright_tx);
-    let mut panel = PanelTokens::material();
-    panel.quick.stacked = true;
-    let mut rt = open_stacked(state, panel);
+    let mut rt = open_control(state);
     assert!(rt.find("control-volume-handle").is_none());
     assert!(rt.find("control-brightness-handle").is_none());
     assert!(!element(&rt, "control-volume-track").focusable);

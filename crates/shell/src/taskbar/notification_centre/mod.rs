@@ -1,4 +1,4 @@
-//! The combined iOS notification centre and month calendar panel.
+//! The combined notification centre and month calendar panel.
 //!
 //! The panel paints one vertical scroll column above an optional Clear-all
 //! footer. Both the bell and the clock route here while the panel token's

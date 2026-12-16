@@ -93,7 +93,9 @@ fn notice_row(bar: &BarTokens, panel: &PanelTokens, note: String) -> El {
         )
 }
 
-/// One notification row: app plate, title, body and right-aligned time.
+/// One notification row: tokenized app mark, title and either a body line
+/// with a right-aligned time (iOS, Nothing, Haze) or one app and time meta
+/// line under the title (Material).
 fn notification_row(bar: &BarTokens, panel: &PanelTokens, item: &NotificationItem) -> El {
     let app = if item.app_name.trim().is_empty() {
         String::from("Notification")
@@ -111,17 +113,43 @@ fn notification_row(bar: &BarTokens, panel: &PanelTokens, item: &NotificationIte
         app.clone()
     };
     let time = openotch_platform::clock::format_hm_ampm(item.clock_hour, item.clock_minute);
-    let plate = el()
-        .size(
-            tokens::BAR_PANEL_NOTIFICATION_ICON,
-            tokens::BAR_PANEL_NOTIFICATION_ICON,
-        )
-        .key(format!("notification-icon-{}", item.id))
-        .radius(tokens::BAR_PANEL_NOTIFICATION_RADIUS)
-        .fill(bar.segment)
-        .center()
-        .child(icon(&icons::BELL, tokens::BAR_JUMP_GLYPH).color(bar.text_secondary));
-    row()
+    let row_label = format!("{app}: {title}");
+    let glyph = icon(&icons::BELL, panel.notification_icon_glyph).color(bar.text_secondary);
+    let mark = if panel.notification_icon_plate {
+        el().size(panel.notification_icon, panel.notification_icon)
+            .key(format!("notification-icon-{}", item.id))
+            .radius(panel.notification_icon_radius)
+            .fill(bar.segment)
+            .center()
+            .child(glyph)
+    } else {
+        el().size(panel.notification_icon, panel.notification_icon)
+            .key(format!("notification-icon-{}", item.id))
+            .center()
+            .child(glyph)
+    };
+    let mut labels = col().grow(1.0).min_w(0.0).gap(tokens::BAR_LABEL_GAP).child(
+        text(title)
+            .font(panel.notification_title_text)
+            .color(bar.text)
+            .truncate(),
+    );
+    if panel.notification_meta_line {
+        labels = labels.child(
+            text(format!("{app} \u{00b7} {time}"))
+                .font(panel.meta_text)
+                .color(bar.text_secondary)
+                .truncate(),
+        );
+    } else {
+        labels = labels.child(
+            text(body)
+                .font(panel.detail_text)
+                .color(bar.text_secondary)
+                .truncate(),
+        );
+    }
+    let mut row_el = row()
         .w_full()
         .h(panel.notification_row)
         .key(format!("notification-{}", item.id))
@@ -129,32 +157,18 @@ fn notification_row(bar: &BarTokens, panel: &PanelTokens, item: &NotificationIte
         .gap(panel.gap)
         .items_center()
         .role("article")
-        .label(format!("{app}: {title}"))
-        .child(plate)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(tokens::BAR_LABEL_GAP)
-                .child(
-                    text(title)
-                        .font(panel.notification_title_text)
-                        .color(bar.text)
-                        .truncate(),
-                )
-                .child(
-                    text(body)
-                        .font(panel.detail_text)
-                        .color(bar.text_secondary)
-                        .truncate(),
-                ),
-        )
-        .child(
+        .label(row_label)
+        .child(mark)
+        .child(labels);
+    if !panel.notification_meta_line {
+        row_el = row_el.child(
             text(time)
                 .key(format!("notification-time-{}", item.id))
                 .font(panel.meta_text)
                 .color(bar.text_secondary),
-        )
+        );
+    }
+    row_el
 }
 
 /// The optional Clear-all footer button; only painted while its condition holds.

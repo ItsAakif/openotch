@@ -151,7 +151,9 @@ where
             .color(bar.text)
             .truncate(),
     );
-    if let Some(output) = output {
+    if quick.slider_output
+        && let Some(output) = output
+    {
         labels = labels.child(
             text(output)
                 .font(panel.meta_text)
@@ -299,7 +301,7 @@ fn track_width(panel_width: f32, panel: &PanelTokens) -> f32 {
 /// minus half, so the very left edge is 0% and the very right edge is 100%.
 /// A non-finite pointer or width maps to 0 instead of producing a NaN cast.
 #[must_use]
-fn drag_percent(x: f32, track: f32, thumb: f32) -> u8 {
+pub(crate) fn drag_percent(x: f32, track: f32, thumb: f32) -> u8 {
     if !x.is_finite() || !track.is_finite() {
         return 0;
     }

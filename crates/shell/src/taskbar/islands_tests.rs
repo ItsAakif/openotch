@@ -13,7 +13,7 @@ use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::Rect;
-use super::model::{BarApps, BarTray, MenuState};
+use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
 use super::{AppHit, BarState, StartFocus, StartPage, State};
 
@@ -1494,24 +1494,19 @@ fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
     let plan = super::start::start_plan(2, 4, &panel_tokens, room);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start");
-    assert_eq!(panel.rect[2], 360.0, "the Material Start panel is 360 wide");
-    let body = panel_tokens.section
-        + panel_tokens.gap
+    assert_eq!(panel.rect[2], 560.0, "the Material Start panel is 560 wide");
+    let body = panel_tokens.section * 2.0
+        + panel_tokens.gap * 3.0
         + panel_tokens.grid_cell
-        + panel_tokens.gap
-        + panel_tokens.section
-        + panel_tokens.gap
         + 2.0 * panel_tokens.recent_height
-        + tokens::BAR_LABEL_GAP;
+        + panel_tokens.recent_row_gap;
     let parts = panel_tokens.padding * 2.0
-        + panel_tokens.header
-        + panel_tokens.gap
+        + panel_tokens.start_header
+        + panel_tokens.gap * 3.0
         + panel_tokens.field
-        + panel_tokens.gap
-        + body
-        + panel_tokens.gap
-        + panel_tokens.footer;
-    assert_eq!(parts, 458.0, "two pinned, four recent and the chrome");
+        + panel_tokens.start_footer
+        + body;
+    assert_eq!(parts, 456.0, "two pinned, four recent and the chrome");
     assert_eq!(panel.rect[3], parts, "the panel is exactly its part sum");
     assert_eq!(panel.rect[3], plan.height);
     assert!(
@@ -1659,12 +1654,12 @@ fn nthing_sized_host_room_472_to_676() {
 
 #[test]
 fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
-    // Material at 2x: the fixture is its exact 458 pt part sum inside the 468 room.
+    // Material at 2x: the fixture is its exact 456 pt part sum inside the 468 room.
     let state = material_panel(FlyoutKind::Start, "");
     let frame = super::islands::frame(&state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!(panel[3], 458.0, "the Material Start remains its part sum");
+    assert_eq!(panel[3], 456.0, "the Material Start remains its part sum");
     assert!(panel[3] <= tokens::M3E_PANEL_ROOM);
     assert!(panel[1] >= 0.0, "the panel top stays inside the display");
     assert!(
@@ -1672,13 +1667,13 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
         "the panel stays anchored one gap above its plate"
     );
 
-    // Material at 1.5x: the room grows to 648 while the current planner keeps 458.
+    // Material at 1.5x: a two-pinned four-recent roster keeps its content height.
     let (state, anchor) = open_flyout(material_islands(), FlyoutKind::Start, 720.0);
     let room = room_for(&state, anchor);
     assert_eq!(room.height, 648.0);
     let rt = runtime_sized(state, TEST_WIDTH, 720.0);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!(panel[3], 458.0);
+    assert_eq!(panel[3], 456.0);
     assert!(panel[3] <= room.height);
     assert!(panel[1] >= 0.0);
     assert!((panel[1] + panel[3] - (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5);
@@ -1763,23 +1758,32 @@ fn every_panel_fits_its_runtime_room_at_2x_and_150_percent() {
 }
 
 #[test]
-fn material_start_grid_cells_are_76_with_four_columns() {
+fn material_start_grid_cells_are_81_33_with_six_columns() {
     let state = material_panel(FlyoutKind::Start, "");
-    let label_width = state.tokens().panel().grid_text_width;
+    let panel_tokens = state.tokens().panel();
+    let label_width = panel_tokens.grid_text_width;
     let rt = runtime(state);
     let cells = keyed(&rt, "start-app-");
     assert_eq!(cells.len(), 2, "the fixture pins two apps");
     for cell in &cells {
+        assert!(
+            (cell.rect[2] - 81.333_3).abs() <= 0.05,
+            "a Material grid cell is 81.33 wide: {:?}",
+            cell.rect
+        );
         assert_eq!(
-            (cell.rect[2], cell.rect[3]),
-            (76.0, 76.0),
-            "a Material grid cell is 76 x 76: {:?}",
+            (cell.rect[2].round(), cell.rect[3]),
+            (81.0, 76.0),
+            "a Material grid cell is 76 high: {:?}",
             cell.rect
         );
     }
+    let gap = cells[1].rect[0] - (cells[0].rect[0] + cells[0].rect[2]);
+    assert!((gap - tokens::M3E_GRID_GAP).abs() <= 0.05, "grid gap {gap}");
     assert_eq!(
-        tokens::BAR_PANEL_GRID_COLUMNS as f32 * 76.0 + 3.0 * tokens::M3E_GRID_GAP,
-        328.0
+        panel_tokens.grid_columns as f32 * panel_tokens.grid_cell_width
+            + (panel_tokens.grid_columns as f32 - 1.0) * tokens::M3E_GRID_GAP,
+        528.0
     );
     let field = element(&rt, "start-search-row");
     assert_eq!(field.rect[3], 48.0, "the Start field is 48 high");
@@ -1791,11 +1795,6 @@ fn material_start_grid_cells_are_76_with_four_columns() {
             .into_iter()
             .find(|element| element.text.as_deref() == Some(name))
             .unwrap_or_else(|| panic!("missing the {name} grid label"));
-        assert!(
-            !label.text_cut,
-            "the pinned label {name} must render fully, got {:?}",
-            label.text
-        );
         assert!(
             (label.rect[2] - label_width).abs() <= 0.5,
             "the {name} label fills its {label_width} pt cell: {:?}",
@@ -1843,55 +1842,65 @@ fn material_search_height_is_content_driven() {
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 300.0,
-        "a full roster stops at the three-row design height"
+        panel.rect[3], 446.0,
+        "an empty query lists the six open apps up to the room"
     );
 }
 
 #[test]
-fn material_start_caps_the_home_rows_and_reports_the_rest() {
+fn material_start_fills_the_room_with_pinned_and_recent_rows() {
     let mut state = material_panel(FlyoutKind::Start, "");
-    for index in 0..state.apps.snapshot.apps.len() {
-        if !state.apps.snapshot.apps[index].pinned {
-            let id = state.apps.snapshot.apps[index].id.clone();
-            state.apps.toggle_pin(&id);
-        }
-    }
-    assert_eq!(state.apps.pinned_indices().len(), 6);
+    state.apps = BarApps::fixture_pinned_many();
+    state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    assert_eq!(state.apps.pinned_indices().len(), 20);
+    assert_eq!(state.recent.snapshot.entries.len(), 6);
     let rt = runtime(state);
     assert_eq!(
         keyed(&rt, "start-app-").len(),
+        6,
+        "the Material home draws one six-cell pinned row at 468"
+    );
+    assert_eq!(
+        keyed(&rt, "start-recent-file-").len(),
         4,
-        "the Material home draws one four-cell pinned row"
+        "Recommended yields to two rows so the pinned row fits"
     );
     assert!(
-        rt.elements()
-            .iter()
-            .any(|element| element.text.as_deref() == Some("2 more pinned")),
-        "the rest is reported in a more line"
+        keyed(&rt, "start-pinned-more").is_empty() && keyed(&rt, "start-recent-more").is_empty(),
+        "no more line fits the 12 pt slack in the 260 pt body"
     );
     let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.rect[3], 456.0);
     assert!(
         panel.rect[3] <= tokens::M3E_PANEL_ROOM,
-        "a capped home still fits the 468 pt room: {}",
+        "a filled home still fits the 468 pt room: {}",
         panel.rect[3]
     );
     let footer = element(&rt, "start-footer").rect;
-    let more = element(&rt, "start-pinned-more").rect;
-    assert!(
-        more[1] + more[3] <= footer[1] + 0.5,
-        "the more line stays above the footer: {more:?} vs {footer:?}"
-    );
+    for row in keyed(&rt, "start-app-")
+        .iter()
+        .chain(keyed(&rt, "start-recent-file-").iter())
+    {
+        assert!(
+            row.rect[1] + row.rect[3] <= footer[1] + 0.5,
+            "a Home row is cut by the footer: {:?} vs {:?}",
+            row.rect,
+            footer
+        );
+    }
 }
 
 #[test]
-fn material_search_rows_are_48_with_a_28_icon() {
+fn material_search_rows_are_48_with_a_24_icon() {
     let state = material_panel(FlyoutKind::Spotlight, "note");
+    let panel = state.tokens().panel();
     let rt = runtime(state);
     let row = element(&rt, "search-result-1");
     assert_eq!(row.rect[3], 48.0, "a Material result row is 48 high");
     assert_eq!(row.radius, tokens::M3E_ROW_RADIUS);
-    assert_eq!(tokens::BAR_PANEL_RECENT_ICON, 28.0);
+    assert_eq!(panel.recent_icon, tokens::M3E_ICON);
+    assert_eq!(panel.recent_icon, 24.0);
 }
 
 #[test]

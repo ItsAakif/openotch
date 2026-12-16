@@ -4,13 +4,13 @@
 //! inset the left-island panels use. Every panel kind is placed and sized from
 //! this one value, so island and non-island themes share the same room clamp.
 
-use openotch_ui::theme::{CentreLayout, PanelTokens};
+use openotch_ui::theme::PanelTokens;
 use openotch_ui::tokens;
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{Rect, Size};
-use super::{centre, overflow};
+use super::overflow;
 
 /// The display, anchor and horizontal inset a panel host paints into.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,19 +110,10 @@ pub(crate) fn panel_size(
             panel.search_width,
             super::super::search::panel_height(state, panel, room),
         ),
-        FlyoutKind::Notifications if panel.centre_layout == CentreLayout::Combined => (
+        FlyoutKind::Notifications | FlyoutKind::Calendar => (
             panel.centre_width,
             super::super::notification_centre::centre_height(state, panel, room),
         ),
-        FlyoutKind::Calendar if panel.centre_layout == CentreLayout::Combined => (
-            panel.centre_width,
-            super::super::notification_centre::centre_height(state, panel, room),
-        ),
-        FlyoutKind::Notifications => (
-            panel.notifications_width,
-            centre::notifications_height(state, panel, room),
-        ),
-        FlyoutKind::Calendar => (panel.calendar_width, panel.calendar_height.min(room.height)),
         FlyoutKind::Overflow => (
             panel.overflow_width,
             overflow::overflow_height(state, panel, host.anchor.width, room),

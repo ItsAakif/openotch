@@ -2,8 +2,8 @@
 //!
 //! The planner reads the runtime room and only the panel tokens: the pinned
 //! grid fills what fits after the capped Recommended rows, and a "more" line
-//! appears only while slack remains. The Material legacy planner keeps its
-//! capped two-block arithmetic unchanged.
+//! appears only while slack remains. The CapToRoom planner keeps its capped
+//! two-block arithmetic unchanged.
 
 use openotch_ui::theme::{PanelTokens, StartPlanKind};
 

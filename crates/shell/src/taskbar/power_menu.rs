@@ -347,12 +347,22 @@ fn action_row(
         PowerMenuState::Open { armed, focus } => (armed, focus),
         PowerMenuState::Closed => (None, None),
     };
+    let name = action.label();
     let label = if !available {
-        format!("{}: unavailable", action.label())
+        if menu.unavailable_suffix {
+            format!("{name}: unavailable")
+        } else {
+            String::from(name)
+        }
     } else if armed == Some(action) && needs_confirm(action) {
         String::from(armed_label(action))
     } else {
-        String::from(action.label())
+        String::from(name)
+    };
+    let accessible = if available {
+        label.clone()
+    } else {
+        format!("{name}: unavailable")
     };
     let ink = if available {
         bar.text
@@ -378,7 +388,7 @@ fn action_row(
         .w_full()
         .h(menu.item)
         .key(action_key(action))
-        .radius(panel.row_radius)
+        .radius(menu.item_radius)
         .px(panel.padding)
         .gap(panel.gap)
         .items_center()
@@ -388,8 +398,8 @@ fn action_row(
             tokens::TRANSPARENT
         })
         .role("button")
-        .label(label.clone())
-        .help(label)
+        .label(accessible.clone())
+        .help(accessible)
         .child(icon(action_glyph(action), menu.glyph).color(ink))
         .child(labels);
     if available {

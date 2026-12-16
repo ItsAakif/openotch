@@ -56,11 +56,11 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
                     .color(bar.text)
                     .truncate(),
             )
-            .child(
+            .child(if card.show_time {
                 row()
                     .w_full()
                     .items_center()
-                    .gap(tokens::BAR_ISLAND_GAP)
+                    .gap(card.info_gap)
                     .child(
                         text(media.artist.clone())
                             .font(panel.meta_text)
@@ -74,8 +74,17 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
                             .font(quick.time_text)
                             .color(bar.text_secondary)
                             .truncate(),
-                    ),
-            );
+                    )
+            } else {
+                row().w_full().items_center().child(
+                    text(media.artist.clone())
+                        .font(panel.meta_text)
+                        .color(bar.text_secondary)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+            });
     }
     info = info.child(progress(bar, panel, fraction));
     row()
@@ -84,8 +93,8 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
         .key("control-media")
         .radius(quick.tile_radius)
         .fill(card.surface)
-        .px(panel.padding)
-        .gap(panel.gap)
+        .px(card.padding)
+        .gap(card.gap)
         .items_center()
         .role("group")
         .label_static(if empty {
@@ -130,7 +139,7 @@ fn controls(state: &BarState, bar: &BarTokens, panel: &PanelTokens, empty: bool)
         (&icons::PLAY, "Play")
     };
     row()
-        .gap(tokens::BAR_LABEL_GAP)
+        .gap(panel.media.controls_gap)
         .items_center()
         .child(media_button(
             bar,

@@ -103,7 +103,7 @@ impl MenuTokens {
             row_padding: tokens::M3E_MENU_PADDING * 2.0,
             header_text: tokens::M3E_LABEL_LARGE,
             text: tokens::M3E_LABEL_LARGE,
-            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW),
+            surface: Some(tokens::MATERIAL_MENU_SURFACE),
             separators: false,
             animated: true,
             enter_motion: tokens::M3E_MENU_ENTER,
@@ -157,7 +157,7 @@ impl MenuTokens {
             row_padding: tokens::M3E_MENU_PADDING * 2.0,
             header_text: tokens::M3E_LABEL_LARGE,
             text: tokens::M3E_LABEL_LARGE,
-            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
+            surface: Some(tokens::MATERIAL_MENU_SURFACE),
             separators: false,
             animated: true,
             enter_motion: tokens::M3E_MENU_ENTER,
@@ -290,12 +290,16 @@ pub struct PowerMenuTokens {
     pub item: f32,
     /// Gap between action rows.
     pub item_gap: f32,
+    /// One action row corner radius.
+    pub item_radius: f32,
     /// Leading action glyph size.
     pub glyph: f32,
     /// Action label type.
     pub text: TextStyle,
     /// Height of the unavailable reason row.
     pub reason_h: f32,
+    /// Whether a disabled row's visible label keeps the ": unavailable" suffix.
+    pub unavailable_suffix: bool,
     /// Surface fill; `None` keeps the bar's measured menu fill.
     pub surface: Option<Color>,
 }
@@ -310,9 +314,11 @@ impl PowerMenuTokens {
             padding: tokens::BAR_PANEL_GAP,
             item: tokens::BAR_POWER_MENU_ITEM,
             item_gap: tokens::BAR_LABEL_GAP,
+            item_radius: tokens::BAR_ISLAND_TILE_RADIUS,
             glyph: tokens::BAR_JUMP_GLYPH,
             text: tokens::BAR_PANEL_TITLE_TEXT,
             reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
+            unavailable_suffix: true,
             surface: None,
         }
     }
@@ -326,10 +332,12 @@ impl PowerMenuTokens {
             padding: tokens::M3E_MENU_PADDING,
             item: tokens::M3E_MENU_ITEM_H,
             item_gap: tokens::M3E_ROW_GAP,
+            item_radius: tokens::M3E_MENU_RADIUS,
             glyph: tokens::M3E_ICON,
             text: tokens::M3E_LABEL_LARGE,
             reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
-            surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW),
+            unavailable_suffix: false,
+            surface: Some(tokens::MATERIAL_MENU_SURFACE),
         }
     }
 
@@ -342,9 +350,11 @@ impl PowerMenuTokens {
             padding: tokens::NOTHING_POWER_PADDING,
             item: tokens::NOTHING_POWER_ROW,
             item_gap: 0.0,
+            item_radius: tokens::NOTHING_ROW_RADIUS,
             glyph: tokens::NOTHING_MENU_GLYPH,
             text: tokens::NOTHING_MENU_TEXT,
             reason_h: tokens::NOTHING_POWER_ROW,
+            unavailable_suffix: true,
             surface: Some(tokens::NOTHING_BODY),
         }
     }
@@ -358,9 +368,11 @@ impl PowerMenuTokens {
             padding: tokens::HAZE_MENU_PADDING,
             item: tokens::HAZE_PANEL_POWER_ROW,
             item_gap: tokens::HAZE_MENU_ITEM_GAP,
+            item_radius: tokens::HAZE_PANEL_ROW_RADIUS,
             glyph: tokens::HAZE_JUMP_GLYPH,
             text: tokens::HAZE_PANEL_LABEL_TEXT,
             reason_h: tokens::BAR_POWER_MENU_REASON_HEIGHT,
+            unavailable_suffix: true,
             surface: Some(tokens::HAZE_PAGE),
         }
     }

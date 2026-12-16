@@ -7,13 +7,12 @@
 
 use openotch_ui::rune::tok::TextStyle;
 use openotch_ui::rune::{Align, Color, El, el, row, text};
-use openotch_ui::theme::{BarTokens, CentreLayout, PanelTokens};
+use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::flyout::{FlyoutEvent, FlyoutKind, step as flyout_step};
 use super::geometry::{Rect, Size};
 use super::{BarState, StartPage};
 
-mod centre;
 mod host;
 mod overflow;
 mod popovers;
@@ -40,16 +39,10 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
     let body = match kind {
         FlyoutKind::Start => super::start::start_panel(state, bar, room),
         FlyoutKind::Spotlight => super::search::search_panel(state, bar, room),
-        FlyoutKind::QuickSettings => {
-            super::control_centre::control_centre(state, bar, size.width, room)
-        }
-        FlyoutKind::Notifications | FlyoutKind::Calendar
-            if panel.centre_layout == CentreLayout::Combined =>
-        {
+        FlyoutKind::QuickSettings => super::control_centre::control_centre(state, bar, size.width),
+        FlyoutKind::Notifications | FlyoutKind::Calendar => {
             super::notification_centre::centre_panel(state, bar, &panel, room)
         }
-        FlyoutKind::Notifications => centre::notifications_panel(state, bar, &panel, room),
-        FlyoutKind::Calendar => centre::calendar_panel(state, bar, &panel, room),
         FlyoutKind::Overflow => overflow::overflow_panel(state, bar, &panel, host.anchor.width),
         FlyoutKind::Clipboard => return None,
     };
@@ -79,29 +72,10 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
 }
 
-/// A panel header with an optional right-aligned meta line.
-pub(crate) fn panel_header(
-    bar: &BarTokens,
-    panel: &PanelTokens,
-    title: &str,
-    meta: Option<String>,
-) -> El {
-    panel_header_styled(
-        bar,
-        panel.header,
-        panel.gap,
-        title,
-        panel.title_text,
-        panel.meta_text,
-        meta,
-    )
-}
-
 /// A panel header with explicit height and title/meta type tokens.
 ///
-/// The legacy centre and overflow headers read the panel header tokens; the
-/// Start family, search, overflow and combined centre choose their own height
-/// and display type through this entry point without matching a theme.
+/// The Start family, search, overflow and combined centre choose their own
+/// height and display type through this entry point without matching a theme.
 pub(crate) fn panel_header_styled(
     bar: &BarTokens,
     height: f32,

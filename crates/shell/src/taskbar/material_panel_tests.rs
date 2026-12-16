@@ -1,0 +1,1263 @@
+//! Material full-panel tests: Start, Search, Quick Settings, the combined
+//! centre, menus, scene registration and shared-body token rules.
+
+use std::sync::mpsc;
+
+use openotch_platform::media::MediaCommand;
+use openotch_platform::notifications::{
+    NotificationAccess, NotificationCommand, NotificationSnapshot,
+};
+use openotch_platform::radios::RadioCommand;
+use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use openotch_ui::theme::{PanelTokens, Theme};
+use openotch_ui::tokens;
+
+use super::flyout::{FlyoutKind, FlyoutState};
+use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
+use super::panels::PanelRoom;
+use super::{BarState, PowerMenuState, StartFocus, StartPage, State};
+
+const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
+const ROOM_OFFSET: f32 =
+    tokens::BAR_ISLAND_MARGIN + tokens::M3E_ISLAND_HEIGHT + tokens::BAR_PANEL_ANCHOR_GAP;
+
+fn material_state() -> BarState {
+    BarState {
+        theme: Theme::Material,
+        accent: tokens::MATERIAL_SECONDARY,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: TEST_WIDTH,
+        today_ymd: (2026, 12, 6),
+        centre_month: (2026, 12),
+        ..BarState::default()
+    }
+}
+
+fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
+    let mut rt = Runtime::new(
+        state,
+        super::view::view,
+        (width, height),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn runtime(state: BarState) -> Runtime<BarState> {
+    runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT)
+}
+
+/// Open one flyout on its measured anchor at an explicit overlay height.
+fn open_flyout(kind: FlyoutKind, overlay_h: f32) -> BarState {
+    let mut state = material_state();
+    state.bar_height = overlay_h;
+    let frame = super::islands::frame(&state);
+    let anchor = match kind {
+        FlyoutKind::Start | FlyoutKind::Spotlight => frame.left,
+        FlyoutKind::Overflow => frame.middle,
+        _ => frame.right,
+    };
+    state.flyout = FlyoutState::open(kind, anchor);
+    state
+}
+
+fn open_panel(state: BarState, kind: FlyoutKind, room_height: f32) -> Runtime<BarState> {
+    let mut state = state;
+    let height = room_height + ROOM_OFFSET;
+    state.bar_height = height;
+    let frame = super::islands::frame(&state);
+    let anchor = match kind {
+        FlyoutKind::Start | FlyoutKind::Spotlight => frame.left,
+        FlyoutKind::Overflow => frame.middle,
+        _ => frame.right,
+    };
+    state.flyout = FlyoutState::open(kind, anchor);
+    runtime_sized(state, TEST_WIDTH, height)
+}
+
+fn element(rt: &Runtime<BarState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+fn keyed(rt: &Runtime<BarState>, prefix: &str) -> Vec<ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with(prefix))
+        })
+        .collect()
+}
+
+fn press(rt: &mut Runtime<BarState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+}
+
+fn send_key(rt: &mut Runtime<BarState>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+}
+
+fn text_element(rt: &Runtime<BarState>, label: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("missing text {label:?}"))
+}
+
+fn style(rt: &Runtime<BarState>, label: &str) -> (f32, f32) {
+    let style = text_element(rt, label)
+        .text_style
+        .unwrap_or_else(|| panic!("{label:?} has no style"));
+    (style.size, style.weight)
+}
+
+fn color(rt: &Runtime<BarState>, label: &str) -> openotch_ui::rune::Color {
+    text_element(rt, label)
+        .text_color
+        .unwrap_or_else(|| panic!("{label:?} has no colour"))
+}
+
+fn has_text(rt: &Runtime<BarState>, label: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(label))
+}
+
+fn room(height: f32) -> PanelRoom {
+    PanelRoom {
+        width: TEST_WIDTH,
+        height,
+    }
+}
+
+fn plan(pinned: usize, recent: usize, height: f32) -> super::start::StartPlan {
+    super::start::start_plan(pinned, recent, &PanelTokens::material(), room(height))
+}
+
+fn with_notifications_tx(mut state: BarState) -> (BarState, mpsc::Receiver<NotificationCommand>) {
+    let (tx, rx) = mpsc::channel();
+    state.tray.notifications_tx = Some(tx);
+    (state, rx)
+}
+
+fn scene_builder(name: &'static str) -> fn(&mut BarState) {
+    super::island_app_spec()
+        .scenes
+        .iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, build)| *build)
+        .unwrap_or_else(|| panic!("missing scene {name}"))
+}
+
+#[test]
+fn material_start_planner_fills_the_three_rooms() {
+    let small = plan(20, 6, 468.0);
+    assert_eq!((small.pinned_shown, small.recent_shown), (6, 4));
+    assert_eq!(small.height, 456.0);
+    assert!(!small.pinned_more_line && !small.recent_more_line);
+
+    let tall = plan(20, 6, 648.0);
+    assert_eq!((tall.pinned_shown, tall.recent_shown), (12, 6));
+    assert_eq!(tall.pinned_more, 8);
+    assert_eq!(tall.recent_more, 0);
+    assert!(tall.pinned_more_line, "the 8 more line fits 60 pt slack");
+    assert_eq!(tall.height, 620.0);
+
+    let full = plan(20, 6, 672.0);
+    assert_eq!((full.pinned_shown, full.recent_shown), (18, 6));
+    assert_eq!(full.pinned_more, 2);
+    assert!(!full.pinned_more_line, "464 pt body leaves no 32 pt slack");
+    assert_eq!(full.height, 672.0);
+}
+
+#[test]
+fn material_start_planner_outcomes_render_in_the_tree() {
+    for (overlay_h, room_height, expected_cells, expected_recent, expected_height) in [
+        (540.0, 468.0, 6usize, 4usize, 456.0),
+        (720.0, 648.0, 12, 6, 620.0),
+        (744.0, 672.0, 18, 6, 672.0),
+    ] {
+        let mut state = material_state();
+        state.bar_height = overlay_h;
+        state.apps = BarApps::fixture_pinned_many();
+        state.catalog = BarCatalog::fixture();
+        state.recent = BarRecent::fixture();
+        let frame = super::islands::frame(&state);
+        state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        let rt = runtime_sized(state, TEST_WIDTH, overlay_h);
+        let panel = element(&rt, "island-panel-start").rect;
+        assert_eq!(panel[2], 560.0, "room {room_height}");
+        assert_eq!(panel[3], expected_height, "room {room_height}");
+        assert_eq!(
+            keyed(&rt, "start-app-").len(),
+            expected_cells,
+            "pinned cells at room {room_height}"
+        );
+        assert_eq!(
+            keyed(&rt, "start-recent-file-").len(),
+            expected_recent,
+            "recent files at room {room_height}"
+        );
+        assert!(panel[1] >= 0.0, "room {room_height}");
+        assert_eq!(
+            keyed(&rt, "start-pinned-more").len(),
+            usize::from(room_height == 648.0)
+        );
+    }
+}
+
+#[test]
+fn material_start_header_footer_and_focus_ring() {
+    let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-start").rect;
+    assert_eq!((panel[2], panel[3]), (560.0, 456.0));
+    let header_top = panel[1] + tokens::M3E_PANEL_PADDING;
+    let title = text_element(&rt, "Start");
+    assert_eq!(style(&rt, "Start"), (16.0, 500.0));
+    assert_eq!(style(&rt, "Sunday, December 6"), (12.0, 500.0));
+    assert_eq!(
+        color(&rt, "Sunday, December 6"),
+        tokens::MATERIAL_ON_SURFACE_VARIANT
+    );
+    let date = text_element(&rt, "Sunday, December 6");
+    assert!(
+        title.rect[1] >= header_top - 0.5 && date.rect[1] + date.rect[3] <= header_top + 44.5,
+        "the stacked header keeps title and date inside 44 pt: {title:?} {date:?}"
+    );
+    assert!(
+        date.rect[1] >= title.rect[1] + title.rect[3] - 0.5,
+        "the date subtitle stacks below the title"
+    );
+    let field = element(&rt, "start-search-row").rect;
+    assert_eq!(field[3], 48.0);
+    assert_eq!(field[1], header_top + 44.0 + tokens::M3E_PANEL_GAP);
+    assert_eq!(element(&rt, "start-search-row").radius, 12.0);
+    assert_eq!(
+        element(&rt, "start-search-row").fill,
+        tokens::MATERIAL_SURFACE_CONTAINER_HIGH
+    );
+
+    let cells = keyed(&rt, "start-app-");
+    assert_eq!(cells.len(), 2);
+    assert!((cells[0].rect[2] - 81.333_3).abs() <= 0.05);
+    assert_eq!(cells[0].rect[3], 76.0);
+    assert_eq!(style(&rt, "Notepad"), (12.0, 500.0));
+
+    let footer = element(&rt, "start-footer").rect;
+    assert_eq!(footer[3], 48.0);
+    let avatar = rt
+        .elements()
+        .into_iter()
+        .find(|element| {
+            (element.rect[2] - 28.0).abs() <= 0.05 && (element.rect[3] - 28.0).abs() <= 0.05
+        })
+        .expect("the 28 pt footer avatar");
+    assert_eq!(avatar.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+    assert_eq!(avatar.radius, 14.0);
+    assert!(
+        avatar.border_color.is_none(),
+        "the Material avatar has no rim"
+    );
+    assert_eq!(color(&rt, "O"), tokens::MATERIAL_TEXT);
+    assert_eq!(style(&rt, "Openotch"), (14.0, 500.0));
+    let gear = element(&rt, "start-gear");
+    assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
+    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(!gear.focusable);
+    let power = element(&rt, "start-power");
+    assert_eq!((power.rect[2], power.rect[3]), (40.0, 40.0));
+    assert!(power.focusable);
+    assert!(keyed(&rt, "start-app-1")[0].border_color.is_none());
+
+    let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.start_focus = Some(StartFocus::Pinned(1));
+    let rt = runtime(state);
+    let focused = keyed(&rt, "start-app-1");
+    assert_eq!(focused.len(), 1);
+    assert_eq!(
+        focused[0].border_color,
+        Some(tokens::MATERIAL_PRIMARY),
+        "the focused cell paints the 3 pt primary ring"
+    );
+    assert_eq!(focused[0].fill, PanelTokens::material().state_focus);
+}
+
+#[test]
+fn material_start_footer_gear_power_and_power_menu() {
+    let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.settings_available = true;
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = runtime(state);
+    let gear = element(&rt, "start-gear");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert!(gear.focusable);
+    press(&mut rt, "start-gear");
+    assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::OpenSettings));
+
+    let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    let (power_tx, power_rx) = mpsc::channel();
+    state.tray.power_tx = Some(power_tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "start-power");
+    assert!(matches!(rt.state.power_menu, PowerMenuState::Open { .. }));
+    let menu = element(&rt, "island-power-menu");
+    assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 220.0));
+    assert_eq!(
+        (menu.radius, menu.fill),
+        (4.0, tokens::MATERIAL_MENU_SURFACE)
+    );
+    assert!(menu.border_color.is_none());
+    let mut previous_bottom: Option<f32> = None;
+    for (key, label) in [
+        ("power-lock", "Lock"),
+        ("power-sleep", "Sleep"),
+        ("power-restart", "Restart"),
+        ("power-shutdown", "Shut down"),
+    ] {
+        let row = element(&rt, key);
+        assert_eq!((row.rect[3], row.radius), (48.0, 4.0), "{key}");
+        assert!(row.focusable, "{key}");
+        assert!(has_text(&rt, label));
+        if let Some(bottom) = previous_bottom {
+            assert!((row.rect[1] - bottom - 4.0).abs() <= 0.5, "{key} gap");
+        }
+        previous_bottom = Some(row.rect[1] + row.rect[3]);
+    }
+    send_key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.power_menu, PowerMenuState::Closed);
+    assert!(rt.state.flyout.is_open());
+    assert!(power_rx.try_recv().is_err());
+
+    let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.power_menu = PowerMenuState::Open {
+        armed: None,
+        focus: None,
+    };
+    let rt = runtime(state);
+    let menu = element(&rt, "island-power-menu");
+    assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 252.0));
+    assert_eq!(menu.fill, tokens::MATERIAL_MENU_SURFACE);
+    let lock = element(&rt, "power-lock");
+    assert_eq!(lock.label.as_deref(), Some("Lock: unavailable"));
+    assert!(!lock.focusable);
+    assert_eq!(element(&rt, "power-reason").rect[3], 32.0);
+    assert!(
+        has_text(&rt, "Lock") && !has_text(&rt, "Lock: unavailable"),
+        "the Material row keeps its action name and the reason row carries the state"
+    );
+    assert_eq!(color(&rt, "Lock").a, tokens::MATERIAL_STATE_DISABLED);
+}
+
+#[test]
+fn material_all_apps_has_back_sections_rows_and_new_chip() {
+    let mut state = material_state();
+    scene_builder("taskbar-material-islands-start-all")(&mut state);
+    assert_eq!(state.start_page, StartPage::All);
+    assert_eq!(state.catalog.snapshot.entries.len(), 4);
+    let mut rt = runtime(state);
+    let panel = element(&rt, "island-panel-start").rect;
+    assert_eq!(panel[2], 560.0);
+    assert_eq!(element(&rt, "start-back").rect[2], 40.0);
+    assert_eq!(element(&rt, "start-back").rect[3], 40.0);
+    assert_eq!(element(&rt, "start-back").radius, 20.0);
+    assert_eq!(style(&rt, "All apps"), (16.0, 500.0));
+    let sections = keyed(&rt, "start-section-");
+    assert_eq!(sections.len(), 2, "C and P sections");
+    for section in &sections {
+        assert_eq!(section.rect[3], 20.0);
+    }
+    let rows = keyed(&rt, "start-app-row-");
+    assert_eq!(rows.len(), 4);
+    for row in &rows {
+        assert_eq!((row.rect[3], row.radius), (48.0, 12.0));
+    }
+    let chips = keyed(&rt, "start-new-");
+    assert_eq!(chips.len(), 1, "Photos is the New app");
+    assert_eq!(
+        (chips[0].rect[3], chips[0].radius, chips[0].fill),
+        (24.0, 8.0, tokens::MATERIAL_PRIMARY_CONTAINER)
+    );
+    assert_eq!(color(&rt, "New"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert!(
+        rt.elements().iter().any(|element| element.scroll_axes[1]),
+        "the merged All apps list is a scroll viewport"
+    );
+    let footer = element(&rt, "start-footer").rect;
+    let last = rows
+        .iter()
+        .map(|row| row.rect[1] + row.rect[3])
+        .fold(0.0_f32, f32::max);
+    assert!(
+        last <= footer[1] + 0.5,
+        "the four rows fit above the footer: {last} vs {}",
+        footer[1]
+    );
+    press(&mut rt, "start-back");
+    assert_eq!(rt.state.start_page, StartPage::Home);
+    assert!(rt.find("start-back").is_none());
+}
+
+#[test]
+fn material_search_clamps_to_the_room_and_uses_the_new_copy() {
+    let panel = PanelTokens::material();
+    let mut state = material_state();
+    state.apps = BarApps::fixture_overflow();
+    state.set_search_text("");
+    assert_eq!(
+        super::search::panel_height(&state, &panel, room(468.0)),
+        468.0
+    );
+    assert_eq!(
+        super::search::panel_height(&state, &panel, room(648.0)),
+        648.0
+    );
+    assert_eq!(
+        super::search::panel_height(&state, &panel, room(672.0)),
+        672.0
+    );
+    let mut state = material_state();
+    state.bar_height = 540.0;
+    state.set_search_text("zzz");
+    state.catalog = BarCatalog::fixture();
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+    let rt = runtime(state);
+    let panel_rect = element(&rt, "island-panel-search").rect;
+    assert_eq!((panel_rect[2], panel_rect[3]), (360.0, 196.0));
+    assert!(has_text(&rt, "No apps match \"zzz\""));
+    assert_eq!(element(&rt, "search-field-row").rect[3], 48.0);
+    assert_eq!(element(&rt, "search-field-row").radius, 12.0);
+    assert_eq!(style(&rt, "Search"), (16.0, 500.0));
+
+    let mut state = material_state();
+    state.bar_height = 540.0;
+    state.apps = BarApps::default();
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+    let rt = runtime(state);
+    assert!(has_text(&rt, "Every open app"));
+    let texts: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| element.text.as_deref() == Some("Every open app"))
+        .collect();
+    assert_eq!(
+        texts.len(),
+        2,
+        "header meta and empty body say Every open app"
+    );
+    assert_eq!(
+        color(&rt, "Every open app"),
+        tokens::MATERIAL_ON_SURFACE_VARIANT
+    );
+
+    let mut state = material_state();
+    state.bar_height = 540.0;
+    state.catalog = BarCatalog::fixture();
+    state.set_search_text("note");
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+    let rt = runtime(state);
+    let rows = keyed(&rt, "search-result-");
+    assert!(!rows.is_empty());
+    for row in &rows {
+        assert_eq!((row.rect[3], row.radius), (48.0, 12.0));
+    }
+    assert_eq!(PanelTokens::material().recent_icon, 24.0);
+
+    let mut query = material_state();
+    query.catalog = BarCatalog::fixture();
+    query.set_search_text("calc");
+    assert_eq!(
+        super::start::panel_height(&query, &PanelTokens::material(), room(468.0)),
+        256.0,
+        "one inline Start result is chrome plus one 48 pt row, not the old 428 floor"
+    );
+}
+
+#[test]
+fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
+    let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(false);
+    state.tray.audio.output_name = Some(String::from("Speakers"));
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let mut rt = runtime(state);
+    let panel = element(&rt, "island-panel-control").rect;
+    assert_eq!((panel[2], panel[3]), (360.0, 412.0));
+    assert_eq!(
+        panel[1] + panel[3],
+        tokens::BAR_ISLAND_WINDOW_HEIGHT
+            - tokens::BAR_ISLAND_MARGIN
+            - 56.0
+            - tokens::BAR_PANEL_ANCHOR_GAP
+    );
+
+    let wifi = element(&rt, "control-wifi");
+    let bluetooth = element(&rt, "control-bluetooth");
+    assert_eq!((wifi.rect[3], wifi.radius), (56.0, 12.0));
+    assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
+    assert_eq!(color(&rt, "Wi-Fi"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(style(&rt, "Wi-Fi"), (12.0, 500.0));
+    assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+    assert_eq!(style(&rt, "Bluetooth"), (12.0, 500.0));
+    assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
+    let tile_width = (328.0 - 24.0) / 3.0;
+    for tile in [
+        &wifi,
+        &bluetooth,
+        &element(&rt, "control-toggle-airplane-mode"),
+    ] {
+        assert!((tile.rect[2] - tile_width).abs() <= 0.05);
+    }
+    assert_eq!(keyed(&rt, "control-toggle-").len(), 4);
+    for (key, label) in [
+        ("control-toggle-airplane-mode", "Airplane mode: unavailable"),
+        ("control-toggle-night-light", "Night light: unavailable"),
+        ("control-toggle-cast", "Cast: unavailable"),
+        ("control-toggle-accessibility", "Accessibility: unavailable"),
+    ] {
+        let tile = element(&rt, key);
+        assert_eq!(tile.label.as_deref(), Some(label));
+        assert_eq!(tile.fill, PanelTokens::material().quick.tile_disabled_fill);
+        assert!(!tile.focusable);
+        assert_eq!((tile.rect[3], tile.radius), (56.0, 12.0));
+        press(&mut rt, key);
+    }
+    assert!(radio_rx.try_recv().is_err());
+    press(&mut rt, "control-bluetooth");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: false,
+            on: true
+        })
+    );
+    assert!(!has_text(&rt, "On") && !has_text(&rt, "Off"));
+    let row2 = element(&rt, "control-toggle-cast").rect;
+    assert!((row2[1] - (wifi.rect[1] + 56.0 + 12.0)).abs() <= 0.5);
+    assert!((row2[0] - (wifi.rect[0] + tile_width + 12.0)).abs() <= 0.5);
+
+    let media = element(&rt, "control-media");
+    assert_eq!((media.rect[3], media.radius), (64.0, 12.0));
+    assert_eq!(media.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+    assert!((media.rect[1] - (row2[1] + 56.0) - 12.0).abs() <= 0.5);
+    let art = element(&rt, "control-media-art");
+    assert_eq!((art.rect[2], art.rect[3], art.radius), (40.0, 40.0, 8.0));
+    assert!(has_text(&rt, "Nothing playing"));
+    for key in [
+        "control-media-prev",
+        "control-media-play",
+        "control-media-next",
+    ] {
+        let control = element(&rt, key);
+        assert_eq!((control.rect[2], control.rect[3]), (40.0, 40.0));
+        assert!(!control.focusable, "empty media disables {key}");
+    }
+    assert_eq!(element(&rt, "control-media-progress").rect[3], 4.0);
+
+    let volume = element(&rt, "control-volume-slider");
+    let brightness = element(&rt, "control-brightness-slider");
+    assert_eq!((volume.rect[3], brightness.rect[3]), (48.0, 48.0));
+    assert!((volume.rect[1] - (media.rect[1] + media.rect[3]) - 12.0).abs() <= 0.5);
+    assert!((brightness.rect[1] - (volume.rect[1] + volume.rect[3]) - 12.0).abs() <= 0.5);
+    for (name, child, row) in [
+        (
+            "volume title",
+            text_element(&rt, "Volume").rect,
+            volume.rect,
+        ),
+        (
+            "volume track",
+            element(&rt, "control-volume-track").rect,
+            volume.rect,
+        ),
+        (
+            "brightness title",
+            text_element(&rt, "Brightness").rect,
+            brightness.rect,
+        ),
+        (
+            "brightness track",
+            element(&rt, "control-brightness-track").rect,
+            brightness.rect,
+        ),
+    ] {
+        assert!(
+            child[1] >= row[1] - 0.5 && child[1] + child[3] <= row[1] + row[3] + 0.5,
+            "{name} must stay inside its 48 pt slider row: {child:?} vs {row:?}"
+        );
+    }
+    for key in [
+        "control-volume-down",
+        "control-volume-up",
+        "control-brightness-down",
+        "control-brightness-up",
+    ] {
+        assert!(rt.find(key).is_none(), "drag slider hides {key}");
+    }
+    let track = element(&rt, "control-volume-track");
+    assert_eq!(track.role, "slider");
+    assert!((track.rect[2] - 328.0).abs() <= 0.5);
+    let handle = element(&rt, "control-volume-handle");
+    assert_eq!(
+        (handle.rect[2], handle.rect[3], handle.fill),
+        (20.0, 20.0, tokens::MATERIAL_PRIMARY)
+    );
+    assert!(handle.border_color.is_none());
+
+    let battery = element(&rt, "control-battery");
+    assert_eq!(battery.rect[3], 48.0);
+    assert!((battery.rect[1] - (brightness.rect[1] + brightness.rect[3]) - 12.0).abs() <= 0.5);
+    let gear = element(&rt, "control-gear");
+    assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
+    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(!gear.focusable);
+    assert!(
+        battery.rect[1] + battery.rect[3] <= panel[1] + panel[3] - 16.0 + 0.5,
+        "the battery row stays inside the bottom padding"
+    );
+}
+
+#[test]
+fn material_quick_settings_media_and_mixed_states() {
+    let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let (media_tx, media_rx) = mpsc::channel();
+    state.tray.media_tx = Some(media_tx);
+    let mut rt = runtime(state);
+    assert!(has_text(&rt, "Headless Fixture"));
+    assert!(has_text(&rt, "Openotch Scene"));
+    assert!(
+        !text_element(&rt, "Headless Fixture").text_cut,
+        "the title fits the 64 pt media card"
+    );
+    assert!(
+        !text_element(&rt, "Openotch Scene").text_cut,
+        "the artist fits the 64 pt media card"
+    );
+    assert!(
+        !has_text(&rt, "0:46 / 3:00"),
+        "Material omits the time readout to keep title and artist legible"
+    );
+    let play = element(&rt, "control-media-play");
+    assert!(play.focusable);
+    press(&mut rt, "control-media-play");
+    assert_eq!(media_rx.try_recv(), Ok(MediaCommand::TogglePlayPause));
+    let art = element(&rt, "control-media-art-pixels");
+    assert_eq!((art.rect[2], art.rect[3]), (40.0, 40.0));
+
+    let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(false);
+    state.tray.audio.muted = true;
+    state.tray.audio.volume_percent = 45;
+    state.tray.audio.output_name = Some(String::from("Speakers"));
+    state.tray.brightness.supported = true;
+    state.tray.brightness.percent = Some(64);
+    state.tray.system.snapshot.battery_percent = Some(31);
+    state.tray.system.snapshot.charging = Some(false);
+    state.settings_available = true;
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = runtime(state);
+    assert_eq!(
+        element(&rt, "control-wifi").fill,
+        tokens::MATERIAL_PRIMARY_CONTAINER
+    );
+    assert_eq!(
+        element(&rt, "control-bluetooth").fill,
+        tokens::MATERIAL_SURFACE_CONTAINER_HIGH
+    );
+    assert!(has_text(&rt, "Muted"));
+    assert!(
+        !has_text(&rt, "Speakers"),
+        "the 48 pt Material slider omits the output line to keep its 12 pt gaps"
+    );
+    assert!(has_text(&rt, "64%"));
+    assert!(has_text(&rt, "31%"));
+    let gear = element(&rt, "control-gear");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert!(gear.focusable);
+    press(&mut rt, "control-gear");
+    assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::OpenSettings));
+}
+
+#[test]
+fn material_quick_settings_unavailable_disables_controls_without_hit() {
+    let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.tray.radios.wifi = None;
+    state.tray.radios.bluetooth = None;
+    state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
+    state.tray.brightness = openotch_platform::brightness::BrightnessSnapshot::unsupported();
+    state.tray.system.snapshot.battery_percent = None;
+    state.tray.system.snapshot.charging = None;
+    state
+        .tray
+        .apply_media(openotch_platform::media::MediaSnapshot::empty());
+    state.settings_available = false;
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let rt = runtime(state);
+    for key in ["control-wifi", "control-bluetooth"] {
+        let tile = element(&rt, key);
+        assert_eq!(tile.fill, PanelTokens::material().quick.tile_disabled_fill);
+        assert!(!tile.focusable);
+        assert!(
+            tile.label
+                .as_deref()
+                .is_some_and(|label| label.ends_with("unavailable"))
+        );
+    }
+    assert_eq!(
+        color(&rt, "Wi-Fi"),
+        PanelTokens::material().quick.tile_disabled_ink
+    );
+    for key in [
+        "control-media-prev",
+        "control-media-play",
+        "control-media-next",
+        "control-gear",
+    ] {
+        assert!(!element(&rt, key).focusable, "{key}");
+    }
+    assert!(rt.find("control-volume-handle").is_none());
+    assert!(rt.find("control-brightness-handle").is_none());
+    assert!(!element(&rt, "control-volume-track").focusable);
+    assert!(!element(&rt, "control-brightness-track").focusable);
+    assert!(has_text(&rt, "Nothing playing"));
+    assert_eq!(
+        rt.elements()
+            .iter()
+            .filter(|element| element.text.as_deref() == Some("Unavailable"))
+            .count(),
+        3,
+        "volume, brightness and battery are unavailable"
+    );
+    assert!(radio_rx.try_recv().is_err());
+    assert_eq!(element(&rt, "island-panel-control").rect[3], 412.0);
+}
+
+#[test]
+fn material_centre_has_fixed_372_rows_and_calendar_geometry() {
+    for (room_height, expected_rows) in [(468.0, 1usize), (648.0, 3), (672.0, 4)] {
+        let mut state = material_state();
+        state.tray.notifications = BarTray::fixture_notifications_many();
+        let (state, _rx) = with_notifications_tx(state);
+        let rt = open_panel(state, FlyoutKind::Notifications, room_height);
+        let panel = element(&rt, "island-panel-notifications").rect;
+        assert_eq!((panel[2], panel[3]), (360.0, room_height));
+        assert_eq!(element(&rt, "centre-calendar").rect[3], 252.0);
+        assert_eq!(element(&rt, "centre-calendar-header").rect[3], 24.0);
+        assert_eq!(element(&rt, "centre-calendar-weekdays").rect[3], 16.0);
+        assert_eq!(element(&rt, "centre-calendar-grid").rect[3], 168.0);
+        assert_eq!(element(&rt, "centre-calendar-events").rect[3], 36.0);
+        let scroll = element(&rt, "centre-scroll").rect;
+        let rows: Vec<_> = keyed(&rt, "notification-")
+            .into_iter()
+            .filter(|row| row.role == "article")
+            .collect();
+        assert_eq!(rows.len(), 6);
+        for row in &rows {
+            assert_eq!(row.rect[3], 64.0);
+        }
+        assert!(
+            (rows[1].rect[1] - (rows[0].rect[1] + rows[0].rect[3]) - 8.0).abs() <= 0.5,
+            "notification rows use an 8 pt gap"
+        );
+        let full = rows
+            .iter()
+            .filter(|row| {
+                row.rect[1] >= scroll[1] - 0.5
+                    && row.rect[1] + row.rect[3] <= scroll[1] + scroll[3] + 0.5
+            })
+            .count();
+        assert_eq!(
+            full, expected_rows,
+            "visible full rows at room {room_height}"
+        );
+        assert_eq!(rt.scroll_at_bottom("centre-scroll"), Some(false));
+        assert!(rt.state.flyout.is_open());
+    }
+
+    let (state, _rx) = with_notifications_tx(material_state());
+    let mut rt = open_panel(state, FlyoutKind::Calendar, 468.0);
+    let today = element(&rt, "centre-today");
+    assert_eq!(
+        (today.rect[2], today.rect[3], today.radius, today.fill),
+        (24.0, 24.0, 12.0, tokens::MATERIAL_PRIMARY_CONTAINER)
+    );
+    assert_eq!(color(&rt, "6"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(style(&rt, "December 2026"), (16.0, 500.0));
+    for weekday in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+        assert_eq!(style(&rt, weekday), (12.0, 500.0));
+    }
+    assert_eq!(style(&rt, "No events today"), (12.0, 500.0));
+    let days = keyed(&rt, "centre-day-");
+    assert_eq!(days.len(), 42);
+    assert_eq!(days.iter().filter(|day| day.rect[3] == 28.0).count(), 42);
+    let min_width = days.iter().map(|day| day.rect[2]).fold(f32::MAX, f32::min);
+    let max_width = days.iter().map(|day| day.rect[2]).fold(0.0_f32, f32::max);
+    assert!(max_width - min_width <= 0.5);
+    assert!((min_width - 328.0 / 7.0).abs() <= 0.1);
+    for key in [
+        "centre-calendar-prev",
+        "centre-calendar-next",
+        "centre-calendar-today",
+    ] {
+        assert_eq!(element(&rt, key).rect[3], 28.0, "{key}");
+    }
+    press(&mut rt, "centre-calendar-prev");
+    assert_eq!(rt.state.centre_month, (2026, 11));
+    press(&mut rt, "centre-calendar-next");
+    assert_eq!(rt.state.centre_month, (2026, 12));
+    rt.update(|_, tx| tx.focus_when_shown("centre-calendar-grid", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Right);
+    assert_eq!(rt.state.centre_month, (2027, 1));
+}
+
+#[test]
+fn material_centre_meta_line_clear_all_empty_and_denied() {
+    let (state, rx) = with_notifications_tx(material_state());
+    let mut rt = open_panel(state, FlyoutKind::Notifications, 468.0);
+    let panel = element(&rt, "island-panel-notifications").rect;
+    assert_eq!((panel[2], panel[3]), (360.0, 468.0));
+    let newest = element(&rt, "notification-2");
+    assert_eq!(newest.rect[3], 64.0);
+    assert_eq!(
+        newest.label.as_deref(),
+        Some("Design review: Weekly review starts in 10 minutes")
+    );
+    assert_eq!(
+        style(&rt, "Weekly review starts in 10 minutes"),
+        (14.0, 500.0)
+    );
+    assert_eq!(style(&rt, "Design review \u{00b7} 9:41 AM"), (12.0, 500.0));
+    assert_eq!(
+        color(&rt, "Design review \u{00b7} 9:41 AM"),
+        tokens::MATERIAL_ON_SURFACE_VARIANT
+    );
+    let icon = element(&rt, "notification-icon-2");
+    assert_eq!((icon.rect[2], icon.rect[3]), (24.0, 24.0));
+    assert_eq!(icon.fill.a, 0.0);
+    assert!(rt.find("notification-time-2").is_none());
+    assert_eq!(style(&rt, "Notifications"), (12.0, 500.0));
+    let clear = element(&rt, "notifications-clear");
+    assert_eq!(
+        (clear.rect[3], clear.radius, clear.fill),
+        (40.0, 12.0, tokens::TRANSPARENT)
+    );
+    assert_eq!(color(&rt, "Clear all"), tokens::MATERIAL_PRIMARY);
+    assert_eq!(style(&rt, "Clear all"), (14.0, 500.0));
+    assert!(clear.focusable);
+    press(&mut rt, "notifications-clear");
+    assert_eq!(rx.try_recv(), Ok(NotificationCommand::ClearAll));
+    assert!(rx.try_recv().is_err());
+    assert_eq!(rt.state.tray.notifications.items.len(), 2);
+
+    let rt = open_panel(material_state(), FlyoutKind::Notifications, 468.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 460.0);
+    assert!(rt.find("notifications-clear").is_none());
+    assert_eq!(
+        keyed(&rt, "notification-")
+            .iter()
+            .filter(|row| row.role == "article")
+            .count(),
+        2
+    );
+
+    let mut state = material_state();
+    state.tray.notifications = BarTray::fixture_notifications_empty();
+    let (state, _rx) = with_notifications_tx(state);
+    let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert!(has_text(&rt, "No notifications"));
+    assert!(rt.find("notifications-clear").is_none());
+    assert!(
+        keyed(&rt, "notification-")
+            .iter()
+            .all(|row| row.role != "article")
+    );
+
+    let mut state = material_state();
+    state.tray.notifications = BarTray::fixture_notifications_denied();
+    let (state, _rx) = with_notifications_tx(state);
+    let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    let reason = "Windows denied notification access. Allow Openotch in Settings > Privacy & security > Notifications.";
+    assert!(has_text(&rt, reason));
+    assert!(!has_text(&rt, "No notifications"));
+    assert!(rt.find("notifications-clear").is_none());
+    assert!(
+        keyed(&rt, "notification-")
+            .iter()
+            .all(|row| row.role != "article")
+    );
+
+    let mut state = material_state();
+    state.tray.notifications = NotificationSnapshot::empty();
+    let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert!(has_text(&rt, "Notifications unavailable"));
+    assert!(rt.find("notifications-clear").is_none());
+}
+
+#[test]
+fn material_jump_bar_and_preview_menus_use_their_surfaces() {
+    let frame = super::islands::frame(&material_state());
+    let mut state = material_state();
+    let index = *state.apps.ordered().first().expect("fixture apps");
+    let app = state.apps.snapshot.apps.get(index).expect("fixture app");
+    state.menu = Some(MenuState {
+        x: frame.middle.center_x(),
+        y: frame.middle.y,
+        app: Some(app.id.clone()),
+    });
+    let rt = runtime(state);
+    let jump = element(&rt, "island-jump-menu");
+    assert_eq!((jump.rect[2], jump.rect[3]), (200.0, 196.0));
+    assert_eq!(
+        (jump.radius, jump.fill),
+        (4.0, tokens::MATERIAL_MENU_SURFACE)
+    );
+    for key in ["jump-open", "jump-pin", "jump-close"] {
+        let row = element(&rt, key);
+        assert_eq!((row.rect[3], row.radius), (48.0, 4.0), "{key}");
+    }
+
+    let mut state = material_state();
+    state.menu = Some(MenuState {
+        x: 700.0,
+        y: 500.0,
+        app: None,
+    });
+    let rt = runtime(state);
+    let bar = element(&rt, "bar-context-menu");
+    assert_eq!((bar.rect[2], bar.rect[3]), (200.0, 116.0));
+    assert_eq!((bar.radius, bar.fill), (4.0, tokens::MATERIAL_MENU_SURFACE));
+    assert_eq!(bar.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
+
+    let mut state = material_state();
+    let visible = state.apps.ordered();
+    let slot = visible
+        .iter()
+        .position(|&candidate| state.apps.snapshot.apps[candidate].name == "File Explorer")
+        .expect("File Explorer is running");
+    state.hovered = visible.get(slot).copied();
+    state.pointer_x = Some(super::islands::middle_slot_pointer(
+        &state,
+        slot,
+        visible.len(),
+    ));
+    let rt = runtime(state);
+    let preview = element(&rt, "island-preview");
+    assert_eq!(preview.rect[2], 260.0);
+    assert!(
+        rt.elements().iter().any(|card| {
+            card.fill == tokens::MATERIAL_SURFACE_CONTAINER_HIGH && card.radius == 12.0
+        }),
+        "the preview card is surface-container-high at r12"
+    );
+}
+
+#[test]
+fn material_panel_scenes_register_and_gate_fixtures() {
+    let spec = super::island_app_spec();
+    let names: Vec<_> = spec.scenes.iter().map(|(name, _)| *name).collect();
+    let material_names: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with("taskbar-material-islands"))
+        .collect();
+    assert_eq!(material_names.len(), 23);
+    for name in [
+        "taskbar-material-islands-start-pinned-many",
+        "taskbar-material-islands-start-all",
+        "taskbar-material-islands-start-recommended-many",
+        "taskbar-material-islands-start-focus",
+        "taskbar-material-islands-search-empty",
+        "taskbar-material-islands-power-menu",
+        "taskbar-material-islands-control-media",
+        "taskbar-material-islands-control-mixed",
+        "taskbar-material-islands-control-unavailable",
+        "taskbar-material-islands-notifications-many",
+        "taskbar-material-islands-notifications-empty",
+        "taskbar-material-islands-notifications-denied",
+    ] {
+        assert!(names.contains(&name), "missing scene {name}");
+    }
+    let build = |name: &'static str| {
+        let mut state = material_state();
+        state.bar_height = tokens::BAR_ISLAND_WINDOW_HEIGHT;
+        scene_builder(name)(&mut state);
+        state
+    };
+    let start = build("taskbar-material-islands-start");
+    assert_eq!(start.catalog.snapshot.entries.len(), 20);
+    assert!(matches!(start.flyout, FlyoutState::Start { .. }));
+    let pinned = build("taskbar-material-islands-start-pinned-many");
+    assert_eq!(pinned.apps.pinned_indices().len(), 20);
+    assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
+    assert_eq!(pinned.recent.snapshot.entries.len(), 6);
+    let all = build("taskbar-material-islands-start-all");
+    assert_eq!(all.start_page, StartPage::All);
+    assert_eq!(all.catalog.snapshot.entries.len(), 4);
+    assert!(
+        all.catalog
+            .snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.name == "Photos")
+    );
+    let recommended = build("taskbar-material-islands-start-recommended-many");
+    assert_eq!(recommended.recent.snapshot.entries.len(), 6);
+    let focus = build("taskbar-material-islands-start-focus");
+    assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+    let search = build("taskbar-material-islands-search");
+    assert_eq!(search.search_text, "note");
+    assert_eq!(search.catalog.snapshot.entries.len(), 20);
+    let search_empty = build("taskbar-material-islands-search-empty");
+    assert_eq!(search_empty.search_text, "zzz");
+    let power = build("taskbar-material-islands-power-menu");
+    assert!(matches!(power.flyout, FlyoutState::Start { .. }));
+    assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));
+    assert_eq!(power.catalog.snapshot.entries.len(), 20);
+    assert_eq!(power.recent.snapshot.entries.len(), 6);
+
+    let media = build("taskbar-material-islands-control-media");
+    assert!(media.tray.media.available);
+    assert!(media.tray.media_art.is_some());
+    assert!(matches!(media.flyout, FlyoutState::QuickSettings { .. }));
+    let mixed = build("taskbar-material-islands-control-mixed");
+    assert_eq!(mixed.tray.radios.wifi, Some(true));
+    assert_eq!(mixed.tray.radios.bluetooth, Some(false));
+    assert!(mixed.tray.audio.muted);
+    assert_eq!(mixed.tray.audio.volume_percent, 45);
+    assert_eq!(mixed.tray.brightness.percent, Some(64));
+    assert_eq!(mixed.tray.system.snapshot.battery_percent, Some(31));
+    assert!(mixed.settings_available);
+    assert!(mixed.tray.media_art.is_some());
+    let unavailable = build("taskbar-material-islands-control-unavailable");
+    assert_eq!(unavailable.tray.radios.wifi, None);
+    assert_eq!(unavailable.tray.radios.bluetooth, None);
+    assert_eq!(
+        unavailable.tray.media,
+        openotch_platform::media::MediaSnapshot::empty()
+    );
+    assert!(!unavailable.settings_available);
+
+    for name in [
+        "taskbar-material-islands-notifications",
+        "taskbar-material-islands-calendar",
+    ] {
+        let state = build(name);
+        assert_eq!(state.tray.notifications.items.len(), 2, "{name}");
+        assert!(state.tray.notifications_tx.is_some(), "{name} clears");
+    }
+    let many = build("taskbar-material-islands-notifications-many");
+    assert_eq!(many.tray.notifications.items.len(), 6);
+    assert!(many.tray.notifications_tx.is_some());
+    let empty_note = build("taskbar-material-islands-notifications-empty");
+    assert!(empty_note.tray.notifications.items.is_empty());
+    assert_eq!(
+        empty_note.tray.notifications.access,
+        NotificationAccess::Allowed
+    );
+    assert!(empty_note.tray.notifications_tx.is_none());
+    let denied = build("taskbar-material-islands-notifications-denied");
+    assert_eq!(denied.tray.notifications.access, NotificationAccess::Denied);
+    assert!(denied.tray.notifications.reason.is_some());
+    assert!(denied.tray.notifications_tx.is_none());
+
+    let rest = build("taskbar-material-islands");
+    assert!(matches!(rest.flyout, FlyoutState::None));
+    assert!(rest.catalog.snapshot.entries.is_empty());
+    assert!(rest.tray.notifications_tx.is_none());
+    for (name, builder) in spec.scenes {
+        if !name.starts_with("taskbar-material-islands") {
+            continue;
+        }
+        let mut state = material_state();
+        builder(&mut state);
+        assert_eq!(state.theme, Theme::Material, "{name}");
+        assert!(state.islands, "{name}");
+        assert_eq!(state.edge_inset, tokens::BAR_ISLAND_MARGIN, "{name}");
+        assert_eq!(state.accent, tokens::MATERIAL_SECONDARY, "{name}");
+    }
+}
+
+#[test]
+fn material_150_percent_scenes_fit_the_648_room() {
+    let mut start = material_state();
+    start.bar_width = 1280.0;
+    start.bar_height = 720.0;
+    scene_builder("taskbar-material-islands-start-pinned-many")(&mut start);
+    let rt = runtime_sized(start, 1280.0, 720.0);
+    let panel = element(&rt, "island-panel-start").rect;
+    assert_eq!((panel[2], panel[3]), (560.0, 620.0));
+    assert_eq!(keyed(&rt, "start-app-").len(), 12);
+    assert!(has_text(&rt, "8 more pinned"));
+
+    let mut control = material_state();
+    control.bar_width = 1280.0;
+    control.bar_height = 720.0;
+    scene_builder("taskbar-material-islands-control")(&mut control);
+    let rt = runtime_sized(control, 1280.0, 720.0);
+    assert_eq!(element(&rt, "island-panel-control").rect[3], 412.0);
+
+    let mut many = material_state();
+    many.bar_width = 1280.0;
+    many.bar_height = 720.0;
+    scene_builder("taskbar-material-islands-notifications-many")(&mut many);
+    let rt = runtime_sized(many, 1280.0, 720.0);
+    let panel = element(&rt, "island-panel-notifications").rect;
+    assert_eq!((panel[2], panel[3]), (360.0, 648.0));
+    let scroll = element(&rt, "centre-scroll").rect;
+    let rows: Vec<_> = keyed(&rt, "notification-")
+        .into_iter()
+        .filter(|row| row.role == "article")
+        .collect();
+    let full = rows
+        .iter()
+        .filter(|row| {
+            row.rect[1] >= scroll[1] - 0.5
+                && row.rect[1] + row.rect[3] <= scroll[1] + scroll[3] + 0.5
+        })
+        .count();
+    assert_eq!(full, 3, "648 room shows three full rows");
+}
+
+#[test]
+fn material_shared_bodies_have_no_theme_matches() {
+    for (name, source) in [
+        ("panels/mod.rs", include_str!("panels/mod.rs")),
+        ("panels/host.rs", include_str!("panels/host.rs")),
+        ("panels/shell.rs", include_str!("panels/shell.rs")),
+        ("panels/overflow.rs", include_str!("panels/overflow.rs")),
+        (
+            "panels/popovers/menu.rs",
+            include_str!("panels/popovers/menu.rs"),
+        ),
+        (
+            "panels/popovers/preview.rs",
+            include_str!("panels/popovers/preview.rs"),
+        ),
+        ("power_menu.rs", include_str!("power_menu.rs")),
+        ("start/mod.rs", include_str!("start/mod.rs")),
+        ("start/home.rs", include_str!("start/home.rs")),
+        ("start/all.rs", include_str!("start/all.rs")),
+        ("start/results.rs", include_str!("start/results.rs")),
+        ("start/footer.rs", include_str!("start/footer.rs")),
+        ("start/plan.rs", include_str!("start/plan.rs")),
+        ("search.rs", include_str!("search.rs")),
+        (
+            "control_centre/mod.rs",
+            include_str!("control_centre/mod.rs"),
+        ),
+        (
+            "control_centre/tiles.rs",
+            include_str!("control_centre/tiles.rs"),
+        ),
+        (
+            "control_centre/media.rs",
+            include_str!("control_centre/media.rs"),
+        ),
+        (
+            "control_centre/sliders.rs",
+            include_str!("control_centre/sliders.rs"),
+        ),
+        (
+            "control_centre/toggles.rs",
+            include_str!("control_centre/toggles.rs"),
+        ),
+        (
+            "control_centre/footer.rs",
+            include_str!("control_centre/footer.rs"),
+        ),
+        (
+            "notification_centre/mod.rs",
+            include_str!("notification_centre/mod.rs"),
+        ),
+        (
+            "notification_centre/calendar.rs",
+            include_str!("notification_centre/calendar.rs"),
+        ),
+        (
+            "notification_centre/notifications.rs",
+            include_str!("notification_centre/notifications.rs"),
+        ),
+    ] {
+        assert!(
+            !source.contains("Theme::"),
+            "{name} must stay token-driven without Theme matches"
+        );
+    }
+    assert!(
+        !include_str!("control_centre/mod.rs").contains("legacy"),
+        "the legacy control-centre dispatch is gone"
+    );
+}
+
+#[test]
+fn material_scenes_render_geist_without_display_face_text() {
+    let display = openotch_ui::fonts::DISPLAY_FAMILY;
+    let sans = openotch_ui::fonts::SANS_FAMILY;
+    let mono = openotch_ui::fonts::MONO_FAMILY;
+    let mut seen_sans = false;
+    for (name, builder) in super::island_app_spec().scenes {
+        if !name.starts_with("taskbar-material-islands") {
+            continue;
+        }
+        let mut state = material_state();
+        state.bar_height = tokens::BAR_ISLAND_WINDOW_HEIGHT;
+        builder(&mut state);
+        let spec = super::island_app_spec();
+        let mut rt = App::new(spec).init(move || state.clone()).headless_runtime(
+            (TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        for element in rt.elements() {
+            let Some(style) = element.text_style.as_ref() else {
+                continue;
+            };
+            let family = style.family.as_deref();
+            assert_ne!(
+                family,
+                Some(display),
+                "{name}: Material uses no display face"
+            );
+            if family == Some(sans) {
+                seen_sans = true;
+            } else if family != Some(mono) {
+                panic!("{name}: unexpected font family {family:?}");
+            }
+        }
+    }
+    assert!(seen_sans, "the Material scenes render Geist");
+}

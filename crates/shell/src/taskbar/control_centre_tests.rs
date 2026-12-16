@@ -29,10 +29,11 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
         width: 360.0,
         height: 468.0,
     };
+    assert!(material.quick.stacked);
     assert_eq!(
         super::control_centre::panel_height(&material, material_room),
-        384.0,
-        "the Material legacy formula is untouched"
+        412.0,
+        "the Material stacked token body sums to 412"
     );
     assert_eq!(material.quick.toggle_rows, 0.0);
 
@@ -43,24 +44,13 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
         416.0,
         "Nothing sums its 10 pt row gaps to 416"
     );
-    let mut material_stacked = material;
-    material_stacked.quick.stacked = true;
-    assert_eq!(
-        super::control_centre::panel_height(&material_stacked, material_room),
-        412.0,
-        "the Material stacked token body sums to 412"
-    );
-    assert!(
-        !material.quick.stacked,
-        "Material keeps the legacy body until F10"
-    );
     let haze_room = PanelRoom {
         width: tokens::HAZE_PANEL_QS_WIDTH,
         height: 472.0,
     };
     let haze = PanelTokens::haze(tokens::HAZE_ACCENT);
     assert_eq!(super::control_centre::panel_height(&haze, haze_room), 460.0);
-    for panel in [&ios, &nothing, &haze] {
+    for panel in [&ios, &material, &nothing, &haze] {
         let height = super::control_centre::panel_height(panel, ios_room);
         assert!(height <= ios_room.height, "{height} fits the 472 room");
     }

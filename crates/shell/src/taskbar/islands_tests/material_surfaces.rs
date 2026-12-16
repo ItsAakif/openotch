@@ -80,7 +80,11 @@ fn color(rt: &Runtime<BarState>, label: &str) -> openotch_ui::rune::Color {
 fn material_panel_sizes_match_the_spec() {
     let rt = runtime(super::material_panel(FlyoutKind::Start, ""));
     let panel = element(&rt, "island-panel-start");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 458.0));
+    assert_eq!(
+        (panel.rect[2], panel.rect[3]),
+        (560.0, 456.0),
+        "Start is 560 wide and fits two pinned and four recent rows"
+    );
     assert_eq!(
         (panel.radius, panel.fill),
         (tokens::M3E_SHAPE_XL, tokens::MATERIAL_SURFACE_CONTAINER)
@@ -98,8 +102,8 @@ fn material_panel_sizes_match_the_spec() {
     };
     assert_eq!(
         super::super::control_centre::panel_height(&control, material_room),
-        384.0,
-        "the control centre is its part sum including the power footer"
+        412.0,
+        "the stacked Material control centre sums to 412"
     );
     let ios_room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
@@ -118,7 +122,7 @@ fn material_panel_sizes_match_the_spec() {
     );
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 384.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 412.0));
     assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
     assert!(
         panel.border_color.is_none(),
@@ -129,13 +133,13 @@ fn material_panel_sizes_match_the_spec() {
     let panel = element(&rt, "island-panel-notifications");
     assert_eq!(
         (panel.rect[2], panel.rect[3]),
-        (360.0, 276.0),
-        "two 64 pt rows, the 44 header and the 48 footer"
+        (360.0, 460.0),
+        "the combined centre without a Clear-all command: 32 + 252 + 12 + 20 + 8 + 136"
     );
 
     let rt = runtime(right_panel(FlyoutKind::Calendar));
     let panel = element(&rt, "island-panel-calendar");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 248.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 460.0));
 
     let mut state = material_islands();
     state.apps = BarApps::fixture_overflow();
@@ -191,8 +195,9 @@ fn material_panel_sizes_match_the_spec() {
     assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 116.0));
     assert_eq!(
         (menu.radius, menu.fill),
-        (4.0, tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
+        (4.0, tokens::MATERIAL_MENU_SURFACE)
     );
+    assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
 }
 
 #[test]
@@ -242,12 +247,21 @@ fn material_control_tiles_are_filled_not_outlined() {
     let bluetooth = element(&rt, "control-bluetooth");
     assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
     assert!(bluetooth.border_color.is_none());
-    assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_ON_SURFACE_VARIANT);
+    assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
+    let airplane = element(&rt, "control-toggle-airplane-mode");
     assert_eq!(wifi.rect[2], bluetooth.rect[2]);
-    assert_eq!(
-        wifi.rect[2] * 2.0 + tokens::M3E_PANEL_GAP,
-        360.0 - tokens::M3E_PANEL_PADDING * 2.0,
-        "two tiles and the 12 pt gap fill the 328 pt inner width"
+    assert_eq!(wifi.rect[2], airplane.rect[2]);
+    assert!(
+        (wifi.rect[2] - (328.0 - 2.0 * 12.0) / 3.0).abs() <= 0.05,
+        "each of the three tiles is 101.33 wide: {:?}",
+        wifi.rect
+    );
+    assert!(
+        (wifi.rect[2] * 3.0 + tokens::M3E_QS_TILE_GAP * 2.0
+            - (360.0 - tokens::M3E_PANEL_PADDING * 2.0))
+            .abs()
+            <= 0.1,
+        "three tiles and the two 12 pt gaps fill the 328 pt inner width"
     );
 }
 
@@ -284,7 +298,10 @@ fn material_slider_is_drag_only_with_a_4_20_track() {
     );
     assert_eq!(
         font(&rt, "62%"),
-        (tokens::M3E_LABEL_LARGE.size, tokens::M3E_LABEL_LARGE.weight)
+        (
+            tokens::M3E_LABEL_MEDIUM.size,
+            tokens::M3E_LABEL_MEDIUM.weight
+        )
     );
 }
 
@@ -331,18 +348,22 @@ fn material_slider_drag_sends_one_command_per_changed_integer() {
 
 #[test]
 fn material_slider_is_clamped_at_0_and_100() {
-    use super::super::control_centre::slider_percent;
+    use super::super::control_centre::drag_percent;
     let track = 328.0;
-    assert_eq!(slider_percent(-50.0, track), 0);
-    assert_eq!(slider_percent(0.0, track), 0);
-    assert_eq!(slider_percent(5.0, track), 0);
-    assert_eq!(slider_percent(10.0, track), 0);
-    assert_eq!(slider_percent(164.0, track), 50);
-    assert_eq!(slider_percent(323.0, track), 100);
-    assert_eq!(slider_percent(328.0, track), 100);
-    assert_eq!(slider_percent(1000.0, track), 100);
-    assert_eq!(slider_percent(f32::NAN, track), 0);
-    assert_eq!(slider_percent(164.0, 20.0), 50, "a zero travel is honest");
+    let thumb = 20.0;
+    assert_eq!(drag_percent(-50.0, track, thumb), 0);
+    assert_eq!(drag_percent(0.0, track, thumb), 0);
+    assert_eq!(drag_percent(5.0, track, thumb), 0);
+    assert_eq!(drag_percent(10.0, track, thumb), 0);
+    assert_eq!(drag_percent(164.0, track, thumb), 50);
+    assert_eq!(drag_percent(328.0, track, thumb), 100);
+    assert_eq!(drag_percent(1000.0, track, thumb), 100);
+    assert_eq!(drag_percent(f32::NAN, track, thumb), 0);
+    assert_eq!(
+        drag_percent(164.0, 20.0, thumb),
+        50,
+        "a zero travel is honest"
+    );
 }
 
 #[test]
@@ -424,17 +445,23 @@ fn material_panels_anchor_8_above_their_plate() {
 }
 
 #[test]
-fn material_notifications_are_four_64_pt_rows_at_most() {
+fn material_notifications_are_tokenized_64_pt_rows() {
     let rt = runtime(right_panel(FlyoutKind::Notifications));
     let panel = element(&rt, "island-panel-notifications").rect;
-    let rows = keyed(&rt, "notification-");
+    let rows: Vec<_> = keyed(&rt, "notification-")
+        .into_iter()
+        .filter(|row| row.role == "article")
+        .collect();
     assert_eq!(rows.len(), 2, "the fixture carries two notifications");
     for row in &rows {
-        assert_eq!(
-            (row.rect[3], row.radius, row.fill),
-            (64.0, tokens::M3E_ROW_RADIUS, tokens::TRANSPARENT)
-        );
+        assert_eq!(row.rect[3], 64.0);
     }
+    let icon = element(&rt, "notification-icon-2");
+    assert_eq!((icon.rect[2], icon.rect[3]), (24.0, 24.0));
+    assert_eq!(
+        icon.fill.a, 0.0,
+        "the Material notification mark is a bare 24 pt glyph"
+    );
     assert_eq!(
         font(&rt, "Weekly review starts in 10 minutes").0,
         tokens::M3E_LABEL_LARGE.size
@@ -446,34 +473,80 @@ fn material_notifications_are_four_64_pt_rows_at_most() {
             tokens::M3E_LABEL_MEDIUM.weight
         )
     );
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.key.as_deref() != Some("notification-time-2")),
+        "the meta line replaces the right-aligned time"
+    );
+    assert!(
+        rt.find("notifications-clear").is_none(),
+        "no command, no Clear all footer"
+    );
+    assert_eq!(panel[3], 460.0);
+
+    let mut state = right_panel(FlyoutKind::Notifications);
+    let (tx, _rx) = mpsc::channel();
+    state.tray.notifications_tx = Some(tx);
+    let rt = runtime(state);
+    assert_eq!(
+        element(&rt, "island-panel-notifications").rect[3],
+        468.0,
+        "the combined centre clamps to the 468 pt room"
+    );
     let clear = element(&rt, "notifications-clear");
-    assert_eq!((clear.rect[3], clear.fill), (48.0, tokens::TRANSPARENT));
+    assert_eq!(
+        (clear.rect[3], clear.fill, clear.radius),
+        (40.0, tokens::TRANSPARENT, tokens::M3E_ROW_RADIUS)
+    );
     assert_eq!(color(&rt, "Clear all"), tokens::MATERIAL_PRIMARY);
-    assert!(panel[3] <= tokens::M3E_NOTIFICATIONS_MAX_HEIGHT);
+    assert_eq!(
+        font(&rt, "Clear all"),
+        (tokens::M3E_LABEL_LARGE.size, tokens::M3E_LABEL_LARGE.weight)
+    );
 }
 
 #[test]
-fn material_calendar_is_360_by_248_with_a_selected_pill() {
+fn material_calendar_is_the_252_pt_combined_block() {
     let rt = runtime(right_panel(FlyoutKind::Calendar));
     let panel = element(&rt, "island-panel-calendar").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 248.0));
-    let sunday = element(&rt, "calendar-Sunday");
-    assert_eq!((sunday.rect[3], sunday.radius), (48.0, 24.0));
-    assert_eq!(sunday.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
-    assert_eq!(color(&rt, "Sun"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
-    assert_eq!(element(&rt, "calendar-today").rect[3], 40.0);
+    assert_eq!((panel[2], panel[3]), (360.0, 460.0));
+    assert_eq!(element(&rt, "centre-calendar").rect[3], 252.0);
+    assert_eq!(element(&rt, "centre-calendar-header").rect[3], 24.0);
+    assert_eq!(element(&rt, "centre-calendar-weekdays").rect[3], 16.0);
+    assert_eq!(element(&rt, "centre-calendar-grid").rect[3], 168.0);
+    assert_eq!(element(&rt, "centre-calendar-events").rect[3], 36.0);
     assert_eq!(
-        font(&rt, "6"),
+        font(&rt, "December 2026"),
         (
-            tokens::M3E_HEADLINE_SMALL.size,
-            tokens::M3E_HEADLINE_SMALL.weight
+            tokens::M3E_TITLE_MEDIUM.size,
+            tokens::M3E_TITLE_MEDIUM.weight
         )
     );
-    assert_eq!(font(&rt, "No events today").0, tokens::M3E_LABEL_LARGE.size);
+    let today = element(&rt, "centre-today");
+    assert_eq!(
+        (today.rect[2], today.rect[3], today.radius, today.fill),
+        (24.0, 24.0, 12.0, tokens::MATERIAL_PRIMARY_CONTAINER)
+    );
+    assert_eq!(color(&rt, "6"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(
+        font(&rt, "No events today"),
+        (
+            tokens::M3E_LABEL_MEDIUM.size,
+            tokens::M3E_LABEL_MEDIUM.weight
+        )
+    );
     assert_eq!(
         color(&rt, "No events today"),
         tokens::MATERIAL_ON_SURFACE_VARIANT
     );
+    for key in [
+        "centre-calendar-prev",
+        "centre-calendar-next",
+        "centre-calendar-today",
+    ] {
+        assert_eq!(element(&rt, key).rect[3], 28.0, "{key}");
+    }
 }
 
 #[test]
@@ -560,24 +633,35 @@ fn material_control_centre_status_rows_are_honest() {
     let rt = runtime(state);
     assert_eq!(element(&rt, "control-battery").rect[3], 48.0);
     assert_eq!(font(&rt, "Unavailable").0, tokens::M3E_LABEL_LARGE.size);
-    assert_eq!(element(&rt, "control-power").rect[3], 48.0);
+    let gear = element(&rt, "control-gear");
+    assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
+    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(!gear.focusable);
 }
 
 #[test]
-fn material_empty_states_are_one_label_large_line() {
+fn material_empty_states_are_one_detail_line() {
     let mut state = right_panel(FlyoutKind::Notifications);
     state.tray.notifications.access = NotificationAccess::Denied;
     state.tray.notifications.reason = Some(String::from("Notifications need permission"));
     let rt = runtime(state);
     assert_eq!(
         font(&rt, "Notifications need permission"),
-        (tokens::M3E_LABEL_LARGE.size, tokens::M3E_LABEL_LARGE.weight)
+        (
+            tokens::M3E_LABEL_MEDIUM.size,
+            tokens::M3E_LABEL_MEDIUM.weight
+        )
     );
     assert_eq!(
         color(&rt, "Notifications need permission"),
         tokens::MATERIAL_ON_SURFACE_VARIANT
     );
-    assert!(keyed(&rt, "notification-").is_empty());
+    assert!(
+        keyed(&rt, "notification-")
+            .iter()
+            .all(|row| row.role != "article")
+    );
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
 }
 
 #[test]
@@ -611,11 +695,8 @@ fn material_disabled_controls_use_the_disabled_tones() {
     );
     assert_eq!(
         color(&rt, "Unavailable"),
-        tokens::state_layer(
-            tokens::MATERIAL_SURFACE_CONTAINER,
-            tokens::MATERIAL_TEXT,
-            tokens::MATERIAL_STATE_DISABLED
-        )
+        tokens::MATERIAL_TEXT_SECONDARY,
+        "the unavailable slider value stays readable secondary ink"
     );
 }
 
@@ -631,6 +712,8 @@ fn material_bar_context_menu_is_reachable_on_the_island_bar() {
     let menu = element(&rt, "bar-context-menu");
     assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 116.0));
     assert_eq!(menu.radius, tokens::M3E_MENU_RADIUS);
+    assert_eq!(menu.fill, tokens::MATERIAL_MENU_SURFACE);
+    assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
     let rt = runtime(jump_state());
     assert!(
         rt.elements()

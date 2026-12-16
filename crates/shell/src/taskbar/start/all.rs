@@ -1,9 +1,9 @@
 //! Start's All apps page.
 //!
-//! The full iOS page merges the running roster with the installed catalog by
-//! app id, prefers catalog metadata, sorts A-Z with a # section and draws the
-//! New chip only for entries inside the seven-day window. The Material legacy
-//! two-column grid stays unchanged until its own slice.
+//! The full page merges the running roster with the installed catalog by app
+//! id, prefers catalog metadata, sorts A-Z with a # section and draws the New
+//! chip only for entries inside the seven-day window. Token sets that opt out
+//! of FillRoom keep the two-column grid.
 
 use openotch_platform::taskbar::{AppEntry, AppId};
 use openotch_ui::rune::{El, ScrollSpec, col, el, row, text};
@@ -280,7 +280,7 @@ fn new_chip(panel: &PanelTokens, hit: AppHit) -> El {
     row()
         .h(panel.chip_h)
         .radius(panel.chip_r)
-        .px(panel.gap)
+        .px(panel.chip_pad)
         .items_center()
         .key(hit_key("start-new", hit))
         .fill(panel.chip_fill)

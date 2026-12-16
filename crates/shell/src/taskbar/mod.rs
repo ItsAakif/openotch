@@ -44,6 +44,8 @@ mod haze_panel_tests;
 pub mod islands;
 #[cfg(test)]
 mod islands_tests;
+#[cfg(test)]
+mod material_panel_tests;
 pub mod model;
 #[cfg(test)]
 mod model_tests;

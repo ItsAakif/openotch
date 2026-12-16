@@ -3439,8 +3439,6 @@ pub const M3E_GRID_CELL: f32 = 76.0;
 pub const M3E_GRID_ICON: f32 = 32.0;
 /// The gap between grid columns.
 pub const M3E_GRID_GAP: f32 = 8.0;
-/// A control tile's width.
-pub const M3E_CONTROL_TILE_W: f32 = 160.0;
 /// A control tile's height.
 pub const M3E_CONTROL_TILE_H: f32 = 56.0;
 /// A control tile's inner padding.
@@ -3501,6 +3499,11 @@ pub const M3E_PANEL_ROOM_MAX: f32 =
 pub const M3E_START_WIDTH: f32 = 560.0;
 /// Start grid columns for the full-panel Material layout.
 pub const M3E_START_GRID_COLUMNS: usize = 6;
+/// Width of one Material Start grid cell: (528 - 40) / 6 = 81.33 pt.
+pub const M3E_START_GRID_COL_WIDTH: f32 = (M3E_START_WIDTH
+    - M3E_PANEL_PADDING * 2.0
+    - M3E_GRID_GAP * (M3E_START_GRID_COLUMNS as f32 - 1.0))
+    / M3E_START_GRID_COLUMNS as f32;
 /// Recommended app columns in the Material Start panel.
 pub const M3E_RECENT_COLUMNS: usize = 2;
 /// Most recent-app rows the Material Start panel shows.
@@ -3509,6 +3512,8 @@ pub const M3E_RECENT_ROWS_MAX: usize = 3;
 pub const M3E_FOOTER_HEIGHT: f32 = 48.0;
 /// The Start footer's gear/power hit target: 40 pt.
 pub const M3E_FOOTER_TARGET: f32 = 40.0;
+/// The All apps Back target: 40 pt square.
+pub const M3E_BACK_TARGET: f32 = 40.0;
 /// Start footer avatar diameter: 28 pt.
 pub const M3E_AVATAR: f32 = 28.0;
 /// "New" chip height: 24 pt.
@@ -3519,6 +3524,15 @@ pub const M3E_CHIP_RADIUS: f32 = 8.0;
 pub const M3E_CHIP_PAD: f32 = 8.0;
 /// Material Start's maximum height at the adaptive overlay maximum: 672 pt.
 pub const M3E_START_MAX_HEIGHT: f32 = M3E_PANEL_ROOM_MAX;
+/// Largest height of the Material Search panel: the 672 pt room maximum.
+pub const M3E_SEARCH_MAX_HEIGHT: f32 = M3E_PANEL_ROOM_MAX;
+/// Height of the Material Start panel at its floor: chrome plus one row.
+pub const M3E_START_MIN_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
+    + M3E_HEADER_HEIGHT
+    + M3E_PANEL_GAP * 3.0
+    + M3E_FIELD_HEIGHT
+    + M3E_FOOTER_HEIGHT
+    + M3E_ROW_HEIGHT;
 /// Quick-settings tile columns in Material.
 pub const M3E_QS_COLUMNS: usize = 3;
 /// Gap between Material quick-settings tiles: 12 pt.
@@ -3585,20 +3599,6 @@ pub const M3E_SEARCH_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_PANEL_GAP
     + M3E_ROW_HEIGHT * 3.0
     + M3E_ROW_GAP * 2.0;
-
-/// The control centre: header, the tile row, two sliders, battery and power.
-pub const M3E_CONTROL_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
-    + M3E_HEADER_HEIGHT
-    + M3E_PANEL_GAP
-    + M3E_CONTROL_TILE_H
-    + M3E_PANEL_GAP
-    + M3E_SLIDER_ROW
-    + M3E_PANEL_GAP
-    + M3E_SLIDER_ROW
-    + M3E_PANEL_GAP
-    + M3E_BATTERY_ROW
-    + M3E_PANEL_GAP
-    + M3E_POWER_ROW;
 
 /// The notification panel: header and four 64 pt rows.
 pub const M3E_NOTIFICATIONS_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
@@ -3994,22 +3994,6 @@ mod tests {
                     + M3E_ROW_GAP * 2.0,
             ),
             (
-                "Control",
-                M3E_CONTROL_PANEL_HEIGHT,
-                M3E_PANEL_PADDING * 2.0
-                    + M3E_HEADER_HEIGHT
-                    + M3E_PANEL_GAP
-                    + M3E_CONTROL_TILE_H
-                    + M3E_PANEL_GAP
-                    + M3E_SLIDER_ROW
-                    + M3E_PANEL_GAP
-                    + M3E_SLIDER_ROW
-                    + M3E_PANEL_GAP
-                    + M3E_BATTERY_ROW
-                    + M3E_PANEL_GAP
-                    + M3E_POWER_ROW,
-            ),
-            (
                 "Notifications",
                 M3E_NOTIFICATIONS_PANEL_HEIGHT,
                 M3E_PANEL_PADDING * 2.0
@@ -4063,9 +4047,7 @@ mod tests {
                 M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP,
             ),
         ];
-        let designs = [
-            428.0, 300.0, 384.0, 368.0, 248.0, 292.0, 194.0, 196.0, 116.0,
-        ];
+        let designs = [428.0, 300.0, 368.0, 248.0, 292.0, 194.0, 196.0, 116.0];
         for ((name, height, parts), design) in panels.iter().zip(designs) {
             assert!(
                 (height - parts).abs() <= 0.001,
@@ -4193,11 +4175,19 @@ mod tests {
 
         close(M3E_START_WIDTH, 560.0, "Material Start width");
         assert_eq!(M3E_START_GRID_COLUMNS, 6);
+        close(
+            M3E_START_GRID_COL_WIDTH,
+            81.333_3,
+            "Material Start cell width",
+        );
         assert_eq!(M3E_RECENT_COLUMNS, 2);
         assert_eq!(M3E_RECENT_ROWS_MAX, 3);
         close(M3E_FOOTER_HEIGHT, 48.0, "Material footer height");
         close(M3E_FOOTER_TARGET, 40.0, "Material footer target");
+        close(M3E_BACK_TARGET, 40.0, "Material Back target");
         close(M3E_AVATAR, 28.0, "Material avatar");
+        close(M3E_SEARCH_MAX_HEIGHT, 672.0, "Material search maximum");
+        close(M3E_START_MIN_HEIGHT, 256.0, "Material Start floor");
         close(M3E_CHIP_HEIGHT, 24.0, "Material chip height");
         close(M3E_CHIP_RADIUS, 8.0, "Material chip radius");
         close(M3E_CHIP_PAD, 8.0, "Material chip pad");

@@ -48,9 +48,7 @@ thread_local! {
 
 /// Render the stacked Quick Settings body with an explicit panel token set.
 ///
-/// Used for stacked themes whose production bar host does not mount panels
-/// yet (Nothing) and for the Material F10 target while its legacy dispatch is
-/// still active.
+/// Used for tests that exercise a token set outside the production bar host.
 fn stacked_override_view(state: &BarState, _cx: &mut Cx<BarState>) -> El {
     let bar = state.tokens().bar();
     let panel = STACKED_PANEL

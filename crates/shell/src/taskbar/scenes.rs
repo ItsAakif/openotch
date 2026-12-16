@@ -23,6 +23,7 @@ use super::{
 };
 
 mod haze;
+mod material;
 mod nthing;
 
 use nthing::{NthingScene, nthing_scene};
@@ -236,6 +237,48 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-material-islands-overflow", |state| {
                 islands_scene(state, IslandsScene::Overflow, Theme::Material)
             }),
+            (
+                "taskbar-material-islands-start-pinned-many",
+                material::start_pinned_many,
+            ),
+            ("taskbar-material-islands-start-all", material::start_all),
+            (
+                "taskbar-material-islands-start-recommended-many",
+                material::start_recommended_many,
+            ),
+            (
+                "taskbar-material-islands-start-focus",
+                material::start_focus,
+            ),
+            (
+                "taskbar-material-islands-search-empty",
+                material::search_empty,
+            ),
+            ("taskbar-material-islands-power-menu", material::power_menu),
+            (
+                "taskbar-material-islands-control-media",
+                material::control_media,
+            ),
+            (
+                "taskbar-material-islands-control-mixed",
+                material::control_mixed,
+            ),
+            (
+                "taskbar-material-islands-control-unavailable",
+                material::control_unavailable,
+            ),
+            (
+                "taskbar-material-islands-notifications-many",
+                material::notifications_many,
+            ),
+            (
+                "taskbar-material-islands-notifications-empty",
+                material::notifications_empty,
+            ),
+            (
+                "taskbar-material-islands-notifications-denied",
+                material::notifications_denied,
+            ),
             ("taskbar-haze-islands", |state| {
                 islands_scene(state, IslandsScene::Rest, Theme::Haze)
             }),
@@ -418,7 +461,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
     match kind {
         IslandsScene::Rest => {}
         IslandsScene::Start => {
-            if matches!(theme, Theme::Ios | Theme::Haze) {
+            if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.catalog = BarCatalog::fixture();
             }
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
@@ -468,7 +511,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.start_focus = Some(StartFocus::Pinned(1));
         }
         IslandsScene::Search => {
-            if matches!(theme, Theme::Ios | Theme::Haze) {
+            if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.catalog = BarCatalog::fixture();
             }
             state.set_search_text("note");
@@ -522,7 +565,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
-            if matches!(theme, Theme::Ios | Theme::Haze) {
+            if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.tray.notifications_tx = Some(notifications_sender());
             }
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
@@ -541,7 +584,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
         }
         IslandsScene::Calendar => {
-            if matches!(theme, Theme::Ios | Theme::Haze) {
+            if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.tray.notifications_tx = Some(notifications_sender());
             }
             state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
@@ -871,14 +914,26 @@ mod tests {
             "taskbar-material-islands-secondary",
             "taskbar-material-islands-peek",
             "taskbar-material-islands-overflow",
+            "taskbar-material-islands-start-pinned-many",
+            "taskbar-material-islands-start-all",
+            "taskbar-material-islands-start-recommended-many",
+            "taskbar-material-islands-start-focus",
+            "taskbar-material-islands-search-empty",
+            "taskbar-material-islands-power-menu",
+            "taskbar-material-islands-control-media",
+            "taskbar-material-islands-control-mixed",
+            "taskbar-material-islands-control-unavailable",
+            "taskbar-material-islands-notifications-many",
+            "taskbar-material-islands-notifications-empty",
+            "taskbar-material-islands-notifications-denied",
         ] {
             assert!(names.contains(&name), "missing scene {name}");
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }
         assert_eq!(
             names.len(),
-            57,
-            "the island spec carries the 23 iOS, 11 Material and 23 Haze scenes"
+            69,
+            "the island spec carries the 23 iOS, 23 Material and 23 Haze scenes"
         );
     }
 

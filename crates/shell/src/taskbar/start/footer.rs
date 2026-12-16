@@ -23,28 +23,28 @@ pub(super) fn footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> 
 
 /// The full-panel footer with the user's initial and the settings gear.
 fn new_footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let avatar = tokens::BAR_PANEL_AVATAR;
+    let avatar = panel.avatar;
     let initial = match user_initial(&state.user_name) {
         Some(letter) => text(letter.to_string())
             .font(panel.label_text)
-            .color(bar.text)
+            .color(panel.avatar_ink)
             .align(Align::Center),
-        None => icon(&icons::USER, tokens::BAR_PANEL_AVATAR_GLYPH).color(bar.text_secondary),
+        None => icon(&icons::USER, panel.avatar_glyph).color(panel.avatar_glyph_ink),
     };
+    let mut disc = el()
+        .size(avatar, avatar)
+        .radius(avatar / 2.0)
+        .fill(panel.avatar_fill);
+    if panel.avatar_rim > 0.0 {
+        disc = disc.border(panel.avatar_rim, panel.avatar_rim_ink);
+    }
     let mut footer_row = row()
         .w_full()
         .h(panel.start_footer)
         .key("start-footer")
         .items_center()
         .gap(panel.gap)
-        .child(
-            el().size(avatar, avatar)
-                .radius(avatar / 2.0)
-                .fill(bar.segment)
-                .border(tokens::BAR_ISLAND_RIM_WIDTH, bar.rim)
-                .center()
-                .child(initial),
-        )
+        .child(disc.center().child(initial))
         .child(
             text(state.user_name.clone())
                 .font(panel.user_name_text)
@@ -156,12 +156,12 @@ fn legacy_footer(bar: &BarTokens, panel: &PanelTokens) -> El {
         .items_center()
         .gap(panel.gap)
         .child(
-            el().size(tokens::BAR_PANEL_AVATAR, tokens::BAR_PANEL_AVATAR)
-                .radius(tokens::BAR_PANEL_AVATAR / 2.0)
-                .fill(bar.segment)
-                .border(tokens::BAR_ISLAND_RIM_WIDTH, bar.rim)
+            el().size(panel.avatar, panel.avatar)
+                .radius(panel.avatar / 2.0)
+                .fill(panel.avatar_fill)
+                .border(panel.avatar_rim, panel.avatar_rim_ink)
                 .center()
-                .child(avatar_glyph(bar)),
+                .child(avatar_glyph(panel)),
         )
         .child(
             text(String::from("Openotch"))
@@ -173,9 +173,9 @@ fn legacy_footer(bar: &BarTokens, panel: &PanelTokens) -> El {
 }
 
 /// A neutral person mark for the footer avatar: a head and a shoulders arc.
-fn avatar_glyph(bar: &BarTokens) -> El {
-    let size = tokens::BAR_PANEL_AVATAR_GLYPH;
-    let ink = bar.text_secondary;
+fn avatar_glyph(panel: &PanelTokens) -> El {
+    let size = panel.avatar_glyph;
+    let ink = panel.avatar_glyph_ink;
     el().size(size, size)
         .child(
             el().absolute(size * 0.30, size * 0.10)

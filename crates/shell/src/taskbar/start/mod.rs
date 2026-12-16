@@ -65,9 +65,9 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
                     .grow(1.0),
             )
             .child(
-                el().size(tokens::BAR_PANEL_BACK_WIDTH, tokens::BAR_PANEL_BACK_HEIGHT)
+                el().size(panel.back_width, panel.back_height)
                     .key("start-back")
-                    .radius(tokens::BAR_PANEL_BACK_HEIGHT / 2.0)
+                    .radius(panel.back_height / 2.0)
                     .fill(panel.field_fill)
                     .center()
                     .hit()
@@ -87,6 +87,24 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
                             .font(panel.meta_text)
                             .color(bar.text),
                     ),
+            );
+    }
+    if panel.start_header_stacked {
+        return col()
+            .w_full()
+            .h(panel.start_header)
+            .justify_center()
+            .gap(panel.header_gap)
+            .child(
+                text(String::from(panel.start_title))
+                    .font(panel.start_title_text)
+                    .color(bar.text),
+            )
+            .child(
+                text(state.date_label.clone())
+                    .font(panel.meta_text)
+                    .color(bar.text_secondary)
+                    .truncate(),
             );
     }
     row()
