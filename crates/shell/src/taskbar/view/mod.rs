@@ -13,7 +13,7 @@ use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
 use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme, ThemeTokens};
-use openotch_ui::{icons, icons_haze, icons_ios, icons_material, icons_nothing, tokens};
+use openotch_ui::{icons, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::flyout::{FlyoutEvent, FlyoutState, step};
 use super::geometry::{
@@ -26,7 +26,6 @@ use super::state::{Event, State, step as visibility_step};
 use super::{BarState, DockSize, ShellAction};
 
 mod dock;
-mod haze;
 mod material;
 pub(super) mod nothing;
 
@@ -40,8 +39,8 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // the primary role (Material 3 pt, Nothing 1.5 pt), drawn just outside each
     // target (radius + width) and only while the keyboard holds focus. Rune's
     // default ring is already keyboard-only, so a pointer press focuses without
-    // ringing, and the slot hit boxes stay untouched. iOS and Haze keep Rune's
-    // own default ring.
+    // ringing, and the slot hit boxes stay untouched. iOS keeps Rune's own
+    // default ring; Haze uses its 2 pt accent ring from the sheet tokens.
     let panel = state.tokens().panel();
     if let Some(color) = panel.focus_ring_color {
         cx.focus_ring(panel.focus_ring, 0.0, color);
@@ -55,17 +54,20 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // requested here.
     let native_material = cx.window_backdrop_supported(WindowBackdrop::Acrylic)
         || cx.window_backdrop_supported(WindowBackdrop::Blur);
-    // The iOS dock and the Material bar can be split into the three floating
-    // islands. The legacy single-body view stays for the deterministic scenes
-    // and for downgraded reads, so its baselines stay byte-identical.
-    if state.islands && state.theme.uses_islands() {
+    // The iOS dock, the Material bar and Haze draw the three floating islands.
+    // Haze always uses the islands, even when the stored islands flag is off;
+    // the iOS and Material legacy bodies still honor that flag and keep their
+    // baselines byte-identical.
+    if (state.islands && state.theme.uses_islands()) || state.theme == Theme::Haze {
         return super::islands::view(state, &bar, native_material);
     }
     let body = match state.theme {
         Theme::Ios => dock::body(state, &bar, native_material),
         Theme::Material => material::body(state, &bar),
-        Theme::Haze => haze::body(state, &bar),
         Theme::Nthing => nothing::body(state, &bar),
+        // Haze returned through the islands above; this arm only keeps the
+        // match exhaustive without a panic in production.
+        Theme::Haze => nothing::body(state, &bar),
     };
     // Auto-hide slides the whole body below the bottom edge and leaves a thin
     // bottom-edge trigger. The body and the trigger share the same step path, so
@@ -325,8 +327,9 @@ pub(super) fn windows_row(
 ///
 /// A static bar reserves exactly this strip, so a maximized window stops above
 /// the painted glass instead of sliding behind it. The iOS dock measures its
-/// resting floor (artwork plus the fixed bottom pad); the other themes use
-/// their body height plus the margin they leave below it.
+/// resting floor (artwork plus the fixed bottom pad); Haze always routes to
+/// its island reservation; the other legacy themes use their body height plus
+/// the margin they leave below it.
 #[must_use]
 pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
     match theme {
@@ -335,7 +338,8 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
             tile * tokens::BAR_DOCK_ARTWORK_FACTOR + tokens::BAR_DOCK_ARTWORK_PAD * 2.0
         }
         Theme::Nthing => tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN,
-        Theme::Material | Theme::Haze => tokens::BAR_MATERIAL_HEIGHT + tokens::BAR_BOTTOM_MARGIN,
+        Theme::Material => tokens::BAR_MATERIAL_HEIGHT + tokens::BAR_BOTTOM_MARGIN,
+        Theme::Haze => islands_resting_height(Theme::Haze),
     }
 }
 
@@ -343,7 +347,7 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
 ///
 /// The tallest island plus its bottom margin; a static dock reserves exactly
 /// this strip and an auto-hidden one reserves nothing. iOS reserves 66 pt, the
-/// Material plates 64 (56 + 8).
+/// Material plates 64 (56 + 8) and the Haze plates 60 (52 + 8).
 #[must_use]
 pub fn islands_resting_height(theme: Theme) -> f32 {
     let island = ThemeTokens::for_theme(theme).islands();
@@ -397,7 +401,9 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             battery_charging: &icons_ios::BATTERY_CHARGING_ICON,
             bell: &icons_ios::BELL_ICON,
         },
-        Theme::Material => BarGlyphs {
+        // Haze draws the islands instead of a legacy body; grouping it with
+        // Material keeps the helper total if a non-island caller ever asks.
+        Theme::Material | Theme::Haze => BarGlyphs {
             start: &icons::WINDOWS,
             search: &icons::SEARCH,
             chevron: &icons::CHEVRON_DOWN,
@@ -408,18 +414,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             battery: &icons_material::BATTERY,
             battery_charging: &icons_material::BATTERY_CHARGING,
             bell: &icons_material::BELL,
-        },
-        Theme::Haze => BarGlyphs {
-            start: &icons::WINDOWS,
-            search: &icons::SEARCH,
-            chevron: &icons::CHEVRON_DOWN,
-            wifi: &icons_haze::WIFI,
-            volume_up: &icons_haze::VOLUME_UP,
-            volume_down: &icons_haze::VOLUME_DOWN,
-            mute: &icons_haze::MUTE,
-            battery: &icons_haze::BATTERY,
-            battery_charging: &icons_haze::BATTERY_CHARGING,
-            bell: &icons_haze::BELL,
         },
         Theme::Nthing => BarGlyphs {
             start: &icons::WINDOWS,
@@ -494,9 +488,7 @@ pub(super) fn program_icon_sized(
         Theme::Ios => (&icons_ios::GRID_ICON, bar.text_secondary),
         // Nothing returned above; the arm keeps the match exhaustive without a
         // panic in production.
-        Theme::Nthing | Theme::Material | Theme::Haze => {
-            (&icons_material::FOLDER, bar.text_secondary)
-        }
+        _ => (&icons_material::FOLDER, bar.text_secondary),
     };
     frame.child(icon(glyph, size).color(ink))
 }
@@ -1060,22 +1052,14 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
 /// Windows foreground pill. Material paints the selected 44 pt primary circle
 /// inside a dark tile. Nothing paints a 40 pt r20 plate with untinted artwork,
 /// a white-5% hover, white-9% press and a red state mark (4 pt dot while
-/// running, 12 x 4 capsule while foreground). Haze keeps its legacy hue tiles
-/// until H1 moves it to the three islands.
+/// running, 12 x 4 capsule while foreground). Haze draws its own island
+/// slots instead of this legacy target.
 pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
     let width = bar.tile_size;
     let height = bar.button_height;
     let mut target = el().size(width, height).center().radius(bar.tile_radius);
     match state.theme {
         Theme::Nthing => target = target.fill(bar.chip).press(bar.press),
-        Theme::Haze => {
-            // Kept for the legacy Haze body until H1 replaces the hue tiles
-            // with island plates; BAR_TILE_TINTS and BAR_HAZE_TILE_TINT go then.
-            let tint = tokens::BAR_TILE_TINTS[index % tokens::BAR_TILE_TINTS.len()];
-            target = target
-                .fill(tint.alpha(tokens::BAR_HAZE_TILE_TINT))
-                .border(tokens::BAR_GLASS_RIM_WIDTH, bar.rim);
-        }
         Theme::Material if entry.foreground => {
             target = target.fill(bar.segment);
             let circle = tokens::BAR_MATERIAL_SELECTED_CIRCLE.min(width).min(height);
@@ -1105,30 +1089,16 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
                 target = target.child(mark);
             }
         }
-        Theme::Material => {
-            if !entry.foreground && entry.running {
-                target = target.child(state_pill(
-                    tokens::BAR_STATE_RUNNING_WIDTH,
-                    tokens::BAR_STATE_RUNNING_HEIGHT,
-                    bar.text_secondary,
-                    width,
-                    height,
-                ));
-            }
+        Theme::Material if !entry.foreground && entry.running => {
+            target = target.child(state_pill(
+                tokens::BAR_STATE_RUNNING_WIDTH,
+                tokens::BAR_STATE_RUNNING_HEIGHT,
+                bar.text_secondary,
+                width,
+                height,
+            ));
         }
-        Theme::Haze => {
-            if entry.foreground {
-                target = target.child(underline(bar.accent, width, height));
-            } else if entry.running {
-                target = target.child(state_pill(
-                    tokens::BAR_STATE_RUNNING_WIDTH,
-                    tokens::BAR_STATE_RUNNING_HEIGHT,
-                    bar.text_secondary,
-                    width,
-                    height,
-                ));
-            }
-        }
+        _ => {}
     }
     target
 }
@@ -1153,18 +1123,6 @@ fn state_pill(width: f32, height: f32, fill: Color, target_width: f32, target_he
         .absolute(
             (target_width - width) / 2.0,
             target_height - tokens::BAR_STATE_PILL_BOTTOM - height,
-        )
-}
-
-/// The 14 x 2 Haze live underline.
-fn underline(fill: Color, target_width: f32, target_height: f32) -> El {
-    el().w(tokens::BAR_UNDERLINE_WIDTH)
-        .h(tokens::BAR_UNDERLINE_HEIGHT)
-        .radius(tokens::BAR_UNDERLINE_HEIGHT / 2.0)
-        .fill(fill)
-        .absolute(
-            (target_width - tokens::BAR_UNDERLINE_WIDTH) / 2.0,
-            target_height - tokens::BAR_UNDERLINE_INSET - tokens::BAR_UNDERLINE_HEIGHT,
         )
 }
 

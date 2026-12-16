@@ -119,6 +119,14 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
     }
 }
 
+/// Whether a surface draws the three islands for this theme and flag.
+///
+/// Haze always draws the three islands, regardless of the stored flag; iOS and
+/// Material honor it, and Nthing keeps its single capsule.
+fn islands_enabled(theme: Theme, islands: bool) -> bool {
+    theme == Theme::Haze || (islands && theme.uses_islands())
+}
+
 /// The bottom inset the current theme leaves under the body.
 fn edge_inset(theme: Theme, islands: bool) -> f32 {
     match theme {
@@ -129,8 +137,10 @@ fn edge_inset(theme: Theme, islands: bool) -> f32 {
         // The Material islands use the same 8 pt plate margin; the legacy
         // 48 pt bar keeps its own bottom margin when islands are off.
         Theme::Material if islands => tokens::BAR_ISLAND_MARGIN,
+        Theme::Material => tokens::BAR_BOTTOM_MARGIN,
+        // Haze always uses the three-island margin.
+        Theme::Haze => tokens::BAR_ISLAND_MARGIN,
         Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
-        Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
     }
 }
 
@@ -163,14 +173,14 @@ impl DisplayKey {
 /// The dock is only as tall as its glass floor plus the peak label; the iOS and
 /// Material islands clamp the display's logical height to the adaptive
 /// 540..744 pt island canvas so their panels fit above the plates. The Nothing
-/// capsule always takes that adaptive 540..744 pt overlay so its full panels
-/// open above the bar; Haze keeps the legacy band until H1 moves it to islands.
+/// capsule and Haze always take that adaptive 540..744 pt overlay, regardless
+/// of the islands flag.
 fn window_height(theme: Theme, islands: bool, logical_h: f32) -> f32 {
     match theme {
-        Theme::Nthing => geometry::island_window_height(logical_h),
+        Theme::Nthing | Theme::Haze => geometry::island_window_height(logical_h),
         Theme::Ios | Theme::Material if islands => geometry::island_window_height(logical_h),
         Theme::Ios => tokens::BAR_DOCK_WINDOW_HEIGHT,
-        Theme::Material | Theme::Haze => tokens::BAR_WINDOW_HEIGHT,
+        Theme::Material => tokens::BAR_WINDOW_HEIGHT,
     }
 }
 
@@ -847,7 +857,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         user_name: live_user_name(),
         settings_available: crate::settings_available(),
         is_primary: spec.primary,
-        islands: prefs.islands,
+        islands: islands_enabled(prefs.resolved, prefs.islands),
         edge_inset: edge_inset(prefs.resolved, prefs.islands),
         bar_width: spec.width,
         // The overlay height is the surface's own, not the token default: the
@@ -902,7 +912,7 @@ fn apply_surface(
     state.user_name = live_user_name();
     state.settings_available = crate::settings_available();
     state.is_primary = spec.primary;
-    state.islands = prefs.islands;
+    state.islands = islands_enabled(prefs.resolved, prefs.islands);
     state.bar_width = spec.width;
     state.bar_height = spec.height;
     state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
@@ -1123,6 +1133,9 @@ mod tests {
     struct FakeRecord {
         display: String,
         primary: bool,
+        theme: Option<Theme>,
+        islands: bool,
+        edge_inset: f32,
         width: f32,
         bar_height: f32,
         mode: BarMode,
@@ -1146,6 +1159,9 @@ mod tests {
             let mut record = lock(&self.record);
             record.display = state.display;
             record.primary = state.is_primary;
+            record.theme = Some(state.theme);
+            record.islands = state.islands;
+            record.edge_inset = state.edge_inset;
             record.width = state.bar_width;
             record.bar_height = state.bar_height;
             record.mode = state.mode;
@@ -1455,11 +1471,31 @@ mod tests {
             tokens::BAR_ISLAND_MARGIN,
             "the Material plates sit on the measured 8 pt margin"
         );
-        for theme in [Theme::Material, Theme::Haze] {
+        assert_eq!(
+            window_height(Theme::Material, false, 1080.0),
+            tokens::BAR_WINDOW_HEIGHT,
+            "islands off keeps the legacy 48 pt body for Material"
+        );
+        for islands in [false, true] {
             assert_eq!(
-                window_height(theme, false, 1080.0),
-                tokens::BAR_WINDOW_HEIGHT,
-                "islands off keeps the legacy 48 pt body for {theme:?}"
+                window_height(Theme::Haze, islands, 1080.0),
+                744.0,
+                "Haze always takes the adaptive overlay even with islands off"
+            );
+            assert_eq!(
+                window_height(Theme::Haze, islands, 720.0),
+                720.0,
+                "Haze follows the logical display height"
+            );
+            assert_eq!(
+                window_height(Theme::Haze, islands, 540.0),
+                540.0,
+                "Haze keeps the 540 pt floor"
+            );
+            assert_eq!(
+                edge_inset(Theme::Haze, islands),
+                tokens::BAR_ISLAND_MARGIN,
+                "Haze always keeps its 8 pt island margin"
             );
         }
         assert_eq!(
@@ -1502,6 +1538,8 @@ mod tests {
         for (theme, islands) in [
             (Theme::Ios, true),
             (Theme::Material, true),
+            (Theme::Haze, false),
+            (Theme::Haze, true),
             (Theme::Nthing, false),
             (Theme::Nthing, true),
         ] {
@@ -1573,8 +1611,40 @@ mod tests {
     }
 
     #[test]
+    fn haze_surfaces_use_the_island_height_and_inset_without_the_islands_flag() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [display(r"\\.\DISPLAY1", true, (0, 0))];
+        let haze_prefs = BarPrefs {
+            resolved: Theme::Haze,
+            islands: false,
+            ..prefs()
+        };
+        set.show(&displays, haze_prefs);
+        assert_eq!(set.len(), 1);
+        let surfaces = lock(&factory.surfaces);
+        let record = lock(&surfaces[0].record);
+        assert_eq!(record.theme, Some(Theme::Haze));
+        assert!(
+            record.islands,
+            "Haze draws the islands even when the stored flag is off"
+        );
+        assert_eq!(
+            record.edge_inset,
+            tokens::BAR_ISLAND_MARGIN,
+            "Haze keeps the 8 pt island margin"
+        );
+        assert_eq!(
+            record.placement.expect("the Haze surface is placed").height,
+            744.0,
+            "Haze takes the adaptive overlay height at 100%"
+        );
+        assert_eq!(record.bar_height, 744.0);
+    }
+
+    #[test]
     fn islands_get_one_overlay_height_per_display_scale() {
-        for theme in [Theme::Ios, Theme::Material] {
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
             let factory = FakeFactory::new();
             let mut set = factory.make();
             let displays = [

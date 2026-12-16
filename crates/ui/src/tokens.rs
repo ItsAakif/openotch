@@ -1552,6 +1552,331 @@ pub const HAZE_SLIDER_VALUE_INK_FRACTION: f32 = 0.90;
 /// Haze icon-tile state caption: 9 pt / 650 mono, so On/Off and readouts align.
 pub const HAZE_TILE_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 650.0).mono();
 
+// Haze three-island taskbar and sheet panel. The legacy notch bento tokens
+// above stay untouched; these values are the H1 taskbar geometry from the Haze
+// section of the theme-redesign spec.
+
+/// Haze island plate corner radius: 16 pt.
+pub const HAZE_ISLAND_RADIUS: f32 = 16.0;
+/// Haze side plate height: 52 pt (the same as the middle plate).
+pub const HAZE_ISLAND_HEIGHT: f32 = 52.0;
+/// Haze middle app plate height: 52 pt.
+pub const HAZE_ISLAND_MIDDLE_HEIGHT: f32 = 52.0;
+/// Inner padding of a Haze island plate: 8 pt.
+pub const HAZE_ISLAND_PAD: f32 = 8.0;
+/// Gap between the physical bottom edge and every Haze plate: 8 pt.
+pub const HAZE_ISLAND_MARGIN: f32 = 8.0;
+/// Gap between two Haze plates: 8 pt.
+pub const HAZE_ISLAND_SPACE: f32 = 8.0;
+/// Gap inside the left plate between Start and its search field: 6 pt.
+pub const HAZE_ISLAND_GAP: f32 = 6.0;
+/// Width of one Haze app slot: 40 pt.
+pub const HAZE_ISLAND_SLOT: f32 = 40.0;
+/// Height of one Haze app slot: 40 pt.
+pub const HAZE_ISLAND_SLOT_HEIGHT: f32 = 40.0;
+/// Corner radius of one Haze app slot: 12 pt.
+pub const HAZE_ISLAND_SLOT_RADIUS: f32 = 12.0;
+/// Width of the Haze foreground underline indicator: 14 pt.
+pub const HAZE_ISLAND_INDICATOR_WIDTH: f32 = 14.0;
+/// Height of the Haze foreground underline indicator: 2 pt.
+pub const HAZE_ISLAND_INDICATOR_HEIGHT: f32 = 2.0;
+/// Bottom inset of the Haze foreground underline inside its slot: 3 pt.
+pub const HAZE_ISLAND_INDICATOR_INSET: f32 = 3.0;
+/// Size of the Haze app slot glyph: 26 pt.
+pub const HAZE_ISLAND_ICON: f32 = 26.0;
+/// Diameter of the Haze running-state dot: 3 pt.
+pub const HAZE_ISLAND_DOT: f32 = 3.0;
+/// Bottom inset of the Haze running-state dot inside its slot: 4 pt.
+pub const HAZE_ISLAND_DOT_INSET: f32 = 4.0;
+/// Width of the Haze tray clock block: 100 pt.
+pub const HAZE_ISLAND_CLOCK_WIDTH: f32 = 100.0;
+/// Width of one Haze tray target: 32 pt.
+pub const HAZE_ISLAND_TRAY_TARGET: f32 = 32.0;
+/// Height of one Haze tray target and its clock block: 40 pt.
+pub const HAZE_ISLAND_TRAY_HEIGHT: f32 = 40.0;
+/// Gap between two Haze tray targets: 4 pt.
+pub const HAZE_ISLAND_TRAY_GAP: f32 = 4.0;
+/// Glyph size inside a Haze tray target: 20 pt.
+pub const HAZE_ISLAND_TRAY_GLYPH: f32 = 20.0;
+/// Width of the Haze left Start/search plate: 282 pt.
+pub const HAZE_ISLAND_LEFT_WIDTH: f32 = 282.0;
+/// Width of the Haze left plate once the search field is dropped: 56 pt.
+pub const HAZE_ISLAND_LEFT_NARROW: f32 = 56.0;
+/// Width of the Haze right tray/clock plate on the primary display: 300 pt.
+pub const HAZE_ISLAND_RIGHT_WIDTH: f32 = 300.0;
+/// Width of the Haze right plate on a secondary display: 156 pt.
+pub const HAZE_ISLAND_RIGHT_SECONDARY_WIDTH: f32 = 156.0;
+/// Narrowest Haze middle app plate: 120 pt.
+pub const HAZE_ISLAND_MIDDLE_MIN: f32 = 120.0;
+/// Widest Haze middle app plate before the roster overflows: 560 pt.
+pub const HAZE_ISLAND_MIDDLE_MAX: f32 = 560.0;
+/// Gap between two Haze app slots: 4 pt.
+pub const HAZE_ISLAND_APP_GAP: f32 = 4.0;
+/// Apps a Haze middle plate may show before the overflow slot: 10.
+pub const HAZE_ISLAND_CAPACITY: usize = 10;
+/// Display width below which the Haze search field and status symbols drop: 760 pt.
+pub const HAZE_ISLAND_FULL_DISPLAY: f32 = 760.0;
+/// Display width below which the Haze middle plate drops: 460 pt.
+pub const HAZE_ISLAND_NARROW_DISPLAY: f32 = 460.0;
+/// Width of the Haze left-island search field: 220 pt.
+pub const HAZE_ISLAND_SEARCH_WIDTH: f32 = 220.0;
+/// Height of the Haze left-island search field: 40 pt.
+pub const HAZE_ISLAND_SEARCH_HEIGHT: f32 = 40.0;
+/// Corner radius of the Haze left-island search field: 12 pt.
+pub const HAZE_ISLAND_SEARCH_RADIUS: f32 = 12.0;
+/// Magnifier glyph size inside the Haze search field: 16 pt.
+pub const HAZE_ISLAND_SEARCH_ICON: f32 = 16.0;
+/// Size of the Haze Start logo: 20 pt.
+pub const HAZE_ISLAND_START_LOGO: f32 = 20.0;
+/// Width of one Haze outline border: 1 pt.
+pub const HAZE_BORDER_WIDTH: f32 = 1.0;
+
+/// Haze acrylic body alpha: 0.35 over the live backdrop material.
+pub const HAZE_ACRYLIC_ALPHA: f32 = 0.35;
+/// Haze acrylic sheet body: the page colour at 35% alpha.
+pub const HAZE_ACRYLIC_BODY: Color = Color {
+    r: HAZE_PAGE.r,
+    g: HAZE_PAGE.g,
+    b: HAZE_PAGE.b,
+    a: HAZE_ACRYLIC_ALPHA,
+};
+/// Top of the Haze acrylic gradient: the lit body top at 35% alpha.
+pub const HAZE_ACRYLIC_TOP: Color = Color {
+    r: HAZE_BODY_TOP.r,
+    g: HAZE_BODY_TOP.g,
+    b: HAZE_BODY_TOP.b,
+    a: HAZE_ACRYLIC_ALPHA,
+};
+
+/// Haze sheet panel corner radius: 16 pt.
+pub const HAZE_PANEL_RADIUS: f32 = 16.0;
+/// Gap between Haze sheet sections and rows: 8 pt.
+pub const HAZE_PANEL_GAP: f32 = 8.0;
+/// Height of a Haze sheet header line: 40 pt.
+pub const HAZE_PANEL_HEADER: f32 = 40.0;
+/// Height of a Haze sheet section label: 24 pt.
+pub const HAZE_PANEL_SECTION: f32 = 24.0;
+/// Height of one Haze sheet list row: 40 pt.
+pub const HAZE_PANEL_ROW: f32 = 40.0;
+/// Corner radius of a Haze sheet list row: 12 pt.
+pub const HAZE_PANEL_ROW_RADIUS: f32 = 12.0;
+/// Icon size inside a Haze sheet list row: 24 pt.
+pub const HAZE_PANEL_ROW_ICON: f32 = 24.0;
+/// Horizontal padding inside a Haze sheet list row: 8 pt.
+pub const HAZE_PANEL_ROW_PADDING: f32 = 8.0;
+/// Gap between Haze sheet list rows: 8 pt.
+pub const HAZE_PANEL_LIST_GAP: f32 = 8.0;
+/// Height of one Haze sheet search result row: 40 pt.
+pub const HAZE_PANEL_SEARCH_ROW: f32 = 40.0;
+/// Height of the Haze sheet form field: 44 pt.
+pub const HAZE_PANEL_FIELD: f32 = 44.0;
+/// Corner radius of the Haze sheet form field: 12 pt.
+pub const HAZE_PANEL_FIELD_RADIUS: f32 = 12.0;
+/// Magnifier glyph size inside a Haze sheet field: 18 pt.
+pub const HAZE_PANEL_FIELD_ICON: f32 = 18.0;
+/// Width of the Haze sheet keyboard focus ring: 2 pt.
+pub const HAZE_PANEL_FOCUS_RING: f32 = 2.0;
+/// Haze sheet rise travel: 8 pt.
+pub const HAZE_PANEL_TRAVEL: f32 = 8.0;
+/// Disabled ink opacity on a Haze sheet: 0.38.
+pub const HAZE_PANEL_DISABLED_ALPHA: f32 = 0.38;
+/// Haze sheet enter curve: 200 ms cubic(0.2, 0, 0, 1).
+pub const HAZE_PANEL_ENTER: Curve = Curve::tween(0.20, Easing::cubic(0.2, 0.0, 0.0, 1.0));
+/// Haze sheet exit curve: 140 ms cubic(0.4, 0, 1, 1).
+pub const HAZE_PANEL_EXIT: Curve = Curve::tween(0.14, Easing::cubic(0.4, 0.0, 1.0, 1.0));
+/// Width of the Haze Start panel: 560 pt.
+pub const HAZE_PANEL_START_WIDTH: f32 = 560.0;
+/// Width of the Haze Search panel: 420 pt.
+pub const HAZE_PANEL_SEARCH_WIDTH: f32 = 420.0;
+/// Width of the Haze quick-settings panel: 380 pt.
+pub const HAZE_PANEL_QS_WIDTH: f32 = 380.0;
+/// Width of the Haze notification centre and calendar: 380 pt.
+pub const HAZE_PANEL_CENTRE_WIDTH: f32 = 380.0;
+/// Width of the Haze overflow apps panel: 360 pt.
+pub const HAZE_PANEL_OVERFLOW_WIDTH: f32 = 360.0;
+/// Width of the Haze power menu: 220 pt.
+pub const HAZE_PANEL_POWER_WIDTH: f32 = 220.0;
+/// Height of one Haze power-menu row: 40 pt.
+pub const HAZE_PANEL_POWER_ROW: f32 = 40.0;
+/// Columns in the Haze Start pinned grid: 6.
+pub const HAZE_PANEL_START_GRID_COLUMNS: usize = 6;
+/// Gap between Haze Start grid cells: 8 pt.
+pub const HAZE_PANEL_START_GRID_GAP: f32 = 8.0;
+/// Width of one Haze Start grid cell: (560 - 32 - 5 * 8) / 6 = 81.33 pt.
+pub const HAZE_PANEL_START_CELL_WIDTH: f32 =
+    (HAZE_PANEL_START_WIDTH - HAZE_PANEL_PADDING * 2.0 - HAZE_PANEL_START_GRID_GAP * 5.0)
+        / HAZE_PANEL_START_GRID_COLUMNS as f32;
+/// Height of one Haze Start grid cell: 80 pt.
+pub const HAZE_PANEL_START_CELL_HEIGHT: f32 = 80.0;
+/// Icon size inside one Haze Start grid cell: 40 pt.
+pub const HAZE_PANEL_START_ICON: f32 = 40.0;
+/// Recommended app columns in Haze Start: 2.
+pub const HAZE_PANEL_RECENT_COLUMNS: usize = 2;
+/// Height of one Haze recommended row: 48 pt.
+pub const HAZE_PANEL_RECENT_HEIGHT: f32 = 48.0;
+/// Icon size inside one Haze recommended row: 28 pt.
+pub const HAZE_PANEL_RECENT_ICON: f32 = 28.0;
+/// Most recommended rows Haze Start plans to keep: 3.
+pub const HAZE_PANEL_RECENT_ROWS_MAX: usize = 3;
+/// Height of the Haze Start footer: 48 pt.
+pub const HAZE_PANEL_FOOTER: f32 = 48.0;
+/// Hit target of the Haze Start footer gear and power controls: 28 pt.
+pub const HAZE_PANEL_FOOTER_TARGET: f32 = 28.0;
+/// Height of a Haze sheet centred empty state: 64 pt.
+pub const HAZE_PANEL_EMPTY: f32 = 64.0;
+/// Largest height of the Haze Search panel: 420 pt.
+pub const HAZE_PANEL_SEARCH_MAX_HEIGHT: f32 = 420.0;
+/// Smallest height of the Haze Search panel: 160 pt.
+pub const HAZE_PANEL_SEARCH_MIN_HEIGHT: f32 = 160.0;
+/// Height of the Haze quick-settings panel: the 460 pt row stack.
+pub const HAZE_PANEL_QS_HEIGHT: f32 = HAZE_PANEL_QS_ROW_STACK;
+/// Haze connectivity tile columns: 2.
+pub const HAZE_PANEL_QS_COLUMNS: usize = 2;
+/// Width of one Haze connectivity tile: 170 pt.
+pub const HAZE_PANEL_QS_TILE_W: f32 = 170.0;
+/// Height of one Haze connectivity tile: 64 pt.
+pub const HAZE_PANEL_QS_TILE_H: f32 = 64.0;
+/// Corner radius of one Haze connectivity tile: 16 pt.
+pub const HAZE_PANEL_QS_TILE_RADIUS: f32 = 16.0;
+/// Glyph size inside a Haze connectivity tile: 20 pt.
+pub const HAZE_PANEL_QS_TILE_GLYPH: f32 = 20.0;
+/// Horizontal padding inside a Haze connectivity tile: 12 pt.
+pub const HAZE_PANEL_QS_TILE_PADDING: f32 = 12.0;
+/// Height of the Haze quick-settings battery row: 40 pt.
+pub const HAZE_PANEL_QS_BATTERY_H: f32 = 40.0;
+/// Height of the Haze media card: 72 pt.
+pub const HAZE_PANEL_QS_MEDIA_H: f32 = 72.0;
+/// Artwork edge inside the Haze media card: 48 pt.
+pub const HAZE_PANEL_QS_MEDIA_ART: f32 = 48.0;
+/// Artwork corner radius inside the Haze media card: 8 pt.
+pub const HAZE_PANEL_QS_MEDIA_ART_RADIUS: f32 = 8.0;
+/// Previous, play and next target size in the Haze media card: 28 pt.
+pub const HAZE_PANEL_QS_MEDIA_ACTION: f32 = 28.0;
+/// Play target size in the Haze media card: 36 pt.
+pub const HAZE_PANEL_QS_MEDIA_PLAY: f32 = 36.0;
+/// Progress line height in the Haze media card: 2 pt.
+pub const HAZE_PANEL_QS_MEDIA_PROGRESS: f32 = 2.0;
+/// Height of one Haze slider row: 68 pt.
+pub const HAZE_PANEL_QS_SLIDER_ROW: f32 = 68.0;
+/// Height of the Haze quick-toggle row: 40 pt.
+pub const HAZE_PANEL_QS_TOGGLE_ROW: f32 = 40.0;
+/// Number of Haze quick-toggle slots: 9.
+pub const HAZE_PANEL_QS_TOGGLE_COUNT: usize = 9;
+/// Width of one Haze quick-toggle slot: 36 pt.
+pub const HAZE_PANEL_QS_TOGGLE_SLOT: f32 = 36.0;
+/// Diameter of one Haze quick-toggle circle: 32 pt.
+pub const HAZE_PANEL_QS_TOGGLE_CIRCLE: f32 = 32.0;
+/// Glyph size inside one Haze quick-toggle circle: 18 pt.
+pub const HAZE_PANEL_QS_TOGGLE_GLYPH: f32 = 18.0;
+/// Height of the Haze quick-settings status row: 28 pt.
+pub const HAZE_PANEL_QS_STATUS_ROW: f32 = 28.0;
+/// Haze quick-settings row stack: padding, seven rows and six 8 pt gaps.
+pub const HAZE_PANEL_QS_ROW_STACK: f32 = HAZE_PANEL_PADDING * 2.0
+    + HAZE_PANEL_QS_TILE_H
+    + HAZE_PANEL_QS_BATTERY_H
+    + HAZE_PANEL_QS_MEDIA_H
+    + HAZE_PANEL_QS_SLIDER_ROW * 2.0
+    + HAZE_PANEL_QS_TOGGLE_ROW
+    + HAZE_PANEL_QS_STATUS_ROW
+    + HAZE_PANEL_GAP * 6.0;
+/// Largest height the Haze overflow apps panel may paint: 460 pt.
+pub const HAZE_PANEL_OVERFLOW_MAX_HEIGHT: f32 = 460.0;
+/// Smallest height of the Haze notification panel: 168 pt.
+pub const HAZE_PANEL_NOTIFICATIONS_MIN_HEIGHT: f32 = 168.0;
+/// Largest height of the Haze notification panel: 420 pt.
+pub const HAZE_PANEL_NOTIFICATIONS_MAX_HEIGHT: f32 = 420.0;
+/// Height of one Haze notification row: 56 pt.
+pub const HAZE_PANEL_NOTIFICATION_ROW: f32 = 56.0;
+/// Gap between two Haze notification rows: 8 pt.
+pub const HAZE_PANEL_NOTIFICATION_GAP: f32 = 8.0;
+/// Extra breathing room below the Haze notification rows: 8 pt.
+pub const HAZE_PANEL_NOTIFICATION_SLACK: f32 = 8.0;
+/// Horizontal padding inside a Haze notification row: 8 pt.
+pub const HAZE_PANEL_NOTIFICATION_PADDING: f32 = 8.0;
+/// Height of the Haze Clear-all footer button: 32 pt.
+pub const HAZE_PANEL_CLEAR_HEIGHT: f32 = 32.0;
+/// Corner radius of the Haze Clear-all footer button: 16 pt.
+pub const HAZE_PANEL_CLEAR_RADIUS: f32 = 16.0;
+/// Height of a Haze "New" chip: 20 pt.
+pub const HAZE_PANEL_CHIP_HEIGHT: f32 = 20.0;
+/// Corner radius of a Haze "New" chip: 10 pt.
+pub const HAZE_PANEL_CHIP_RADIUS: f32 = 10.0;
+/// Height of the Haze calendar month header: 24 pt.
+pub const HAZE_PANEL_CAL_HEADER: f32 = 24.0;
+/// Height of the Haze calendar weekday strip: 16 pt.
+pub const HAZE_PANEL_CAL_WEEKDAY: f32 = 16.0;
+/// Week rows in the Haze month calendar: 6.
+pub const HAZE_PANEL_CAL_WEEKS: usize = 6;
+/// Height of one Haze calendar day cell: 28 pt.
+pub const HAZE_PANEL_CAL_CELL_H: f32 = 28.0;
+/// Diameter of the Haze calendar today disc: 24 pt.
+pub const HAZE_PANEL_CAL_TODAY: f32 = 24.0;
+/// Navigation target in the Haze calendar header: 24 pt.
+pub const HAZE_PANEL_CAL_NAV: f32 = 24.0;
+/// Event row height in the Haze calendar block: 32 pt.
+pub const HAZE_PANEL_CAL_EVENT: f32 = 32.0;
+/// Gap below the Haze calendar grid before its event line: 4 pt.
+pub const HAZE_PANEL_CAL_GAP: f32 = 4.0;
+/// Weekday strip height in the Haze centre panel: 36 pt.
+pub const HAZE_PANEL_WEEK_HEIGHT: f32 = 36.0;
+/// Today row height in the Haze centre panel: 72 pt.
+pub const HAZE_PANEL_TODAY_HEIGHT: f32 = 72.0;
+/// Horizontal and inner gap of the Haze today row: 12 pt.
+pub const HAZE_PANEL_TODAY_PADDING: f32 = 12.0;
+/// Height of the Haze calendar block: 24 + 16 + 6 * 28 + 32 + 4 = 244 pt.
+pub const HAZE_PANEL_CAL_BLOCK_HEIGHT: f32 = HAZE_PANEL_CAL_HEADER
+    + HAZE_PANEL_CAL_WEEKDAY
+    + HAZE_PANEL_CAL_WEEKS as f32 * HAZE_PANEL_CAL_CELL_H
+    + HAZE_PANEL_CAL_EVENT
+    + HAZE_PANEL_CAL_GAP;
+
+/// Width of the Haze app jump menu: 220 pt.
+pub const HAZE_JUMP_WIDTH: f32 = 220.0;
+/// Height of the Haze jump-menu app header: 40 pt.
+pub const HAZE_JUMP_HEADER: f32 = 40.0;
+/// Action glyph size inside a Haze jump-menu row: 16 pt.
+pub const HAZE_JUMP_GLYPH: f32 = 16.0;
+/// Width of the Haze bar context menu: 188 pt.
+pub const HAZE_BAR_MENU_WIDTH: f32 = 188.0;
+/// Corner radius of every Haze menu and preview card: 12 pt for menus.
+pub const HAZE_MENU_RADIUS: f32 = 12.0;
+/// Padding inside a Haze menu card: 8 pt.
+pub const HAZE_MENU_PADDING: f32 = 8.0;
+/// Height of one Haze menu row: 36 pt.
+pub const HAZE_MENU_ITEM: f32 = 36.0;
+/// Gap between two Haze menu rows: 2 pt.
+pub const HAZE_MENU_ITEM_GAP: f32 = 2.0;
+/// Width of the Haze app window preview card: 260 pt.
+pub const HAZE_PREVIEW_WIDTH: f32 = 260.0;
+/// Height of the Haze preview title line: 20 pt.
+pub const HAZE_PREVIEW_TITLE: f32 = 20.0;
+/// Height of one Haze preview window row: 40 pt.
+pub const HAZE_PREVIEW_ROW: f32 = 40.0;
+
+/// Haze sheet title: 16 pt / 650.
+pub const HAZE_PANEL_TITLE_TEXT: TextStyle = TextStyle::new(16.0, 650.0);
+/// Haze sheet row label: 13 pt / 650.
+pub const HAZE_PANEL_LABEL_TEXT: TextStyle = TextStyle::new(13.0, 650.0);
+/// Haze sheet body and detail line: 12 pt / 600.
+pub const HAZE_PANEL_BODY_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+
+/// Clear height of the Haze island overlay at the 540 pt floor: 472 pt.
+pub const HAZE_PANEL_ROOM: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT - HAZE_ISLAND_MARGIN * 2.0 - HAZE_ISLAND_HEIGHT;
+/// Clear height of the Haze island overlay at the 744 pt maximum: 676 pt.
+pub const HAZE_PANEL_ROOM_MAX: f32 =
+    BAR_ISLAND_WINDOW_HEIGHT_MAX - HAZE_ISLAND_MARGIN * 2.0 - HAZE_ISLAND_HEIGHT;
+/// Height of the Haze Start panel at its floor: chrome plus one pinned and one recent row.
+pub const HAZE_PANEL_START_MIN_HEIGHT: f32 = HAZE_PANEL_PADDING * 2.0
+    + HAZE_PANEL_HEADER
+    + HAZE_PANEL_GAP * 3.0
+    + HAZE_PANEL_FIELD
+    + HAZE_PANEL_FOOTER
+    + HAZE_PANEL_SECTION * 2.0
+    + HAZE_PANEL_GAP * 3.0
+    + HAZE_PANEL_START_CELL_HEIGHT
+    + HAZE_PANEL_RECENT_HEIGHT;
+
 // ---------------------------------------------------------------------------
 // Nothing skin
 // ---------------------------------------------------------------------------
@@ -3278,24 +3603,6 @@ pub const M3E_MENU_EXIT: Curve = Curve::tween(0.10, Easing::cubic(0.3, 0.0, 0.8,
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 
-/// The six deterministic tint slots the legacy Haze bar tiles use.
-///
-/// The tiles take a stable slot from the app's index, so a fixture renders the
-/// same colours on every run and no tint depends on the live accent. Only the
-/// legacy single-body Haze arm reads this now; H1 removes it when Haze moves
-/// to the three islands.
-pub const BAR_TILE_TINTS: [Color; 6] = [
-    ACCENT_CYAN,
-    ACCENT_AMBER,
-    ACCENT_GREEN,
-    ACCENT_PURPLE,
-    ACCENT_BLUE,
-    ACCENT_RED,
-];
-
-/// Legacy Haze app-tile tint alpha over the near-black body; removed in H1.
-pub const BAR_HAZE_TILE_TINT: f32 = 0.22;
-
 /// Mix a fractional accent into a Nothing surface without ever tinting the body.
 ///
 /// Nothing ignores the wallpaper tint; this helper exists only for the few
@@ -3998,5 +4305,173 @@ mod tests {
         };
         let got = ratio(NOTHING_TEXT, NOTHING_ACCENT);
         assert!(got >= 4.5, "Nothing chip ink is {got:.2}:1 on the accent");
+    }
+
+    #[test]
+    fn haze_tokens_match_the_three_island_and_sheet_design() {
+        assert_eq!(HAZE_ISLAND_RADIUS, 16.0);
+        assert_eq!(HAZE_ISLAND_HEIGHT, 52.0);
+        assert_eq!(HAZE_ISLAND_MIDDLE_HEIGHT, 52.0);
+        assert_eq!(HAZE_ISLAND_PAD, 8.0);
+        assert_eq!(HAZE_ISLAND_MARGIN, 8.0);
+        assert_eq!(HAZE_ISLAND_SPACE, 8.0);
+        assert_eq!(HAZE_ISLAND_GAP, 6.0);
+        assert_eq!(HAZE_ISLAND_SLOT, 40.0);
+        assert_eq!(HAZE_ISLAND_SLOT_HEIGHT, 40.0);
+        assert_eq!(HAZE_ISLAND_SLOT_RADIUS, 12.0);
+        assert_eq!(HAZE_ISLAND_INDICATOR_WIDTH, 14.0);
+        assert_eq!(HAZE_ISLAND_INDICATOR_HEIGHT, 2.0);
+        assert_eq!(HAZE_ISLAND_ICON, 26.0);
+        assert_eq!(HAZE_ISLAND_DOT, 3.0);
+        assert_eq!(HAZE_ISLAND_DOT_INSET, 4.0);
+        assert_eq!(HAZE_ISLAND_CLOCK_WIDTH, 100.0);
+        assert_eq!(HAZE_ISLAND_TRAY_TARGET, 32.0);
+        assert_eq!(HAZE_ISLAND_TRAY_HEIGHT, 40.0);
+        assert_eq!(HAZE_ISLAND_TRAY_GAP, 4.0);
+        assert_eq!(HAZE_ISLAND_TRAY_GLYPH, 20.0);
+        assert_eq!(HAZE_ISLAND_LEFT_WIDTH, 282.0);
+        assert_eq!(HAZE_ISLAND_LEFT_NARROW, 56.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_WIDTH, 300.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_SECONDARY_WIDTH, 156.0);
+        assert_eq!(HAZE_ISLAND_MIDDLE_MIN, 120.0);
+        assert_eq!(HAZE_ISLAND_MIDDLE_MAX, 560.0);
+        assert_eq!(HAZE_ISLAND_APP_GAP, 4.0);
+        assert_eq!(HAZE_ISLAND_CAPACITY, 10);
+        assert_eq!(HAZE_ISLAND_FULL_DISPLAY, 760.0);
+        assert_eq!(HAZE_ISLAND_NARROW_DISPLAY, 460.0);
+        assert_eq!(HAZE_ISLAND_SEARCH_WIDTH, 220.0);
+        assert_eq!(HAZE_ISLAND_SEARCH_HEIGHT, 40.0);
+        assert_eq!(HAZE_ISLAND_SEARCH_RADIUS, 12.0);
+        assert_eq!(HAZE_ISLAND_START_LOGO, 20.0);
+        assert_eq!(HAZE_ISLAND_SEARCH_ICON, 16.0);
+        assert_eq!(HAZE_BORDER_WIDTH, 1.0);
+        assert_eq!(HAZE_CLOCK_TEXT.size, 14.0);
+        assert_eq!(HAZE_CLOCK_TEXT.weight, 650.0);
+        assert_eq!(HAZE_CAPTION_TEXT.size, 11.0);
+        assert_eq!(HAZE_CAPTION_TEXT.weight, 500.0);
+
+        assert_eq!(HAZE_ACRYLIC_ALPHA, 0.35);
+        assert_eq!(HAZE_ACRYLIC_BODY.a, 0.35);
+        assert_eq!(HAZE_ACRYLIC_TOP.a, 0.35);
+        assert_eq!(HAZE_ACRYLIC_BODY.r, HAZE_PAGE.r);
+        assert_eq!(HAZE_ACRYLIC_TOP.r, HAZE_BODY_TOP.r);
+
+        assert_eq!(HAZE_PANEL_RADIUS, 16.0);
+        assert_eq!(HAZE_PANEL_PADDING, 16.0);
+        assert_eq!(HAZE_PANEL_GAP, 8.0);
+        assert_eq!(HAZE_PANEL_HEADER, 40.0);
+        assert_eq!(HAZE_PANEL_SECTION, 24.0);
+        assert_eq!(HAZE_PANEL_ROW, 40.0);
+        assert_eq!(HAZE_PANEL_ROW_RADIUS, 12.0);
+        assert_eq!(HAZE_PANEL_LIST_GAP, 8.0);
+        assert_eq!(HAZE_PANEL_FIELD, 44.0);
+        assert_eq!(HAZE_PANEL_FIELD_RADIUS, 12.0);
+        assert_eq!(HAZE_PANEL_FOCUS_RING, 2.0);
+        assert_eq!(HAZE_PANEL_TRAVEL, 8.0);
+        assert_eq!(HAZE_PANEL_DISABLED_ALPHA, 0.38);
+        assert_eq!(
+            HAZE_PANEL_ENTER,
+            Curve::tween(0.20, Easing::cubic(0.2, 0.0, 0.0, 1.0))
+        );
+        assert_eq!(
+            HAZE_PANEL_EXIT,
+            Curve::tween(0.14, Easing::cubic(0.4, 0.0, 1.0, 1.0))
+        );
+        assert_eq!(HAZE_PANEL_START_WIDTH, 560.0);
+        assert_eq!(HAZE_PANEL_SEARCH_WIDTH, 420.0);
+        assert_eq!(HAZE_PANEL_QS_WIDTH, 380.0);
+        assert_eq!(HAZE_PANEL_CENTRE_WIDTH, 380.0);
+        assert_eq!(HAZE_PANEL_OVERFLOW_WIDTH, 360.0);
+        assert_eq!(HAZE_PANEL_POWER_WIDTH, 220.0);
+        assert_eq!(HAZE_PANEL_POWER_ROW, 40.0);
+        assert_eq!(HAZE_PANEL_TITLE_TEXT.size, 16.0);
+        assert_eq!(HAZE_PANEL_TITLE_TEXT.weight, 650.0);
+        assert_eq!(HAZE_PANEL_LABEL_TEXT.size, 13.0);
+        assert_eq!(HAZE_PANEL_LABEL_TEXT.weight, 650.0);
+        assert_eq!(HAZE_PANEL_BODY_TEXT.size, 12.0);
+        assert_eq!(HAZE_PANEL_BODY_TEXT.weight, 600.0);
+        assert_eq!(HAZE_VALUE_TEXT.size, 22.0);
+        assert_eq!(HAZE_VALUE_TEXT.weight, 650.0);
+
+        // Aliases point at existing Haze/panel colours instead of a second palette.
+        assert_eq!(HAZE_PAGE.hex(), "#101014ff");
+        assert_eq!(HAZE_BODY_TOP.hex(), "#17171cff");
+        assert_eq!(HAZE_BODY_BOTTOM, HAZE_PAGE);
+        assert_eq!(HAZE_RAISED.hex(), "#202025ff");
+        assert_eq!(HAZE_TEAL.hex(), "#2f555cff");
+
+        assert_eq!(HAZE_PANEL_START_GRID_COLUMNS, 6);
+        close(
+            HAZE_PANEL_START_CELL_WIDTH,
+            (560.0 - 32.0 - 40.0) / 6.0,
+            "Haze Start grid column",
+        );
+        close(
+            HAZE_PANEL_START_CELL_WIDTH * 6.0 + HAZE_PANEL_START_GRID_GAP * 5.0,
+            HAZE_PANEL_START_WIDTH - HAZE_PANEL_PADDING * 2.0,
+            "Haze Start six-column fill",
+        );
+        assert_eq!(HAZE_PANEL_START_CELL_HEIGHT, 80.0);
+        assert_eq!(HAZE_PANEL_START_ICON, 40.0);
+        assert_eq!(HAZE_PANEL_RECENT_COLUMNS, 2);
+        assert_eq!(HAZE_PANEL_RECENT_HEIGHT, 48.0);
+        assert_eq!(HAZE_PANEL_FOOTER, 48.0);
+
+        // Quick settings: padding + seven rows + six gaps = 460 <= 472 room.
+        close(HAZE_PANEL_QS_ROW_STACK, 460.0, "Haze quick-settings stack");
+        assert_eq!(HAZE_PANEL_QS_HEIGHT, 460.0);
+        assert_eq!(HAZE_PANEL_QS_ROW_STACK, HAZE_PANEL_QS_HEIGHT);
+        assert_eq!(HAZE_PANEL_ROOM, 472.0);
+        assert_eq!(HAZE_PANEL_ROOM_MAX, 676.0);
+        const {
+            assert!(HAZE_PANEL_QS_HEIGHT <= HAZE_PANEL_ROOM);
+            assert!(HAZE_PANEL_QS_TILE_W * 2.0 + HAZE_PANEL_GAP <= HAZE_PANEL_QS_WIDTH - 32.0);
+            assert!(HAZE_PANEL_QS_TOGGLE_SLOT <= HAZE_PANEL_QS_TOGGLE_CIRCLE * 2.0);
+            assert!(HAZE_PANEL_START_MIN_HEIGHT <= HAZE_PANEL_ROOM);
+            assert!(HAZE_PANEL_CAL_BLOCK_HEIGHT <= HAZE_PANEL_ROOM);
+            assert!(HAZE_PANEL_ROOM <= HAZE_PANEL_ROOM_MAX);
+        }
+
+        assert_eq!(HAZE_PANEL_CAL_BLOCK_HEIGHT, 244.0);
+        close(
+            HAZE_PANEL_CAL_HEADER
+                + HAZE_PANEL_CAL_WEEKDAY
+                + HAZE_PANEL_CAL_WEEKS as f32 * HAZE_PANEL_CAL_CELL_H
+                + HAZE_PANEL_CAL_EVENT
+                + HAZE_PANEL_CAL_GAP,
+            HAZE_PANEL_CAL_BLOCK_HEIGHT,
+            "Haze six-week calendar block",
+        );
+        assert_eq!(HAZE_PANEL_NOTIFICATION_ROW, 56.0);
+        assert_eq!(HAZE_PANEL_CLEAR_HEIGHT, 32.0);
+        assert_eq!(HAZE_JUMP_WIDTH, 220.0);
+        assert_eq!(HAZE_MENU_RADIUS, 12.0);
+        assert_eq!(HAZE_MENU_ITEM, 36.0);
+        assert_eq!(HAZE_BAR_MENU_WIDTH, 188.0);
+        assert_eq!(HAZE_PREVIEW_WIDTH, 260.0);
+        assert_eq!(HAZE_PREVIEW_ROW, 40.0);
+        assert_eq!(HAZE_PANEL_ROW_RADIUS, 12.0);
+        assert_eq!(HAZE_PANEL_FIELD_RADIUS, 12.0);
+        assert_eq!(HAZE_ISLAND_RADIUS, 16.0);
+
+        let ratio = |a: Color, b: Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        for (ink, fill, name) in [
+            (TEXT_PRIMARY, HAZE_PAGE, "primary on page"),
+            (TEXT_PRIMARY, HAZE_TEAL, "primary on teal"),
+            (TEXT_PRIMARY, HAZE_RAISED, "primary on raised"),
+            (TEXT_SECONDARY, HAZE_PAGE, "secondary on page"),
+        ] {
+            let got = ratio(ink, fill);
+            assert!(got >= 4.5, "Haze {name} contrast is {got:.2}:1");
+        }
+        let chip = ratio(TEXT_PRIMARY, HAZE_TEAL);
+        assert!(chip >= 4.5, "Haze chip ink contrast is {chip:.2}:1");
     }
 }

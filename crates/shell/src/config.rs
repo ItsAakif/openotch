@@ -77,7 +77,7 @@ pub enum BarTheme {
     FollowNotch,
     /// The full-width tonal Material bar.
     Material,
-    /// The flat grained Haze pill.
+    /// The three-island Haze sheet.
     Haze,
     /// The iOS Dock: one painted-glass floor with warped magnification.
     Ios,

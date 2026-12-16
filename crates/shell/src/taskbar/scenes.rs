@@ -58,7 +58,6 @@ pub fn app_spec() -> AppSpec<BarState> {
                 dock_scene(state, DockScene::Tray)
             }),
             ("taskbar-material", |state| scene(state, Theme::Material)),
-            ("taskbar-haze", |state| scene(state, Theme::Haze)),
             ("taskbar-overflow", overflow_scene),
         ],
         ..AppSpec::new(
@@ -80,7 +79,9 @@ pub fn app_spec() -> AppSpec<BarState> {
 /// matching a theme.
 #[must_use]
 pub fn is_island_scene(name: &str) -> bool {
-    name.starts_with("taskbar-islands") || name.starts_with("taskbar-material-islands")
+    name.starts_with("taskbar-islands")
+        || name.starts_with("taskbar-material-islands")
+        || name.starts_with("taskbar-haze-islands")
 }
 
 /// Whether a scene name renders the Nothing capsule canvas.
@@ -183,6 +184,15 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-material-islands-overflow", |state| {
                 islands_scene(state, IslandsScene::Overflow, Theme::Material)
+            }),
+            ("taskbar-haze-islands", |state| {
+                islands_scene(state, IslandsScene::Rest, Theme::Haze)
+            }),
+            ("taskbar-haze-islands-peek", |state| {
+                islands_scene(state, IslandsScene::Peek, Theme::Haze)
+            }),
+            ("taskbar-haze-islands-secondary", |state| {
+                islands_scene(state, IslandsScene::Secondary, Theme::Haze)
             }),
         ],
         ..AppSpec::new(
@@ -432,7 +442,8 @@ fn theme_bottom_margin(theme: Theme) -> f32 {
         // The dock is flush to the physical bottom edge.
         Theme::Ios => 0.0,
         Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
-        Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+        Theme::Haze => tokens::BAR_ISLAND_MARGIN,
+        Theme::Material => tokens::BAR_BOTTOM_MARGIN,
     }
 }
 
@@ -487,16 +498,27 @@ mod tests {
             scene_class("taskbar-material-islands"),
             BarSceneClass::Islands
         );
-        assert_eq!(scene_class("taskbar-haze"), BarSceneClass::Legacy);
+        assert_eq!(scene_class("taskbar-haze-islands"), BarSceneClass::Islands);
+        assert_eq!(
+            scene_class("taskbar-haze-islands-peek"),
+            BarSceneClass::Islands
+        );
+        assert_eq!(
+            scene_class("taskbar-haze-islands-secondary"),
+            BarSceneClass::Islands
+        );
         assert!(is_nthing_scene("taskbar-nothing"));
         assert!(is_nthing_scene("taskbar-nothing-start"));
         assert!(!is_nthing_scene("taskbar-islands"));
-        assert!(!is_nthing_scene("taskbar-haze"));
+        assert!(!is_nthing_scene("taskbar-haze-islands"));
         for name in [
             "taskbar-islands",
             "taskbar-islands-preview",
             "taskbar-material-islands",
             "taskbar-material-islands-overflow",
+            "taskbar-haze-islands",
+            "taskbar-haze-islands-peek",
+            "taskbar-haze-islands-secondary",
         ] {
             assert!(is_island_scene(name), "{name} renders the island canvas");
         }
@@ -506,7 +528,6 @@ mod tests {
             "taskbar-replace-split",
             "taskbar-ios",
             "taskbar-material",
-            "taskbar-haze",
             "taskbar-nothing",
             "taskbar-overflow",
         ] {
@@ -539,9 +560,62 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            22,
-            "the island spec carries the iOS and Material sets"
+            25,
+            "the island spec carries the iOS, Material and Haze sets"
         );
+    }
+
+    #[test]
+    fn haze_island_scenes_carry_the_haze_sheet_fixture() {
+        let spec = island_app_spec();
+        let scenes = spec.scenes;
+        let names: Vec<&str> = scenes.iter().map(|(name, _)| *name).collect();
+        for name in [
+            "taskbar-haze-islands",
+            "taskbar-haze-islands-peek",
+            "taskbar-haze-islands-secondary",
+        ] {
+            assert!(names.contains(&name), "missing scene {name}");
+            let (_, build) = scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .expect("the name was found above");
+            let mut state = BarState::default();
+            build(&mut state);
+            assert_eq!(state.theme, Theme::Haze);
+            assert!(state.islands, "Haze island scenes force the islands on");
+            assert_eq!(state.edge_inset, tokens::BAR_ISLAND_MARGIN);
+            assert_eq!(state.accent, tokens::HAZE_ACCENT);
+            assert!(!state.taskbar_tray);
+            let frame = super::super::islands::frame(&state);
+            assert_eq!(frame.left.height, 52.0);
+            assert_eq!(frame.middle.height, 52.0);
+            assert_eq!(frame.right.height, 52.0);
+            assert!((frame.left.bottom() - (tokens::BAR_ISLAND_WINDOW_HEIGHT - 8.0)).abs() <= 0.5);
+        }
+        let secondary = scenes
+            .iter()
+            .find(|(candidate, _)| *candidate == "taskbar-haze-islands-secondary")
+            .map(|(_, build)| {
+                let mut state = BarState::default();
+                build(&mut state);
+                state
+            })
+            .expect("the secondary scene exists");
+        assert!(!secondary.is_primary);
+        let frame = super::super::islands::frame(&secondary);
+        assert_eq!(frame.right.width, tokens::HAZE_ISLAND_RIGHT_SECONDARY_WIDTH);
+        let peek = scenes
+            .iter()
+            .find(|(candidate, _)| *candidate == "taskbar-haze-islands-peek")
+            .map(|(_, build)| {
+                let mut state = BarState::default();
+                build(&mut state);
+                state
+            })
+            .expect("the peek scene exists");
+        assert!(peek.auto_hide);
+        assert_eq!(peek.visibility, State::Peek);
     }
 
     #[test]

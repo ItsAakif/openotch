@@ -17,6 +17,7 @@ use super::model::{BarApps, BarTray, MenuState};
 use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
 use super::{BarState, StartPage, State};
 
+mod haze;
 mod material_surfaces;
 
 /// A deterministic three-island state wide enough for the whole fixture.
@@ -1065,6 +1066,9 @@ fn every_island_scene_is_named_and_reusable() {
         "taskbar-islands-secondary",
         "taskbar-islands-peek",
         "taskbar-islands-overflow",
+        "taskbar-haze-islands",
+        "taskbar-haze-islands-peek",
+        "taskbar-haze-islands-secondary",
     ] {
         assert!(names.contains(&name), "missing scene {name}");
     }

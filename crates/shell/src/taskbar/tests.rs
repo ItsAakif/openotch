@@ -123,7 +123,7 @@ fn pinned_apps_come_first_and_the_fixture_is_deterministic() {
 
 #[test]
 fn every_theme_draws_the_same_ordered_targets() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [Theme::Ios, Theme::Material, Theme::Nthing] {
         let expected = ThemeTokens::for_theme(theme).bar();
         let state = bar(theme);
         let (visible, _) = super::view::app_plan(&state);
@@ -207,7 +207,7 @@ fn nothing_never_falls_back_to_a_letter_monogram() {
 
 #[test]
 fn the_legacy_bar_never_magnifies_outside_the_ios_dock() {
-    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [Theme::Material, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
         let (x, y) = rt.find("bar-app-1").expect("first app target");
@@ -341,6 +341,14 @@ fn the_island_reservation_is_the_plate_plus_its_margin() {
         (resting_height(Theme::Material, DockSize::Medium) - 48.0).abs() < 1e-3,
         "the legacy Material bar still reserves its 48 pt body"
     );
+    assert!(
+        (islands_resting_height(Theme::Haze) - 60.0).abs() < 1e-3,
+        "the Haze islands reserve 52 + 8"
+    );
+    assert!(
+        (resting_height(Theme::Haze, DockSize::Medium) - 60.0).abs() < 1e-3,
+        "Haze always reserves the island strip, never the legacy band"
+    );
 }
 
 #[test]
@@ -450,7 +458,7 @@ fn split_layout_pins_start_and_search_to_the_leading_edge() {
 
 #[test]
 fn every_theme_draws_windows_controls_and_the_tray_cluster() {
-    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [Theme::Material, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
         for key in [
@@ -510,7 +518,7 @@ fn an_unavailable_tray_names_every_missing_port() {
 #[test]
 fn a_right_click_opens_the_themed_menu_and_choosing_an_action_closes_it() {
     let (tx, rx) = mpsc::channel();
-    let mut state = bar(Theme::Haze);
+    let mut state = bar(Theme::Material);
     state.shell_tx = Some(tx);
     let mut rt = runtime(state);
     rt.frame(0.0);
@@ -535,7 +543,7 @@ fn a_right_click_opens_the_themed_menu_and_choosing_an_action_closes_it() {
 
 #[test]
 fn a_missing_port_names_the_reason_instead_of_faking_an_app() {
-    let mut state = bar(Theme::Haze);
+    let mut state = bar(Theme::Material);
     state.apps = BarApps::default();
     let mut rt = runtime(state);
     rt.frame(0.0);
@@ -598,7 +606,6 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-large",
             "taskbar-ios-tray",
             "taskbar-material",
-            "taskbar-haze",
             "taskbar-overflow"
         ]
     );
@@ -616,7 +623,8 @@ fn every_bar_scene_is_named_and_deterministic() {
             let expected_inset = match first.theme {
                 Theme::Ios => 0.0,
                 Theme::Nthing => tokens::BAR_THEME_BOTTOM_MARGIN,
-                Theme::Material | Theme::Haze => tokens::BAR_BOTTOM_MARGIN,
+                Theme::Haze => tokens::BAR_ISLAND_MARGIN,
+                Theme::Material => tokens::BAR_BOTTOM_MARGIN,
             };
             assert_eq!(first.edge_inset, expected_inset);
             if first.auto_hide {

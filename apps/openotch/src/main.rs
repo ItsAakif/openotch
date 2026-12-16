@@ -517,7 +517,9 @@ impl LiveTaskbarWriter {
     /// The visible height the current bar reserves from the work area.
     fn reservation_thickness(&self) -> f32 {
         let prefs = *self.prefs();
-        if prefs.islands && prefs.resolved.uses_islands() {
+        // Haze always draws the three islands, so it reserves the island strip
+        // even when the stored islands flag is off.
+        if (prefs.islands && prefs.resolved.uses_islands()) || prefs.resolved == Theme::Haze {
             bar::islands_resting_height(prefs.resolved)
         } else {
             bar::resting_height(prefs.resolved, prefs.dock_size)
@@ -746,9 +748,11 @@ impl TaskbarWriter for LiveTaskbarWriter {
         // The island overlay is taller than the single pill; syncing re-places
         // every existing surface and creates any that a display just gained.
         self.bars().sync(&displays, prefs);
+        let haze = prefs.resolved == Theme::Haze;
         self.bars().update_all(move |state| {
-            state.islands = enabled;
-            state.edge_inset = if enabled {
+            // Haze always uses the islands and the 8 pt plate margin.
+            state.islands = enabled || haze;
+            state.edge_inset = if enabled || haze {
                 tokens::BAR_ISLAND_MARGIN
             } else {
                 0.0

@@ -219,6 +219,62 @@ impl MenuTokens {
             exit_instant: false,
         }
     }
+
+    /// The Haze app jump menu: 220 wide, r12, 40 pt header and 36 pt rows on
+    /// the opaque page surface.
+    #[must_use]
+    pub const fn jump_haze() -> Self {
+        Self {
+            width: tokens::HAZE_JUMP_WIDTH,
+            radius: tokens::HAZE_MENU_RADIUS,
+            padding: tokens::HAZE_MENU_PADDING,
+            header: tokens::HAZE_JUMP_HEADER,
+            header_icon: tokens::HAZE_PANEL_ROW_ICON,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::HAZE_MENU_ITEM,
+            item_gap: tokens::HAZE_MENU_ITEM_GAP,
+            item_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            glyph: tokens::HAZE_JUMP_GLYPH,
+            row_padding: tokens::HAZE_PANEL_ROW_PADDING,
+            header_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            text: tokens::HAZE_PANEL_LABEL_TEXT,
+            surface: Some(tokens::HAZE_PAGE),
+            separators: false,
+            animated: true,
+            enter_motion: tokens::HAZE_PANEL_ENTER,
+            exit_motion: tokens::HAZE_PANEL_EXIT,
+            exit_instant: false,
+        }
+    }
+
+    /// The Haze bar context menu: 188 wide, r12 and two 36 pt rows on the
+    /// opaque page surface.
+    #[must_use]
+    pub const fn bar_haze() -> Self {
+        Self {
+            width: tokens::HAZE_BAR_MENU_WIDTH,
+            radius: tokens::HAZE_MENU_RADIUS,
+            padding: tokens::HAZE_MENU_PADDING,
+            header: 0.0,
+            header_icon: 0.0,
+            header_padding: 0.0,
+            title_gap: 0.0,
+            item: tokens::HAZE_MENU_ITEM,
+            item_gap: tokens::HAZE_MENU_ITEM_GAP,
+            item_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            glyph: 0.0,
+            row_padding: tokens::HAZE_PANEL_ROW_PADDING,
+            header_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            text: tokens::HAZE_PANEL_LABEL_TEXT,
+            surface: Some(tokens::HAZE_PAGE),
+            separators: false,
+            animated: true,
+            enter_motion: tokens::HAZE_PANEL_ENTER,
+            exit_motion: tokens::HAZE_PANEL_EXIT,
+            exit_instant: false,
+        }
+    }
 }
 
 /// The measured values the app window preview renders with.
@@ -330,6 +386,30 @@ impl PreviewTokens {
             animated: true,
             enter_motion: tokens::NOTHING_FADE,
             exit_motion: tokens::NOTHING_FADE,
+            exit_instant: false,
+        }
+    }
+
+    /// The Haze preview: 260 wide, r16, 16 pt pad, 40 pt rows and a caret.
+    #[must_use]
+    pub const fn haze() -> Self {
+        Self {
+            width: tokens::HAZE_PREVIEW_WIDTH,
+            radius: tokens::HAZE_PANEL_RADIUS,
+            padding: tokens::HAZE_PANEL_PADDING,
+            title: tokens::HAZE_PREVIEW_TITLE,
+            title_gap: tokens::HAZE_PANEL_GAP,
+            row: tokens::HAZE_PREVIEW_ROW,
+            row_gap: tokens::HAZE_PANEL_GAP,
+            title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            row_text: tokens::HAZE_PANEL_BODY_TEXT,
+            surface: Some(tokens::HAZE_PAGE),
+            caret: true,
+            close: tokens::HAZE_JUMP_GLYPH,
+            close_glyph: tokens::HAZE_JUMP_GLYPH,
+            animated: true,
+            enter_motion: tokens::HAZE_PANEL_ENTER,
+            exit_motion: tokens::HAZE_PANEL_EXIT,
             exit_instant: false,
         }
     }

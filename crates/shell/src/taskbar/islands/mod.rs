@@ -37,6 +37,7 @@ use super::state::step as visibility_step;
 use super::view::{activate, entry};
 use tray::tray_row;
 
+mod haze;
 mod ios;
 mod material;
 mod tray;
@@ -163,8 +164,10 @@ fn display_rect(state: &BarState) -> Rect {
 /// The Material layout has three bands: the full plates at or above
 /// [`tokens::M3E_ISLAND_FULL_DISPLAY`], the narrow plates down to
 /// [`tokens::M3E_ISLAND_NARROW_DISPLAY`], and below that the middle plate is
-/// dropped so the two side plates keep one 12 pt gap. iOS keeps its measured
-/// widths at every size.
+/// dropped so the two side plates keep one 12 pt gap. The Haze sheet mirrors
+/// that with its own [`tokens::HAZE_ISLAND_FULL_DISPLAY`] and
+/// [`tokens::HAZE_ISLAND_NARROW_DISPLAY`] thresholds, dropping the search
+/// field and status symbols first. iOS keeps its measured widths at every size.
 pub(super) fn metrics(
     state: &BarState,
     island: &IslandTokens,
@@ -172,8 +175,16 @@ pub(super) fn metrics(
 ) -> IslandMetrics {
     let display = display_rect(state);
     let material = plate == IslandPlate::Tonal;
-    let tiny = material && display.width < tokens::M3E_ISLAND_NARROW_DISPLAY;
-    let narrow = material && display.width < tokens::M3E_ISLAND_FULL_DISPLAY;
+    let sheet = plate == IslandPlate::Sheet;
+    let tiny = (material && display.width < tokens::M3E_ISLAND_NARROW_DISPLAY)
+        || (sheet && display.width < tokens::HAZE_ISLAND_NARROW_DISPLAY);
+    let narrow = (material && display.width < tokens::M3E_ISLAND_FULL_DISPLAY)
+        || (sheet && display.width < tokens::HAZE_ISLAND_FULL_DISPLAY);
+    let left_narrow = if sheet {
+        tokens::HAZE_ISLAND_LEFT_NARROW
+    } else {
+        tokens::M3E_ISLAND_LEFT_NARROW
+    };
     let strip = Strip::of(island, plate);
     let order = state.apps.ordered().len();
     let tiles = order.max(1);
@@ -186,7 +197,7 @@ pub(super) fn metrics(
         + overflow * 2.0;
     IslandMetrics {
         left_width: if narrow {
-            tokens::M3E_ISLAND_LEFT_NARROW
+            left_narrow
         } else {
             island.left_width
         },
@@ -221,17 +232,19 @@ pub(super) fn frame_with(state: &BarState, island: &IslandTokens) -> IslandFrame
     island_layout(display_rect(state), metrics(state, island, plate))
 }
 
-/// The two island surface painters.
+/// The three island surface painters.
 ///
 /// One value per theme keeps the anatomy free of a theme match: the frame, the
 /// strip and the panels read the same island tokens, and only the painter
-/// changes. Both variants are constructed by the view.
+/// changes. Every variant is constructed by the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum IslandPlate {
     /// The measured iOS glass plate.
     Glass,
     /// The flat Material tonal plate.
     Tonal,
+    /// The Haze opaque sheet plate with its gradient, rim, crown and grain.
+    Sheet,
 }
 
 impl IslandPlate {
@@ -239,7 +252,8 @@ impl IslandPlate {
     pub(super) fn of(theme: Theme) -> Self {
         match theme {
             Theme::Material => Self::Tonal,
-            Theme::Ios | Theme::Haze | Theme::Nthing => Self::Glass,
+            Theme::Haze => Self::Sheet,
+            Theme::Ios | Theme::Nthing => Self::Glass,
         }
     }
 
@@ -248,25 +262,28 @@ impl IslandPlate {
         match self {
             Self::Glass => IslandSlot::Artwork,
             Self::Tonal => IslandSlot::Indicator,
+            Self::Sheet => IslandSlot::Sheet,
         }
     }
 
     /// The horizontal padding between the middle plate's edge and its slots.
     fn nav_pad(self, island: &IslandTokens) -> f32 {
         match self {
-            Self::Glass => island.pad,
+            Self::Glass | Self::Sheet => island.pad,
             Self::Tonal => tokens::M3E_NAV_PAD,
         }
     }
 }
 
-/// The two app-slot painters.
+/// The three app-slot painters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum IslandSlot {
     /// The iOS magnifying artwork tile.
     Artwork,
     /// The Material static slot with its filled indicator.
     Indicator,
+    /// The Haze sheet slot with untinted artwork, teal plate and accent underline.
+    Sheet,
 }
 
 /// The middle strip's measured dock metrics and plate padding.
@@ -294,7 +311,7 @@ impl Strip {
         let slot = plate.slot();
         let peak = match slot {
             IslandSlot::Artwork => tile * tokens::BAR_ISLAND_PEAK_FACTOR,
-            IslandSlot::Indicator => tile,
+            IslandSlot::Indicator | IslandSlot::Sheet => tile,
         };
         Self {
             metrics: DockMetrics {
@@ -318,7 +335,7 @@ impl Strip {
             pad: plate.nav_pad(island),
             height: match slot {
                 IslandSlot::Artwork => tokens::BAR_ISLAND_STRIP_HEIGHT,
-                IslandSlot::Indicator => island.middle_height,
+                IslandSlot::Indicator | IslandSlot::Sheet => island.middle_height,
             },
             slot,
         }
@@ -415,7 +432,9 @@ pub(super) enum PlatePress {
 ///
 /// The shared frame and hit region stay here; the surface is the theme's
 /// painter. iOS keeps its measured glass plate, Material paints the flat tonal
-/// plate and never asks for a native material.
+/// plate and never asks for a native material, and Haze paints the sheet
+/// recipe with its optional native-material acrylic branch.
+#[allow(clippy::too_many_arguments)]
 fn plate(
     island: &IslandTokens,
     plate: IslandPlate,
@@ -423,10 +442,12 @@ fn plate(
     rect: Rect,
     key: &'static str,
     action: PlatePress,
+    acrylic: bool,
 ) -> El {
     match plate {
         IslandPlate::Glass => ios::plate(island, native_material, rect, key),
         IslandPlate::Tonal => material::plate(island, rect, key, action),
+        IslandPlate::Sheet => haze::plate(island, acrylic, rect, key, action),
     }
 }
 
@@ -441,9 +462,12 @@ fn side_island(
     kind: Kind,
 ) -> El {
     let action = match (painter, kind) {
-        (IslandPlate::Tonal, Kind::Left) => PlatePress::Start,
-        (IslandPlate::Glass, _) | (IslandPlate::Tonal, Kind::Right) => PlatePress::Close,
+        (IslandPlate::Tonal | IslandPlate::Sheet, Kind::Left) => PlatePress::Start,
+        (IslandPlate::Glass, _) | (IslandPlate::Tonal | IslandPlate::Sheet, Kind::Right) => {
+            PlatePress::Close
+        }
     };
+    let acrylic = state.acrylic && native_material;
     let mut body = plate(
         island,
         painter,
@@ -454,6 +478,7 @@ fn side_island(
             Kind::Right => "island-right",
         },
         action,
+        acrylic,
     )
     .justify_center()
     .items_center();
@@ -486,6 +511,23 @@ fn side_island(
             body = body
                 .px(island.pad)
                 .child(material::tray(state, bar, island, rect));
+        }
+        (Kind::Left, IslandPlate::Sheet) => {
+            let anchor = rect;
+            let mut left = body
+                .px(island.pad)
+                .child(haze::start(state, bar, island, anchor));
+            // The narrow plate drops the field, so Start stands alone in the
+            // 56 pt plate and the search lives in the Start panel instead.
+            if rect.width >= tokens::HAZE_ISLAND_LEFT_WIDTH {
+                left = left.child(haze::search(state, bar, island, anchor));
+            }
+            body = left;
+        }
+        (Kind::Right, IslandPlate::Sheet) => {
+            body = body
+                .px(island.pad)
+                .child(haze::tray(state, bar, island, rect));
         }
     }
     body
@@ -603,6 +645,9 @@ fn search_field_left(island: Rect, plate: IslandPlate) -> f32 {
         IslandPlate::Tonal => {
             tokens::M3E_ISLAND_PAD + tokens::M3E_ICON_BUTTON + tokens::BAR_PANEL_GAP
         }
+        IslandPlate::Sheet => {
+            tokens::HAZE_ISLAND_PAD + tokens::HAZE_ISLAND_SLOT + tokens::HAZE_ISLAND_GAP
+        }
     };
     island.x + offset
 }
@@ -628,8 +673,9 @@ fn preview_anchor(
         })
     });
     // The iOS label sits 8 pt above the magnified artwork and the preview stacks
-    // above the label; the flat Material card sits 8 pt above its plate.
-    let anchor_y = if preview.caret {
+    // above the label; the flat Material and Haze sheet cards sit on the plate
+    // top (Haze has no magnified label; the sheet preview tuning lands in H2).
+    let anchor_y = if preview.caret && strip.slot == IslandSlot::Artwork {
         middle_peak_artwork_top(strip, middle)
             - tokens::BAR_PANEL_ANCHOR_GAP
             - tokens::BAR_DOCK_LABEL_HEIGHT
@@ -751,7 +797,7 @@ fn middle_strip_origin(
     };
     let rest = painted as f32 * metrics.tile + painted.saturating_sub(1) as f32 * metrics.gap;
     let mut band = rest + margin * 2.0;
-    if strip.slot == IslandSlot::Indicator && overflow {
+    if strip.slot != IslandSlot::Artwork && overflow {
         band += metrics.gap + metrics.tile;
     }
     let inner = (middle.width - strip.pad * 2.0).max(0.0);
@@ -769,7 +815,7 @@ fn magnify_label(
     strip: &Strip,
     middle: Rect,
 ) -> Option<El> {
-    if strip.slot == IslandSlot::Indicator {
+    if strip.slot != IslandSlot::Artwork {
         return None;
     }
     let pointer = state.pointer_x?;
@@ -825,6 +871,7 @@ fn middle_island(
         rect,
         "island-middle",
         PlatePress::Close,
+        state.acrylic && native_material,
     )
     .px(strip.pad)
     .justify_center()
@@ -922,7 +969,7 @@ fn app_strip(
     // The Material grid owns every painted slot, so its strip (and its hit
     // band) includes the overflow slot and stays symmetric in the plate. The
     // iOS run keeps its measured band: its overflow tile sits beside it.
-    let overflow_extra = if overflow && strip.slot == IslandSlot::Indicator {
+    let overflow_extra = if overflow && strip.slot != IslandSlot::Artwork {
         gap + tile
     } else {
         0.0
@@ -961,6 +1008,9 @@ fn app_strip(
                 }
                 IslandSlot::Indicator => {
                     material::slot(state, bar, island, &metrics, slot, index, app, width)
+                }
+                IslandSlot::Sheet => {
+                    haze::slot(state, bar, island, &metrics, slot, index, app, width)
                 }
             };
             tiles = tiles.child(tile_el);
@@ -1141,6 +1191,7 @@ fn overflow_tile(
             island.slot_radius,
             island.state_hover,
         ),
+        IslandSlot::Sheet => (haze::overflow(bar), island.slot_radius, island.state_hover),
     };
     el().w(width)
         .h(width)

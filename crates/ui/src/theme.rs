@@ -2,8 +2,9 @@
 //!
 //! [`Theme`] is the persisted choice. [`ThemeTokens`] is the value the view
 //! reads instead of matching the theme at every call site. The iOS shell keeps
-//! its measured glass/token set, Haze has its own flat bento tokens, Material
-//! keeps its tonal surfaces, and Nothing has its own monochrome hairline set.
+//! its measured glass/token set, Haze draws three sheet islands and panels,
+//! Material keeps its tonal surfaces, and Nothing has its monochrome hairline
+//! set.
 
 use rune::tok::TextStyle;
 use rune::{Color, Curve, Shadow, Spring};
@@ -22,7 +23,7 @@ pub enum Theme {
     Ios,
     /// The historical material shell: the seven-tab rail and the plain clock.
     Material,
-    /// The Fenn-inspired Haze skin: flat page, boxy bento tiles and a tab footer.
+    /// The Haze skin: three sheet islands over the shared panel host.
     Haze,
     /// Reserved for the Nthing skin.
     ///
@@ -64,11 +65,11 @@ impl Theme {
 
     /// Whether this shell draws the three floating islands.
     ///
-    /// The iOS dock and the Material bar split into the same three-island
-    /// anatomy; Haze and Nothing keep the single body.
+    /// The iOS dock, the Material bar and Haze split into the same three-island
+    /// anatomy; Nothing keeps the single capsule.
     #[must_use]
     pub const fn uses_islands(self) -> bool {
-        matches!(self, Theme::Ios | Theme::Material)
+        matches!(self, Theme::Ios | Theme::Material | Theme::Haze)
     }
 }
 
@@ -106,7 +107,7 @@ pub struct TypeScale {
 /// The complete token value one theme renders with.
 ///
 /// The view reads this value instead of matching [`Theme`] per element. iOS
-/// keeps its measured glass, Haze has its flat bento value, Material keeps its
+/// keeps its measured glass, Haze has its lit sheet value, Material keeps its
 /// tonal surfaces, and Nothing has its monochrome hairline value.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemeTokens {
@@ -716,9 +717,54 @@ impl IslandTokens {
             capacity: tokens::M3E_APP_CAPACITY,
         }
     }
+
+    /// The Haze sheet island anatomy: 52 pt plates with 16 pt corners, 40 pt
+    /// r12 slots, a 14 x 2 accent underline and a 100 pt clock.
+    ///
+    /// Every value comes from the Haze island tokens; `accent` is the live
+    /// accent (the bright cyan floor by default) that paints the underline.
+    #[must_use]
+    pub fn haze(accent: Color) -> Self {
+        Self {
+            plate: tokens::HAZE_PAGE,
+            plate_radius: tokens::HAZE_ISLAND_RADIUS,
+            plate_height: tokens::HAZE_ISLAND_HEIGHT,
+            middle_height: tokens::HAZE_ISLAND_MIDDLE_HEIGHT,
+            pad: tokens::HAZE_ISLAND_PAD,
+            margin: tokens::HAZE_ISLAND_MARGIN,
+            space: tokens::HAZE_ISLAND_SPACE,
+            gap: tokens::HAZE_ISLAND_GAP,
+            slot: tokens::HAZE_ISLAND_SLOT,
+            slot_height: tokens::HAZE_ISLAND_SLOT_HEIGHT,
+            slot_radius: tokens::HAZE_ISLAND_SLOT_RADIUS,
+            indicator_width: tokens::HAZE_ISLAND_INDICATOR_WIDTH,
+            indicator_height: tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
+            indicator: accent,
+            indicator_ink: tokens::TEXT_PRIMARY,
+            state_hover: tokens::HAZE_HOVER,
+            state_focus: tokens::HAZE_TEAL,
+            state_press: tokens::HAZE_TEAL_HOVER,
+            state_drag: tokens::HAZE_HOVER,
+            icon: tokens::HAZE_ISLAND_ICON,
+            dot: tokens::HAZE_ISLAND_DOT,
+            dot_inset: tokens::HAZE_ISLAND_DOT_INSET,
+            clock_width: tokens::HAZE_ISLAND_CLOCK_WIDTH,
+            clock_text: tokens::HAZE_CLOCK_TEXT,
+            date_text: tokens::HAZE_CAPTION_TEXT,
+            tray_target: tokens::HAZE_ISLAND_TRAY_TARGET,
+            tray_gap: tokens::HAZE_ISLAND_TRAY_GAP,
+            left_width: tokens::HAZE_ISLAND_LEFT_WIDTH,
+            right_width: tokens::HAZE_ISLAND_RIGHT_WIDTH,
+            right_secondary_width: tokens::HAZE_ISLAND_RIGHT_SECONDARY_WIDTH,
+            middle_min: tokens::HAZE_ISLAND_MIDDLE_MIN,
+            middle_max: tokens::HAZE_ISLAND_MIDDLE_MAX,
+            app_gap: tokens::HAZE_ISLAND_APP_GAP,
+            capacity: tokens::HAZE_ISLAND_CAPACITY,
+        }
+    }
 }
 
-/// The month calendar geometry shared by the iOS and Material centres.
+/// The month calendar geometry shared by the iOS, Material and Haze centres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CalendarTokens {
     /// Month header height.
@@ -1759,6 +1805,195 @@ impl PanelTokens {
             preview: PreviewTokens::nothing(),
         }
     }
+
+    /// The Haze sheet panel: opaque gradient, gradient rim, crown, grain and
+    /// contact shadow, with the 560 pt Start, 380 pt control centre and the
+    /// shared sheet rows.
+    ///
+    /// `accent` is the live Haze accent; it paints the 2 pt focus ring and
+    /// the charging glyph. Selected controls keep the teal wash.
+    #[must_use]
+    pub fn haze(accent: Color) -> Self {
+        Self {
+            surface: tokens::HAZE_PAGE,
+            rim: tokens::PANEL_EDGE_WIDTH,
+            shadow: true,
+            style: PanelStyle::Sheet,
+            rim_style: RimStyle::BorderGradient,
+            body_top: tokens::HAZE_BODY_TOP,
+            body_bottom: tokens::HAZE_BODY_BOTTOM,
+            rim_top: tokens::PANEL_EDGE_TOP,
+            rim_bottom: tokens::PANEL_EDGE_BOTTOM,
+            drop_shadow: tokens::PANEL_DROP_SHADOW,
+            crown: true,
+            grain: true,
+            focus_ring_color: Some(accent),
+            panel_motion: PanelMotionKind::Rise,
+            state_hover: tokens::HAZE_HOVER,
+            state_focus: tokens::HAZE_TEAL,
+            state_press: tokens::HAZE_TEAL_HOVER,
+            radius: tokens::HAZE_PANEL_RADIUS,
+            padding: tokens::HAZE_PANEL_PADDING,
+            gap: tokens::HAZE_PANEL_GAP,
+            header: tokens::HAZE_PANEL_HEADER,
+            section: tokens::HAZE_PANEL_SECTION,
+            row: tokens::HAZE_PANEL_ROW,
+            row_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            row_icon: tokens::HAZE_PANEL_ROW_ICON,
+            row_padding: tokens::HAZE_PANEL_ROW_PADDING,
+            row_label_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            row_detail_text: tokens::HAZE_PANEL_BODY_TEXT,
+            row_dedup_detail: true,
+            list_gap: tokens::HAZE_PANEL_LIST_GAP,
+            search_row: tokens::HAZE_PANEL_SEARCH_ROW,
+            field: tokens::HAZE_PANEL_FIELD,
+            field_radius: tokens::HAZE_PANEL_FIELD_RADIUS,
+            field_fill: tokens::HAZE_RAISED,
+            field_icon: tokens::HAZE_PANEL_FIELD_ICON,
+            field_gap: tokens::HAZE_PANEL_GAP,
+            menu_radius: tokens::HAZE_MENU_RADIUS,
+            menu_width: tokens::HAZE_JUMP_WIDTH,
+            menu_item: tokens::HAZE_MENU_ITEM,
+            tile: tokens::HAZE_PANEL_QS_TILE_H,
+            slider: true,
+            focus_ring: tokens::HAZE_PANEL_FOCUS_RING,
+            start_width: tokens::HAZE_PANEL_START_WIDTH,
+            start_max_height: tokens::HAZE_PANEL_ROOM_MAX,
+            start_min_height: tokens::HAZE_PANEL_START_MIN_HEIGHT,
+            search_width: tokens::HAZE_PANEL_SEARCH_WIDTH,
+            search_height: tokens::HAZE_PANEL_SEARCH_MAX_HEIGHT,
+            search_min_height: tokens::HAZE_PANEL_SEARCH_MIN_HEIGHT,
+            control_width: tokens::HAZE_PANEL_QS_WIDTH,
+            control_height: tokens::HAZE_PANEL_QS_HEIGHT,
+            notifications_width: tokens::HAZE_PANEL_CENTRE_WIDTH,
+            calendar_width: tokens::HAZE_PANEL_CENTRE_WIDTH,
+            calendar_height: tokens::HAZE_PANEL_CAL_BLOCK_HEIGHT,
+            overflow_width: tokens::HAZE_PANEL_OVERFLOW_WIDTH,
+            grid_cell: tokens::HAZE_PANEL_START_CELL_HEIGHT,
+            grid_cell_width: tokens::HAZE_PANEL_START_CELL_WIDTH,
+            grid_icon: tokens::HAZE_PANEL_START_ICON,
+            grid_gap: tokens::HAZE_PANEL_START_GRID_GAP,
+            grid_text: tokens::HAZE_CAPTION_TEXT,
+            grid_text_width: tokens::HAZE_PANEL_START_CELL_WIDTH,
+            recent_height: tokens::HAZE_PANEL_RECENT_HEIGHT,
+            recent_icon: tokens::HAZE_PANEL_RECENT_ICON,
+            footer: tokens::HAZE_PANEL_FOOTER,
+            empty: tokens::HAZE_PANEL_EMPTY,
+            title_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            label_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            detail_text: tokens::HAZE_PANEL_BODY_TEXT,
+            meta_text: tokens::HAZE_CAPTION_TEXT,
+            section_text: tokens::HAZE_CAPTION_TEXT,
+            field_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            empty_text: tokens::HAZE_PANEL_BODY_TEXT,
+            quote_query: true,
+            centre_width: tokens::HAZE_PANEL_CENTRE_WIDTH,
+            notification_row: tokens::HAZE_PANEL_NOTIFICATION_ROW,
+            notification_gap: tokens::HAZE_PANEL_NOTIFICATION_GAP,
+            notification_slack: tokens::HAZE_PANEL_NOTIFICATION_SLACK,
+            notification_row_padding: tokens::HAZE_PANEL_NOTIFICATION_PADDING,
+            notification_min_height: tokens::HAZE_PANEL_NOTIFICATIONS_MIN_HEIGHT,
+            notification_max_height: tokens::HAZE_PANEL_NOTIFICATIONS_MAX_HEIGHT,
+            notification_meta_line: false,
+            notification_icon_plate: true,
+            overflow_max_height: tokens::HAZE_PANEL_OVERFLOW_MAX_HEIGHT,
+            empty_note_stretched: false,
+            clear_height: tokens::HAZE_PANEL_CLEAR_HEIGHT,
+            clear_radius: tokens::HAZE_PANEL_CLEAR_RADIUS,
+            clear_fill: tokens::HAZE_RAISED,
+            clear_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            clear_ink: tokens::TEXT_PRIMARY,
+            clear_motion: true,
+            footer_target: tokens::HAZE_PANEL_FOOTER_TARGET,
+            chip_h: tokens::HAZE_PANEL_CHIP_HEIGHT,
+            chip_r: tokens::HAZE_PANEL_CHIP_RADIUS,
+            chip_fill: tokens::HAZE_TEAL,
+            chip_ink: tokens::TEXT_PRIMARY,
+            menu_surface: tokens::HAZE_PAGE,
+            disabled_alpha: tokens::HAZE_PANEL_DISABLED_ALPHA,
+            panel_travel: tokens::HAZE_PANEL_TRAVEL,
+            enter_motion: tokens::HAZE_PANEL_ENTER,
+            exit_motion: tokens::HAZE_PANEL_EXIT,
+            grid_columns: tokens::HAZE_PANEL_START_GRID_COLUMNS,
+            fallback_4: tokens::PANEL_FALLBACK_4_WIDTH,
+            fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
+            recent_columns: tokens::HAZE_PANEL_RECENT_COLUMNS,
+            recent_rows_max: tokens::HAZE_PANEL_RECENT_ROWS_MAX,
+            start_plan: StartPlanKind::CapToRoom,
+            calendar: CalendarTokens {
+                header: tokens::HAZE_PANEL_CAL_HEADER,
+                weekday: tokens::HAZE_PANEL_CAL_WEEKDAY,
+                weeks: tokens::HAZE_PANEL_CAL_WEEKS,
+                cell_h: tokens::HAZE_PANEL_CAL_CELL_H,
+                cell_r: tokens::HAZE_PANEL_CAL_TODAY / 2.0,
+                today: tokens::HAZE_PANEL_CAL_TODAY,
+                nav: tokens::HAZE_PANEL_CAL_NAV,
+                event: tokens::HAZE_PANEL_CAL_EVENT,
+                gap: tokens::HAZE_PANEL_CAL_GAP,
+                week_row: tokens::HAZE_PANEL_WEEK_HEIGHT,
+                today_row: tokens::HAZE_PANEL_TODAY_HEIGHT,
+                week_gap: tokens::BAR_LABEL_GAP,
+                week_radius: tokens::HAZE_PANEL_CAL_TODAY / 2.0,
+                active_fill: tokens::HAZE_TEAL,
+                active_ink: Some(tokens::TEXT_PRIMARY),
+                day_text: tokens::HAZE_VALUE_TEXT,
+                today_fill: tokens::HAZE_RAISED,
+                today_padding: tokens::HAZE_PANEL_TODAY_PADDING,
+            },
+            media: MediaTokens {
+                card_h: tokens::HAZE_PANEL_QS_MEDIA_H,
+                art: tokens::HAZE_PANEL_QS_MEDIA_ART,
+                art_r: tokens::HAZE_PANEL_QS_MEDIA_ART_RADIUS,
+                action: tokens::HAZE_PANEL_QS_MEDIA_ACTION,
+                play: tokens::HAZE_PANEL_QS_MEDIA_PLAY,
+                progress: tokens::HAZE_PANEL_QS_MEDIA_PROGRESS,
+                surface: tokens::HAZE_RAISED,
+            },
+            quick: QuickTokens {
+                columns: tokens::HAZE_PANEL_QS_COLUMNS,
+                tile_h: tokens::HAZE_PANEL_QS_TILE_H,
+                tile_icon: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                tile_gap: tokens::HAZE_PANEL_GAP,
+                toggle_rows: tokens::HAZE_PANEL_QS_TOGGLE_ROW,
+                toggle_count: tokens::HAZE_PANEL_QS_TOGGLE_COUNT,
+                toggle_slot: tokens::HAZE_PANEL_QS_TOGGLE_SLOT,
+                toggle_circle: tokens::HAZE_PANEL_QS_TOGGLE_CIRCLE,
+                toggle_glyph: tokens::HAZE_PANEL_QS_TOGGLE_GLYPH,
+                status_row: tokens::HAZE_PANEL_QS_STATUS_ROW,
+                tile_radius: tokens::HAZE_PANEL_QS_TILE_RADIUS,
+                tile_padding: tokens::HAZE_PANEL_QS_TILE_PADDING,
+                tile_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                tile_circle: 0.0,
+                tile_circle_wash_alpha: 0.0,
+                tile_on_wash_alpha: 0.0,
+                tile_on_fill: Some(tokens::HAZE_TEAL),
+                tile_on_ink: Some(tokens::TEXT_PRIMARY),
+                tile_off_fill: tokens::HAZE_RAISED,
+                tile_disabled_fill: tokens::HAZE_RAISED,
+                tile_disabled_ink: tokens::TEXT_SECONDARY,
+                tile_hover_on: tokens::HAZE_TEAL_HOVER,
+                tile_hover_off: tokens::HAZE_HOVER,
+                tile_disable_unavailable: true,
+                tile_detail_secondary: true,
+                tile_wifi_state_glyph: false,
+                slider_row: tokens::HAZE_PANEL_QS_SLIDER_ROW,
+                battery_row: tokens::HAZE_PANEL_QS_BATTERY_H,
+                power_row: 0.0,
+                battery_fill: tokens::HAZE_RAISED,
+                battery_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+                battery_padding: tokens::HAZE_PANEL_QS_TILE_PADDING,
+                battery_gap: tokens::HAZE_PANEL_GAP,
+                battery_icon: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                battery_charging_ink: accent,
+                battery_unavailable_icon_ink: tokens::TEXT_SECONDARY,
+                battery_unavailable_text_ink: tokens::TEXT_SECONDARY,
+                battery_text: tokens::HAZE_PANEL_BODY_TEXT,
+            },
+            jump: MenuTokens::jump_haze(),
+            bar_menu: MenuTokens::bar_haze(),
+            preview: PreviewTokens::haze(),
+        }
+    }
 }
 
 impl ThemeTokens {
@@ -1770,29 +2005,29 @@ impl ThemeTokens {
 
     /// The floating island values for this theme.
     ///
-    /// Material draws its flat tonal plates; every other theme keeps the
-    /// measured iOS glass anatomy (only iOS and Material draw islands, see
-    /// [`Theme::uses_islands`]).
+    /// Material draws its flat tonal plates, Haze its sheet plates with the
+    /// live accent underline, and every other theme keeps the measured iOS
+    /// glass anatomy (see [`Theme::uses_islands`]).
     #[must_use]
     pub fn islands(&self) -> IslandTokens {
         match self.icon_set {
             IconSet::Material => IslandTokens::material(),
-            IconSet::Ios | IconSet::Haze | IconSet::Nothing => IslandTokens::ios(),
+            IconSet::Haze => IslandTokens::haze(self.accent),
+            IconSet::Ios | IconSet::Nothing => IslandTokens::ios(),
         }
     }
 
     /// The flyout panel values for this theme.
     ///
-    /// Material draws the flat tonal panel chrome; every other theme keeps the
-    /// measured iOS glass panel (only iOS and Material open island panels, see
-    /// [`Theme::uses_islands`]).
+    /// Material draws the flat tonal panel chrome, Haze the opaque sheet panel
+    /// and Nothing the hairline panel; iOS keeps the measured glass panel.
     #[must_use]
     pub fn panel(&self) -> PanelTokens {
         match self.icon_set {
             IconSet::Material => PanelTokens::material(),
             IconSet::Nothing => PanelTokens::nothing(),
-            // Haze keeps the iOS panel until H1 gives it its own sheet panel.
-            IconSet::Ios | IconSet::Haze => PanelTokens::ios(),
+            IconSet::Haze => PanelTokens::haze(self.accent),
+            IconSet::Ios => PanelTokens::ios(),
         }
     }
 }
@@ -2602,7 +2837,7 @@ mod tests {
         assert_eq!(island.middle_max, tokens::BAR_ISLAND_MIDDLE_MAX);
         assert_eq!(island.app_gap, tokens::BAR_ISLAND_APP_GAP);
         assert_eq!(island.capacity, tokens::BAR_ISLAND_APP_CAPACITY);
-        for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
+        for theme in [Theme::Ios, Theme::Nthing] {
             assert_eq!(
                 ThemeTokens::for_theme(theme).islands(),
                 island,
@@ -2614,10 +2849,516 @@ mod tests {
             island,
             "Material paints its own tonal plates"
         );
+        assert_ne!(
+            ThemeTokens::for_theme(Theme::Haze).islands(),
+            island,
+            "Haze paints its own sheet plates"
+        );
         assert!(Theme::Ios.uses_islands());
         assert!(Theme::Material.uses_islands());
-        assert!(!Theme::Haze.uses_islands());
+        assert!(Theme::Haze.uses_islands());
         assert!(!Theme::Nthing.uses_islands());
+    }
+
+    #[test]
+    fn haze_island_tokens_match_the_spec() {
+        use crate::tokens;
+        let island = IslandTokens::haze(tokens::HAZE_ACCENT);
+        assert_eq!(island.plate, tokens::HAZE_PAGE);
+        assert_eq!(island.plate_radius, tokens::HAZE_ISLAND_RADIUS);
+        assert_eq!(island.plate_radius, 16.0);
+        assert_eq!(island.plate_height, tokens::HAZE_ISLAND_HEIGHT);
+        assert_eq!(island.plate_height, 52.0);
+        assert_eq!(island.middle_height, tokens::HAZE_ISLAND_MIDDLE_HEIGHT);
+        assert_eq!(island.middle_height, 52.0);
+        assert_eq!(island.pad, tokens::HAZE_ISLAND_PAD);
+        assert_eq!(island.pad, 8.0);
+        assert_eq!(island.margin, tokens::HAZE_ISLAND_MARGIN);
+        assert_eq!(island.margin, 8.0);
+        assert_eq!(island.space, tokens::HAZE_ISLAND_SPACE);
+        assert_eq!(island.space, 8.0);
+        assert_eq!(island.gap, tokens::HAZE_ISLAND_GAP);
+        assert_eq!(island.gap, 6.0);
+        assert_eq!(island.slot, tokens::HAZE_ISLAND_SLOT);
+        assert_eq!(island.slot, 40.0);
+        assert_eq!(island.slot_height, tokens::HAZE_ISLAND_SLOT_HEIGHT);
+        assert_eq!(island.slot_height, 40.0);
+        assert_eq!(island.slot_radius, tokens::HAZE_ISLAND_SLOT_RADIUS);
+        assert_eq!(island.slot_radius, 12.0);
+        assert_eq!(island.indicator_width, tokens::HAZE_ISLAND_INDICATOR_WIDTH);
+        assert_eq!(island.indicator_width, 14.0);
+        assert_eq!(
+            island.indicator_height,
+            tokens::HAZE_ISLAND_INDICATOR_HEIGHT
+        );
+        assert_eq!(island.indicator_height, 2.0);
+        assert_eq!(island.indicator, tokens::HAZE_ACCENT);
+        assert_eq!(island.indicator_ink, tokens::TEXT_PRIMARY);
+        assert_eq!(island.state_hover, tokens::HAZE_HOVER);
+        assert_eq!(island.state_focus, tokens::HAZE_TEAL);
+        assert_eq!(island.state_press, tokens::HAZE_TEAL_HOVER);
+        assert_eq!(island.state_drag, tokens::HAZE_HOVER);
+        assert_eq!(island.icon, tokens::HAZE_ISLAND_ICON);
+        assert_eq!(island.icon, 26.0);
+        assert_eq!(island.dot, tokens::HAZE_ISLAND_DOT);
+        assert_eq!(island.dot, 3.0);
+        assert_eq!(island.dot_inset, tokens::HAZE_ISLAND_DOT_INSET);
+        assert_eq!(island.dot_inset, 4.0);
+        assert_eq!(island.clock_width, tokens::HAZE_ISLAND_CLOCK_WIDTH);
+        assert_eq!(island.clock_width, 100.0);
+        assert_eq!(island.clock_text, tokens::HAZE_CLOCK_TEXT);
+        assert_eq!(island.date_text, tokens::HAZE_CAPTION_TEXT);
+        assert_eq!(island.tray_target, tokens::HAZE_ISLAND_TRAY_TARGET);
+        assert_eq!(island.tray_target, 32.0);
+        assert_eq!(island.tray_gap, tokens::HAZE_ISLAND_TRAY_GAP);
+        assert_eq!(island.tray_gap, 4.0);
+        assert_eq!(island.left_width, tokens::HAZE_ISLAND_LEFT_WIDTH);
+        assert_eq!(island.left_width, 282.0);
+        assert_eq!(island.right_width, tokens::HAZE_ISLAND_RIGHT_WIDTH);
+        assert_eq!(island.right_width, 300.0);
+        assert_eq!(
+            island.right_secondary_width,
+            tokens::HAZE_ISLAND_RIGHT_SECONDARY_WIDTH
+        );
+        assert_eq!(island.right_secondary_width, 156.0);
+        assert_eq!(island.middle_min, tokens::HAZE_ISLAND_MIDDLE_MIN);
+        assert_eq!(island.middle_min, 120.0);
+        assert_eq!(island.middle_max, tokens::HAZE_ISLAND_MIDDLE_MAX);
+        assert_eq!(island.middle_max, 560.0);
+        assert_eq!(island.app_gap, tokens::HAZE_ISLAND_APP_GAP);
+        assert_eq!(island.app_gap, 4.0);
+        assert_eq!(island.capacity, tokens::HAZE_ISLAND_CAPACITY);
+        assert_eq!(island.capacity, 10);
+        assert_eq!(tokens::HAZE_ISLAND_FULL_DISPLAY, 760.0);
+        assert_eq!(tokens::HAZE_ISLAND_NARROW_DISPLAY, 460.0);
+        assert_eq!(tokens::HAZE_ISLAND_SEARCH_WIDTH, 220.0);
+        assert_eq!(tokens::HAZE_ISLAND_SEARCH_HEIGHT, 40.0);
+        assert_eq!(tokens::HAZE_ISLAND_SEARCH_RADIUS, 12.0);
+        assert_eq!(tokens::HAZE_ISLAND_START_LOGO, 20.0);
+        assert_eq!(tokens::HAZE_ISLAND_TRAY_GLYPH, 20.0);
+        assert_eq!(
+            tokens::HAZE_ISLAND_PAD
+                + tokens::HAZE_ISLAND_SLOT
+                + tokens::HAZE_ISLAND_GAP
+                + tokens::HAZE_ISLAND_SEARCH_WIDTH
+                + tokens::HAZE_ISLAND_PAD,
+            island.left_width,
+            "the left plate is pad + Start + gap + field + pad"
+        );
+        assert_eq!(
+            tokens::HAZE_ISLAND_PAD
+                + 5.0 * tokens::HAZE_ISLAND_TRAY_TARGET
+                + 4.0 * tokens::HAZE_ISLAND_TRAY_GAP
+                + island.space
+                + island.clock_width
+                + tokens::HAZE_ISLAND_PAD,
+            island.right_width,
+            "the right plate is pad + five targets + clock + pad"
+        );
+        assert_eq!(
+            tokens::HAZE_ISLAND_PAD
+                + tokens::HAZE_ISLAND_TRAY_TARGET
+                + island.space
+                + island.clock_width
+                + tokens::HAZE_ISLAND_PAD,
+            island.right_secondary_width,
+            "the secondary plate keeps only the bell and the clock"
+        );
+
+        // Default Haze uses the bright reference cyan; a live accent rotates
+        // the underline and the focus ring through the same ThemeTokens value.
+        let plain = ThemeTokens::for_theme(Theme::Haze);
+        assert_eq!(plain.accent, tokens::HAZE_ACCENT);
+        assert_eq!(plain.accent.hex(), "#7fe2deff");
+        assert_eq!(tokens::HAZE_ACCENT_RGB, [0x7F, 0xE2, 0xDE]);
+        assert_eq!(plain.islands().indicator, tokens::HAZE_ACCENT);
+        let live = crate::srgb8(0xF2, 0xB4, 0x4C);
+        let tinted = ThemeTokens::for_accent(Theme::Haze, live, false);
+        assert_eq!(tinted.islands().indicator, tinted.accent);
+        assert_eq!(tinted.panel().focus_ring_color, Some(tinted.accent));
+    }
+
+    #[test]
+    fn haze_panel_tokens_match_the_spec() {
+        use crate::tokens;
+        let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
+        let panel = PanelTokens::haze(accent);
+        assert_eq!(panel.surface, tokens::HAZE_PAGE);
+        assert_eq!(panel.rim, tokens::PANEL_EDGE_WIDTH);
+        assert_eq!(panel.rim, 1.0);
+        assert!(panel.shadow);
+        assert_eq!(panel.style, PanelStyle::Sheet);
+        assert_eq!(panel.rim_style, RimStyle::BorderGradient);
+        assert_eq!(panel.body_top, tokens::HAZE_BODY_TOP);
+        assert_eq!(panel.body_bottom, tokens::HAZE_BODY_BOTTOM);
+        assert_eq!(panel.rim_top, tokens::PANEL_EDGE_TOP);
+        assert_eq!(panel.rim_bottom, tokens::PANEL_EDGE_BOTTOM);
+        assert_eq!(panel.drop_shadow, tokens::PANEL_DROP_SHADOW);
+        assert!(panel.crown);
+        assert!(panel.grain);
+        assert_eq!(panel.focus_ring_color, Some(accent));
+        assert_eq!(panel.panel_motion, PanelMotionKind::Rise);
+        assert_eq!(panel.state_hover, tokens::HAZE_HOVER);
+        assert_eq!(panel.state_focus, tokens::HAZE_TEAL);
+        assert_eq!(panel.state_press, tokens::HAZE_TEAL_HOVER);
+        assert_eq!(panel.radius, tokens::HAZE_PANEL_RADIUS);
+        assert_eq!(panel.radius, 16.0);
+        assert_eq!(panel.padding, tokens::HAZE_PANEL_PADDING);
+        assert_eq!(panel.padding, 16.0);
+        assert_eq!(panel.gap, tokens::HAZE_PANEL_GAP);
+        assert_eq!(panel.gap, 8.0);
+        assert_eq!(panel.header, tokens::HAZE_PANEL_HEADER);
+        assert_eq!(panel.header, 40.0);
+        assert_eq!(panel.section, tokens::HAZE_PANEL_SECTION);
+        assert_eq!(panel.section, 24.0);
+        assert_eq!(panel.row, tokens::HAZE_PANEL_ROW);
+        assert_eq!(panel.row, 40.0);
+        assert_eq!(panel.row_radius, tokens::HAZE_PANEL_ROW_RADIUS);
+        assert_eq!(panel.row_radius, 12.0);
+        assert_eq!(panel.row_icon, tokens::HAZE_PANEL_ROW_ICON);
+        assert_eq!(panel.row_icon, 24.0);
+        assert_eq!(panel.row_padding, tokens::HAZE_PANEL_ROW_PADDING);
+        assert_eq!(panel.row_padding, 8.0);
+        assert_eq!(panel.row_label_text, tokens::HAZE_PANEL_LABEL_TEXT);
+        assert_eq!(panel.row_label_text.size, 13.0);
+        assert_eq!(panel.row_label_text.weight, 650.0);
+        assert_eq!(panel.row_detail_text, tokens::HAZE_PANEL_BODY_TEXT);
+        assert_eq!(panel.row_detail_text.size, 12.0);
+        assert_eq!(panel.row_detail_text.weight, 600.0);
+        assert!(panel.row_dedup_detail);
+        assert_eq!(panel.list_gap, tokens::HAZE_PANEL_LIST_GAP);
+        assert_eq!(panel.list_gap, 8.0);
+        assert_eq!(panel.search_row, tokens::HAZE_PANEL_SEARCH_ROW);
+        assert_eq!(panel.search_row, 40.0);
+        assert_eq!(panel.field, tokens::HAZE_PANEL_FIELD);
+        assert_eq!(panel.field, 44.0);
+        assert_eq!(panel.field_radius, tokens::HAZE_PANEL_FIELD_RADIUS);
+        assert_eq!(panel.field_radius, 12.0);
+        assert_eq!(panel.field_fill, tokens::HAZE_RAISED);
+        assert_eq!(panel.field_icon, tokens::HAZE_PANEL_FIELD_ICON);
+        assert_eq!(panel.field_icon, 18.0);
+        assert_eq!(panel.field_gap, tokens::HAZE_PANEL_GAP);
+        assert_eq!(panel.menu_radius, tokens::HAZE_MENU_RADIUS);
+        assert_eq!(panel.menu_radius, 12.0);
+        assert_eq!(panel.menu_width, tokens::HAZE_JUMP_WIDTH);
+        assert_eq!(panel.menu_width, 220.0);
+        assert_eq!(panel.menu_item, tokens::HAZE_MENU_ITEM);
+        assert_eq!(panel.menu_item, 36.0);
+        assert_eq!(panel.tile, tokens::HAZE_PANEL_QS_TILE_H);
+        assert_eq!(panel.tile, 64.0);
+        assert!(panel.slider, "Haze sliders follow pointer drags");
+        assert_eq!(panel.focus_ring, tokens::HAZE_PANEL_FOCUS_RING);
+        assert_eq!(panel.focus_ring, 2.0);
+        assert_eq!(panel.start_width, tokens::HAZE_PANEL_START_WIDTH);
+        assert_eq!(panel.start_width, 560.0);
+        assert_eq!(panel.start_max_height, tokens::HAZE_PANEL_ROOM_MAX);
+        assert_eq!(panel.start_max_height, 676.0);
+        assert_eq!(panel.start_min_height, tokens::HAZE_PANEL_START_MIN_HEIGHT);
+        assert_eq!(panel.start_min_height, 388.0);
+        assert_eq!(panel.search_width, tokens::HAZE_PANEL_SEARCH_WIDTH);
+        assert_eq!(panel.search_width, 420.0);
+        assert_eq!(panel.search_height, tokens::HAZE_PANEL_SEARCH_MAX_HEIGHT);
+        assert_eq!(panel.search_height, 420.0);
+        assert_eq!(
+            panel.search_min_height,
+            tokens::HAZE_PANEL_SEARCH_MIN_HEIGHT
+        );
+        assert_eq!(panel.search_min_height, 160.0);
+        assert_eq!(panel.control_width, tokens::HAZE_PANEL_QS_WIDTH);
+        assert_eq!(panel.control_width, 380.0);
+        assert_eq!(panel.control_height, tokens::HAZE_PANEL_QS_HEIGHT);
+        assert_eq!(panel.control_height, 460.0);
+        assert_eq!(panel.notifications_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
+        assert_eq!(panel.notifications_width, 380.0);
+        assert_eq!(panel.calendar_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
+        assert_eq!(panel.calendar_width, 380.0);
+        assert_eq!(panel.calendar_height, tokens::HAZE_PANEL_CAL_BLOCK_HEIGHT);
+        assert_eq!(panel.calendar_height, 244.0);
+        assert_eq!(panel.overflow_width, tokens::HAZE_PANEL_OVERFLOW_WIDTH);
+        assert_eq!(panel.overflow_width, 360.0);
+        assert_eq!(panel.grid_cell, tokens::HAZE_PANEL_START_CELL_HEIGHT);
+        assert_eq!(panel.grid_cell, 80.0);
+        assert_eq!(panel.grid_cell_width, tokens::HAZE_PANEL_START_CELL_WIDTH);
+        assert!((panel.grid_cell_width - 81.333_33).abs() < 0.01);
+        assert_eq!(panel.grid_columns, 6);
+        assert_eq!(panel.grid_icon, tokens::HAZE_PANEL_START_ICON);
+        assert_eq!(panel.grid_icon, 40.0);
+        assert_eq!(panel.grid_gap, tokens::HAZE_PANEL_START_GRID_GAP);
+        assert_eq!(panel.grid_gap, 8.0);
+        assert_eq!(panel.grid_text, tokens::HAZE_CAPTION_TEXT);
+        assert_eq!(panel.grid_text_width, tokens::HAZE_PANEL_START_CELL_WIDTH);
+        assert_eq!(panel.recent_height, tokens::HAZE_PANEL_RECENT_HEIGHT);
+        assert_eq!(panel.recent_height, 48.0);
+        assert_eq!(panel.recent_icon, tokens::HAZE_PANEL_RECENT_ICON);
+        assert_eq!(panel.recent_columns, 2);
+        assert_eq!(panel.recent_rows_max, tokens::HAZE_PANEL_RECENT_ROWS_MAX);
+        assert_eq!(panel.footer, tokens::HAZE_PANEL_FOOTER);
+        assert_eq!(panel.footer, 48.0);
+        assert_eq!(panel.footer_target, tokens::HAZE_PANEL_FOOTER_TARGET);
+        assert_eq!(panel.footer_target, 28.0);
+        assert_eq!(panel.empty, tokens::HAZE_PANEL_EMPTY);
+        assert_eq!(panel.title_text, tokens::HAZE_PANEL_TITLE_TEXT);
+        assert_eq!(panel.title_text.size, 16.0);
+        assert_eq!(panel.title_text.weight, 650.0);
+        assert_eq!(panel.label_text, tokens::HAZE_PANEL_LABEL_TEXT);
+        assert_eq!(panel.detail_text, tokens::HAZE_PANEL_BODY_TEXT);
+        assert_eq!(panel.meta_text, tokens::HAZE_CAPTION_TEXT);
+        assert_eq!(panel.section_text, tokens::HAZE_CAPTION_TEXT);
+        assert_eq!(panel.field_text, tokens::HAZE_PANEL_LABEL_TEXT);
+        assert_eq!(panel.empty_text, tokens::HAZE_PANEL_BODY_TEXT);
+        assert!(panel.quote_query);
+        assert_eq!(panel.centre_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
+        assert_eq!(panel.notification_row, tokens::HAZE_PANEL_NOTIFICATION_ROW);
+        assert_eq!(panel.notification_row, 56.0);
+        assert_eq!(panel.notification_gap, tokens::HAZE_PANEL_NOTIFICATION_GAP);
+        assert_eq!(
+            panel.notification_slack,
+            tokens::HAZE_PANEL_NOTIFICATION_SLACK
+        );
+        assert_eq!(
+            panel.notification_row_padding,
+            tokens::HAZE_PANEL_NOTIFICATION_PADDING
+        );
+        assert_eq!(
+            panel.notification_min_height,
+            tokens::HAZE_PANEL_NOTIFICATIONS_MIN_HEIGHT
+        );
+        assert_eq!(
+            panel.notification_max_height,
+            tokens::HAZE_PANEL_NOTIFICATIONS_MAX_HEIGHT
+        );
+        assert!(!panel.notification_meta_line);
+        assert!(panel.notification_icon_plate);
+        assert_eq!(
+            panel.overflow_max_height,
+            tokens::HAZE_PANEL_OVERFLOW_MAX_HEIGHT
+        );
+        assert!(!panel.empty_note_stretched);
+        assert_eq!(panel.clear_height, tokens::HAZE_PANEL_CLEAR_HEIGHT);
+        assert_eq!(panel.clear_height, 32.0);
+        assert_eq!(panel.clear_radius, tokens::HAZE_PANEL_CLEAR_RADIUS);
+        assert_eq!(panel.clear_radius, 16.0);
+        assert_eq!(panel.clear_fill, tokens::HAZE_RAISED);
+        assert_eq!(panel.clear_text, tokens::HAZE_PANEL_LABEL_TEXT);
+        assert_eq!(panel.clear_ink, tokens::TEXT_PRIMARY);
+        assert!(panel.clear_motion);
+        assert_eq!(panel.chip_h, tokens::HAZE_PANEL_CHIP_HEIGHT);
+        assert_eq!(panel.chip_h, 20.0);
+        assert_eq!(panel.chip_r, tokens::HAZE_PANEL_CHIP_RADIUS);
+        assert_eq!(panel.chip_r, 10.0);
+        assert_eq!(panel.chip_fill, tokens::HAZE_TEAL);
+        assert_eq!(panel.chip_ink, tokens::TEXT_PRIMARY);
+        assert_eq!(panel.menu_surface, tokens::HAZE_PAGE);
+        assert_eq!(panel.disabled_alpha, tokens::HAZE_PANEL_DISABLED_ALPHA);
+        assert_eq!(panel.disabled_alpha, 0.38);
+        assert_eq!(panel.panel_travel, tokens::HAZE_PANEL_TRAVEL);
+        assert_eq!(panel.panel_travel, 8.0);
+        assert_eq!(panel.enter_motion, tokens::HAZE_PANEL_ENTER);
+        assert_eq!(panel.exit_motion, tokens::HAZE_PANEL_EXIT);
+        assert_eq!(
+            tokens::HAZE_PANEL_ENTER,
+            Curve::tween(0.20, rune::Easing::cubic(0.2, 0.0, 0.0, 1.0))
+        );
+        assert_eq!(
+            tokens::HAZE_PANEL_EXIT,
+            Curve::tween(0.14, rune::Easing::cubic(0.4, 0.0, 1.0, 1.0))
+        );
+        assert_eq!(panel.start_plan, StartPlanKind::CapToRoom);
+        assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
+        assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
+
+        assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.tile_h, tokens::HAZE_PANEL_QS_TILE_H);
+        assert_eq!(panel.quick.tile_h, 64.0);
+        assert_eq!(panel.quick.tile_icon, 20.0);
+        assert_eq!(panel.quick.tile_gap, 8.0);
+        assert_eq!(panel.quick.toggle_rows, 40.0);
+        assert_eq!(panel.quick.toggle_count, 9);
+        assert_eq!(panel.quick.toggle_slot, 36.0);
+        assert_eq!(panel.quick.toggle_circle, 32.0);
+        assert_eq!(panel.quick.toggle_glyph, 18.0);
+        assert_eq!(panel.quick.status_row, 28.0);
+        assert_eq!(panel.quick.tile_radius, 16.0);
+        assert_eq!(panel.quick.tile_padding, 12.0);
+        assert_eq!(panel.quick.tile_glyph, 20.0);
+        assert_eq!(panel.quick.tile_circle, 0.0);
+        assert_eq!(panel.quick.tile_on_fill, Some(tokens::HAZE_TEAL));
+        assert_eq!(panel.quick.tile_on_ink, Some(tokens::TEXT_PRIMARY));
+        assert_eq!(panel.quick.tile_off_fill, tokens::HAZE_RAISED);
+        assert_eq!(panel.quick.tile_disabled_fill, tokens::HAZE_RAISED);
+        assert_eq!(panel.quick.tile_disabled_ink, tokens::TEXT_SECONDARY);
+        assert_eq!(panel.quick.tile_hover_on, tokens::HAZE_TEAL_HOVER);
+        assert_eq!(panel.quick.tile_hover_off, tokens::HAZE_HOVER);
+        assert!(panel.quick.tile_disable_unavailable);
+        assert!(panel.quick.tile_detail_secondary);
+        assert!(!panel.quick.tile_wifi_state_glyph);
+        assert_eq!(panel.quick.slider_row, 68.0);
+        assert_eq!(panel.quick.battery_row, 40.0);
+        assert_eq!(panel.quick.power_row, 0.0);
+        assert_eq!(panel.quick.battery_fill, tokens::HAZE_RAISED);
+        assert_eq!(panel.quick.battery_charging_ink, accent);
+        assert_eq!(
+            panel.quick.battery_unavailable_icon_ink,
+            tokens::TEXT_SECONDARY
+        );
+        assert_eq!(
+            panel.quick.battery_unavailable_text_ink,
+            tokens::TEXT_SECONDARY
+        );
+        assert_eq!(panel.quick.battery_text, tokens::HAZE_PANEL_BODY_TEXT);
+
+        assert_eq!(panel.media.card_h, tokens::HAZE_PANEL_QS_MEDIA_H);
+        assert_eq!(panel.media.card_h, 72.0);
+        assert_eq!(panel.media.art, tokens::HAZE_PANEL_QS_MEDIA_ART);
+        assert_eq!(panel.media.art, 48.0);
+        assert_eq!(panel.media.art_r, 8.0);
+        assert_eq!(panel.media.action, 28.0);
+        assert_eq!(panel.media.play, 36.0);
+        assert_eq!(panel.media.progress, 2.0);
+        assert_eq!(panel.media.surface, tokens::HAZE_RAISED);
+
+        assert_eq!(panel.calendar.header, 24.0);
+        assert_eq!(panel.calendar.weekday, 16.0);
+        assert_eq!(panel.calendar.weeks, 6);
+        assert_eq!(panel.calendar.cell_h, 28.0);
+        assert_eq!(panel.calendar.cell_r, 12.0);
+        assert_eq!(panel.calendar.today, 24.0);
+        assert_eq!(panel.calendar.nav, 24.0);
+        assert_eq!(panel.calendar.event, 32.0);
+        assert_eq!(panel.calendar.gap, 4.0);
+        assert_eq!(panel.calendar.week_row, 36.0);
+        assert_eq!(panel.calendar.today_row, 72.0);
+        assert_eq!(panel.calendar.active_fill, tokens::HAZE_TEAL);
+        assert_eq!(panel.calendar.active_ink, Some(tokens::TEXT_PRIMARY));
+        assert_eq!(panel.calendar.day_text, tokens::HAZE_VALUE_TEXT);
+        assert_eq!(panel.calendar.today_fill, tokens::HAZE_RAISED);
+
+        let jump = MenuTokens::jump_haze();
+        assert_eq!(jump.width, tokens::HAZE_JUMP_WIDTH);
+        assert_eq!(jump.width, 220.0);
+        assert_eq!(jump.radius, tokens::HAZE_MENU_RADIUS);
+        assert_eq!(jump.radius, 12.0);
+        assert_eq!(jump.padding, tokens::HAZE_MENU_PADDING);
+        assert_eq!(jump.padding, 8.0);
+        assert_eq!(jump.header, tokens::HAZE_JUMP_HEADER);
+        assert_eq!(jump.header, 40.0);
+        assert_eq!(jump.item, tokens::HAZE_MENU_ITEM);
+        assert_eq!(jump.item, 36.0);
+        assert_eq!(jump.item_radius, tokens::HAZE_PANEL_ROW_RADIUS);
+        assert_eq!(jump.surface, Some(tokens::HAZE_PAGE));
+        assert!(!jump.separators);
+        assert!(jump.animated);
+        assert_eq!(jump.enter_motion, tokens::HAZE_PANEL_ENTER);
+        assert_eq!(jump.exit_motion, tokens::HAZE_PANEL_EXIT);
+        assert!(!jump.exit_instant);
+        assert_eq!(panel.jump, jump);
+
+        let bar_menu = MenuTokens::bar_haze();
+        assert_eq!(bar_menu.width, tokens::HAZE_BAR_MENU_WIDTH);
+        assert_eq!(bar_menu.width, 188.0);
+        assert_eq!(bar_menu.radius, tokens::HAZE_MENU_RADIUS);
+        assert_eq!(bar_menu.item, tokens::HAZE_MENU_ITEM);
+        assert_eq!(bar_menu.item, 36.0);
+        assert_eq!(bar_menu.surface, Some(tokens::HAZE_PAGE));
+        assert!(!bar_menu.separators);
+        assert_eq!(panel.bar_menu, bar_menu);
+
+        let preview = PreviewTokens::haze();
+        assert_eq!(preview.width, tokens::HAZE_PREVIEW_WIDTH);
+        assert_eq!(preview.width, 260.0);
+        assert_eq!(preview.radius, tokens::HAZE_PANEL_RADIUS);
+        assert_eq!(preview.radius, 16.0);
+        assert_eq!(preview.padding, tokens::HAZE_PANEL_PADDING);
+        assert_eq!(preview.row, tokens::HAZE_PREVIEW_ROW);
+        assert_eq!(preview.row, 40.0);
+        assert_eq!(preview.surface, Some(tokens::HAZE_PAGE));
+        assert!(preview.caret);
+        assert!(preview.animated);
+        assert_eq!(preview.enter_motion, tokens::HAZE_PANEL_ENTER);
+        assert_eq!(preview.exit_motion, tokens::HAZE_PANEL_EXIT);
+        assert_eq!(panel.preview, preview);
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Haze).panel(),
+            PanelTokens::haze(tokens::HAZE_ACCENT)
+        );
+    }
+
+    #[test]
+    fn haze_sheet_sums_and_contrast_fit_the_rooms() {
+        use crate::tokens;
+        let panel = PanelTokens::haze(tokens::HAZE_ACCENT);
+        let close = |got: f32, want: f32, what: &str| {
+            assert!((got - want).abs() <= 0.02, "{what}: got {got}, want {want}");
+        };
+        assert_eq!(tokens::HAZE_PANEL_ROOM, 472.0);
+        assert_eq!(tokens::HAZE_PANEL_ROOM_MAX, 676.0);
+        assert_eq!(tokens::HAZE_PANEL_QS_HEIGHT, 460.0);
+        assert_eq!(tokens::HAZE_PANEL_QS_ROW_STACK, 460.0);
+        assert!(panel.control_height <= tokens::HAZE_PANEL_ROOM);
+        assert_eq!(tokens::HAZE_PANEL_CAL_BLOCK_HEIGHT, 244.0);
+        close(
+            tokens::HAZE_PANEL_CAL_HEADER
+                + tokens::HAZE_PANEL_CAL_WEEKDAY
+                + tokens::HAZE_PANEL_CAL_WEEKS as f32 * tokens::HAZE_PANEL_CAL_CELL_H
+                + tokens::HAZE_PANEL_CAL_EVENT
+                + tokens::HAZE_PANEL_CAL_GAP,
+            tokens::HAZE_PANEL_CAL_BLOCK_HEIGHT,
+            "the Haze six-week calendar block",
+        );
+        close(
+            tokens::HAZE_PANEL_START_CELL_WIDTH * 6.0 + tokens::HAZE_PANEL_START_GRID_GAP * 5.0,
+            tokens::HAZE_PANEL_START_WIDTH - tokens::HAZE_PANEL_PADDING * 2.0,
+            "six Haze Start columns fill the 528 pt inner width",
+        );
+        const {
+            assert!(tokens::HAZE_PANEL_START_MIN_HEIGHT <= tokens::HAZE_PANEL_ROOM);
+        }
+        assert_eq!(tokens::HAZE_PANEL_START_MIN_HEIGHT, 388.0);
+        assert!(panel.start_max_height >= panel.start_min_height);
+        assert!(panel.start_max_height <= tokens::HAZE_PANEL_ROOM_MAX);
+        assert_eq!(
+            panel.grid_columns(panel.start_width - panel.padding * 2.0),
+            6
+        );
+        close(panel.grid_cell_width, 81.333_33, "Haze grid cell width");
+        assert_eq!(tokens::HAZE_ACRYLIC_BODY.a, 0.35);
+        assert_eq!(tokens::HAZE_ACRYLIC_TOP.a, 0.35);
+        assert_eq!(tokens::HAZE_ACRYLIC_BODY.r, tokens::HAZE_PAGE.r);
+        assert_eq!(tokens::HAZE_ACRYLIC_TOP.r, tokens::HAZE_BODY_TOP.r);
+        assert_eq!(tokens::HAZE_ACRYLIC_ALPHA, 0.35);
+        assert_eq!(tokens::HAZE_ISLAND_RADIUS, 16.0);
+        assert_eq!(tokens::HAZE_PANEL_ROW_RADIUS, 12.0);
+        assert_eq!(tokens::HAZE_PANEL_FIELD_RADIUS, 12.0);
+        assert_eq!(tokens::HAZE_MENU_RADIUS, 12.0);
+        assert_eq!(tokens::HAZE_PANEL_RADIUS, 16.0);
+
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        for (ink, fill, name) in [
+            (tokens::TEXT_PRIMARY, tokens::HAZE_PAGE, "primary on page"),
+            (
+                tokens::TEXT_PRIMARY,
+                tokens::HAZE_RAISED,
+                "primary on raised",
+            ),
+            (tokens::TEXT_PRIMARY, tokens::HAZE_TEAL, "primary on teal"),
+            (
+                tokens::TEXT_SECONDARY,
+                tokens::HAZE_PAGE,
+                "secondary on page",
+            ),
+        ] {
+            let got = ratio(ink, fill);
+            assert!(got >= 4.5, "Haze {name} contrast is {got:.2}:1");
+        }
+        let chip = ratio(panel.chip_ink, panel.chip_fill);
+        assert!(chip >= 4.5, "Haze chip ink contrast is {chip:.2}:1");
     }
 
     #[test]
@@ -2944,17 +3685,20 @@ mod tests {
             tokens::TEXT_PRIMARY
         );
         assert_eq!(panel.quick.battery_text, tokens::BAR_PANEL_TITLE_TEXT);
-        for theme in [Theme::Ios, Theme::Haze] {
-            assert_eq!(
-                ThemeTokens::for_theme(theme).panel(),
-                panel,
-                "{theme:?} keeps the measured iOS glass panel"
-            );
-        }
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Ios).panel(),
+            panel,
+            "iOS keeps the measured iOS glass panel"
+        );
         assert_ne!(
             ThemeTokens::for_theme(Theme::Material).panel(),
             panel,
             "Material paints its own tonal panel"
+        );
+        assert_ne!(
+            ThemeTokens::for_theme(Theme::Haze).panel(),
+            panel,
+            "Haze paints its own sheet panel"
         );
         assert_ne!(
             ThemeTokens::for_theme(Theme::Nthing).panel(),
@@ -3614,10 +4358,10 @@ mod tests {
         assert_ne!(ThemeTokens::for_theme(Theme::Ios).panel(), panel);
         assert_ne!(ThemeTokens::for_theme(Theme::Haze).panel(), panel);
         assert_ne!(ThemeTokens::for_theme(Theme::Material).panel(), panel);
-        assert_eq!(
+        assert_ne!(
             ThemeTokens::for_theme(Theme::Haze).panel(),
             PanelTokens::ios(),
-            "Haze keeps the iOS panel until H1"
+            "Haze paints its own sheet panel"
         );
     }
 

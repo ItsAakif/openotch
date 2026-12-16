@@ -90,6 +90,10 @@ pub(super) fn panel_shell(
             shell
         }
         RimStyle::BorderGradient => {
+            // The outer element paints the rim and keeps its drop shadow
+            // unclipped; clipping this element would also clip its own outer
+            // shadow. The grain sits in its own rounded clip layer under the
+            // body, and the padded body stays inside the corner radius.
             let mut shell = col()
                 .absolute(rect.x, rect.y)
                 .w(rect.width)
@@ -98,7 +102,6 @@ pub(super) fn panel_shell(
                 .fill(panel.surface)
                 .gradient(panel.body_top, panel.body_bottom)
                 .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
-                .clip_rounded(panel.radius)
                 .padding(panel.padding)
                 .gap(panel.gap)
                 .key(key)
@@ -111,12 +114,18 @@ pub(super) fn panel_shell(
                 shell = shell.box_shadow(panel.drop_shadow);
             }
             if panel.grain {
-                shell = shell.child(grain::grain_layer().pin(
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                ));
+                shell = shell.child(
+                    el().absolute(0.0, 0.0)
+                        .w(rect.width)
+                        .h(rect.height)
+                        .clip_rounded(panel.radius)
+                        .child(grain::grain_layer().pin(
+                            Some(0.0),
+                            Some(0.0),
+                            Some(0.0),
+                            Some(0.0),
+                        )),
+                );
             }
             shell.child(body)
         }
