@@ -368,7 +368,10 @@ fn bell(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) ->
         state.tray.notifications_label(),
         icon(&icons_haze::BELL, tokens::HAZE_ISLAND_TRAY_GLYPH).color(ink(bar, available)),
     )
-    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Notifications, rect));
+    .on_press_tx(move |s: &mut BarState, tx| {
+        open_panel(s, FlyoutKind::Notifications, rect);
+        tx.focus_when_shown("centre-notification-list", false);
+    });
     if unread > 0 {
         let badge = if unread > 99 {
             String::from("99+")
@@ -456,7 +459,10 @@ fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .focus_fill(island.state_focus)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Calendar, rect))
+        .on_press_tx(move |s: &mut BarState, tx| {
+            open_panel(s, FlyoutKind::Calendar, rect);
+            tx.focus_when_shown("centre-calendar-grid", false);
+        })
         .child(
             text(state.clock_ampm.clone())
                 .font(island.clock_text)

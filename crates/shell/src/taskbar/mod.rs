@@ -39,6 +39,8 @@ mod flyout_tests;
 pub mod geometry;
 #[cfg(test)]
 mod geometry_tests;
+#[cfg(test)]
+mod haze_panel_tests;
 pub mod islands;
 #[cfg(test)]
 mod islands_tests;

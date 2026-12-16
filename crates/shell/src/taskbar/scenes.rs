@@ -22,6 +22,7 @@ use super::{
     TaskbarLayout, view,
 };
 
+mod haze;
 mod nthing;
 
 use nthing::{NthingScene, nthing_scene};
@@ -244,6 +245,44 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-haze-islands-secondary", |state| {
                 islands_scene(state, IslandsScene::Secondary, Theme::Haze)
             }),
+            ("taskbar-haze-islands-start", haze::start),
+            (
+                "taskbar-haze-islands-start-pinned-many",
+                haze::start_pinned_many,
+            ),
+            ("taskbar-haze-islands-start-all", haze::start_all),
+            (
+                "taskbar-haze-islands-start-recommended-many",
+                haze::start_recommended_many,
+            ),
+            ("taskbar-haze-islands-start-focus", haze::start_focus),
+            ("taskbar-haze-islands-search", haze::search),
+            ("taskbar-haze-islands-search-empty", haze::search_empty),
+            ("taskbar-haze-islands-power-menu", haze::power_menu),
+            ("taskbar-haze-islands-menu", haze::menu),
+            ("taskbar-haze-islands-preview", haze::preview),
+            ("taskbar-haze-islands-overflow", haze::overflow),
+            ("taskbar-haze-islands-control", haze::control),
+            ("taskbar-haze-islands-control-media", haze::control_media),
+            ("taskbar-haze-islands-control-mixed", haze::control_mixed),
+            (
+                "taskbar-haze-islands-control-unavailable",
+                haze::control_unavailable,
+            ),
+            ("taskbar-haze-islands-notifications", haze::notifications),
+            ("taskbar-haze-islands-calendar", haze::calendar),
+            (
+                "taskbar-haze-islands-notifications-many",
+                haze::notifications_many,
+            ),
+            (
+                "taskbar-haze-islands-notifications-empty",
+                haze::notifications_empty,
+            ),
+            (
+                "taskbar-haze-islands-notifications-denied",
+                haze::notifications_denied,
+            ),
         ],
         fonts: fonts::FONTS,
         families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
@@ -379,7 +418,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
     match kind {
         IslandsScene::Rest => {}
         IslandsScene::Start => {
-            if theme == Theme::Ios {
+            if matches!(theme, Theme::Ios | Theme::Haze) {
                 state.catalog = BarCatalog::fixture();
             }
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
@@ -429,7 +468,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.start_focus = Some(StartFocus::Pinned(1));
         }
         IslandsScene::Search => {
-            if theme == Theme::Ios {
+            if matches!(theme, Theme::Ios | Theme::Haze) {
                 state.catalog = BarCatalog::fixture();
             }
             state.set_search_text("note");
@@ -483,7 +522,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
-            if theme == Theme::Ios {
+            if matches!(theme, Theme::Ios | Theme::Haze) {
                 state.tray.notifications_tx = Some(notifications_sender());
             }
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
@@ -502,7 +541,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
         }
         IslandsScene::Calendar => {
-            if theme == Theme::Ios {
+            if matches!(theme, Theme::Ios | Theme::Haze) {
                 state.tray.notifications_tx = Some(notifications_sender());
             }
             state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
@@ -838,8 +877,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            37,
-            "the island spec carries the iOS, Material and Haze sets"
+            57,
+            "the island spec carries the 23 iOS, 11 Material and 23 Haze scenes"
         );
     }
 

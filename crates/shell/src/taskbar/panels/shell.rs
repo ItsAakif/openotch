@@ -206,18 +206,28 @@ pub(crate) fn popover_surface(
                 )
         }
         RimStyle::BorderGradient => {
-            let surface = col()
-                .radius(radius)
-                .fill(fill)
-                .gradient(panel.body_top, panel.body_bottom)
-                .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
-                .hit();
-            let surface = if clip == PopoverClip::Rounded {
-                surface.clip_rounded(radius)
+            // Haze popovers are flat opaque page cut-outs, never the sheet
+            // gradient: the page fill, the 1 pt bone hairline and the panel
+            // contact shadow. A rounded card keeps its inner clip so the
+            // outer contact shadow stays unclipped.
+            let mut card = col().radius(radius).fill(fill).hit();
+            if panel.shadow {
+                card = card.box_shadow(panel.drop_shadow);
+            }
+            if clip == PopoverClip::Rounded {
+                card.child(
+                    col()
+                        .w_full()
+                        .h_full()
+                        .radius(radius)
+                        .fill(fill)
+                        .border(panel.rim, tokens::HAZE_BORDER)
+                        .clip_rounded(radius)
+                        .child(body),
+                )
             } else {
-                surface
-            };
-            surface.child(body)
+                card.border(panel.rim, tokens::HAZE_BORDER).child(body)
+            }
         }
         RimStyle::Solid => {
             let surface = col()
@@ -256,7 +266,7 @@ pub(super) fn popover_outline(panel: &PanelTokens, bar: &BarTokens, body: El) ->
             }
         }
         RimStyle::BorderGradient => {
-            let outline = body.border_gradient(panel.rim, panel.rim_top, panel.rim_bottom);
+            let outline = body.border(panel.rim, tokens::HAZE_BORDER);
             if panel.shadow {
                 outline.box_shadow(panel.drop_shadow)
             } else {

@@ -2313,13 +2313,13 @@ impl PanelTokens {
             notifications_title: "Notifications",
             clear_label: "Clear all",
             search_empty_note: "No apps are open on this display",
-            notification_header: tokens::HAZE_PANEL_HEADER,
+            notification_header: tokens::HAZE_PANEL_SECTION,
             notification_header_text: tokens::HAZE_PANEL_TITLE_TEXT,
             notification_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
             notification_section_gap: tokens::HAZE_PANEL_CAL_GAP,
             clear_gap: tokens::HAZE_PANEL_CAL_GAP,
             section: tokens::HAZE_PANEL_SECTION,
-            more_height: tokens::HAZE_PANEL_SECTION,
+            more_height: tokens::HAZE_PANEL_MORE_HEIGHT,
             row: tokens::HAZE_PANEL_ROW,
             row_radius: tokens::HAZE_PANEL_ROW_RADIUS,
             row_icon: tokens::HAZE_PANEL_ROW_ICON,
@@ -2361,7 +2361,7 @@ impl PanelTokens {
             recent_height: tokens::HAZE_PANEL_RECENT_HEIGHT,
             recent_icon: tokens::HAZE_PANEL_RECENT_ICON,
             recent_col_gap: tokens::HAZE_PANEL_GAP,
-            recent_row_gap: tokens::BAR_LABEL_GAP,
+            recent_row_gap: tokens::HAZE_PANEL_GAP,
             footer: tokens::HAZE_PANEL_FOOTER,
             start_footer: tokens::HAZE_PANEL_FOOTER,
             empty: tokens::HAZE_PANEL_EMPTY,
@@ -2373,7 +2373,7 @@ impl PanelTokens {
             field_text: tokens::HAZE_PANEL_LABEL_TEXT,
             empty_text: tokens::HAZE_PANEL_BODY_TEXT,
             quote_query: true,
-            centre_layout: CentreLayout::Legacy,
+            centre_layout: CentreLayout::Combined,
             centre_width: tokens::HAZE_PANEL_CENTRE_WIDTH,
             notification_row: tokens::HAZE_PANEL_NOTIFICATION_ROW,
             notification_gap: tokens::HAZE_PANEL_NOTIFICATION_GAP,
@@ -2395,8 +2395,8 @@ impl PanelTokens {
             clear_ink: tokens::TEXT_PRIMARY,
             clear_motion: true,
             footer_target: tokens::HAZE_PANEL_FOOTER_TARGET,
-            footer_gear: false,
-            avatar_initial: false,
+            footer_gear: true,
+            avatar_initial: true,
             chip_label: "New",
             chip_h: tokens::HAZE_PANEL_CHIP_HEIGHT,
             chip_r: tokens::HAZE_PANEL_CHIP_RADIUS,
@@ -2416,18 +2416,18 @@ impl PanelTokens {
             fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
             recent_columns: tokens::HAZE_PANEL_RECENT_COLUMNS,
             recent_rows_max: tokens::HAZE_PANEL_RECENT_ROWS_MAX,
-            start_plan: StartPlanKind::CapToRoom,
+            start_plan: StartPlanKind::FillRoom,
             calendar: CalendarTokens {
-                month_text: tokens::HAZE_PANEL_TITLE_TEXT,
+                month_text: tokens::HAZE_PANEL_CAL_MONTH_TEXT,
                 month_upper: false,
-                weekday_text: tokens::HAZE_CAPTION_TEXT,
-                cell_text: tokens::HAZE_CAPTION_TEXT,
-                today_text: tokens::HAZE_CAPTION_TEXT,
+                weekday_text: tokens::HAZE_PANEL_CAL_CELL_TEXT,
+                cell_text: tokens::HAZE_PANEL_CAL_CELL_TEXT,
+                today_text: tokens::HAZE_PANEL_CAL_CELL_TEXT,
                 selected_ring: tokens::HAZE_PANEL_FOCUS_RING,
-                selected_ring_ink: tokens::TRANSPARENT,
+                selected_ring_ink: accent,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
-                today_disc_fill: Some(tokens::HAZE_TEAL),
-                today_disc_ink: tokens::TEXT_PRIMARY,
+                today_disc_fill: Some(tokens::HAZE_ACCENT),
+                today_disc_ink: tokens::HAZE_PAGE,
                 header: tokens::HAZE_PANEL_CAL_HEADER,
                 weekday: tokens::HAZE_PANEL_CAL_WEEKDAY,
                 weeks: tokens::HAZE_PANEL_CAL_WEEKS,
@@ -2443,7 +2443,7 @@ impl PanelTokens {
                 week_radius: tokens::HAZE_PANEL_CAL_TODAY / 2.0,
                 active_fill: tokens::HAZE_TEAL,
                 active_ink: Some(tokens::TEXT_PRIMARY),
-                day_text: tokens::HAZE_VALUE_TEXT,
+                day_text: tokens::HAZE_PANEL_CAL_CELL_TEXT,
                 today_fill: tokens::HAZE_RAISED,
                 today_padding: tokens::HAZE_PANEL_TODAY_PADDING,
             },
@@ -2488,7 +2488,7 @@ impl PanelTokens {
                 time_text: tokens::HAZE_CAPTION_TEXT,
                 battery_charging_live_accent: false,
                 slider_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
-                status_glyph: tokens::HAZE_GEAR_GLYPH,
+                status_glyph: tokens::HAZE_JUMP_GLYPH,
                 tile_radius: tokens::HAZE_PANEL_QS_TILE_RADIUS,
                 tile_padding: tokens::HAZE_PANEL_QS_TILE_PADDING,
                 tile_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
@@ -3708,11 +3708,12 @@ mod tests {
         assert_eq!(panel.footer_target, 28.0);
         assert_eq!(panel.start_footer, tokens::HAZE_PANEL_FOOTER);
         assert_eq!(panel.start_footer, panel.footer);
-        assert_eq!(panel.more_height, tokens::HAZE_PANEL_SECTION);
+        assert_eq!(panel.more_height, tokens::HAZE_PANEL_MORE_HEIGHT);
+        assert_eq!(panel.more_height, 20.0);
         assert_eq!(panel.recent_col_gap, tokens::HAZE_PANEL_GAP);
-        assert_eq!(panel.recent_row_gap, tokens::BAR_LABEL_GAP);
-        assert!(!panel.footer_gear);
-        assert!(!panel.avatar_initial);
+        assert_eq!(panel.recent_row_gap, tokens::HAZE_PANEL_GAP);
+        assert!(panel.footer_gear);
+        assert!(panel.avatar_initial);
         assert_eq!(panel.power_menu, PowerMenuTokens::haze());
         assert_eq!(panel.empty, tokens::HAZE_PANEL_EMPTY);
         assert_eq!(panel.title_text, tokens::HAZE_PANEL_TITLE_TEXT);
@@ -3726,9 +3727,16 @@ mod tests {
         assert_eq!(panel.empty_text, tokens::HAZE_PANEL_BODY_TEXT);
         assert!(panel.quote_query);
         assert_eq!(panel.centre_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
+        assert_eq!(panel.notification_header, tokens::HAZE_PANEL_SECTION);
+        assert_eq!(panel.notification_header, 24.0);
+        assert_eq!(
+            panel.notification_header_text,
+            tokens::HAZE_PANEL_TITLE_TEXT
+        );
         assert_eq!(panel.notification_row, tokens::HAZE_PANEL_NOTIFICATION_ROW);
         assert_eq!(panel.notification_row, 56.0);
         assert_eq!(panel.notification_gap, tokens::HAZE_PANEL_NOTIFICATION_GAP);
+        assert_eq!(panel.notification_gap, 4.0);
         assert_eq!(
             panel.notification_slack,
             tokens::HAZE_PANEL_NOTIFICATION_SLACK
@@ -3781,7 +3789,7 @@ mod tests {
             tokens::HAZE_PANEL_EXIT,
             Curve::tween(0.14, rune::Easing::cubic(0.4, 0.0, 1.0, 1.0))
         );
-        assert_eq!(panel.start_plan, StartPlanKind::CapToRoom);
+        assert_eq!(panel.start_plan, StartPlanKind::FillRoom);
         assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
         assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
 
@@ -3789,6 +3797,8 @@ mod tests {
         assert_eq!(panel.quick.tile_h, tokens::HAZE_PANEL_QS_TILE_H);
         assert_eq!(panel.quick.tile_h, 64.0);
         assert_eq!(panel.quick.tile_icon, 20.0);
+        assert_eq!(panel.quick.status_glyph, tokens::HAZE_JUMP_GLYPH);
+        assert_eq!(panel.quick.status_glyph, 16.0);
         assert_eq!(panel.quick.tile_gap, 8.0);
         assert_eq!(panel.quick.toggle_rows, 40.0);
         assert_eq!(panel.quick.toggle_count, 9);
@@ -3877,9 +3887,24 @@ mod tests {
         assert_eq!(panel.calendar.gap, 4.0);
         assert_eq!(panel.calendar.week_row, 36.0);
         assert_eq!(panel.calendar.today_row, 72.0);
+        assert_eq!(panel.calendar.month_text, tokens::HAZE_PANEL_CAL_MONTH_TEXT);
+        assert_eq!(panel.calendar.month_text.size, 15.0);
+        assert_eq!(panel.calendar.month_text.weight, 650.0);
+        assert_eq!(
+            panel.calendar.weekday_text,
+            tokens::HAZE_PANEL_CAL_CELL_TEXT
+        );
+        assert_eq!(panel.calendar.cell_text, tokens::HAZE_PANEL_CAL_CELL_TEXT);
+        assert_eq!(panel.calendar.cell_text.size, 12.0);
+        assert_eq!(panel.calendar.cell_text.weight, 500.0);
+        assert_eq!(panel.calendar.today_text, tokens::HAZE_PANEL_CAL_CELL_TEXT);
+        assert_eq!(panel.calendar.selected_ring, 2.0);
+        assert_eq!(panel.calendar.selected_ring_ink, accent);
+        assert_eq!(panel.calendar.today_disc_fill, Some(tokens::HAZE_ACCENT));
+        assert_eq!(panel.calendar.today_disc_ink, tokens::HAZE_PAGE);
         assert_eq!(panel.calendar.active_fill, tokens::HAZE_TEAL);
         assert_eq!(panel.calendar.active_ink, Some(tokens::TEXT_PRIMARY));
-        assert_eq!(panel.calendar.day_text, tokens::HAZE_VALUE_TEXT);
+        assert_eq!(panel.calendar.day_text, tokens::HAZE_PANEL_CAL_CELL_TEXT);
         assert_eq!(panel.calendar.today_fill, tokens::HAZE_RAISED);
 
         let jump = MenuTokens::jump_haze();

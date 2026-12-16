@@ -1718,6 +1718,9 @@ pub const HAZE_PANEL_RECENT_HEIGHT: f32 = 48.0;
 pub const HAZE_PANEL_RECENT_ICON: f32 = 28.0;
 /// Most recommended rows Haze Start plans to keep: 3.
 pub const HAZE_PANEL_RECENT_ROWS_MAX: usize = 3;
+/// Height of a Haze "N more" line: 20 pt, so the pinned and recent
+/// caps can report hidden apps inside the 472 pt Start room.
+pub const HAZE_PANEL_MORE_HEIGHT: f32 = 20.0;
 /// Height of the Haze Start footer: 48 pt.
 pub const HAZE_PANEL_FOOTER: f32 = 48.0;
 /// Hit target of the Haze Start footer gear and power controls: 28 pt.
@@ -1787,8 +1790,8 @@ pub const HAZE_PANEL_NOTIFICATIONS_MIN_HEIGHT: f32 = 168.0;
 pub const HAZE_PANEL_NOTIFICATIONS_MAX_HEIGHT: f32 = 420.0;
 /// Height of one Haze notification row: 56 pt.
 pub const HAZE_PANEL_NOTIFICATION_ROW: f32 = 56.0;
-/// Gap between two Haze notification rows: 8 pt.
-pub const HAZE_PANEL_NOTIFICATION_GAP: f32 = 8.0;
+/// Gap between two Haze notification rows: 4 pt.
+pub const HAZE_PANEL_NOTIFICATION_GAP: f32 = 4.0;
 /// Extra breathing room below the Haze notification rows: 8 pt.
 pub const HAZE_PANEL_NOTIFICATION_SLACK: f32 = 8.0;
 /// Horizontal padding inside a Haze notification row: 8 pt.
@@ -1859,6 +1862,10 @@ pub const HAZE_PANEL_TITLE_TEXT: TextStyle = TextStyle::new(16.0, 650.0);
 pub const HAZE_PANEL_LABEL_TEXT: TextStyle = TextStyle::new(13.0, 650.0);
 /// Haze sheet body and detail line: 12 pt / 600.
 pub const HAZE_PANEL_BODY_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+/// Haze calendar month title: 15 pt / 650.
+pub const HAZE_PANEL_CAL_MONTH_TEXT: TextStyle = TextStyle::new(15.0, 650.0);
+/// Haze calendar weekday and day numeral: 12 pt / 500.
+pub const HAZE_PANEL_CAL_CELL_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
 
 /// Clear height of the Haze island overlay at the 540 pt floor: 472 pt.
 pub const HAZE_PANEL_ROOM: f32 =
