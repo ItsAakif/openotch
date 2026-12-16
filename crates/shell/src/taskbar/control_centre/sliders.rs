@@ -1,17 +1,19 @@
 //! The stacked volume and brightness slider rows.
 //!
-//! Each row keeps the measured 68 pt iOS slider: a 16 pt state glyph, title,
-//! optional volume output-device line, value, 28 pt step targets and a 4 pt
-//! track with a 20 pt handle. Volume steps send VolumeDown/VolumeUp and drags
-//! send SetPercent; brightness steps send absolute +/-10 SetPercent commands.
-//! An unavailable row keeps its label and track but has no handle, hit region
-//! or focus.
+//! Capabilities choose the slider anatomy: Step keeps the measured iOS row
+//! with a glyph, labels, value, step targets and a ringed thumb; Drag hides
+//! the step targets and paints a full-width draggable track whose thumb,
+//! track height, ring and fill come from tokens. Drag tracks also take
+//! Left/Down and Right/Up in steps of five. Volume steps send VolumeDown and
+//! VolumeUp, drags and arrow keys send SetPercent; brightness sends absolute
+//! +/-10 steps. An unavailable row keeps its label and track but has no
+//! handle, hit region or focus.
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_ui::icons;
-use openotch_ui::rune::{Drag, El, Icon, Phase, col, el, icon, row, text};
-use openotch_ui::theme::{BarTokens, PanelTokens};
+use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
+use openotch_ui::theme::{BarTokens, PanelTokens, SliderStyle};
 use openotch_ui::tokens;
 
 use super::super::BarState;
@@ -118,7 +120,7 @@ pub(super) fn brightness_slider(
     )
 }
 
-/// One slider row: label line, then step targets around the draggable track.
+/// One slider row: label line, then step targets or a full-width drag track.
 // The row receives its tokens, text, value, enablement and three callbacks.
 #[allow(clippy::too_many_arguments)]
 fn slider_row<D, U, G>(
@@ -135,12 +137,12 @@ fn slider_row<D, U, G>(
     enabled: bool,
     down: D,
     up: U,
-    on_drag: G,
+    on_set: G,
 ) -> El
 where
     D: Fn(&mut BarState) + 'static,
     U: Fn(&mut BarState) + 'static,
-    G: Fn(&mut BarState, u8) + 'static,
+    G: Fn(&mut BarState, u8) + Clone + 'static,
 {
     let quick = &panel.quick;
     let mut labels = col().grow(1.0).min_w(0.0).gap(0.0).child(
@@ -157,67 +159,83 @@ where
                 .truncate(),
         );
     }
+    let lower = if key == "control-volume" {
+        "Lower volume"
+    } else {
+        "Lower brightness"
+    };
+    let raise = if key == "control-volume" {
+        "Raise volume"
+    } else {
+        "Raise brightness"
+    };
+    let track_line = match quick.slider_style {
+        SliderStyle::Step => row()
+            .w_full()
+            .items_center()
+            .gap(quick.slider_gap)
+            .child(step_target(
+                bar,
+                panel,
+                &format!("{key}-down"),
+                "-",
+                lower,
+                enabled,
+                down,
+            ))
+            .child(track(
+                panel,
+                key,
+                title,
+                fraction,
+                percent,
+                enabled,
+                panel_width,
+                on_set,
+            ))
+            .child(step_target(
+                bar,
+                panel,
+                &format!("{key}-up"),
+                "+",
+                raise,
+                enabled,
+                up,
+            )),
+        SliderStyle::Drag => row()
+            .w_full()
+            .items_center()
+            .gap(quick.slider_gap)
+            .child(track(
+                panel,
+                key,
+                title,
+                fraction,
+                percent,
+                enabled,
+                panel_width,
+                on_set,
+            )),
+    };
     col()
         .w_full()
         .h(quick.slider_row)
         .key(format!("{key}-slider"))
-        .gap(tokens::BAR_ISLAND_GAP)
+        .gap(quick.slider_gap)
         .justify_center()
         .child(
             row()
                 .w_full()
                 .items_center()
-                .gap(tokens::BAR_ISLAND_GAP)
+                .gap(quick.slider_gap)
                 .child(icon(glyph, quick.slider_glyph).color(bar.text_secondary))
                 .child(labels)
                 .child(text(value).font(panel.meta_text).color(bar.text_secondary)),
         )
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(tokens::BAR_ISLAND_GAP)
-                .child(step_target(
-                    bar,
-                    panel,
-                    &format!("{key}-down"),
-                    "-",
-                    if key == "control-volume" {
-                        "Lower volume"
-                    } else {
-                        "Lower brightness"
-                    },
-                    enabled,
-                    down,
-                ))
-                .child(track(
-                    bar,
-                    panel,
-                    key,
-                    title,
-                    fraction,
-                    percent,
-                    enabled,
-                    panel_width,
-                    on_drag,
-                ))
-                .child(step_target(
-                    bar,
-                    panel,
-                    &format!("{key}-up"),
-                    "+",
-                    if key == "control-volume" {
-                        "Raise volume"
-                    } else {
-                        "Raise brightness"
-                    },
-                    enabled,
-                    up,
-                )),
-        )
+        .child(track_line)
 }
 
-/// One 28 pt step button with its visible minus or plus.
+/// One step button with its visible minus or plus.
 fn step_target(
     bar: &BarTokens,
     panel: &PanelTokens,
@@ -227,10 +245,11 @@ fn step_target(
     enabled: bool,
     action: impl Fn(&mut BarState) + 'static,
 ) -> El {
+    let size = panel.quick.slider_step_target;
     let mut target = el()
-        .size(tokens::BAR_CONTROL_STEP, tokens::BAR_CONTROL_STEP)
+        .size(size, size)
         .key(key)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(panel.row_radius)
         .fill(if enabled {
             bar.segment
         } else {
@@ -253,7 +272,7 @@ fn step_target(
     if enabled {
         target = target
             .hit()
-            .hover(bar.hover)
+            .hover(panel.state_hover)
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
@@ -263,27 +282,68 @@ fn step_target(
     target
 }
 
-/// The measured width left for a track inside one slider row.
+/// The width left for a track inside one slider row.
 fn track_width(panel_width: f32, panel: &PanelTokens) -> f32 {
-    let gap = tokens::BAR_ISLAND_GAP;
-    (panel_width
-        - panel.rim * 2.0
-        - panel.padding * 2.0
-        - tokens::BAR_CONTROL_STEP * 2.0
-        - gap * 2.0)
-        .max(tokens::BAR_CONTROL_HANDLE)
+    let quick = &panel.quick;
+    let inner = panel.content_width(panel_width);
+    match quick.slider_style {
+        SliderStyle::Step => (inner - quick.slider_step_target * 2.0 - quick.slider_gap * 2.0)
+            .max(quick.slider_thumb),
+        SliderStyle::Drag => inner.max(quick.slider_thumb),
+    }
 }
 
-/// The 4 pt track with accent fill, round handle and a 28 pt drag target.
+/// The percentage a pointer x maps to on a drag track with a token thumb.
 ///
-/// The fill stops at the handle centre; the handle travels between half its
+/// The thumb centre travels between half its diameter and the track width
+/// minus half, so the very left edge is 0% and the very right edge is 100%.
+/// A non-finite pointer or width maps to 0 instead of producing a NaN cast.
+#[must_use]
+fn drag_percent(x: f32, track: f32, thumb: f32) -> u8 {
+    if !x.is_finite() || !track.is_finite() {
+        return 0;
+    }
+    let travel = track - thumb;
+    if travel <= 0.0 {
+        return 50;
+    }
+    let position = (x - thumb / 2.0).clamp(0.0, travel);
+    (position / travel * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+/// The keyboard handler of a drag slider track: arrow keys step by five.
+fn drag_key<G>(state: &mut BarState, event: &KeyEvent, tx: &mut Tx, percent: u8, on_set: &G) -> bool
+where
+    G: Fn(&mut BarState, u8),
+{
+    match event.key {
+        Key::Left | Key::Down => {
+            let next = percent.saturating_sub(5);
+            if next != percent {
+                on_set(state, next);
+            }
+            true
+        }
+        Key::Right | Key::Up => {
+            let next = percent.saturating_add(5).min(100);
+            if next != percent {
+                on_set(state, next);
+            }
+            true
+        }
+        _ => close_on_escape(state, event, tx),
+    }
+}
+
+/// The token track with fill, thumb and a drag slot.
+///
+/// The fill stops at the thumb centre; the thumb travels between half its
 /// diameter and the track width minus half, so it stays inside the track and
 /// the panel at every width. A drag maps local x to an absolute percentage; an
 /// unavailable row paints the track only with no handle and no hit region.
-// The track receives its tokens, key, fraction and drag callback.
+// The track receives its tokens, key, fraction and set callback.
 #[allow(clippy::too_many_arguments)]
 fn track<G>(
-    bar: &BarTokens,
     panel: &PanelTokens,
     key: &'static str,
     title: &'static str,
@@ -291,47 +351,56 @@ fn track<G>(
     percent: u8,
     enabled: bool,
     panel_width: f32,
-    on_drag: G,
+    on_set: G,
 ) -> El
 where
-    G: Fn(&mut BarState, u8) + 'static,
+    G: Fn(&mut BarState, u8) + Clone + 'static,
 {
+    let quick = &panel.quick;
     let width = track_width(panel_width, panel);
-    let handle = tokens::BAR_CONTROL_HANDLE;
-    let track_height = tokens::BAR_CONTROL_TRACK_HEIGHT;
+    let thumb = quick.slider_thumb;
+    let track_height = quick.slider_track_h;
     let fraction = if fraction.is_finite() {
         fraction.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let centre = handle / 2.0 + fraction * (width - handle).max(0.0);
+    let centre = thumb / 2.0 + fraction * (width - thumb).max(0.0);
     let mut visual = el()
         .w(width)
         .h(track_height)
         .radius(track_height / 2.0)
-        .fill(bar.rim);
+        .fill(quick.slider_track);
     if enabled && fraction > 0.0 {
         visual = visual.child(
             el().absolute(0.0, 0.0)
                 .w(centre)
                 .h(track_height)
                 .radius(track_height / 2.0)
-                .fill(bar.accent),
+                .fill(quick.slider_fill),
         );
     }
     if enabled {
-        visual = visual.child(
-            el().key(format!("{key}-handle"))
-                .absolute(centre - handle / 2.0, -(handle - track_height) / 2.0)
-                .size(handle, handle)
-                .radius(handle / 2.0)
-                .fill(bar.accent)
-                .border(tokens::BAR_CONTROL_HANDLE_RING, tokens::SURFACE_BASE),
-        );
+        let mut handle = el()
+            .key(format!("{key}-handle"))
+            .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
+            .size(thumb, thumb)
+            .radius(thumb / 2.0)
+            .fill(quick.slider_fill);
+        if quick.slider_thumb_ring > 0.0 {
+            handle = handle.border(quick.slider_thumb_ring, quick.slider_thumb_ring_ink);
+        }
+        visual = visual.child(handle);
     }
+    let style = quick.slider_style;
+    let slot_height = match style {
+        SliderStyle::Step => quick.slider_step_target,
+        SliderStyle::Drag => thumb.max(track_height),
+    };
+    let on_key_set = on_set.clone();
     let mut slot = el()
         .w(width)
-        .h(tokens::BAR_CONTROL_STEP)
+        .h(slot_height)
         .key(format!("{key}-track"))
         .center()
         .role("slider")
@@ -346,15 +415,27 @@ where
                     // does not resend the percentage it already shows.
                     drag.data = f32::from(percent) + 1.0;
                 }
-                let travel = drag.w.max(1.0);
-                let next = (drag.x / travel * 100.0).round().clamp(0.0, 100.0) as u8;
+                let next = match style {
+                    SliderStyle::Step => {
+                        let travel = drag.w.max(1.0);
+                        (drag.x / travel * 100.0).round().clamp(0.0, 100.0) as u8
+                    }
+                    SliderStyle::Drag => drag_percent(drag.x, drag.w, thumb),
+                };
                 let marker = f32::from(next) + 1.0;
                 if (drag.data - marker).abs() > f32::EPSILON {
                     drag.data = marker;
-                    on_drag(s, next);
+                    on_set(s, next);
                 }
-            })
-            .on_key(close_on_escape);
+            });
+        slot = match style {
+            SliderStyle::Step => slot.on_key(close_on_escape),
+            SliderStyle::Drag => {
+                slot.on_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+                    drag_key(s, event, tx, percent, &on_key_set)
+                })
+            }
+        };
     }
     slot.child(visual)
 }

@@ -37,10 +37,22 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
     assert_eq!(material.quick.toggle_rows, 0.0);
 
     let nothing = PanelTokens::nothing();
+    assert!(nothing.quick.stacked);
     assert_eq!(
         super::control_centre::panel_height(&nothing, ios_room),
-        404.0,
-        "Nothing's gap-8 arithmetic is 404 (N3 tunes the 416 token)"
+        416.0,
+        "Nothing sums its 10 pt row gaps to 416"
+    );
+    let mut material_stacked = material;
+    material_stacked.quick.stacked = true;
+    assert_eq!(
+        super::control_centre::panel_height(&material_stacked, material_room),
+        412.0,
+        "the Material stacked token body sums to 412"
+    );
+    assert!(
+        !material.quick.stacked,
+        "Material keeps the legacy body until F10"
     );
     let haze_room = PanelRoom {
         width: tokens::HAZE_PANEL_QS_WIDTH,

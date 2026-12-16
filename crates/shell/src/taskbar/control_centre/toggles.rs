@@ -1,9 +1,11 @@
-//! The nine-slot quick toggle row.
+//! The token-sized quick toggle row.
 //!
 //! Wi-Fi, Bluetooth and Mute are real controls backed by the radio and audio
-//! workers; the other six slots are honest disabled placeholders with the
-//! disabled container and ink, no hit region and no focus. Slots are spaced by
-//! the row's justify_between around the token slot size.
+//! workers; the remaining slots up to `toggle_count` are honest disabled
+//! placeholders with the disabled container and ink, no hit region and no
+//! focus. Slots are spaced by the row's justify_between around the token slot
+//! size. Fills and inks come from the quick tile tokens, so a theme with an
+//! explicit on-tile fill and ink paints them instead of an accent wash.
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::radios::RadioCommand;
@@ -32,11 +34,12 @@ enum ToggleAction {
 /// The toggle row: three real controls followed by six unavailable slots.
 pub(super) fn toggles(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let tray = &state.tray;
+    let quick = &panel.quick;
     let wifi_on = tray.radios.wifi == Some(true);
     let bluetooth_on = tray.radios.bluetooth == Some(true);
     let mut row_el = row()
         .w_full()
-        .h(panel.quick.toggle_rows)
+        .h(quick.toggle_rows)
         .key("control-toggles")
         .justify_between()
         .items_center();
@@ -90,7 +93,8 @@ pub(super) fn toggles(state: &BarState, bar: &BarTokens, panel: &PanelTokens) ->
         ("control-toggle-hotspot", "Hotspot", &icons::HOTSPOT),
         ("control-toggle-focus", "Focus", &icons::FOCUS),
     ];
-    for (key, name, glyph) in placeholders {
+    let placeholder_count = quick.toggle_count.saturating_sub(3).min(placeholders.len());
+    for (key, name, glyph) in placeholders.into_iter().take(placeholder_count) {
         row_el = row_el.child(toggle_slot(
             bar,
             panel,
@@ -121,17 +125,19 @@ fn toggle_slot(
     action: ToggleAction,
 ) -> El {
     let quick = &panel.quick;
+    let on_fill = quick.tile_on_fill.unwrap_or(quick.tile_off_fill);
+    let on_ink = quick.tile_on_ink.unwrap_or(bar.text);
     let fill = if !available {
         quick.tile_disabled_fill
     } else if on {
-        bar.accent.alpha(quick.tile_on_wash_alpha)
+        on_fill
     } else {
         quick.tile_off_fill
     };
     let ink = if !available {
         quick.tile_disabled_ink
     } else if on {
-        bar.accent
+        on_ink
     } else {
         bar.text_secondary
     };

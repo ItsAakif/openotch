@@ -1,7 +1,9 @@
 //! Shared helpers for the stacked quick-settings tests.
 
-use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-use openotch_ui::theme::Theme;
+use std::cell::Cell;
+
+use openotch_ui::rune::{Color, Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, el};
+use openotch_ui::theme::{PanelTokens, Theme};
 use openotch_ui::tokens;
 
 use super::BarState;
@@ -23,6 +25,57 @@ pub(super) fn islands() -> BarState {
         bar_width: TEST_WIDTH,
         ..BarState::default()
     }
+}
+
+/// A bar state on one theme with the fixture roster, tray and clock.
+pub(super) fn themed(theme: Theme, accent: Color) -> BarState {
+    BarState {
+        theme,
+        accent,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: TEST_WIDTH,
+        ..BarState::default()
+    }
+}
+
+thread_local! {
+    static STACKED_PANEL: Cell<Option<PanelTokens>> = const { Cell::new(None) };
+}
+
+/// Render the stacked Quick Settings body with an explicit panel token set.
+///
+/// Used for stacked themes whose production bar host does not mount panels
+/// yet (Nothing) and for the Material F10 target while its legacy dispatch is
+/// still active.
+fn stacked_override_view(state: &BarState, _cx: &mut Cx<BarState>) -> El {
+    let bar = state.tokens().bar();
+    let panel = STACKED_PANEL
+        .with(|cell| cell.get())
+        .unwrap_or_else(|| state.tokens().panel());
+    let width = panel.control_width;
+    let inner_w = panel.content_width(width);
+    let inner_h = (panel.control_height - panel.padding * 2.0).max(0.0);
+    el().w_full().h_full().padding(panel.padding).child(
+        el().w(inner_w)
+            .h(inner_h)
+            .child(super::control_centre::stacked(state, &bar, &panel, width)),
+    )
+}
+
+pub(super) fn open_stacked(state: BarState, panel: PanelTokens) -> Runtime<BarState> {
+    STACKED_PANEL.with(|cell| cell.set(Some(panel)));
+    let mut rt = Runtime::new(
+        state,
+        stacked_override_view,
+        (TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
 }
 
 pub(super) fn runtime(state: BarState) -> Runtime<BarState> {

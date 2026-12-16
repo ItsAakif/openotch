@@ -1,10 +1,11 @@
 //! The stacked media card.
 //!
-//! The 72 pt card holds 48 pt rounded artwork (or a raised music tile), the
-//! track title, artist and elapsed/total line, previous/play-pause/next
-//! controls and a 2 pt progress line. An empty or unavailable session says
-//! "Nothing playing", hides artist and time, paints the controls at 38% ink
-//! with no hit region or focus, and keeps the progress line at zero.
+//! The card height, artwork, control targets, progress height and surface all
+//! come from the media tokens; the card radius follows the theme's tile radius
+//! and the progress colours follow the slider fill and track tokens. An empty
+//! or unavailable session says "Nothing playing", hides artist and time,
+//! paints the controls at the disabled ink with no hit region or focus, and
+//! keeps the progress line at zero.
 
 use openotch_platform::media::MediaCommand;
 use openotch_ui::icons;
@@ -208,8 +209,8 @@ fn media_button(
     target
 }
 
-/// The 2 pt progress line: accent over the raised rim track at pos / dur.
-fn progress(bar: &BarTokens, panel: &PanelTokens, fraction: f32) -> El {
+/// The token progress line: slider fill over the slider track at pos / dur.
+fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32) -> El {
     let height = panel.media.progress;
     let mut track = row()
         .w_full()
@@ -218,13 +219,13 @@ fn progress(bar: &BarTokens, panel: &PanelTokens, fraction: f32) -> El {
         .gap(0.0)
         .radius(height / 2.0)
         .clip_rounded(height / 2.0)
-        .fill(bar.rim);
+        .fill(panel.quick.slider_track);
     if fraction > 0.0 {
         track = track.child(
             el().key("control-media-progress-fill")
                 .h(height)
                 .grow(fraction)
-                .fill(bar.accent),
+                .fill(panel.quick.slider_fill),
         );
     }
     if fraction < 1.0 {

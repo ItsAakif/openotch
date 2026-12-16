@@ -2229,6 +2229,12 @@ pub const NOTHING_QS_MEDIA_TARGET: f32 = 32.0;
 pub const NOTHING_QS_MEDIA_PROGRESS: f32 = 2.0;
 /// Height of one Nothing slider row: 48 DIP.
 pub const NOTHING_QS_SLIDER_H: f32 = 48.0;
+/// Track height inside a Nothing drag slider: 4 DIP.
+pub const NOTHING_QS_SLIDER_TRACK_H: f32 = 4.0;
+/// Thumb diameter of a Nothing drag slider: 12 DIP.
+pub const NOTHING_QS_SLIDER_THUMB: f32 = 12.0;
+/// Gap between the label line and drag track in a Nothing slider: 8 DIP.
+pub const NOTHING_QS_SLIDER_GAP: f32 = 8.0;
 /// Height of the Nothing quick-toggle row: 36 DIP.
 pub const NOTHING_QS_TOGGLE_ROW: f32 = 36.0;
 /// Diameter of one Nothing quick-toggle circle: 32 DIP.
@@ -3101,6 +3107,20 @@ pub const BAR_QS_DISABLED_INK: Color = Color {
     b: TEXT_PRIMARY.b,
     a: 0.38,
 };
+/// iOS on-tile fill: the cyan accent at 16% alpha.
+pub const BAR_QS_TILE_ON_FILL: Color = Color {
+    r: ACCENT_CYAN.r,
+    g: ACCENT_CYAN.g,
+    b: ACCENT_CYAN.b,
+    a: BAR_CONTROL_ON_WASH_ALPHA,
+};
+/// iOS on-tile circle fill: the cyan accent at 24% alpha.
+pub const BAR_QS_TILE_CIRCLE_ON_FILL: Color = Color {
+    r: ACCENT_CYAN.r,
+    g: ACCENT_CYAN.g,
+    b: ACCENT_CYAN.b,
+    a: BAR_CONTROL_CIRCLE_WASH_ALPHA,
+};
 /// "New" chip height in All apps: 20 pt.
 pub const BAR_CHIP_HEIGHT: f32 = 20.0;
 /// "New" chip corner radius: 10 pt.
@@ -3491,6 +3511,8 @@ pub const M3E_QS_MEDIA_TARGET: f32 = 40.0;
 pub const M3E_QS_MEDIA_PROGRESS: f32 = 4.0;
 /// Material quick-settings battery/gear row height: 48 pt.
 pub const M3E_QS_BATTERY_H: f32 = 48.0;
+/// Gap between the Material quick-settings slider label line and drag track: 4 pt.
+pub const M3E_QS_SLIDER_GAP: f32 = 4.0;
 /// Material calendar month-header height: 24 pt.
 pub const M3E_CAL_HEADER: f32 = 24.0;
 /// Material calendar weekday strip height: 16 pt.
@@ -4123,6 +4145,12 @@ mod tests {
         close(BAR_DISABLED_ALPHA, 0.38, "iOS disabled alpha");
         close(BAR_QS_DISABLED_FILL.a, 0.12, "iOS disabled container");
         close(BAR_QS_DISABLED_INK.a, 0.38, "iOS disabled ink");
+        close(BAR_QS_TILE_ON_FILL.a, 0.16, "iOS on-tile wash");
+        close(
+            BAR_QS_TILE_CIRCLE_ON_FILL.a,
+            0.24,
+            "iOS on-tile circle wash",
+        );
         assert_eq!(BAR_QS_DISABLED_FILL.r, TEXT_PRIMARY.r);
         assert_eq!(BAR_QS_DISABLED_INK.r, TEXT_PRIMARY.r);
         close(BAR_CHIP_HEIGHT, 20.0, "iOS chip height");
@@ -4158,6 +4186,7 @@ mod tests {
         close(M3E_QS_MEDIA_TARGET, 40.0, "Material media target");
         close(M3E_QS_MEDIA_PROGRESS, 4.0, "Material media progress");
         close(M3E_QS_BATTERY_H, 48.0, "Material battery row");
+        close(M3E_QS_SLIDER_GAP, 4.0, "Material drag slider gap");
         close(M3E_CAL_HEADER, 24.0, "Material calendar header");
         close(M3E_CAL_WEEKDAY, 16.0, "Material calendar weekday");
         assert_eq!(M3E_CAL_WEEKS, 6);
@@ -4367,6 +4396,9 @@ mod tests {
         }
         close(NOTHING_QS_MEDIA_ART, 40.0, "media artwork");
         close(NOTHING_QS_MEDIA_TARGET, 32.0, "media action target");
+        close(NOTHING_QS_SLIDER_TRACK_H, 4.0, "Nothing slider track");
+        close(NOTHING_QS_SLIDER_THUMB, 12.0, "Nothing slider thumb");
+        close(NOTHING_QS_SLIDER_GAP, 8.0, "Nothing slider gap");
 
         assert_eq!(NOTHING_CAL_BLOCK, 240.0);
         close(
