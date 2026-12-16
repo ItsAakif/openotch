@@ -9,6 +9,7 @@ use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::notifications::NotificationCommand;
+use openotch_ui::fonts;
 use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
@@ -71,6 +72,8 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-overflow", overflow_scene),
         ],
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
         ..AppSpec::new(
             "Openotch Bar",
             (
@@ -242,6 +245,8 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 islands_scene(state, IslandsScene::Secondary, Theme::Haze)
             }),
         ],
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
         ..AppSpec::new(
             "Openotch Islands",
             (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
@@ -325,6 +330,8 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
                 nthing_scene(state, NthingScene::PowerMenu)
             }),
         ],
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
         ..AppSpec::new(
             "Openotch Nothing",
             (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
@@ -743,6 +750,22 @@ fn overflow_scene(state: &mut BarState) {
 mod tests {
     use super::*;
     use openotch_ui::rune::{Env, Runtime};
+
+    #[test]
+    fn taskbar_app_specs_register_the_bundled_fonts() {
+        for (name, spec) in [
+            ("legacy", app_spec()),
+            ("islands", island_app_spec()),
+            ("nothing", nthing_app_spec()),
+        ] {
+            assert_eq!(spec.fonts.len(), 3, "{name} registers all bundled fonts");
+            assert_eq!(
+                spec.families,
+                ("Geist", "Geist Mono"),
+                "{name} uses the Geist families"
+            );
+        }
+    }
 
     #[test]
     fn is_island_scene_routes_both_prefixes() {

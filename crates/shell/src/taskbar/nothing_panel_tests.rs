@@ -752,17 +752,7 @@ fn nothing_dotmatrix_fonts_only_render_short_uppercase_or_numerals() {
             ..BarState::default()
         };
         build(&mut state);
-        // Load the bundled fonts in this test-only spec so the resolved
-        // families prove the token styles, without touching production specs.
-        let spec = openotch_ui::rune::AppSpec {
-            fonts: openotch_ui::fonts::FONTS,
-            families: (
-                openotch_ui::fonts::SANS_FAMILY,
-                openotch_ui::fonts::MONO_FAMILY,
-            ),
-            ..super::nthing_app_spec()
-        };
-        let mut rt = App::new(spec)
+        let mut rt = App::new(super::nthing_app_spec())
             .init(move || state.clone())
             .headless_runtime((720.0, 540.0), Env::new(true, 1.0));
         rt.frame(0.0);
