@@ -767,6 +767,20 @@ impl IslandTokens {
 /// The month calendar geometry shared by the iOS, Material and Haze centres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CalendarTokens {
+    /// Month title type in the combined centre.
+    pub month_text: TextStyle,
+    /// Weekday label type in the combined centre.
+    pub weekday_text: TextStyle,
+    /// Day numeral type in the combined centre.
+    pub cell_text: TextStyle,
+    /// Selected-day ring width; zero hides the ring.
+    pub selected_ring: f32,
+    /// Adjacent-month day numeral ink.
+    pub adjacent_ink: Color,
+    /// Today-disc fill; `None` paints the live bar accent.
+    pub today_disc_fill: Option<Color>,
+    /// Today-disc numeral ink.
+    pub today_disc_ink: Color,
     /// Month header height.
     pub header: f32,
     /// Weekday strip height.
@@ -958,6 +972,16 @@ pub enum PanelMotionKind {
     Fade,
 }
 
+/// Which notification/calendar centre layout the panel paints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CentreLayout {
+    /// The separate legacy notification and calendar panels.
+    #[default]
+    Legacy,
+    /// The combined single-scroll notification and month-calendar column.
+    Combined,
+}
+
 /// How the Start home planner fits apps into the room above its anchor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartPlanKind {
@@ -1133,6 +1157,8 @@ pub struct PanelTokens {
     pub empty_text: TextStyle,
     /// Whether the no-match line quotes the query.
     pub quote_query: bool,
+    /// Which notification/calendar centre layout paints.
+    pub centre_layout: CentreLayout,
     /// Combined notification/calendar centre width.
     pub centre_width: f32,
     /// Notification row height in the combined centre.
@@ -1294,9 +1320,9 @@ impl PanelTokens {
             search_min_height: tokens::BAR_PANEL_SEARCH_MIN_HEIGHT,
             control_width: tokens::BAR_PANEL_CONTROL_WIDTH,
             control_height: tokens::BAR_CONTROL_PANEL_HEIGHT,
-            notifications_width: tokens::BAR_PANEL_NOTIFICATIONS_WIDTH,
-            calendar_width: tokens::BAR_PANEL_CALENDAR_WIDTH,
-            calendar_height: tokens::BAR_PANEL_CALENDAR_HEIGHT,
+            notifications_width: tokens::BAR_CENTRE_WIDTH,
+            calendar_width: tokens::BAR_CENTRE_WIDTH,
+            calendar_height: tokens::BAR_CAL_BLOCK_HEIGHT,
             overflow_width: tokens::BAR_PANEL_WIDTH,
             grid_cell: tokens::BAR_PANEL_TILE_HEIGHT,
             grid_cell_width: tokens::BAR_PANEL_START_CELL_WIDTH,
@@ -1319,9 +1345,10 @@ impl PanelTokens {
             field_text: tokens::BAR_PANEL_FIELD_TEXT,
             empty_text: tokens::BAR_PANEL_BODY_TEXT,
             quote_query: true,
+            centre_layout: CentreLayout::Combined,
             centre_width: tokens::BAR_CENTRE_WIDTH,
-            notification_row: tokens::BAR_PANEL_NOTIFICATION_ROW,
-            notification_gap: tokens::BAR_LABEL_GAP,
+            notification_row: tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT,
+            notification_gap: tokens::BAR_CAL_GAP,
             notification_slack: tokens::BAR_PANEL_GAP,
             notification_row_padding: tokens::BAR_PANEL_GAP,
             notification_min_height: tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT,
@@ -1330,8 +1357,8 @@ impl PanelTokens {
             notification_icon_plate: true,
             overflow_max_height: tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT,
             empty_note_stretched: false,
-            clear_height: tokens::BAR_CONTROL_STEP,
-            clear_radius: tokens::BAR_CONTROL_STEP / 2.0,
+            clear_height: tokens::BAR_CENTRE_FOOTER,
+            clear_radius: tokens::BAR_CENTRE_FOOTER / 2.0,
             clear_fill: tokens::BAR_GLASS_RAISED,
             clear_text: tokens::BAR_PANEL_TITLE_TEXT,
             clear_ink: tokens::TEXT_PRIMARY,
@@ -1355,6 +1382,13 @@ impl PanelTokens {
             recent_rows_max: tokens::BAR_PANEL_RECENT_ROWS_MAX,
             start_plan: StartPlanKind::FillRoom,
             calendar: CalendarTokens {
+                month_text: tokens::BAR_CAL_MONTH_TEXT,
+                weekday_text: tokens::BAR_CAL_WEEKDAY_TEXT,
+                cell_text: tokens::BAR_CAL_DAY_TEXT,
+                selected_ring: tokens::BAR_CAL_SELECTED_RING,
+                adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
+                today_disc_fill: None,
+                today_disc_ink: tokens::BAR_CAL_TODAY_INK,
                 header: tokens::BAR_CAL_HEADER,
                 weekday: tokens::BAR_CAL_WEEKDAY,
                 weeks: tokens::BAR_CAL_WEEKS,
@@ -1535,6 +1569,7 @@ impl PanelTokens {
             field_text: tokens::M3E_BODY_LARGE,
             empty_text: tokens::M3E_LABEL_LARGE,
             quote_query: true,
+            centre_layout: CentreLayout::Legacy,
             centre_width: tokens::M3E_PANEL_WIDTH,
             notification_row: tokens::M3E_NOTIFICATION_ROW,
             notification_gap: 0.0,
@@ -1574,6 +1609,13 @@ impl PanelTokens {
             recent_rows_max: 2,
             start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
+                month_text: tokens::M3E_TITLE_MEDIUM,
+                weekday_text: tokens::M3E_LABEL_MEDIUM,
+                cell_text: tokens::M3E_LABEL_MEDIUM,
+                selected_ring: tokens::M3E_FOCUS_RING,
+                adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
+                today_disc_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
+                today_disc_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
                 header: tokens::M3E_CAL_HEADER,
                 weekday: tokens::M3E_CAL_WEEKDAY,
                 weeks: tokens::M3E_CAL_WEEKS,
@@ -1765,6 +1807,7 @@ impl PanelTokens {
             field_text: tokens::NOTHING_ROW_TITLE_TEXT,
             empty_text: tokens::NOTHING_BODY_TEXT,
             quote_query: true,
+            centre_layout: CentreLayout::Legacy,
             centre_width: tokens::NOTHING_CENTRE_WIDTH,
             notification_row: tokens::NOTHING_NOTIF_ROW,
             notification_gap: tokens::NOTHING_NOTIF_GAP,
@@ -1801,6 +1844,13 @@ impl PanelTokens {
             recent_rows_max: tokens::NOTHING_RECENT_ROWS_MAX,
             start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
+                month_text: tokens::NOTHING_TITLE_TEXT,
+                weekday_text: tokens::NOTHING_LABEL_TEXT,
+                cell_text: tokens::NOTHING_LABEL_TEXT,
+                selected_ring: tokens::BAR_CAL_SELECTED_RING,
+                adjacent_ink: tokens::NOTHING_TEXT_FAINT,
+                today_disc_fill: Some(tokens::NOTHING_ACCENT),
+                today_disc_ink: tokens::NOTHING_TEXT,
                 header: tokens::NOTHING_CAL_HEADER,
                 weekday: tokens::NOTHING_CAL_WEEKDAY,
                 weeks: tokens::NOTHING_CAL_WEEKS,
@@ -1969,6 +2019,7 @@ impl PanelTokens {
             field_text: tokens::HAZE_PANEL_LABEL_TEXT,
             empty_text: tokens::HAZE_PANEL_BODY_TEXT,
             quote_query: true,
+            centre_layout: CentreLayout::Legacy,
             centre_width: tokens::HAZE_PANEL_CENTRE_WIDTH,
             notification_row: tokens::HAZE_PANEL_NOTIFICATION_ROW,
             notification_gap: tokens::HAZE_PANEL_NOTIFICATION_GAP,
@@ -2005,6 +2056,13 @@ impl PanelTokens {
             recent_rows_max: tokens::HAZE_PANEL_RECENT_ROWS_MAX,
             start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
+                month_text: tokens::HAZE_PANEL_TITLE_TEXT,
+                weekday_text: tokens::HAZE_CAPTION_TEXT,
+                cell_text: tokens::HAZE_CAPTION_TEXT,
+                selected_ring: tokens::HAZE_PANEL_FOCUS_RING,
+                adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
+                today_disc_fill: Some(tokens::HAZE_TEAL),
+                today_disc_ink: tokens::TEXT_PRIMARY,
                 header: tokens::HAZE_PANEL_CAL_HEADER,
                 weekday: tokens::HAZE_PANEL_CAL_WEEKDAY,
                 weeks: tokens::HAZE_PANEL_CAL_WEEKS,
@@ -2425,9 +2483,9 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::{
-        BarDateStyle, ClockAlign, IconSet, IslandTokens, MenuTokens, PanelMotionKind, PanelStyle,
-        PanelTokens, PowerMenuTokens, PreviewTokens, RimStyle, StartPlanKind, Theme, ThemeTokens,
-        UnreadDotAnchor,
+        BarDateStyle, CentreLayout, ClockAlign, IconSet, IslandTokens, MenuTokens, PanelMotionKind,
+        PanelStyle, PanelTokens, PowerMenuTokens, PreviewTokens, RimStyle, StartPlanKind, Theme,
+        ThemeTokens, UnreadDotAnchor,
     };
     use rune::Curve;
 
@@ -3620,9 +3678,11 @@ mod tests {
         assert_eq!(panel.row_detail_text, tokens::BAR_DATE_TEXT);
         assert!(!panel.row_dedup_detail);
         assert_eq!(panel.list_gap, tokens::BAR_PANEL_GAP);
-        assert_eq!(panel.notification_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(panel.notification_gap, tokens::BAR_CAL_GAP);
+        assert_eq!(panel.notification_gap, 4.0);
         assert_eq!(panel.notification_slack, tokens::BAR_PANEL_GAP);
         assert_eq!(panel.notification_row_padding, tokens::BAR_PANEL_GAP);
+        assert_eq!(panel.centre_layout, CentreLayout::Combined);
         assert_eq!(
             panel.notification_min_height,
             tokens::BAR_PANEL_NOTIFICATIONS_MIN_HEIGHT
@@ -3638,8 +3698,10 @@ mod tests {
             tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT
         );
         assert!(!panel.empty_note_stretched);
-        assert_eq!(panel.clear_height, tokens::BAR_CONTROL_STEP);
-        assert_eq!(panel.clear_radius, tokens::BAR_CONTROL_STEP / 2.0);
+        assert_eq!(panel.clear_height, tokens::BAR_CENTRE_FOOTER);
+        assert_eq!(panel.clear_height, 32.0);
+        assert_eq!(panel.clear_radius, tokens::BAR_CENTRE_FOOTER / 2.0);
+        assert_eq!(panel.clear_radius, 16.0);
         assert_eq!(panel.clear_fill, tokens::BAR_GLASS_RAISED);
         assert_eq!(panel.clear_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(panel.clear_ink, tokens::TEXT_PRIMARY);
@@ -3665,12 +3727,12 @@ mod tests {
         assert_eq!(panel.control_width, tokens::BAR_PANEL_CONTROL_WIDTH);
         assert_eq!(panel.control_height, tokens::BAR_CONTROL_PANEL_HEIGHT);
         assert_eq!(panel.control_height, 452.0);
-        assert_eq!(
-            panel.notifications_width,
-            tokens::BAR_PANEL_NOTIFICATIONS_WIDTH
-        );
-        assert_eq!(panel.calendar_width, tokens::BAR_PANEL_CALENDAR_WIDTH);
-        assert_eq!(panel.calendar_height, tokens::BAR_PANEL_CALENDAR_HEIGHT);
+        assert_eq!(panel.notifications_width, tokens::BAR_CENTRE_WIDTH);
+        assert_eq!(panel.notifications_width, 380.0);
+        assert_eq!(panel.calendar_width, tokens::BAR_CENTRE_WIDTH);
+        assert_eq!(panel.calendar_width, 380.0);
+        assert_eq!(panel.calendar_height, tokens::BAR_CAL_BLOCK_HEIGHT);
+        assert_eq!(panel.calendar_height, 244.0);
         assert_eq!(panel.overflow_width, tokens::BAR_PANEL_WIDTH);
         assert_eq!(panel.grid_cell, tokens::BAR_PANEL_TILE_HEIGHT);
         assert_eq!(panel.grid_cell, 88.0);
@@ -3708,8 +3770,11 @@ mod tests {
         assert!(panel.quote_query, "iOS quotes the typed query on a miss");
         assert_eq!(panel.centre_width, tokens::BAR_CENTRE_WIDTH);
         assert_eq!(panel.centre_width, 380.0);
-        assert_eq!(panel.notification_row, tokens::BAR_PANEL_NOTIFICATION_ROW);
-        assert_eq!(panel.notification_row, 64.0);
+        assert_eq!(
+            panel.notification_row,
+            tokens::BAR_PANEL_NOTIFICATION_ROW_HEIGHT
+        );
+        assert_eq!(panel.notification_row, 56.0);
         assert_eq!(panel.footer_target, tokens::BAR_PANEL_FOOTER_TARGET);
         assert_eq!(panel.footer_target, 28.0);
         assert!(panel.footer_gear, "iOS Start carries the settings gear");
@@ -3750,6 +3815,14 @@ mod tests {
         assert_eq!(panel.calendar.nav, tokens::BAR_CAL_NAV);
         assert_eq!(panel.calendar.event, tokens::BAR_CAL_EVENT);
         assert_eq!(panel.calendar.gap, tokens::BAR_CAL_GAP);
+        assert_eq!(panel.calendar.month_text, tokens::BAR_CAL_MONTH_TEXT);
+        assert_eq!(panel.calendar.weekday_text, tokens::BAR_CAL_WEEKDAY_TEXT);
+        assert_eq!(panel.calendar.cell_text, tokens::BAR_CAL_DAY_TEXT);
+        assert_eq!(panel.calendar.selected_ring, tokens::BAR_CAL_SELECTED_RING);
+        assert_eq!(panel.calendar.adjacent_ink, tokens::BAR_CAL_ADJACENT_INK);
+        assert_eq!(panel.calendar.today_disc_fill, None);
+        assert_eq!(panel.calendar.today_disc_ink, tokens::BAR_CAL_TODAY_INK);
+        assert_eq!(panel.calendar.today_disc_ink, tokens::SURFACE_BASE);
         assert_eq!(panel.media.card_h, tokens::BAR_QS_MEDIA_CARD);
         assert_eq!(panel.media.art, tokens::BAR_QS_MEDIA_ART);
         assert_eq!(panel.media.art_r, tokens::BAR_QS_MEDIA_ART_RADIUS);

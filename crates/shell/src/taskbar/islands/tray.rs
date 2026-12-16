@@ -204,7 +204,10 @@ fn bell_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: R
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Notifications, rect))
+        .on_press_tx(move |s: &mut BarState, tx| {
+            open_panel(s, FlyoutKind::Notifications, rect);
+            tx.focus_when_shown("centre-notification-list", false);
+        })
         .child(
             icon(&icons_material::BELL, tokens::BAR_ISLAND_TRAY_GLYPH).color(if available {
                 bar.text
@@ -257,7 +260,10 @@ fn clock_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: 
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Calendar, rect))
+        .on_press_tx(move |s: &mut BarState, tx| {
+            open_panel(s, FlyoutKind::Calendar, rect);
+            tx.focus_when_shown("centre-calendar-grid", false);
+        })
         .child(
             text(state.clock_ampm.clone())
                 .font(island.clock_text)

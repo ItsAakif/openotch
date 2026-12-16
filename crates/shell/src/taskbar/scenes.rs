@@ -8,6 +8,7 @@
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
+use openotch_platform::notifications::NotificationCommand;
 use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
@@ -167,6 +168,15 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
+            ("taskbar-islands-notifications-many", |state| {
+                islands_scene(state, IslandsScene::NotificationsMany, Theme::Ios)
+            }),
+            ("taskbar-islands-notifications-empty", |state| {
+                islands_scene(state, IslandsScene::NotificationsEmpty, Theme::Ios)
+            }),
+            ("taskbar-islands-notifications-denied", |state| {
+                islands_scene(state, IslandsScene::NotificationsDenied, Theme::Ios)
+            }),
             ("taskbar-islands-calendar", |state| {
                 islands_scene(state, IslandsScene::Calendar, Theme::Ios)
             }),
@@ -271,6 +281,9 @@ enum IslandsScene {
     ControlMixed,
     ControlUnavailable,
     Notifications,
+    NotificationsMany,
+    NotificationsEmpty,
+    NotificationsDenied,
     Calendar,
     Preview,
     Menu,
@@ -393,9 +406,28 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
+            if theme == Theme::Ios {
+                state.tray.notifications_tx = Some(notifications_sender());
+            }
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
+        }
+        IslandsScene::NotificationsMany => {
+            state.tray.notifications = BarTray::fixture_notifications_many();
+            state.tray.notifications_tx = Some(notifications_sender());
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
+        }
+        IslandsScene::NotificationsEmpty => {
+            state.tray.notifications = BarTray::fixture_notifications_empty();
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
+        }
+        IslandsScene::NotificationsDenied => {
+            state.tray.notifications = BarTray::fixture_notifications_denied();
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, frame.right);
         }
         IslandsScene::Calendar => {
+            if theme == Theme::Ios {
+                state.tray.notifications_tx = Some(notifications_sender());
+            }
             state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
         }
         IslandsScene::Preview => {
@@ -473,6 +505,8 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.clock_label = String::from("9:41");
     state.clock_ampm = String::from("9:41 AM");
     state.date_label = String::from("Sunday, December 6");
+    state.today_ymd = (2026, 12, 6);
+    state.centre_month = (2026, 12);
     state.clock_hhmm = u16::MAX;
     state.hovered = None;
     state.pointer_x = None;
@@ -481,6 +515,15 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.start_page = StartPage::Home;
     state.start_focus = None;
     state.set_search_text("");
+}
+
+/// A detached notification command sender for static centre scenes.
+///
+/// The scene only checks that a command channel exists, so the receiver is
+/// dropped immediately; no scene press or worker runs.
+fn notifications_sender() -> std::sync::mpsc::Sender<NotificationCommand> {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    tx
 }
 
 /// The dock states that need a different fixture, size or pointer.
@@ -702,7 +745,7 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            34,
+            37,
             "the island spec carries the iOS, Material and Haze sets"
         );
     }
@@ -883,6 +926,72 @@ mod tests {
             "taskbar-islands-control-media",
             "taskbar-islands-control-mixed",
             "taskbar-islands-control-unavailable",
+        ] {
+            assert!(is_island_scene(name), "{name} routes to the island spec");
+        }
+    }
+
+    #[test]
+    fn ios_notification_centre_scenes_arm_their_fixtures() {
+        let spec = island_app_spec();
+        let build = |name: &str| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState::default();
+            builder(&mut state);
+            state
+        };
+        for name in ["taskbar-islands-notifications", "taskbar-islands-calendar"] {
+            let state = build(name);
+            assert_eq!(state.tray.notifications.items.len(), 2);
+            assert!(state.tray.notifications_tx.is_some());
+            assert_eq!(state.today_ymd, (2026, 12, 6));
+            assert_eq!(state.centre_month, (2026, 12));
+        }
+        let many = build("taskbar-islands-notifications-many");
+        assert!(matches!(many.flyout, FlyoutState::Notifications { .. }));
+        assert_eq!(
+            many.tray.notifications.access,
+            openotch_platform::notifications::NotificationAccess::Allowed
+        );
+        assert_eq!(many.tray.notifications.items.len(), 6);
+        assert!(many.tray.notifications_tx.is_some());
+        assert!(
+            many.tray
+                .notifications
+                .items
+                .iter()
+                .all(|item| item.created_unix_secs <= FIXTURE_NOW_UNIX_SECS)
+        );
+        assert!(
+            many.tray
+                .notifications
+                .items
+                .windows(2)
+                .all(|pair| pair[0].created_unix_secs >= pair[1].created_unix_secs),
+            "newest first"
+        );
+        let empty = build("taskbar-islands-notifications-empty");
+        assert_eq!(
+            empty.tray.notifications.access,
+            openotch_platform::notifications::NotificationAccess::Allowed
+        );
+        assert!(empty.tray.notifications.items.is_empty());
+        assert!(empty.tray.notifications_tx.is_none());
+        let denied = build("taskbar-islands-notifications-denied");
+        assert_eq!(
+            denied.tray.notifications.access,
+            openotch_platform::notifications::NotificationAccess::Denied
+        );
+        assert!(denied.tray.notifications.items.is_empty());
+        assert!(denied.tray.notifications.reason.is_some());
+        for name in [
+            "taskbar-islands-notifications-many",
+            "taskbar-islands-notifications-empty",
+            "taskbar-islands-notifications-denied",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }

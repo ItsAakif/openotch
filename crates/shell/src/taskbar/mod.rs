@@ -45,6 +45,9 @@ pub mod model;
 mod model_tests;
 #[cfg(test)]
 mod nothing_tests;
+mod notification_centre;
+#[cfg(test)]
+mod notification_centre_tests;
 mod panels;
 #[cfg(test)]
 mod ports_tests;
@@ -217,6 +220,17 @@ pub struct BarState {
     pub clock_ampm: String,
     /// The local date under the clock.
     pub date_label: String,
+    /// Today's local calendar date as `(year, month, day)`.
+    ///
+    /// Headless scenes keep the deterministic fixture `(2026, 12, 6)`; the
+    /// live minute poll refreshes it with the date label so the calendar never
+    /// reads a clock from the view.
+    pub today_ymd: (i32, u8, u8),
+    /// The month the combined notification centre displays, `(year, month)`.
+    ///
+    /// Reset to today's month whenever the bell or clock opens the centre;
+    /// scenes keep December 2026.
+    pub centre_month: (i32, u8),
     /// Packed `hour << 8 | minute`; `u16::MAX` forces the first poll to read.
     pub clock_hhmm: u16,
     /// The hovered app index, used for the non-dock magnify scale.
@@ -299,6 +313,8 @@ impl Default for BarState {
             clock_label: String::from("9:41"),
             clock_ampm: String::from("9:41 AM"),
             date_label: String::from("Sunday, December 6"),
+            today_ymd: (2026, 12, 6),
+            centre_month: (2026, 12),
             clock_hhmm: u16::MAX,
             hovered: None,
             pointer_x: None,
@@ -627,6 +643,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
     let mut changed = state.set_clock(hour, minute);
     if changed {
         state.date_label = clock::today_label();
+        state.today_ymd = clock::today_ymd();
     }
     if first_clock || changed {
         state.set_now_unix_secs(clock::now_unix_secs());

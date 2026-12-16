@@ -529,7 +529,12 @@ fn the_calendar_panel_names_the_day_and_has_no_fake_events() {
     assert!(
         rt.elements()
             .iter()
-            .any(|element| element.key.as_deref() == Some("calendar-Sunday"))
+            .any(|element| element.text.as_deref() == Some("December 2026"))
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.key.as_deref() == Some("centre-today"))
     );
 }
 
@@ -1069,6 +1074,9 @@ fn every_island_scene_is_named_and_reusable() {
         "taskbar-islands-control-mixed",
         "taskbar-islands-control-unavailable",
         "taskbar-islands-notifications",
+        "taskbar-islands-notifications-many",
+        "taskbar-islands-notifications-empty",
+        "taskbar-islands-notifications-denied",
         "taskbar-islands-calendar",
         "taskbar-islands-preview",
         "taskbar-islands-menu",

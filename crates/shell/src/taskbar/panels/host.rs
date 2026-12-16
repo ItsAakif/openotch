@@ -4,7 +4,7 @@
 //! inset the left-island panels use. Every panel kind is placed and sized from
 //! this one value, so island and non-island themes share the same room clamp.
 
-use openotch_ui::theme::PanelTokens;
+use openotch_ui::theme::{CentreLayout, PanelTokens};
 use openotch_ui::tokens;
 
 use super::super::BarState;
@@ -109,6 +109,14 @@ pub(crate) fn panel_size(
         FlyoutKind::Spotlight => (
             panel.search_width,
             super::super::search::panel_height(state, panel, room),
+        ),
+        FlyoutKind::Notifications if panel.centre_layout == CentreLayout::Combined => (
+            panel.centre_width,
+            super::super::notification_centre::centre_height(state, panel, room),
+        ),
+        FlyoutKind::Calendar if panel.centre_layout == CentreLayout::Combined => (
+            panel.centre_width,
+            super::super::notification_centre::centre_height(state, panel, room),
         ),
         FlyoutKind::Notifications => (
             panel.notifications_width,

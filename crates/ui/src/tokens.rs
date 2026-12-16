@@ -3062,6 +3062,23 @@ pub const BAR_CAL_BLOCK_HEIGHT: f32 = BAR_CAL_HEADER
     + BAR_CAL_WEEKS as f32 * BAR_CAL_CELL_H
     + BAR_CAL_EVENT
     + BAR_CAL_GAP;
+/// Calendar month title in the combined centre: 15 pt at 600 weight.
+pub const BAR_CAL_MONTH_TEXT: TextStyle = TextStyle::new(15.0, 600.0);
+/// Calendar weekday labels in the combined centre: 12 pt at 500 weight.
+pub const BAR_CAL_WEEKDAY_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+/// Calendar day numerals in the combined centre: 12 pt at 500 weight.
+pub const BAR_CAL_DAY_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
+/// Selected-day ring width in a calendar cell: 1.5 pt.
+pub const BAR_CAL_SELECTED_RING: f32 = 1.5;
+/// Adjacent-month day ink in the calendar grid: primary ink at 38% alpha.
+pub const BAR_CAL_ADJACENT_INK: Color = Color {
+    r: TEXT_PRIMARY.r,
+    g: TEXT_PRIMARY.g,
+    b: TEXT_PRIMARY.b,
+    a: BAR_DISABLED_ALPHA,
+};
+/// Today-disc ink in the calendar grid: the page base colour.
+pub const BAR_CAL_TODAY_INK: Color = SURFACE_BASE;
 /// Power-menu popover width: 220 pt.
 pub const BAR_POWER_MENU_WIDTH: f32 = 220.0;
 /// One power-menu row height: 40 pt.
@@ -4076,6 +4093,26 @@ mod tests {
         close(BAR_CAL_NAV, 24.0, "iOS calendar nav");
         close(BAR_CAL_EVENT, 32.0, "iOS calendar event");
         close(BAR_CAL_GAP, 4.0, "iOS calendar gap");
+        close(BAR_CAL_MONTH_TEXT.size, 15.0, "calendar month title");
+        close(
+            BAR_CAL_MONTH_TEXT.weight,
+            600.0,
+            "calendar month title weight",
+        );
+        close(BAR_CAL_WEEKDAY_TEXT.size, 12.0, "calendar weekday");
+        close(
+            BAR_CAL_WEEKDAY_TEXT.weight,
+            500.0,
+            "calendar weekday weight",
+        );
+        close(BAR_CAL_DAY_TEXT.size, 12.0, "calendar day numeral");
+        close(BAR_CAL_DAY_TEXT.weight, 500.0, "calendar day weight");
+        close(BAR_CAL_SELECTED_RING, 1.5, "calendar selected ring");
+        close(BAR_CAL_ADJACENT_INK.a, 0.38, "adjacent month ink alpha");
+        assert_eq!(BAR_CAL_ADJACENT_INK.r, TEXT_PRIMARY.r);
+        assert_eq!(BAR_CAL_ADJACENT_INK.g, TEXT_PRIMARY.g);
+        assert_eq!(BAR_CAL_ADJACENT_INK.b, TEXT_PRIMARY.b);
+        assert_eq!(BAR_CAL_TODAY_INK, SURFACE_BASE);
         close(BAR_POWER_MENU_WIDTH, 220.0, "iOS power menu width");
         close(BAR_POWER_MENU_ITEM, 40.0, "iOS power menu item");
         close(
@@ -4199,6 +4236,11 @@ mod tests {
         assert!(
             ios >= 4.5,
             "iOS New chip ink is {ios:.2}:1 on its accent wash, under the 4.5 floor"
+        );
+        let today = ratio(BAR_CAL_TODAY_INK, ACCENT_CYAN);
+        assert!(
+            today >= 4.5,
+            "the calendar today ink is {today:.2}:1 on the cyan accent disc"
         );
     }
 

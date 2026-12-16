@@ -354,6 +354,117 @@ impl BarTray {
             ..Self::default()
         }
     }
+
+    /// Six allowed notifications newest first with created times relative to
+    /// the deterministic fixture clock.
+    ///
+    /// The clock labels stay consistent with the fixture's 9:41 base, and the
+    /// age fields exercise the relative-time input without reading a clock.
+    #[must_use]
+    pub fn fixture_notifications_many() -> NotificationSnapshot {
+        let now = FIXTURE_NOW_UNIX_SECS;
+        let rows: [(u32, &str, &str, &str, u64, u8, u8); 6] = [
+            (
+                201,
+                "Design review",
+                "Weekly review starts in 10 minutes",
+                "",
+                30,
+                9,
+                40,
+            ),
+            (
+                202,
+                "Downloads",
+                "Windows Terminal finished copying",
+                "3 files saved to Projects",
+                5 * 60,
+                9,
+                36,
+            ),
+            (
+                203,
+                "Media Player",
+                "Now playing",
+                "Headless Fixture - Openotch Scene",
+                14 * 60,
+                9,
+                27,
+            ),
+            (
+                204,
+                "Calendar",
+                "Standup in 15 minutes",
+                "Design review room",
+                42 * 60,
+                8,
+                59,
+            ),
+            (
+                205,
+                "Settings",
+                "Restart to finish updates",
+                "",
+                2 * 3_600 + 10 * 60,
+                7,
+                31,
+            ),
+            (
+                206,
+                "Mail",
+                "Weekly digest",
+                "5 new messages in Inbox",
+                3 * 3_600 + 25 * 60,
+                6,
+                16,
+            ),
+        ];
+        NotificationSnapshot {
+            access: NotificationAccess::Allowed,
+            items: rows
+                .iter()
+                .map(
+                    |&(id, app, title, detail, age_secs, clock_hour, clock_minute)| {
+                        NotificationItem {
+                            id,
+                            app_id: String::from(app),
+                            app_name: String::from(app),
+                            title: String::from(title),
+                            detail: String::from(detail),
+                            created_unix_secs: now.saturating_sub(age_secs),
+                            age_secs,
+                            clock_hour,
+                            clock_minute,
+                            icon: None,
+                        }
+                    },
+                )
+                .collect(),
+            reason: None,
+        }
+    }
+
+    /// An allowed listener with no current notifications.
+    #[must_use]
+    pub fn fixture_notifications_empty() -> NotificationSnapshot {
+        NotificationSnapshot {
+            access: NotificationAccess::Allowed,
+            items: Vec::new(),
+            reason: None,
+        }
+    }
+
+    /// A denied listener with its actionable Windows reason and no rows.
+    #[must_use]
+    pub fn fixture_notifications_denied() -> NotificationSnapshot {
+        NotificationSnapshot {
+            access: NotificationAccess::Denied,
+            items: Vec::new(),
+            reason: Some(String::from(
+                "Windows denied notification access. Allow Openotch in Settings > Privacy & security > Notifications.",
+            )),
+        }
+    }
 }
 
 /// One packaged fixture catalog entry.

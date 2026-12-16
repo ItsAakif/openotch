@@ -6,7 +6,7 @@
 //! non-island themes call the same panel entry point.
 
 use openotch_ui::rune::{Align, El, el, row, text};
-use openotch_ui::theme::{BarTokens, PanelTokens};
+use openotch_ui::theme::{BarTokens, CentreLayout, PanelTokens};
 
 use super::flyout::{FlyoutEvent, FlyoutKind, step as flyout_step};
 use super::geometry::{Rect, Size};
@@ -42,6 +42,11 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
         FlyoutKind::QuickSettings => {
             super::control_centre::control_centre(state, bar, size.width, room)
         }
+        FlyoutKind::Notifications | FlyoutKind::Calendar
+            if panel.centre_layout == CentreLayout::Combined =>
+        {
+            super::notification_centre::centre_panel(state, bar, &panel, room)
+        }
         FlyoutKind::Notifications => centre::notifications_panel(state, bar, &panel, room),
         FlyoutKind::Calendar => centre::calendar_panel(state, bar, &panel, room),
         FlyoutKind::Overflow => overflow::overflow_panel(state, bar, &panel, host.anchor.width),
@@ -67,6 +72,9 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
     if kind == FlyoutKind::QuickSettings {
         state.tray.request_media();
+    }
+    if kind == FlyoutKind::Notifications || kind == FlyoutKind::Calendar {
+        state.centre_month = super::notification_centre::today_month(state.today_ymd);
     }
 }
 
