@@ -7,7 +7,7 @@
 use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{Anim, Color, El, Transition, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, MenuTokens, PanelTokens};
-use openotch_ui::{icons, icons_ios, tokens};
+use openotch_ui::{icons, tokens};
 
 use super::super::super::view::{activate, request_shell, shell_key};
 use super::super::super::{BarState, ShellAction};
@@ -88,7 +88,7 @@ pub(crate) fn jump_menu(
         panel,
         &menu,
         "jump-open",
-        icon(&icons_ios::TASK_VIEW_ICON, menu.glyph).color(bar.text),
+        icon(&icons::TASK_VIEW, menu.glyph).color(bar.text),
         "Open",
         false,
         move |s: &mut BarState| {
@@ -131,7 +131,7 @@ pub(crate) fn jump_menu(
         panel,
         &menu,
         "jump-close",
-        icon(&icons_ios::PLUS_ICON, menu.glyph)
+        icon(&icons::PLUS, menu.glyph)
             .color(bar.text)
             .rotate(std::f32::consts::FRAC_PI_4),
         "Close",

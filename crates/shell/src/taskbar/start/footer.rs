@@ -8,6 +8,7 @@ use openotch_ui::rune::{Align, El, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
+use super::super::panels::focus_ink;
 use super::super::view::request_shell;
 use super::super::{BarState, ShellAction, StartFocus, StartFooter};
 
@@ -46,7 +47,7 @@ fn new_footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
         )
         .child(
             text(state.user_name.clone())
-                .font(panel.label_text)
+                .font(panel.user_name_text)
                 .color(bar.text)
                 .grow(1.0)
                 .truncate(),
@@ -102,7 +103,7 @@ fn gear_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
             .on_press(|s: &mut BarState| request_shell(s, ShellAction::OpenSettings));
     }
     if focused && enabled {
-        target = target.border(panel.focus_ring, bar.accent);
+        target = target.border(panel.focus_ring, focus_ink(bar, panel));
     }
     target
 }
@@ -141,7 +142,7 @@ fn power_target_new(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> E
         })
         .child(icon(&icons::POWER, panel.power_menu.glyph).color(ink));
     if focused {
-        target = target.border(panel.focus_ring, bar.accent);
+        target = target.border(panel.focus_ring, focus_ink(bar, panel));
     }
     target
 }

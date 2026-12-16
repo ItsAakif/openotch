@@ -449,23 +449,38 @@ fn nothing_state_marks_use_the_red_dot_and_foreground_capsule() {
 }
 
 #[test]
-fn nothing_controls_keep_the_win_chord_and_tray_actions() {
+fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
+    use super::flyout::FlyoutKind;
+
     let (tx, rx) = mpsc::channel();
     let mut state = nothing_state(960.0, 540.0);
-    state.shell_tx = Some(tx);
+    state.shell_tx = Some(tx.clone());
     let mut rt = runtime(state);
     rt.frame(0.0);
+    for (key, kind) in [
+        ("bar-start", Some(FlyoutKind::Start)),
+        ("bar-search", Some(FlyoutKind::Spotlight)),
+        ("bar-wifi", Some(FlyoutKind::QuickSettings)),
+        ("bar-volume", Some(FlyoutKind::QuickSettings)),
+        ("bar-battery", Some(FlyoutKind::QuickSettings)),
+        ("bar-notifications", Some(FlyoutKind::Notifications)),
+        ("bar-clock-target", Some(FlyoutKind::Calendar)),
+    ] {
+        press(&mut rt, key);
+        assert_eq!(rt.state.flyout.kind(), kind, "{key}");
+        assert!(
+            rx.try_recv().is_err(),
+            "{key} opens a shared panel, no chord"
+        );
+    }
     for (key, expected) in [
-        ("bar-start", ShellAction::Start),
-        ("bar-search", ShellAction::Search),
         ("bar-hidden-icons", ShellAction::HiddenIcons),
-        ("bar-wifi", ShellAction::QuickSettings),
-        ("bar-volume", ShellAction::QuickSettings),
-        ("bar-battery", ShellAction::QuickSettings),
-        ("bar-notifications", ShellAction::NotificationCenter),
-        ("bar-clock-target", ShellAction::NotificationCenter),
         ("bar-show-desktop", ShellAction::ShowDesktop),
     ] {
+        let mut state = nothing_state(960.0, 540.0);
+        state.shell_tx = Some(tx.clone());
+        let mut rt = runtime(state);
+        rt.frame(0.0);
         press(&mut rt, key);
         assert_eq!(rx.try_recv(), Ok(expected), "{key}");
         assert!(rx.try_recv().is_err(), "{key} sends one action");
@@ -473,7 +488,7 @@ fn nothing_controls_keep_the_win_chord_and_tray_actions() {
 }
 
 #[test]
-fn nothing_overflows_to_the_legacy_flyout_from_the_anchored_plate() {
+fn nothing_overflows_to_the_shared_panel_from_the_anchored_plate() {
     let mut state = nothing_state(960.0, 540.0);
     state.apps = BarApps::fixture_overflow();
     let layout = anchors(&state, &state.tokens().bar());
@@ -488,16 +503,18 @@ fn nothing_overflows_to_the_legacy_flyout_from_the_anchored_plate() {
     let plate = element(&rt, "bar-overflow");
     assert!((plate.rect[0] - overflow.x).abs() < 0.6);
     assert!((plate.rect[1] - overflow.y).abs() < 0.6);
+    assert!(rt.find("island-panel-overflow").is_none());
     assert!(rt.find("bar-overflow-panel").is_none());
     press(&mut rt, "bar-overflow");
     assert!(matches!(rt.state.flyout, FlyoutState::Overflow { .. }));
     rt.frame(0.0);
     assert!(
-        rt.find("bar-overflow-panel").is_some(),
-        "legacy flyout opens"
+        rt.find("island-panel-overflow").is_some(),
+        "the shared overflow panel opens"
     );
+    assert!(rt.find("bar-overflow-panel").is_none());
     let last = *hidden.last().expect("overflow roster");
-    assert!(rt.find(&format!("bar-app-{last}")).is_some());
+    assert!(rt.find(&format!("overflow-app-{last}")).is_some());
 }
 
 #[test]

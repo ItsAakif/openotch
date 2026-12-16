@@ -196,7 +196,11 @@ fn tile(
         .h(quick.tile_h)
         .key(key)
         .radius(quick.tile_radius)
-        .fill(fill)
+        .fill(fill);
+    if quick.tile_border > 0.0 {
+        tile = tile.border(quick.tile_border, quick.tile_border_color);
+    }
+    tile = tile
         .px(quick.tile_padding)
         .gap(quick.tile_inner_gap)
         .items_center()

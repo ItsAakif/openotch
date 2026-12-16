@@ -21,6 +21,10 @@ use super::{
     TaskbarLayout, view,
 };
 
+mod nthing;
+
+use nthing::{NthingScene, nthing_scene};
+
 /// The bar application specification, including every snapshot scene.
 #[must_use]
 pub fn app_spec() -> AppSpec<BarState> {
@@ -249,12 +253,78 @@ pub fn island_app_spec() -> AppSpec<BarState> {
 
 /// The Nothing application specification, with its own adaptive 720 x 540 canvas.
 ///
-/// N1 carries only the resting capsule; N2-N4 add the Nthing Start, Search,
-/// quick-settings, centre, menu, preview and overflow scenes here.
+/// It carries the resting capsule plus every panel family at 100%: Start, All
+/// apps, Search, Quick Settings, the combined notification centre/calendar,
+/// overflow, jump menu, preview and the power menu. The 150% baselines render
+/// the same named scenes with `--scale 1.5`.
 #[must_use]
 pub fn nthing_app_spec() -> AppSpec<BarState> {
     AppSpec {
-        scenes: &[("taskbar-nothing", |state| scene(state, Theme::Nthing))],
+        scenes: &[
+            ("taskbar-nothing", |state| {
+                nthing_scene(state, NthingScene::Rest)
+            }),
+            ("taskbar-nothing-start", |state| {
+                nthing_scene(state, NthingScene::Start)
+            }),
+            ("taskbar-nothing-start-pinned-many", |state| {
+                nthing_scene(state, NthingScene::StartPinnedMany)
+            }),
+            ("taskbar-nothing-start-all", |state| {
+                nthing_scene(state, NthingScene::StartAll)
+            }),
+            ("taskbar-nothing-start-recommended-many", |state| {
+                nthing_scene(state, NthingScene::StartRecommendedMany)
+            }),
+            ("taskbar-nothing-start-focus", |state| {
+                nthing_scene(state, NthingScene::StartFocus)
+            }),
+            ("taskbar-nothing-search", |state| {
+                nthing_scene(state, NthingScene::Search)
+            }),
+            ("taskbar-nothing-search-empty", |state| {
+                nthing_scene(state, NthingScene::SearchEmpty)
+            }),
+            ("taskbar-nothing-control", |state| {
+                nthing_scene(state, NthingScene::Control)
+            }),
+            ("taskbar-nothing-control-media", |state| {
+                nthing_scene(state, NthingScene::ControlMedia)
+            }),
+            ("taskbar-nothing-control-mixed", |state| {
+                nthing_scene(state, NthingScene::ControlMixed)
+            }),
+            ("taskbar-nothing-control-unavailable", |state| {
+                nthing_scene(state, NthingScene::ControlUnavailable)
+            }),
+            ("taskbar-nothing-notifications", |state| {
+                nthing_scene(state, NthingScene::Notifications)
+            }),
+            ("taskbar-nothing-calendar", |state| {
+                nthing_scene(state, NthingScene::Calendar)
+            }),
+            ("taskbar-nothing-notifications-many", |state| {
+                nthing_scene(state, NthingScene::NotificationsMany)
+            }),
+            ("taskbar-nothing-notifications-empty", |state| {
+                nthing_scene(state, NthingScene::NotificationsEmpty)
+            }),
+            ("taskbar-nothing-notifications-denied", |state| {
+                nthing_scene(state, NthingScene::NotificationsDenied)
+            }),
+            ("taskbar-nothing-overflow", |state| {
+                nthing_scene(state, NthingScene::Overflow)
+            }),
+            ("taskbar-nothing-menu", |state| {
+                nthing_scene(state, NthingScene::Menu)
+            }),
+            ("taskbar-nothing-preview", |state| {
+                nthing_scene(state, NthingScene::Preview)
+            }),
+            ("taskbar-nothing-power-menu", |state| {
+                nthing_scene(state, NthingScene::PowerMenu)
+            }),
+        ],
         ..AppSpec::new(
             "Openotch Nothing",
             (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
@@ -1026,7 +1096,32 @@ mod tests {
     fn nothing_scene_spec_keeps_the_rest_scene_and_canvas() {
         let spec = nthing_app_spec();
         let names: Vec<_> = spec.scenes.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, vec!["taskbar-nothing"]);
+        assert_eq!(
+            names,
+            vec![
+                "taskbar-nothing",
+                "taskbar-nothing-start",
+                "taskbar-nothing-start-pinned-many",
+                "taskbar-nothing-start-all",
+                "taskbar-nothing-start-recommended-many",
+                "taskbar-nothing-start-focus",
+                "taskbar-nothing-search",
+                "taskbar-nothing-search-empty",
+                "taskbar-nothing-control",
+                "taskbar-nothing-control-media",
+                "taskbar-nothing-control-mixed",
+                "taskbar-nothing-control-unavailable",
+                "taskbar-nothing-notifications",
+                "taskbar-nothing-calendar",
+                "taskbar-nothing-notifications-many",
+                "taskbar-nothing-notifications-empty",
+                "taskbar-nothing-notifications-denied",
+                "taskbar-nothing-overflow",
+                "taskbar-nothing-menu",
+                "taskbar-nothing-preview",
+                "taskbar-nothing-power-menu",
+            ]
+        );
         assert_eq!(
             spec.size,
             (tokens::BAR_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT)
@@ -1048,5 +1143,135 @@ mod tests {
                 .all(|(name, _)| *name != "taskbar-nothing"),
             "taskbar-nothing lives in nthing_app_spec now"
         );
+    }
+
+    #[test]
+    fn nothing_panel_scenes_arm_their_fixtures_only_for_nothing() {
+        let spec = nthing_app_spec();
+        let build = |name: &str| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState {
+                bar_width: 720.0,
+                bar_height: 540.0,
+                ..BarState::default()
+            };
+            builder(&mut state);
+            assert_eq!(state.theme, Theme::Nthing, "{name}");
+            assert!(!state.islands, "{name} stays a single capsule");
+            state
+        };
+        let rest = build("taskbar-nothing");
+        assert!(matches!(rest.flyout, FlyoutState::None));
+        assert_eq!(rest.edge_inset, tokens::BAR_THEME_BOTTOM_MARGIN);
+
+        let start = build("taskbar-nothing-start");
+        assert_eq!(start.catalog.snapshot.entries.len(), 20);
+        assert!(matches!(start.flyout, FlyoutState::Start { .. }));
+        let pinned = build("taskbar-nothing-start-pinned-many");
+        assert_eq!(pinned.apps.pinned_indices().len(), 20);
+        assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
+        assert_eq!(pinned.recent.snapshot.entries.len(), 6);
+        assert!(matches!(pinned.flyout, FlyoutState::Start { .. }));
+        let all = build("taskbar-nothing-start-all");
+        assert_eq!(all.start_page, StartPage::All);
+        assert!(
+            all.catalog
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name == "Photos")
+        );
+        let recommended = build("taskbar-nothing-start-recommended-many");
+        assert_eq!(recommended.recent.snapshot.entries.len(), 6);
+        let focus = build("taskbar-nothing-start-focus");
+        assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+        let search = build("taskbar-nothing-search");
+        assert_eq!(search.search_text, "note");
+        assert_eq!(search.catalog.snapshot.entries.len(), 20);
+        assert!(matches!(search.flyout, FlyoutState::Spotlight { .. }));
+        let empty = build("taskbar-nothing-search-empty");
+        assert_eq!(empty.search_text, "zzz");
+        let power = build("taskbar-nothing-power-menu");
+        assert!(matches!(power.flyout, FlyoutState::Start { .. }));
+        assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));
+        assert!(!power.tray.power_available());
+        assert_eq!(power.recent.snapshot.entries.len(), 6);
+
+        for name in [
+            "taskbar-nothing-control",
+            "taskbar-nothing-control-media",
+            "taskbar-nothing-control-mixed",
+            "taskbar-nothing-control-unavailable",
+        ] {
+            assert!(matches!(
+                build(name).flyout,
+                FlyoutState::QuickSettings { .. }
+            ));
+        }
+        let media = build("taskbar-nothing-control-media");
+        assert!(media.tray.media.available);
+        assert!(media.tray.media_art.is_some());
+        let mixed = build("taskbar-nothing-control-mixed");
+        assert_eq!(mixed.tray.radios.wifi, Some(true));
+        assert_eq!(mixed.tray.radios.bluetooth, Some(false));
+        assert!(mixed.settings_available);
+        let unavailable = build("taskbar-nothing-control-unavailable");
+        assert_eq!(unavailable.tray.radios.wifi, None);
+        assert_eq!(unavailable.tray.media, MediaSnapshot::empty());
+
+        for name in [
+            "taskbar-nothing-notifications",
+            "taskbar-nothing-calendar",
+            "taskbar-nothing-notifications-many",
+        ] {
+            let scene = build(name);
+            assert_eq!(
+                scene.tray.notifications.items.len(),
+                if name.ends_with("many") { 6 } else { 2 }
+            );
+            assert!(scene.tray.notifications_tx.is_some());
+            assert_eq!(scene.today_ymd, (2026, 12, 6));
+            assert_eq!(scene.centre_month, (2026, 12));
+        }
+        assert!(matches!(
+            build("taskbar-nothing-notifications").flyout,
+            FlyoutState::Notifications { .. }
+        ));
+        assert!(matches!(
+            build("taskbar-nothing-calendar").flyout,
+            FlyoutState::Calendar { .. }
+        ));
+        let many = build("taskbar-nothing-notifications-many");
+        assert_eq!(many.tray.notifications.items.len(), 6);
+        let empty_notifications = build("taskbar-nothing-notifications-empty");
+        assert!(empty_notifications.tray.notifications.items.is_empty());
+        assert!(empty_notifications.tray.notifications_tx.is_none());
+        let denied = build("taskbar-nothing-notifications-denied");
+        assert_eq!(
+            denied.tray.notifications.access,
+            openotch_platform::notifications::NotificationAccess::Denied
+        );
+        assert!(denied.tray.notifications.reason.is_some());
+
+        let overflow = build("taskbar-nothing-overflow");
+        assert_eq!(overflow.apps.snapshot.apps.len(), 12);
+        assert!(matches!(overflow.flyout, FlyoutState::Overflow { .. }));
+        assert!(matches!(
+            overflow.flyout.anchor(),
+            Some(rect) if (rect.y - 480.0).abs() < 0.5
+        ));
+        let menu = build("taskbar-nothing-menu");
+        assert!(
+            menu.menu
+                .as_ref()
+                .is_some_and(|menu| menu.app.is_some() && menu.y == 480.0)
+        );
+        let preview = build("taskbar-nothing-preview");
+        assert!(preview.hovered.is_some());
+        assert!(preview.pointer_x.is_none(), "preview needs no warp pointer");
     }
 }

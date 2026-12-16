@@ -55,12 +55,12 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     if state.start_page == StartPage::All && state.search_text.trim().is_empty() {
         return row()
             .w_full()
-            .h(panel.header)
+            .h(panel.start_header)
             .items_center()
             .gap(panel.gap)
             .child(
-                text(String::from("All apps"))
-                    .font(panel.title_text)
+                text(String::from(panel.all_apps_title))
+                    .font(panel.start_title_text)
                     .color(bar.text)
                     .grow(1.0),
             )
@@ -91,12 +91,12 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     }
     row()
         .w_full()
-        .h(panel.header)
+        .h(panel.start_header)
         .items_center()
         .gap(panel.gap)
         .child(
-            text(String::from("Start"))
-                .font(panel.title_text)
+            text(String::from(panel.start_title))
+                .font(panel.start_title_text)
                 .color(bar.text),
         )
         .child(

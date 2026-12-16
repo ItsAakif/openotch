@@ -6,7 +6,7 @@
 use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{Anim, El, Transition, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
-use openotch_ui::{icons_ios, tokens};
+use openotch_ui::{icons, tokens};
 
 use super::super::super::BarState;
 use super::super::super::view::entry;
@@ -87,7 +87,7 @@ pub(crate) fn preview(
                                 close_window(s, app_id.clone(), hwnd);
                             })
                             .child(
-                                icon(&icons_ios::PLUS_ICON, preview.close_glyph)
+                                icon(&icons::PLUS, preview.close_glyph)
                                     .color(bar.text_secondary)
                                     .rotate(std::f32::consts::FRAC_PI_4),
                             )

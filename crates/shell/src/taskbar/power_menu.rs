@@ -14,7 +14,9 @@ use openotch_ui::{icons, tokens};
 
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::{Rect, Size};
-use super::panels::{PanelHost, PopoverClip, panel_display, popover_surface, start_panel_rect};
+use super::panels::{
+    PanelHost, PopoverClip, focus_ink, panel_display, popover_surface, start_panel_rect,
+};
 use super::{BarState, view};
 
 /// The four power actions in menu order.
@@ -403,7 +405,7 @@ fn action_row(
         row = row.focusable(false);
     }
     if focused {
-        row = row.border(panel.focus_ring, bar.accent);
+        row = row.border(panel.focus_ring, focus_ink(bar, panel));
     }
     row
 }

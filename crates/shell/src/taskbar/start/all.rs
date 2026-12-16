@@ -11,6 +11,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
 use openotch_ui::tokens;
 
 use super::super::model::{AppHit, is_new_app};
+use super::super::panels::focus_ink;
 use super::super::view::{activate, app_label, program_icon_sized};
 use super::super::{BarState, StartFocus};
 use super::home::window_detail;
@@ -269,7 +270,7 @@ fn all_row(state: &BarState, bar: &BarTokens, panel: &PanelTokens, entry: &AllRo
         row_el = row_el.child(new_chip(panel, hit));
     }
     if focused {
-        row_el = row_el.border(panel.focus_ring, bar.accent);
+        row_el = row_el.border(panel.focus_ring, focus_ink(bar, panel));
     }
     row_el
 }
@@ -284,8 +285,8 @@ fn new_chip(panel: &PanelTokens, hit: AppHit) -> El {
         .key(hit_key("start-new", hit))
         .fill(panel.chip_fill)
         .child(
-            text(String::from("New"))
-                .font(panel.meta_text)
+            text(String::from(panel.chip_label))
+                .font(panel.chip_text)
                 .color(panel.chip_ink),
         )
 }
@@ -396,7 +397,7 @@ fn legacy_app_row(
     }
     row_el = row_el.child(labels);
     if focused {
-        row_el = row_el.border(panel.focus_ring, bar.accent);
+        row_el = row_el.border(panel.focus_ring, focus_ink(bar, panel));
     }
     row_el
 }

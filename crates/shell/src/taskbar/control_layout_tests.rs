@@ -370,7 +370,7 @@ fn nothing_stacked_uses_gap10_drag_sliders_and_nine_toggles() {
     assert!((track.rect[2] - 348.0).abs() <= 0.6);
     let handle = element(&rt, "control-volume-handle");
     assert_eq!((handle.rect[2], handle.rect[3]), (12.0, 12.0));
-    assert_eq!(handle.fill, tokens::NOTHING_ACCENT);
+    assert_eq!(handle.fill, tokens::NOTHING_TEXT);
     assert!(handle.border_color.is_none());
     rt.update(|_, tx| tx.focus_when_shown("control-volume-track", false));
     rt.frame(0.0);

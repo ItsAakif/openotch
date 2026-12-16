@@ -7,7 +7,7 @@ use openotch_ui::rune::{Align, El, ScrollSpec, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
-use super::super::panels::PanelRoom;
+use super::super::panels::{PanelRoom, focus_ink};
 use super::super::view::{activate, app_label, entry, program_icon_sized};
 use super::super::{BarState, StartFocus, relative_time};
 use super::plan::{RecentFeed, recent_feed, start_plan};
@@ -46,7 +46,7 @@ pub(super) fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room:
         ));
     }
     body = body.child(
-        text(String::from("Recommended"))
+        text(String::from(panel.recommended_title))
             .font(panel.section_text)
             .color(bar.text_secondary)
             .key("start-section-recommended")
@@ -97,7 +97,7 @@ fn pinned_section_header(bar: &BarTokens, panel: &PanelTokens) -> El {
         .gap(panel.gap)
         .key("start-section-pinned")
         .child(
-            text(String::from("Pinned"))
+            text(String::from(panel.pinned_title))
                 .font(panel.section_text)
                 .color(bar.text_secondary)
                 .grow(1.0),
@@ -114,15 +114,15 @@ fn all_apps_action(bar: &BarTokens, panel: &PanelTokens) -> El {
         .key("start-all-apps")
         .hit()
         .role("button")
-        .label_static("All apps")
-        .help("All apps")
+        .label_static(panel.all_apps_title)
+        .help(panel.all_apps_title)
         .focusable(true)
         .on_press(|s: &mut BarState| {
             s.start_page = super::super::StartPage::All;
             s.start_focus = None;
         })
         .child(
-            text(String::from("All apps"))
+            text(String::from(panel.all_apps_title))
                 .font(panel.meta_text)
                 .color(bar.text_secondary),
         )
@@ -198,7 +198,7 @@ fn start_cell(
             }
         });
     if focused {
-        cell = cell.border(panel.focus_ring, bar.accent);
+        cell = cell.border(panel.focus_ring, focus_ink(bar, panel));
     }
     cell
 }
@@ -362,7 +362,7 @@ fn recent_row(
                 ),
         );
     if focused {
-        cell = cell.border(panel.focus_ring, bar.accent);
+        cell = cell.border(panel.focus_ring, focus_ink(bar, panel));
     }
     cell
 }

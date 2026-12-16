@@ -9,6 +9,7 @@ use openotch_ui::rune::{El, ScrollSpec, SurfaceFit, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
+use super::super::panels::focus_ink;
 use super::super::view::{activate, app_label, program_icon_sized};
 use super::super::{AppHit, BarState, StartFocus};
 use super::home::window_detail;
@@ -160,7 +161,7 @@ pub(crate) fn hit_row(
         .child(icon_el)
         .child(labels);
     if focused {
-        row = row.border(panel.focus_ring, bar.accent);
+        row = row.border(panel.focus_ring, focus_ink(bar, panel));
     }
     Some(row)
 }

@@ -8,23 +8,27 @@
 //! red: a 4 DIP dot while running and a 12 x 4 capsule while foreground.
 //!
 //! Every geometry decision is pure: [`anchors`] computes the exact display
-//! rectangles the view paints, so the later Nthing panel host can anchor Start,
-//! Search, the tray, the bell, the clock and the overflow slot without guessing
-//! from flex layout.
+//! rectangles the view paints, and [`layers`] mounts the shared panel host,
+//! power menu, jump menu and window preview as display-coordinate siblings of
+//! the capsule.
 
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{El, col, el, icon, row, text};
+use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::{icons_nothing, tokens};
 
 use crate::config::TaskbarLayout;
-use crate::taskbar::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
+use crate::taskbar::flyout::{FlyoutKind, FlyoutState};
 use crate::taskbar::geometry::Rect;
-use crate::taskbar::{BarState, ShellAction};
+use crate::taskbar::panels::open_panel;
+use crate::taskbar::{BarState, MenuState};
 
-use super::{
-    app_button, app_plan, app_target, entry, request_shell, roster_empty, roster_note, tray_row,
-};
+use super::{app_button, app_plan, app_target, entry, roster_empty, roster_note};
+
+mod layers;
+mod tray;
+
+pub(crate) use layers::{app_plate_centre, layers};
 
 /// The display-local rectangles of the Nothing bar's targets.
 ///
@@ -61,7 +65,7 @@ pub struct Anchors {
     /// The power target anchor, when a bar-level power control exists.
     ///
     /// The N1 bar has no separate power plate: the power menu lives in the
-    /// Start footer and N2 anchors it there, so this stays `None` for now.
+    /// Start footer, so this stays `None`.
     pub power: Option<Rect>,
 }
 
@@ -69,7 +73,6 @@ pub struct Anchors {
 struct Plan {
     anchors: Anchors,
     visible: Vec<usize>,
-    overflow: Vec<usize>,
 }
 
 /// The display-local rectangles of the Nothing bar's targets.
@@ -78,6 +81,15 @@ struct Plan {
 #[must_use]
 pub(crate) fn anchors(state: &BarState, bar: &BarTokens) -> Anchors {
     plan(state, bar).anchors
+}
+
+/// A panel anchor rectangle at the capsule top edge.
+///
+/// A plate is centred inside the 52 DIP capsule, so its own top edge sits six
+/// points lower. Panels always anchor to the capsule top so their room is
+/// 472/652/676 at the adaptive overlay heights instead of shrinking by six.
+pub(super) fn panel_anchor(rect: Rect, capsule_y: f32) -> Rect {
+    Rect::new(rect.x, capsule_y, rect.width, rect.height)
 }
 
 /// Compute the capsule, plates, tray and state anchors for one bar state.
@@ -163,11 +175,7 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
         let sliver_x = clock_x + bar.clock_width + bar.tray_section_gap;
         anchors.show_desktop = Rect::new(sliver_x, tray_y, bar.show_desktop_width, bar.tray_height);
     }
-    Plan {
-        anchors,
-        visible,
-        overflow,
-    }
+    Plan { anchors, visible }
 }
 
 /// The 3 x 3 Nothing Start mark: nine 3 DIP dots on a 7 DIP pitch.
@@ -268,15 +276,29 @@ pub(super) fn state_mark(bar: &BarTokens, entry: &AppEntry, width: f32, height: 
     None
 }
 
+/// Open Spotlight with the current query, anchored to the capsule top.
+fn open_spotlight(state: &mut BarState, anchor: Rect) {
+    open_panel(state, FlyoutKind::Spotlight, anchor);
+    state.flyout = FlyoutState::Spotlight {
+        anchor,
+        query: state.search_text.clone(),
+        focus: true,
+    };
+    state.load_panel_search();
+}
+
 /// The Start plate: a dark plate carrying the 3 x 3 dot mark.
-fn start_target(bar: &BarTokens) -> El {
+fn start_target(bar: &BarTokens, anchor: Rect) -> El {
     plate(bar, "bar-start", "Start")
-        .on_press(|s: &mut BarState| request_shell(s, ShellAction::Start))
+        .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
+            open_panel(s, FlyoutKind::Start, anchor);
+            tx.focus_when_shown("start-search-field", false);
+        })
         .child(start_mark())
 }
 
 /// The Search plate, or the wider search field when that setting is on.
-fn search_target(state: &BarState, bar: &BarTokens) -> El {
+fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
     if state.search_bar {
         let typed = state.search_text.clone();
         let label = if typed.is_empty() {
@@ -303,9 +325,9 @@ fn search_target(state: &BarState, bar: &BarTokens) -> El {
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
             .press(bar.press)
-            .on_press(|s: &mut BarState| {
-                let text = s.search_text.clone();
-                request_shell(s, ShellAction::SearchText(text));
+            .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
+                open_spotlight(s, anchor);
+                tx.focus_when_shown("search-field", false);
             })
             .child(
                 icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text_secondary),
@@ -322,7 +344,10 @@ fn search_target(state: &BarState, bar: &BarTokens) -> El {
             );
     }
     plate(bar, "bar-search", "Search")
-        .on_press(|s: &mut BarState| request_shell(s, ShellAction::Search))
+        .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
+            open_spotlight(s, anchor);
+            tx.focus_when_shown("search-field", false);
+        })
         .child(icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text))
 }
 
@@ -345,8 +370,8 @@ fn plate(bar: &BarTokens, key: &'static str, label: &'static str) -> El {
         .press_motion(bar.press_motion, bar.press_motion)
 }
 
-/// The `...` overflow plate; a press opens the legacy overflow flyout.
-fn overflow_target(state: &BarState, bar: &BarTokens) -> El {
+/// The `...` overflow plate; a press opens or closes the shared overflow panel.
+fn overflow_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Overflow { .. });
     row()
         .size(bar.tile_size, bar.button_height)
@@ -364,18 +389,11 @@ fn overflow_target(state: &BarState, bar: &BarTokens) -> El {
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press({
-            let bar = *bar;
-            move |s: &mut BarState| {
-                s.menu = None;
-                let (next, _) = if matches!(s.flyout, FlyoutState::Overflow { .. }) {
-                    flyout_step(&s.flyout, FlyoutEvent::Close)
-                } else {
-                    let layout = anchors(s, &bar);
-                    let anchor = layout.overflow.unwrap_or(layout.capsule);
-                    flyout_step(&s.flyout, FlyoutEvent::Open(FlyoutKind::Overflow, anchor))
-                };
-                s.flyout = next;
+        .on_press(move |s: &mut BarState| {
+            if matches!(s.flyout, FlyoutState::Overflow { .. }) {
+                s.flyout.close();
+            } else {
+                open_panel(s, FlyoutKind::Overflow, anchor);
             }
         })
         .child(
@@ -388,6 +406,7 @@ fn overflow_target(state: &BarState, bar: &BarTokens) -> El {
 /// The Nothing body: one content-width capsule with plates and the tray inside.
 pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     let plan = plan(state, bar);
+    let layout = plan.anchors;
     let mut capsule = row()
         .h(bar.height)
         .radius(bar.radius)
@@ -400,9 +419,16 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
         capsule = capsule.self_start();
     }
     capsule = capsule
-        .child(start_target(bar))
+        .child(start_target(
+            bar,
+            panel_anchor(layout.start, layout.capsule.y),
+        ))
         .child(spacer(bar.gap))
-        .child(search_target(state, bar));
+        .child(search_target(
+            state,
+            bar,
+            panel_anchor(layout.search, layout.capsule.y),
+        ));
     if roster_empty(state) {
         capsule = capsule.child(spacer(bar.gap)).child(
             text(roster_note(state))
@@ -415,23 +441,34 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
         for index in plan.visible {
             if let Some(app) = entry(state, index) {
                 let target = app_target(state, index, app, bar);
-                capsule = capsule
-                    .child(spacer(bar.gap))
-                    .child(app_button(state, index, app, bar, target));
+                let app_id = app.id.clone();
+                let button = app_button(state, index, app, bar, target).on_secondary_press(
+                    move |s: &mut BarState, press, _tx| {
+                        s.menu = Some(MenuState {
+                            x: press.x,
+                            y: press.y,
+                            app: Some(app_id.clone()),
+                        });
+                        s.hovered = None;
+                        s.flyout.close();
+                        s.close_power_menu();
+                    },
+                );
+                capsule = capsule.child(spacer(bar.gap)).child(button);
             }
         }
-        if !plan.overflow.is_empty() {
-            capsule = capsule
-                .child(spacer(bar.gap))
-                .child(overflow_target(state, bar));
+        if let Some(overflow) = layout.overflow {
+            capsule = capsule.child(spacer(bar.gap)).child(overflow_target(
+                state,
+                bar,
+                panel_anchor(overflow, layout.capsule.y),
+            ));
         }
     }
     if state.is_primary {
-        capsule = capsule.child(spacer(bar.tray_section_gap)).child(tray_row(
-            state,
-            bar,
-            tokens::TRANSPARENT,
-        ));
+        capsule = capsule
+            .child(spacer(bar.tray_section_gap))
+            .child(tray::tray_row(state, bar, &layout));
     }
     capsule
 }

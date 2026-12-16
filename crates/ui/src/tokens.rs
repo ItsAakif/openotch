@@ -2117,6 +2117,25 @@ pub const NOTHING_ROW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
 pub const NOTHING_MENU_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 /// Nothing user name in the Start footer: 13 pt / 600 Geist.
 pub const NOTHING_NAME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
+/// Nothing Start and All apps title: 16 pt dot-matrix at 500 weight.
+pub const NOTHING_START_TITLE_TEXT: TextStyle = TextStyle::new(16.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(18.0);
+/// Nothing calendar day numeral: 13 pt dot-matrix at 500 weight.
+pub const NOTHING_DAY_TEXT: TextStyle = TextStyle::new(13.0, 500.0)
+    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
+    .lh(15.0);
+/// Nothing New chip label: 9 pt / 600 Geist Mono.
+pub const NOTHING_CHIP_TEXT: TextStyle = TextStyle::new(9.0, 600.0).mono();
+/// Nothing media card and notification row title: 12 pt / 600 Geist.
+pub const NOTHING_STRONG_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+/// Nothing adjacent-month day ink: white at 38%.
+pub const NOTHING_ADJACENT_INK: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.38,
+};
 
 /// Gap between Nothing plate targets: 6 DIP pitch step.
 pub const NOTHING_BAR_GAP: f32 = 6.0;

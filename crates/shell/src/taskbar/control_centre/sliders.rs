@@ -386,7 +386,7 @@ where
             .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
             .size(thumb, thumb)
             .radius(thumb / 2.0)
-            .fill(quick.slider_fill);
+            .fill(quick.slider_thumb_fill);
         if quick.slider_thumb_ring > 0.0 {
             handle = handle.border(quick.slider_thumb_ring, quick.slider_thumb_ring_ink);
         }

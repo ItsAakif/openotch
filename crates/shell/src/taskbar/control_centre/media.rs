@@ -43,7 +43,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
     if empty {
         info = info.child(
             text(String::from("Nothing playing"))
-                .font(panel.label_text)
+                .font(panel.media_title_text)
                 .color(bar.text_secondary)
                 .truncate(),
         );
@@ -52,7 +52,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
         info = info
             .child(
                 text(media.title.clone())
-                    .font(panel.label_text)
+                    .font(panel.media_title_text)
                     .color(bar.text)
                     .truncate(),
             )

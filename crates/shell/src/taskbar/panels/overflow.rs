@@ -11,11 +11,18 @@ use openotch_ui::tokens;
 
 use super::super::BarState;
 use super::super::view::{activate, app_label, entry, menu_fill};
-use super::{PanelRoom, empty_note, panel_header};
+use super::{PanelRoom, empty_note, panel_header_styled};
 
-/// The visible and overflow app indices for a middle plate of the given width.
-fn overflow_roster(state: &BarState, middle_width: f32) -> Vec<usize> {
-    super::super::islands::island_split(state, middle_width).1
+/// The visible and overflow app indices for one panel style.
+///
+/// The island themes split the roster around the middle plate width; a bar
+/// whose own plan already hides apps (Nothing) lists exactly those hidden apps.
+fn overflow_roster(state: &BarState, panel: &PanelTokens, middle_width: f32) -> Vec<usize> {
+    if panel.overflow_bar_plan {
+        super::super::view::app_plan(state).1
+    } else {
+        super::super::islands::island_split(state, middle_width).1
+    }
 }
 
 /// The content-driven overflow height for one panel value.
@@ -25,7 +32,7 @@ pub(super) fn overflow_height(
     middle_width: f32,
     room: PanelRoom,
 ) -> f32 {
-    let overflow = overflow_roster(state, middle_width);
+    let overflow = overflow_roster(state, panel, middle_width);
     let (visible, more) = overflow_plan(overflow.len(), panel);
     let gap = panel.list_gap;
     let pitch = panel.row + gap;
@@ -130,7 +137,7 @@ pub(super) fn overflow_panel(
     panel: &PanelTokens,
     middle_width: f32,
 ) -> El {
-    let overflow = overflow_roster(state, middle_width);
+    let overflow = overflow_roster(state, panel, middle_width);
     let (visible, more) = overflow_plan(overflow.len(), panel);
     let mut list = col().w_full().grow(1.0).min_h(0.0).gap(panel.list_gap);
     if overflow.is_empty() {
@@ -166,7 +173,15 @@ pub(super) fn overflow_panel(
         .w_full()
         .h_full()
         .gap(panel.gap)
-        .child(panel_header(bar, panel, "More apps", None))
+        .child(panel_header_styled(
+            bar,
+            panel.header,
+            panel.gap,
+            panel.more_apps_title,
+            panel.overflow_title_text,
+            panel.meta_text,
+            None,
+        ))
         .child(list)
 }
 

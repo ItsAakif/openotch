@@ -23,15 +23,15 @@ pub(super) use calendar::today_month;
 fn desired_height(state: &BarState, panel: &PanelTokens) -> f32 {
     let calendar = calendar::calendar_block_height(&panel.calendar);
     let footer = if notifications::clear_visible(state) {
-        panel.calendar.gap + panel.clear_height
+        panel.clear_gap + panel.clear_height
     } else {
         0.0
     };
     panel.padding * 2.0
         + calendar
         + panel.gap
-        + panel.header
-        + panel.calendar.gap
+        + panel.notification_header
+        + panel.notification_section_gap
         + notifications::notifications_height(state, panel)
         + footer
 }
@@ -67,7 +67,7 @@ pub(super) fn centre_panel(
         .child(notifications::notifications_section(state, bar, panel));
     if notifications::clear_visible(state) {
         body = body
-            .gap(panel.calendar.gap)
+            .gap(panel.clear_gap)
             .child(scroll)
             .child(notifications::clear_all_footer(bar, panel));
     } else {

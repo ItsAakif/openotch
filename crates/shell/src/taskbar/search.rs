@@ -46,7 +46,7 @@ pub(super) fn search_panel(state: &BarState, bar: &BarTokens, _room: PanelRoom) 
         .scroll(ScrollSpec::default());
     if hits.is_empty() {
         let note = if query.is_empty() {
-            String::from("No apps are open on this display")
+            String::from(panel.search_empty_note)
         } else if panel.quote_query {
             format!("No apps match \"{query}\"")
         } else {
@@ -99,8 +99,8 @@ fn header(bar: &BarTokens, panel: &PanelTokens, query_empty: bool, count: usize)
         .items_center()
         .gap(panel.gap)
         .child(
-            text(String::from("Search"))
-                .font(panel.title_text)
+            text(String::from(panel.search_title))
+                .font(panel.search_title_text)
                 .color(bar.text),
         )
         .child(

@@ -1,0 +1,205 @@
+//! Deterministic Nothing panel scenes and fixtures.
+//!
+//! Every scene starts from the resting Nthing capsule and arms exactly one
+//! fixture or open panel. Only the Nthing canvas calls these builders.
+
+use openotch_platform::audio::AudioSnapshot;
+use openotch_platform::brightness::BrightnessSnapshot;
+use openotch_platform::media::MediaSnapshot;
+use openotch_ui::theme::Theme;
+
+use super::super::flyout::{FlyoutKind, FlyoutState};
+use super::super::geometry::Rect;
+use super::super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
+use super::super::{BarState, PowerMenuState, StartFocus, StartPage};
+use super::{notifications_sender, scene};
+
+/// The Nothing panel states that change the fixture, flyout or pointer.
+#[derive(Clone, Copy)]
+pub(super) enum NthingScene {
+    Rest,
+    Start,
+    StartPinnedMany,
+    StartAll,
+    StartRecommendedMany,
+    StartFocus,
+    Search,
+    SearchEmpty,
+    Control,
+    ControlMedia,
+    ControlMixed,
+    ControlUnavailable,
+    Notifications,
+    Calendar,
+    NotificationsMany,
+    NotificationsEmpty,
+    NotificationsDenied,
+    Overflow,
+    Menu,
+    Preview,
+    PowerMenu,
+}
+
+/// One deterministic Nothing scene: the capsule plus one shared panel state.
+pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
+    scene(state, Theme::Nthing);
+    let bar = state.tokens().bar();
+    let layout = super::super::view::nothing::anchors(state, &bar);
+    let anchor = |rect: Rect| Rect::new(rect.x, layout.capsule.y, rect.width, rect.height);
+    match kind {
+        NthingScene::Rest => {}
+        NthingScene::Start => {
+            state.catalog = BarCatalog::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::StartPinnedMany => {
+            state.apps = BarApps::fixture_pinned_many();
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            let layout = super::super::view::nothing::anchors(state, &bar);
+            state.flyout = FlyoutState::open(
+                FlyoutKind::Start,
+                Rect::new(
+                    layout.start.x,
+                    layout.capsule.y,
+                    layout.start.width,
+                    layout.start.height,
+                ),
+            );
+        }
+        NthingScene::StartAll => {
+            let mut snapshot = state.apps.snapshot.clone();
+            snapshot.apps.retain(|app| app.name == "Calculator");
+            state.apps.apply(snapshot);
+            let names = [
+                "Calculator",
+                "Photos",
+                "Settings",
+                "Snipping Tool",
+                "Sticky Notes",
+            ];
+            let entries = BarApps::fixture_catalog()
+                .entries
+                .into_iter()
+                .filter(|entry| names.contains(&entry.name.as_str()))
+                .collect();
+            state.catalog = BarCatalog::default();
+            state
+                .catalog
+                .apply(openotch_platform::taskbar::CatalogSnapshot {
+                    entries,
+                    unavailable: None,
+                });
+            state.start_page = StartPage::All;
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::StartRecommendedMany => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::StartFocus => {
+            state.catalog = BarCatalog::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+            state.start_focus = Some(StartFocus::Pinned(1));
+        }
+        NthingScene::Search => {
+            state.catalog = BarCatalog::fixture();
+            state.set_search_text("note");
+            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, anchor(layout.search));
+        }
+        NthingScene::SearchEmpty => {
+            state.catalog = BarCatalog::fixture();
+            state.set_search_text("zzz");
+            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, anchor(layout.search));
+        }
+        NthingScene::Control => {
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlMedia => {
+            state.tray.apply_media(BarTray::fixture_media_with_art());
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlMixed => {
+            state.tray.radios.wifi = Some(true);
+            state.tray.radios.bluetooth = Some(false);
+            state.tray.audio.available = true;
+            state.tray.audio.muted = true;
+            state.tray.audio.volume_percent = 45;
+            state.tray.audio.output_name = Some(String::from("Speakers"));
+            state.tray.brightness.supported = true;
+            state.tray.brightness.percent = Some(64);
+            state.tray.system.snapshot.battery_percent = Some(31);
+            state.tray.system.snapshot.charging = Some(false);
+            state.settings_available = true;
+            state.tray.apply_media(BarTray::fixture_media_with_art());
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlUnavailable => {
+            state.tray.radios.wifi = None;
+            state.tray.radios.bluetooth = None;
+            state.tray.audio = AudioSnapshot::unavailable();
+            state.tray.brightness = BrightnessSnapshot::unsupported();
+            state.tray.system.snapshot.battery_percent = None;
+            state.tray.system.snapshot.charging = None;
+            state.tray.apply_media(MediaSnapshot::empty());
+            state.settings_available = false;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::Notifications => {
+            state.tray.notifications_tx = Some(notifications_sender());
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, anchor(layout.bell));
+        }
+        NthingScene::Calendar => {
+            state.tray.notifications_tx = Some(notifications_sender());
+            state.flyout = FlyoutState::open(FlyoutKind::Calendar, anchor(layout.clock));
+        }
+        NthingScene::NotificationsMany => {
+            state.tray.notifications = BarTray::fixture_notifications_many();
+            state.tray.notifications_tx = Some(notifications_sender());
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, anchor(layout.bell));
+        }
+        NthingScene::NotificationsEmpty => {
+            state.tray.notifications = BarTray::fixture_notifications_empty();
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, anchor(layout.bell));
+        }
+        NthingScene::NotificationsDenied => {
+            state.tray.notifications = BarTray::fixture_notifications_denied();
+            state.flyout = FlyoutState::open(FlyoutKind::Notifications, anchor(layout.bell));
+        }
+        NthingScene::Overflow => {
+            state.apps = BarApps::fixture_overflow();
+            let layout = super::super::view::nothing::anchors(state, &bar);
+            let rect = layout.overflow.unwrap_or(layout.capsule);
+            state.flyout = FlyoutState::open(
+                FlyoutKind::Overflow,
+                Rect::new(rect.x, layout.capsule.y, rect.width, rect.height),
+            );
+        }
+        NthingScene::Menu => {
+            if let Some(id) = state.apps.snapshot.apps.first().map(|app| app.id.clone())
+                && let Some(x) = super::super::view::nothing::app_plate_centre(state, &bar, 0)
+            {
+                state.menu = Some(MenuState {
+                    x,
+                    y: layout.capsule.y,
+                    app: Some(id),
+                });
+            }
+        }
+        NthingScene::Preview => {
+            let visible = state.apps.ordered();
+            let slot = 1.min(visible.len().saturating_sub(1));
+            state.hovered = visible.get(slot).copied();
+        }
+        NthingScene::PowerMenu => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+            state.power_menu = PowerMenuState::Open {
+                armed: None,
+                focus: None,
+            };
+        }
+    }
+}

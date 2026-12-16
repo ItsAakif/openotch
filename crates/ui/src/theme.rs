@@ -769,12 +769,18 @@ impl IslandTokens {
 pub struct CalendarTokens {
     /// Month title type in the combined centre.
     pub month_text: TextStyle,
+    /// Whether the month title is uppercased for a display face.
+    pub month_upper: bool,
     /// Weekday label type in the combined centre.
     pub weekday_text: TextStyle,
     /// Day numeral type in the combined centre.
     pub cell_text: TextStyle,
+    /// "Today" button label type in the combined centre.
+    pub today_text: TextStyle,
     /// Selected-day ring width; zero hides the ring.
     pub selected_ring: f32,
+    /// Selected-day ring ink.
+    pub selected_ring_ink: Color,
     /// Adjacent-month day numeral ink.
     pub adjacent_ink: Color,
     /// Today-disc fill; `None` paints the live bar accent.
@@ -965,6 +971,10 @@ pub struct QuickTokens {
     pub tile_on_ink: Option<Color>,
     /// Off-tile fill.
     pub tile_off_fill: Color,
+    /// Connectivity tile border width; zero paints no border.
+    pub tile_border: f32,
+    /// Connectivity tile border ink.
+    pub tile_border_color: Color,
     /// Disabled-tile fill.
     pub tile_disabled_fill: Color,
     /// Disabled-tile ink.
@@ -991,8 +1001,10 @@ pub struct QuickTokens {
     pub slider_thumb_ring: f32,
     /// Slider thumb ring ink.
     pub slider_thumb_ring_ink: Color,
-    /// Slider filled track and thumb ink.
+    /// Slider filled track ink.
     pub slider_fill: Color,
+    /// Slider thumb fill.
+    pub slider_thumb_fill: Color,
     /// Slider unfilled track fill.
     pub slider_track: Color,
     /// One step target size; zero for drag-only sliders.
@@ -1015,6 +1027,8 @@ pub struct QuickTokens {
     pub battery_icon: f32,
     /// Charging glyph ink in the battery row.
     pub battery_charging_ink: Color,
+    /// Glyph ink of a known, non-charging battery row.
+    pub battery_known_ink: Color,
     /// Unavailable battery glyph ink.
     pub battery_unavailable_icon_ink: Color,
     /// Unavailable battery label/value ink.
@@ -1135,6 +1149,42 @@ pub struct PanelTokens {
     pub gap: f32,
     /// Header height.
     pub header: f32,
+    /// Start and All apps header height.
+    pub start_header: f32,
+    /// Start and All apps title type.
+    pub start_title_text: TextStyle,
+    /// Search header title type.
+    pub search_title_text: TextStyle,
+    /// Overflow header title type.
+    pub overflow_title_text: TextStyle,
+    /// Start home header copy.
+    pub start_title: &'static str,
+    /// All apps header and action copy.
+    pub all_apps_title: &'static str,
+    /// Search panel header copy.
+    pub search_title: &'static str,
+    /// Overflow panel header copy.
+    pub more_apps_title: &'static str,
+    /// Pinned section copy.
+    pub pinned_title: &'static str,
+    /// Recommended section copy.
+    pub recommended_title: &'static str,
+    /// Notification section header copy.
+    pub notifications_title: &'static str,
+    /// Clear-all action copy.
+    pub clear_label: &'static str,
+    /// Empty Search body copy when the query is empty.
+    pub search_empty_note: &'static str,
+    /// Notification section header height in the combined centre.
+    pub notification_header: f32,
+    /// Notification section header type in the combined centre.
+    pub notification_header_text: TextStyle,
+    /// Notification row title type in the combined centre.
+    pub notification_title_text: TextStyle,
+    /// Gap between the notification section header and its rows.
+    pub notification_section_gap: f32,
+    /// Gap between the centre scroll column and the Clear-all footer.
+    pub clear_gap: f32,
     /// Section label height.
     pub section: f32,
     /// Height of a "more" line under a capped Start block.
@@ -1272,6 +1322,12 @@ pub struct PanelTokens {
     pub empty_note_stretched: bool,
     /// Clear-all footer button height.
     pub clear_height: f32,
+    /// Fixed Clear-all button width; zero sizes to its content.
+    pub clear_width: f32,
+    /// Clear-all button border width; zero paints no border.
+    pub clear_border: f32,
+    /// Clear-all button border ink.
+    pub clear_border_color: Color,
     /// Clear-all footer button corner radius.
     pub clear_radius: f32,
     /// Clear-all footer button fill.
@@ -1288,14 +1344,25 @@ pub struct PanelTokens {
     pub footer_gear: bool,
     /// Whether the Start footer avatar shows the user's initial.
     pub avatar_initial: bool,
+    /// "New" chip copy.
+    pub chip_label: &'static str,
     /// "New" chip height.
     pub chip_h: f32,
     /// "New" chip corner radius.
     pub chip_r: f32,
+    /// "New" chip label type.
+    pub chip_text: TextStyle,
     /// "New" chip fill.
     pub chip_fill: Color,
     /// "New" chip ink.
     pub chip_ink: Color,
+    /// Start footer user-name type.
+    pub user_name_text: TextStyle,
+    /// Media card title type.
+    pub media_title_text: TextStyle,
+    /// Whether the overflow panel lists the bar's hidden apps instead of the
+    /// island split.
+    pub overflow_bar_plan: bool,
     /// Popover menu surface fill.
     pub menu_surface: Color,
     /// Disabled ink opacity.
@@ -1391,6 +1458,24 @@ impl PanelTokens {
             padding: tokens::BAR_PANEL_PADDING,
             gap: tokens::BAR_PANEL_GAP,
             header: tokens::BAR_PANEL_HEADER_HEIGHT,
+            start_header: tokens::BAR_PANEL_HEADER_HEIGHT,
+            start_title_text: tokens::BAR_PANEL_HEADER_TEXT,
+            search_title_text: tokens::BAR_PANEL_HEADER_TEXT,
+            overflow_title_text: tokens::BAR_PANEL_HEADER_TEXT,
+            start_title: "Start",
+            all_apps_title: "All apps",
+            search_title: "Search",
+            more_apps_title: "More apps",
+            pinned_title: "Pinned",
+            recommended_title: "Recommended",
+            notifications_title: "Notifications",
+            clear_label: "Clear all",
+            search_empty_note: "No apps are open on this display",
+            notification_header: tokens::BAR_PANEL_HEADER_HEIGHT,
+            notification_header_text: tokens::BAR_PANEL_HEADER_TEXT,
+            notification_title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            notification_section_gap: tokens::BAR_CAL_GAP,
+            clear_gap: tokens::BAR_CAL_GAP,
             section: tokens::BAR_PANEL_SECTION_HEIGHT,
             more_height: tokens::BAR_PANEL_MORE_HEIGHT,
             row: tokens::BAR_PANEL_ROW_HEIGHT,
@@ -1459,6 +1544,9 @@ impl PanelTokens {
             overflow_max_height: tokens::BAR_PANEL_OVERFLOW_MAX_HEIGHT,
             empty_note_stretched: false,
             clear_height: tokens::BAR_CENTRE_FOOTER,
+            clear_width: 0.0,
+            clear_border: 0.0,
+            clear_border_color: tokens::TRANSPARENT,
             clear_radius: tokens::BAR_CENTRE_FOOTER / 2.0,
             clear_fill: tokens::BAR_GLASS_RAISED,
             clear_text: tokens::BAR_PANEL_TITLE_TEXT,
@@ -1467,10 +1555,15 @@ impl PanelTokens {
             footer_target: tokens::BAR_PANEL_FOOTER_TARGET,
             footer_gear: true,
             avatar_initial: true,
+            chip_label: "New",
             chip_h: tokens::BAR_CHIP_HEIGHT,
             chip_r: tokens::BAR_CHIP_RADIUS,
+            chip_text: tokens::BAR_PANEL_META_TEXT,
             chip_fill: tokens::BAR_CHIP_FILL,
             chip_ink: tokens::BAR_CHIP_INK,
+            user_name_text: tokens::BAR_PANEL_TITLE_TEXT,
+            media_title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            overflow_bar_plan: false,
             menu_surface: tokens::BAR_GLASS_BODY,
             disabled_alpha: tokens::BAR_DISABLED_ALPHA,
             panel_travel: tokens::BAR_PANEL_TRAVEL,
@@ -1484,9 +1577,12 @@ impl PanelTokens {
             start_plan: StartPlanKind::FillRoom,
             calendar: CalendarTokens {
                 month_text: tokens::BAR_CAL_MONTH_TEXT,
+                month_upper: false,
                 weekday_text: tokens::BAR_CAL_WEEKDAY_TEXT,
                 cell_text: tokens::BAR_CAL_DAY_TEXT,
+                today_text: tokens::BAR_CAL_DAY_TEXT,
                 selected_ring: tokens::BAR_CAL_SELECTED_RING,
+                selected_ring_ink: tokens::TRANSPARENT,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
                 today_disc_fill: None,
                 today_disc_ink: tokens::BAR_CAL_TODAY_INK,
@@ -1560,6 +1656,8 @@ impl PanelTokens {
                 tile_on_fill: Some(tokens::BAR_QS_TILE_ON_FILL),
                 tile_on_ink: Some(tokens::ACCENT_CYAN),
                 tile_off_fill: tokens::BAR_GLASS_RAISED,
+                tile_border: 0.0,
+                tile_border_color: tokens::TRANSPARENT,
                 tile_disabled_fill: tokens::BAR_QS_DISABLED_FILL,
                 tile_disabled_ink: tokens::BAR_QS_DISABLED_INK,
                 tile_hover_on: tokens::GLASS_HOVER,
@@ -1574,6 +1672,7 @@ impl PanelTokens {
                 slider_thumb_ring: tokens::BAR_CONTROL_HANDLE_RING,
                 slider_thumb_ring_ink: tokens::SURFACE_BASE,
                 slider_fill: tokens::ACCENT_CYAN,
+                slider_thumb_fill: tokens::ACCENT_CYAN,
                 slider_track: tokens::BAR_GLASS_RIM,
                 slider_step_target: tokens::BAR_CONTROL_STEP,
                 slider_gap: tokens::BAR_ISLAND_GAP,
@@ -1585,6 +1684,7 @@ impl PanelTokens {
                 battery_gap: tokens::BAR_PANEL_GAP,
                 battery_icon: tokens::BAR_ISLAND_TRAY_GLYPH,
                 battery_charging_ink: tokens::ACCENT_GREEN,
+                battery_known_ink: tokens::TEXT_SECONDARY,
                 battery_unavailable_icon_ink: tokens::BAR_QS_DISABLED_INK,
                 battery_unavailable_text_ink: tokens::BAR_QS_DISABLED_INK,
                 battery_text: tokens::BAR_PANEL_TITLE_TEXT,
@@ -1638,6 +1738,24 @@ impl PanelTokens {
             padding: tokens::M3E_PANEL_PADDING,
             gap: tokens::M3E_PANEL_GAP,
             header: tokens::M3E_HEADER_HEIGHT,
+            start_header: tokens::M3E_HEADER_HEIGHT,
+            start_title_text: tokens::M3E_TITLE_MEDIUM,
+            search_title_text: tokens::M3E_TITLE_MEDIUM,
+            overflow_title_text: tokens::M3E_TITLE_MEDIUM,
+            start_title: "Start",
+            all_apps_title: "All apps",
+            search_title: "Search",
+            more_apps_title: "More apps",
+            pinned_title: "Pinned",
+            recommended_title: "Recommended",
+            notifications_title: "Notifications",
+            clear_label: "Clear all",
+            search_empty_note: "No apps are open on this display",
+            notification_header: tokens::M3E_HEADER_HEIGHT,
+            notification_header_text: tokens::M3E_TITLE_MEDIUM,
+            notification_title_text: tokens::M3E_LABEL_LARGE,
+            notification_section_gap: tokens::M3E_TITLE_GAP,
+            clear_gap: tokens::M3E_TITLE_GAP,
             section: tokens::M3E_SECTION_HEIGHT,
             more_height: tokens::M3E_SECTION_HEIGHT,
             row: tokens::M3E_ROW_HEIGHT,
@@ -1706,6 +1824,9 @@ impl PanelTokens {
             overflow_max_height: tokens::M3E_OVERFLOW_MAX_HEIGHT,
             empty_note_stretched: true,
             clear_height: tokens::M3E_POWER_ROW,
+            clear_width: 0.0,
+            clear_border: 0.0,
+            clear_border_color: tokens::TRANSPARENT,
             clear_radius: tokens::M3E_ROW_RADIUS,
             clear_fill: tokens::TRANSPARENT,
             clear_text: tokens::M3E_LABEL_LARGE,
@@ -1714,10 +1835,15 @@ impl PanelTokens {
             footer_target: tokens::M3E_FOOTER_TARGET,
             footer_gear: false,
             avatar_initial: false,
+            chip_label: "New",
             chip_h: tokens::M3E_CHIP_HEIGHT,
             chip_r: tokens::M3E_CHIP_RADIUS,
+            chip_text: tokens::M3E_LABEL_MEDIUM,
             chip_fill: tokens::MATERIAL_CHIP_FILL,
             chip_ink: tokens::MATERIAL_CHIP_INK,
+            user_name_text: tokens::M3E_LABEL_LARGE,
+            media_title_text: tokens::M3E_LABEL_LARGE,
+            overflow_bar_plan: false,
             menu_surface: tokens::MATERIAL_MENU_SURFACE,
             disabled_alpha: tokens::MATERIAL_STATE_DISABLED,
             panel_travel: tokens::M3E_PANEL_TRAVEL,
@@ -1734,9 +1860,12 @@ impl PanelTokens {
             start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
                 month_text: tokens::M3E_TITLE_MEDIUM,
+                month_upper: false,
                 weekday_text: tokens::M3E_LABEL_MEDIUM,
                 cell_text: tokens::M3E_LABEL_MEDIUM,
+                today_text: tokens::M3E_LABEL_MEDIUM,
                 selected_ring: tokens::M3E_FOCUS_RING,
+                selected_ring_ink: tokens::TRANSPARENT,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
                 today_disc_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
                 today_disc_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
@@ -1810,6 +1939,8 @@ impl PanelTokens {
                 tile_on_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
                 tile_on_ink: Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
                 tile_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+                tile_border: 0.0,
+                tile_border_color: tokens::TRANSPARENT,
                 tile_disabled_fill: tokens::state_layer(
                     tokens::MATERIAL_SURFACE_CONTAINER_LOW,
                     tokens::MATERIAL_TEXT,
@@ -1840,6 +1971,7 @@ impl PanelTokens {
                 slider_thumb_ring: 0.0,
                 slider_thumb_ring_ink: tokens::TRANSPARENT,
                 slider_fill: tokens::MATERIAL_PRIMARY,
+                slider_thumb_fill: tokens::MATERIAL_PRIMARY,
                 slider_track: tokens::MATERIAL_TRACK,
                 slider_step_target: 0.0,
                 slider_gap: tokens::M3E_QS_SLIDER_GAP,
@@ -1851,6 +1983,7 @@ impl PanelTokens {
                 battery_gap: tokens::M3E_PANEL_GAP,
                 battery_icon: tokens::M3E_ICON,
                 battery_charging_ink: tokens::MATERIAL_PRIMARY,
+                battery_known_ink: tokens::MATERIAL_TEXT_SECONDARY,
                 battery_unavailable_icon_ink: tokens::state_layer(
                     tokens::MATERIAL_SURFACE_CONTAINER,
                     tokens::MATERIAL_TEXT,
@@ -1899,6 +2032,24 @@ impl PanelTokens {
             padding: tokens::NOTHING_PANEL_PADDING,
             gap: tokens::NOTHING_PANEL_GAP,
             header: tokens::NOTHING_HEADER_HEIGHT,
+            start_header: tokens::NOTHING_START_HEADER_H,
+            start_title_text: tokens::NOTHING_START_TITLE_TEXT,
+            search_title_text: tokens::NOTHING_TITLE_TEXT,
+            overflow_title_text: tokens::NOTHING_TITLE_TEXT,
+            start_title: "START",
+            all_apps_title: "ALL APPS",
+            search_title: "SEARCH",
+            more_apps_title: "MORE APPS",
+            pinned_title: "PINNED",
+            recommended_title: "RECOMMENDED",
+            notifications_title: "NOTIFICATIONS",
+            clear_label: "CLEAR ALL",
+            search_empty_note: "Every open app",
+            notification_header: tokens::NOTHING_NOTIF_SECTION,
+            notification_header_text: tokens::NOTHING_LABEL_TEXT,
+            notification_title_text: tokens::NOTHING_STRONG_TITLE_TEXT,
+            notification_section_gap: tokens::NOTHING_PANEL_GAP,
+            clear_gap: tokens::NOTHING_PANEL_GAP,
             section: tokens::NOTHING_SECTION,
             more_height: tokens::NOTHING_SECTION,
             row: tokens::NOTHING_ROW_HEIGHT,
@@ -1954,7 +2105,7 @@ impl PanelTokens {
             field_text: tokens::NOTHING_ROW_TITLE_TEXT,
             empty_text: tokens::NOTHING_BODY_TEXT,
             quote_query: true,
-            centre_layout: CentreLayout::Legacy,
+            centre_layout: CentreLayout::Combined,
             centre_width: tokens::NOTHING_CENTRE_WIDTH,
             notification_row: tokens::NOTHING_NOTIF_ROW,
             notification_gap: tokens::NOTHING_NOTIF_GAP,
@@ -1967,18 +2118,26 @@ impl PanelTokens {
             overflow_max_height: tokens::NOTHING_OVERFLOW_MAX_HEIGHT,
             empty_note_stretched: false,
             clear_height: tokens::NOTHING_CLEAR_H,
+            clear_width: tokens::NOTHING_CLEAR_W,
+            clear_border: tokens::NOTHING_HAIRLINE_WIDTH,
+            clear_border_color: tokens::NOTHING_HAIRLINE,
             clear_radius: tokens::NOTHING_CLEAR_H / 2.0,
             clear_fill: tokens::TRANSPARENT,
             clear_text: tokens::NOTHING_LABEL_TEXT,
             clear_ink: tokens::NOTHING_TEXT,
             clear_motion: true,
             footer_target: tokens::NOTHING_FOOTER_TARGET,
-            footer_gear: false,
-            avatar_initial: false,
+            footer_gear: true,
+            avatar_initial: true,
+            chip_label: "NEW",
             chip_h: tokens::NOTHING_CHIP_H,
             chip_r: tokens::NOTHING_CHIP_R,
+            chip_text: tokens::NOTHING_CHIP_TEXT,
             chip_fill: tokens::NOTHING_ACCENT,
             chip_ink: tokens::NOTHING_TEXT,
+            user_name_text: tokens::NOTHING_NAME_TEXT,
+            media_title_text: tokens::NOTHING_STRONG_TITLE_TEXT,
+            overflow_bar_plan: true,
             menu_surface: tokens::NOTHING_BODY,
             disabled_alpha: 0.32,
             panel_travel: 0.0,
@@ -1989,13 +2148,16 @@ impl PanelTokens {
             fallback_3: tokens::PANEL_FALLBACK_3_WIDTH,
             recent_columns: tokens::NOTHING_RECENT_COLUMNS,
             recent_rows_max: tokens::NOTHING_RECENT_ROWS_MAX,
-            start_plan: StartPlanKind::CapToRoom,
+            start_plan: StartPlanKind::FillRoom,
             calendar: CalendarTokens {
                 month_text: tokens::NOTHING_TITLE_TEXT,
-                weekday_text: tokens::NOTHING_LABEL_TEXT,
-                cell_text: tokens::NOTHING_LABEL_TEXT,
+                month_upper: true,
+                weekday_text: tokens::NOTHING_CAPTION_TEXT,
+                cell_text: tokens::NOTHING_DAY_TEXT,
+                today_text: tokens::NOTHING_LABEL_TEXT,
                 selected_ring: tokens::BAR_CAL_SELECTED_RING,
-                adjacent_ink: tokens::NOTHING_TEXT_FAINT,
+                selected_ring_ink: tokens::NOTHING_TEXT,
+                adjacent_ink: tokens::NOTHING_ADJACENT_INK,
                 today_disc_fill: Some(tokens::NOTHING_ACCENT),
                 today_disc_ink: tokens::NOTHING_TEXT,
                 header: tokens::NOTHING_CAL_HEADER,
@@ -2006,7 +2168,7 @@ impl PanelTokens {
                 today: tokens::NOTHING_CAL_TODAY,
                 nav: tokens::NOTHING_CAL_NAV,
                 event: tokens::NOTHING_CAL_EVENT,
-                gap: tokens::NOTHING_PANEL_GAP,
+                gap: tokens::NOTHING_CAL_BLOCK_GAP,
                 week_row: tokens::NOTHING_CAL_WEEKDAY,
                 today_row: tokens::NOTHING_CAL_TODAY,
                 week_gap: tokens::BAR_LABEL_GAP,
@@ -2068,6 +2230,8 @@ impl PanelTokens {
                 tile_on_fill: Some(tokens::NOTHING_RAISED),
                 tile_on_ink: Some(tokens::NOTHING_TEXT),
                 tile_off_fill: tokens::NOTHING_RAISED,
+                tile_border: tokens::NOTHING_HAIRLINE_WIDTH,
+                tile_border_color: tokens::NOTHING_HAIRLINE,
                 tile_disabled_fill: tokens::NOTHING_RAISED,
                 tile_disabled_ink: tokens::NOTHING_TEXT_FAINT,
                 tile_hover_on: tokens::NOTHING_HOVER,
@@ -2082,6 +2246,7 @@ impl PanelTokens {
                 slider_thumb_ring: 0.0,
                 slider_thumb_ring_ink: tokens::TRANSPARENT,
                 slider_fill: tokens::NOTHING_ACCENT,
+                slider_thumb_fill: tokens::NOTHING_TEXT,
                 slider_track: tokens::NOTHING_TRACK,
                 slider_step_target: 0.0,
                 slider_gap: tokens::NOTHING_QS_SLIDER_GAP,
@@ -2093,6 +2258,7 @@ impl PanelTokens {
                 battery_gap: tokens::NOTHING_PANEL_GAP,
                 battery_icon: tokens::NOTHING_TRAY_GLYPH,
                 battery_charging_ink: tokens::NOTHING_TEXT,
+                battery_known_ink: tokens::NOTHING_TEXT,
                 battery_unavailable_icon_ink: tokens::NOTHING_TEXT_FAINT,
                 battery_unavailable_text_ink: tokens::NOTHING_TEXT_FAINT,
                 battery_text: tokens::NOTHING_LABEL_TEXT,
@@ -2134,6 +2300,24 @@ impl PanelTokens {
             padding: tokens::HAZE_PANEL_PADDING,
             gap: tokens::HAZE_PANEL_GAP,
             header: tokens::HAZE_PANEL_HEADER,
+            start_header: tokens::HAZE_PANEL_HEADER,
+            start_title_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            search_title_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            overflow_title_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            start_title: "Start",
+            all_apps_title: "All apps",
+            search_title: "Search",
+            more_apps_title: "More apps",
+            pinned_title: "Pinned",
+            recommended_title: "Recommended",
+            notifications_title: "Notifications",
+            clear_label: "Clear all",
+            search_empty_note: "No apps are open on this display",
+            notification_header: tokens::HAZE_PANEL_HEADER,
+            notification_header_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            notification_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            notification_section_gap: tokens::HAZE_PANEL_CAL_GAP,
+            clear_gap: tokens::HAZE_PANEL_CAL_GAP,
             section: tokens::HAZE_PANEL_SECTION,
             more_height: tokens::HAZE_PANEL_SECTION,
             row: tokens::HAZE_PANEL_ROW,
@@ -2202,6 +2386,9 @@ impl PanelTokens {
             overflow_max_height: tokens::HAZE_PANEL_OVERFLOW_MAX_HEIGHT,
             empty_note_stretched: false,
             clear_height: tokens::HAZE_PANEL_CLEAR_HEIGHT,
+            clear_width: 0.0,
+            clear_border: 0.0,
+            clear_border_color: tokens::TRANSPARENT,
             clear_radius: tokens::HAZE_PANEL_CLEAR_RADIUS,
             clear_fill: tokens::HAZE_RAISED,
             clear_text: tokens::HAZE_PANEL_LABEL_TEXT,
@@ -2210,10 +2397,15 @@ impl PanelTokens {
             footer_target: tokens::HAZE_PANEL_FOOTER_TARGET,
             footer_gear: false,
             avatar_initial: false,
+            chip_label: "New",
             chip_h: tokens::HAZE_PANEL_CHIP_HEIGHT,
             chip_r: tokens::HAZE_PANEL_CHIP_RADIUS,
+            chip_text: tokens::HAZE_CAPTION_TEXT,
             chip_fill: tokens::HAZE_TEAL,
             chip_ink: tokens::TEXT_PRIMARY,
+            user_name_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            media_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            overflow_bar_plan: false,
             menu_surface: tokens::HAZE_PAGE,
             disabled_alpha: tokens::HAZE_PANEL_DISABLED_ALPHA,
             panel_travel: tokens::HAZE_PANEL_TRAVEL,
@@ -2227,9 +2419,12 @@ impl PanelTokens {
             start_plan: StartPlanKind::CapToRoom,
             calendar: CalendarTokens {
                 month_text: tokens::HAZE_PANEL_TITLE_TEXT,
+                month_upper: false,
                 weekday_text: tokens::HAZE_CAPTION_TEXT,
                 cell_text: tokens::HAZE_CAPTION_TEXT,
+                today_text: tokens::HAZE_CAPTION_TEXT,
                 selected_ring: tokens::HAZE_PANEL_FOCUS_RING,
+                selected_ring_ink: tokens::TRANSPARENT,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
                 today_disc_fill: Some(tokens::HAZE_TEAL),
                 today_disc_ink: tokens::TEXT_PRIMARY,
@@ -2303,6 +2498,8 @@ impl PanelTokens {
                 tile_on_fill: Some(tokens::HAZE_TEAL),
                 tile_on_ink: Some(tokens::TEXT_PRIMARY),
                 tile_off_fill: tokens::HAZE_RAISED,
+                tile_border: 0.0,
+                tile_border_color: tokens::TRANSPARENT,
                 tile_disabled_fill: tokens::HAZE_RAISED,
                 tile_disabled_ink: tokens::TEXT_SECONDARY,
                 tile_hover_on: tokens::HAZE_TEAL_HOVER,
@@ -2317,6 +2514,7 @@ impl PanelTokens {
                 slider_thumb_ring: tokens::BAR_CONTROL_HANDLE_RING,
                 slider_thumb_ring_ink: tokens::SURFACE_BASE,
                 slider_fill: accent,
+                slider_thumb_fill: accent,
                 slider_track: tokens::HAZE_TRACK,
                 slider_step_target: tokens::BAR_CONTROL_STEP,
                 slider_gap: tokens::HAZE_ISLAND_GAP,
@@ -2328,6 +2526,7 @@ impl PanelTokens {
                 battery_gap: tokens::HAZE_PANEL_GAP,
                 battery_icon: tokens::HAZE_PANEL_QS_TILE_GLYPH,
                 battery_charging_ink: accent,
+                battery_known_ink: tokens::TEXT_SECONDARY,
                 battery_unavailable_icon_ink: tokens::TEXT_SECONDARY,
                 battery_unavailable_text_ink: tokens::TEXT_SECONDARY,
                 battery_text: tokens::HAZE_PANEL_BODY_TEXT,
@@ -4726,8 +4925,41 @@ mod tests {
         assert_eq!(panel.more_height, tokens::NOTHING_SECTION);
         assert_eq!(panel.recent_col_gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.recent_row_gap, tokens::BAR_LABEL_GAP);
-        assert!(!panel.footer_gear);
-        assert!(!panel.avatar_initial);
+        assert_eq!(panel.start_header, tokens::NOTHING_START_HEADER_H);
+        assert_eq!(panel.start_header, 40.0);
+        assert_eq!(panel.start_title_text, tokens::NOTHING_START_TITLE_TEXT);
+        assert_eq!(panel.start_title_text.size, 16.0);
+        assert_eq!(
+            panel.search_title_text,
+            tokens::NOTHING_TITLE_TEXT,
+            "search and overflow headers keep the 13 pt dot-matrix face"
+        );
+        assert_eq!(panel.overflow_title_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.start_title, "START");
+        assert_eq!(panel.all_apps_title, "ALL APPS");
+        assert_eq!(panel.search_title, "SEARCH");
+        assert_eq!(panel.more_apps_title, "MORE APPS");
+        assert_eq!(panel.pinned_title, "PINNED");
+        assert_eq!(panel.recommended_title, "RECOMMENDED");
+        assert_eq!(panel.notifications_title, "NOTIFICATIONS");
+        assert_eq!(panel.clear_label, "CLEAR ALL");
+        assert_eq!(panel.search_empty_note, "Every open app");
+        assert_eq!(panel.notification_header, tokens::NOTHING_NOTIF_SECTION);
+        assert_eq!(panel.notification_header, 20.0);
+        assert_eq!(panel.notification_header_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(
+            panel.notification_title_text,
+            tokens::NOTHING_STRONG_TITLE_TEXT
+        );
+        assert_eq!(panel.notification_title_text.size, 12.0);
+        assert_eq!(panel.notification_title_text.weight, 600.0);
+        assert_eq!(panel.notification_section_gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.clear_gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.media_title_text, tokens::NOTHING_STRONG_TITLE_TEXT);
+        assert!(panel.overflow_bar_plan);
+        assert!(panel.footer_gear, "Nothing Start carries the settings gear");
+        assert!(panel.avatar_initial);
+        assert_eq!(panel.centre_layout, CentreLayout::Combined);
         assert_eq!(panel.power_menu, PowerMenuTokens::nothing());
         assert_eq!(panel.empty, tokens::NOTHING_ROW_HEIGHT);
         assert_eq!(panel.title_text, tokens::NOTHING_TITLE_TEXT);
@@ -4760,6 +4992,10 @@ mod tests {
         assert!(!panel.empty_note_stretched);
         assert_eq!(panel.clear_height, tokens::NOTHING_CLEAR_H);
         assert_eq!(panel.clear_height, 32.0);
+        assert_eq!(panel.clear_width, tokens::NOTHING_CLEAR_W);
+        assert_eq!(panel.clear_width, 96.0);
+        assert_eq!(panel.clear_border, tokens::NOTHING_HAIRLINE_WIDTH);
+        assert_eq!(panel.clear_border_color, tokens::NOTHING_HAIRLINE);
         assert_eq!(panel.clear_radius, 16.0);
         assert_eq!(panel.clear_fill, tokens::TRANSPARENT);
         assert_eq!(panel.clear_text, tokens::NOTHING_LABEL_TEXT);
@@ -4769,6 +5005,13 @@ mod tests {
         assert_eq!(panel.chip_h, 20.0);
         assert_eq!(panel.chip_r, tokens::NOTHING_CHIP_R);
         assert_eq!(panel.chip_r, 10.0);
+        assert_eq!(panel.chip_label, "NEW");
+        assert_eq!(panel.chip_text, tokens::NOTHING_CHIP_TEXT);
+        assert_eq!(panel.chip_text.size, 9.0);
+        assert_eq!(panel.chip_text.weight, 600.0);
+        assert_eq!(panel.user_name_text, tokens::NOTHING_NAME_TEXT);
+        assert_eq!(panel.user_name_text.size, 13.0);
+        assert_eq!(panel.user_name_text.weight, 600.0);
         assert_eq!(panel.chip_fill, tokens::NOTHING_ACCENT);
         assert_eq!(panel.chip_ink, tokens::NOTHING_TEXT);
         assert_eq!(panel.menu_surface, tokens::NOTHING_BODY);
@@ -4776,7 +5019,7 @@ mod tests {
         assert_eq!(panel.panel_travel, 0.0);
         assert_eq!(panel.enter_motion, tokens::NOTHING_FADE);
         assert_eq!(panel.exit_motion, tokens::NOTHING_FADE);
-        assert_eq!(panel.start_plan, StartPlanKind::CapToRoom);
+        assert_eq!(panel.start_plan, StartPlanKind::FillRoom);
         assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
         assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
 
@@ -4796,6 +5039,8 @@ mod tests {
         assert_eq!(panel.quick.tile_on_fill, Some(tokens::NOTHING_RAISED));
         assert_eq!(panel.quick.tile_on_ink, Some(tokens::NOTHING_TEXT));
         assert_eq!(panel.quick.tile_off_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.quick.tile_border, tokens::NOTHING_HAIRLINE_WIDTH);
+        assert_eq!(panel.quick.tile_border_color, tokens::NOTHING_HAIRLINE);
         assert_eq!(panel.quick.tile_disabled_fill, tokens::NOTHING_RAISED);
         assert_eq!(panel.quick.tile_disabled_ink, tokens::NOTHING_TEXT_FAINT);
         assert_eq!(panel.quick.tile_hover_on, tokens::NOTHING_HOVER);
@@ -4831,6 +5076,7 @@ mod tests {
         assert_eq!(panel.quick.slider_thumb_ring, 0.0);
         assert_eq!(panel.quick.slider_thumb_ring_ink, tokens::TRANSPARENT);
         assert_eq!(panel.quick.slider_fill, tokens::NOTHING_ACCENT);
+        assert_eq!(panel.quick.slider_thumb_fill, tokens::NOTHING_TEXT);
         assert_eq!(panel.quick.slider_track, tokens::NOTHING_TRACK);
         assert_eq!(panel.quick.slider_step_target, 0.0);
         assert_eq!(panel.quick.slider_gap, tokens::NOTHING_QS_SLIDER_GAP);
@@ -4843,6 +5089,7 @@ mod tests {
         assert_eq!(panel.quick.battery_gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.quick.battery_icon, tokens::NOTHING_TRAY_GLYPH);
         assert_eq!(panel.quick.battery_charging_ink, tokens::NOTHING_TEXT);
+        assert_eq!(panel.quick.battery_known_ink, tokens::NOTHING_TEXT);
         assert_ne!(panel.quick.battery_charging_ink, tokens::ACCENT_GREEN);
         assert_eq!(
             panel.quick.battery_unavailable_icon_ink,
@@ -4868,6 +5115,20 @@ mod tests {
         assert_eq!(panel.media.surface, tokens::NOTHING_RAISED);
 
         assert_eq!(panel.calendar.header, tokens::NOTHING_CAL_HEADER);
+        assert_eq!(panel.calendar.month_text, tokens::NOTHING_TITLE_TEXT);
+        assert!(panel.calendar.month_upper);
+        assert_eq!(panel.calendar.weekday_text, tokens::NOTHING_CAPTION_TEXT);
+        assert_eq!(panel.calendar.weekday_text.size, 9.0);
+        assert_eq!(panel.calendar.cell_text, tokens::NOTHING_DAY_TEXT);
+        assert_eq!(panel.calendar.cell_text.size, 13.0);
+        assert_eq!(panel.calendar.today_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(panel.calendar.selected_ring, tokens::BAR_CAL_SELECTED_RING);
+        assert_eq!(panel.calendar.selected_ring, 1.5);
+        assert_eq!(panel.calendar.selected_ring_ink, tokens::NOTHING_TEXT);
+        assert_eq!(panel.calendar.adjacent_ink, tokens::NOTHING_ADJACENT_INK);
+        assert_eq!(panel.calendar.adjacent_ink.a, 0.38);
+        assert_eq!(panel.calendar.today_disc_fill, Some(tokens::NOTHING_ACCENT));
+        assert_eq!(panel.calendar.today_disc_ink, tokens::NOTHING_TEXT);
         assert_eq!(panel.calendar.weekday, tokens::NOTHING_CAL_WEEKDAY);
         assert_eq!(panel.calendar.weeks, tokens::NOTHING_CAL_WEEKS);
         assert_eq!(panel.calendar.cell_h, tokens::NOTHING_CAL_CELL_H);
@@ -4877,7 +5138,8 @@ mod tests {
         assert_eq!(panel.calendar.today, 22.0);
         assert_eq!(panel.calendar.nav, tokens::NOTHING_CAL_NAV);
         assert_eq!(panel.calendar.event, tokens::NOTHING_CAL_EVENT);
-        assert_eq!(panel.calendar.gap, tokens::NOTHING_PANEL_GAP);
+        assert_eq!(panel.calendar.gap, tokens::NOTHING_CAL_BLOCK_GAP);
+        assert_eq!(panel.calendar.gap, 12.0);
         assert_eq!(panel.calendar.week_row, tokens::NOTHING_CAL_WEEKDAY);
         assert_eq!(panel.calendar.today_row, tokens::NOTHING_CAL_TODAY);
         assert_eq!(panel.calendar.week_gap, tokens::BAR_LABEL_GAP);

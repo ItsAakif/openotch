@@ -3,10 +3,10 @@
 use openotch_platform::notifications::{NotificationAccess, NotificationItem};
 use openotch_ui::rune::{Align, El, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
-use openotch_ui::{icons_ios, tokens};
+use openotch_ui::{icons, tokens};
 
 use super::super::BarState;
-use super::super::panels::panel_header;
+use super::super::panels::panel_header_styled;
 use super::close_on_escape;
 
 /// Whether the Clear-all footer is shown: allowed, non-empty and a command exists.
@@ -62,11 +62,14 @@ pub(super) fn notifications_section(state: &BarState, bar: &BarTokens, panel: &P
     col()
         .w_full()
         .key("centre-notifications")
-        .gap(panel.calendar.gap)
-        .child(panel_header(
+        .gap(panel.notification_section_gap)
+        .child(panel_header_styled(
             bar,
-            panel,
-            "Notifications",
+            panel.notification_header,
+            panel.gap,
+            panel.notifications_title,
+            panel.notification_header_text,
+            panel.meta_text,
             Some(tray.notifications_label()),
         ))
         .child(list)
@@ -117,7 +120,7 @@ fn notification_row(bar: &BarTokens, panel: &PanelTokens, item: &NotificationIte
         .radius(tokens::BAR_PANEL_NOTIFICATION_RADIUS)
         .fill(bar.segment)
         .center()
-        .child(icon(&icons_ios::BELL_ICON, tokens::BAR_JUMP_GLYPH).color(bar.text_secondary));
+        .child(icon(&icons::BELL, tokens::BAR_JUMP_GLYPH).color(bar.text_secondary));
     row()
         .w_full()
         .h(panel.notification_row)
@@ -135,7 +138,7 @@ fn notification_row(bar: &BarTokens, panel: &PanelTokens, item: &NotificationIte
                 .gap(tokens::BAR_LABEL_GAP)
                 .child(
                     text(title)
-                        .font(panel.label_text)
+                        .font(panel.notification_title_text)
                         .color(bar.text)
                         .truncate(),
                 )
@@ -162,7 +165,14 @@ pub(super) fn clear_all_footer(bar: &BarTokens, panel: &PanelTokens) -> El {
         .px(panel.padding)
         .radius(panel.clear_radius)
         .fill(panel.clear_fill)
-        .center()
+        .center();
+    if panel.clear_width > 0.0 {
+        clear = clear.w(panel.clear_width);
+    }
+    if panel.clear_border > 0.0 {
+        clear = clear.border(panel.clear_border, panel.clear_border_color);
+    }
+    clear = clear
         .hit()
         .role("button")
         .label_static("Clear all notifications")
@@ -178,7 +188,7 @@ pub(super) fn clear_all_footer(bar: &BarTokens, panel: &PanelTokens) -> El {
         })
         .on_key(close_on_escape)
         .child(
-            text(String::from("Clear all"))
+            text(String::from(panel.clear_label))
                 .font(panel.clear_text)
                 .color(panel.clear_ink),
         );

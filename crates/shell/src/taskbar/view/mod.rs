@@ -10,7 +10,8 @@ use std::time::Duration;
 use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
-    Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
+    Color, Cx, El, Icon, KeyEvent, PointerPress, SurfaceFit, Tx, WindowBackdrop, col, el, icon,
+    row, text,
 };
 use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme, ThemeTokens};
 use openotch_ui::{icons, icons_ios, icons_material, icons_nothing, tokens};
@@ -135,7 +136,13 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .items_center()
         .justify_end()
         .pb(state.edge_inset);
-    if matches!(state.flyout, FlyoutState::Overflow { .. })
+    if state.theme == Theme::Nthing {
+        root = root.on_key_preview(|s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+            super::power_menu::key_preview(s, event, tx)
+        });
+    }
+    if state.theme != Theme::Nthing
+        && matches!(state.flyout, FlyoutState::Overflow { .. })
         && !slid
         && let Some(flyout) = overflow_flyout(state, &bar)
     {
@@ -179,6 +186,11 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         && let Some(menu) = context_menu(state, &bar, &panel, menu_state.x, menu_state.y)
     {
         root = root.child(menu);
+    }
+    if state.theme == Theme::Nthing {
+        for layer in nothing::layers(state, &bar) {
+            root = root.child(layer);
+        }
     }
     root
 }

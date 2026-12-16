@@ -5,7 +5,8 @@
 //! notification, calendar and overflow bodies. The island view and later
 //! non-island themes call the same panel entry point.
 
-use openotch_ui::rune::{Align, El, el, row, text};
+use openotch_ui::rune::tok::TextStyle;
+use openotch_ui::rune::{Align, Color, El, el, row, text};
 use openotch_ui::theme::{BarTokens, CentreLayout, PanelTokens};
 
 use super::flyout::{FlyoutEvent, FlyoutKind, step as flyout_step};
@@ -85,20 +86,41 @@ pub(crate) fn panel_header(
     title: &str,
     meta: Option<String>,
 ) -> El {
+    panel_header_styled(
+        bar,
+        panel.header,
+        panel.gap,
+        title,
+        panel.title_text,
+        panel.meta_text,
+        meta,
+    )
+}
+
+/// A panel header with explicit height and title/meta type tokens.
+///
+/// The legacy centre and overflow headers read the panel header tokens; the
+/// Start family, search, overflow and combined centre choose their own height
+/// and display type through this entry point without matching a theme.
+pub(crate) fn panel_header_styled(
+    bar: &BarTokens,
+    height: f32,
+    gap: f32,
+    title: &str,
+    title_text: TextStyle,
+    meta_text: TextStyle,
+    meta: Option<String>,
+) -> El {
     let mut header = row()
         .w_full()
-        .h(panel.header)
+        .h(height)
         .items_center()
-        .gap(panel.gap)
-        .child(
-            text(title.to_owned())
-                .font(panel.title_text)
-                .color(bar.text),
-        );
+        .gap(gap)
+        .child(text(title.to_owned()).font(title_text).color(bar.text));
     if let Some(meta) = meta {
         header = header.child(
             text(meta)
-                .font(panel.meta_text)
+                .font(meta_text)
                 .color(bar.text_secondary)
                 .grow(1.0)
                 .align(Align::End)
@@ -106,6 +128,14 @@ pub(crate) fn panel_header(
         );
     }
     header
+}
+
+/// The ink of an explicit keyboard focus ring on a row or cell.
+///
+/// A theme with a focus-ring colour paints that colour; otherwise the theme's
+/// live accent stays the measured focus ink.
+pub(crate) fn focus_ink(bar: &BarTokens, panel: &PanelTokens) -> Color {
+    panel.focus_ring_color.unwrap_or(bar.accent)
 }
 
 /// A centred empty or error line inside a panel.

@@ -46,6 +46,8 @@ pub mod model;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
+mod nothing_panel_tests;
+#[cfg(test)]
 mod nothing_tests;
 mod notification_centre;
 #[cfg(test)]

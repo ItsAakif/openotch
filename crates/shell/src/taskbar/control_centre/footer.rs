@@ -39,7 +39,7 @@ fn battery_base(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
             quick.battery_charging_ink
         }
     } else if known {
-        bar.text_secondary
+        quick.battery_known_ink
     } else {
         quick.battery_unavailable_icon_ink
     };

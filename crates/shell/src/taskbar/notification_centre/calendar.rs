@@ -73,6 +73,11 @@ pub(super) fn calendar_block(state: &BarState, bar: &BarTokens, panel: &PanelTok
     let calendar = &panel.calendar;
     let grid = calendar_grid(state.centre_month, state.today_ymd);
     let title = month_title(grid.year, grid.month);
+    let display_title = if calendar.month_upper {
+        title.to_uppercase()
+    } else {
+        title.clone()
+    };
     let header = row()
         .w_full()
         .h(calendar.header)
@@ -80,7 +85,7 @@ pub(super) fn calendar_block(state: &BarState, bar: &BarTokens, panel: &PanelTok
         .items_center()
         .gap(calendar.gap)
         .child(
-            text(title)
+            text(display_title)
                 .font(calendar.month_text)
                 .color(bar.text)
                 .grow(1.0)
@@ -203,7 +208,7 @@ fn today_button(bar: &BarTokens, panel: &PanelTokens) -> El {
         .on_key(close_on_escape)
         .child(
             text(String::from("Today"))
-                .font(calendar.cell_text)
+                .font(calendar.today_text)
                 .color(bar.text_secondary),
         )
 }

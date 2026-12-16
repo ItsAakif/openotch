@@ -75,7 +75,7 @@ pub(crate) struct StartPlan {
 /// The panel chrome above and below the Home body.
 pub(super) fn home_chrome(panel: &PanelTokens) -> f32 {
     panel.padding * 2.0
-        + panel.header
+        + panel.start_header
         + panel.gap
         + panel.field
         + panel.gap
