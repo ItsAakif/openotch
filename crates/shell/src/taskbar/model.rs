@@ -4,26 +4,26 @@
 //! roster, uploads each program icon once and draws the deterministic order the
 //! model returns: pinned apps first, then running apps in snapshot order.
 
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use openotch_platform::audio::{AudioCommand, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
-use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_platform::media::{Artwork, MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{
-    NotificationAccess, NotificationCommand, NotificationItem, NotificationSnapshot,
+    NotificationAccess, NotificationCommand, NotificationSnapshot,
 };
 use openotch_platform::power::PowerAction;
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
-use openotch_platform::recent::{FIXTURE_NOW_UNIX_SECS, RecentEntry, RecentSnapshot};
-use openotch_platform::system::SystemSnapshot;
+use openotch_platform::recent::{RecentEntry, RecentSnapshot};
 use openotch_platform::taskbar::{
-    AppEntry, AppId, AppWindow, AppsEvent, AppsSnapshot, CatalogEntry, CatalogLauncher,
-    CatalogSnapshot, IconImage,
+    AppId, AppsEvent, AppsSnapshot, CatalogEntry, CatalogSnapshot, IconImage,
 };
 use openotch_ui::rune::Pixels;
 
-use super::fixture_icons::FixtureIcon;
 use crate::system::SystemState;
+
+mod fixtures;
 
 /// Longest roster whose program icons are uploaded once. The platform caps the
 /// roster at 48, and every one of those apps can appear in Start or the
@@ -35,6 +35,12 @@ pub const MAX_BAR_CATALOG_ICONS: usize = 64;
 pub const MAX_BAR_RECENT_ICONS: usize = 8;
 /// How long an installed app counts as new for the Start chip, in seconds.
 pub const NEW_APP_WINDOW_SECS: u64 = 7 * 86_400;
+/// Longest side of an album-art upload accepted from the media snapshot.
+///
+/// The platform decoder already bounds thumbnails to 384 pt; the shell repeats
+/// the bound before allocating a pixel handle so a malformed snapshot cannot
+/// claim an unbounded buffer.
+pub const MAX_MEDIA_ART_SIDE: u32 = 384;
 
 /// Whether an app installed at `installed_at` still carries the New chip.
 ///
@@ -308,286 +314,10 @@ impl BarApps {
         order
     }
 
-    /// The deterministic fixture shared by the four headless bar scenes.
-    ///
-    /// It covers two pinned apps (one written after a running app so the view
-    /// proves the regrouping), a multi-window app with one minimized window, a
-    /// packaged identity, a long name and an app without an icon.
-    #[must_use]
-    pub fn fixture() -> Self {
-        let mut state = Self::default();
-        let apps = vec![
-            fixture_entry(
-                r"c:\windows\explorer.exe",
-                "File Explorer",
-                false,
-                false,
-                &[(102, "Projects", false), (103, "Downloads", true)],
-                Some(FixtureIcon::Explorer.art()),
-            ),
-            fixture_entry(
-                r"c:\windows\system32\notepad.exe",
-                "Notepad",
-                true,
-                true,
-                &[(101, "Untitled - Notepad", false)],
-                Some(FixtureIcon::Notepad.art()),
-            ),
-            fixture_entry(
-                "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
-                "Calculator",
-                false,
-                false,
-                &[(104, "Calculator", false)],
-                Some(FixtureIcon::Calculator.art()),
-            ),
-            fixture_entry(
-                r"c:\openotch\apps\media player.exe",
-                "Media Player",
-                true,
-                false,
-                &[(105, "Now playing", false)],
-                Some(FixtureIcon::MediaPlayer.art()),
-            ),
-            fixture_entry(
-                r"c:\windows\system32\wt.exe",
-                "Windows Terminal",
-                false,
-                false,
-                &[(106, "Windows PowerShell", true)],
-                Some(FixtureIcon::Terminal.art()),
-            ),
-            fixture_entry(
-                r"lnk:c:\openotch\apps\design review.lnk",
-                "Design Review Studio",
-                false,
-                false,
-                &[(107, "Weekly review", false)],
-                None,
-            ),
-        ];
-        state.apply(AppsSnapshot {
-            apps,
-            generated_at: 0,
-            unavailable: None,
-        });
-        state
-    }
-
-    /// A wider fixture that forces the `...` overflow button: twelve apps when
-    /// the bar fits eight slots.
-    #[must_use]
-    pub fn fixture_overflow() -> Self {
-        let mut state = Self::fixture();
-        let mut apps = state.snapshot.apps.clone();
-        for offset in 0..6 {
-            let number = offset + 7;
-            let name = format!("Extra App {number}");
-            let id = format!("extra-app-{number}");
-            let title = format!("Window {number}");
-            apps.push(fixture_entry(
-                &id,
-                &name,
-                false,
-                false,
-                &[(200 + offset as i64, title.as_str(), false)],
-                Some(FixtureIcon::Extra(offset).art()),
-            ));
-        }
-        state.apply(AppsSnapshot {
-            apps,
-            generated_at: 0,
-            unavailable: None,
-        });
-        state
-    }
-
     /// The snapshot position that owns the true foreground window, if any.
     #[must_use]
     pub fn foreground(&self) -> Option<usize> {
         self.snapshot.apps.iter().position(|app| app.foreground)
-    }
-
-    /// The deterministic installed-app fixture: twenty A-Z entries, one New.
-    ///
-    /// Icons reuse the painted fixture marks so the fixture renders without
-    /// the Shell. Exactly one entry ("Photos") was installed two days before
-    /// [`FIXTURE_NOW_UNIX_SECS`]; the others are unknown or older than the
-    /// seven-day New window.
-    #[must_use]
-    pub fn fixture_catalog() -> CatalogSnapshot {
-        let new_at = FIXTURE_NOW_UNIX_SECS.saturating_sub(2 * 86_400);
-        let old_at = FIXTURE_NOW_UNIX_SECS.saturating_sub(30 * 86_400);
-        let explorer = FixtureIcon::Explorer.art();
-        let notepad = FixtureIcon::Notepad.art();
-        let calculator = FixtureIcon::Calculator.art();
-        let media = FixtureIcon::MediaPlayer.art();
-        let terminal = FixtureIcon::Terminal.art();
-        let extra0 = FixtureIcon::Extra(0).art();
-        let extra1 = FixtureIcon::Extra(1).art();
-        let extra2 = FixtureIcon::Extra(2).art();
-        let extra3 = FixtureIcon::Extra(3).art();
-        let extra4 = FixtureIcon::Extra(4).art();
-        let extra5 = FixtureIcon::Extra(5).art();
-        let entries = vec![
-            catalog_aumid(
-                "Alarms",
-                "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App",
-                0,
-                &extra0,
-            ),
-            catalog_aumid(
-                "Calculator",
-                "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
-                old_at,
-                &calculator,
-            ),
-            catalog_shortcut("Calendar", r"C:\Openotch\Apps\Calendar.lnk", 0, &extra1),
-            catalog_aumid(
-                "Camera",
-                "Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
-                0,
-                &extra2,
-            ),
-            catalog_aumid(
-                "Clock",
-                "Microsoft.WindowsAlarms_8wekyb3d8bbwe!ClockApp",
-                0,
-                &extra3,
-            ),
-            catalog_exe(
-                "Command Prompt",
-                r"C:\Windows\System32\cmd.exe",
-                0,
-                &terminal,
-            ),
-            catalog_shortcut(
-                "Design Review",
-                r"C:\Openotch\Apps\Design Review.lnk",
-                0,
-                &extra4,
-            ),
-            catalog_exe("File Explorer", r"C:\Windows\explorer.exe", 0, &explorer),
-            catalog_exe(
-                "Media Player",
-                r"C:\Openotch\Apps\Media Player.exe",
-                0,
-                &media,
-            ),
-            catalog_aumid(
-                "Microsoft Store",
-                "Microsoft.WindowsStore_8wekyb3d8bbwe!App",
-                0,
-                &extra5,
-            ),
-            catalog_exe(
-                "Notepad",
-                r"C:\Windows\System32\Notepad.exe",
-                old_at,
-                &notepad,
-            ),
-            catalog_shortcut("Paint", r"C:\Openotch\Apps\Paint.lnk", 0, &extra0),
-            catalog_aumid(
-                "Photos",
-                "Microsoft.Windows.Photos_8wekyb3d8bbwe!App",
-                new_at,
-                &extra1,
-            ),
-            catalog_shortcut("Settings", r"C:\Openotch\Apps\Settings.lnk", 0, &extra2),
-            catalog_exe(
-                "Snipping Tool",
-                r"C:\Openotch\Apps\Snipping Tool.exe",
-                0,
-                &extra3,
-            ),
-            catalog_aumid(
-                "Sticky Notes",
-                "Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App",
-                0,
-                &extra4,
-            ),
-            catalog_exe("Terminal", r"C:\Windows\System32\wt.exe", 0, &terminal),
-            catalog_aumid(
-                "Weather",
-                "Microsoft.BingWeather_8wekyb3d8bbwe!App",
-                0,
-                &extra5,
-            ),
-            catalog_shortcut(
-                "Windows Security",
-                r"C:\Openotch\Apps\Windows Security.lnk",
-                0,
-                &extra0,
-            ),
-            catalog_exe("WordPad", r"C:\Openotch\Apps\WordPad.exe", 0, &extra1),
-        ];
-        CatalogSnapshot {
-            entries,
-            unavailable: None,
-        }
-    }
-
-    /// The deterministic twenty-app pinned fixture: the installed A-Z names.
-    ///
-    /// Every entry reuses a catalog id, name and artwork so the pinned grid,
-    /// All apps and search dedupe against the installed catalog; all twenty
-    /// are pinned and none is running. "Photos" stays the catalog's New entry.
-    #[must_use]
-    pub fn fixture_pinned_many() -> Self {
-        let mut state = Self::default();
-        let apps = Self::fixture_catalog()
-            .entries
-            .into_iter()
-            .map(|entry| AppEntry {
-                id: entry.id,
-                name: entry.name,
-                pinned: true,
-                running: false,
-                foreground: false,
-                windows: Vec::new(),
-                icon: entry.icon,
-            })
-            .collect();
-        state.apply(AppsSnapshot {
-            apps,
-            generated_at: 0,
-            unavailable: None,
-        });
-        state
-    }
-}
-
-/// One packaged fixture catalog entry.
-fn catalog_aumid(name: &str, aumid: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
-    CatalogEntry {
-        id: AppId::new(format!("shell:AppsFolder\\{aumid}")),
-        name: String::from(name),
-        installed_at,
-        launcher: CatalogLauncher::Aumid(String::from(aumid)),
-        icon: Some(icon.clone()),
-    }
-}
-
-/// One executable fixture catalog entry.
-fn catalog_exe(name: &str, path: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
-    CatalogEntry {
-        id: AppId::new(path.to_lowercase()),
-        name: String::from(name),
-        installed_at,
-        launcher: CatalogLauncher::Exe(std::path::PathBuf::from(path)),
-        icon: Some(icon.clone()),
-    }
-}
-
-/// One shortcut fallback fixture catalog entry.
-fn catalog_shortcut(name: &str, path: &str, installed_at: u64, icon: &IconImage) -> CatalogEntry {
-    let lower = path.to_lowercase();
-    CatalogEntry {
-        id: AppId::new(format!("lnk:{lower}")),
-        name: String::from(name),
-        installed_at,
-        launcher: CatalogLauncher::Shortcut(std::path::PathBuf::from(path)),
-        icon: Some(icon.clone()),
     }
 }
 
@@ -843,6 +573,12 @@ pub struct BarTray {
     pub notifications: NotificationSnapshot,
     /// Now-playing track and transport state.
     pub media: MediaSnapshot,
+    /// The uploaded album art for the current media snapshot, when one exists.
+    ///
+    /// Replaced only when the platform artwork buffer changes and cleared on
+    /// an empty or unavailable snapshot, so a repeated snapshot reuses the
+    /// pixel handle without a per-frame allocation.
+    pub media_art: Option<Pixels>,
     /// The last power failure notice shown, kept so a later success clears only
     /// its own notice and never clobbers an unrelated one.
     pub power_error: Option<String>,
@@ -871,6 +607,7 @@ impl Default for BarTray {
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             media: MediaSnapshot::empty(),
+            media_art: None,
             power_error: None,
             audio_tx: None,
             radios_tx: None,
@@ -934,8 +671,8 @@ impl BarTray {
             return false;
         };
         if tx.send(MediaCommand::Refresh).is_err() {
-            let changed = self.media != MediaSnapshot::empty();
-            self.media = MediaSnapshot::empty();
+            let changed = self.media != MediaSnapshot::empty() || self.media_art.is_some();
+            self.clear_media();
             return changed;
         }
         false
@@ -952,10 +689,46 @@ impl BarTray {
             return false;
         };
         if tx.send(command).is_err() {
-            self.media = MediaSnapshot::empty();
+            self.clear_media();
             return false;
         }
         true
+    }
+
+    /// Apply one media snapshot, uploading its artwork once on the UI thread.
+    ///
+    /// The platform worker shares one `Arc` for repeated snapshots of the same
+    /// track, so a refresh with the same buffer keeps the existing pixel handle.
+    /// A changed buffer uploads a new bounded RGBA image; an empty, unavailable
+    /// or artwork-less snapshot clears it. The call runs from an overlay
+    /// `update_state` closure on the UI thread; the worker only enqueues it.
+    pub fn apply_media(&mut self, snapshot: MediaSnapshot) {
+        let empty = !snapshot.available || snapshot.title.is_empty();
+        match snapshot.artwork.as_ref() {
+            Some(art) if !empty => {
+                let unchanged = self.media_art.is_some()
+                    && self.media.artwork.as_ref().is_some_and(|previous| {
+                        previous.width == art.width
+                            && previous.height == art.height
+                            && Arc::ptr_eq(&previous.rgba, &art.rgba)
+                    });
+                if !unchanged && valid_media_art(art) {
+                    let pixels = Pixels::new();
+                    pixels.set(art.width, art.height, art.rgba.to_vec());
+                    self.media_art = Some(pixels);
+                } else if !valid_media_art(art) {
+                    self.media_art = None;
+                }
+            }
+            _ => self.media_art = None,
+        }
+        self.media = snapshot;
+    }
+
+    /// Clear the media snapshot and its uploaded artwork together.
+    fn clear_media(&mut self) {
+        self.media = MediaSnapshot::empty();
+        self.media_art = None;
     }
 
     /// Whether a power worker channel is attached to this tray.
@@ -984,26 +757,6 @@ impl BarTray {
             return false;
         }
         true
-    }
-
-    /// The deterministic playing-media fixture shared by the panel scenes and
-    /// tests.
-    ///
-    /// It carries a fixed track, position and duration with no artwork and
-    /// performs no disk, network or OS read. [`Self::fixture`] keeps
-    /// [`MediaSnapshot::empty`] so the default control centre still shows its
-    /// honest nothing-playing state.
-    #[must_use]
-    pub fn fixture_media() -> MediaSnapshot {
-        MediaSnapshot {
-            title: String::from("Headless Fixture"),
-            artist: String::from("Openotch Scene"),
-            playing: true,
-            position_secs: 46,
-            duration_secs: 180,
-            available: true,
-            artwork: None,
-        }
     }
 
     /// The number of toasts that count as unread for the dot.
@@ -1092,97 +845,6 @@ impl BarTray {
         }
         self.notifications.reason.as_deref()
     }
-
-    /// The deterministic fixture shared by the four headless scenes.
-    #[must_use]
-    pub fn fixture() -> Self {
-        Self {
-            radios: RadioSnapshot {
-                wifi: Some(true),
-                bluetooth: Some(true),
-                reason: None,
-            },
-            audio: AudioSnapshot {
-                volume_percent: 62,
-                muted: false,
-                available: true,
-                output_name: Some(String::from("Speakers")),
-            },
-            brightness: BrightnessSnapshot {
-                percent: Some(74),
-                supported: true,
-                reason: None,
-            },
-            system: SystemState {
-                snapshot: SystemSnapshot {
-                    cpu_percent: 12.0,
-                    memory_used_bytes: 0,
-                    memory_total_bytes: 0,
-                    battery_percent: Some(87),
-                    charging: Some(true),
-                },
-                ..SystemState::default()
-            },
-            notifications: NotificationSnapshot {
-                access: NotificationAccess::Allowed,
-                items: vec![
-                    fixture_notification(
-                        2,
-                        "Design review",
-                        "Weekly review starts in 10 minutes",
-                        41,
-                    ),
-                    fixture_notification(1, "Downloads", "Windows Terminal finished copying", 8),
-                ],
-                reason: None,
-            },
-            ..Self::default()
-        }
-    }
-}
-
-/// One deterministic toast fixture.
-fn fixture_notification(id: u32, app: &str, title: &str, minute: u8) -> NotificationItem {
-    NotificationItem {
-        id,
-        app_id: String::from(app),
-        app_name: String::from(app),
-        title: String::from(title),
-        detail: String::new(),
-        created_unix_secs: 0,
-        age_secs: 0,
-        clock_hour: 9,
-        clock_minute: minute,
-        icon: None,
-    }
-}
-
-/// One fixture app.
-fn fixture_entry(
-    id: &str,
-    name: &str,
-    pinned: bool,
-    foreground: bool,
-    windows: &[(i64, &str, bool)],
-    icon: Option<IconImage>,
-) -> AppEntry {
-    AppEntry {
-        id: AppId::new(id),
-        name: String::from(name),
-        pinned,
-        running: true,
-        foreground,
-        windows: windows
-            .iter()
-            .map(|&(hwnd, title, minimized)| AppWindow {
-                hwnd,
-                title: String::from(title),
-                monitor: String::from(r"\\.\display1"),
-                minimized,
-            })
-            .collect(),
-        icon,
-    }
 }
 
 /// Upload one icon into a Rune pixel handle; a malformed image is ignored.
@@ -1199,4 +861,22 @@ fn upload(image: &IconImage) -> Option<Pixels> {
     let pixels = Pixels::new();
     pixels.set(image.width, image.height, image.as_bytes().to_vec());
     Some(pixels)
+}
+
+/// Whether one decoded artwork buffer fits the bounded RGBA upload window.
+fn valid_media_art(art: &Artwork) -> bool {
+    if art.width == 0
+        || art.height == 0
+        || art.width > MAX_MEDIA_ART_SIDE
+        || art.height > MAX_MEDIA_ART_SIDE
+    {
+        return false;
+    }
+    let Some(expected) = (art.width as usize)
+        .checked_mul(art.height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+    else {
+        return false;
+    };
+    art.rgba.len() == expected
 }

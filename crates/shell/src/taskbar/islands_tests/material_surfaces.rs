@@ -113,8 +113,8 @@ fn material_panel_sizes_match_the_spec() {
             &openotch_ui::theme::PanelTokens::ios(),
             ios_room
         ),
-        332.0,
-        "the iOS control panel keeps its measured height"
+        452.0,
+        "the stacked iOS control panel sums its rows and six gaps"
     );
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");

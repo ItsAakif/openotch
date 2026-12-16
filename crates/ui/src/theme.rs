@@ -822,6 +822,12 @@ pub struct MediaTokens {
     pub progress: f32,
     /// Card surface fill.
     pub surface: Color,
+    /// Glyph size inside the empty artwork tile.
+    pub art_glyph: f32,
+    /// Previous/next glyph size.
+    pub action_glyph: f32,
+    /// Play/pause glyph size.
+    pub play_glyph: f32,
 }
 
 /// The quick-settings tile, toggle and status geometry.
@@ -847,6 +853,16 @@ pub struct QuickTokens {
     pub toggle_glyph: f32,
     /// Status or battery/gear row height.
     pub status_row: f32,
+    /// Header height of the stacked quick-settings body; zero hides it.
+    pub header: f32,
+    /// Time line type in the media card.
+    pub time_text: TextStyle,
+    /// Whether a charging battery uses the live accent instead of charging ink.
+    pub battery_charging_live_accent: bool,
+    /// Glyph size in the volume and brightness slider rows.
+    pub slider_glyph: f32,
+    /// Glyph size in the status row gear.
+    pub status_glyph: f32,
     /// Connectivity tile corner radius.
     pub tile_radius: f32,
     /// Horizontal padding inside a connectivity tile.
@@ -1366,6 +1382,9 @@ impl PanelTokens {
                 play: tokens::BAR_QS_MEDIA_PLAY,
                 progress: tokens::BAR_QS_MEDIA_PROGRESS,
                 surface: tokens::BAR_GLASS_RAISED,
+                art_glyph: tokens::BAR_QS_MEDIA_ART_GLYPH,
+                action_glyph: tokens::BAR_QS_MEDIA_ACTION_GLYPH,
+                play_glyph: tokens::BAR_QS_MEDIA_PLAY_GLYPH,
             },
             quick: QuickTokens {
                 columns: tokens::BAR_QS_COLUMNS,
@@ -1378,6 +1397,11 @@ impl PanelTokens {
                 toggle_circle: tokens::BAR_QS_TOGGLE_CIRCLE,
                 toggle_glyph: tokens::BAR_QS_TOGGLE_GLYPH,
                 status_row: tokens::BAR_QS_STATUS_ROW,
+                header: 0.0,
+                time_text: tokens::BAR_DATE_TEXT,
+                battery_charging_live_accent: true,
+                slider_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
+                status_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
                 tile_radius: tokens::BAR_CONTROL_TILE_RADIUS,
                 tile_padding: tokens::BAR_CONTROL_CIRCLE * 0.3,
                 tile_glyph: tokens::BAR_CONTROL_CIRCLE_GLYPH,
@@ -1387,24 +1411,24 @@ impl PanelTokens {
                 tile_on_fill: None,
                 tile_on_ink: None,
                 tile_off_fill: tokens::BAR_GLASS_RAISED,
-                tile_disabled_fill: tokens::BAR_GLASS_RAISED,
-                tile_disabled_ink: tokens::TEXT_SECONDARY,
+                tile_disabled_fill: tokens::BAR_QS_DISABLED_FILL,
+                tile_disabled_ink: tokens::BAR_QS_DISABLED_INK,
                 tile_hover_on: tokens::GLASS_HOVER,
                 tile_hover_off: tokens::GLASS_HOVER,
-                tile_disable_unavailable: false,
+                tile_disable_unavailable: true,
                 tile_detail_secondary: true,
                 tile_wifi_state_glyph: false,
                 slider_row: tokens::BAR_CONTROL_SLIDER_HEIGHT,
-                battery_row: tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP,
+                battery_row: tokens::BAR_QS_BATTERY_HEIGHT,
                 power_row: 0.0,
                 battery_fill: tokens::BAR_GLASS_RAISED,
-                battery_radius: tokens::BAR_PANEL_PADDING,
+                battery_radius: tokens::BAR_QS_TILE_RADIUS,
                 battery_padding: tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP,
                 battery_gap: tokens::BAR_PANEL_GAP,
                 battery_icon: tokens::BAR_ISLAND_TRAY_GLYPH,
                 battery_charging_ink: tokens::ACCENT_GREEN,
-                battery_unavailable_icon_ink: tokens::TEXT_SECONDARY,
-                battery_unavailable_text_ink: tokens::TEXT_PRIMARY,
+                battery_unavailable_icon_ink: tokens::BAR_QS_DISABLED_INK,
+                battery_unavailable_text_ink: tokens::BAR_QS_DISABLED_INK,
                 battery_text: tokens::BAR_PANEL_TITLE_TEXT,
             },
             jump: MenuTokens::jump_ios(),
@@ -1577,6 +1601,9 @@ impl PanelTokens {
                 play: tokens::M3E_QS_MEDIA_TARGET,
                 progress: tokens::M3E_QS_MEDIA_PROGRESS,
                 surface: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+                art_glyph: tokens::M3E_ICON,
+                action_glyph: tokens::M3E_ICON,
+                play_glyph: tokens::M3E_ICON,
             },
             quick: QuickTokens {
                 columns: tokens::M3E_QS_COLUMNS,
@@ -1589,6 +1616,11 @@ impl PanelTokens {
                 toggle_circle: 0.0,
                 toggle_glyph: 0.0,
                 status_row: tokens::M3E_QS_BATTERY_H,
+                header: 0.0,
+                time_text: tokens::BAR_DATE_TEXT,
+                battery_charging_live_accent: false,
+                slider_glyph: tokens::M3E_ICON,
+                status_glyph: tokens::M3E_ICON,
                 tile_radius: tokens::M3E_SHAPE_MD,
                 tile_padding: tokens::M3E_CONTROL_TILE_PAD,
                 tile_glyph: tokens::M3E_ICON,
@@ -1796,6 +1828,9 @@ impl PanelTokens {
                 play: tokens::NOTHING_QS_MEDIA_TARGET,
                 progress: tokens::NOTHING_QS_MEDIA_PROGRESS,
                 surface: tokens::NOTHING_RAISED,
+                art_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                action_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                play_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
             },
             quick: QuickTokens {
                 columns: 2,
@@ -1808,6 +1843,11 @@ impl PanelTokens {
                 toggle_circle: tokens::NOTHING_QS_TOGGLE_CIRCLE,
                 toggle_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
                 status_row: tokens::NOTHING_QS_STATUS_H,
+                header: 0.0,
+                time_text: tokens::NOTHING_LABEL_TEXT,
+                battery_charging_live_accent: false,
+                slider_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                status_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
                 tile_radius: tokens::NOTHING_RADIUS,
                 tile_padding: tokens::NOTHING_QS_TILE_PADDING,
                 tile_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
@@ -1992,6 +2032,9 @@ impl PanelTokens {
                 play: tokens::HAZE_PANEL_QS_MEDIA_PLAY,
                 progress: tokens::HAZE_PANEL_QS_MEDIA_PROGRESS,
                 surface: tokens::HAZE_RAISED,
+                art_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                action_glyph: tokens::HAZE_PANEL_QS_TOGGLE_GLYPH,
+                play_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
             },
             quick: QuickTokens {
                 columns: tokens::HAZE_PANEL_QS_COLUMNS,
@@ -2004,6 +2047,11 @@ impl PanelTokens {
                 toggle_circle: tokens::HAZE_PANEL_QS_TOGGLE_CIRCLE,
                 toggle_glyph: tokens::HAZE_PANEL_QS_TOGGLE_GLYPH,
                 status_row: tokens::HAZE_PANEL_QS_STATUS_ROW,
+                header: 0.0,
+                time_text: tokens::HAZE_CAPTION_TEXT,
+                battery_charging_live_accent: false,
+                slider_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                status_glyph: tokens::HAZE_GEAR_GLYPH,
                 tile_radius: tokens::HAZE_PANEL_QS_TILE_RADIUS,
                 tile_padding: tokens::HAZE_PANEL_QS_TILE_PADDING,
                 tile_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
@@ -3709,6 +3757,9 @@ mod tests {
         assert_eq!(panel.media.play, tokens::BAR_QS_MEDIA_PLAY);
         assert_eq!(panel.media.progress, tokens::BAR_QS_MEDIA_PROGRESS);
         assert_eq!(panel.media.surface, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.media.art_glyph, tokens::BAR_QS_MEDIA_ART_GLYPH);
+        assert_eq!(panel.media.action_glyph, tokens::BAR_QS_MEDIA_ACTION_GLYPH);
+        assert_eq!(panel.media.play_glyph, tokens::BAR_QS_MEDIA_PLAY_GLYPH);
         assert_eq!(panel.quick.columns, tokens::BAR_QS_COLUMNS);
         assert_eq!(panel.quick.columns, 2);
         assert_eq!(panel.quick.tile_h, tokens::BAR_QS_TILE_HEIGHT);
@@ -3720,6 +3771,11 @@ mod tests {
         assert_eq!(panel.quick.toggle_circle, tokens::BAR_QS_TOGGLE_CIRCLE);
         assert_eq!(panel.quick.toggle_glyph, tokens::BAR_QS_TOGGLE_GLYPH);
         assert_eq!(panel.quick.status_row, tokens::BAR_QS_STATUS_ROW);
+        assert_eq!(panel.quick.header, 0.0);
+        assert_eq!(panel.quick.time_text, tokens::BAR_DATE_TEXT);
+        assert!(panel.quick.battery_charging_live_accent);
+        assert_eq!(panel.quick.slider_glyph, tokens::BAR_ISLAND_TRAY_GLYPH);
+        assert_eq!(panel.quick.status_glyph, tokens::BAR_ISLAND_TRAY_GLYPH);
         assert_eq!(panel.jump.width, tokens::BAR_JUMP_WIDTH);
         assert_eq!(panel.jump.radius, tokens::BAR_PANEL_RADIUS);
         assert_eq!(
@@ -3797,21 +3853,20 @@ mod tests {
         assert_eq!(panel.quick.tile_on_fill, None);
         assert_eq!(panel.quick.tile_on_ink, None);
         assert_eq!(panel.quick.tile_off_fill, tokens::BAR_GLASS_RAISED);
-        assert_eq!(panel.quick.tile_disabled_fill, tokens::BAR_GLASS_RAISED);
-        assert_eq!(panel.quick.tile_disabled_ink, tokens::TEXT_SECONDARY);
+        assert_eq!(panel.quick.tile_disabled_fill, tokens::BAR_QS_DISABLED_FILL);
+        assert_eq!(panel.quick.tile_disabled_ink, tokens::BAR_QS_DISABLED_INK);
         assert_eq!(panel.quick.tile_hover_on, tokens::GLASS_HOVER);
         assert_eq!(panel.quick.tile_hover_off, tokens::GLASS_HOVER);
-        assert!(!panel.quick.tile_disable_unavailable);
+        assert!(panel.quick.tile_disable_unavailable);
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
         assert_eq!(panel.quick.slider_row, tokens::BAR_CONTROL_SLIDER_HEIGHT);
-        assert_eq!(
-            panel.quick.battery_row,
-            tokens::BAR_CONTROL_STEP + tokens::BAR_PANEL_GAP
-        );
+        assert_eq!(panel.quick.battery_row, tokens::BAR_QS_BATTERY_HEIGHT);
+        assert_eq!(panel.quick.battery_row, 40.0);
         assert_eq!(panel.quick.power_row, 0.0);
         assert_eq!(panel.quick.battery_fill, tokens::BAR_GLASS_RAISED);
-        assert_eq!(panel.quick.battery_radius, tokens::BAR_PANEL_PADDING);
+        assert_eq!(panel.quick.battery_radius, tokens::BAR_QS_TILE_RADIUS);
+        assert_eq!(panel.quick.battery_radius, 16.0);
         assert_eq!(
             panel.quick.battery_padding,
             tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP
@@ -3821,11 +3876,11 @@ mod tests {
         assert_eq!(panel.quick.battery_charging_ink, tokens::ACCENT_GREEN);
         assert_eq!(
             panel.quick.battery_unavailable_icon_ink,
-            tokens::TEXT_SECONDARY
+            tokens::BAR_QS_DISABLED_INK
         );
         assert_eq!(
             panel.quick.battery_unavailable_text_ink,
-            tokens::TEXT_PRIMARY
+            tokens::BAR_QS_DISABLED_INK
         );
         assert_eq!(panel.quick.battery_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(

@@ -3018,6 +3018,12 @@ pub const BAR_QS_MEDIA_ACTION: f32 = 28.0;
 pub const BAR_QS_MEDIA_PLAY: f32 = 36.0;
 /// The iOS media card progress line height: 2 pt.
 pub const BAR_QS_MEDIA_PROGRESS: f32 = 2.0;
+/// The music glyph inside the empty iOS media artwork tile: 20 pt.
+pub const BAR_QS_MEDIA_ART_GLYPH: f32 = 20.0;
+/// The previous/next glyph inside the iOS media card: 18 pt.
+pub const BAR_QS_MEDIA_ACTION_GLYPH: f32 = 18.0;
+/// The play/pause glyph inside the iOS media card: 22 pt.
+pub const BAR_QS_MEDIA_PLAY_GLYPH: f32 = 22.0;
 /// The iOS quick-settings toggle row height: 40 pt.
 pub const BAR_QS_TOGGLE_ROW: f32 = 40.0;
 /// Number of toggle slots in the iOS quick-settings row.
@@ -3030,6 +3036,8 @@ pub const BAR_QS_TOGGLE_CIRCLE: f32 = 32.0;
 pub const BAR_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// The iOS quick-settings status row height: 28 pt.
 pub const BAR_QS_STATUS_ROW: f32 = 28.0;
+/// Volume below this percent shows the VOLUME_DOWN slider glyph.
+pub const BAR_QS_VOLUME_LOW_BELOW: u8 = 50;
 /// Calendar month-header height: 24 pt.
 pub const BAR_CAL_HEADER: f32 = 24.0;
 /// Calendar weekday strip height: 16 pt.
@@ -3062,6 +3070,20 @@ pub const BAR_POWER_MENU_ITEM: f32 = 40.0;
 pub const BAR_POWER_MENU_REASON_HEIGHT: f32 = 32.0;
 /// Disabled ink opacity on iOS: 38%.
 pub const BAR_DISABLED_ALPHA: f32 = 0.38;
+/// Disabled control container on iOS: primary ink at 12% alpha.
+pub const BAR_QS_DISABLED_FILL: Color = Color {
+    r: TEXT_PRIMARY.r,
+    g: TEXT_PRIMARY.g,
+    b: TEXT_PRIMARY.b,
+    a: 0.12,
+};
+/// Disabled control ink on iOS: primary ink at 38% alpha.
+pub const BAR_QS_DISABLED_INK: Color = Color {
+    r: TEXT_PRIMARY.r,
+    g: TEXT_PRIMARY.g,
+    b: TEXT_PRIMARY.b,
+    a: 0.38,
+};
 /// "New" chip height in All apps: 20 pt.
 pub const BAR_CHIP_HEIGHT: f32 = 20.0;
 /// "New" chip corner radius: 10 pt.
@@ -4033,12 +4055,16 @@ mod tests {
         close(BAR_QS_MEDIA_ACTION, 28.0, "iOS media action");
         close(BAR_QS_MEDIA_PLAY, 36.0, "iOS media play");
         close(BAR_QS_MEDIA_PROGRESS, 2.0, "iOS media progress");
+        close(BAR_QS_MEDIA_ART_GLYPH, 20.0, "iOS media art glyph");
+        close(BAR_QS_MEDIA_ACTION_GLYPH, 18.0, "iOS media action glyph");
+        close(BAR_QS_MEDIA_PLAY_GLYPH, 22.0, "iOS media play glyph");
         close(BAR_QS_TOGGLE_ROW, 40.0, "iOS toggle row");
         assert_eq!(BAR_QS_TOGGLE_COUNT, 9);
         close(BAR_QS_TOGGLE_SLOT, 36.0, "iOS toggle slot");
         close(BAR_QS_TOGGLE_CIRCLE, 32.0, "iOS toggle circle");
         close(BAR_QS_TOGGLE_GLYPH, 18.0, "iOS toggle glyph");
         close(BAR_QS_STATUS_ROW, 28.0, "iOS status row");
+        assert_eq!(BAR_QS_VOLUME_LOW_BELOW, 50);
         close(BAR_CENTRE_WIDTH, 380.0, "iOS centre width");
         close(BAR_CENTRE_FOOTER, 32.0, "iOS centre footer");
         assert_eq!(BAR_QS_COLUMNS, 2);
@@ -4058,6 +4084,10 @@ mod tests {
             "iOS power menu reason row",
         );
         close(BAR_DISABLED_ALPHA, 0.38, "iOS disabled alpha");
+        close(BAR_QS_DISABLED_FILL.a, 0.12, "iOS disabled container");
+        close(BAR_QS_DISABLED_INK.a, 0.38, "iOS disabled ink");
+        assert_eq!(BAR_QS_DISABLED_FILL.r, TEXT_PRIMARY.r);
+        assert_eq!(BAR_QS_DISABLED_INK.r, TEXT_PRIMARY.r);
         close(BAR_CHIP_HEIGHT, 20.0, "iOS chip height");
         close(BAR_CHIP_RADIUS, 10.0, "iOS chip radius");
         close(BAR_CHIP_FILL.a, 0.16, "iOS chip wash alpha");

@@ -1,11 +1,12 @@
-//! The control centre above the right island.
+//! The Material legacy control centre, preserved verbatim until F10.
 //!
 //! Two tonal tiles carry the radio state as a glanceable pair, two measured
 //! slider rows change volume and brightness, and a battery strip reports the
-//! last value. The iOS panel keeps its accent-washed tiles and 28 pt step
-//! targets; the flat Material panel paints the M3 tonal pair, a 4/20 track with
-//! pointer drag and an honest disabled state. Neither path invents a value: an
-//! unavailable port says so in its own row and the slider disables.
+//! last value. The flat Material panel paints the M3 tonal pair, a 4/20 track
+//! with pointer drag and an honest disabled state. Neither path invents a
+//! value: an unavailable port says so in its own row and the slider disables.
+//! The stacked iOS body lives in the sibling modules; dispatch is by the
+//! `quick.toggle_rows` token capability, so Material keeps byte-identical pixels.
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -16,14 +17,14 @@ use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, col, el, icon, row
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
-use super::BarState;
-use super::islands::{request_audio, request_brightness, request_radio};
-use super::panels::{PanelRoom, panel_header};
+use super::super::BarState;
+use super::super::islands::{request_audio, request_brightness, request_radio};
+use super::super::panels::{PanelRoom, panel_header};
 
-/// The control-centre body.
+/// The legacy control-centre body.
 ///
-/// The height planner clamps to `room`; the body keeps its current rows until
-/// a later slice reflows it.
+/// The height planner clamps to `room`; the body keeps its rows unchanged
+/// until F10 redesigns the Material quick settings.
 pub(super) fn control_centre(
     state: &BarState,
     bar: &BarTokens,
@@ -399,7 +400,7 @@ fn send_percent(state: &mut BarState, kind: SliderKind, percent: u8) {
 /// so the very left edge is 0% and the very right edge is 100%. A non-finite
 /// pointer or width maps to 0 instead of producing a NaN cast.
 #[must_use]
-pub(super) fn slider_percent(x: f32, track: f32) -> u8 {
+pub(crate) fn slider_percent(x: f32, track: f32) -> u8 {
     if !x.is_finite() || !track.is_finite() {
         return 0;
     }

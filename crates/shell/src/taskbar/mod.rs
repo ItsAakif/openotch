@@ -24,6 +24,12 @@ use openotch_ui::tokens;
 pub use crate::config::{BarMode, DockSize, TaskbarLayout};
 
 mod control_centre;
+#[cfg(test)]
+mod control_centre_tests;
+#[cfg(test)]
+mod control_media_tests;
+#[cfg(test)]
+mod control_test_support;
 mod fixture_icons;
 pub mod flyout;
 #[cfg(test)]
@@ -35,6 +41,8 @@ pub mod islands;
 #[cfg(test)]
 mod islands_tests;
 pub mod model;
+#[cfg(test)]
+mod model_tests;
 #[cfg(test)]
 mod nothing_tests;
 mod panels;

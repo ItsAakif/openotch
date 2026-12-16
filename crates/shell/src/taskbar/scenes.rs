@@ -5,6 +5,9 @@
 //! `BAR_BOTTOM_MARGIN` above the bottom edge inside the full-display headless
 //! window; the live overlay gets that margin from `OverlayPlacement::Edge`.
 
+use openotch_platform::audio::AudioSnapshot;
+use openotch_platform::brightness::BrightnessSnapshot;
+use openotch_platform::media::MediaSnapshot;
 use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
@@ -152,6 +155,15 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control", |state| {
                 islands_scene(state, IslandsScene::Control, Theme::Ios)
             }),
+            ("taskbar-islands-control-media", |state| {
+                islands_scene(state, IslandsScene::ControlMedia, Theme::Ios)
+            }),
+            ("taskbar-islands-control-mixed", |state| {
+                islands_scene(state, IslandsScene::ControlMixed, Theme::Ios)
+            }),
+            ("taskbar-islands-control-unavailable", |state| {
+                islands_scene(state, IslandsScene::ControlUnavailable, Theme::Ios)
+            }),
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
@@ -255,6 +267,9 @@ enum IslandsScene {
     SearchEmpty,
     PowerMenu,
     Control,
+    ControlMedia,
+    ControlMixed,
+    ControlUnavailable,
     Notifications,
     Calendar,
     Preview,
@@ -345,6 +360,36 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             };
         }
         IslandsScene::Control => {
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlMedia => {
+            state.tray.apply_media(BarTray::fixture_media_with_art());
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlMixed => {
+            state.tray.radios.wifi = Some(true);
+            state.tray.radios.bluetooth = Some(false);
+            state.tray.audio.available = true;
+            state.tray.audio.muted = true;
+            state.tray.audio.volume_percent = 45;
+            state.tray.audio.output_name = Some(String::from("Speakers"));
+            state.tray.brightness.supported = true;
+            state.tray.brightness.percent = Some(64);
+            state.tray.system.snapshot.battery_percent = Some(31);
+            state.tray.system.snapshot.charging = Some(false);
+            state.settings_available = true;
+            state.tray.apply_media(BarTray::fixture_media_with_art());
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlUnavailable => {
+            state.tray.radios.wifi = None;
+            state.tray.radios.bluetooth = None;
+            state.tray.audio = AudioSnapshot::unavailable();
+            state.tray.brightness = BrightnessSnapshot::unsupported();
+            state.tray.system.snapshot.battery_percent = None;
+            state.tray.system.snapshot.charging = None;
+            state.tray.apply_media(MediaSnapshot::empty());
+            state.settings_available = false;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
@@ -657,7 +702,7 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            31,
+            34,
             "the island spec carries the iOS, Material and Haze sets"
         );
     }
@@ -762,6 +807,82 @@ mod tests {
             "taskbar-islands-start-focus",
             "taskbar-islands-search-empty",
             "taskbar-islands-power-menu",
+        ] {
+            assert!(is_island_scene(name), "{name} routes to the island spec");
+        }
+    }
+
+    #[test]
+    fn ios_control_scene_arms_set_their_fixtures() {
+        let spec = island_app_spec();
+        let build = |name: &str| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState::default();
+            builder(&mut state);
+            state
+        };
+        let default = build("taskbar-islands-control");
+        assert!(matches!(default.flyout, FlyoutState::QuickSettings { .. }));
+        assert_eq!(default.tray.media, MediaSnapshot::empty());
+        assert!(default.tray.media_art.is_none());
+        assert!(!default.settings_available);
+        assert_eq!(default.tray.radios.wifi, Some(true));
+        assert_eq!(default.tray.system.snapshot.battery_percent, Some(87));
+
+        let media = build("taskbar-islands-control-media");
+        assert!(media.tray.media.available);
+        assert!(media.tray.media.playing);
+        assert!(!media.tray.media.title.is_empty());
+        assert!(!media.tray.media.artist.is_empty());
+        assert_eq!(
+            (
+                media.tray.media.position_secs,
+                media.tray.media.duration_secs
+            ),
+            (46, 180)
+        );
+        assert!(media.tray.media.artwork.is_some());
+        assert!(media.tray.media_art.is_some());
+        assert_eq!(media.tray.radios.wifi, Some(true));
+        assert_eq!(media.tray.radios.bluetooth, Some(true));
+
+        let mixed = build("taskbar-islands-control-mixed");
+        assert_eq!(mixed.tray.radios.wifi, Some(true));
+        assert_eq!(mixed.tray.radios.bluetooth, Some(false));
+        assert!(mixed.tray.audio.available);
+        assert!(mixed.tray.audio.muted);
+        assert_eq!(mixed.tray.audio.output_name.as_deref(), Some("Speakers"));
+        assert!(mixed.tray.brightness.supported);
+        assert_eq!(mixed.tray.system.snapshot.battery_percent, Some(31));
+        assert_eq!(mixed.tray.system.snapshot.charging, Some(false));
+        assert!(mixed.settings_available);
+        assert!(mixed.tray.media.artwork.is_some());
+        assert!(mixed.tray.media_art.is_some());
+
+        let unavailable = build("taskbar-islands-control-unavailable");
+        assert_eq!(unavailable.tray.radios.wifi, None);
+        assert_eq!(unavailable.tray.radios.bluetooth, None);
+        assert!(!unavailable.tray.audio.available);
+        assert!(!unavailable.tray.brightness.supported);
+        assert_eq!(unavailable.tray.system.snapshot.battery_percent, None);
+        assert_eq!(unavailable.tray.system.snapshot.charging, None);
+        assert_eq!(unavailable.tray.media, MediaSnapshot::empty());
+        assert!(unavailable.tray.media_art.is_none());
+        assert!(!unavailable.settings_available);
+        assert!(matches!(
+            unavailable.flyout,
+            FlyoutState::QuickSettings { .. }
+        ));
+
+        for name in [
+            "taskbar-islands-control",
+            "taskbar-islands-control-media",
+            "taskbar-islands-control-mixed",
+            "taskbar-islands-control-unavailable",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }

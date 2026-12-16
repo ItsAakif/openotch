@@ -436,7 +436,7 @@ impl BarWorkers {
                 snapshots,
                 Arc::clone(&surfaces),
                 |state: &mut bar::BarState, snapshot: MediaSnapshot| {
-                    state.tray.media = snapshot;
+                    state.tray.apply_media(snapshot);
                 },
             );
         }
@@ -2009,5 +2009,44 @@ mod tests {
         assert!(secondary_state.recent.error.is_none());
         assert!(!secondary_state.catalog.requested);
         assert!(!secondary_state.recent.requested);
+    }
+
+    #[test]
+    fn media_fanout_uploads_artwork_inside_the_ui_update() {
+        struct MediaSurface {
+            done: mpsc::Sender<(bool, String)>,
+        }
+        impl BarSurface for MediaSurface {
+            fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+                let mut state = bar::BarState::default();
+                apply(&mut state);
+                let _ = self.done.send((
+                    state.tray.media_art.is_some(),
+                    state.tray.media.title.clone(),
+                ));
+            }
+            fn place(&self, _rect: geometry::Rect) {}
+            fn show(&self) {}
+            fn close(&self) {}
+        }
+        let (tx, rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(vec![SurfaceEntry {
+            key: DisplayKey::Name(String::from("test")),
+            name: String::from("\\\\.\\display1"),
+            primary: true,
+            surface: Box::new(MediaSurface { done: done_tx }),
+        }]));
+        spawn_tray_fanout(
+            "openotch-test-media",
+            rx,
+            Arc::clone(&surfaces),
+            |state: &mut bar::BarState, snapshot: MediaSnapshot| state.tray.apply_media(snapshot),
+        );
+        tx.send(bar::BarTray::fixture_media_with_art())
+            .expect("send media snapshot");
+        let (has_art, title) = done_rx.recv().expect("surface updated");
+        assert!(has_art, "the fanout uploads artwork through apply_media");
+        assert_eq!(title, "Headless Fixture");
     }
 }
