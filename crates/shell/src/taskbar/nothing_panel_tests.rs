@@ -471,7 +471,7 @@ fn nothing_control_opens_380_by_416_with_shared_media_sliders_and_toggles() {
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     assert!(!gear.focusable);
-    press(&mut rt, "control-wifi");
+    press(&mut rt, "control-toggle-wifi");
     assert_eq!(
         radio_rx.try_recv(),
         Ok(RadioCommand::Set {

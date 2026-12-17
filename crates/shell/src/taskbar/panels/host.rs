@@ -104,7 +104,7 @@ pub(crate) fn panel_size(
         FlyoutKind::Clipboard => (tokens::BAR_PANEL_WIDTH, tokens::BAR_PANEL_HEIGHT),
         FlyoutKind::QuickSettings => (
             panel.control_width,
-            super::super::control_centre::panel_height(panel, room),
+            super::super::control_centre::panel_height(state, panel, room),
         ),
         FlyoutKind::Spotlight => (
             panel.search_width,

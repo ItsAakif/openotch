@@ -1077,6 +1077,291 @@ pub struct QuickTokens {
     pub status_strip_unavailable_ink: Color,
 }
 
+/// The device-page (Wi-Fi, Bluetooth) header, rows, card, toggle and button geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DevicePageTokens {
+    /// Header row height (44 pt from the spec).
+    pub header: f32,
+    /// Square Back target size.
+    pub back: f32,
+    /// Chevron glyph size inside the Back target.
+    pub back_glyph: f32,
+    /// Page title type.
+    pub title_text: TextStyle,
+    /// One network/device row height (48 pt from the spec).
+    pub row: f32,
+    /// Network/device row corner radius.
+    pub row_radius: f32,
+    /// Horizontal padding inside a row.
+    pub row_padding: f32,
+    /// Gap between a row's glyphs and its text column.
+    pub row_gap: f32,
+    /// Leading connectivity glyph size in a row.
+    pub row_glyph: f32,
+    /// Lock glyph size on secured rows.
+    pub lock_glyph: f32,
+    /// Status glyph size (connected card, radio toggle row).
+    pub status_glyph: f32,
+    /// Network row title type.
+    pub row_title_text: TextStyle,
+    /// Network row detail type.
+    pub row_detail_text: TextStyle,
+    /// Gap between network rows in the scroll list.
+    pub list_gap: f32,
+    /// Connected card height.
+    pub card: f32,
+    /// Connected card corner radius.
+    pub card_radius: f32,
+    /// Horizontal padding inside the connected card.
+    pub card_padding: f32,
+    /// Gap between the connected card's glyph, text and action.
+    pub card_gap: f32,
+    /// Connected card fill.
+    pub card_fill: Color,
+    /// Connected card SSID title type.
+    pub card_title_text: TextStyle,
+    /// Connected card detail type.
+    pub card_detail_text: TextStyle,
+    /// Radio toggle track width.
+    pub toggle_w: f32,
+    /// Radio toggle track height.
+    pub toggle_h: f32,
+    /// Radio toggle knob diameter.
+    pub toggle_knob: f32,
+    /// Radio toggle track fill when on.
+    pub toggle_on_fill: Color,
+    /// Radio toggle track fill when off.
+    pub toggle_off_fill: Color,
+    /// Radio toggle knob fill when on.
+    pub toggle_knob_on: Color,
+    /// Radio toggle knob fill when off.
+    pub toggle_knob_off: Color,
+    /// Action button height (Connect, Disconnect, Refresh, Wi-Fi settings).
+    pub button_h: f32,
+    /// Action button horizontal padding.
+    pub button_padding: f32,
+    /// Action button corner radius.
+    pub button_radius: f32,
+    /// Primary action button fill.
+    pub button_fill: Color,
+    /// Primary action button ink.
+    pub button_ink: Color,
+    /// Secondary/disabled button fill.
+    pub button_secondary_fill: Color,
+    /// Disabled button ink.
+    pub button_disabled_ink: Color,
+    /// Action button text type.
+    pub button_text: TextStyle,
+    /// Empty/loading/unavailable block height.
+    pub empty_h: f32,
+    /// Notice/error line height.
+    pub notice_h: f32,
+    /// Empty/error note type.
+    pub note_text: TextStyle,
+    /// Gap between device-page sections.
+    pub section_gap: f32,
+    /// Live accent ink for connected state glyphs.
+    pub active_ink: Color,
+}
+
+impl DevicePageTokens {
+    /// The iOS device page: glass raised card, bone pills and 10 pt rows.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            header: tokens::DEVICE_HEADER,
+            back: tokens::DEVICE_TARGET,
+            back_glyph: tokens::DEVICE_BACK_GLYPH,
+            title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            row: tokens::DEVICE_ROW,
+            row_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            row_padding: tokens::BAR_PANEL_PADDING,
+            row_gap: tokens::BAR_PANEL_GAP,
+            row_glyph: tokens::DEVICE_GLYPH,
+            lock_glyph: tokens::DEVICE_LOCK_GLYPH,
+            status_glyph: tokens::DEVICE_STATUS_GLYPH,
+            row_title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            row_detail_text: tokens::BAR_PANEL_META_TEXT,
+            list_gap: tokens::DEVICE_LIST_GAP,
+            card: tokens::DEVICE_CARD_H,
+            card_radius: tokens::BAR_QS_TILE_RADIUS,
+            card_padding: tokens::BAR_PANEL_PADDING,
+            card_gap: tokens::BAR_PANEL_GAP,
+            card_fill: tokens::BAR_GLASS_RAISED,
+            card_title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            card_detail_text: tokens::BAR_PANEL_META_TEXT,
+            toggle_w: tokens::DEVICE_TOGGLE_W,
+            toggle_h: tokens::DEVICE_TOGGLE_H,
+            toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
+            toggle_on_fill: tokens::PILL_BONE,
+            toggle_off_fill: tokens::SURFACE_HOVER,
+            toggle_knob_on: tokens::PILL_INK,
+            toggle_knob_off: tokens::PILL_BONE,
+            button_h: tokens::DEVICE_BUTTON_H,
+            button_padding: tokens::BAR_PANEL_GAP,
+            button_radius: tokens::DEVICE_BUTTON_H / 2.0,
+            button_fill: tokens::PILL_BONE,
+            button_ink: tokens::PILL_INK,
+            button_secondary_fill: tokens::BAR_GLASS_RAISED,
+            button_disabled_ink: tokens::BAR_QS_DISABLED_INK,
+            button_text: tokens::BAR_PANEL_TITLE_TEXT,
+            empty_h: tokens::DEVICE_EMPTY_H,
+            notice_h: tokens::DEVICE_NOTICE_H,
+            note_text: tokens::BAR_PANEL_BODY_TEXT,
+            section_gap: tokens::BAR_PANEL_GAP,
+            active_ink: tokens::ACCENT_CYAN,
+        }
+    }
+
+    /// The Material device page: tonal raised card, 12 pt rows and primary buttons.
+    #[must_use]
+    pub fn material() -> Self {
+        Self {
+            header: tokens::DEVICE_HEADER,
+            back: tokens::M3E_BACK_TARGET,
+            back_glyph: tokens::M3E_ICON,
+            title_text: tokens::M3E_TITLE_MEDIUM,
+            row: tokens::DEVICE_ROW,
+            row_radius: tokens::M3E_ROW_RADIUS,
+            row_padding: tokens::M3E_CONTROL_TILE_PAD,
+            row_gap: tokens::M3E_TITLE_GAP,
+            row_glyph: tokens::M3E_QS_TILE_ICON,
+            lock_glyph: tokens::DEVICE_LOCK_GLYPH,
+            status_glyph: tokens::M3E_QS_TILE_ICON,
+            row_title_text: tokens::M3E_LABEL_LARGE,
+            row_detail_text: tokens::M3E_LABEL_MEDIUM,
+            list_gap: tokens::M3E_ROW_GAP,
+            card: tokens::DEVICE_CARD_H,
+            card_radius: tokens::M3E_SHAPE_MD,
+            card_padding: tokens::M3E_CONTROL_TILE_PAD,
+            card_gap: tokens::M3E_TITLE_GAP,
+            card_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            card_title_text: tokens::M3E_LABEL_LARGE,
+            card_detail_text: tokens::M3E_LABEL_MEDIUM,
+            toggle_w: tokens::DEVICE_TOGGLE_W,
+            toggle_h: tokens::DEVICE_TOGGLE_H,
+            toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
+            toggle_on_fill: tokens::MATERIAL_PRIMARY,
+            toggle_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            toggle_knob_on: tokens::MATERIAL_ON_PRIMARY,
+            toggle_knob_off: tokens::MATERIAL_TEXT,
+            button_h: tokens::DEVICE_BUTTON_H,
+            button_padding: tokens::M3E_CONTROL_TILE_PAD,
+            button_radius: tokens::DEVICE_BUTTON_H / 2.0,
+            button_fill: tokens::MATERIAL_PRIMARY,
+            button_ink: tokens::MATERIAL_ON_PRIMARY,
+            button_secondary_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            button_disabled_ink: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED,
+            ),
+            button_text: tokens::M3E_LABEL_MEDIUM,
+            empty_h: tokens::DEVICE_EMPTY_H,
+            notice_h: tokens::DEVICE_NOTICE_H,
+            note_text: tokens::M3E_LABEL_LARGE,
+            section_gap: tokens::M3E_PANEL_GAP,
+            active_ink: tokens::MATERIAL_PRIMARY,
+        }
+    }
+
+    /// The Nothing device page: mono captions, hairline raised card and bone buttons.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self {
+            header: tokens::DEVICE_HEADER,
+            back: tokens::DEVICE_TARGET,
+            back_glyph: tokens::DEVICE_BACK_GLYPH,
+            title_text: tokens::NOTHING_MENU_TEXT,
+            row: tokens::DEVICE_ROW,
+            row_radius: tokens::NOTHING_ROW_RADIUS,
+            row_padding: tokens::NOTHING_ROW_PADDING,
+            row_gap: tokens::NOTHING_PANEL_GAP,
+            row_glyph: tokens::DEVICE_GLYPH,
+            lock_glyph: tokens::DEVICE_LOCK_GLYPH,
+            status_glyph: tokens::DEVICE_STATUS_GLYPH,
+            row_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            row_detail_text: tokens::NOTHING_LABEL_TEXT,
+            list_gap: tokens::DEVICE_LIST_GAP,
+            card: tokens::DEVICE_CARD_H,
+            card_radius: tokens::NOTHING_ROW_RADIUS,
+            card_padding: tokens::NOTHING_PANEL_GAP,
+            card_gap: tokens::NOTHING_PANEL_GAP,
+            card_fill: tokens::NOTHING_RAISED,
+            card_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            card_detail_text: tokens::NOTHING_LABEL_TEXT,
+            toggle_w: tokens::DEVICE_TOGGLE_W,
+            toggle_h: tokens::DEVICE_TOGGLE_H,
+            toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
+            toggle_on_fill: tokens::NOTHING_TEXT,
+            toggle_off_fill: tokens::NOTHING_RAISED,
+            toggle_knob_on: tokens::NOTHING_BODY,
+            toggle_knob_off: tokens::NOTHING_TEXT,
+            button_h: tokens::DEVICE_BUTTON_H,
+            button_padding: tokens::NOTHING_PANEL_GAP,
+            button_radius: tokens::DEVICE_BUTTON_H / 2.0,
+            button_fill: tokens::NOTHING_TEXT,
+            button_ink: tokens::NOTHING_BODY,
+            button_secondary_fill: tokens::NOTHING_RAISED,
+            button_disabled_ink: tokens::NOTHING_TEXT_SECONDARY,
+            button_text: tokens::NOTHING_LABEL_TEXT,
+            empty_h: tokens::DEVICE_EMPTY_H,
+            notice_h: tokens::DEVICE_NOTICE_H,
+            note_text: tokens::NOTHING_BODY_TEXT,
+            section_gap: tokens::NOTHING_PANEL_GAP,
+            active_ink: tokens::NOTHING_ACCENT,
+        }
+    }
+
+    /// The Haze device page: opaque raised card, teal primary button and sheet rows.
+    #[must_use]
+    pub const fn haze(accent: Color) -> Self {
+        Self {
+            header: tokens::DEVICE_HEADER,
+            back: tokens::DEVICE_TARGET,
+            back_glyph: tokens::DEVICE_BACK_GLYPH,
+            title_text: tokens::HAZE_PANEL_TITLE_TEXT,
+            row: tokens::DEVICE_ROW,
+            row_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            row_padding: tokens::HAZE_PANEL_ROW_PADDING,
+            row_gap: tokens::HAZE_PANEL_GAP,
+            row_glyph: tokens::DEVICE_GLYPH,
+            lock_glyph: tokens::DEVICE_LOCK_GLYPH,
+            status_glyph: tokens::DEVICE_STATUS_GLYPH,
+            row_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            row_detail_text: tokens::HAZE_CAPTION_TEXT,
+            list_gap: tokens::DEVICE_LIST_GAP,
+            card: tokens::DEVICE_CARD_H,
+            card_radius: tokens::HAZE_PANEL_QS_TILE_RADIUS,
+            card_padding: tokens::HAZE_PANEL_QS_TILE_PADDING,
+            card_gap: tokens::HAZE_PANEL_GAP,
+            card_fill: tokens::HAZE_RAISED,
+            card_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            card_detail_text: tokens::HAZE_CAPTION_TEXT,
+            toggle_w: tokens::DEVICE_TOGGLE_W,
+            toggle_h: tokens::DEVICE_TOGGLE_H,
+            toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
+            toggle_on_fill: tokens::HAZE_TEAL,
+            toggle_off_fill: tokens::HAZE_HOVER,
+            toggle_knob_on: tokens::TEXT_PRIMARY,
+            toggle_knob_off: tokens::TEXT_PRIMARY,
+            button_h: tokens::DEVICE_BUTTON_H,
+            button_padding: tokens::HAZE_PANEL_ROW_PADDING,
+            button_radius: tokens::DEVICE_BUTTON_H / 2.0,
+            button_fill: tokens::HAZE_TEAL,
+            button_ink: tokens::TEXT_PRIMARY,
+            button_secondary_fill: tokens::HAZE_RAISED,
+            button_disabled_ink: tokens::TEXT_SECONDARY,
+            button_text: tokens::HAZE_CAPTION_TEXT,
+            empty_h: tokens::DEVICE_EMPTY_H,
+            notice_h: tokens::DEVICE_NOTICE_H,
+            note_text: tokens::HAZE_PANEL_BODY_TEXT,
+            section_gap: tokens::HAZE_PANEL_GAP,
+            active_ink: accent,
+        }
+    }
+}
+
 /// The family a panel's surface belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelStyle {
@@ -1471,6 +1756,8 @@ pub struct PanelTokens {
     pub power_menu: PowerMenuTokens,
     /// The account-menu values above Start's footer avatar.
     pub account_menu: AccountMenuTokens,
+    /// The shared device-page (Wi-Fi, Bluetooth) values.
+    pub device: DevicePageTokens,
 }
 
 impl PanelTokens {
@@ -1801,6 +2088,7 @@ impl PanelTokens {
             preview: PreviewTokens::ios(),
             power_menu: PowerMenuTokens::ios(),
             account_menu: AccountMenuTokens::ios(),
+            device: DevicePageTokens::ios(),
         }
     }
 
@@ -2145,6 +2433,7 @@ impl PanelTokens {
             preview: PreviewTokens::material(),
             power_menu: PowerMenuTokens::material(),
             account_menu: AccountMenuTokens::material(),
+            device: DevicePageTokens::material(),
         }
     }
 
@@ -2448,6 +2737,7 @@ impl PanelTokens {
             preview: PreviewTokens::nothing(),
             power_menu: PowerMenuTokens::nothing(),
             account_menu: AccountMenuTokens::nothing(),
+            device: DevicePageTokens::nothing(),
         }
     }
 
@@ -2752,6 +3042,7 @@ impl PanelTokens {
             preview: PreviewTokens::haze(),
             power_menu: PowerMenuTokens::haze(),
             account_menu: AccountMenuTokens::haze(),
+            device: DevicePageTokens::haze(accent),
         }
     }
 }
@@ -5962,5 +6253,86 @@ mod tests {
         let fill = crate::tokens::state_layer(ios.menu_surface, ios.chip_ink, ios.chip_fill.a);
         let ios_ratio = ratio(ios.chip_ink, fill);
         assert!(ios_ratio >= 4.5, "iOS chip ink is {ios_ratio:.2}:1");
+    }
+
+    #[test]
+    fn device_page_tokens_pin_heights_and_per_theme_defaults() {
+        use crate::tokens;
+        let ios = PanelTokens::ios().device;
+        assert_eq!(ios.header, tokens::DEVICE_HEADER);
+        assert_eq!(ios.header, 44.0);
+        assert_eq!(ios.row, tokens::DEVICE_ROW);
+        assert_eq!(ios.row, 48.0);
+        assert_eq!(ios.back, tokens::DEVICE_TARGET);
+        assert!(ios.back >= 32.0, "back target is above the 32 pt floor");
+        assert_eq!(ios.back_glyph, tokens::DEVICE_BACK_GLYPH);
+        assert_eq!(ios.lock_glyph, tokens::DEVICE_LOCK_GLYPH);
+        assert_eq!(ios.status_glyph, tokens::DEVICE_STATUS_GLYPH);
+        assert_eq!(ios.list_gap, tokens::DEVICE_LIST_GAP);
+        assert_eq!(ios.card, tokens::DEVICE_CARD_H);
+        assert_eq!(ios.card_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(ios.card_radius, tokens::BAR_QS_TILE_RADIUS);
+        assert_eq!(ios.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(ios.button_h, tokens::DEVICE_BUTTON_H);
+        assert_eq!(ios.button_radius, tokens::DEVICE_BUTTON_H / 2.0);
+        assert_eq!(ios.button_fill, tokens::PILL_BONE);
+        assert_eq!(ios.button_ink, tokens::PILL_INK);
+        assert_eq!(
+            ios.toggle_w.max(ios.toggle_h),
+            tokens::DEVICE_TOGGLE_W.max(tokens::DEVICE_TOGGLE_H)
+        );
+        assert_eq!(ios.toggle_knob, tokens::DEVICE_TOGGLE_KNOB);
+        assert_eq!(ios.active_ink, tokens::ACCENT_CYAN);
+
+        let material = PanelTokens::material().device;
+        assert_eq!(material.header, 44.0);
+        assert_eq!(material.row, 48.0);
+        assert_eq!(material.back, tokens::M3E_BACK_TARGET);
+        assert_eq!(material.card_fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+        assert_eq!(material.card_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(material.button_fill, tokens::MATERIAL_PRIMARY);
+        assert_eq!(material.button_ink, tokens::MATERIAL_ON_PRIMARY);
+        assert_eq!(material.toggle_on_fill, tokens::MATERIAL_PRIMARY);
+        assert_eq!(material.active_ink, tokens::MATERIAL_PRIMARY);
+
+        let nothing = PanelTokens::nothing().device;
+        assert_eq!(nothing.header, 44.0);
+        assert_eq!(nothing.row, 48.0);
+        assert_eq!(nothing.back, tokens::DEVICE_TARGET);
+        assert_eq!(nothing.card_fill, tokens::NOTHING_RAISED);
+        assert_eq!(nothing.row_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(nothing.button_fill, tokens::NOTHING_TEXT);
+        assert_eq!(nothing.button_ink, tokens::NOTHING_BODY);
+        assert_eq!(nothing.active_ink, tokens::NOTHING_ACCENT);
+
+        let haze = PanelTokens::haze(tokens::HAZE_ACCENT).device;
+        assert_eq!(haze.header, 44.0);
+        assert_eq!(haze.row, 48.0);
+        assert_eq!(haze.card_fill, tokens::HAZE_RAISED);
+        assert_eq!(haze.card_radius, tokens::HAZE_PANEL_QS_TILE_RADIUS);
+        assert_eq!(haze.button_fill, tokens::HAZE_TEAL);
+        assert_eq!(haze.button_ink, tokens::TEXT_PRIMARY);
+        assert_eq!(haze.active_ink, tokens::HAZE_ACCENT);
+
+        let ratio = |a: crate::rune::Color, b: crate::rune::Color| {
+            let (hi, lo) = if a.luminance() >= b.luminance() {
+                (a.luminance(), b.luminance())
+            } else {
+                (b.luminance(), a.luminance())
+            };
+            (hi + 0.05) / (lo + 0.05)
+        };
+        for (name, device) in [
+            ("ios", ios),
+            ("material", material),
+            ("nothing", nothing),
+            ("haze", haze),
+        ] {
+            let button = ratio(device.button_ink, device.button_fill);
+            assert!(
+                button >= 4.5,
+                "{name} device primary button contrast is {button:.2}:1"
+            );
+        }
     }
 }

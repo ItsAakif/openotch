@@ -35,8 +35,8 @@ pub use catalog::{
 pub use native::NativeTaskbar;
 pub use shell::{
     open_account_settings, open_notification_center, open_personal_folder, open_quick_settings,
-    open_search, open_search_with_text, open_start_menu, show_desktop, show_hidden_icons,
-    type_text,
+    open_search, open_search_with_text, open_start_menu, open_wifi_settings, show_desktop,
+    show_hidden_icons, type_text,
 };
 
 /// Longest app roster sent to the shell, including pinned entries.

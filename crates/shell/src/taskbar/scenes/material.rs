@@ -82,6 +82,11 @@ pub(super) fn control_status(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlStatus, Theme::Material);
 }
 
+/// The Wi-Fi page with the connected SSID and mixed network fixture.
+pub(super) fn control_wifi(state: &mut BarState) {
+    islands_scene(state, IslandsScene::ControlWifi, Theme::Material);
+}
+
 /// The combined centre scrolled to its six-notification list.
 pub(super) fn notifications_many(state: &mut BarState) {
     islands_scene(state, IslandsScene::NotificationsMany, Theme::Material);

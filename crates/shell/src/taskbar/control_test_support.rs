@@ -60,7 +60,7 @@ fn stacked_override_view(state: &BarState, _cx: &mut Cx<BarState>) -> El {
     el().w_full().h_full().padding(panel.padding).child(
         el().w(inner_w)
             .h(inner_h)
-            .child(super::control_centre::stacked(state, &bar, &panel, width)),
+            .child(super::control_centre::body(state, &bar, &panel, width)),
     )
 }
 

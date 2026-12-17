@@ -20,6 +20,7 @@ use openotch_platform::taskbar::{
     AppEntry, AppId, AppWindow, AppsSnapshot, CatalogEntry, CatalogLauncher, CatalogSnapshot,
     IconImage,
 };
+use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSnapshot};
 
 use super::super::fixture_icons::FixtureIcon;
 use super::{BarApps, BarTray};
@@ -308,6 +309,54 @@ impl BarTray {
         media
     }
 
+    /// The deterministic Wi-Fi fixture: a connected SSID and mixed networks.
+    ///
+    /// Synthetic generic names only: HomeNet is connected and saved, Office 5G
+    /// is saved and secured, Guest Open is saved and open, and Neighbour Secure
+    /// is secured and unsaved so the disabled Connect reason is covered. Four
+    /// rows keep the default page fully visible inside the 472 pt room at 100%.
+    #[must_use]
+    pub fn fixture_wifi() -> WifiSnapshot {
+        WifiSnapshot {
+            available: true,
+            connected: Some(WifiConnection {
+                ssid: String::from("HomeNet"),
+                signal: Some(88),
+            }),
+            networks: vec![
+                wifi_network("HomeNet", true, true, true, Some(88), Some("HomeNet")),
+                wifi_network("Office 5G", true, true, false, Some(64), Some("Office 5G")),
+                wifi_network(
+                    "Guest Open",
+                    true,
+                    false,
+                    false,
+                    Some(52),
+                    Some("Guest Open"),
+                ),
+                wifi_network("Neighbour Secure", false, true, false, Some(22), None),
+            ],
+            reason: None,
+        }
+    }
+
+    /// A successful scan with no networks in range.
+    #[must_use]
+    pub fn fixture_wifi_empty() -> WifiSnapshot {
+        WifiSnapshot {
+            available: true,
+            connected: None,
+            networks: Vec::new(),
+            reason: None,
+        }
+    }
+
+    /// A Wi-Fi snapshot reporting that Windows refused or could not scan.
+    #[must_use]
+    pub fn fixture_wifi_unavailable(reason: &str) -> WifiSnapshot {
+        WifiSnapshot::unavailable(reason)
+    }
+
     /// The deterministic fixture shared by the four headless scenes.
     #[must_use]
     pub fn fixture() -> Self {
@@ -339,6 +388,7 @@ impl BarTray {
                 ..SystemState::default()
             },
             network: openotch_platform::network::NetworkSnapshot::connected("Ethernet"),
+            wifi: Self::fixture_wifi(),
             notifications: NotificationSnapshot {
                 access: NotificationAccess::Allowed,
                 items: vec![
@@ -465,6 +515,25 @@ impl BarTray {
                 "Windows denied notification access. Allow Openotch in Settings > Privacy & security > Notifications.",
             )),
         }
+    }
+}
+
+/// One deterministic Wi-Fi network row.
+fn wifi_network(
+    ssid: &str,
+    saved: bool,
+    secured: bool,
+    connected: bool,
+    signal: Option<u8>,
+    profile: Option<&str>,
+) -> WifiNetwork {
+    WifiNetwork {
+        ssid: String::from(ssid),
+        saved,
+        secured,
+        connected,
+        signal,
+        profile: profile.map(String::from),
     }
 }
 

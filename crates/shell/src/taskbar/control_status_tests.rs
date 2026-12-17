@@ -12,6 +12,40 @@ use super::control_test_support::{
 };
 use super::panels::PanelRoom;
 
+fn in_strip(
+    rt: &openotch_ui::rune::Runtime<super::BarState>,
+    element: &openotch_ui::rune::ElementInfo,
+) -> bool {
+    let strip = match rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("control-status-strip"))
+    {
+        Some(strip) => strip.rect,
+        None => return false,
+    };
+    element.rect[0] >= strip[0] - 0.5
+        && element.rect[0] + element.rect[2] <= strip[0] + strip[2] + 0.5
+        && element.rect[1] >= strip[1] - 0.5
+        && element.rect[1] + element.rect[3] <= strip[1] + strip[3] + 0.5
+}
+
+fn strip_text(
+    rt: &openotch_ui::rune::Runtime<super::BarState>,
+    text: &str,
+) -> openotch_ui::rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(text) && in_strip(rt, element))
+        .unwrap_or_else(|| panic!("missing status strip text {text:?}"))
+}
+
+fn strip_has_text(rt: &openotch_ui::rune::Runtime<super::BarState>, text: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|element| element.text.as_deref() == Some(text) && in_strip(rt, &element))
+}
+
 fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
     let mut state = themed(theme, accent);
     state
@@ -94,7 +128,7 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
         "{theme:?} caption type"
     );
     assert_eq!(caption.text_color, Some(expected_bar.text_secondary));
-    let value = text_element(&rt, "Connected");
+    let value = strip_text(&rt, "Connected");
     assert!(
         !value.text_cut,
         "{theme:?} Ethernet value must show the full Connected copy"
@@ -174,7 +208,7 @@ fn ethernet_copies_cover_connected_not_connected_and_unavailable() {
     let mut state = islands();
     state.tray.network = NetworkSnapshot::connected("Ethernet 2");
     let rt = open_control(state);
-    assert!(has_text(&rt, "Connected"));
+    assert!(strip_has_text(&rt, "Connected"));
     assert_eq!(
         element(&rt, "control-status-ethernet").help.as_deref(),
         Some("Ethernet adapter: Ethernet 2")
@@ -188,7 +222,7 @@ fn ethernet_copies_cover_connected_not_connected_and_unavailable() {
         Some("Ethernet: Not connected; Battery: 87% - Plugged in")
     );
     assert!(has_text(&rt, "Not connected"));
-    assert!(!has_text(&rt, "Connected"));
+    assert!(!strip_has_text(&rt, "Connected"));
     assert_eq!(
         text_element(&rt, "Not connected").text_color,
         Some(tokens::TEXT_PRIMARY)
@@ -285,11 +319,12 @@ fn status_strip_visibility_and_height_follow_the_tokens() {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
         height: 472.0,
     };
+    let state = super::BarState::default();
     let mut panel = PanelTokens::ios();
-    let shown = super::control_centre::panel_height(&panel, room);
+    let shown = super::control_centre::panel_height(&state, &panel, room);
     let strip_contribution = panel.quick.status_strip_h + panel.quick.row_gap;
     panel.quick.status_strip = false;
-    let hidden = super::control_centre::panel_height(&panel, room);
+    let hidden = super::control_centre::panel_height(&state, &panel, room);
     assert_eq!(hidden, shown - strip_contribution);
     let rt = open_stacked(islands(), panel);
     assert!(rt.find("control-status-strip").is_none());
@@ -298,7 +333,7 @@ fn status_strip_visibility_and_height_follow_the_tokens() {
     let mut panel = PanelTokens::ios();
     panel.quick.status_strip_h = 0.0;
     assert_eq!(
-        super::control_centre::panel_height(&panel, room),
+        super::control_centre::panel_height(&state, &panel, room),
         hidden,
         "zero height hides the strip like the visibility flag"
     );

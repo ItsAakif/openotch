@@ -30,8 +30,13 @@ serde_json = "1"
 # process image paths; its Shell property store reads the packaged-app AUMID.
 # The network worker enumerates Ethernet adapters with `GetAdaptersAddresses`
 # (IpHelper), whose adapter structure also names `IF_OPER_STATUS` from Ndis and
-# the WinSock address type. Only the used modules are enabled.
+# the WinSock address type. The Wi-Fi worker opens the WLAN client and reads
+# interfaces, the current connection, available networks and saved profiles
+# through the WLAN API (WiFi), plus connects stored profiles; WiFi is the only
+# new feature for slice F3 and its signatures need the already enabled Ndis
+# and Foundation modules. Only the used modules are enabled.
 windows-sys = { version = "0.61", features = [
+    "Win32_NetworkManagement_WiFi",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

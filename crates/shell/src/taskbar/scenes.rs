@@ -20,8 +20,8 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
 use super::{
-    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, StartFocus, StartPage,
-    TaskbarLayout, view,
+    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage, StartFocus,
+    StartPage, TaskbarLayout, view,
 };
 
 mod haze;
@@ -182,6 +182,12 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control-status", |state| {
                 islands_scene(state, IslandsScene::ControlStatus, Theme::Ios)
             }),
+            ("taskbar-islands-control-wifi", |state| {
+                islands_scene(state, IslandsScene::ControlWifi, Theme::Ios)
+            }),
+            ("taskbar-islands-control-wifi-unavailable", |state| {
+                islands_scene(state, IslandsScene::ControlWifiUnavailable, Theme::Ios)
+            }),
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
@@ -284,6 +290,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 material::control_status,
             ),
             (
+                "taskbar-material-islands-control-wifi",
+                material::control_wifi,
+            ),
+            (
                 "taskbar-material-islands-notifications-many",
                 material::notifications_many,
             ),
@@ -330,6 +340,7 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 haze::control_unavailable,
             ),
             ("taskbar-haze-islands-control-status", haze::control_status),
+            ("taskbar-haze-islands-control-wifi", haze::control_wifi),
             ("taskbar-haze-islands-notifications", haze::notifications),
             ("taskbar-haze-islands-calendar", haze::calendar),
             (
@@ -408,6 +419,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-control-status", |state| {
                 nthing_scene(state, NthingScene::ControlStatus)
             }),
+            ("taskbar-nothing-control-wifi", |state| {
+                nthing_scene(state, NthingScene::ControlWifi)
+            }),
             ("taskbar-nothing-notifications", |state| {
                 nthing_scene(state, NthingScene::Notifications)
             }),
@@ -465,6 +479,8 @@ enum IslandsScene {
     ControlMixed,
     ControlUnavailable,
     ControlStatus,
+    ControlWifi,
+    ControlWifiUnavailable,
     Notifications,
     NotificationsMany,
     NotificationsEmpty,
@@ -593,6 +609,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
                 NetworkSnapshot::unavailable_reason("Windows could not read Ethernet adapters");
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
+            state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
             state.tray.audio = AudioSnapshot::unavailable();
             state.tray.brightness = BrightnessSnapshot::unsupported();
             state.tray.system.snapshot.battery_percent = None;
@@ -605,6 +622,19 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.tray.network = NetworkSnapshot::not_connected();
             state.tray.system.snapshot.battery_percent = None;
             state.tray.system.snapshot.charging = Some(false);
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifi => {
+            state.tray.wifi = BarTray::fixture_wifi();
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifiUnavailable => {
+            state.tray.radios.wifi = Some(true);
+            state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
@@ -717,6 +747,8 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.notice = None;
     state.start_page = StartPage::Home;
     state.start_focus = None;
+    state.quick_page = QuickPage::Root;
+    state.wifi_focus = None;
     state.set_search_text("");
 }
 
@@ -969,6 +1001,7 @@ mod tests {
             "taskbar-material-islands-control-mixed",
             "taskbar-material-islands-control-unavailable",
             "taskbar-material-islands-control-status",
+            "taskbar-material-islands-control-wifi",
             "taskbar-material-islands-notifications-many",
             "taskbar-material-islands-notifications-empty",
             "taskbar-material-islands-notifications-denied",
@@ -978,8 +1011,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            75,
-            "the island spec carries the 25 iOS, 25 Material and 25 Haze scenes"
+            79,
+            "the island spec carries the 27 iOS, 26 Material and 26 Haze scenes"
         );
     }
 
@@ -1169,6 +1202,8 @@ mod tests {
 
         let unavailable = build("taskbar-islands-control-unavailable");
         assert_eq!(unavailable.tray.radios.wifi, None);
+        assert!(!unavailable.tray.wifi.available);
+        assert!(unavailable.tray.wifi.reason.is_some());
         assert_eq!(unavailable.tray.radios.bluetooth, None);
         assert!(!unavailable.tray.audio.available);
         assert!(!unavailable.tray.brightness.supported);
@@ -1190,12 +1225,35 @@ mod tests {
         let mixed = build("taskbar-islands-control-mixed");
         assert_eq!(mixed.tray.network, NetworkSnapshot::connected("Ethernet 2"));
 
+        let wifi = build("taskbar-islands-control-wifi");
+        assert_eq!(wifi.quick_page, QuickPage::Wifi);
+        assert_eq!(wifi.tray.wifi, BarTray::fixture_wifi());
+        assert_eq!(
+            wifi.tray.wifi.connected.as_ref().map(|c| c.ssid.as_str()),
+            Some("HomeNet")
+        );
+        assert_eq!(wifi.tray.wifi.networks.len(), 4);
+        assert!(matches!(wifi.flyout, FlyoutState::QuickSettings { .. }));
+        let denied = build("taskbar-islands-control-wifi-unavailable");
+        assert_eq!(denied.quick_page, QuickPage::Wifi);
+        assert!(!denied.tray.wifi.available);
+        assert!(
+            denied
+                .tray
+                .wifi
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("Access denied"))
+        );
+        assert!(matches!(denied.flyout, FlyoutState::QuickSettings { .. }));
         for name in [
             "taskbar-islands-control",
             "taskbar-islands-control-media",
             "taskbar-islands-control-mixed",
             "taskbar-islands-control-unavailable",
             "taskbar-islands-control-status",
+            "taskbar-islands-control-wifi",
+            "taskbar-islands-control-wifi-unavailable",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }
@@ -1313,6 +1371,7 @@ mod tests {
                 "taskbar-nothing-control-mixed",
                 "taskbar-nothing-control-unavailable",
                 "taskbar-nothing-control-status",
+                "taskbar-nothing-control-wifi",
                 "taskbar-nothing-notifications",
                 "taskbar-nothing-calendar",
                 "taskbar-nothing-notifications-many",
@@ -1420,12 +1479,17 @@ mod tests {
             "taskbar-nothing-control-mixed",
             "taskbar-nothing-control-unavailable",
             "taskbar-nothing-control-status",
+            "taskbar-nothing-control-wifi",
         ] {
             assert!(matches!(
                 build(name).flyout,
                 FlyoutState::QuickSettings { .. }
             ));
         }
+        let wifi = build("taskbar-nothing-control-wifi");
+        assert_eq!(wifi.quick_page, QuickPage::Wifi);
+        assert_eq!(wifi.tray.wifi, BarTray::fixture_wifi());
+        assert_eq!(wifi.tray.wifi.networks.len(), 4);
         let media = build("taskbar-nothing-control-media");
         assert!(media.tray.media.available);
         assert!(media.tray.media_art.is_some());
@@ -1435,6 +1499,8 @@ mod tests {
         assert!(mixed.settings_available);
         let unavailable = build("taskbar-nothing-control-unavailable");
         assert_eq!(unavailable.tray.radios.wifi, None);
+        assert!(!unavailable.tray.wifi.available);
+        assert!(unavailable.tray.wifi.reason.is_some());
         assert_eq!(unavailable.tray.media, MediaSnapshot::empty());
         assert!(unavailable.tray.network.reason.is_some());
         let status = build("taskbar-nothing-control-status");

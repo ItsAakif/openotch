@@ -707,6 +707,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             brightness_tx: workers.brightness_tx.clone(),
             media_tx: workers.media_tx.clone(),
             network_tx: workers.network_tx.clone(),
+            wifi_tx: workers.wifi_tx.clone(),
             power_tx: workers.power_tx.clone(),
             ..bar::BarTray::default()
         };
@@ -760,6 +761,7 @@ fn apply_surface(
         state.tray.brightness_tx = workers.brightness_tx.clone();
         state.tray.media_tx = workers.media_tx.clone();
         state.tray.network_tx = workers.network_tx.clone();
+        state.tray.wifi_tx = workers.wifi_tx.clone();
         state.tray.power_tx = workers.power_tx.clone();
         state.catalog_tx = workers.catalog_tx.clone();
         state.recent_tx = workers.recent_tx.clone();
@@ -1377,6 +1379,7 @@ mod tests {
             brightness_tx: None,
             media_tx: Some(media_tx),
             network_tx: None,
+            wifi_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -1465,6 +1468,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             network_tx: None,
+            wifi_tx: None,
             power_tx: Some(power_tx),
             focus_tx: None,
         };
@@ -1605,6 +1609,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             network_tx: None,
+            wifi_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -1747,6 +1752,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             network_tx: None,
+            wifi_tx: None,
             power_tx: None,
             focus_tx,
         }
@@ -1879,6 +1885,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             network_tx: Some(network_tx),
+            wifi_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -1962,6 +1969,117 @@ mod tests {
         assert!(
             primary_flag,
             "only the primary surface carries the network snapshot"
+        );
+        assert_eq!(received, snapshot);
+        assert!(
+            done_rx.try_recv().is_err(),
+            "secondary surfaces keep the headless fixture"
+        );
+    }
+
+    #[test]
+    fn wifi_tx_and_snapshot_follow_the_primary_surface() {
+        use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
+
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (wifi_tx, wifi_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: None,
+            catalog_tx: None,
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            network_tx: None,
+            wifi_tx: Some(wifi_tx),
+            power_tx: None,
+            focus_tx: None,
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let secondary = SurfaceSpec {
+            name: String::from("secondary"),
+            primary: false,
+            ..primary.clone()
+        };
+        let mut primary_state = state_for(&primary, &workers, prefs());
+        let mut secondary_state = state_for(&secondary, &workers, prefs());
+        assert!(primary_state.tray.wifi_tx.is_some());
+        assert!(secondary_state.tray.wifi_tx.is_none());
+        assert_eq!(primary_state.tray.wifi, WifiSnapshot::empty());
+        assert!(!primary_state.tray.request_wifi());
+        assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+        assert!(wifi_rx.try_recv().is_err());
+
+        apply_surface(&mut secondary_state, prefs(), &primary, &workers);
+        assert!(
+            secondary_state.tray.wifi_tx.is_some(),
+            "a promoted surface owns the Wi-Fi channel"
+        );
+        apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
+        assert!(
+            secondary_state.tray.wifi_tx.is_none(),
+            "a demoted surface drops the Wi-Fi channel"
+        );
+        assert_eq!(secondary_state.tray.wifi, WifiSnapshot::empty());
+
+        struct WifiSurface {
+            done: mpsc::Sender<(bool, WifiSnapshot)>,
+        }
+        impl BarSurface for WifiSurface {
+            fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+                let mut state = bar::BarState::default();
+                apply(&mut state);
+                let _ = self.done.send((state.is_primary, state.tray.wifi));
+            }
+            fn place(&self, _rect: geometry::Rect) {}
+            fn show(&self) {}
+            fn close(&self) {}
+        }
+        let (snapshot_tx, snapshot_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(vec![
+            SurfaceEntry {
+                key: DisplayKey::Name(String::from("primary")),
+                name: String::from("\\\\.\\display1"),
+                primary: true,
+                surface: Box::new(WifiSurface {
+                    done: done_tx.clone(),
+                }),
+            },
+            SurfaceEntry {
+                key: DisplayKey::Name(String::from("secondary")),
+                name: String::from("\\\\.\\display2"),
+                primary: false,
+                surface: Box::new(WifiSurface { done: done_tx }),
+            },
+        ]));
+        spawn_tray_fanout(
+            "openotch-test-wifi",
+            snapshot_rx,
+            Arc::clone(&surfaces),
+            |state: &mut bar::BarState, snapshot: WifiSnapshot| state.tray.wifi = snapshot,
+        );
+        let snapshot = WifiSnapshot::unavailable("Access denied by Windows");
+        snapshot_tx
+            .send(snapshot.clone())
+            .expect("send Wi-Fi snapshot");
+        let (primary_flag, received) = done_rx.recv().expect("primary surface updated");
+        assert!(
+            primary_flag,
+            "only the primary surface carries the Wi-Fi snapshot"
         );
         assert_eq!(received, snapshot);
         assert!(

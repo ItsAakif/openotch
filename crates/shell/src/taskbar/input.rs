@@ -9,9 +9,9 @@
 use openotch_ui::rune::{Key, KeyEvent, Tx};
 
 use super::account_menu::{self, AccountMenuEvent, AccountMenuState};
-use super::flyout::FlyoutState;
+use super::flyout::{FlyoutKind, FlyoutState};
 use super::power_menu::{self, PowerMenuEvent, PowerMenuState};
-use super::{BarState, StartPage};
+use super::{BarState, QuickPage, StartPage};
 
 /// Why transient bar surfaces are being dismissed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,13 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
         state.start_page = StartPage::Home;
         changed = true;
     }
+    if state.quick_page != QuickPage::Root {
+        state.quick_page = QuickPage::Root;
+        changed = true;
+    }
+    if state.wifi_focus.take().is_some() {
+        changed = true;
+    }
     if !state.search_text.is_empty()
         || !state.search_edit.text.is_empty()
         || !state.panel_search_edit.text.is_empty()
@@ -92,7 +99,7 @@ pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
 /// the account or power menu is open its navigation lives here so the root
 /// preview sees it first. Every other key returns false, leaving Tab, arrows
 /// and text handling with the focused field or control.
-pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
+pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape {
         if account_menu::key(state, &event.key) {
             return true;
@@ -101,6 +108,12 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool
             && matches!(event.key, Key::Up | Key::Down | Key::Enter)
         {
             return power_menu_key(state, event.key.clone());
+        }
+        if state.flyout.kind() == Some(FlyoutKind::QuickSettings)
+            && state.quick_page != QuickPage::Root
+            && super::control_centre::page_key(state, &event.key, tx)
+        {
+            return true;
         }
         return false;
     }
@@ -123,6 +136,12 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool
     }
     if matches!(state.flyout, FlyoutState::None) {
         return false;
+    }
+    if state.flyout.kind() == Some(FlyoutKind::QuickSettings) && state.quick_page != QuickPage::Root
+    {
+        state.quick_page = QuickPage::Root;
+        state.wifi_focus = None;
+        return true;
     }
     dismiss_transient(state, DismissReason::Action);
     true

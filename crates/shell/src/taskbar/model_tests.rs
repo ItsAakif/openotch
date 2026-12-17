@@ -157,3 +157,145 @@ fn request_network_sends_refresh_and_reports_a_stopped_worker() {
         "the same stopped state does not change again"
     );
 }
+
+#[test]
+fn wifi_labels_cover_connected_on_off_unavailable_and_truncation() {
+    use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSnapshot};
+
+    use super::model::{
+        BarTray, WIFI_TILE_MAX_CHARS, truncate_wifi_label, wifi_network_accessible_label,
+        wifi_network_connectable, wifi_network_detail, wifi_network_label,
+    };
+
+    let mut tray = BarTray::fixture();
+    assert_eq!(tray.wifi, BarTray::fixture_wifi());
+    assert_eq!(tray.wifi_tile_label(), "HomeNet");
+    assert_eq!(tray.wifi_tile_detail(), "Connected");
+    assert_eq!(
+        tray.wifi_tile_accessible_label(),
+        "Wi-Fi: HomeNet, connected"
+    );
+    assert_eq!(tray.wifi_connection_label(), "HomeNet");
+    assert_eq!(tray.wifi_connection_detail(), "Connected - Signal 88%");
+    assert!(tray.wifi_available());
+
+    tray.wifi.connected = Some(WifiConnection {
+        ssid: String::from("A Very Long Network Name 5G"),
+        signal: Some(40),
+    });
+    let label = tray.wifi_tile_label();
+    assert_eq!(label.chars().count(), WIFI_TILE_MAX_CHARS);
+    assert!(label.ends_with("..."), "overlong SSID truncates: {label}");
+    assert_eq!(truncate_wifi_label("Short", 16), "Short");
+    assert_eq!(
+        truncate_wifi_label("1234567890123456", 16),
+        "1234567890123456"
+    );
+    assert_eq!(
+        truncate_wifi_label("12345678901234567", 16),
+        "1234567890123..."
+    );
+    assert_eq!(
+        tray.wifi_connection_detail(),
+        "Connected - Signal 40%",
+        "unknown security omits the security word"
+    );
+
+    tray.radios.wifi = Some(false);
+    assert_eq!(tray.wifi_tile_label(), "Wi-Fi");
+    assert_eq!(tray.wifi_tile_detail(), "Off");
+    assert_eq!(tray.wifi_tile_accessible_label(), "Wi-Fi: off");
+    assert_eq!(tray.wifi_connection_label(), "Wi-Fi is off");
+    assert_eq!(
+        tray.wifi_connection_detail(),
+        "Turn Wi-Fi on to see networks"
+    );
+
+    tray.radios.wifi = Some(true);
+    tray.wifi.connected = None;
+    assert_eq!(tray.wifi_tile_label(), "Wi-Fi");
+    assert_eq!(tray.wifi_tile_detail(), "On");
+    assert_eq!(tray.wifi_tile_accessible_label(), "Wi-Fi: on");
+    assert_eq!(tray.wifi_connection_label(), "Not connected");
+
+    tray.wifi = WifiSnapshot::empty();
+    assert_eq!(tray.wifi_tile_label(), "Wi-Fi");
+    assert_eq!(tray.wifi_tile_detail(), "Unavailable");
+    assert_eq!(tray.wifi_tile_accessible_label(), "Wi-Fi: unavailable");
+    assert_eq!(tray.wifi_connection_label(), "Wi-Fi unavailable");
+    assert_eq!(
+        tray.wifi_connection_detail(),
+        "Windows could not read Wi-Fi networks"
+    );
+    assert!(
+        tray.wifi_available(),
+        "radio state keeps the page reachable"
+    );
+    tray.radios.wifi = None;
+    assert!(!tray.wifi_available());
+    assert_eq!(tray.wifi_connection_label(), "Wi-Fi unavailable");
+
+    let networks = BarTray::fixture_wifi().networks;
+    assert_eq!(networks.len(), 4);
+    assert_eq!(wifi_network_label(&networks[0]), "HomeNet");
+    assert_eq!(wifi_network_detail(&networks[0]), "Connected - Secured");
+    assert_eq!(wifi_network_detail(&networks[1]), "Saved - Secured");
+    assert_eq!(wifi_network_detail(&networks[2]), "Saved - Open");
+    assert_eq!(
+        wifi_network_detail(&networks[3]),
+        "Join in Windows Settings"
+    );
+    assert!(!wifi_network_connectable(&networks[0]), "connected row");
+    assert!(wifi_network_connectable(&networks[1]), "saved secured row");
+    assert!(wifi_network_connectable(&networks[2]), "open saved row");
+    assert!(
+        !wifi_network_connectable(&networks[3]),
+        "unsaved secured row never offers Connect"
+    );
+    assert_eq!(
+        wifi_network_accessible_label(&networks[3]),
+        "Neighbour Secure: Available, Secured, signal 22%, join in Windows Settings"
+    );
+    let open_unsaved = WifiNetwork {
+        ssid: String::from("Cafe Guest"),
+        saved: false,
+        secured: false,
+        connected: false,
+        signal: Some(38),
+        profile: None,
+    };
+    assert_eq!(wifi_network_detail(&open_unsaved), "Open - not saved");
+    assert!(!wifi_network_connectable(&open_unsaved));
+    let long = WifiNetwork {
+        ssid: String::from("A Very Long Network Name That Is Truncated 5G"),
+        ..networks[1].clone()
+    };
+    assert!(wifi_network_label(&long).ends_with("..."));
+    assert!(wifi_network_label(&long).chars().count() <= 28);
+}
+
+#[test]
+fn request_wifi_sends_refresh_and_reports_a_stopped_worker() {
+    use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
+
+    let mut tray = BarTray::default();
+    assert!(!tray.request_wifi(), "no worker attached changes nothing");
+    assert_eq!(tray.wifi, WifiSnapshot::empty());
+
+    let (tx, rx) = mpsc::channel();
+    tray.wifi_tx = Some(tx);
+    assert!(!tray.request_wifi());
+    assert_eq!(rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert!(rx.try_recv().is_err());
+
+    let (tx, rx) = mpsc::channel();
+    tray.wifi_tx = Some(tx);
+    drop(rx);
+    tray.wifi = BarTray::fixture_wifi();
+    assert!(tray.request_wifi());
+    assert_eq!(
+        tray.wifi,
+        WifiSnapshot::unavailable("The Wi-Fi worker has stopped")
+    );
+    assert!(!tray.request_wifi(), "the same stopped state changes once");
+}

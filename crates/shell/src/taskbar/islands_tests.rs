@@ -402,7 +402,7 @@ fn the_control_centre_toggles_radio_audio_and_brightness() {
     state.tray.brightness_tx = Some(bright_tx);
     let mut rt = runtime(state);
     assert_eq!(element(&rt, "island-panel-control").role, "dialog");
-    press(&mut rt, "control-wifi");
+    press(&mut rt, "control-toggle-wifi");
     assert_eq!(
         radio_rx.try_recv().expect("one radio command"),
         RadioCommand::Set {

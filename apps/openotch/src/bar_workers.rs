@@ -32,6 +32,9 @@ use openotch_platform::taskbar::CatalogService;
 use openotch_platform::taskbar::{
     self, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand, CatalogEvent,
 };
+#[cfg(not(test))]
+use openotch_platform::wifi::WifiService;
+use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_shell::config::sanitize_taskbar_pins;
 use openotch_shell::taskbar as bar;
 
@@ -52,6 +55,7 @@ pub(crate) struct BarWorkers {
     pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
     pub(crate) media_tx: Option<Sender<MediaCommand>>,
     pub(crate) network_tx: Option<Sender<NetworkCommand>>,
+    pub(crate) wifi_tx: Option<Sender<WifiCommand>>,
     pub(crate) power_tx: Option<Sender<PowerAction>>,
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
 }
@@ -246,6 +250,29 @@ impl BarWorkers {
                 },
             );
         }
+        // Unit tests install fake Wi-Fi channels on primary surfaces, so the
+        // live WLAN worker never spawns from the test binary.
+        #[cfg(not(test))]
+        let (wifi_tx, wifi_rx) = match WifiService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar Wi-Fi worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (wifi_tx, wifi_rx): (
+            Option<Sender<WifiCommand>>,
+            Option<Receiver<WifiSnapshot>>,
+        ) = (None, None);
+        if let Some(snapshots) = wifi_rx {
+            spawn_tray_fanout(
+                "openotch-bar-wifi",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: WifiSnapshot| state.tray.wifi = snapshot,
+            );
+        }
         // Unit tests install fake focus channels on surfaces, so the live
         // focus worker and its bridge never start from the test binary.
         #[cfg(not(test))]
@@ -265,6 +292,7 @@ impl BarWorkers {
             brightness_tx,
             media_tx,
             network_tx,
+            wifi_tx,
             power_tx,
             focus_tx,
         }
@@ -410,6 +438,8 @@ trait ShellBackend: Send {
     fn show_desktop(&mut self) -> Result<(), String>;
     /// Open Windows Settings' account page.
     fn open_account_settings(&mut self) -> Result<(), String>;
+    /// Open Windows Settings' Wi-Fi page.
+    fn open_wifi_settings(&mut self) -> Result<(), String>;
     /// Open the user's profile folder in Explorer.
     fn open_personal_folder(&mut self) -> Result<(), String>;
 }
@@ -469,6 +499,10 @@ impl ShellBackend for RealShellBackend {
         taskbar::open_account_settings().map_err(|error| error.to_string())
     }
 
+    fn open_wifi_settings(&mut self) -> Result<(), String> {
+        taskbar::open_wifi_settings().map_err(|error| error.to_string())
+    }
+
     fn open_personal_folder(&mut self) -> Result<(), String> {
         taskbar::open_personal_folder().map_err(|error| error.to_string())
     }
@@ -515,6 +549,7 @@ fn dispatch<B: ShellBackend>(
         bar::ShellAction::HiddenIcons => backend.show_hidden_icons(),
         bar::ShellAction::ShowDesktop => backend.show_desktop(),
         bar::ShellAction::AccountSettings => backend.open_account_settings(),
+        bar::ShellAction::WifiSettings => backend.open_wifi_settings(),
         bar::ShellAction::PersonalFolder => backend.open_personal_folder(),
     };
     if let Err(error) = result {
@@ -559,6 +594,7 @@ mod tests {
         HiddenIcons,
         ShowDesktop,
         AccountSettings,
+        WifiSettings,
         PersonalFolder,
     }
 
@@ -612,6 +648,10 @@ mod tests {
             self.record(Recorded::AccountSettings)
         }
 
+        fn open_wifi_settings(&mut self) -> Result<(), String> {
+            self.record(Recorded::WifiSettings)
+        }
+
         fn open_personal_folder(&mut self) -> Result<(), String> {
             self.record(Recorded::PersonalFolder)
         }
@@ -636,8 +676,10 @@ mod tests {
             fail: None,
         };
         dispatch(bar::ShellAction::AccountSettings, &surfaces, &mut backend);
+        dispatch(bar::ShellAction::WifiSettings, &surfaces, &mut backend);
         dispatch(bar::ShellAction::PersonalFolder, &surfaces, &mut backend);
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::AccountSettings));
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::WifiSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::PersonalFolder));
         assert!(seen_rx.try_recv().is_err());
     }

@@ -607,6 +607,7 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::HiddenIcons => "bar-hidden-icons",
         ShellAction::ShowDesktop => "bar-show-desktop",
         ShellAction::AccountSettings => "bar-account-settings",
+        ShellAction::WifiSettings => "bar-wifi-settings",
         ShellAction::PersonalFolder => "bar-personal-folder",
     }
 }

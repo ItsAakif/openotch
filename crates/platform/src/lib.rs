@@ -16,7 +16,9 @@
 //! failures honestly; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
 //! network worker summarizes Ethernet adapters through `GetAdaptersAddresses`
-//! on a worker thread; the
+//! on a worker thread; the Wi-Fi worker reads the WLAN connection, available
+//! networks and saved-profile connects through the Windows WLAN API on a
+//! worker thread; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
@@ -53,3 +55,4 @@ pub mod startup;
 pub mod store;
 pub mod system;
 pub mod taskbar;
+pub mod wifi;

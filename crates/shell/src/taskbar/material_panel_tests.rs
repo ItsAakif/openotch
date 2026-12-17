@@ -520,8 +520,8 @@ fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
     let bluetooth = element(&rt, "control-bluetooth");
     assert_eq!((wifi.rect[3], wifi.radius), (56.0, 12.0));
     assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
-    assert_eq!(color(&rt, "Wi-Fi"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
-    assert_eq!(style(&rt, "Wi-Fi"), (12.0, 500.0));
+    assert_eq!(color(&rt, "HomeNet"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(style(&rt, "HomeNet"), (12.0, 500.0));
     assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
     assert_eq!(style(&rt, "Bluetooth"), (12.0, 500.0));
     assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
@@ -716,6 +716,8 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
     let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
+    state.tray.wifi =
+        openotch_platform::wifi::WifiSnapshot::unavailable("Access denied by Windows");
     state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
     state.tray.brightness = openotch_platform::brightness::BrightnessSnapshot::unsupported();
     state.tray.system.snapshot.battery_percent = None;
@@ -1002,7 +1004,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 25);
+    assert_eq!(material_names.len(), 26);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
@@ -1015,6 +1017,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-control-mixed",
         "taskbar-material-islands-control-unavailable",
         "taskbar-material-islands-control-status",
+        "taskbar-material-islands-control-wifi",
         "taskbar-material-islands-notifications-many",
         "taskbar-material-islands-notifications-empty",
         "taskbar-material-islands-notifications-denied",

@@ -115,10 +115,10 @@ fn material_stacked_grid_drag_sliders_and_combined_row() {
     assert_eq!((wifi.rect[3], wifi.radius), (56.0, 12.0));
     assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
     assert_eq!(
-        text_element(&rt, "Wi-Fi").text_color,
+        text_element(&rt, "HomeNet").text_color,
         Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER)
     );
-    let title = text_element(&rt, "Wi-Fi")
+    let title = text_element(&rt, "HomeNet")
         .text_style
         .expect("material tile title style");
     assert_eq!((title.size, title.weight), (12.0, 500.0));
@@ -318,7 +318,7 @@ fn nothing_stacked_uses_gap10_drag_sliders_and_nine_toggles() {
     assert!((bluetooth.rect[2] - wifi.rect[2]).abs() <= 0.6);
     assert!((bluetooth.rect[0] - (wifi.rect[0] + wifi.rect[2]) - 10.0).abs() <= 0.6);
     assert_eq!(
-        text_element(&rt, "Wi-Fi").text_color,
+        text_element(&rt, "HomeNet").text_color,
         Some(tokens::NOTHING_TEXT)
     );
     assert_eq!(
@@ -326,7 +326,7 @@ fn nothing_stacked_uses_gap10_drag_sliders_and_nine_toggles() {
         Some(tokens::NOTHING_TEXT_SECONDARY)
     );
     assert_eq!(
-        text_element(&rt, "On").text_color,
+        text_element(&rt, "Connected").text_color,
         Some(tokens::NOTHING_TEXT_SECONDARY)
     );
     assert!(
@@ -410,15 +410,15 @@ fn haze_stacked_460_uses_step_sliders_and_teal_on_fill() {
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
     assert!((wifi.rect[0] - (panel.rect[0] + 16.0)).abs() <= 0.6);
     assert_eq!(
-        text_element(&rt, "Wi-Fi").text_color,
+        text_element(&rt, "HomeNet").text_color,
         Some(tokens::TEXT_PRIMARY)
     );
     assert_eq!(
-        text_element(&rt, "On").text_color,
+        text_element(&rt, "Connected").text_color,
         Some(tokens::TEXT_SECONDARY)
     );
     assert_eq!(
-        text_element(&rt, "Wi-Fi")
+        text_element(&rt, "HomeNet")
             .text_style
             .expect("Haze tile title style")
             .size,

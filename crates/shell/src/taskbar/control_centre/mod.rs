@@ -7,7 +7,7 @@
 //! colour, size and gap is read from PanelTokens, BarTokens or the shared icon
 //! catalogue.
 
-use openotch_ui::rune::{El, ScrollSpec, col, el};
+use openotch_ui::rune::{El, Key, ScrollSpec, Tx, col, el};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::BarState;
@@ -19,29 +19,73 @@ mod sliders;
 mod status;
 mod tiles;
 mod toggles;
+mod wifi;
 
 #[cfg(test)]
 pub(super) use sliders::drag_percent;
+pub use wifi::WifiFocus;
+
+/// Which page the Quick Settings panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuickPage {
+    /// The root quick-settings layout: tiles, media, sliders, toggles and status.
+    #[default]
+    Root,
+    /// The Wi-Fi device page.
+    Wifi,
+    /// The Bluetooth device page (enabled by the Bluetooth slice).
+    Bluetooth,
+}
 
 /// The control-centre body for one panel value and panel width.
 ///
 /// Every theme reads its own panel tokens and fits the height returned by
-/// [`panel_height`].
+/// [`panel_height`]. The root page paints the stacked quick-settings layout;
+/// the Wi-Fi page paints its header, radio toggle, connected card, network
+/// list and footer actions.
 pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32) -> El {
     let panel = state.tokens().panel();
-    stacked(state, bar, &panel, panel_width)
+    body(state, bar, &panel, panel_width)
+}
+
+/// The control-centre page body for an explicit token set.
+///
+/// The production path passes the state's panel tokens; tests override the
+/// token set for one theme without changing the dispatch.
+pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
+    match state.quick_page {
+        QuickPage::Wifi => wifi::page(state, bar, panel),
+        QuickPage::Root | QuickPage::Bluetooth => stacked(state, bar, panel, panel_width),
+    }
 }
 
 /// The control-centre height for one panel value and runtime room.
 ///
-/// The formula sums only the visible token sections and their row gaps:
+/// The root formula sums only the visible token sections and their row gaps:
 /// padding, optional header, tile rows, media, two sliders, optional toggles,
 /// battery and status rows. `combine_battery_gear` folds battery and gear
 /// into one row and drops the date status row. That gives iOS 452, Material
-/// 412, Nothing 416 and Haze 460 before the room clamp. The result clamps to
-/// the room, never below the Start minimum.
-pub(super) fn panel_height(panel: &PanelTokens, room: PanelRoom) -> f32 {
-    stacked_height(panel).min(room.height.max(panel.start_min_height))
+/// 412, Nothing 416 and Haze 460 before the room clamp. The Wi-Fi page follows
+/// its own content height (header, toggle, card, list and actions) and scrolls
+/// its list when clamped. The result clamps to the room, never below the Start
+/// minimum.
+pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
+    let natural = match state.quick_page {
+        QuickPage::Wifi => wifi::page_height(state, panel),
+        QuickPage::Root | QuickPage::Bluetooth => stacked_height(panel),
+    };
+    natural.min(room.height.max(panel.start_min_height))
+}
+
+/// Root-preview key handling for the active Quick Settings page.
+///
+/// Returns `true` when the page consumed the key. Esc is handled by the root
+/// preview itself so the page -> root -> close sequence stays one module deep.
+pub(super) fn page_key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
+    match state.quick_page {
+        QuickPage::Wifi => wifi::key(state, key, tx),
+        QuickPage::Root | QuickPage::Bluetooth => false,
+    }
 }
 
 /// The unclamped stacked body height from the visible token sections.

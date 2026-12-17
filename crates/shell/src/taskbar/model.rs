@@ -20,6 +20,7 @@ use openotch_platform::recent::{RecentEntry, RecentSnapshot};
 use openotch_platform::taskbar::{
     AppId, AppsEvent, AppsSnapshot, CatalogEntry, CatalogSnapshot, IconImage,
 };
+use openotch_platform::wifi::{WifiCommand, WifiNetwork, WifiSnapshot};
 use openotch_ui::rune::Pixels;
 
 use crate::system::{SystemState, format_battery_status};
@@ -554,6 +555,79 @@ pub fn user_name_from(value: Option<&str>) -> String {
         .to_owned()
 }
 
+/// Longest SSID heading the Wi-Fi tile shows before truncation.
+pub const WIFI_TILE_MAX_CHARS: usize = 16;
+/// Longest SSID a Wi-Fi network row shows before truncation.
+pub const WIFI_NETWORK_MAX_CHARS: usize = 28;
+
+/// Truncate a display label to `max_chars` characters including `...`.
+#[must_use]
+pub fn truncate_wifi_label(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let keep = max_chars.saturating_sub(3);
+    let mut shortened: String = text.chars().take(keep).collect();
+    let trimmed = shortened.trim_end().len();
+    shortened.truncate(trimmed);
+    shortened.push_str("...");
+    shortened
+}
+
+/// The visible title of one Wi-Fi network row (bounded SSID).
+#[must_use]
+pub fn wifi_network_label(network: &WifiNetwork) -> String {
+    truncate_wifi_label(network.ssid.trim(), WIFI_NETWORK_MAX_CHARS)
+}
+
+/// The visible detail line of one Wi-Fi network row.
+#[must_use]
+pub fn wifi_network_detail(network: &WifiNetwork) -> String {
+    match (network.connected, network.saved, network.secured) {
+        (true, _, true) => String::from("Connected - Secured"),
+        (true, _, false) => String::from("Connected - Open"),
+        (false, true, true) => String::from("Saved - Secured"),
+        (false, true, false) => String::from("Saved - Open"),
+        (false, false, true) => String::from("Join in Windows Settings"),
+        (false, false, false) => String::from("Open - not saved"),
+    }
+}
+
+/// Whether one network row offers the saved-profile Connect button.
+#[must_use]
+pub fn wifi_network_connectable(network: &WifiNetwork) -> bool {
+    !network.connected
+        && network.saved
+        && network
+            .profile
+            .as_deref()
+            .is_some_and(|profile| !profile.trim().is_empty())
+}
+
+/// The accessible label for one network row, including its security state.
+#[must_use]
+pub fn wifi_network_accessible_label(network: &WifiNetwork) -> String {
+    let ssid = network.ssid.trim();
+    let state = if network.connected {
+        "Connected"
+    } else if network.saved {
+        "Saved"
+    } else {
+        "Available"
+    };
+    let security = if network.secured { "Secured" } else { "Open" };
+    let signal = network
+        .signal
+        .map(|signal| format!(", signal {signal}%"))
+        .unwrap_or_default();
+    let join = if !network.saved && network.secured {
+        ", join in Windows Settings"
+    } else {
+        ""
+    };
+    format!("{ssid}: {state}, {security}{signal}{join}")
+}
+
 /// The read-only tray indicators and their worker channels.
 ///
 /// The snapshots are the same values the notch panel reads; the bar never
@@ -570,6 +644,8 @@ pub struct BarTray {
     pub system: SystemState,
     /// Ethernet adapter summary for the Quick Settings status strip.
     pub network: NetworkSnapshot,
+    /// Wi-Fi connection, available networks and failure reason.
+    pub wifi: WifiSnapshot,
     /// Display brightness for the control centre.
     pub brightness: BrightnessSnapshot,
     /// Toast notification history and listener access.
@@ -597,6 +673,8 @@ pub struct BarTray {
     pub media_tx: Option<Sender<MediaCommand>>,
     /// Requests an Ethernet summary refresh.
     pub network_tx: Option<Sender<NetworkCommand>>,
+    /// Requests a Wi-Fi refresh, saved-profile connect or disconnect.
+    pub wifi_tx: Option<Sender<WifiCommand>>,
     /// Requests a system power action.
     pub power_tx: Option<Sender<PowerAction>>,
     /// Whether this showing has already asked the workers once.
@@ -610,6 +688,7 @@ impl Default for BarTray {
             audio: AudioSnapshot::unavailable(),
             system: SystemState::default(),
             network: NetworkSnapshot::empty(),
+            wifi: WifiSnapshot::empty(),
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             media: MediaSnapshot::empty(),
@@ -621,6 +700,7 @@ impl Default for BarTray {
             brightness_tx: None,
             media_tx: None,
             network_tx: None,
+            wifi_tx: None,
             power_tx: None,
             requested: false,
         }
@@ -679,6 +759,25 @@ impl BarTray {
             let next = NetworkSnapshot::unavailable_reason("The network worker has stopped");
             let changed = self.network != next;
             self.network = next;
+            return changed;
+        }
+        false
+    }
+
+    /// Ask the Wi-Fi worker for one fresh snapshot.
+    ///
+    /// Sends [`WifiCommand::Refresh`] only when a worker channel exists. With
+    /// no worker attached it changes nothing so headless fixtures stay put; a
+    /// stopped worker resets the snapshot to the honest unavailable reason and
+    /// reports whether that changed a visible value.
+    pub fn request_wifi(&mut self) -> bool {
+        let Some(tx) = &self.wifi_tx else {
+            return false;
+        };
+        if tx.send(WifiCommand::Refresh).is_err() {
+            let next = WifiSnapshot::unavailable("The Wi-Fi worker has stopped");
+            let changed = self.wifi != next;
+            self.wifi = next;
             return changed;
         }
         false
@@ -856,6 +955,106 @@ impl BarTray {
             EthernetState::Connected { name } if !name.trim().is_empty() => Some(name.trim()),
             _ => None,
         }
+    }
+
+    /// Whether the Wi-Fi device page can be opened from its tile.
+    ///
+    /// True when either the radio snapshot or the Wi-Fi worker snapshot
+    /// reports a state; a headless default with neither stays disabled.
+    #[must_use]
+    pub fn wifi_available(&self) -> bool {
+        self.radios.wifi.is_some()
+            || self.wifi.available
+            || self.wifi.connected.is_some()
+            || !self.wifi.networks.is_empty()
+    }
+
+    /// The connected SSID when Wi-Fi is on and associated.
+    fn wifi_connected_ssid(&self) -> Option<&str> {
+        if self.radios.wifi == Some(false) {
+            return None;
+        }
+        self.wifi
+            .connected
+            .as_ref()
+            .map(|connection| connection.ssid.trim())
+            .filter(|ssid| !ssid.is_empty())
+    }
+
+    /// The Wi-Fi tile heading: the connected SSID (bounded) or "Wi-Fi".
+    #[must_use]
+    pub fn wifi_tile_label(&self) -> String {
+        match self.wifi_connected_ssid() {
+            Some(ssid) => truncate_wifi_label(ssid, WIFI_TILE_MAX_CHARS),
+            None => String::from("Wi-Fi"),
+        }
+    }
+
+    /// The Wi-Fi tile secondary state: Connected, On, Off or Unavailable.
+    #[must_use]
+    pub fn wifi_tile_detail(&self) -> String {
+        if self.wifi_connected_ssid().is_some() {
+            return String::from("Connected");
+        }
+        if self.radios.wifi == Some(false) {
+            return String::from("Off");
+        }
+        if !self.wifi.available {
+            return String::from("Unavailable");
+        }
+        match self.radios.wifi {
+            Some(true) => String::from("On"),
+            Some(false) => String::from("Off"),
+            None => String::from("Unavailable"),
+        }
+    }
+
+    /// The accessible Wi-Fi tile label joining the heading and state.
+    #[must_use]
+    pub fn wifi_tile_accessible_label(&self) -> String {
+        let detail = self.wifi_tile_detail().to_ascii_lowercase();
+        match self.wifi_connected_ssid() {
+            Some(_) => format!("Wi-Fi: {}, {detail}", self.wifi_tile_label()),
+            None => format!("Wi-Fi: {detail}"),
+        }
+    }
+
+    /// The connected card heading: the SSID when associated, or honest state.
+    #[must_use]
+    pub fn wifi_connection_label(&self) -> String {
+        match self.wifi_connected_ssid() {
+            Some(ssid) => truncate_wifi_label(ssid, WIFI_NETWORK_MAX_CHARS),
+            None if self.radios.wifi == Some(false) => String::from("Wi-Fi is off"),
+            None if !self.wifi.available => String::from("Wi-Fi unavailable"),
+            None => String::from("Not connected"),
+        }
+    }
+
+    /// The connected card detail: connection and signal, or honest state.
+    ///
+    /// Security and saved state live on the network rows so the card detail
+    /// stays inside the narrowest panel beside the Disconnect action.
+    #[must_use]
+    pub fn wifi_connection_detail(&self) -> String {
+        let Some(connection) = self
+            .wifi
+            .connected
+            .as_ref()
+            .filter(|_| self.radios.wifi != Some(false))
+        else {
+            if self.radios.wifi == Some(false) {
+                return String::from("Turn Wi-Fi on to see networks");
+            }
+            if !self.wifi.available {
+                return String::from("Windows could not read Wi-Fi networks");
+            }
+            return String::from("Not connected");
+        };
+        let mut detail = String::from("Connected");
+        if let Some(signal) = connection.signal {
+            detail.push_str(&format!(" - Signal {signal}%"));
+        }
+        detail
     }
 
     /// The battery value for the Quick Settings strip.

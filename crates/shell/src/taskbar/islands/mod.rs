@@ -1264,6 +1264,21 @@ pub(super) fn request_radio(state: &mut BarState, command: RadioCommand) {
     }
 }
 
+/// Ask the Wi-Fi worker to run one command.
+pub(super) fn request_wifi(state: &mut BarState, command: openotch_platform::wifi::WifiCommand) {
+    match &state.tray.wifi_tx {
+        Some(tx) => {
+            if tx.send(command).is_err() {
+                state.tray.wifi = openotch_platform::wifi::WifiSnapshot::unavailable(
+                    "The Wi-Fi worker has stopped",
+                );
+                state.notice = Some(String::from("The Wi-Fi worker has stopped"));
+            }
+        }
+        None => state.notice = Some(String::from("Wi-Fi control is unavailable in this run")),
+    }
+}
+
 /// Ask the audio worker to change the volume.
 pub(super) fn request_audio(state: &mut BarState, command: AudioCommand) {
     match &state.tray.audio_tx {

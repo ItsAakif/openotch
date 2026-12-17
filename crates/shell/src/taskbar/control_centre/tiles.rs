@@ -4,18 +4,20 @@
 //! Bluetooth tiles in one row, while a Grid layout fills every cell with the
 //! real radios plus honest disabled placeholders. Tile orientation and style
 //! pick the circle-beside, bare-beside or bare-above-centred anatomy; tile
-//! detail is optional. An unavailable or placeholder tile never takes focus,
-//! hit or a RadioCommand::Set. The old iOS bug that still sent a radio command
-//! for an unavailable tile is covered by a regression test.
+//! detail is optional. The Wi-Fi tile shows the connected SSID (or honest
+//! state) and opens the Wi-Fi device page; the radio toggle lives there. The
+//! Bluetooth tile remains a real radio toggle until the Bluetooth slice. An
+//! unavailable or placeholder tile never takes focus, hit or a command.
 
 use openotch_platform::radios::RadioCommand;
+use openotch_platform::wifi::WifiCommand;
 use openotch_ui::icons;
-use openotch_ui::rune::{Align, El, Icon, col, el, icon, row, text};
+use openotch_ui::rune::{Align, El, Icon, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens, QuickLayout, TileOrientation, TileStyle};
 use openotch_ui::tokens;
 
-use super::super::BarState;
-use super::super::islands::request_radio;
+use super::super::islands::{request_radio, request_wifi};
+use super::super::{BarState, QuickPage};
 
 /// The placeholder tiles that fill a 3 x 2 grid after the two real radios.
 const GRID_PLACEHOLDERS: [(&str, &str, &Icon); 4] = [
@@ -33,57 +35,43 @@ const GRID_PLACEHOLDERS: [(&str, &str, &Icon); 4] = [
     ),
 ];
 
+/// What a connectivity tile does when pressed.
+#[derive(Clone, Copy)]
+enum TileAction {
+    /// Open the Wi-Fi device page; the radio toggle lives there.
+    OpenWifi,
+    /// Toggle one radio through the radio worker.
+    Radio(RadioCommand),
+    /// A placeholder or unavailable tile never acts.
+    None,
+}
+
 /// The connectivity tile block: one row or a filled grid from the tokens.
 pub(super) fn tiles(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let wifi = state.tray.radios.wifi;
-    let bluetooth = state.tray.radios.bluetooth;
-    let wifi_on = wifi == Some(true);
-    let bluetooth_on = bluetooth == Some(true);
     let quick = &panel.quick;
     let columns = quick.columns.max(1);
     let rows = quick.tile_rows.max(1);
     if quick.layout != QuickLayout::Grid && rows == 1 {
-        return tile_line(
-            bar,
-            panel,
-            0,
-            columns,
-            wifi,
-            wifi_on,
-            bluetooth,
-            bluetooth_on,
-        );
+        return tile_line(state, bar, panel, 0, columns);
     }
     let mut grid = col().w_full().gap(quick.tile_gap);
     for row_index in 0..rows {
-        grid = grid.child(tile_line(
-            bar,
-            panel,
-            row_index,
-            columns,
-            wifi,
-            wifi_on,
-            bluetooth,
-            bluetooth_on,
-        ));
+        grid = grid.child(tile_line(state, bar, panel, row_index, columns));
     }
     grid
 }
 
 /// One tile row in column order: Wi-Fi, Bluetooth, then grid placeholders.
-// The line receives its tokens, row/columns and both radio states.
-#[allow(clippy::too_many_arguments)]
 fn tile_line(
+    state: &BarState,
     bar: &BarTokens,
     panel: &PanelTokens,
     row_index: usize,
     columns: usize,
-    wifi: Option<bool>,
-    wifi_on: bool,
-    bluetooth: Option<bool>,
-    bluetooth_on: bool,
 ) -> El {
     let quick = &panel.quick;
+    let bluetooth = state.tray.radios.bluetooth;
+    let bluetooth_on = bluetooth == Some(true);
     let mut line = row().w_full().gap(quick.tile_gap);
     for column in 0..columns {
         let index = row_index * columns + column;
@@ -92,31 +80,62 @@ fn tile_line(
                 bar,
                 panel,
                 "control-wifi",
-                "Wi-Fi",
+                state.tray.wifi_tile_label(),
+                state.tray.wifi_tile_detail(),
+                state.tray.wifi_tile_accessible_label(),
                 &icons::WIFI,
                 &icons::WIFI_FILLED,
-                wifi,
-                Some(RadioCommand::Set {
-                    wifi: true,
-                    on: !wifi_on,
-                }),
+                state.tray.radios.wifi == Some(true)
+                    || (state.tray.radios.wifi != Some(false)
+                        && state.tray.wifi.connected.is_some()),
+                state.tray.wifi_available(),
+                TileAction::OpenWifi,
             ),
-            1 => tile(
-                bar,
-                panel,
-                "control-bluetooth",
-                "Bluetooth",
-                &icons::BLUETOOTH,
-                &icons::BLUETOOTH_FILLED,
-                bluetooth,
-                Some(RadioCommand::Set {
-                    wifi: false,
-                    on: !bluetooth_on,
-                }),
-            ),
+            1 => {
+                let detail = match bluetooth {
+                    Some(true) => "On",
+                    Some(false) => "Off",
+                    None => "Unavailable",
+                };
+                let action = if bluetooth.is_none() {
+                    "unavailable"
+                } else if bluetooth_on {
+                    "turn off"
+                } else {
+                    "turn on"
+                };
+                tile(
+                    bar,
+                    panel,
+                    "control-bluetooth",
+                    String::from("Bluetooth"),
+                    String::from(detail),
+                    format!("Bluetooth: {action}"),
+                    &icons::BLUETOOTH,
+                    &icons::BLUETOOTH_FILLED,
+                    bluetooth_on,
+                    bluetooth.is_some(),
+                    TileAction::Radio(RadioCommand::Set {
+                        wifi: false,
+                        on: !bluetooth_on,
+                    }),
+                )
+            }
             _ if quick.layout == QuickLayout::Grid => {
                 if let Some((key, name, glyph)) = GRID_PLACEHOLDERS.get(index - 2) {
-                    tile(bar, panel, key, name, glyph, glyph, None, None)
+                    tile(
+                        bar,
+                        panel,
+                        key,
+                        String::from(*name),
+                        String::from("Unavailable"),
+                        format!("{name}: unavailable"),
+                        glyph,
+                        glyph,
+                        false,
+                        false,
+                        TileAction::None,
+                    )
                 } else {
                     el().grow(1.0)
                 }
@@ -129,21 +148,22 @@ fn tile_line(
 }
 
 /// One connectivity or placeholder tile built from the quick tokens.
-// The tile draws from its tokens, icon pair, radio state and optional command.
+// Each tile supplies its key, copy, icon pair, state and action.
 #[allow(clippy::too_many_arguments)]
 fn tile(
     bar: &BarTokens,
     panel: &PanelTokens,
     key: &'static str,
-    title: &'static str,
+    title: String,
+    detail: String,
+    accessible: String,
     icon_off: &'static Icon,
     icon_on: &'static Icon,
-    radio: Option<bool>,
-    command: Option<RadioCommand>,
+    on: bool,
+    available: bool,
+    action: TileAction,
 ) -> El {
     let quick = &panel.quick;
-    let available = radio.is_some() && command.is_some();
-    let on = radio == Some(true);
     let on_fill = quick.tile_on_fill.unwrap_or(quick.tile_off_fill);
     let on_ink = quick.tile_on_ink.unwrap_or(bar.text);
     let fill = if !available {
@@ -167,19 +187,6 @@ fn tile(
     } else {
         title_ink
     };
-    let detail = match radio {
-        Some(true) => "On",
-        Some(false) => "Off",
-        None => "Unavailable",
-    };
-    let action = if !available {
-        "unavailable"
-    } else if on {
-        "turn off"
-    } else {
-        "turn on"
-    };
-    let label = format!("{title}: {action}");
     let mut body = if quick.tile_orient == TileOrientation::Above {
         col()
     } else {
@@ -204,8 +211,8 @@ fn tile(
         .gap(quick.tile_inner_gap)
         .items_center()
         .role("button")
-        .label(label.clone())
-        .help(label);
+        .label(accessible.clone())
+        .help(accessible);
     if quick.tile_orient == TileOrientation::Above {
         tile = tile.justify_center();
     }
@@ -221,10 +228,20 @@ fn tile(
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
-            .on_press(move |s: &mut BarState| {
-                if let Some(command) = command {
-                    request_radio(s, command);
+            .on_press_tx(move |s: &mut BarState, tx: &mut Tx| match action {
+                TileAction::OpenWifi => {
+                    s.quick_page = QuickPage::Wifi;
+                    s.wifi_focus = None;
+                    request_wifi(s, WifiCommand::Refresh);
+                    let focus_key = if s.tray.radios.wifi.is_some() {
+                        "wifi-radio"
+                    } else {
+                        "wifi-back"
+                    };
+                    tx.focus_when_shown(focus_key, false);
                 }
+                TileAction::Radio(command) => request_radio(s, command),
+                TileAction::None => {}
             });
     } else {
         tile = tile.focusable(false);
@@ -234,7 +251,7 @@ fn tile(
         tile = tile
             .child(icon(glyph, quick.tile_icon).color(title_ink))
             .child(
-                text(String::from(title))
+                text(title)
                     .font(quick.tile_title_text)
                     .color(title_ink)
                     .w_full()
@@ -243,7 +260,7 @@ fn tile(
             );
         if quick.tile_detail {
             tile = tile.child(
-                text(String::from(detail))
+                text(detail)
                     .font(quick.tile_detail_text)
                     .color(detail_ink)
                     .w_full()
@@ -270,14 +287,14 @@ fn tile(
         tile = tile.child(icon(glyph, quick.tile_icon).color(title_ink));
     }
     let mut labels = col().grow(1.0).min_w(0.0).gap(tokens::BAR_LABEL_GAP).child(
-        text(String::from(title))
+        text(title)
             .font(quick.tile_title_text)
             .color(title_ink)
             .truncate(),
     );
     if quick.tile_detail {
         labels = labels.child(
-            text(String::from(detail))
+            text(detail)
                 .font(quick.tile_detail_text)
                 .color(detail_ink)
                 .truncate(),

@@ -3771,6 +3771,41 @@ pub const M3E_MENU_ENTER: Curve = Curve::tween(0.15, Easing::cubic(0.05, 0.7, 0.
 /// M3E emphasised accelerate for a menu: 100 ms.
 pub const M3E_MENU_EXIT: Curve = Curve::tween(0.10, Easing::cubic(0.3, 0.0, 0.8, 0.15));
 
+// ---------------------------------------------------------------------------
+// Device pages (Wi-Fi / Bluetooth)
+// ---------------------------------------------------------------------------
+
+/// Device page header height from the functional-round spec: 44 pt.
+pub const DEVICE_HEADER: f32 = 44.0;
+/// Device page network/device row height from the spec: 48 pt.
+pub const DEVICE_ROW: f32 = 48.0;
+/// Device page back/action hit target: 36 pt, above the 32 pt floor.
+pub const DEVICE_TARGET: f32 = 36.0;
+/// Device page back chevron glyph: 18 pt.
+pub const DEVICE_BACK_GLYPH: f32 = 18.0;
+/// Device page leading network glyph: 18 pt.
+pub const DEVICE_GLYPH: f32 = 18.0;
+/// Device page lock glyph: 14 pt.
+pub const DEVICE_LOCK_GLYPH: f32 = 14.0;
+/// Device page connected/status glyph: 20 pt.
+pub const DEVICE_STATUS_GLYPH: f32 = 20.0;
+/// Gap between Wi-Fi network rows: 4 pt.
+pub const DEVICE_LIST_GAP: f32 = 4.0;
+/// Device page connected card height: 56 pt.
+pub const DEVICE_CARD_H: f32 = 56.0;
+/// Device page action button height: 32 pt.
+pub const DEVICE_BUTTON_H: f32 = 32.0;
+/// Device page radio toggle track width: 44 pt.
+pub const DEVICE_TOGGLE_W: f32 = 44.0;
+/// Device page radio toggle track height: 26 pt.
+pub const DEVICE_TOGGLE_H: f32 = 26.0;
+/// Device page radio toggle knob diameter: 22 pt.
+pub const DEVICE_TOGGLE_KNOB: f32 = 22.0;
+/// Device page empty/loading/unavailable block height: 64 pt.
+pub const DEVICE_EMPTY_H: f32 = 64.0;
+/// Device page notice/error line height: 28 pt.
+pub const DEVICE_NOTICE_H: f32 = 28.0;
+
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 

@@ -4,6 +4,7 @@ use std::sync::mpsc;
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::radios::RadioCommand;
+use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_ui::rune::Key;
 use openotch_ui::theme::PanelTokens;
 use openotch_ui::tokens;
@@ -15,12 +16,16 @@ use super::control_test_support::{
 use super::panels::PanelRoom;
 #[test]
 fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
+    let state = super::BarState::default();
     let ios_room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
         height: 472.0,
     };
     let ios = PanelTokens::ios();
-    assert_eq!(super::control_centre::panel_height(&ios, ios_room), 452.0);
+    assert_eq!(
+        super::control_centre::panel_height(&state, &ios, ios_room),
+        452.0
+    );
     assert_eq!(ios.control_height, 452.0);
     assert_eq!(ios.quick.header, 0.0);
 
@@ -31,7 +36,7 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
     };
     assert!(material.quick.stacked);
     assert_eq!(
-        super::control_centre::panel_height(&material, material_room),
+        super::control_centre::panel_height(&state, &material, material_room),
         412.0,
         "the Material stacked token body sums to 412"
     );
@@ -40,7 +45,7 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
     let nothing = PanelTokens::nothing();
     assert!(nothing.quick.stacked);
     assert_eq!(
-        super::control_centre::panel_height(&nothing, ios_room),
+        super::control_centre::panel_height(&state, &nothing, ios_room),
         416.0,
         "Nothing sums its 10 pt row gaps to 416"
     );
@@ -49,9 +54,12 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
         height: 472.0,
     };
     let haze = PanelTokens::haze(tokens::HAZE_ACCENT);
-    assert_eq!(super::control_centre::panel_height(&haze, haze_room), 460.0);
+    assert_eq!(
+        super::control_centre::panel_height(&state, &haze, haze_room),
+        460.0
+    );
     for panel in [&ios, &material, &nothing, &haze] {
-        let height = super::control_centre::panel_height(panel, ios_room);
+        let height = super::control_centre::panel_height(&state, panel, ios_room);
         assert!(height <= ios_room.height, "{height} fits the 472 room");
     }
     let tiny = PanelRoom {
@@ -59,7 +67,7 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
         height: 100.0,
     };
     assert_eq!(
-        super::control_centre::panel_height(&ios, tiny),
+        super::control_centre::panel_height(&state, &ios, tiny),
         ios.start_min_height
     );
 }
@@ -149,55 +157,61 @@ fn ios_control_is_380_by_452_with_measured_sections() {
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     assert!((gear.rect[0] + gear.rect[2] - right).abs() <= 0.5);
 
-    let title_style = text_element(&rt, "Wi-Fi")
+    let title_style = text_element(&rt, "HomeNet")
         .text_style
         .expect("tile title style");
     assert_eq!((title_style.size, title_style.weight), (13.0, 600.0));
-    let detail_style = text_element(&rt, "On")
+    let detail_style = text_element(&rt, "Connected")
         .text_style
         .expect("tile detail style");
     assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
 }
 
 #[test]
-fn tiles_send_radio_commands_and_unavailable_never_sends() {
+fn wifi_tile_opens_page_and_bluetooth_tile_still_toggles() {
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
-    let (tx, rx) = mpsc::channel();
-    state.tray.radios_tx = Some(tx);
+    let (radio_tx, radio_rx) = mpsc::channel();
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    state.tray.wifi_tx = Some(wifi_tx);
     let mut rt = open_control(state);
     assert_eq!(
         element(&rt, "control-wifi").label.as_deref(),
-        Some("Wi-Fi: turn off")
+        Some("Wi-Fi: HomeNet, connected")
     );
+    assert!(has_text(&rt, "HomeNet"));
+    assert!(has_text(&rt, "Connected"));
     assert_eq!(
         element(&rt, "control-bluetooth").label.as_deref(),
         Some("Bluetooth: turn on")
     );
-    press(&mut rt, "control-wifi");
-    assert_eq!(
-        rx.try_recv(),
-        Ok(RadioCommand::Set {
-            wifi: true,
-            on: false
-        })
-    );
     press(&mut rt, "control-bluetooth");
     assert_eq!(
-        rx.try_recv(),
+        radio_rx.try_recv(),
         Ok(RadioCommand::Set {
             wifi: false,
             on: true
         })
     );
-    assert!(rx.try_recv().is_err());
+    press(&mut rt, "control-wifi");
+    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert!(wifi_rx.try_recv().is_err(), "one refresh on page open");
+    assert!(
+        radio_rx.try_recv().is_err(),
+        "the Wi-Fi tile no longer toggles the radio"
+    );
 
     let mut state = islands();
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
-    let (tx, rx) = mpsc::channel();
-    state.tray.radios_tx = Some(tx);
+    state.tray.wifi = WifiSnapshot::unavailable("Access denied by Windows");
+    let (radio_tx, radio_rx) = mpsc::channel();
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    state.tray.wifi_tx = Some(wifi_tx);
     let mut rt = open_control(state);
     let ios = PanelTokens::ios();
     let wifi = element(&rt, "control-wifi");
@@ -213,9 +227,17 @@ fn tiles_send_radio_commands_and_unavailable_never_sends() {
         text_element(&rt, "Wi-Fi").text_color,
         Some(tokens::BAR_QS_DISABLED_INK)
     );
+    assert_eq!(
+        element(&rt, "control-bluetooth").label.as_deref(),
+        Some("Bluetooth: unavailable")
+    );
     press(&mut rt, "control-wifi");
     press(&mut rt, "control-bluetooth");
-    assert!(rx.try_recv().is_err(), "unavailable tiles never send Set");
+    assert!(
+        radio_rx.try_recv().is_err() && wifi_rx.try_recv().is_err(),
+        "unavailable tiles never send commands"
+    );
+    assert_eq!(rt.state.quick_page, super::QuickPage::Root);
     assert!(rt.state.notice.is_none());
 }
 
@@ -331,18 +353,35 @@ fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
         .tray
         .apply_media(super::model::BarTray::fixture_media_with_art());
     let (radio_tx, radio_rx) = mpsc::channel();
+    let (wifi_tx, wifi_rx) = mpsc::channel();
     let (audio_tx, audio_rx) = mpsc::channel();
     let (media_tx, media_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
+    state.tray.wifi_tx = Some(wifi_tx);
     state.tray.audio_tx = Some(audio_tx);
     state.tray.media_tx = Some(media_tx);
     let mut rt = open_control(state);
 
+    rt.update(|_, tx| tx.focus_when_shown("control-wifi", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert!(
+        radio_rx.try_recv().is_err(),
+        "keyboard Wi-Fi tile opens the page instead of toggling"
+    );
+    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
+    rt.update(|state, _| {
+        state.quick_page = super::QuickPage::Root;
+        state.wifi_focus = None;
+    });
+    rt.frame(0.0);
+
     for (key, expected) in [
         (
-            "control-wifi",
+            "control-bluetooth",
             openotch_platform::radios::RadioCommand::Set {
-                wifi: true,
+                wifi: false,
                 on: false,
             },
         ),
@@ -413,7 +452,6 @@ fn unavailable_or_stopped_channels_never_fake_success() {
     let before_audio = state.tray.audio.clone();
     let mut rt = open_control(state);
     for key in [
-        "control-wifi",
         "control-toggle-wifi",
         "control-toggle-bluetooth",
         "control-toggle-mute",
@@ -434,6 +472,13 @@ fn unavailable_or_stopped_channels_never_fake_success() {
         rt.state.tray.media.title, "Headless Fixture",
         "no worker never invents transport success"
     );
+    let mut rt = open_control(islands());
+    press(&mut rt, "control-wifi");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Wi-Fi control is unavailable in this run")
+    );
+    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
 
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
@@ -454,7 +499,7 @@ fn unavailable_or_stopped_channels_never_fake_success() {
     state.tray.media_tx = Some(media_tx);
     state.tray.brightness_tx = Some(bright_tx);
     let mut rt = open_control(state);
-    press(&mut rt, "control-wifi");
+    press(&mut rt, "control-toggle-wifi");
     assert_eq!(
         rt.state.notice.as_deref(),
         Some("The radio worker has stopped")

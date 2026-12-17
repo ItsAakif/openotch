@@ -13,7 +13,7 @@ use super::super::account_menu::{AccountAction, AccountMenuState};
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::Rect;
 use super::super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
-use super::super::{BarState, PowerMenuState, StartFocus, StartPage};
+use super::super::{BarState, PowerMenuState, QuickPage, StartFocus, StartPage};
 use super::{notifications_sender, scene};
 
 /// The Nothing panel states that change the fixture, flyout or pointer.
@@ -33,6 +33,7 @@ pub(super) enum NthingScene {
     ControlMixed,
     ControlUnavailable,
     ControlStatus,
+    ControlWifi,
     Notifications,
     Calendar,
     NotificationsMany,
@@ -153,6 +154,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
                 NetworkSnapshot::unavailable_reason("Windows could not read Ethernet adapters");
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
+            state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
             state.tray.audio = AudioSnapshot::unavailable();
             state.tray.brightness = BrightnessSnapshot::unsupported();
             state.tray.system.snapshot.battery_percent = None;
@@ -165,6 +167,12 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.tray.network = NetworkSnapshot::not_connected();
             state.tray.system.snapshot.battery_percent = None;
             state.tray.system.snapshot.charging = Some(false);
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlWifi => {
+            state.tray.wifi = BarTray::fixture_wifi();
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
         }
         NthingScene::Notifications => {

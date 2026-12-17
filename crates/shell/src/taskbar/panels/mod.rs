@@ -67,6 +67,8 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
         state.load_panel_search();
     }
     if kind == FlyoutKind::QuickSettings {
+        state.quick_page = super::QuickPage::Root;
+        state.wifi_focus = None;
         state.tray.request_media();
         state.tray.request_network();
     }

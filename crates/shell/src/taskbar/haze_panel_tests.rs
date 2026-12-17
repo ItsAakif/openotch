@@ -501,11 +501,11 @@ fn haze_control_is_460_with_step_sliders_tiles_and_status() {
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
     assert_eq!(wifi.fill, tokens::HAZE_TEAL);
     assert_eq!(bluetooth.fill, tokens::HAZE_RAISED);
-    let title = text_element(&rt, "Wi-Fi");
+    let title = text_element(&rt, "HomeNet");
     let title_style = title.text_style.expect("tile title style");
     assert_eq!((title_style.size, title_style.weight), (13.0, 650.0));
     assert_eq!(title.text_color, Some(tokens::TEXT_PRIMARY));
-    let detail = text_element(&rt, "On");
+    let detail = text_element(&rt, "Connected");
     let detail_style = detail.text_style.expect("tile detail style");
     assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
     assert_eq!(detail.text_color, Some(tokens::TEXT_SECONDARY));
@@ -563,6 +563,7 @@ fn haze_control_is_460_with_step_sliders_tiles_and_status() {
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
+    state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
     state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
     state.tray.brightness = openotch_platform::brightness::BrightnessSnapshot::unsupported();
     state.tray.system.snapshot.battery_percent = None;
@@ -777,13 +778,14 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-control-mixed",
         "taskbar-haze-islands-control-unavailable",
         "taskbar-haze-islands-control-status",
+        "taskbar-haze-islands-control-wifi",
         "taskbar-haze-islands-notifications",
         "taskbar-haze-islands-calendar",
         "taskbar-haze-islands-notifications-many",
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 75);
+    assert_eq!(spec.scenes.len(), 79);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

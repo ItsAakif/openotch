@@ -101,7 +101,7 @@ fn material_panel_sizes_match_the_spec() {
         height: tokens::M3E_PANEL_ROOM,
     };
     assert_eq!(
-        super::super::control_centre::panel_height(&control, material_room),
+        super::super::control_centre::panel_height(&state, &control, material_room),
         412.0,
         "the stacked Material control centre sums to 412"
     );
@@ -114,6 +114,7 @@ fn material_panel_sizes_match_the_spec() {
     };
     assert_eq!(
         super::super::control_centre::panel_height(
+            &state,
             &openotch_ui::theme::PanelTokens::ios(),
             ios_room
         ),
@@ -243,7 +244,7 @@ fn material_control_tiles_are_filled_not_outlined() {
         wifi.border_color.is_none(),
         "an on tile is filled, never outlined"
     );
-    assert_eq!(color(&rt, "Wi-Fi"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(color(&rt, "HomeNet"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
     let bluetooth = element(&rt, "control-bluetooth");
     assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
     assert!(bluetooth.border_color.is_none());
@@ -679,6 +680,8 @@ fn material_empty_states_are_one_detail_line() {
 fn material_disabled_controls_use_the_disabled_tones() {
     let mut state = right_panel(FlyoutKind::QuickSettings);
     state.tray.radios.wifi = None;
+    state.tray.wifi =
+        openotch_platform::wifi::WifiSnapshot::unavailable("Access denied by Windows");
     state.tray.brightness.supported = false;
     let rt = runtime(state);
     let tile = element(&rt, "control-wifi");

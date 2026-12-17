@@ -31,6 +31,8 @@ mod control_centre;
 #[cfg(test)]
 mod control_centre_tests;
 #[cfg(test)]
+mod control_centre_wifi_tests;
+#[cfg(test)]
 mod control_layout_tests;
 #[cfg(test)]
 mod control_media_tests;
@@ -87,6 +89,7 @@ mod time_tests;
 mod view;
 
 pub use account_menu::AccountMenuState;
+pub use control_centre::{QuickPage, WifiFocus};
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
 pub use model::{
@@ -130,6 +133,8 @@ pub enum ShellAction {
     AccountSettings,
     /// Open the user's profile folder in File Explorer.
     PersonalFolder,
+    /// Open Windows Settings' Wi-Fi page (`ms-settings:network-wifi`).
+    WifiSettings,
 }
 
 /// The page the Start panel shows.
@@ -205,6 +210,10 @@ pub struct BarState {
     pub start_page: StartPage,
     /// The keyboard cursor in Start or Search.
     pub start_focus: Option<StartFocus>,
+    /// Which page the Quick Settings panel shows.
+    pub quick_page: QuickPage,
+    /// The keyboard cursor on the Wi-Fi device page, if moved into it.
+    pub wifi_focus: Option<WifiFocus>,
     /// Whether motion is instant.
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
@@ -327,6 +336,8 @@ impl Default for BarState {
             panel_search_edit: TextEdit::default(),
             start_page: StartPage::Home,
             start_focus: None,
+            quick_page: QuickPage::Root,
+            wifi_focus: None,
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
