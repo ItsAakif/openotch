@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use openotch_platform::media::{Artwork, MediaCommand, MediaSnapshot};
+use openotch_platform::network::{EthernetState, NetworkCommand, NetworkSnapshot};
 
 use super::model::{BarTray, MAX_MEDIA_ART_SIDE};
 
@@ -77,4 +78,82 @@ fn request_media_reports_art_cleared_by_a_stopped_worker() {
     drop(rx);
     assert!(tray.request_media(), "stopped worker with art is visible");
     assert!(tray.media_art.is_none());
+}
+
+#[test]
+fn ethernet_and_battery_status_labels_are_honest() {
+    let mut tray = BarTray::default();
+    assert_eq!(tray.ethernet_label(), "Unavailable");
+    assert_eq!(tray.ethernet_adapter(), None);
+    assert_eq!(tray.battery_status_label(), "Battery unavailable");
+
+    tray.network = NetworkSnapshot::connected("  Ethernet 2  ");
+    assert_eq!(tray.ethernet_label(), "Connected");
+    assert_eq!(tray.ethernet_adapter(), Some("Ethernet 2"));
+
+    tray.network = NetworkSnapshot::not_connected();
+    assert_eq!(tray.ethernet_label(), "Not connected");
+    assert_eq!(tray.ethernet_adapter(), None);
+
+    tray.network = NetworkSnapshot::unavailable_reason("Access denied by Windows");
+    assert_eq!(tray.ethernet_label(), "Access denied by Windows");
+    assert_eq!(tray.ethernet_adapter(), None);
+    tray.network = NetworkSnapshot {
+        ethernet: EthernetState::Unavailable,
+        reason: Some(String::from("   ")),
+    };
+    assert_eq!(tray.ethernet_label(), "Unavailable");
+
+    for (percent, charging, want) in [
+        (Some(100), Some(true), "100% - Plugged in"),
+        (Some(31), Some(false), "31%"),
+        (Some(31), None, "31%"),
+        (None, Some(true), "Plugged in"),
+        (None, Some(false), "No battery"),
+        (None, None, "Battery unavailable"),
+    ] {
+        tray.system.snapshot.battery_percent = percent;
+        tray.system.snapshot.charging = charging;
+        assert_eq!(
+            tray.battery_status_label(),
+            want,
+            "{percent:?}/{charging:?}"
+        );
+    }
+
+    let fixture = BarTray::fixture();
+    assert_eq!(fixture.network, NetworkSnapshot::connected("Ethernet"));
+    assert_eq!(fixture.ethernet_label(), "Connected");
+    assert_eq!(fixture.battery_status_label(), "87% - Plugged in");
+    assert_eq!(fixture.battery_label(), "Battery 87 percent, charging");
+}
+
+#[test]
+fn request_network_sends_refresh_and_reports_a_stopped_worker() {
+    let mut tray = BarTray::default();
+    assert!(
+        !tray.request_network(),
+        "no worker attached changes nothing"
+    );
+    assert_eq!(tray.network, NetworkSnapshot::empty());
+
+    let (tx, rx) = mpsc::channel();
+    tray.network_tx = Some(tx);
+    assert!(!tray.request_network());
+    assert_eq!(rx.try_recv(), Ok(NetworkCommand::Refresh));
+    assert!(rx.try_recv().is_err());
+
+    let (tx, rx) = mpsc::channel();
+    tray.network_tx = Some(tx);
+    drop(rx);
+    tray.network = NetworkSnapshot::connected("Ethernet");
+    assert!(tray.request_network());
+    assert_eq!(
+        tray.network,
+        NetworkSnapshot::unavailable_reason("The network worker has stopped")
+    );
+    assert!(
+        !tray.request_network(),
+        "the same stopped state does not change again"
+    );
 }

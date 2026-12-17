@@ -1049,6 +1049,32 @@ pub struct QuickTokens {
     pub battery_unavailable_text_ink: Color,
     /// Battery row text type.
     pub battery_text: TextStyle,
+    /// Whether the Ethernet/battery status strip paints.
+    pub status_strip: bool,
+    /// Status strip height; zero hides the strip.
+    pub status_strip_h: f32,
+    /// Status strip corner radius.
+    pub status_strip_radius: f32,
+    /// Horizontal padding inside the status strip.
+    pub status_strip_padding: f32,
+    /// Gap between the Ethernet and battery readouts.
+    pub status_strip_gap: f32,
+    /// Gap between a readout glyph and its two-line text column.
+    pub status_strip_icon_gap: f32,
+    /// Fill behind the status strip.
+    pub status_strip_fill: Color,
+    /// Caption type for the Ethernet and battery labels.
+    pub status_strip_label_text: TextStyle,
+    /// Value type for the Ethernet and battery readouts.
+    pub status_strip_value_text: TextStyle,
+    /// Glyph size in the status strip.
+    pub status_strip_glyph: f32,
+    /// Active (connected or plugged-in) glyph ink.
+    pub status_strip_active_ink: Color,
+    /// Known but inactive (not connected or on battery) glyph ink.
+    pub status_strip_known_ink: Color,
+    /// Unavailable value and glyph ink.
+    pub status_strip_unavailable_ink: Color,
 }
 
 /// The family a panel's surface belongs to.
@@ -1756,6 +1782,19 @@ impl PanelTokens {
                 battery_unavailable_icon_ink: tokens::BAR_QS_DISABLED_INK,
                 battery_unavailable_text_ink: tokens::BAR_QS_DISABLED_INK,
                 battery_text: tokens::BAR_PANEL_TITLE_TEXT,
+                status_strip: true,
+                status_strip_h: tokens::BAR_QS_STATUS_STRIP_HEIGHT,
+                status_strip_radius: tokens::BAR_QS_STATUS_STRIP_RADIUS,
+                status_strip_padding: tokens::BAR_QS_STATUS_STRIP_PADDING,
+                status_strip_gap: tokens::BAR_QS_STATUS_STRIP_GAP,
+                status_strip_icon_gap: tokens::BAR_QS_STATUS_ICON_GAP,
+                status_strip_fill: tokens::BAR_GLASS_RAISED,
+                status_strip_label_text: tokens::BAR_QS_STATUS_LABEL_TEXT,
+                status_strip_value_text: tokens::BAR_QS_STATUS_VALUE_TEXT,
+                status_strip_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
+                status_strip_active_ink: tokens::ACCENT_CYAN,
+                status_strip_known_ink: tokens::TEXT_SECONDARY,
+                status_strip_unavailable_ink: tokens::BAR_QS_DISABLED_INK,
             },
             jump: MenuTokens::jump_ios(),
             bar_menu: MenuTokens::bar_ios(),
@@ -2083,6 +2122,23 @@ impl PanelTokens {
                     tokens::MATERIAL_STATE_DISABLED,
                 ),
                 battery_text: tokens::M3E_LABEL_LARGE,
+                status_strip: true,
+                status_strip_h: tokens::M3E_QS_STATUS_STRIP_H,
+                status_strip_radius: tokens::M3E_QS_STATUS_STRIP_RADIUS,
+                status_strip_padding: tokens::M3E_QS_STATUS_STRIP_PADDING,
+                status_strip_gap: tokens::M3E_QS_STATUS_GAP,
+                status_strip_icon_gap: tokens::M3E_QS_STATUS_ICON_GAP,
+                status_strip_fill: tokens::TRANSPARENT,
+                status_strip_label_text: tokens::M3E_QS_STATUS_LABEL_TEXT,
+                status_strip_value_text: tokens::M3E_QS_STATUS_VALUE_TEXT,
+                status_strip_glyph: tokens::M3E_QS_STATUS_GLYPH,
+                status_strip_active_ink: tokens::MATERIAL_PRIMARY,
+                status_strip_known_ink: tokens::MATERIAL_TEXT_SECONDARY,
+                status_strip_unavailable_ink: tokens::state_layer(
+                    tokens::MATERIAL_SURFACE_CONTAINER,
+                    tokens::MATERIAL_TEXT,
+                    tokens::MATERIAL_STATE_DISABLED,
+                ),
             },
             jump: MenuTokens::jump_material(),
             bar_menu: MenuTokens::bar_material(),
@@ -2373,6 +2429,19 @@ impl PanelTokens {
                 battery_unavailable_icon_ink: tokens::NOTHING_TEXT_FAINT,
                 battery_unavailable_text_ink: tokens::NOTHING_TEXT_FAINT,
                 battery_text: tokens::NOTHING_LABEL_TEXT,
+                status_strip: true,
+                status_strip_h: tokens::NOTHING_QS_STATUS_STRIP_H,
+                status_strip_radius: tokens::NOTHING_QS_STATUS_STRIP_RADIUS,
+                status_strip_padding: tokens::NOTHING_QS_STATUS_STRIP_PADDING,
+                status_strip_gap: tokens::NOTHING_QS_STATUS_GAP,
+                status_strip_icon_gap: tokens::NOTHING_QS_STATUS_ICON_GAP,
+                status_strip_fill: tokens::TRANSPARENT,
+                status_strip_label_text: tokens::NOTHING_QS_STATUS_LABEL_TEXT,
+                status_strip_value_text: tokens::NOTHING_QS_STATUS_VALUE_TEXT,
+                status_strip_glyph: tokens::NOTHING_TRAY_GLYPH,
+                status_strip_active_ink: tokens::NOTHING_TEXT,
+                status_strip_known_ink: tokens::NOTHING_TEXT,
+                status_strip_unavailable_ink: tokens::NOTHING_TEXT_FAINT,
             },
             jump: MenuTokens::jump_nothing(),
             bar_menu: MenuTokens::bar_nothing(),
@@ -2664,6 +2733,19 @@ impl PanelTokens {
                 battery_unavailable_icon_ink: tokens::TEXT_SECONDARY,
                 battery_unavailable_text_ink: tokens::TEXT_SECONDARY,
                 battery_text: tokens::HAZE_PANEL_BODY_TEXT,
+                status_strip: true,
+                status_strip_h: tokens::HAZE_PANEL_QS_STATUS_STRIP_H,
+                status_strip_radius: tokens::HAZE_PANEL_QS_STATUS_STRIP_RADIUS,
+                status_strip_padding: tokens::HAZE_PANEL_QS_STATUS_STRIP_PADDING,
+                status_strip_gap: tokens::HAZE_PANEL_QS_STATUS_GAP,
+                status_strip_icon_gap: tokens::HAZE_PANEL_QS_STATUS_ICON_GAP,
+                status_strip_fill: tokens::HAZE_RAISED,
+                status_strip_label_text: tokens::HAZE_PANEL_QS_STATUS_LABEL_TEXT,
+                status_strip_value_text: tokens::HAZE_PANEL_QS_STATUS_VALUE_TEXT,
+                status_strip_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                status_strip_active_ink: accent,
+                status_strip_known_ink: tokens::TEXT_SECONDARY,
+                status_strip_unavailable_ink: tokens::TEXT_SECONDARY,
             },
             jump: MenuTokens::jump_haze(),
             bar_menu: MenuTokens::bar_haze(),
@@ -4071,6 +4153,47 @@ mod tests {
         assert!(panel.quick.slider_output);
         assert_eq!(panel.quick.battery_row, 40.0);
         assert_eq!(
+            panel.quick.status_strip_h,
+            tokens::HAZE_PANEL_QS_STATUS_STRIP_H
+        );
+        assert_eq!(panel.quick.status_strip_h, 40.0);
+        assert!(panel.quick.status_strip);
+        assert_eq!(
+            panel.quick.status_strip_radius,
+            tokens::HAZE_PANEL_QS_TILE_RADIUS
+        );
+        assert_eq!(
+            panel.quick.status_strip_padding,
+            tokens::HAZE_PANEL_QS_TILE_PADDING
+        );
+        assert_eq!(
+            panel.quick.status_strip_gap,
+            tokens::HAZE_PANEL_QS_STATUS_GAP
+        );
+        assert_eq!(
+            panel.quick.status_strip_icon_gap,
+            tokens::HAZE_PANEL_QS_STATUS_ICON_GAP
+        );
+        assert_eq!(panel.quick.status_strip_fill, tokens::HAZE_RAISED);
+        assert_eq!(
+            panel.quick.status_strip_label_text,
+            tokens::HAZE_CAPTION_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_value_text,
+            tokens::HAZE_PANEL_LABEL_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_glyph,
+            tokens::HAZE_PANEL_QS_TILE_GLYPH
+        );
+        assert_eq!(panel.quick.status_strip_active_ink, accent);
+        assert_eq!(panel.quick.status_strip_known_ink, tokens::TEXT_SECONDARY);
+        assert_eq!(
+            panel.quick.status_strip_unavailable_ink,
+            tokens::TEXT_SECONDARY
+        );
+        assert_eq!(
             panel.quick.battery_radius,
             tokens::HAZE_PANEL_QS_TILE_RADIUS
         );
@@ -4637,6 +4760,50 @@ mod tests {
         assert!(panel.quick.slider_output);
         assert_eq!(panel.quick.battery_row, tokens::BAR_QS_BATTERY_HEIGHT);
         assert_eq!(panel.quick.battery_row, 40.0);
+        assert_eq!(
+            panel.quick.status_strip_h,
+            tokens::BAR_QS_STATUS_STRIP_HEIGHT
+        );
+        assert_eq!(panel.quick.status_strip_h, 40.0);
+        assert!(panel.quick.status_strip);
+        assert_eq!(
+            panel.quick.status_strip_radius,
+            tokens::BAR_QS_STATUS_STRIP_RADIUS
+        );
+        assert_eq!(panel.quick.status_strip_radius, 16.0);
+        assert_eq!(
+            panel.quick.status_strip_padding,
+            tokens::BAR_QS_STATUS_STRIP_PADDING
+        );
+        assert_eq!(panel.quick.status_strip_padding, 10.0);
+        assert_eq!(
+            panel.quick.status_strip_gap,
+            tokens::BAR_QS_STATUS_STRIP_GAP
+        );
+        assert_eq!(panel.quick.status_strip_gap, 8.0);
+        assert_eq!(
+            panel.quick.status_strip_icon_gap,
+            tokens::BAR_QS_STATUS_ICON_GAP
+        );
+        assert_eq!(panel.quick.status_strip_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(
+            panel.quick.status_strip_label_text,
+            tokens::BAR_QS_STATUS_LABEL_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_value_text,
+            tokens::BAR_QS_STATUS_VALUE_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_glyph,
+            tokens::BAR_ISLAND_TRAY_GLYPH
+        );
+        assert_eq!(panel.quick.status_strip_active_ink, tokens::ACCENT_CYAN);
+        assert_eq!(panel.quick.status_strip_known_ink, tokens::TEXT_SECONDARY);
+        assert_eq!(
+            panel.quick.status_strip_unavailable_ink,
+            tokens::BAR_QS_DISABLED_INK
+        );
         assert_eq!(panel.quick.power_row, 0.0);
         assert_eq!(panel.quick.battery_fill, tokens::BAR_GLASS_RAISED);
         assert_eq!(panel.quick.battery_radius, tokens::BAR_QS_TILE_RADIUS);
@@ -5000,6 +5167,48 @@ mod tests {
             "Material omits the output line to keep the 48 pt slider row"
         );
         assert_eq!(panel.quick.battery_row, tokens::M3E_BATTERY_ROW);
+        assert_eq!(panel.quick.status_strip_h, tokens::M3E_QS_STATUS_STRIP_H);
+        assert_eq!(panel.quick.status_strip_h, 48.0);
+        assert!(panel.quick.status_strip);
+        assert_eq!(
+            panel.quick.status_strip_radius,
+            tokens::M3E_QS_STATUS_STRIP_RADIUS
+        );
+        assert_eq!(
+            panel.quick.status_strip_padding,
+            tokens::M3E_QS_STATUS_STRIP_PADDING
+        );
+        assert_eq!(panel.quick.status_strip_gap, tokens::M3E_QS_STATUS_GAP);
+        assert_eq!(
+            panel.quick.status_strip_icon_gap,
+            tokens::M3E_QS_STATUS_ICON_GAP
+        );
+        assert_eq!(panel.quick.status_strip_fill, tokens::TRANSPARENT);
+        assert_eq!(
+            panel.quick.status_strip_label_text,
+            tokens::M3E_QS_STATUS_LABEL_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_value_text,
+            tokens::M3E_QS_STATUS_VALUE_TEXT
+        );
+        assert_eq!(panel.quick.status_strip_glyph, tokens::M3E_QS_STATUS_GLYPH);
+        assert_eq!(
+            panel.quick.status_strip_active_ink,
+            tokens::MATERIAL_PRIMARY
+        );
+        assert_eq!(
+            panel.quick.status_strip_known_ink,
+            tokens::MATERIAL_TEXT_SECONDARY
+        );
+        assert_eq!(
+            panel.quick.status_strip_unavailable_ink,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_DISABLED,
+            )
+        );
         assert_eq!(panel.quick.power_row, tokens::M3E_POWER_ROW);
         assert_eq!(panel.quick.battery_fill, tokens::TRANSPARENT);
         assert_eq!(panel.quick.battery_radius, 0.0);
@@ -5366,6 +5575,41 @@ mod tests {
         assert!(panel.quick.slider_output);
         assert_eq!(panel.quick.battery_row, tokens::NOTHING_QS_BATTERY_H);
         assert_eq!(panel.quick.battery_row, 40.0);
+        assert_eq!(
+            panel.quick.status_strip_h,
+            tokens::NOTHING_QS_STATUS_STRIP_H
+        );
+        assert_eq!(panel.quick.status_strip_h, 40.0);
+        assert!(panel.quick.status_strip);
+        assert_eq!(
+            panel.quick.status_strip_radius,
+            tokens::NOTHING_QS_STATUS_STRIP_RADIUS
+        );
+        assert_eq!(
+            panel.quick.status_strip_padding,
+            tokens::NOTHING_QS_STATUS_STRIP_PADDING
+        );
+        assert_eq!(panel.quick.status_strip_gap, tokens::NOTHING_QS_STATUS_GAP);
+        assert_eq!(
+            panel.quick.status_strip_icon_gap,
+            tokens::NOTHING_QS_STATUS_ICON_GAP
+        );
+        assert_eq!(panel.quick.status_strip_fill, tokens::TRANSPARENT);
+        assert_eq!(
+            panel.quick.status_strip_label_text,
+            tokens::NOTHING_QS_STATUS_LABEL_TEXT
+        );
+        assert_eq!(
+            panel.quick.status_strip_value_text,
+            tokens::NOTHING_QS_STATUS_VALUE_TEXT
+        );
+        assert_eq!(panel.quick.status_strip_glyph, tokens::NOTHING_TRAY_GLYPH);
+        assert_eq!(panel.quick.status_strip_active_ink, tokens::NOTHING_TEXT);
+        assert_eq!(panel.quick.status_strip_known_ink, tokens::NOTHING_TEXT);
+        assert_eq!(
+            panel.quick.status_strip_unavailable_ink,
+            tokens::NOTHING_TEXT_FAINT
+        );
         assert_eq!(panel.quick.power_row, 0.0);
         assert_eq!(panel.quick.battery_fill, tokens::TRANSPARENT);
         assert_eq!(panel.quick.battery_radius, tokens::NOTHING_RADIUS);

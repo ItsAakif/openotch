@@ -35,6 +35,8 @@ mod control_layout_tests;
 #[cfg(test)]
 mod control_media_tests;
 #[cfg(test)]
+mod control_status_tests;
+#[cfg(test)]
 mod control_test_support;
 mod fixture_icons;
 pub mod flyout;

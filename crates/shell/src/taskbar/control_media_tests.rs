@@ -5,9 +5,12 @@ use std::sync::mpsc;
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_ui::rune::Key;
 use openotch_ui::theme::PanelTokens;
 
-use super::control_test_support::{element, has_text, islands, open_control, press, text_element};
+use super::control_test_support::{
+    element, has_text, islands, open_control, press, send_key, text_element,
+};
 use super::model::BarTray;
 #[test]
 fn media_card_empty_playing_art_and_commands_are_honest() {
@@ -142,4 +145,99 @@ fn sliders_show_output_name_and_unavailable_rows_have_no_handle_or_hit() {
     press(&mut rt, "control-brightness-down");
     assert!(audio_rx.try_recv().is_err());
     assert!(bright_rx.try_recv().is_err());
+}
+
+#[test]
+fn media_progress_seek_emits_seek_commands_on_drag_and_arrows() {
+    let mut state = islands();
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let (tx, rx) = mpsc::channel();
+    state.tray.media_tx = Some(tx);
+    let mut rt = open_control(state);
+    let progress = element(&rt, "control-media-progress");
+    assert_eq!(progress.role, "slider");
+    assert_eq!(progress.label.as_deref(), Some("Playback position"));
+    assert!(progress.focusable);
+
+    rt.update(|_, tx| tx.focus_when_shown("control-media-progress", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Right);
+    match rx.try_recv() {
+        Ok(MediaCommand::SeekTo { fraction_bp }) => assert!(
+            (2_900..=3_200).contains(&fraction_bp),
+            "Right steps the 46 s position by 5 percent: {fraction_bp}"
+        ),
+        other => panic!("keyboard seek must send SeekTo, got {other:?}"),
+    }
+    send_key(&mut rt, Key::Left);
+    match rx.try_recv() {
+        Ok(MediaCommand::SeekTo { fraction_bp }) => assert!(
+            (1_900..=2_200).contains(&fraction_bp),
+            "Left steps the 46 s position back by 5 percent: {fraction_bp}"
+        ),
+        other => panic!("keyboard seek must send SeekTo, got {other:?}"),
+    }
+
+    let progress = element(&rt, "control-media-progress").rect;
+    let y = progress[1] + progress[3] / 2.0;
+    rt.pointer_down(progress[0] + progress[2] * 0.2, y);
+    rt.frame(0.0);
+    rt.pointer_move(progress[0] + progress[2] * 0.5, y);
+    rt.frame(0.0);
+    rt.pointer_up(progress[0] + progress[2] * 0.5, y);
+    rt.frame(0.0);
+    let mut seeks = Vec::new();
+    while let Ok(command) = rx.try_recv() {
+        if let MediaCommand::SeekTo { fraction_bp } = command {
+            seeks.push(fraction_bp);
+        }
+    }
+    let last = seeks.pop().expect("a released drag sends one seek");
+    assert!(
+        (4_500..=5_500).contains(&last),
+        "a release at the middle seeks to about 50 percent: {last} ({seeks:?})"
+    );
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn empty_and_unavailable_media_never_pretend_seek_succeeded() {
+    // Empty media: no duration, so the progress line is not a seek target.
+    let rt = open_control(islands());
+    let progress = element(&rt, "control-media-progress");
+    assert!(!progress.focusable);
+    assert_ne!(progress.role, "slider");
+
+    // Playing media but no command channel: the drag reports the missing port.
+    let mut state = islands();
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let mut rt = open_control(state);
+    let progress = element(&rt, "control-media-progress").rect;
+    let y = progress[1] + progress[3] / 2.0;
+    rt.pointer_down(progress[0] + progress[2] * 0.5, y);
+    rt.pointer_up(progress[0] + progress[2] * 0.5, y);
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Media controls are unavailable in this run")
+    );
+    assert_eq!(rt.state.tray.media.position_secs, 46);
+
+    // A closed channel clears the snapshot and says the worker stopped.
+    let mut state = islands();
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let (tx, rx) = mpsc::channel();
+    state.tray.media_tx = Some(tx);
+    drop(rx);
+    let mut rt = open_control(state);
+    let progress = element(&rt, "control-media-progress").rect;
+    let y = progress[1] + progress[3] / 2.0;
+    rt.pointer_down(progress[0] + progress[2] * 0.5, y);
+    rt.pointer_up(progress[0] + progress[2] * 0.5, y);
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The media worker has stopped")
+    );
+    assert_eq!(rt.state.tray.media, MediaSnapshot::empty());
 }

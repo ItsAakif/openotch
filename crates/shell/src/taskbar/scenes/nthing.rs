@@ -6,6 +6,7 @@
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
+use openotch_platform::network::NetworkSnapshot;
 use openotch_ui::theme::Theme;
 
 use super::super::account_menu::{AccountAction, AccountMenuState};
@@ -31,6 +32,7 @@ pub(super) enum NthingScene {
     ControlMedia,
     ControlMixed,
     ControlUnavailable,
+    ControlStatus,
     Notifications,
     Calendar,
     NotificationsMany,
@@ -131,6 +133,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
         }
         NthingScene::ControlMixed => {
+            state.tray.network = NetworkSnapshot::connected("Ethernet 2");
             state.tray.radios.wifi = Some(true);
             state.tray.radios.bluetooth = Some(false);
             state.tray.audio.available = true;
@@ -146,6 +149,8 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
         }
         NthingScene::ControlUnavailable => {
+            state.tray.network =
+                NetworkSnapshot::unavailable_reason("Windows could not read Ethernet adapters");
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
             state.tray.audio = AudioSnapshot::unavailable();
@@ -154,6 +159,12 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.tray.system.snapshot.charging = None;
             state.tray.apply_media(MediaSnapshot::empty());
             state.settings_available = false;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlStatus => {
+            state.tray.network = NetworkSnapshot::not_connected();
+            state.tray.system.snapshot.battery_percent = None;
+            state.tray.system.snapshot.charging = Some(false);
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
         }
         NthingScene::Notifications => {

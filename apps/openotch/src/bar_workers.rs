@@ -1,4 +1,4 @@
-//! The native shell action worker for the floating bar.
+//! The shared bar workers: native shell actions, tray fan-outs and pins.
 //!
 //! One worker thread drains Start, Search, context-menu and footer actions.
 //! The settings window is never created here: the worker only sets a
@@ -9,13 +9,382 @@
 //! action without touching the OS.
 
 use std::process::Command;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::taskbar;
+use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
+use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
+use openotch_platform::focus::FocusCommand;
+use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
+#[cfg(not(test))]
+use openotch_platform::network::NetworkService;
+use openotch_platform::network::{NetworkCommand, NetworkSnapshot};
+use openotch_platform::notifications::{
+    NotificationCommand, NotificationService, NotificationSnapshot,
+};
+use openotch_platform::power::{PowerAction, PowerResult, PowerService};
+use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
+#[cfg(not(test))]
+use openotch_platform::recent::RecentService;
+use openotch_platform::recent::{RecentCommand, RecentEvent};
+#[cfg(not(test))]
+use openotch_platform::taskbar::CatalogService;
+use openotch_platform::taskbar::{
+    self, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand, CatalogEvent,
+};
+use openotch_shell::config::sanitize_taskbar_pins;
 use openotch_shell::taskbar as bar;
 
-use crate::bar_set::{SurfaceEntry, lock, request_settings_poll};
+use crate::bar_set::{PinsSink, SurfaceEntry, lock, request_settings_poll};
+
+/// The command channels one surface shares with its siblings.
+#[derive(Clone)]
+pub(crate) struct BarWorkers {
+    pub(crate) apps_tx: Option<SyncSender<AppsCommand>>,
+    pub(crate) catalog_tx: Option<SyncSender<CatalogCommand>>,
+    pub(crate) recent_tx: Option<SyncSender<RecentCommand>>,
+    pub(crate) pins: Option<Sender<Vec<String>>>,
+    pub(crate) pin_values: Arc<Mutex<Vec<String>>>,
+    pub(crate) shell_tx: Sender<bar::ShellAction>,
+    pub(crate) audio_tx: Option<Sender<AudioCommand>>,
+    pub(crate) radios_tx: Option<Sender<RadioCommand>>,
+    pub(crate) notifications_tx: Option<Sender<NotificationCommand>>,
+    pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
+    pub(crate) media_tx: Option<Sender<MediaCommand>>,
+    pub(crate) network_tx: Option<Sender<NetworkCommand>>,
+    pub(crate) power_tx: Option<Sender<PowerAction>>,
+    pub(crate) focus_tx: Option<Sender<FocusCommand>>,
+}
+
+impl BarWorkers {
+    pub(crate) fn start(
+        surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+        roster: Arc<Mutex<AppsSnapshot>>,
+        pin_values: Arc<Mutex<Vec<String>>>,
+        pins_tx: Sender<Vec<String>>,
+    ) -> Self {
+        let (shell_tx, shell_rx) = mpsc::channel();
+        crate::bar_workers::spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
+        let (apps_tx, apps_rx) = match taskbar::spawn() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar app worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(events) = apps_rx {
+            spawn_apps_fanout(events, Arc::clone(&surfaces), roster);
+        }
+        // Unit tests install fake channels on primary surfaces, so the live
+        // catalog/recent workers are never spawned from the test binary.
+        #[cfg(not(test))]
+        let (catalog_tx, catalog_rx) = match CatalogService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar catalog worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (catalog_tx, catalog_rx): (
+            Option<SyncSender<CatalogCommand>>,
+            Option<Receiver<CatalogEvent>>,
+        ) = (None, None);
+        if let Some(events) = catalog_rx {
+            spawn_tray_fanout(
+                "openotch-bar-catalog",
+                events,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, event: CatalogEvent| {
+                    state.apply_catalog_event(event);
+                },
+            );
+        }
+        #[cfg(not(test))]
+        let (recent_tx, recent_rx) = match RecentService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar recent-files worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (recent_tx, recent_rx): (
+            Option<SyncSender<RecentCommand>>,
+            Option<Receiver<RecentEvent>>,
+        ) = (None, None);
+        if let Some(events) = recent_rx {
+            spawn_tray_fanout(
+                "openotch-bar-recent",
+                events,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, event: RecentEvent| {
+                    state.apply_recent_event(event);
+                },
+            );
+        }
+        let (audio_tx, audio_rx) = match AudioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar audio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = audio_rx {
+            spawn_tray_fanout(
+                "openotch-bar-audio",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: AudioSnapshot| state.tray.audio = snapshot,
+            );
+        }
+        let (radios_tx, radios_rx) = match RadioService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar radio worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = radios_rx {
+            spawn_tray_fanout(
+                "openotch-bar-radios",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: RadioSnapshot| state.tray.radios = snapshot,
+            );
+        }
+        let (notifications_tx, notifications_rx) = match NotificationService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar notification worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = notifications_rx {
+            spawn_tray_fanout(
+                "openotch-bar-notifications",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: NotificationSnapshot| {
+                    state.tray.notifications = snapshot;
+                },
+            );
+        }
+        let (brightness_tx, brightness_rx) = match BrightnessService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar brightness worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = brightness_rx {
+            spawn_tray_fanout(
+                "openotch-bar-brightness",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: BrightnessSnapshot| {
+                    state.tray.brightness = snapshot;
+                },
+            );
+        }
+        let (media_tx, media_rx) = match MediaService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar media worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(snapshots) = media_rx {
+            spawn_tray_fanout(
+                "openotch-bar-media",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: MediaSnapshot| {
+                    state.tray.apply_media(snapshot);
+                },
+            );
+        }
+        let (power_tx, power_rx) = match PowerService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar power worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        if let Some(results) = power_rx {
+            spawn_tray_fanout(
+                "openotch-bar-power",
+                results,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, result: PowerResult| {
+                    state.apply_power_result(result);
+                },
+            );
+        }
+        // Unit tests install fake network channels on primary surfaces, so the
+        // live Ethernet worker never spawns from the test binary.
+        #[cfg(not(test))]
+        let (network_tx, network_rx) = match NetworkService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar network worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (network_tx, network_rx): (
+            Option<Sender<NetworkCommand>>,
+            Option<Receiver<NetworkSnapshot>>,
+        ) = (None, None);
+        if let Some(snapshots) = network_rx {
+            spawn_tray_fanout(
+                "openotch-bar-network",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: NetworkSnapshot| {
+                    state.tray.network = snapshot;
+                },
+            );
+        }
+        // Unit tests install fake focus channels on surfaces, so the live
+        // focus worker and its bridge never start from the test binary.
+        #[cfg(not(test))]
+        let focus_tx = crate::focus_bridge::start_live(Arc::clone(&surfaces));
+        #[cfg(test)]
+        let focus_tx: Option<Sender<FocusCommand>> = None;
+        Self {
+            apps_tx,
+            catalog_tx,
+            recent_tx,
+            pins: Some(pins_tx),
+            pin_values,
+            shell_tx,
+            audio_tx,
+            radios_tx,
+            notifications_tx,
+            brightness_tx,
+            media_tx,
+            network_tx,
+            power_tx,
+            focus_tx,
+        }
+    }
+}
+
+/// One app event fan-out to every surface, filtered by its display.
+fn spawn_apps_fanout(
+    events: Receiver<AppsEvent>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    roster: Arc<Mutex<AppsSnapshot>>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-apps-fanout"))
+        .spawn(move || {
+            for event in events {
+                match event {
+                    AppsEvent::Snapshot(snapshot) => {
+                        *lock(&roster) = snapshot.clone();
+                        for entry in lock(&surfaces).iter() {
+                            let filtered = bar::filter_snapshot(&snapshot, &entry.name);
+                            entry
+                                .surface
+                                .update_state(Box::new(move |state| state.apps.apply(filtered)));
+                        }
+                    }
+                    other => {
+                        for entry in lock(&surfaces).iter() {
+                            let event = other.clone();
+                            entry
+                                .surface
+                                .update_state(Box::new(move |state| state.apps.apply_event(event)));
+                        }
+                    }
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar app fan-out unavailable: {error}");
+    }
+}
+
+/// Forward surface pin updates from the unbounded UI sender into the bounded
+/// worker queue; the relay blocks on the worker, never on the UI thread.
+pub(crate) fn spawn_pins_relay(updates: Receiver<Vec<String>>, worker: SyncSender<Vec<String>>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-pins-queue"))
+        .spawn(move || {
+            for update in updates {
+                if worker.send(update).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar pin queue unavailable: {error}");
+    }
+}
+
+/// Apply pin-list updates from every surface and persist the sanitized list.
+///
+/// The worker owns the shared pin value so the next surface starts from the
+/// latest list, forwards the list to the settings sink once, and updates every
+/// open surface's [`bar::BarApps::set_pins`].
+pub(crate) fn spawn_pins_worker(
+    updates: Receiver<Vec<String>>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    pins: Arc<Mutex<Vec<String>>>,
+    persist: Option<PinsSink>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-pins"))
+        .spawn(move || {
+            for update in updates {
+                let clean = sanitize_taskbar_pins(&update);
+                *lock(&pins) = clean.clone();
+                if let Some(persist) = &persist {
+                    persist(&clean);
+                }
+                for entry in lock(&surfaces).iter() {
+                    let pins = clean.clone();
+                    entry.surface.update_state(Box::new(move |state| {
+                        state.apps.set_pins(&pins);
+                    }));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar pin worker unavailable: {error}");
+    }
+}
+
+/// One read-only tray snapshot fan-out to the primary surface only.
+pub(crate) fn spawn_tray_fanout<T, F>(
+    name: &'static str,
+    snapshots: Receiver<T>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    apply: F,
+) where
+    T: Clone + Send + 'static,
+    F: Fn(&mut bar::BarState, T) + Send + Sync + 'static,
+{
+    let apply = Arc::new(apply);
+    let spawned = std::thread::Builder::new()
+        .name(String::from(name))
+        .spawn(move || {
+            for snapshot in snapshots {
+                for entry in lock(&surfaces).iter().filter(|entry| entry.primary) {
+                    let apply = Arc::clone(&apply);
+                    let snapshot = snapshot.clone();
+                    entry
+                        .surface
+                        .update_state(Box::new(move |state| apply(state, snapshot)));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: {name} unavailable: {error}");
+    }
+}
 
 /// The native shell operations the worker can perform.
 trait ShellBackend: Send {

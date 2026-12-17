@@ -435,6 +435,31 @@ fn opening_quick_settings_requests_one_media_refresh() {
 }
 
 #[test]
+fn opening_quick_settings_requests_one_network_refresh() {
+    let mut state = islands();
+    let (tx, rx) = mpsc::channel();
+    state.tray.network_tx = Some(tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "island-volume");
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::QuickSettings));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(openotch_platform::network::NetworkCommand::Refresh)
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "opening sends exactly one network refresh"
+    );
+
+    let mut state = islands();
+    let (tx, rx) = mpsc::channel();
+    state.tray.network_tx = Some(tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "island-start");
+    assert!(rx.try_recv().is_err(), "Start never refreshes Ethernet");
+}
+
+#[test]
 fn opening_start_does_not_request_media() {
     let mut state = islands();
     let (tx, rx) = mpsc::channel();
@@ -1074,6 +1099,7 @@ fn every_island_scene_is_named_and_reusable() {
         "taskbar-islands-control-media",
         "taskbar-islands-control-mixed",
         "taskbar-islands-control-unavailable",
+        "taskbar-islands-control-status",
         "taskbar-islands-notifications",
         "taskbar-islands-notifications-many",
         "taskbar-islands-notifications-empty",
@@ -1103,6 +1129,7 @@ fn every_island_scene_is_named_and_reusable() {
         "taskbar-haze-islands-control-media",
         "taskbar-haze-islands-control-mixed",
         "taskbar-haze-islands-control-unavailable",
+        "taskbar-haze-islands-control-status",
         "taskbar-haze-islands-notifications",
         "taskbar-haze-islands-calendar",
         "taskbar-haze-islands-notifications-many",

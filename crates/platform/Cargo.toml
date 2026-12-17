@@ -28,7 +28,9 @@ serde_json = "1"
 # scaling calls. The accent reader adds the DWM colourization call. The taskbar
 # port adds window enumeration, foreground activation, monitor names and
 # process image paths; its Shell property store reads the packaged-app AUMID.
-# Only the used modules are enabled.
+# The network worker enumerates Ethernet adapters with `GetAdaptersAddresses`
+# (IpHelper), whose adapter structure also names `IF_OPER_STATUS` from Ndis and
+# the WinSock address type. Only the used modules are enabled.
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
@@ -38,6 +40,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
     "Win32_System_Power",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

@@ -8,6 +8,7 @@
 use openotch_platform::audio::AudioSnapshot;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
+use openotch_platform::network::NetworkSnapshot;
 use openotch_platform::notifications::NotificationCommand;
 use openotch_ui::fonts;
 use openotch_ui::rune::AppSpec;
@@ -178,6 +179,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control-unavailable", |state| {
                 islands_scene(state, IslandsScene::ControlUnavailable, Theme::Ios)
             }),
+            ("taskbar-islands-control-status", |state| {
+                islands_scene(state, IslandsScene::ControlStatus, Theme::Ios)
+            }),
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
@@ -276,6 +280,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 material::control_unavailable,
             ),
             (
+                "taskbar-material-islands-control-status",
+                material::control_status,
+            ),
+            (
                 "taskbar-material-islands-notifications-many",
                 material::notifications_many,
             ),
@@ -321,6 +329,7 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-haze-islands-control-unavailable",
                 haze::control_unavailable,
             ),
+            ("taskbar-haze-islands-control-status", haze::control_status),
             ("taskbar-haze-islands-notifications", haze::notifications),
             ("taskbar-haze-islands-calendar", haze::calendar),
             (
@@ -396,6 +405,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-control-unavailable", |state| {
                 nthing_scene(state, NthingScene::ControlUnavailable)
             }),
+            ("taskbar-nothing-control-status", |state| {
+                nthing_scene(state, NthingScene::ControlStatus)
+            }),
             ("taskbar-nothing-notifications", |state| {
                 nthing_scene(state, NthingScene::Notifications)
             }),
@@ -452,6 +464,7 @@ enum IslandsScene {
     ControlMedia,
     ControlMixed,
     ControlUnavailable,
+    ControlStatus,
     Notifications,
     NotificationsMany,
     NotificationsEmpty,
@@ -560,6 +573,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::ControlMixed => {
+            state.tray.network = NetworkSnapshot::connected("Ethernet 2");
             state.tray.radios.wifi = Some(true);
             state.tray.radios.bluetooth = Some(false);
             state.tray.audio.available = true;
@@ -575,6 +589,8 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::ControlUnavailable => {
+            state.tray.network =
+                NetworkSnapshot::unavailable_reason("Windows could not read Ethernet adapters");
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
             state.tray.audio = AudioSnapshot::unavailable();
@@ -583,6 +599,12 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.tray.system.snapshot.charging = None;
             state.tray.apply_media(MediaSnapshot::empty());
             state.settings_available = false;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlStatus => {
+            state.tray.network = NetworkSnapshot::not_connected();
+            state.tray.system.snapshot.battery_percent = None;
+            state.tray.system.snapshot.charging = Some(false);
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
@@ -946,6 +968,7 @@ mod tests {
             "taskbar-material-islands-control-media",
             "taskbar-material-islands-control-mixed",
             "taskbar-material-islands-control-unavailable",
+            "taskbar-material-islands-control-status",
             "taskbar-material-islands-notifications-many",
             "taskbar-material-islands-notifications-empty",
             "taskbar-material-islands-notifications-denied",
@@ -955,8 +978,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            72,
-            "the island spec carries the 24 iOS, 24 Material and 24 Haze scenes"
+            75,
+            "the island spec carries the 25 iOS, 25 Material and 25 Haze scenes"
         );
     }
 
@@ -1138,6 +1161,12 @@ mod tests {
         assert!(mixed.tray.media.artwork.is_some());
         assert!(mixed.tray.media_art.is_some());
 
+        let status = build("taskbar-islands-control-status");
+        assert_eq!(status.tray.network, NetworkSnapshot::not_connected());
+        assert_eq!(status.tray.system.snapshot.battery_percent, None);
+        assert_eq!(status.tray.system.snapshot.charging, Some(false));
+        assert!(matches!(status.flyout, FlyoutState::QuickSettings { .. }));
+
         let unavailable = build("taskbar-islands-control-unavailable");
         assert_eq!(unavailable.tray.radios.wifi, None);
         assert_eq!(unavailable.tray.radios.bluetooth, None);
@@ -1149,15 +1178,24 @@ mod tests {
         assert!(unavailable.tray.media_art.is_none());
         assert!(!unavailable.settings_available);
         assert!(matches!(
+            unavailable.tray.network.ethernet,
+            openotch_platform::network::EthernetState::Unavailable
+        ));
+        assert!(unavailable.tray.network.reason.is_some());
+        assert!(matches!(
             unavailable.flyout,
             FlyoutState::QuickSettings { .. }
         ));
+
+        let mixed = build("taskbar-islands-control-mixed");
+        assert_eq!(mixed.tray.network, NetworkSnapshot::connected("Ethernet 2"));
 
         for name in [
             "taskbar-islands-control",
             "taskbar-islands-control-media",
             "taskbar-islands-control-mixed",
             "taskbar-islands-control-unavailable",
+            "taskbar-islands-control-status",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }
@@ -1274,6 +1312,7 @@ mod tests {
                 "taskbar-nothing-control-media",
                 "taskbar-nothing-control-mixed",
                 "taskbar-nothing-control-unavailable",
+                "taskbar-nothing-control-status",
                 "taskbar-nothing-notifications",
                 "taskbar-nothing-calendar",
                 "taskbar-nothing-notifications-many",
@@ -1380,6 +1419,7 @@ mod tests {
             "taskbar-nothing-control-media",
             "taskbar-nothing-control-mixed",
             "taskbar-nothing-control-unavailable",
+            "taskbar-nothing-control-status",
         ] {
             assert!(matches!(
                 build(name).flyout,
@@ -1396,6 +1436,11 @@ mod tests {
         let unavailable = build("taskbar-nothing-control-unavailable");
         assert_eq!(unavailable.tray.radios.wifi, None);
         assert_eq!(unavailable.tray.media, MediaSnapshot::empty());
+        assert!(unavailable.tray.network.reason.is_some());
+        let status = build("taskbar-nothing-control-status");
+        assert_eq!(status.tray.network, NetworkSnapshot::not_connected());
+        assert_eq!(status.tray.system.snapshot.battery_percent, None);
+        assert_eq!(status.tray.system.snapshot.charging, Some(false));
 
         for name in [
             "taskbar-nothing-notifications",

@@ -15,6 +15,8 @@
 //! worker performs lock, sleep, restart and shut down on request and reports
 //! failures honestly; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
+//! network worker summarizes Ethernet adapters through `GetAdaptersAddresses`
+//! on a worker thread; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
@@ -41,6 +43,7 @@ pub mod glass;
 pub mod hotkey;
 pub mod instance;
 pub mod media;
+pub mod network;
 pub mod notifications;
 pub mod paths;
 pub mod power;

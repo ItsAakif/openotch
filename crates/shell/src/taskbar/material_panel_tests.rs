@@ -629,16 +629,20 @@ fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
     );
     assert!(handle.border_color.is_none());
 
-    let battery = element(&rt, "control-battery");
-    assert_eq!(battery.rect[3], 48.0);
-    assert!((battery.rect[1] - (brightness.rect[1] + brightness.rect[3]) - 12.0).abs() <= 0.5);
+    let strip = element(&rt, "control-status-strip");
+    assert_eq!(strip.rect[3], 48.0);
+    assert_eq!(
+        element(&rt, "control-status-battery").label.as_deref(),
+        Some("Battery: 87% - Plugged in")
+    );
+    assert!((strip.rect[1] - (brightness.rect[1] + brightness.rect[3]) - 12.0).abs() <= 0.5);
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
     assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
     assert!(!gear.focusable);
     assert!(
-        battery.rect[1] + battery.rect[3] <= panel[1] + panel[3] - 16.0 + 0.5,
-        "the battery row stays inside the bottom padding"
+        strip.rect[1] + strip.rect[3] <= panel[1] + panel[3] - 16.0 + 0.5,
+        "the status strip stays inside the bottom padding"
     );
 }
 
@@ -755,8 +759,12 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
             .iter()
             .filter(|element| element.text.as_deref() == Some("Unavailable"))
             .count(),
-        3,
-        "volume, brightness and battery are unavailable"
+        2,
+        "volume and brightness are unavailable"
+    );
+    assert!(
+        has_text(&rt, "Battery unavailable"),
+        "the unreadable battery names itself instead of borrowing Unavailable"
     );
     assert!(radio_rx.try_recv().is_err());
     assert_eq!(element(&rt, "island-panel-control").rect[3], 412.0);
@@ -994,7 +1002,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 24);
+    assert_eq!(material_names.len(), 25);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
@@ -1006,6 +1014,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-control-media",
         "taskbar-material-islands-control-mixed",
         "taskbar-material-islands-control-unavailable",
+        "taskbar-material-islands-control-status",
         "taskbar-material-islands-notifications-many",
         "taskbar-material-islands-notifications-empty",
         "taskbar-material-islands-notifications-denied",
@@ -1071,6 +1080,18 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         openotch_platform::media::MediaSnapshot::empty()
     );
     assert!(!unavailable.settings_available);
+    assert!(unavailable.tray.network.reason.is_some());
+    assert_eq!(
+        mixed.tray.network,
+        openotch_platform::network::NetworkSnapshot::connected("Ethernet 2")
+    );
+    let status = build("taskbar-material-islands-control-status");
+    assert_eq!(
+        status.tray.network,
+        openotch_platform::network::NetworkSnapshot::not_connected()
+    );
+    assert_eq!(status.tray.system.snapshot.battery_percent, None);
+    assert_eq!(status.tray.system.snapshot.charging, Some(false));
 
     for name in [
         "taskbar-material-islands-notifications",

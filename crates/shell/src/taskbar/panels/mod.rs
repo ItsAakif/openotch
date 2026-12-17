@@ -68,6 +68,7 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
     if kind == FlyoutKind::QuickSettings {
         state.tray.request_media();
+        state.tray.request_network();
     }
     if kind == FlyoutKind::Notifications || kind == FlyoutKind::Calendar {
         state.centre_month = super::notification_centre::today_month(state.today_ymd);

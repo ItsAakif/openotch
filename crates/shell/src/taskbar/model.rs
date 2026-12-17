@@ -10,6 +10,7 @@ use std::sync::mpsc::Sender;
 use openotch_platform::audio::{AudioCommand, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::media::{Artwork, MediaCommand, MediaSnapshot};
+use openotch_platform::network::{EthernetState, NetworkCommand, NetworkSnapshot};
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationSnapshot,
 };
@@ -21,7 +22,7 @@ use openotch_platform::taskbar::{
 };
 use openotch_ui::rune::Pixels;
 
-use crate::system::SystemState;
+use crate::system::{SystemState, format_battery_status};
 
 mod fixtures;
 
@@ -567,6 +568,8 @@ pub struct BarTray {
     pub audio: AudioSnapshot,
     /// CPU, memory and battery sample.
     pub system: SystemState,
+    /// Ethernet adapter summary for the Quick Settings status strip.
+    pub network: NetworkSnapshot,
     /// Display brightness for the control centre.
     pub brightness: BrightnessSnapshot,
     /// Toast notification history and listener access.
@@ -592,6 +595,8 @@ pub struct BarTray {
     pub brightness_tx: Option<Sender<BrightnessCommand>>,
     /// Requests a media refresh or transport change.
     pub media_tx: Option<Sender<MediaCommand>>,
+    /// Requests an Ethernet summary refresh.
+    pub network_tx: Option<Sender<NetworkCommand>>,
     /// Requests a system power action.
     pub power_tx: Option<Sender<PowerAction>>,
     /// Whether this showing has already asked the workers once.
@@ -604,6 +609,7 @@ impl Default for BarTray {
             radios: RadioSnapshot::empty(),
             audio: AudioSnapshot::unavailable(),
             system: SystemState::default(),
+            network: NetworkSnapshot::empty(),
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             media: MediaSnapshot::empty(),
@@ -614,6 +620,7 @@ impl Default for BarTray {
             notifications_tx: None,
             brightness_tx: None,
             media_tx: None,
+            network_tx: None,
             power_tx: None,
             requested: false,
         }
@@ -657,6 +664,24 @@ impl BarTray {
             changed = true;
         }
         changed
+    }
+
+    /// Ask the network worker for one fresh Ethernet summary.
+    ///
+    /// Sends [`NetworkCommand::Refresh`] only when a worker channel exists. With
+    /// no worker attached it changes nothing; a stopped worker replaces the
+    /// summary with the honest unavailable reason and reports that change.
+    pub fn request_network(&mut self) -> bool {
+        let Some(tx) = &self.network_tx else {
+            return false;
+        };
+        if tx.send(NetworkCommand::Refresh).is_err() {
+            let next = NetworkSnapshot::unavailable_reason("The network worker has stopped");
+            let changed = self.network != next;
+            self.network = next;
+            return changed;
+        }
+        false
     }
 
     /// Ask the media worker for one fresh snapshot.
@@ -802,6 +827,45 @@ impl BarTray {
         } else {
             format!("Volume {} percent", self.audio.volume_percent)
         }
+    }
+
+    /// The Ethernet status value for the Quick Settings strip.
+    ///
+    /// Connected adapters read `Connected`; `Not connected` is only reported
+    /// when Windows answered the adapter list. An unavailable read shows its
+    /// human-readable reason instead, or `Unavailable` when none was given.
+    #[must_use]
+    pub fn ethernet_label(&self) -> String {
+        match &self.network.ethernet {
+            EthernetState::Connected { .. } => String::from("Connected"),
+            EthernetState::NotConnected => String::from("Not connected"),
+            EthernetState::Unavailable => self
+                .network
+                .reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|reason| !reason.is_empty())
+                .map_or_else(|| String::from("Unavailable"), str::to_owned),
+        }
+    }
+
+    /// The connected Ethernet adapter's name, when one is connected.
+    #[must_use]
+    pub fn ethernet_adapter(&self) -> Option<&str> {
+        match &self.network.ethernet {
+            EthernetState::Connected { name } if !name.trim().is_empty() => Some(name.trim()),
+            _ => None,
+        }
+    }
+
+    /// The battery value for the Quick Settings strip.
+    ///
+    /// Percent on AC power reads `87% - Plugged in`; other states reuse the
+    /// system formatter and distinguish no battery from an unreadable charge.
+    #[must_use]
+    pub fn battery_status_label(&self) -> String {
+        let snapshot = &self.system.snapshot;
+        format_battery_status(snapshot.battery_percent, snapshot.charging)
     }
 
     /// The battery tray label, including the charging suffix.

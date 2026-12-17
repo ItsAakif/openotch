@@ -77,6 +77,11 @@ pub(super) fn control_unavailable(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlUnavailable, Theme::Material);
 }
 
+/// Quick Settings with Ethernet not connected and no battery reported.
+pub(super) fn control_status(state: &mut BarState) {
+    islands_scene(state, IslandsScene::ControlStatus, Theme::Material);
+}
+
 /// The combined centre scrolled to its six-notification list.
 pub(super) fn notifications_many(state: &mut BarState) {
     islands_scene(state, IslandsScene::NotificationsMany, Theme::Material);

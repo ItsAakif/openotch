@@ -428,14 +428,9 @@ where
                     on_set(s, next);
                 }
             });
-        slot = match style {
-            SliderStyle::Step => slot,
-            SliderStyle::Drag => {
-                slot.on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
-                    drag_key(s, event, percent, &on_key_set)
-                })
-            }
-        };
+        slot = slot.on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
+            drag_key(s, event, percent, &on_key_set)
+        });
     }
     slot.child(visual)
 }

@@ -509,7 +509,7 @@ fn haze_control_is_460_with_step_sliders_tiles_and_status() {
     let detail_style = detail.text_style.expect("tile detail style");
     assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
     assert_eq!(detail.text_color, Some(tokens::TEXT_SECONDARY));
-    assert_eq!(element(&rt, "control-battery").rect[3], 40.0);
+    assert_eq!(element(&rt, "control-status-strip").rect[3], 40.0);
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
     let art = element(&rt, "control-media-art");
@@ -776,13 +776,14 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-control-media",
         "taskbar-haze-islands-control-mixed",
         "taskbar-haze-islands-control-unavailable",
+        "taskbar-haze-islands-control-status",
         "taskbar-haze-islands-notifications",
         "taskbar-haze-islands-calendar",
         "taskbar-haze-islands-notifications-many",
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 72);
+    assert_eq!(spec.scenes.len(), 75);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),
@@ -836,6 +837,10 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     assert!(mixed.tray.audio.muted);
     assert_eq!(mixed.tray.system.snapshot.battery_percent, Some(31));
     assert!(mixed.settings_available);
+    assert_eq!(
+        mixed.tray.network,
+        openotch_platform::network::NetworkSnapshot::connected("Ethernet 2")
+    );
     let unavailable = build("taskbar-haze-islands-control-unavailable");
     assert_eq!(unavailable.tray.radios.wifi, None);
     assert_eq!(
@@ -843,6 +848,14 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         openotch_platform::media::MediaSnapshot::empty()
     );
     assert!(!unavailable.settings_available);
+    assert!(unavailable.tray.network.reason.is_some());
+    let status = build("taskbar-haze-islands-control-status");
+    assert_eq!(
+        status.tray.network,
+        openotch_platform::network::NetworkSnapshot::not_connected()
+    );
+    assert_eq!(status.tray.system.snapshot.battery_percent, None);
+    assert_eq!(status.tray.system.snapshot.charging, Some(false));
 
     for name in [
         "taskbar-haze-islands-notifications",

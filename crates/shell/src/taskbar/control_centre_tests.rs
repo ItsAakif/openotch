@@ -93,13 +93,30 @@ fn ios_control_is_380_by_452_with_measured_sections() {
     assert!((bluetooth.rect[0] + bluetooth.rect[2] - right).abs() <= 0.5);
     assert!((wifi.rect[1] - (panel[1] + inset)).abs() <= 0.5);
 
-    let battery = element(&rt, "control-battery");
-    assert_eq!((battery.rect[3], battery.radius), (40.0, 16.0));
-    assert!((battery.rect[1] - (wifi.rect[1] + wifi.rect[3]) - 8.0).abs() <= 0.5);
+    let strip = element(&rt, "control-status-strip");
+    assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
+    assert_eq!(strip.fill, tokens::BAR_GLASS_RAISED);
+    assert!((strip.rect[1] - (wifi.rect[1] + wifi.rect[3]) - 8.0).abs() <= 0.5);
+    assert!((strip.rect[0] - left).abs() <= 0.5);
+    assert!((strip.rect[2] - content_width).abs() <= 0.5);
+    assert_eq!(
+        strip.label.as_deref(),
+        Some("Ethernet: Connected; Battery: 87% - Plugged in")
+    );
+    let ethernet = element(&rt, "control-status-ethernet");
+    let battery = element(&rt, "control-status-battery");
+    assert_eq!(ethernet.role, "group");
+    assert_eq!(battery.role, "group");
+    assert_eq!(ethernet.label.as_deref(), Some("Ethernet: Connected"));
+    assert_eq!(battery.label.as_deref(), Some("Battery: 87% - Plugged in"));
+    let pad = ios.quick.status_strip_padding;
+    assert!((ethernet.rect[0] - (left + pad)).abs() <= 0.5);
+    assert!(ethernet.rect[0] + ethernet.rect[2] <= battery.rect[0]);
+    assert!((battery.rect[0] + battery.rect[2] - (right - pad)).abs() <= 0.5);
 
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
-    assert!((media.rect[1] - (battery.rect[1] + battery.rect[3]) - 8.0).abs() <= 0.5);
+    assert!((media.rect[1] - (strip.rect[1] + strip.rect[3]) - 8.0).abs() <= 0.5);
     let art = element(&rt, "control-media-art");
     assert_eq!((art.rect[2], art.rect[3]), (48.0, 48.0));
     assert_eq!(art.radius, 8.0);
@@ -303,4 +320,163 @@ fn status_gear_is_enabled_only_with_a_settings_opener_and_escape_closes() {
     rt.frame(0.0);
     send_key(&mut rt, Key::Escape);
     assert!(!rt.state.flyout.is_open());
+}
+
+#[test]
+fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(true);
+    state
+        .tray
+        .apply_media(super::model::BarTray::fixture_media_with_art());
+    let (radio_tx, radio_rx) = mpsc::channel();
+    let (audio_tx, audio_rx) = mpsc::channel();
+    let (media_tx, media_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    state.tray.audio_tx = Some(audio_tx);
+    state.tray.media_tx = Some(media_tx);
+    let mut rt = open_control(state);
+
+    for (key, expected) in [
+        (
+            "control-wifi",
+            openotch_platform::radios::RadioCommand::Set {
+                wifi: true,
+                on: false,
+            },
+        ),
+        (
+            "control-toggle-wifi",
+            openotch_platform::radios::RadioCommand::Set {
+                wifi: true,
+                on: false,
+            },
+        ),
+        (
+            "control-toggle-bluetooth",
+            openotch_platform::radios::RadioCommand::Set {
+                wifi: false,
+                on: false,
+            },
+        ),
+    ] {
+        rt.update(|_, tx| tx.focus_when_shown(key, false));
+        rt.frame(0.0);
+        send_key(&mut rt, Key::Text(String::from(" ")));
+        assert_eq!(
+            radio_rx.try_recv(),
+            Ok(expected),
+            "keyboard activates {key}"
+        );
+    }
+    rt.update(|_, tx| tx.focus_when_shown("control-toggle-mute", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::ToggleMute));
+
+    for (key, expected) in [
+        (
+            "control-media-prev",
+            openotch_platform::media::MediaCommand::Previous,
+        ),
+        (
+            "control-media-play",
+            openotch_platform::media::MediaCommand::TogglePlayPause,
+        ),
+        (
+            "control-media-next",
+            openotch_platform::media::MediaCommand::Next,
+        ),
+    ] {
+        rt.update(|_, tx| tx.focus_when_shown(key, false));
+        rt.frame(0.0);
+        send_key(&mut rt, Key::Text(String::from(" ")));
+        assert_eq!(
+            media_rx.try_recv(),
+            Ok(expected),
+            "keyboard activates {key}"
+        );
+    }
+    assert!(radio_rx.try_recv().is_err());
+    assert!(audio_rx.try_recv().is_err());
+}
+
+#[test]
+fn unavailable_or_stopped_channels_never_fake_success() {
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(true);
+    state
+        .tray
+        .apply_media(super::model::BarTray::fixture_media_with_art());
+    let before_audio = state.tray.audio.clone();
+    let mut rt = open_control(state);
+    for key in [
+        "control-wifi",
+        "control-toggle-wifi",
+        "control-toggle-bluetooth",
+        "control-toggle-mute",
+        "control-volume-up",
+        "control-brightness-down",
+        "control-media-next",
+    ] {
+        press(&mut rt, key);
+        assert!(
+            rt.state.notice.is_some(),
+            "{key} reports the missing channel"
+        );
+    }
+    assert_eq!(rt.state.tray.radios.wifi, Some(true));
+    assert_eq!(rt.state.tray.radios.bluetooth, Some(true));
+    assert_eq!(rt.state.tray.audio, before_audio);
+    assert_eq!(
+        rt.state.tray.media.title, "Headless Fixture",
+        "no worker never invents transport success"
+    );
+
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(true);
+    state
+        .tray
+        .apply_media(super::model::BarTray::fixture_media_with_art());
+    let (radio_tx, radio_rx) = mpsc::channel();
+    let (audio_tx, audio_rx) = mpsc::channel();
+    let (media_tx, media_rx) = mpsc::channel();
+    let (bright_tx, bright_rx) = mpsc::channel();
+    drop(radio_rx);
+    drop(audio_rx);
+    drop(media_rx);
+    drop(bright_rx);
+    state.tray.radios_tx = Some(radio_tx);
+    state.tray.audio_tx = Some(audio_tx);
+    state.tray.media_tx = Some(media_tx);
+    state.tray.brightness_tx = Some(bright_tx);
+    let mut rt = open_control(state);
+    press(&mut rt, "control-wifi");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The radio worker has stopped")
+    );
+    press(&mut rt, "control-toggle-mute");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The audio worker has stopped")
+    );
+    press(&mut rt, "control-brightness-up");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The brightness worker has stopped")
+    );
+    press(&mut rt, "control-media-play");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The media worker has stopped")
+    );
+    assert_eq!(
+        rt.state.tray.media,
+        openotch_platform::media::MediaSnapshot::empty()
+    );
+    assert!(rt.state.tray.media_art.is_none());
 }

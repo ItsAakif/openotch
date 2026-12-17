@@ -7,7 +7,7 @@
 //! colour, size and gap is read from PanelTokens, BarTokens or the shared icon
 //! catalogue.
 
-use openotch_ui::rune::{El, col, el};
+use openotch_ui::rune::{El, ScrollSpec, col, el};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::BarState;
@@ -16,6 +16,7 @@ use super::panels::PanelRoom;
 mod footer;
 mod media;
 mod sliders;
+mod status;
 mod tiles;
 mod toggles;
 
@@ -66,9 +67,13 @@ fn stacked_height(panel: &PanelTokens) -> f32 {
         if toggles_shown(panel) {
             add(quick.toggle_rows);
         }
-        add(quick.battery_row);
+        if status::shown(panel) {
+            add(quick.status_strip_h);
+        }
     } else {
-        add(quick.battery_row);
+        if status::shown(panel) {
+            add(quick.status_strip_h);
+        }
         add(panel.media.card_h);
         add(quick.slider_row);
         add(quick.slider_row);
@@ -94,7 +99,12 @@ pub(super) fn stacked(
     panel_width: f32,
 ) -> El {
     let quick = &panel.quick;
-    let mut body = col().w_full().h_full().gap(quick.row_gap);
+    let mut body = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(quick.row_gap)
+        .scroll(ScrollSpec::default());
     if quick.header > 0.0 {
         body = body.child(el().w_full().h(quick.header));
     }
@@ -113,12 +123,12 @@ pub(super) fn stacked(
         if toggles_shown(panel) {
             body = body.child(toggles::toggles(state, bar, panel));
         }
-        if quick.battery_row > 0.0 {
-            body = body.child(footer::battery_gear_row(state, bar, panel));
+        if status::shown(panel) {
+            body = body.child(status::status_strip(state, bar, panel));
         }
     } else {
-        if quick.battery_row > 0.0 {
-            body = body.child(footer::battery_row(state, bar, panel));
+        if status::shown(panel) {
+            body = body.child(status::status_strip(state, bar, panel));
         }
         if panel.media.card_h > 0.0 {
             body = body.child(media::media_card(state, bar, panel));

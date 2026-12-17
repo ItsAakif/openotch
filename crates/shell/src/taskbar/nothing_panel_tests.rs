@@ -448,19 +448,20 @@ fn nothing_control_opens_380_by_416_with_shared_media_sliders_and_toggles() {
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (64.0, 16.0));
     assert_eq!(element(&rt, "control-media-art").rect[2], 40.0);
-    let battery = element(&rt, "control-battery");
-    assert_eq!(battery.rect[3], 40.0);
+    let strip = element(&rt, "control-status-strip");
+    assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
+    let battery_cell = element(&rt, "control-status-battery");
     let battery_icon = rt
         .elements()
         .into_iter()
         .find(|element| {
             element.role == "icon"
-                && element.rect[0] >= battery.rect[0]
-                && element.rect[0] + element.rect[2] <= battery.rect[0] + battery.rect[2]
-                && element.rect[1] >= battery.rect[1]
-                && element.rect[1] + element.rect[3] <= battery.rect[1] + battery.rect[3]
+                && element.rect[0] >= battery_cell.rect[0]
+                && element.rect[0] + element.rect[2] <= battery_cell.rect[0] + battery_cell.rect[2]
+                && element.rect[1] >= battery_cell.rect[1]
+                && element.rect[1] + element.rect[3] <= battery_cell.rect[1] + battery_cell.rect[3]
         })
-        .expect("battery row icon");
+        .expect("battery readout icon");
     assert_eq!(battery_icon.text_color, Some(tokens::NOTHING_TEXT));
     assert_eq!(element(&rt, "control-volume-slider").rect[3], 48.0);
     assert_eq!(element(&rt, "control-brightness-slider").rect[3], 48.0);

@@ -9,7 +9,7 @@
 
 use openotch_platform::media::MediaCommand;
 use openotch_ui::icons;
-use openotch_ui::rune::{El, SurfaceFit, col, el, icon, row, text};
+use openotch_ui::rune::{Drag, El, Key, KeyEvent, Phase, SurfaceFit, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
@@ -85,7 +85,8 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
                 )
             });
     }
-    info = info.child(progress(bar, panel, fraction));
+    let seekable = !empty && media.duration_secs > 0;
+    info = info.child(progress(bar, panel, fraction, seekable));
     row()
         .w_full()
         .h(card.card_h)
@@ -217,7 +218,11 @@ fn media_button(
 }
 
 /// The token progress line: slider fill over the slider track at pos / dur.
-fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32) -> El {
+///
+/// A seekable track is a slider target: a horizontal drag positions the seek
+/// in basis points; Left/Right step the current position by five percent. An
+/// empty or zero-duration track keeps the static line with no hit or focus.
+fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32, seekable: bool) -> El {
     let height = panel.media.progress;
     let mut track = row()
         .w_full()
@@ -238,7 +243,58 @@ fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32) -> El {
     if fraction < 1.0 {
         track = track.child(el().h(height).grow(1.0 - fraction));
     }
+    if seekable {
+        let current = fraction.clamp(0.0, 1.0);
+        track = track
+            .hit()
+            .focusable(true)
+            .role("slider")
+            .label_static("Playback position")
+            .help("Seek")
+            .on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
+                seek_key(s, event, current)
+            })
+            .on_drag(|s: &mut BarState, drag: &mut Drag, _tx: &mut Tx| {
+                if matches!(drag.phase, Phase::Up) && !drag.cancelled() {
+                    let fraction = if drag.w.is_finite() && drag.w > 0.0 {
+                        (drag.x / drag.w).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    send_media(
+                        s,
+                        MediaCommand::SeekTo {
+                            fraction_bp: basis_points(fraction),
+                        },
+                    );
+                }
+            });
+    }
     track
+}
+
+/// Convert a clamped `0.0..=1.0` fraction to the seek command's basis points.
+fn basis_points(fraction: f32) -> u16 {
+    if !fraction.is_finite() {
+        return 0;
+    }
+    (fraction.clamp(0.0, 1.0) * 10_000.0).round() as u16
+}
+
+/// Step a seek by five percent on Left/Down or Right/Up.
+fn seek_key(state: &mut BarState, event: &KeyEvent, fraction: f32) -> bool {
+    let next = match event.key {
+        Key::Left | Key::Down => (fraction - 0.05).clamp(0.0, 1.0),
+        Key::Right | Key::Up => (fraction + 0.05).clamp(0.0, 1.0),
+        _ => return false,
+    };
+    send_media(
+        state,
+        MediaCommand::SeekTo {
+            fraction_bp: basis_points(next),
+        },
+    );
+    true
 }
 
 /// Forward one transport command and report an honest failure notice.

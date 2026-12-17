@@ -83,6 +83,18 @@ fn stacked_token_capabilities_match_the_four_themes() {
     assert_eq!(haze.quick.tile_on_fill, Some(tokens::HAZE_TEAL));
     assert_eq!(haze.quick.tile_on_ink, Some(tokens::TEXT_PRIMARY));
     assert_eq!(haze.quick.battery_radius, 16.0);
+    assert_eq!(
+        haze.quick.status_strip_h,
+        tokens::HAZE_PANEL_QS_STATUS_STRIP_H
+    );
+    assert!(haze.quick.status_strip);
+    assert_eq!(haze.quick.status_strip_radius, 16.0);
+    assert_eq!(haze.quick.status_strip_padding, 12.0);
+    assert_eq!(haze.quick.status_strip_gap, 8.0);
+    assert_eq!(
+        haze.quick.status_strip_glyph,
+        tokens::HAZE_PANEL_QS_TILE_GLYPH
+    );
 }
 
 #[test]
@@ -171,6 +183,7 @@ fn material_stacked_grid_drag_sliders_and_combined_row() {
     assert!(rt.find("control-toggles").is_none());
     assert!(rt.find("control-toggle-wifi").is_none());
     assert!(rt.find("control-status").is_none());
+    assert_eq!(element(&rt, "control-status-strip").rect[3], 48.0);
 
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (64.0, 12.0));
@@ -214,14 +227,20 @@ fn material_stacked_grid_drag_sliders_and_combined_row() {
     assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
     assert_eq!(handle.fill, tokens::MATERIAL_PRIMARY);
 
-    let battery = element(&rt, "control-battery");
-    assert_eq!(battery.rect[3], 48.0);
-    assert_gap(&brightness, &battery, 12.0);
+    let strip = element(&rt, "control-status-strip");
+    assert_eq!((strip.rect[3], strip.radius), (48.0, 0.0));
+    assert_eq!(strip.fill, tokens::TRANSPARENT);
+    assert_gap(&brightness, &strip, 12.0);
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
     assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
     assert!(!gear.focusable);
-    assert!((gear.rect[0] + gear.rect[2] - (battery.rect[0] + battery.rect[2])).abs() <= 0.6);
+    assert!((gear.rect[0] + gear.rect[2] - (strip.rect[0] + strip.rect[2])).abs() <= 0.6);
+    assert!(
+        gear.rect[0]
+            >= element(&rt, "control-status-battery").rect[0]
+                + element(&rt, "control-status-battery").rect[2]
+    );
 
     rt.update(|_, tx| tx.focus_when_shown("control-volume-track", false));
     rt.frame(0.0);
@@ -317,13 +336,13 @@ fn nothing_stacked_uses_gap10_drag_sliders_and_nine_toggles() {
         "bare tiles paint no circle"
     );
 
-    let battery = element(&rt, "control-battery");
+    let strip = element(&rt, "control-status-strip");
     let media = element(&rt, "control-media");
     let volume = element(&rt, "control-volume-slider");
     let brightness = element(&rt, "control-brightness-slider");
     let toggles = element(&rt, "control-toggles");
     let status = element(&rt, "control-status");
-    assert_eq!(battery.rect[3], 40.0);
+    assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
     assert_eq!((media.rect[3], media.radius), (64.0, 16.0));
     let art = element(&rt, "control-media-art");
     assert_eq!((art.rect[2], art.rect[3]), (40.0, 40.0));
@@ -340,8 +359,8 @@ fn nothing_stacked_uses_gap10_drag_sliders_and_nine_toggles() {
     assert_eq!(brightness.rect[3], 48.0);
     assert_eq!(toggles.rect[3], 36.0);
     assert_eq!(status.rect[3], 32.0);
-    assert_gap(&wifi, &battery, 10.0);
-    assert_gap(&battery, &media, 10.0);
+    assert_gap(&wifi, &strip, 10.0);
+    assert_gap(&strip, &media, 10.0);
     assert_gap(&media, &volume, 10.0);
     assert_gap(&volume, &brightness, 10.0);
     assert_gap(&brightness, &toggles, 10.0);
@@ -423,9 +442,10 @@ fn haze_stacked_460_uses_step_sliders_and_teal_on_fill() {
         "the on tile and the on toggle circle both use HAZE_TEAL"
     );
 
-    let battery = element(&rt, "control-battery");
+    let strip = element(&rt, "control-status-strip");
     let media = element(&rt, "control-media");
-    assert_eq!((battery.rect[3], battery.radius), (40.0, 16.0));
+    assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
+    assert_eq!(strip.fill, tokens::HAZE_RAISED);
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
     let art = element(&rt, "control-media-art");
     assert_eq!((art.rect[2], art.rect[3], art.radius), (48.0, 48.0, 8.0));
@@ -433,8 +453,8 @@ fn haze_stacked_460_uses_step_sliders_and_teal_on_fill() {
     let brightness = element(&rt, "control-brightness-slider");
     assert_eq!(volume.rect[3], 68.0);
     assert_eq!(brightness.rect[3], 68.0);
-    assert_gap(&wifi, &battery, 8.0);
-    assert_gap(&battery, &media, 8.0);
+    assert_gap(&wifi, &strip, 8.0);
+    assert_gap(&strip, &media, 8.0);
     assert_gap(&media, &volume, 8.0);
     assert_gap(&volume, &brightness, 8.0);
     assert_gap(&brightness, &toggles, 8.0);
@@ -455,4 +475,120 @@ fn haze_stacked_460_uses_step_sliders_and_teal_on_fill() {
     assert_eq!(handle.border_color, Some(tokens::SURFACE_BASE));
     assert!(rt.state.notice.is_none());
     assert!(radio_rx.try_recv().is_err());
+}
+
+#[test]
+fn step_and_drag_sliders_emit_commands_on_keyboard_and_drag() {
+    // iOS uses Step sliders: Left/Right on the focused track still adjusts.
+    let mut state = themed(Theme::Ios, tokens::ACCENT_CYAN);
+    let (audio_tx, audio_rx) = mpsc::channel();
+    let (bright_tx, bright_rx) = mpsc::channel();
+    state.tray.audio_tx = Some(audio_tx);
+    state.tray.brightness_tx = Some(bright_tx);
+    let mut rt = open_control(state);
+    rt.update(|_, tx| tx.focus_when_shown("control-volume-track", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Right);
+    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::SetPercent(67)));
+    send_key(&mut rt, Key::Left);
+    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::SetPercent(57)));
+    rt.update(|_, tx| tx.focus_when_shown("control-brightness-track", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Right);
+    assert_eq!(bright_rx.try_recv(), Ok(BrightnessCommand::SetPercent(79)));
+    send_key(&mut rt, Key::Left);
+    assert_eq!(bright_rx.try_recv(), Ok(BrightnessCommand::SetPercent(69)));
+
+    // Dragging either Step track lands near the pointer and sends absolute values.
+    for key in ["control-volume-track", "control-brightness-track"] {
+        let track = element(&rt, key).rect;
+        let y = track[1] + track[3] / 2.0;
+        rt.pointer_down(track[0] + track[2] * 0.2, y);
+        rt.frame(0.0);
+        rt.pointer_move(track[0] + track[2] * 0.8, y);
+        rt.frame(0.0);
+        rt.pointer_up(track[0] + track[2] * 0.8, y);
+        rt.frame(0.0);
+        let mut sent = Vec::new();
+        if key == "control-volume-track" {
+            while let Ok(command) = audio_rx.try_recv() {
+                if let AudioCommand::SetPercent(percent) = command {
+                    sent.push(percent);
+                }
+            }
+        } else {
+            while let Ok(command) = bright_rx.try_recv() {
+                if let BrightnessCommand::SetPercent(percent) = command {
+                    sent.push(percent);
+                }
+            }
+        }
+        let last = sent
+            .pop()
+            .unwrap_or_else(|| panic!("{key} drag sent a command"));
+        assert!(
+            (70..=90).contains(&last),
+            "{key} landed at {last}% ({sent:?})"
+        );
+    }
+
+    // Material uses Drag sliders: the same pointer path sends absolute values.
+    let mut state = themed(Theme::Material, tokens::ACCENT_CYAN);
+    let (audio_tx, audio_rx) = mpsc::channel();
+    let (bright_tx, bright_rx) = mpsc::channel();
+    state.tray.audio_tx = Some(audio_tx);
+    state.tray.brightness_tx = Some(bright_tx);
+    let mut rt = open_control(state);
+    for key in ["control-volume-track", "control-brightness-track"] {
+        let track = element(&rt, key).rect;
+        let y = track[1] + track[3] / 2.0;
+        rt.pointer_down(track[0] + track[2] * 0.25, y);
+        rt.frame(0.0);
+        rt.pointer_move(track[0] + track[2] * 0.75, y);
+        rt.frame(0.0);
+        rt.pointer_up(track[0] + track[2] * 0.75, y);
+        rt.frame(0.0);
+        let mut sent = Vec::new();
+        if key == "control-volume-track" {
+            while let Ok(command) = audio_rx.try_recv() {
+                if let AudioCommand::SetPercent(percent) = command {
+                    sent.push(percent);
+                }
+            }
+        } else {
+            while let Ok(command) = bright_rx.try_recv() {
+                if let BrightnessCommand::SetPercent(percent) = command {
+                    sent.push(percent);
+                }
+            }
+        }
+        let last = sent
+            .pop()
+            .unwrap_or_else(|| panic!("{key} drag sent a command"));
+        assert!(
+            (65..=90).contains(&last),
+            "{key} landed at {last}% ({sent:?})"
+        );
+    }
+}
+
+#[test]
+fn unavailable_slider_tracks_take_no_drag_and_send_nothing() {
+    let mut state = themed(Theme::Ios, tokens::ACCENT_CYAN);
+    state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
+    state.tray.brightness = openotch_platform::brightness::BrightnessSnapshot::unsupported();
+    let (audio_tx, audio_rx) = mpsc::channel();
+    let (bright_tx, bright_rx) = mpsc::channel();
+    state.tray.audio_tx = Some(audio_tx);
+    state.tray.brightness_tx = Some(bright_tx);
+    let mut rt = open_control(state);
+    for key in ["control-volume-track", "control-brightness-track"] {
+        let track = element(&rt, key).rect;
+        assert!(!element(&rt, key).focusable);
+        rt.pointer_down(track[0] + track[2] * 0.5, track[1] + track[3] / 2.0);
+        rt.pointer_up(track[0] + track[2] * 0.5, track[1] + track[3] / 2.0);
+        rt.frame(0.0);
+    }
+    assert!(audio_rx.try_recv().is_err());
+    assert!(bright_rx.try_recv().is_err());
 }

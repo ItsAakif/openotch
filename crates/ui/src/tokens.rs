@@ -1773,6 +1773,20 @@ pub const HAZE_PANEL_QS_TOGGLE_CIRCLE: f32 = 32.0;
 pub const HAZE_PANEL_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// Height of the Haze quick-settings status row: 28 pt.
 pub const HAZE_PANEL_QS_STATUS_ROW: f32 = 28.0;
+/// The Haze quick-settings status strip height: the 40 pt battery row.
+pub const HAZE_PANEL_QS_STATUS_STRIP_H: f32 = HAZE_PANEL_QS_BATTERY_H;
+/// The Haze status strip corner radius.
+pub const HAZE_PANEL_QS_STATUS_STRIP_RADIUS: f32 = HAZE_PANEL_QS_TILE_RADIUS;
+/// Horizontal padding inside the Haze status strip.
+pub const HAZE_PANEL_QS_STATUS_STRIP_PADDING: f32 = HAZE_PANEL_QS_TILE_PADDING;
+/// Gap between the Haze Ethernet and battery readouts.
+pub const HAZE_PANEL_QS_STATUS_GAP: f32 = HAZE_PANEL_GAP;
+/// Gap between a Haze status readout glyph and its text column.
+pub const HAZE_PANEL_QS_STATUS_ICON_GAP: f32 = HAZE_PANEL_GAP;
+/// Haze status strip caption type.
+pub const HAZE_PANEL_QS_STATUS_LABEL_TEXT: TextStyle = HAZE_CAPTION_TEXT;
+/// Haze status strip value type.
+pub const HAZE_PANEL_QS_STATUS_VALUE_TEXT: TextStyle = HAZE_PANEL_LABEL_TEXT;
 /// Haze quick-settings row stack: padding, seven rows and six 8 pt gaps.
 pub const HAZE_PANEL_QS_ROW_STACK: f32 = HAZE_PANEL_PADDING * 2.0
     + HAZE_PANEL_QS_TILE_H
@@ -2272,6 +2286,20 @@ pub const NOTHING_QS_TOGGLE_COUNT: usize = 9;
 /// Width of one Nothing quick-toggle slot: the 348 pt inner row over 9.
 pub const NOTHING_QS_TOGGLE_SLOT: f32 =
     (NOTHING_QS_WIDTH - NOTHING_PANEL_PADDING * 2.0) / NOTHING_QS_TOGGLE_COUNT as f32;
+/// The Nothing quick-settings status strip height: the 40 pt battery row.
+pub const NOTHING_QS_STATUS_STRIP_H: f32 = NOTHING_QS_BATTERY_H;
+/// The Nothing status strip corner radius.
+pub const NOTHING_QS_STATUS_STRIP_RADIUS: f32 = NOTHING_RADIUS;
+/// The Nothing status strip horizontal padding; zero stays flush.
+pub const NOTHING_QS_STATUS_STRIP_PADDING: f32 = 0.0;
+/// Gap between the Nothing Ethernet and battery readouts.
+pub const NOTHING_QS_STATUS_GAP: f32 = NOTHING_QS_GAP;
+/// Gap between a Nothing status readout glyph and its text column.
+pub const NOTHING_QS_STATUS_ICON_GAP: f32 = NOTHING_PANEL_GAP;
+/// Nothing status strip caption type.
+pub const NOTHING_QS_STATUS_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono().lh(12.0);
+/// Nothing status strip value type.
+pub const NOTHING_QS_STATUS_VALUE_TEXT: TextStyle = NOTHING_LABEL_TEXT;
 /// Height of the Nothing quick-settings status row: 32 DIP.
 pub const NOTHING_QS_STATUS_H: f32 = 32.0;
 /// Inner padding of a Nothing connectivity tile: 12 DIP.
@@ -3068,6 +3096,20 @@ pub const BAR_QS_TOGGLE_CIRCLE: f32 = 32.0;
 pub const BAR_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// The iOS quick-settings status row height: 28 pt.
 pub const BAR_QS_STATUS_ROW: f32 = 28.0;
+/// The iOS quick-settings Ethernet/battery status strip height: 40 pt.
+pub const BAR_QS_STATUS_STRIP_HEIGHT: f32 = BAR_QS_BATTERY_HEIGHT;
+/// The iOS status strip corner radius: the 16 pt quick-tile radius.
+pub const BAR_QS_STATUS_STRIP_RADIUS: f32 = BAR_QS_TILE_RADIUS;
+/// Horizontal padding inside the iOS status strip.
+pub const BAR_QS_STATUS_STRIP_PADDING: f32 = BAR_PANEL_GAP + BAR_LABEL_GAP;
+/// Gap between the Ethernet and battery status readouts.
+pub const BAR_QS_STATUS_STRIP_GAP: f32 = BAR_PANEL_GAP;
+/// Gap between a status readout's glyph and its two-line text column.
+pub const BAR_QS_STATUS_ICON_GAP: f32 = BAR_PANEL_GAP;
+/// Caption type in the iOS status strip: `Ethernet` and `Battery`.
+pub const BAR_QS_STATUS_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0).lh(14.0);
+/// Value type in the iOS status strip.
+pub const BAR_QS_STATUS_VALUE_TEXT: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 /// Volume below this percent shows the VOLUME_DOWN slider glyph.
 pub const BAR_QS_VOLUME_LOW_BELOW: u8 = 50;
 /// Calendar month-header height: 24 pt.
@@ -3457,6 +3499,22 @@ pub const M3E_SLIDER_TRACK: f32 = 4.0;
 pub const M3E_SLIDER_HANDLE: f32 = 20.0;
 /// The gap between the slider track and its value label.
 pub const M3E_SLIDER_GAP: f32 = 8.0;
+/// The Material quick-settings status strip height: the 48 pt battery row.
+pub const M3E_QS_STATUS_STRIP_H: f32 = M3E_BATTERY_ROW;
+/// The Material status strip corner radius; zero keeps the flat flush row.
+pub const M3E_QS_STATUS_STRIP_RADIUS: f32 = 0.0;
+/// The Material status strip horizontal padding; zero stays flush.
+pub const M3E_QS_STATUS_STRIP_PADDING: f32 = 0.0;
+/// Gap between the Material Ethernet and battery readouts.
+pub const M3E_QS_STATUS_GAP: f32 = M3E_TITLE_GAP;
+/// Gap between a Material status readout glyph and its text column.
+pub const M3E_QS_STATUS_ICON_GAP: f32 = M3E_TITLE_GAP;
+/// Glyph size in the Material status strip; 20 pt leaves both readouts room.
+pub const M3E_QS_STATUS_GLYPH: f32 = 20.0;
+/// Material status strip caption type.
+pub const M3E_QS_STATUS_LABEL_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.5);
+/// Material status strip value type; 12 pt fits the two-cell row beside the gear.
+pub const M3E_QS_STATUS_VALUE_TEXT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 /// The battery row's height.
 pub const M3E_BATTERY_ROW: f32 = 48.0;
 /// The control centre's power footer row.
@@ -4117,6 +4175,22 @@ mod tests {
         close(BAR_QS_TOGGLE_CIRCLE, 32.0, "iOS toggle circle");
         close(BAR_QS_TOGGLE_GLYPH, 18.0, "iOS toggle glyph");
         close(BAR_QS_STATUS_ROW, 28.0, "iOS status row");
+        close(BAR_QS_STATUS_STRIP_HEIGHT, 40.0, "iOS status strip");
+        close(BAR_QS_STATUS_STRIP_RADIUS, 16.0, "iOS status strip radius");
+        close(
+            BAR_QS_STATUS_STRIP_PADDING,
+            10.0,
+            "iOS status strip padding",
+        );
+        close(BAR_QS_STATUS_STRIP_GAP, 8.0, "iOS status strip gap");
+        close(BAR_QS_STATUS_ICON_GAP, 8.0, "iOS status icon gap");
+        close(BAR_QS_STATUS_LABEL_TEXT.size, 10.0, "iOS status caption");
+        close(BAR_QS_STATUS_VALUE_TEXT.size, 12.0, "iOS status value");
+        close(
+            BAR_QS_STATUS_VALUE_TEXT.weight,
+            600.0,
+            "iOS status value weight",
+        );
         assert_eq!(BAR_QS_VOLUME_LOW_BELOW, 50);
         close(BAR_CENTRE_WIDTH, 380.0, "iOS centre width");
         close(BAR_CENTRE_FOOTER, 32.0, "iOS centre footer");
@@ -4241,6 +4315,22 @@ mod tests {
             )
         };
         close(M3E_QS_HEIGHT, 412.0, "Material quick settings");
+        close(M3E_QS_STATUS_STRIP_H, 48.0, "Material status strip");
+        close(
+            M3E_QS_STATUS_STRIP_RADIUS,
+            0.0,
+            "Material status strip radius",
+        );
+        close(M3E_QS_STATUS_STRIP_PADDING, 0.0, "Material status padding");
+        close(M3E_QS_STATUS_GAP, 8.0, "Material status gap");
+        close(M3E_QS_STATUS_ICON_GAP, 8.0, "Material status icon gap");
+        close(M3E_QS_STATUS_GLYPH, 20.0, "Material status glyph");
+        close(
+            M3E_QS_STATUS_LABEL_TEXT.size,
+            11.0,
+            "Material status caption",
+        );
+        close(M3E_QS_STATUS_VALUE_TEXT.size, 12.0, "Material status value");
         const {
             assert!(
                 M3E_QS_HEIGHT <= M3E_PANEL_ROOM,
@@ -4407,6 +4497,13 @@ mod tests {
             "quick settings height",
         );
         assert_eq!(NOTHING_QS_H, 416.0);
+        assert_eq!(NOTHING_QS_STATUS_STRIP_H, 40.0);
+        assert_eq!(NOTHING_QS_STATUS_STRIP_RADIUS, 16.0);
+        assert_eq!(NOTHING_QS_STATUS_STRIP_PADDING, 0.0);
+        assert_eq!(NOTHING_QS_STATUS_GAP, 10.0);
+        assert_eq!(NOTHING_QS_STATUS_ICON_GAP, 8.0);
+        assert_eq!(NOTHING_QS_STATUS_LABEL_TEXT.size, 9.0);
+        assert_eq!(NOTHING_QS_STATUS_VALUE_TEXT.size, 10.0);
         assert_eq!(NOTHING_QS_TILE_W, 170.0);
         assert_eq!(NOTHING_QS_GAP, 10.0);
         const {
@@ -4589,6 +4686,13 @@ mod tests {
 
         // Quick settings: padding + seven rows + six gaps = 460 <= 472 room.
         close(HAZE_PANEL_QS_ROW_STACK, 460.0, "Haze quick-settings stack");
+        assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_H, 40.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_RADIUS, 16.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_PADDING, 12.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_GAP, 8.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_ICON_GAP, 8.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_LABEL_TEXT.size, 11.0);
+        assert_eq!(HAZE_PANEL_QS_STATUS_VALUE_TEXT.size, 13.0);
         assert_eq!(HAZE_PANEL_QS_HEIGHT, 460.0);
         assert_eq!(HAZE_PANEL_QS_ROW_STACK, HAZE_PANEL_QS_HEIGHT);
         assert_eq!(HAZE_PANEL_ROOM, 472.0);

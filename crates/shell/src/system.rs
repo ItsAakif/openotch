@@ -80,9 +80,47 @@ fn format_battery(percent: Option<u8>, charging: Option<bool>) -> String {
     }
 }
 
+/// Format the battery charge and AC state for the Quick Settings status strip.
+///
+/// Percent on AC power reads `87% - Plugged in`; other percent states reuse
+/// [`format_battery`], and an unreadable charge with no AC answer reads
+/// `Battery unavailable` instead of claiming there is no battery.
+pub(crate) fn format_battery_status(percent: Option<u8>, charging: Option<bool>) -> String {
+    match (percent, charging) {
+        (Some(percent), Some(true)) => format!("{percent}% - Plugged in"),
+        (Some(percent), flag) => format_battery(Some(percent), flag),
+        (None, Some(true)) => format_battery(None, Some(true)),
+        (None, Some(false)) => format_battery(None, Some(false)),
+        (None, None) => String::from("Battery unavailable"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_formats_every_state() {
+        assert_eq!(format_battery(Some(87), Some(true)), "87% charging");
+        assert_eq!(format_battery(Some(87), Some(false)), "87%");
+        assert_eq!(format_battery(Some(87), None), "87%");
+        assert_eq!(format_battery(None, Some(true)), "Plugged in");
+        assert_eq!(format_battery(None, Some(false)), "No battery");
+        assert_eq!(format_battery(None, None), "No battery");
+    }
+
+    #[test]
+    fn status_battery_formats_plugged_percent_and_unavailable() {
+        assert_eq!(
+            format_battery_status(Some(100), Some(true)),
+            "100% - Plugged in"
+        );
+        assert_eq!(format_battery_status(Some(31), Some(false)), "31%");
+        assert_eq!(format_battery_status(Some(31), None), "31%");
+        assert_eq!(format_battery_status(None, Some(true)), "Plugged in");
+        assert_eq!(format_battery_status(None, Some(false)), "No battery");
+        assert_eq!(format_battery_status(None, None), "Battery unavailable");
+    }
 
     #[test]
     fn default_is_zero_and_unknown_until_sampled() {
@@ -100,16 +138,6 @@ mod tests {
         assert_eq!(format_memory(0, 0), "0.0 / 0.0 GB");
         assert_eq!(format_memory(8 * gib, 16 * gib), "8.0 / 16.0 GB");
         assert_eq!(format_memory(gib / 2, 16 * gib), "0.5 / 16.0 GB");
-    }
-
-    #[test]
-    fn battery_formats_every_state() {
-        assert_eq!(format_battery(Some(87), Some(true)), "87% charging");
-        assert_eq!(format_battery(Some(87), Some(false)), "87%");
-        assert_eq!(format_battery(Some(87), None), "87%");
-        assert_eq!(format_battery(None, Some(true)), "Plugged in");
-        assert_eq!(format_battery(None, Some(false)), "No battery");
-        assert_eq!(format_battery(None, None), "No battery");
     }
 
     #[test]

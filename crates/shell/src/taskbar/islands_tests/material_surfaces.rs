@@ -631,8 +631,19 @@ fn material_control_centre_status_rows_are_honest() {
     state.tray.system.snapshot.battery_percent = None;
     state.tray.system.snapshot.charging = None;
     let rt = runtime(state);
-    assert_eq!(element(&rt, "control-battery").rect[3], 48.0);
-    assert_eq!(font(&rt, "Unavailable").0, tokens::M3E_LABEL_LARGE.size);
+    assert_eq!(element(&rt, "control-status-strip").rect[3], 48.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Battery unavailable"))
+    );
+    assert_eq!(
+        font(&rt, "Battery unavailable"),
+        (
+            tokens::M3E_QS_STATUS_VALUE_TEXT.size,
+            tokens::M3E_QS_STATUS_VALUE_TEXT.weight
+        )
+    );
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
     assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));

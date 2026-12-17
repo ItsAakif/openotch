@@ -338,6 +338,7 @@ impl BarTray {
                 },
                 ..SystemState::default()
             },
+            network: openotch_platform::network::NetworkSnapshot::connected("Ethernet"),
             notifications: NotificationSnapshot {
                 access: NotificationAccess::Allowed,
                 items: vec![

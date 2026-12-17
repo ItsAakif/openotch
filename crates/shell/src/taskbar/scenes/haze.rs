@@ -106,6 +106,11 @@ pub(super) fn control_unavailable(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlUnavailable, Theme::Haze);
 }
 
+/// Quick Settings with Ethernet not connected and no battery reported.
+pub(super) fn control_status(state: &mut BarState) {
+    islands_scene(state, IslandsScene::ControlStatus, Theme::Haze);
+}
+
 /// The combined centre opened from the bell with two notifications and Clear all.
 pub(super) fn notifications(state: &mut BarState) {
     islands_scene(state, IslandsScene::Notifications, Theme::Haze);
