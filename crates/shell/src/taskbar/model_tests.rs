@@ -299,3 +299,155 @@ fn request_wifi_sends_refresh_and_reports_a_stopped_worker() {
     );
     assert!(!tray.request_wifi(), "the same stopped state changes once");
 }
+
+#[test]
+fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() {
+    use openotch_platform::bluetooth::{BluetoothDevice, BluetoothSnapshot};
+
+    use super::model::{
+        BLUETOOTH_DEVICE_MAX_CHARS, BLUETOOTH_TILE_MAX_CHARS, BarTray, bluetooth_battery_label,
+        bluetooth_device_accessible_label, bluetooth_device_battery_label, bluetooth_device_label,
+        bluetooth_device_state_label, truncate_wifi_label,
+    };
+
+    let mut tray = BarTray::fixture();
+    assert_eq!(tray.bluetooth, BarTray::fixture_bluetooth());
+    assert_eq!(tray.bluetooth_tile_label(), "Rockerz 650 Pro");
+    assert_eq!(tray.bluetooth_tile_detail(), "Connected");
+    assert_eq!(
+        tray.bluetooth_tile_accessible_label(),
+        "Bluetooth: Rockerz 650 Pro, connected"
+    );
+    assert!(tray.bluetooth_available());
+    let connected = tray.bluetooth_connected_device().expect("connected device");
+    assert_eq!(connected.name, "Rockerz 650 Pro");
+    assert_eq!(connected.battery_percent, Some(20));
+
+    assert_eq!(bluetooth_battery_label(Some(20)), Some(String::from("20%")));
+    assert_eq!(bluetooth_battery_label(None), None);
+    assert_eq!(
+        bluetooth_battery_label(Some(140)),
+        Some(String::from("100%"))
+    );
+
+    let devices = BarTray::fixture_bluetooth().devices;
+    assert_eq!(bluetooth_device_label(&devices[0]), "Rockerz 650 Pro");
+    assert_eq!(bluetooth_device_state_label(&devices[0]), "Connected");
+    assert_eq!(
+        bluetooth_device_battery_label(&devices[0]),
+        Some(String::from("20%"))
+    );
+    assert_eq!(
+        bluetooth_device_accessible_label(&devices[0]),
+        "Rockerz 650 Pro: Connected, battery 20%"
+    );
+    assert_eq!(bluetooth_device_label(&devices[1]), "Travel Mouse");
+    assert_eq!(bluetooth_device_state_label(&devices[1]), "Paired");
+    assert_eq!(
+        bluetooth_device_battery_label(&devices[1]),
+        None,
+        "a missing battery shows no percentage"
+    );
+    assert_eq!(
+        bluetooth_device_accessible_label(&devices[1]),
+        "Travel Mouse: Paired",
+        "no battery word when Windows reports none"
+    );
+    let unnamed = BluetoothDevice {
+        id: String::from("bt-unknown"),
+        name: String::from("  "),
+        connected: false,
+        paired: true,
+        battery_percent: None,
+    };
+    assert_eq!(bluetooth_device_label(&unnamed), "Unknown device");
+    let unpaired = BluetoothDevice {
+        paired: false,
+        ..unnamed.clone()
+    };
+    assert_eq!(bluetooth_device_state_label(&unpaired), "Not paired");
+
+    tray.bluetooth.devices[0].name = String::from("A Very Long Bluetooth Headset Name Pro");
+    let label = tray.bluetooth_tile_label();
+    assert_eq!(label.chars().count(), BLUETOOTH_TILE_MAX_CHARS);
+    assert!(label.ends_with("..."), "overlong name truncates: {label}");
+    assert_eq!(
+        bluetooth_device_label(&tray.bluetooth.devices[0])
+            .chars()
+            .count(),
+        BLUETOOTH_DEVICE_MAX_CHARS
+    );
+    assert_eq!(
+        truncate_wifi_label("12345678901234567", 16),
+        "1234567890123..."
+    );
+
+    tray.radios.bluetooth = Some(false);
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    assert_eq!(tray.bluetooth_tile_detail(), "Off");
+    assert_eq!(tray.bluetooth_tile_accessible_label(), "Bluetooth: off");
+    assert!(
+        tray.bluetooth_connected_device().is_none(),
+        "radio off hides the stale connected device"
+    );
+
+    tray.radios.bluetooth = Some(true);
+    tray.bluetooth = BarTray::fixture_bluetooth_empty();
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    assert_eq!(tray.bluetooth_tile_detail(), "On");
+    assert_eq!(tray.bluetooth_tile_accessible_label(), "Bluetooth: on");
+    assert_eq!(tray.bluetooth.devices.len(), 0);
+
+    tray.bluetooth = BluetoothSnapshot::empty();
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    assert_eq!(tray.bluetooth_tile_detail(), "Unavailable");
+    assert_eq!(
+        tray.bluetooth_tile_accessible_label(),
+        "Bluetooth: unavailable"
+    );
+    assert!(
+        tray.bluetooth_available(),
+        "radio state keeps the page reachable"
+    );
+
+    tray.radios.bluetooth = None;
+    tray.bluetooth = BluetoothSnapshot::unavailable("Access denied by Windows");
+    assert!(!tray.bluetooth_available());
+    assert_eq!(tray.bluetooth_tile_detail(), "Unavailable");
+    assert_eq!(
+        tray.bluetooth_tile_accessible_label(),
+        "Bluetooth: unavailable"
+    );
+}
+
+#[test]
+fn request_bluetooth_sends_refresh_and_reports_a_stopped_worker() {
+    use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
+
+    let mut tray = BarTray::default();
+    assert!(
+        !tray.request_bluetooth(),
+        "no worker attached changes nothing"
+    );
+    assert_eq!(tray.bluetooth, BluetoothSnapshot::empty());
+
+    let (tx, rx) = mpsc::channel();
+    tray.bluetooth_tx = Some(tx);
+    assert!(!tray.request_bluetooth());
+    assert_eq!(rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(rx.try_recv().is_err());
+
+    let (tx, rx) = mpsc::channel();
+    tray.bluetooth_tx = Some(tx);
+    drop(rx);
+    tray.bluetooth = BarTray::fixture_bluetooth();
+    assert!(tray.request_bluetooth());
+    assert_eq!(
+        tray.bluetooth,
+        BluetoothSnapshot::unavailable("The Bluetooth worker has stopped")
+    );
+    assert!(
+        !tray.request_bluetooth(),
+        "the same stopped state changes once"
+    );
+}

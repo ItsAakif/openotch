@@ -3,6 +3,7 @@
 use std::sync::mpsc;
 
 use openotch_platform::audio::AudioCommand;
+use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_ui::rune::Key;
@@ -168,7 +169,7 @@ fn ios_control_is_380_by_452_with_measured_sections() {
 }
 
 #[test]
-fn wifi_tile_opens_page_and_bluetooth_tile_still_toggles() {
+fn wifi_and_bluetooth_tiles_open_their_pages_with_one_refresh() {
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
@@ -185,16 +186,10 @@ fn wifi_tile_opens_page_and_bluetooth_tile_still_toggles() {
     assert!(has_text(&rt, "Connected"));
     assert_eq!(
         element(&rt, "control-bluetooth").label.as_deref(),
-        Some("Bluetooth: turn on")
+        Some("Bluetooth: off")
     );
-    press(&mut rt, "control-bluetooth");
-    assert_eq!(
-        radio_rx.try_recv(),
-        Ok(RadioCommand::Set {
-            wifi: false,
-            on: true
-        })
-    );
+    assert!(has_text(&rt, "Bluetooth"));
+    assert!(has_text(&rt, "Off"));
     press(&mut rt, "control-wifi");
     assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
@@ -205,13 +200,41 @@ fn wifi_tile_opens_page_and_bluetooth_tile_still_toggles() {
     );
 
     let mut state = islands();
+    state.tray.radios.bluetooth = Some(true);
+    let (radio_tx, radio_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
+    let mut rt = open_control(state);
+    assert_eq!(
+        element(&rt, "control-bluetooth").label.as_deref(),
+        Some("Bluetooth: Rockerz 650 Pro, connected")
+    );
+    assert!(has_text(&rt, "Rockerz 650 Pro"));
+    press(&mut rt, "control-bluetooth");
+    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
+    assert!(rt.state.flyout.is_open());
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(
+        bluetooth_rx.try_recv().is_err(),
+        "one refresh on Bluetooth page open"
+    );
+    assert!(
+        radio_rx.try_recv().is_err(),
+        "the Bluetooth tile no longer toggles the radio"
+    );
+
+    let mut state = islands();
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
     state.tray.wifi = WifiSnapshot::unavailable("Access denied by Windows");
+    state.tray.bluetooth = BluetoothSnapshot::unavailable("Access denied by Windows");
     let (radio_tx, radio_rx) = mpsc::channel();
     let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
     state.tray.wifi_tx = Some(wifi_tx);
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
     let mut rt = open_control(state);
     let ios = PanelTokens::ios();
     let wifi = element(&rt, "control-wifi");
@@ -227,14 +250,16 @@ fn wifi_tile_opens_page_and_bluetooth_tile_still_toggles() {
         text_element(&rt, "Wi-Fi").text_color,
         Some(tokens::BAR_QS_DISABLED_INK)
     );
-    assert_eq!(
-        element(&rt, "control-bluetooth").label.as_deref(),
-        Some("Bluetooth: unavailable")
-    );
+    let bluetooth = element(&rt, "control-bluetooth");
+    assert_eq!(bluetooth.fill, tokens::BAR_QS_DISABLED_FILL);
+    assert_eq!(bluetooth.label.as_deref(), Some("Bluetooth: unavailable"));
+    assert!(!bluetooth.focusable);
     press(&mut rt, "control-wifi");
     press(&mut rt, "control-bluetooth");
     assert!(
-        radio_rx.try_recv().is_err() && wifi_rx.try_recv().is_err(),
+        radio_rx.try_recv().is_err()
+            && wifi_rx.try_recv().is_err()
+            && bluetooth_rx.try_recv().is_err(),
         "unavailable tiles never send commands"
     );
     assert_eq!(rt.state.quick_page, super::QuickPage::Root);
@@ -354,10 +379,12 @@ fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
         .apply_media(super::model::BarTray::fixture_media_with_art());
     let (radio_tx, radio_rx) = mpsc::channel();
     let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
     let (audio_tx, audio_rx) = mpsc::channel();
     let (media_tx, media_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
     state.tray.wifi_tx = Some(wifi_tx);
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
     state.tray.audio_tx = Some(audio_tx);
     state.tray.media_tx = Some(media_tx);
     let mut rt = open_control(state);
@@ -377,14 +404,22 @@ fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
     });
     rt.frame(0.0);
 
+    rt.update(|_, tx| tx.focus_when_shown("control-bluetooth", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(
+        radio_rx.try_recv().is_err(),
+        "keyboard Bluetooth tile opens the page instead of toggling"
+    );
+    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
+    rt.update(|state, _| {
+        state.quick_page = super::QuickPage::Root;
+        state.bluetooth_focus = None;
+    });
+    rt.frame(0.0);
+
     for (key, expected) in [
-        (
-            "control-bluetooth",
-            openotch_platform::radios::RadioCommand::Set {
-                wifi: false,
-                on: false,
-            },
-        ),
         (
             "control-toggle-wifi",
             openotch_platform::radios::RadioCommand::Set {
@@ -479,6 +514,14 @@ fn unavailable_or_stopped_channels_never_fake_success() {
         Some("Wi-Fi control is unavailable in this run")
     );
     assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
+
+    let mut rt = open_control(islands());
+    press(&mut rt, "control-bluetooth");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Bluetooth control is unavailable in this run")
+    );
+    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
 
     let mut state = islands();
     state.tray.radios.wifi = Some(true);

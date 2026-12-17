@@ -26,6 +26,9 @@ const ACCOUNT_SETTINGS_URI: &str = "ms-settings:yourinfo";
 /// The Settings URI that opens the Windows Wi-Fi page.
 const WIFI_SETTINGS_URI: &str = "ms-settings:network-wifi";
 
+/// The Settings URI that opens the Windows Bluetooth page.
+const BLUETOOTH_SETTINGS_URI: &str = "ms-settings:bluetooth";
+
 /// Delay after Win+S before typed text is injected, in milliseconds.
 const SEARCH_SETTLE_MS: u64 = 800;
 
@@ -126,6 +129,19 @@ pub fn open_wifi_settings() -> Result<(), TaskbarError> {
     run_open_wifi_settings(&mut backend)
 }
 
+/// Open Windows Settings' Bluetooth page (`ms-settings:bluetooth`) on a worker.
+///
+/// The call runs through the same ShellExecute helper the account and Wi-Fi
+/// pages use, so it never blocks or touches the UI thread.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the Shell open.
+pub fn open_bluetooth_settings() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_bluetooth_settings(&mut backend)
+}
+
 /// Open the signed-in user's profile folder in File Explorer on a worker.
 ///
 /// The profile path comes from the Shell known-folder API; a failed lookup is
@@ -181,6 +197,13 @@ fn run_open_account_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(),
 fn run_open_wifi_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
     backend
         .open_uri(WIFI_SETTINGS_URI)
+        .map_err(TaskbarError::unavailable)
+}
+
+/// Open the Bluetooth settings URI through one backend.
+fn run_open_bluetooth_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
+    backend
+        .open_uri(BLUETOOTH_SETTINGS_URI)
         .map_err(TaskbarError::unavailable)
 }
 
@@ -342,15 +365,29 @@ mod tests {
         };
         assert!(run_open_account_settings(&mut fake).is_ok());
         assert!(run_open_wifi_settings(&mut fake).is_ok());
+        assert!(run_open_bluetooth_settings(&mut fake).is_ok());
         assert!(run_open_personal_folder(&mut fake).is_ok());
         assert_eq!(
             fake.opened,
             vec![
                 FakeOpen::Uri(String::from("ms-settings:yourinfo")),
                 FakeOpen::Uri(String::from("ms-settings:network-wifi")),
+                FakeOpen::Uri(String::from("ms-settings:bluetooth")),
                 FakeOpen::Path(PathBuf::from(r"C:\Profiles\Example")),
             ]
         );
+    }
+
+    #[test]
+    fn bluetooth_settings_reports_shell_refusal() {
+        let mut fake = FakeShellBackend {
+            profile: Ok(PathBuf::from(r"C:\Profiles\Example")),
+            fail_open: Some(String::from("ShellExecute returned code 2")),
+            opened: Vec::new(),
+        };
+        let error = run_open_bluetooth_settings(&mut fake).expect_err("the open must fail");
+        assert_eq!(error.to_string(), "ShellExecute returned code 2");
+        assert!(fake.opened.is_empty());
     }
 
     #[test]

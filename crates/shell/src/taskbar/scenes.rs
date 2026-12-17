@@ -188,6 +188,12 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control-wifi-unavailable", |state| {
                 islands_scene(state, IslandsScene::ControlWifiUnavailable, Theme::Ios)
             }),
+            ("taskbar-islands-control-bluetooth", |state| {
+                islands_scene(state, IslandsScene::ControlBluetooth, Theme::Ios)
+            }),
+            ("taskbar-islands-control-bluetooth-unavailable", |state| {
+                islands_scene(state, IslandsScene::ControlBluetoothUnavailable, Theme::Ios)
+            }),
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
@@ -294,6 +300,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 material::control_wifi,
             ),
             (
+                "taskbar-material-islands-control-bluetooth",
+                material::control_bluetooth,
+            ),
+            (
                 "taskbar-material-islands-notifications-many",
                 material::notifications_many,
             ),
@@ -341,6 +351,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ),
             ("taskbar-haze-islands-control-status", haze::control_status),
             ("taskbar-haze-islands-control-wifi", haze::control_wifi),
+            (
+                "taskbar-haze-islands-control-bluetooth",
+                haze::control_bluetooth,
+            ),
             ("taskbar-haze-islands-notifications", haze::notifications),
             ("taskbar-haze-islands-calendar", haze::calendar),
             (
@@ -422,6 +436,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-control-wifi", |state| {
                 nthing_scene(state, NthingScene::ControlWifi)
             }),
+            ("taskbar-nothing-control-bluetooth", |state| {
+                nthing_scene(state, NthingScene::ControlBluetooth)
+            }),
             ("taskbar-nothing-notifications", |state| {
                 nthing_scene(state, NthingScene::Notifications)
             }),
@@ -481,6 +498,8 @@ enum IslandsScene {
     ControlStatus,
     ControlWifi,
     ControlWifiUnavailable,
+    ControlBluetooth,
+    ControlBluetoothUnavailable,
     Notifications,
     NotificationsMany,
     NotificationsEmpty,
@@ -610,6 +629,8 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
             state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
+            state.tray.bluetooth =
+                BarTray::fixture_bluetooth_unavailable("Access denied by Windows");
             state.tray.audio = AudioSnapshot::unavailable();
             state.tray.brightness = BrightnessSnapshot::unsupported();
             state.tray.system.snapshot.battery_percent = None;
@@ -635,6 +656,20 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
             state.quick_page = QuickPage::Wifi;
             state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlBluetooth => {
+            state.tray.bluetooth = BarTray::fixture_bluetooth();
+            state.quick_page = QuickPage::Bluetooth;
+            state.bluetooth_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlBluetoothUnavailable => {
+            state.tray.radios.bluetooth = Some(true);
+            state.tray.bluetooth =
+                BarTray::fixture_bluetooth_unavailable("Access denied by Windows");
+            state.quick_page = QuickPage::Bluetooth;
+            state.bluetooth_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
         IslandsScene::Notifications => {
@@ -749,6 +784,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.start_focus = None;
     state.quick_page = QuickPage::Root;
     state.wifi_focus = None;
+    state.bluetooth_focus = None;
     state.set_search_text("");
 }
 
@@ -1002,6 +1038,7 @@ mod tests {
             "taskbar-material-islands-control-unavailable",
             "taskbar-material-islands-control-status",
             "taskbar-material-islands-control-wifi",
+            "taskbar-material-islands-control-bluetooth",
             "taskbar-material-islands-notifications-many",
             "taskbar-material-islands-notifications-empty",
             "taskbar-material-islands-notifications-denied",
@@ -1011,8 +1048,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            79,
-            "the island spec carries the 27 iOS, 26 Material and 26 Haze scenes"
+            83,
+            "the island spec carries the 29 iOS, 27 Material and 27 Haze scenes"
         );
     }
 
@@ -1246,6 +1283,38 @@ mod tests {
                 .is_some_and(|reason| reason.contains("Access denied"))
         );
         assert!(matches!(denied.flyout, FlyoutState::QuickSettings { .. }));
+
+        let bluetooth = build("taskbar-islands-control-bluetooth");
+        assert_eq!(bluetooth.quick_page, QuickPage::Bluetooth);
+        assert_eq!(bluetooth.tray.bluetooth, BarTray::fixture_bluetooth());
+        assert_eq!(bluetooth.tray.bluetooth.devices.len(), 2);
+        assert!(bluetooth.tray.bluetooth.devices[0].connected);
+        assert_eq!(bluetooth.tray.bluetooth.devices[0].name, "Rockerz 650 Pro");
+        assert_eq!(
+            bluetooth.tray.bluetooth.devices[0].battery_percent,
+            Some(20)
+        );
+        assert!(!bluetooth.tray.bluetooth.devices[1].connected);
+        assert_eq!(bluetooth.tray.bluetooth.devices[1].battery_percent, None);
+        assert!(matches!(
+            bluetooth.flyout,
+            FlyoutState::QuickSettings { .. }
+        ));
+        let bluetooth_denied = build("taskbar-islands-control-bluetooth-unavailable");
+        assert_eq!(bluetooth_denied.quick_page, QuickPage::Bluetooth);
+        assert!(!bluetooth_denied.tray.bluetooth.available);
+        assert!(
+            bluetooth_denied
+                .tray
+                .bluetooth
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("Access denied"))
+        );
+        assert!(matches!(
+            bluetooth_denied.flyout,
+            FlyoutState::QuickSettings { .. }
+        ));
         for name in [
             "taskbar-islands-control",
             "taskbar-islands-control-media",
@@ -1254,6 +1323,8 @@ mod tests {
             "taskbar-islands-control-status",
             "taskbar-islands-control-wifi",
             "taskbar-islands-control-wifi-unavailable",
+            "taskbar-islands-control-bluetooth",
+            "taskbar-islands-control-bluetooth-unavailable",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }
@@ -1372,6 +1443,7 @@ mod tests {
                 "taskbar-nothing-control-unavailable",
                 "taskbar-nothing-control-status",
                 "taskbar-nothing-control-wifi",
+                "taskbar-nothing-control-bluetooth",
                 "taskbar-nothing-notifications",
                 "taskbar-nothing-calendar",
                 "taskbar-nothing-notifications-many",
@@ -1480,6 +1552,7 @@ mod tests {
             "taskbar-nothing-control-unavailable",
             "taskbar-nothing-control-status",
             "taskbar-nothing-control-wifi",
+            "taskbar-nothing-control-bluetooth",
         ] {
             assert!(matches!(
                 build(name).flyout,
@@ -1490,6 +1563,15 @@ mod tests {
         assert_eq!(wifi.quick_page, QuickPage::Wifi);
         assert_eq!(wifi.tray.wifi, BarTray::fixture_wifi());
         assert_eq!(wifi.tray.wifi.networks.len(), 4);
+        let bluetooth = build("taskbar-nothing-control-bluetooth");
+        assert_eq!(bluetooth.quick_page, QuickPage::Bluetooth);
+        assert_eq!(bluetooth.tray.bluetooth, BarTray::fixture_bluetooth());
+        assert_eq!(bluetooth.tray.bluetooth.devices.len(), 2);
+        assert_eq!(
+            bluetooth.tray.bluetooth.devices[0].battery_percent,
+            Some(20)
+        );
+        assert_eq!(bluetooth.tray.bluetooth.devices[1].battery_percent, None);
         let media = build("taskbar-nothing-control-media");
         assert!(media.tray.media.available);
         assert!(media.tray.media_art.is_some());

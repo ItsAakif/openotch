@@ -13,6 +13,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use super::BarState;
 use super::panels::PanelRoom;
 
+mod bluetooth;
 mod footer;
 mod media;
 mod sliders;
@@ -21,6 +22,7 @@ mod tiles;
 mod toggles;
 mod wifi;
 
+pub use bluetooth::BluetoothFocus;
 #[cfg(test)]
 pub(super) use sliders::drag_percent;
 pub use wifi::WifiFocus;
@@ -33,7 +35,7 @@ pub enum QuickPage {
     Root,
     /// The Wi-Fi device page.
     Wifi,
-    /// The Bluetooth device page (enabled by the Bluetooth slice).
+    /// The Bluetooth device page.
     Bluetooth,
 }
 
@@ -41,8 +43,8 @@ pub enum QuickPage {
 ///
 /// Every theme reads its own panel tokens and fits the height returned by
 /// [`panel_height`]. The root page paints the stacked quick-settings layout;
-/// the Wi-Fi page paints its header, radio toggle, connected card, network
-/// list and footer actions.
+/// the Wi-Fi and Bluetooth pages paint their header, radio toggle, device list
+/// and footer actions.
 pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32) -> El {
     let panel = state.tokens().panel();
     body(state, bar, &panel, panel_width)
@@ -55,7 +57,8 @@ pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32
 pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
     match state.quick_page {
         QuickPage::Wifi => wifi::page(state, bar, panel),
-        QuickPage::Root | QuickPage::Bluetooth => stacked(state, bar, panel, panel_width),
+        QuickPage::Bluetooth => bluetooth::page(state, bar, panel),
+        QuickPage::Root => stacked(state, bar, panel, panel_width),
     }
 }
 
@@ -65,14 +68,15 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel
 /// padding, optional header, tile rows, media, two sliders, optional toggles,
 /// battery and status rows. `combine_battery_gear` folds battery and gear
 /// into one row and drops the date status row. That gives iOS 452, Material
-/// 412, Nothing 416 and Haze 460 before the room clamp. The Wi-Fi page follows
-/// its own content height (header, toggle, card, list and actions) and scrolls
-/// its list when clamped. The result clamps to the room, never below the Start
-/// minimum.
+/// 412, Nothing 416 and Haze 460 before the room clamp. The Wi-Fi and Bluetooth
+/// pages follow their own content height (header, toggle, list and actions) and
+/// scroll their list when clamped. The result clamps to the room, never below
+/// the Start minimum.
 pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
     let natural = match state.quick_page {
         QuickPage::Wifi => wifi::page_height(state, panel),
-        QuickPage::Root | QuickPage::Bluetooth => stacked_height(panel),
+        QuickPage::Bluetooth => bluetooth::page_height(state, panel),
+        QuickPage::Root => stacked_height(panel),
     };
     natural.min(room.height.max(panel.start_min_height))
 }
@@ -84,7 +88,8 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
 pub(super) fn page_key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
     match state.quick_page {
         QuickPage::Wifi => wifi::key(state, key, tx),
-        QuickPage::Root | QuickPage::Bluetooth => false,
+        QuickPage::Bluetooth => bluetooth::key(state, key, tx),
+        QuickPage::Root => false,
     }
 }
 

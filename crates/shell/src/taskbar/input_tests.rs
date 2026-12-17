@@ -289,6 +289,32 @@ fn escape_returns_from_the_wifi_page_to_root_then_closes_quick_settings() {
 }
 
 #[test]
+fn escape_returns_from_the_bluetooth_page_to_root_then_closes_quick_settings() {
+    let mut state = ios_state();
+    let frame = super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+    state.quick_page = super::QuickPage::Bluetooth;
+    state.bluetooth_focus = Some(super::BluetoothFocus::Refresh);
+    let mut rt = runtime_sized(state);
+    rt.update(|_, tx| tx.focus_when_shown("bluetooth-back", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.quick_page, super::QuickPage::Root);
+    assert_eq!(rt.state.bluetooth_focus, None);
+    assert!(
+        rt.state.flyout.is_open(),
+        "the first Escape returns to the Quick Settings root"
+    );
+    rt.update(|_, tx| tx.focus_when_shown("control-bluetooth", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Escape);
+    assert!(
+        !rt.state.flyout.is_open(),
+        "the second Escape closes Quick Settings"
+    );
+}
+
+#[test]
 fn every_root_theme_has_one_escape_preview_path() {
     for (theme, islands) in [
         (Theme::Ios, true),
@@ -338,6 +364,7 @@ fn focus_loss_and_outside_click_dismiss_all_transients_without_release() {
         state.start_page = StartPage::All;
         state.quick_page = super::QuickPage::Wifi;
         state.wifi_focus = Some(super::WifiFocus::Refresh);
+        state.bluetooth_focus = Some(super::BluetoothFocus::Device(0));
         state.set_search_text("note");
         assert!(super::dismiss_transient(&mut state, reason));
         assert!(!state.flyout.is_open());
@@ -347,6 +374,7 @@ fn focus_loss_and_outside_click_dismiss_all_transients_without_release() {
         assert_eq!(state.start_page, StartPage::Home);
         assert_eq!(state.quick_page, super::QuickPage::Root);
         assert_eq!(state.wifi_focus, None);
+        assert_eq!(state.bluetooth_focus, None);
         assert_eq!(state.search_text, "");
         assert_eq!(state.search_edit.text, "");
         assert_eq!(state.panel_search_edit.text, "");

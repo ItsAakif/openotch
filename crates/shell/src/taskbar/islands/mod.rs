@@ -1279,6 +1279,24 @@ pub(super) fn request_wifi(state: &mut BarState, command: openotch_platform::wif
     }
 }
 
+/// Ask the Bluetooth worker to run one command.
+pub(super) fn request_bluetooth(
+    state: &mut BarState,
+    command: openotch_platform::bluetooth::BluetoothCommand,
+) {
+    match &state.tray.bluetooth_tx {
+        Some(tx) => {
+            if tx.send(command).is_err() {
+                state.tray.bluetooth = openotch_platform::bluetooth::BluetoothSnapshot::unavailable(
+                    "The Bluetooth worker has stopped",
+                );
+                state.notice = Some(String::from("The Bluetooth worker has stopped"));
+            }
+        }
+        None => state.notice = Some(String::from("Bluetooth control is unavailable in this run")),
+    }
+}
+
 /// Ask the audio worker to change the volume.
 pub(super) fn request_audio(state: &mut BarState, command: AudioCommand) {
     match &state.tray.audio_tx {

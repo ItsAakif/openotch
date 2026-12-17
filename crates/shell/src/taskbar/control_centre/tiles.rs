@@ -4,19 +4,19 @@
 //! Bluetooth tiles in one row, while a Grid layout fills every cell with the
 //! real radios plus honest disabled placeholders. Tile orientation and style
 //! pick the circle-beside, bare-beside or bare-above-centred anatomy; tile
-//! detail is optional. The Wi-Fi tile shows the connected SSID (or honest
-//! state) and opens the Wi-Fi device page; the radio toggle lives there. The
-//! Bluetooth tile remains a real radio toggle until the Bluetooth slice. An
-//! unavailable or placeholder tile never takes focus, hit or a command.
+//! detail is optional. The Wi-Fi tile shows the connected SSID, the Bluetooth
+//! tile shows the connected device name (or honest state), and pressing either
+//! opens its device page; the radio toggles live there. An unavailable or
+//! placeholder tile never takes focus, hit or a command.
 
-use openotch_platform::radios::RadioCommand;
+use openotch_platform::bluetooth::BluetoothCommand;
 use openotch_platform::wifi::WifiCommand;
 use openotch_ui::icons;
 use openotch_ui::rune::{Align, El, Icon, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens, QuickLayout, TileOrientation, TileStyle};
 use openotch_ui::tokens;
 
-use super::super::islands::{request_radio, request_wifi};
+use super::super::islands::{request_bluetooth, request_wifi};
 use super::super::{BarState, QuickPage};
 
 /// The placeholder tiles that fill a 3 x 2 grid after the two real radios.
@@ -40,8 +40,8 @@ const GRID_PLACEHOLDERS: [(&str, &str, &Icon); 4] = [
 enum TileAction {
     /// Open the Wi-Fi device page; the radio toggle lives there.
     OpenWifi,
-    /// Toggle one radio through the radio worker.
-    Radio(RadioCommand),
+    /// Open the Bluetooth device page; the radio toggle lives there.
+    OpenBluetooth,
     /// A placeholder or unavailable tile never acts.
     None,
 }
@@ -71,7 +71,8 @@ fn tile_line(
 ) -> El {
     let quick = &panel.quick;
     let bluetooth = state.tray.radios.bluetooth;
-    let bluetooth_on = bluetooth == Some(true);
+    let bluetooth_on = bluetooth == Some(true)
+        || (bluetooth != Some(false) && state.tray.bluetooth_connected_device().is_some());
     let mut line = row().w_full().gap(quick.tile_gap);
     for column in 0..columns {
         let index = row_index * columns + column;
@@ -91,36 +92,19 @@ fn tile_line(
                 state.tray.wifi_available(),
                 TileAction::OpenWifi,
             ),
-            1 => {
-                let detail = match bluetooth {
-                    Some(true) => "On",
-                    Some(false) => "Off",
-                    None => "Unavailable",
-                };
-                let action = if bluetooth.is_none() {
-                    "unavailable"
-                } else if bluetooth_on {
-                    "turn off"
-                } else {
-                    "turn on"
-                };
-                tile(
-                    bar,
-                    panel,
-                    "control-bluetooth",
-                    String::from("Bluetooth"),
-                    String::from(detail),
-                    format!("Bluetooth: {action}"),
-                    &icons::BLUETOOTH,
-                    &icons::BLUETOOTH_FILLED,
-                    bluetooth_on,
-                    bluetooth.is_some(),
-                    TileAction::Radio(RadioCommand::Set {
-                        wifi: false,
-                        on: !bluetooth_on,
-                    }),
-                )
-            }
+            1 => tile(
+                bar,
+                panel,
+                "control-bluetooth",
+                state.tray.bluetooth_tile_label(),
+                state.tray.bluetooth_tile_detail(),
+                state.tray.bluetooth_tile_accessible_label(),
+                &icons::BLUETOOTH,
+                &icons::BLUETOOTH_FILLED,
+                bluetooth_on,
+                state.tray.bluetooth_available(),
+                TileAction::OpenBluetooth,
+            ),
             _ if quick.layout == QuickLayout::Grid => {
                 if let Some((key, name, glyph)) = GRID_PLACEHOLDERS.get(index - 2) {
                     tile(
@@ -240,7 +224,17 @@ fn tile(
                     };
                     tx.focus_when_shown(focus_key, false);
                 }
-                TileAction::Radio(command) => request_radio(s, command),
+                TileAction::OpenBluetooth => {
+                    s.quick_page = QuickPage::Bluetooth;
+                    s.bluetooth_focus = None;
+                    request_bluetooth(s, BluetoothCommand::Refresh);
+                    let focus_key = if s.tray.radios.bluetooth.is_some() {
+                        "bluetooth-radio"
+                    } else {
+                        "bluetooth-back"
+                    };
+                    tx.focus_when_shown(focus_key, false);
+                }
                 TileAction::None => {}
             });
     } else {

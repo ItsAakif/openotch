@@ -18,7 +18,8 @@
 //! network worker summarizes Ethernet adapters through `GetAdaptersAddresses`
 //! on a worker thread; the Wi-Fi worker reads the WLAN connection, available
 //! networks and saved-profile connects through the Windows WLAN API on a
-//! worker thread; the
+//! worker thread; the Bluetooth device worker lists paired/connected Bluetooth
+//! devices through WinRT on a worker thread; the
 //! instance guard holds a named mutex for the life of the process; the startup
 //! helper writes or removes the current user's Run entry; the appbar controller
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
@@ -32,6 +33,7 @@
 pub mod accent;
 pub mod appbar;
 pub mod audio;
+pub mod bluetooth;
 pub mod brightness;
 pub mod calendar;
 pub mod clipboard;

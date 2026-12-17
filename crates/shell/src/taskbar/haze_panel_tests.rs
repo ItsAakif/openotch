@@ -779,13 +779,14 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-control-unavailable",
         "taskbar-haze-islands-control-status",
         "taskbar-haze-islands-control-wifi",
+        "taskbar-haze-islands-control-bluetooth",
         "taskbar-haze-islands-notifications",
         "taskbar-haze-islands-calendar",
         "taskbar-haze-islands-notifications-many",
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 79);
+    assert_eq!(spec.scenes.len(), 83);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

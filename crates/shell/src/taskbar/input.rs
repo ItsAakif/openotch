@@ -60,6 +60,9 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
     if state.wifi_focus.take().is_some() {
         changed = true;
     }
+    if state.bluetooth_focus.take().is_some() {
+        changed = true;
+    }
     if !state.search_text.is_empty()
         || !state.search_edit.text.is_empty()
         || !state.panel_search_edit.text.is_empty()
@@ -141,6 +144,7 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool 
     {
         state.quick_page = QuickPage::Root;
         state.wifi_focus = None;
+        state.bluetooth_focus = None;
         return true;
     }
     dismiss_transient(state, DismissReason::Action);

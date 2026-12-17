@@ -116,6 +116,11 @@ pub(super) fn control_wifi(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlWifi, Theme::Haze);
 }
 
+/// The Bluetooth page with a connected device at 20% and a paired device.
+pub(super) fn control_bluetooth(state: &mut BarState) {
+    islands_scene(state, IslandsScene::ControlBluetooth, Theme::Haze);
+}
+
 /// The combined centre opened from the bell with two notifications and Clear all.
 pub(super) fn notifications(state: &mut BarState) {
     islands_scene(state, IslandsScene::Notifications, Theme::Haze);

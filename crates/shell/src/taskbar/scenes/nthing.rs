@@ -34,6 +34,7 @@ pub(super) enum NthingScene {
     ControlUnavailable,
     ControlStatus,
     ControlWifi,
+    ControlBluetooth,
     Notifications,
     Calendar,
     NotificationsMany,
@@ -155,6 +156,8 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.tray.radios.wifi = None;
             state.tray.radios.bluetooth = None;
             state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
+            state.tray.bluetooth =
+                BarTray::fixture_bluetooth_unavailable("Access denied by Windows");
             state.tray.audio = AudioSnapshot::unavailable();
             state.tray.brightness = BrightnessSnapshot::unsupported();
             state.tray.system.snapshot.battery_percent = None;
@@ -173,6 +176,12 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.tray.wifi = BarTray::fixture_wifi();
             state.quick_page = QuickPage::Wifi;
             state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
+        }
+        NthingScene::ControlBluetooth => {
+            state.tray.bluetooth = BarTray::fixture_bluetooth();
+            state.quick_page = QuickPage::Bluetooth;
+            state.bluetooth_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));
         }
         NthingScene::Notifications => {

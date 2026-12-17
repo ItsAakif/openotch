@@ -68,13 +68,20 @@ windows-sys = { version = "0.61", features = [
 # Launch at login writes the current user's Run value through the registry
 # module. The brightness worker adds the WMI locator/service and method objects
 # plus `VARIANT` input parameters (Wmi + Ole) for the internal-panel fallback.
-# The notification worker adds the WinRT user notification listener, its app
+# The Bluetooth device worker enumerates paired devices through WinRT
+# `Devices.Enumeration.DeviceInformation` with the selector from
+# `Devices.Bluetooth.BluetoothDevice`, reading AEP connection properties
+# (`Devices_Bluetooth` + `Devices_Enumeration`; only new features for F4,
+# and the already enabled Foundation supplies `IReference<bool>`). The
+# notification worker adds the WinRT user notification listener, its app
 # metadata (`ApplicationModel`) and toast text bindings. The power worker adds
 # lock, suspend, exit-windows and shutdown-privilege APIs (Shutdown, Power,
 # Security and Threading).
 windows = { version = "0.62", features = [
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
     "ApplicationModel",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
     "Devices_Radios",
     "Foundation",
     "Win32_Devices_FunctionDiscovery",

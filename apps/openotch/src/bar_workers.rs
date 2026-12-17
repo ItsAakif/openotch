@@ -13,6 +13,9 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
 use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
+#[cfg(not(test))]
+use openotch_platform::bluetooth::BluetoothService;
+use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
 use openotch_platform::focus::FocusCommand;
 use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
@@ -56,6 +59,7 @@ pub(crate) struct BarWorkers {
     pub(crate) media_tx: Option<Sender<MediaCommand>>,
     pub(crate) network_tx: Option<Sender<NetworkCommand>>,
     pub(crate) wifi_tx: Option<Sender<WifiCommand>>,
+    pub(crate) bluetooth_tx: Option<Sender<BluetoothCommand>>,
     pub(crate) power_tx: Option<Sender<PowerAction>>,
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
 }
@@ -273,6 +277,31 @@ impl BarWorkers {
                 |state: &mut bar::BarState, snapshot: WifiSnapshot| state.tray.wifi = snapshot,
             );
         }
+        // Unit tests install fake Bluetooth channels on primary surfaces, so
+        // the live WinRT Bluetooth worker never spawns from the test binary.
+        #[cfg(not(test))]
+        let (bluetooth_tx, bluetooth_rx) = match BluetoothService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar Bluetooth worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (bluetooth_tx, bluetooth_rx): (
+            Option<Sender<BluetoothCommand>>,
+            Option<Receiver<BluetoothSnapshot>>,
+        ) = (None, None);
+        if let Some(snapshots) = bluetooth_rx {
+            spawn_tray_fanout(
+                "openotch-bar-bluetooth",
+                snapshots,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, snapshot: BluetoothSnapshot| {
+                    state.tray.bluetooth = snapshot;
+                },
+            );
+        }
         // Unit tests install fake focus channels on surfaces, so the live
         // focus worker and its bridge never start from the test binary.
         #[cfg(not(test))]
@@ -293,6 +322,7 @@ impl BarWorkers {
             media_tx,
             network_tx,
             wifi_tx,
+            bluetooth_tx,
             power_tx,
             focus_tx,
         }
@@ -440,6 +470,8 @@ trait ShellBackend: Send {
     fn open_account_settings(&mut self) -> Result<(), String>;
     /// Open Windows Settings' Wi-Fi page.
     fn open_wifi_settings(&mut self) -> Result<(), String>;
+    /// Open Windows Settings' Bluetooth page.
+    fn open_bluetooth_settings(&mut self) -> Result<(), String>;
     /// Open the user's profile folder in Explorer.
     fn open_personal_folder(&mut self) -> Result<(), String>;
 }
@@ -503,6 +535,10 @@ impl ShellBackend for RealShellBackend {
         taskbar::open_wifi_settings().map_err(|error| error.to_string())
     }
 
+    fn open_bluetooth_settings(&mut self) -> Result<(), String> {
+        taskbar::open_bluetooth_settings().map_err(|error| error.to_string())
+    }
+
     fn open_personal_folder(&mut self) -> Result<(), String> {
         taskbar::open_personal_folder().map_err(|error| error.to_string())
     }
@@ -550,6 +586,7 @@ fn dispatch<B: ShellBackend>(
         bar::ShellAction::ShowDesktop => backend.show_desktop(),
         bar::ShellAction::AccountSettings => backend.open_account_settings(),
         bar::ShellAction::WifiSettings => backend.open_wifi_settings(),
+        bar::ShellAction::BluetoothSettings => backend.open_bluetooth_settings(),
         bar::ShellAction::PersonalFolder => backend.open_personal_folder(),
     };
     if let Err(error) = result {
@@ -595,6 +632,7 @@ mod tests {
         ShowDesktop,
         AccountSettings,
         WifiSettings,
+        BluetoothSettings,
         PersonalFolder,
     }
 
@@ -652,6 +690,10 @@ mod tests {
             self.record(Recorded::WifiSettings)
         }
 
+        fn open_bluetooth_settings(&mut self) -> Result<(), String> {
+            self.record(Recorded::BluetoothSettings)
+        }
+
         fn open_personal_folder(&mut self) -> Result<(), String> {
             self.record(Recorded::PersonalFolder)
         }
@@ -677,9 +719,11 @@ mod tests {
         };
         dispatch(bar::ShellAction::AccountSettings, &surfaces, &mut backend);
         dispatch(bar::ShellAction::WifiSettings, &surfaces, &mut backend);
+        dispatch(bar::ShellAction::BluetoothSettings, &surfaces, &mut backend);
         dispatch(bar::ShellAction::PersonalFolder, &surfaces, &mut backend);
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::AccountSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::WifiSettings));
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::BluetoothSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::PersonalFolder));
         assert!(seen_rx.try_recv().is_err());
     }

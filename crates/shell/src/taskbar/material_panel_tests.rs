@@ -3,11 +3,11 @@
 
 use std::sync::mpsc;
 
+use openotch_platform::bluetooth::BluetoothSnapshot;
 use openotch_platform::media::MediaCommand;
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationSnapshot,
 };
-use openotch_platform::radios::RadioCommand;
 use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{PanelTokens, Theme};
 use openotch_ui::tokens;
@@ -548,18 +548,23 @@ fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
         press(&mut rt, key);
     }
     assert!(radio_rx.try_recv().is_err());
-    press(&mut rt, "control-bluetooth");
-    assert_eq!(
-        radio_rx.try_recv(),
-        Ok(RadioCommand::Set {
-            wifi: false,
-            on: true
-        })
-    );
-    assert!(!has_text(&rt, "On") && !has_text(&rt, "Off"));
     let row2 = element(&rt, "control-toggle-cast").rect;
     assert!((row2[1] - (wifi.rect[1] + 56.0 + 12.0)).abs() <= 0.5);
     assert!((row2[0] - (wifi.rect[0] + tile_width + 12.0)).abs() <= 0.5);
+    press(&mut rt, "control-bluetooth");
+    assert_eq!(
+        rt.state.quick_page,
+        super::QuickPage::Bluetooth,
+        "the Bluetooth tile opens the device page"
+    );
+    assert!(
+        radio_rx.try_recv().is_err(),
+        "the Bluetooth tile no longer toggles the radio"
+    );
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Bluetooth control is unavailable in this run")
+    );
 
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (64.0, 12.0));
@@ -718,6 +723,7 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
     state.tray.radios.bluetooth = None;
     state.tray.wifi =
         openotch_platform::wifi::WifiSnapshot::unavailable("Access denied by Windows");
+    state.tray.bluetooth = BluetoothSnapshot::unavailable("Access denied by Windows");
     state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
     state.tray.brightness = openotch_platform::brightness::BrightnessSnapshot::unsupported();
     state.tray.system.snapshot.battery_percent = None;
@@ -1004,7 +1010,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 26);
+    assert_eq!(material_names.len(), 27);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
@@ -1018,6 +1024,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-control-unavailable",
         "taskbar-material-islands-control-status",
         "taskbar-material-islands-control-wifi",
+        "taskbar-material-islands-control-bluetooth",
         "taskbar-material-islands-notifications-many",
         "taskbar-material-islands-notifications-empty",
         "taskbar-material-islands-notifications-denied",

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use openotch_platform::audio::AudioSnapshot;
+use openotch_platform::bluetooth::{BluetoothDevice, BluetoothSnapshot};
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::{Artwork, MediaSnapshot};
 use openotch_platform::notifications::{
@@ -357,6 +358,53 @@ impl BarTray {
         WifiSnapshot::unavailable(reason)
     }
 
+    /// The deterministic Bluetooth fixture: one connected device with battery
+    /// and one paired device without a reported battery.
+    ///
+    /// Synthetic names only. Rockerz 650 Pro is connected at 20% so the row
+    /// proves the reported percentage, and Travel Mouse is paired with
+    /// `None` so the same page proves no percentage is invented when Windows
+    /// reports none. Two rows keep the page inside the 472 pt room at 100%.
+    #[must_use]
+    pub fn fixture_bluetooth() -> BluetoothSnapshot {
+        BluetoothSnapshot {
+            available: true,
+            devices: vec![
+                BluetoothDevice {
+                    id: String::from("bt-rockerz-650-pro"),
+                    name: String::from("Rockerz 650 Pro"),
+                    connected: true,
+                    paired: true,
+                    battery_percent: Some(20),
+                },
+                BluetoothDevice {
+                    id: String::from("bt-travel-mouse"),
+                    name: String::from("Travel Mouse"),
+                    connected: false,
+                    paired: true,
+                    battery_percent: None,
+                },
+            ],
+            reason: None,
+        }
+    }
+
+    /// A successful scan with no paired Bluetooth devices.
+    #[must_use]
+    pub fn fixture_bluetooth_empty() -> BluetoothSnapshot {
+        BluetoothSnapshot {
+            available: true,
+            devices: Vec::new(),
+            reason: None,
+        }
+    }
+
+    /// A Bluetooth snapshot reporting that Windows refused or could not scan.
+    #[must_use]
+    pub fn fixture_bluetooth_unavailable(reason: &str) -> BluetoothSnapshot {
+        BluetoothSnapshot::unavailable(reason)
+    }
+
     /// The deterministic fixture shared by the four headless scenes.
     #[must_use]
     pub fn fixture() -> Self {
@@ -389,6 +437,7 @@ impl BarTray {
             },
             network: openotch_platform::network::NetworkSnapshot::connected("Ethernet"),
             wifi: Self::fixture_wifi(),
+            bluetooth: Self::fixture_bluetooth(),
             notifications: NotificationSnapshot {
                 access: NotificationAccess::Allowed,
                 items: vec![

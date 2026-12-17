@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use openotch_platform::audio::{AudioCommand, AudioSnapshot};
+use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::media::{Artwork, MediaCommand, MediaSnapshot};
 use openotch_platform::network::{EthernetState, NetworkCommand, NetworkSnapshot};
@@ -25,7 +26,14 @@ use openotch_ui::rune::Pixels;
 
 use crate::system::{SystemState, format_battery_status};
 
+mod bluetooth;
 mod fixtures;
+
+pub use bluetooth::{
+    BLUETOOTH_DEVICE_MAX_CHARS, BLUETOOTH_TILE_MAX_CHARS, bluetooth_battery_label,
+    bluetooth_device_accessible_label, bluetooth_device_battery_label, bluetooth_device_label,
+    bluetooth_device_state_label,
+};
 
 /// Longest roster whose program icons are uploaded once. The platform caps the
 /// roster at 48, and every one of those apps can appear in Start or the
@@ -559,7 +567,6 @@ pub fn user_name_from(value: Option<&str>) -> String {
 pub const WIFI_TILE_MAX_CHARS: usize = 16;
 /// Longest SSID a Wi-Fi network row shows before truncation.
 pub const WIFI_NETWORK_MAX_CHARS: usize = 28;
-
 /// Truncate a display label to `max_chars` characters including `...`.
 #[must_use]
 pub fn truncate_wifi_label(text: &str, max_chars: usize) -> String {
@@ -646,6 +653,8 @@ pub struct BarTray {
     pub network: NetworkSnapshot,
     /// Wi-Fi connection, available networks and failure reason.
     pub wifi: WifiSnapshot,
+    /// Paired and connected Bluetooth devices and failure reason.
+    pub bluetooth: BluetoothSnapshot,
     /// Display brightness for the control centre.
     pub brightness: BrightnessSnapshot,
     /// Toast notification history and listener access.
@@ -675,6 +684,8 @@ pub struct BarTray {
     pub network_tx: Option<Sender<NetworkCommand>>,
     /// Requests a Wi-Fi refresh, saved-profile connect or disconnect.
     pub wifi_tx: Option<Sender<WifiCommand>>,
+    /// Requests a Bluetooth device refresh.
+    pub bluetooth_tx: Option<Sender<BluetoothCommand>>,
     /// Requests a system power action.
     pub power_tx: Option<Sender<PowerAction>>,
     /// Whether this showing has already asked the workers once.
@@ -689,6 +700,7 @@ impl Default for BarTray {
             system: SystemState::default(),
             network: NetworkSnapshot::empty(),
             wifi: WifiSnapshot::empty(),
+            bluetooth: BluetoothSnapshot::empty(),
             brightness: BrightnessSnapshot::empty(),
             notifications: NotificationSnapshot::empty(),
             media: MediaSnapshot::empty(),
@@ -701,6 +713,7 @@ impl Default for BarTray {
             media_tx: None,
             network_tx: None,
             wifi_tx: None,
+            bluetooth_tx: None,
             power_tx: None,
             requested: false,
         }
