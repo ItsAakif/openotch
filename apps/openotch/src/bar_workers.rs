@@ -36,6 +36,9 @@ use openotch_platform::taskbar::{
     self, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand, CatalogEvent,
 };
 #[cfg(not(test))]
+use openotch_platform::tray_overflow::TrayOverflowService;
+use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
+#[cfg(not(test))]
 use openotch_platform::wifi::WifiService;
 use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_shell::config::sanitize_taskbar_pins;
@@ -60,6 +63,7 @@ pub(crate) struct BarWorkers {
     pub(crate) network_tx: Option<Sender<NetworkCommand>>,
     pub(crate) wifi_tx: Option<Sender<WifiCommand>>,
     pub(crate) bluetooth_tx: Option<Sender<BluetoothCommand>>,
+    pub(crate) tray_overflow_tx: Option<Sender<TrayOverflowCommand>>,
     pub(crate) power_tx: Option<Sender<PowerAction>>,
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
 }
@@ -302,6 +306,31 @@ impl BarWorkers {
                 },
             );
         }
+        // Unit tests install fake tray-overflow channels on primary surfaces,
+        // so the live UI Automation probe never runs from the test binary.
+        #[cfg(not(test))]
+        let (tray_overflow_tx, tray_overflow_rx) = match TrayOverflowService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar tray-overflow worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (tray_overflow_tx, tray_overflow_rx): (
+            Option<Sender<TrayOverflowCommand>>,
+            Option<Receiver<TrayOverflowEvent>>,
+        ) = (None, None);
+        if let Some(events) = tray_overflow_rx {
+            spawn_tray_fanout(
+                "openotch-bar-tray-overflow",
+                events,
+                Arc::clone(&surfaces),
+                |state: &mut bar::BarState, event: TrayOverflowEvent| {
+                    state.apply_tray_overflow_event(event);
+                },
+            );
+        }
         // Unit tests install fake focus channels on surfaces, so the live
         // focus worker and its bridge never start from the test binary.
         #[cfg(not(test))]
@@ -323,6 +352,7 @@ impl BarWorkers {
             network_tx,
             wifi_tx,
             bluetooth_tx,
+            tray_overflow_tx,
             power_tx,
             focus_tx,
         }
@@ -462,8 +492,6 @@ trait ShellBackend: Send {
     fn open_quick_settings(&mut self) -> Result<(), String>;
     /// Open the Windows notification centre.
     fn open_notification_center(&mut self) -> Result<(), String>;
-    /// Reveal hidden notification icons.
-    fn show_hidden_icons(&mut self) -> Result<(), String>;
     /// Show the desktop.
     fn show_desktop(&mut self) -> Result<(), String>;
     /// Open Windows Settings' account page.
@@ -517,10 +545,6 @@ impl ShellBackend for RealShellBackend {
 
     fn open_notification_center(&mut self) -> Result<(), String> {
         taskbar::open_notification_center().map_err(|error| error.to_string())
-    }
-
-    fn show_hidden_icons(&mut self) -> Result<(), String> {
-        taskbar::show_hidden_icons().map_err(|error| error.to_string())
     }
 
     fn show_desktop(&mut self) -> Result<(), String> {
@@ -582,7 +606,6 @@ fn dispatch<B: ShellBackend>(
         bar::ShellAction::TaskbarSettings => backend.open_taskbar_settings(),
         bar::ShellAction::QuickSettings => backend.open_quick_settings(),
         bar::ShellAction::NotificationCenter => backend.open_notification_center(),
-        bar::ShellAction::HiddenIcons => backend.show_hidden_icons(),
         bar::ShellAction::ShowDesktop => backend.show_desktop(),
         bar::ShellAction::AccountSettings => backend.open_account_settings(),
         bar::ShellAction::WifiSettings => backend.open_wifi_settings(),
@@ -628,7 +651,6 @@ mod tests {
         TaskbarSettings,
         QuickSettings,
         NotificationCenter,
-        HiddenIcons,
         ShowDesktop,
         AccountSettings,
         WifiSettings,
@@ -672,10 +694,6 @@ mod tests {
 
         fn open_notification_center(&mut self) -> Result<(), String> {
             self.record(Recorded::NotificationCenter)
-        }
-
-        fn show_hidden_icons(&mut self) -> Result<(), String> {
-            self.record(Recorded::HiddenIcons)
         }
 
         fn show_desktop(&mut self) -> Result<(), String> {

@@ -17,6 +17,7 @@ mod host;
 mod overflow;
 mod popovers;
 mod shell;
+mod tray_overflow;
 
 pub(crate) use host::{
     PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size, start_panel_rect,
@@ -44,6 +45,7 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
             super::notification_centre::centre_panel(state, bar, &panel, room)
         }
         FlyoutKind::Overflow => overflow::overflow_panel(state, bar, &panel, host.anchor.width),
+        FlyoutKind::TrayOverflow => tray_overflow::tray_overflow_panel(state, bar, &panel),
         FlyoutKind::Clipboard => return None,
     };
     Some(shell::panel_shell(&panel, bar, placed, kind, body))
@@ -62,6 +64,11 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.start_focus = None;
     state.close_power_menu();
     state.close_account_menu();
+    if kind == FlyoutKind::TrayOverflow {
+        state.tray_overflow.open();
+    } else if state.tray_overflow.clear_transient() {
+        // The tray-overflow cursor and notice never linger under another panel.
+    }
     if kind == FlyoutKind::Start {
         state.start_page = StartPage::Home;
         state.load_panel_search();

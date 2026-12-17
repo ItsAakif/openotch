@@ -139,9 +139,16 @@ pub(crate) fn extract(source: &IconSource) -> Option<IconImage> {
     image
 }
 
-/// Copy an HBITMAP into straight-alpha RGBA, cropping nothing and flipping the
-/// DIB's bottom-up rows.
+/// Copy an HBITMAP into straight-alpha RGBA, bounded to the app icon edge.
 fn bitmap_to_rgba(bitmap: HBITMAP) -> Option<IconImage> {
+    bitmap_to_rgba_sized(bitmap, MAX_ICON_EDGE)
+}
+
+/// Copy an HBITMAP into straight-alpha RGBA, clamped to `max_side` pixels.
+///
+/// The tray-overflow probe reuses this with its smaller 64 px icon bound.
+pub(crate) fn bitmap_to_rgba_sized(bitmap: HBITMAP, max_side: i32) -> Option<IconImage> {
+    let max_side = max_side.clamp(1, MAX_ICON_EDGE);
     let mut info = BITMAP::default();
     // SAFETY: `info` is writable and the handle is a live bitmap.
     if unsafe {
@@ -154,8 +161,8 @@ fn bitmap_to_rgba(bitmap: HBITMAP) -> Option<IconImage> {
     {
         return None;
     }
-    let width = info.bmWidth.clamp(1, MAX_ICON_EDGE);
-    let height = info.bmHeight.clamp(1, MAX_ICON_EDGE);
+    let width = info.bmWidth.clamp(1, max_side);
+    let height = info.bmHeight.clamp(1, max_side);
     let pixels = (width as usize).checked_mul(height as usize)?;
     let mut buffer = vec![0u8; pixels.checked_mul(4)?];
     let mut bitmap_info = BITMAPINFO {

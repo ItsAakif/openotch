@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::UI::Shell::FOLDERID_Profile;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    VK_A, VK_B, VK_D, VK_LWIN, VK_N, VK_S, keybd_event,
+    VK_A, VK_D, VK_LWIN, VK_N, VK_S, keybd_event,
 };
 
 use super::TaskbarError;
@@ -78,17 +78,6 @@ pub fn open_quick_settings() -> Result<(), TaskbarError> {
 /// refused.
 pub fn open_notification_center() -> Result<(), TaskbarError> {
     chord(VK_LWIN, VK_N);
-    Ok(())
-}
-
-/// Reveal the hidden notification icons with Win+B.
-///
-/// # Errors
-///
-/// Returns [`TaskbarError::Unavailable`] when the input injection request is
-/// refused.
-pub fn show_hidden_icons() -> Result<(), TaskbarError> {
-    chord(VK_LWIN, VK_B);
     Ok(())
 }
 

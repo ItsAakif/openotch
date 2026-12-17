@@ -465,6 +465,7 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
         ("bar-battery", Some(FlyoutKind::QuickSettings)),
         ("bar-notifications", Some(FlyoutKind::Notifications)),
         ("bar-clock-target", Some(FlyoutKind::Calendar)),
+        ("bar-hidden-icons", Some(FlyoutKind::TrayOverflow)),
     ] {
         press(&mut rt, key);
         assert_eq!(rt.state.flyout.kind(), kind, "{key}");
@@ -473,18 +474,13 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
             "{key} opens a shared panel, no chord"
         );
     }
-    for (key, expected) in [
-        ("bar-hidden-icons", ShellAction::HiddenIcons),
-        ("bar-show-desktop", ShellAction::ShowDesktop),
-    ] {
-        let mut state = nothing_state(960.0, 540.0);
-        state.shell_tx = Some(tx.clone());
-        let mut rt = runtime(state);
-        rt.frame(0.0);
-        press(&mut rt, key);
-        assert_eq!(rx.try_recv(), Ok(expected), "{key}");
-        assert!(rx.try_recv().is_err(), "{key} sends one action");
-    }
+    let mut state = nothing_state(960.0, 540.0);
+    state.shell_tx = Some(tx.clone());
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    press(&mut rt, "bar-show-desktop");
+    assert_eq!(rx.try_recv(), Ok(ShellAction::ShowDesktop));
+    assert!(rx.try_recv().is_err(), "show desktop sends one action");
 }
 
 #[test]

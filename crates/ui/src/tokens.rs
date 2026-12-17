@@ -3806,6 +3806,27 @@ pub const DEVICE_EMPTY_H: f32 = 64.0;
 /// Device page notice/error line height: 28 pt.
 pub const DEVICE_NOTICE_H: f32 = 28.0;
 
+// ---------------------------------------------------------------------------
+// Tray overflow flyout (F5)
+// ---------------------------------------------------------------------------
+
+/// Tray-overflow flyout width from the functional-round spec: 280 pt.
+pub const TRAY_OVERFLOW_PANEL_WIDTH: f32 = 280.0;
+/// One tray-overflow icon target/plate: 44 pt, above the 32 pt floor.
+pub const TRAY_OVERFLOW_TARGET: f32 = 44.0;
+/// Tray-overflow monogram/icon glyph size from the spec: 22 pt.
+pub const TRAY_OVERFLOW_GLYPH: f32 = 22.0;
+/// One tray-overflow grid row including its target and label: 64 pt.
+pub const TRAY_OVERFLOW_ROW: f32 = 64.0;
+/// Tray-overflow grid columns at the 280 pt panel width: two readable tiles.
+pub const TRAY_OVERFLOW_COLUMNS: usize = 2;
+/// Largest tray-overflow panel height before the grid scrolls: 360 pt.
+pub const TRAY_OVERFLOW_MAX_HEIGHT: f32 = 360.0;
+/// Tray-overflow loading/empty/unavailable block height: 96 pt.
+pub const TRAY_OVERFLOW_EMPTY_HEIGHT: f32 = 96.0;
+/// Tray-overflow monogram plate type: 22 / 600.
+pub const TRAY_OVERFLOW_MONOGRAM_TEXT: TextStyle = TextStyle::new(TRAY_OVERFLOW_GLYPH, 600.0);
+
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 

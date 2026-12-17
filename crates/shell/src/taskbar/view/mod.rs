@@ -28,6 +28,9 @@ use super::{BarState, DockSize, ShellAction};
 mod dock;
 mod material;
 pub(super) mod nothing;
+mod tray_overflow;
+
+pub(super) use tray_overflow::tray_chevron_anchor;
 
 /// Build the bar view for the full overlay canvas.
 pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
@@ -109,6 +112,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             s.menu = None;
             let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
             s.flyout = next;
+            s.tray_overflow.clear_transient();
             s.close_power_menu();
             s.close_account_menu();
         })
@@ -120,6 +124,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             });
             s.hovered = None;
             s.flyout.close();
+            s.tray_overflow.clear_transient();
             s.close_account_menu();
             s.arm_focus();
         });
@@ -150,6 +155,12 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         root = root.child(notice_banner(&bar, notice));
     }
     root = root.child(body);
+    if state.theme != Theme::Nthing
+        && !slid
+        && let Some(flyout) = tray_overflow::legacy_tray_overflow_panel(state, &bar)
+    {
+        root = root.child(flyout);
+    }
     if slid {
         root = root.child(
             row()
@@ -604,7 +615,6 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::OpenSettings => "bar-settings",
         ShellAction::QuickSettings => "bar-quick-settings",
         ShellAction::NotificationCenter => "bar-notifications-centre",
-        ShellAction::HiddenIcons => "bar-hidden-icons",
         ShellAction::ShowDesktop => "bar-show-desktop",
         ShellAction::AccountSettings => "bar-account-settings",
         ShellAction::WifiSettings => "bar-wifi-settings",
@@ -746,20 +756,15 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
     };
     let unread = tray.unread_notifications();
     let dot = (unread > 0).then_some(bar.unread_dot);
+    let chevron_anchor = tray_overflow::tray_chevron_anchor(state, bar);
     let targets = row()
         .gap(bar.tray_gap)
         .items_center()
-        .child(tray_target(
+        .child(tray_overflow::tray_chevron_target(
             bar,
             surface,
-            TrayItem {
-                glyph: glyph.chevron,
-                label: String::from("Show hidden icons"),
-                action: ShellAction::HiddenIcons,
-                key: "bar-hidden-icons",
-                color: bar.text_secondary,
-                dot: None,
-            },
+            glyph.chevron,
+            chevron_anchor,
         ))
         .child(tray_target(
             bar,

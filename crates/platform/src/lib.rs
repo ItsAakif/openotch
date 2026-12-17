@@ -25,8 +25,9 @@
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
 //! accent reader returns the current Windows accent colour; the taskbar port
 //! enumerates running app windows, extracts their program icons and activates a
-//! window; the notification worker reads Windows toast notifications when the
-//! user grants access.
+//! window; the tray-overflow worker probes the stock notification overflow
+//! through bounded UI Automation and invokes one hidden icon; the notification
+//! worker reads Windows toast notifications when the user grants access.
 
 #![deny(unsafe_code)]
 
@@ -57,4 +58,5 @@ pub mod startup;
 pub mod store;
 pub mod system;
 pub mod taskbar;
+pub mod tray_overflow;
 pub mod wifi;

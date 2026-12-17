@@ -76,7 +76,10 @@ windows-sys = { version = "0.61", features = [
 # notification worker adds the WinRT user notification listener, its app
 # metadata (`ApplicationModel`) and toast text bindings. The power worker adds
 # lock, suspend, exit-windows and shutdown-privilege APIs (Shutdown, Power,
-# Security and Threading).
+# Security and Threading). The tray-overflow probe adds UI Automation
+# (`Win32_UI_Accessibility`), classic notification toolbar messages
+# (`Win32_UI_Controls`), and process memory reads for the guarded toolbar
+# fallback (`Win32_System_Memory`, `Win32_System_Diagnostics_Debug`).
 windows = { version = "0.62", features = [
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
     "ApplicationModel",
@@ -105,6 +108,8 @@ windows = { version = "0.62", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Power",
     "Win32_System_Registry",
@@ -114,6 +119,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_System_Wmi",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",

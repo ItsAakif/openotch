@@ -712,6 +712,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
             power_tx: workers.power_tx.clone(),
             ..bar::BarTray::default()
         };
+        state.tray_overflow.tx = workers.tray_overflow_tx.clone();
         state.catalog_tx = workers.catalog_tx.clone();
         state.recent_tx = workers.recent_tx.clone();
     }
@@ -765,10 +766,12 @@ fn apply_surface(
         state.tray.wifi_tx = workers.wifi_tx.clone();
         state.tray.bluetooth_tx = workers.bluetooth_tx.clone();
         state.tray.power_tx = workers.power_tx.clone();
+        state.tray_overflow.tx = workers.tray_overflow_tx.clone();
         state.catalog_tx = workers.catalog_tx.clone();
         state.recent_tx = workers.recent_tx.clone();
     } else {
         state.tray = bar::BarTray::default();
+        state.tray_overflow = bar::TrayOverflowUi::default();
         state.catalog = bar::BarCatalog::default();
         state.recent = bar::BarRecent::default();
         state.catalog_tx = None;
@@ -1383,6 +1386,7 @@ mod tests {
             network_tx: None,
             wifi_tx: None,
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -1473,6 +1477,7 @@ mod tests {
             network_tx: None,
             wifi_tx: None,
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: Some(power_tx),
             focus_tx: None,
         };
@@ -1615,6 +1620,7 @@ mod tests {
             network_tx: None,
             wifi_tx: None,
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -1759,6 +1765,7 @@ mod tests {
             network_tx: None,
             wifi_tx: None,
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx,
         }
@@ -1893,6 +1900,7 @@ mod tests {
             network_tx: Some(network_tx),
             wifi_tx: None,
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -2005,6 +2013,7 @@ mod tests {
             network_tx: None,
             wifi_tx: Some(wifi_tx),
             bluetooth_tx: None,
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -2117,6 +2126,7 @@ mod tests {
             network_tx: None,
             wifi_tx: None,
             bluetooth_tx: Some(bluetooth_tx),
+            tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
         };
@@ -2208,5 +2218,222 @@ mod tests {
             done_rx.try_recv().is_err(),
             "secondary surfaces keep the headless fixture"
         );
+    }
+
+    #[test]
+    fn tray_overflow_tx_follows_the_primary_surface_and_sends_typed_commands() {
+        use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
+
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (tray_tx, tray_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: None,
+            catalog_tx: None,
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            network_tx: None,
+            wifi_tx: None,
+            bluetooth_tx: None,
+            tray_overflow_tx: Some(tray_tx),
+            power_tx: None,
+            focus_tx: None,
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let secondary = SurfaceSpec {
+            name: String::from("secondary"),
+            primary: false,
+            ..primary.clone()
+        };
+        let mut primary_state = state_for(&primary, &workers, prefs());
+        let mut secondary_state = state_for(&secondary, &workers, prefs());
+        assert!(primary_state.tray_overflow.tx.is_some());
+        assert!(secondary_state.tray_overflow.tx.is_none());
+        assert_eq!(
+            primary_state.tray_overflow.phase,
+            bar::TrayOverflowPhase::Loading
+        );
+
+        assert!(primary_state.tray_overflow.open());
+        assert_eq!(tray_rx.try_recv(), Ok(TrayOverflowCommand::Refresh));
+        assert!(
+            tray_rx.try_recv().is_err(),
+            "open sends exactly one Refresh"
+        );
+
+        assert!(
+            primary_state
+                .tray_overflow
+                .apply_snapshot(bar::BarTray::fixture_tray_overflow())
+        );
+        assert_eq!(primary_state.tray_overflow.items.len(), 3);
+        assert_eq!(
+            primary_state.tray_overflow.phase,
+            bar::TrayOverflowPhase::Ready
+        );
+        assert!(primary_state.tray_overflow.invoke(2));
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::Invoke { id: 503 })
+        );
+
+        apply_surface(&mut secondary_state, prefs(), &primary, &workers);
+        assert!(
+            secondary_state.tray_overflow.tx.is_some(),
+            "a promoted surface owns the tray-overflow channel"
+        );
+        apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
+        assert!(
+            secondary_state.tray_overflow.tx.is_none(),
+            "a demoted surface drops the tray-overflow channel"
+        );
+        assert_eq!(
+            secondary_state.tray_overflow.phase,
+            bar::TrayOverflowPhase::Loading
+        );
+
+        primary_state.flyout = bar::FlyoutState::open(
+            bar::FlyoutKind::TrayOverflow,
+            bar::geometry::Rect::new(500.0, 480.0, 40.0, 40.0),
+        );
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::InvokeResult {
+                id: 503,
+                result: Err(String::from("Access denied")),
+            })
+        );
+        assert!(
+            matches!(primary_state.flyout, bar::FlyoutState::TrayOverflow { .. }),
+            "a failed invoke leaves the flyout open"
+        );
+        assert_eq!(
+            primary_state.tray_overflow.notice.as_deref(),
+            Some("Access denied")
+        );
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::InvokeResult {
+                id: 503,
+                result: Ok(()),
+            })
+        );
+        assert!(!primary_state.flyout.is_open(), "success closes the flyout");
+        assert_eq!(primary_state.tray_overflow.notice, None);
+    }
+
+    #[test]
+    fn tray_overflow_fanout_updates_only_the_primary_surface() {
+        use openotch_platform::tray_overflow::TrayOverflowEvent;
+
+        struct RetainedSurface {
+            state: Arc<Mutex<bar::BarState>>,
+            done: mpsc::Sender<bool>,
+        }
+        impl BarSurface for RetainedSurface {
+            fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+                let mut state = lock(&self.state);
+                apply(&mut state);
+                let _ = self.done.send(state.is_primary);
+            }
+            fn place(&self, _rect: geometry::Rect) {}
+            fn show(&self) {}
+            fn close(&self) {}
+        }
+
+        let primary_state = Arc::new(Mutex::new(bar::BarState {
+            is_primary: true,
+            ..bar::BarState::default()
+        }));
+        let secondary_state = Arc::new(Mutex::new(bar::BarState::default()));
+        let (done_tx, done_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(vec![
+            SurfaceEntry {
+                key: DisplayKey::Name(String::from("primary")),
+                name: String::from("\\\\.\\display1"),
+                primary: true,
+                surface: Box::new(RetainedSurface {
+                    state: Arc::clone(&primary_state),
+                    done: done_tx.clone(),
+                }),
+            },
+            SurfaceEntry {
+                key: DisplayKey::Name(String::from("secondary")),
+                name: String::from("\\\\.\\display2"),
+                primary: false,
+                surface: Box::new(RetainedSurface {
+                    state: Arc::clone(&secondary_state),
+                    done: done_tx,
+                }),
+            },
+        ]));
+        let (event_tx, event_rx) = mpsc::channel();
+        spawn_tray_fanout(
+            "openotch-test-tray-overflow",
+            event_rx,
+            Arc::clone(&surfaces),
+            |state: &mut bar::BarState, event: TrayOverflowEvent| {
+                state.apply_tray_overflow_event(event);
+            },
+        );
+        event_tx
+            .send(TrayOverflowEvent::Snapshot(
+                bar::BarTray::fixture_tray_overflow(),
+            ))
+            .expect("send tray snapshot");
+        assert!(done_rx.recv().expect("primary updated"));
+        assert!(done_rx.try_recv().is_err(), "secondary is never touched");
+        {
+            let state = lock(&primary_state);
+            assert_eq!(state.tray_overflow.items.len(), 3);
+            assert_eq!(state.tray_overflow.phase, bar::TrayOverflowPhase::Ready);
+        }
+        assert!(lock(&secondary_state).tray_overflow.items.is_empty());
+
+        lock(&primary_state).flyout = bar::FlyoutState::open(
+            bar::FlyoutKind::TrayOverflow,
+            bar::geometry::Rect::new(500.0, 480.0, 40.0, 40.0),
+        );
+        event_tx
+            .send(TrayOverflowEvent::InvokeResult {
+                id: 501,
+                result: Err(String::from("Access denied")),
+            })
+            .expect("send invoke failure");
+        assert!(done_rx.recv().expect("primary updated"));
+        assert!(done_rx.try_recv().is_err());
+        {
+            let state = lock(&primary_state);
+            assert!(matches!(
+                state.flyout,
+                bar::FlyoutState::TrayOverflow { .. }
+            ));
+            assert_eq!(state.tray_overflow.notice.as_deref(), Some("Access denied"));
+        }
+        event_tx
+            .send(TrayOverflowEvent::InvokeResult {
+                id: 501,
+                result: Ok(()),
+            })
+            .expect("send invoke success");
+        assert!(done_rx.recv().expect("primary updated"));
+        assert!(done_rx.try_recv().is_err());
+        {
+            let state = lock(&primary_state);
+            assert!(!state.flyout.is_open());
+            assert_eq!(state.tray_overflow.notice, None);
+        }
     }
 }

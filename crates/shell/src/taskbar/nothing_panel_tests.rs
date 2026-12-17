@@ -160,6 +160,7 @@ fn nothing_targets_open_shared_flyouts_and_keep_native_chords() {
         ("bar-battery", FlyoutKind::QuickSettings),
         ("bar-notifications", FlyoutKind::Notifications),
         ("bar-clock-target", FlyoutKind::Calendar),
+        ("bar-hidden-icons", FlyoutKind::TrayOverflow),
     ] {
         let mut state = nothing_state(720.0, 540.0);
         state.shell_tx = Some(tx.clone());
@@ -174,19 +175,14 @@ fn nothing_targets_open_shared_flyouts_and_keep_native_chords() {
         );
         assert!(rx.try_recv().is_err(), "{key} sends no Win chord");
     }
-    for (key, expected) in [
-        ("bar-hidden-icons", super::ShellAction::HiddenIcons),
-        ("bar-show-desktop", super::ShellAction::ShowDesktop),
-    ] {
-        let mut state = nothing_state(720.0, 540.0);
-        state.shell_tx = Some(tx.clone());
-        let mut rt = runtime(state);
-        rt.frame(0.0);
-        press(&mut rt, key);
-        assert_eq!(rx.try_recv(), Ok(expected), "{key}");
-        assert!(rx.try_recv().is_err(), "{key} sends one action");
-        assert_eq!(rt.state.flyout.kind(), None);
-    }
+    let mut state = nothing_state(720.0, 540.0);
+    state.shell_tx = Some(tx.clone());
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    press(&mut rt, "bar-show-desktop");
+    assert_eq!(rx.try_recv(), Ok(super::ShellAction::ShowDesktop));
+    assert!(rx.try_recv().is_err(), "show desktop sends one action");
+    assert_eq!(rt.state.flyout.kind(), None);
     let mut state = nothing_state(720.0, 540.0);
     state.shell_tx = Some(tx.clone());
     let mut rt = runtime(state);

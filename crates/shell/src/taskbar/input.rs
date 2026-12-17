@@ -63,6 +63,9 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
     if state.bluetooth_focus.take().is_some() {
         changed = true;
     }
+    if state.tray_overflow.clear_transient() {
+        changed = true;
+    }
     if !state.search_text.is_empty()
         || !state.search_edit.text.is_empty()
         || !state.panel_search_edit.text.is_empty()
@@ -118,6 +121,11 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool 
         {
             return true;
         }
+        if state.flyout.kind() == Some(FlyoutKind::TrayOverflow)
+            && super::tray_overflow::key(state, &event.key, tx)
+        {
+            return true;
+        }
         return false;
     }
     if state.menu.take().is_some() {
@@ -139,6 +147,14 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool 
     }
     if matches!(state.flyout, FlyoutState::None) {
         return false;
+    }
+    if state.flyout.kind() == Some(FlyoutKind::TrayOverflow) {
+        // Close only the tray-overflow flyout and its cursor/notice; leave
+        // Quick Settings and every other transient untouched.
+        state.flyout.close();
+        state.tray_overflow.clear_transient();
+        state.release_focus();
+        return true;
     }
     if state.flyout.kind() == Some(FlyoutKind::QuickSettings) && state.quick_page != QuickPage::Root
     {

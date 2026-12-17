@@ -3,20 +3,21 @@
 //! The five status targets keep the 36 x 52 hit area and 20 DIP glyphs, and
 //! now open the shared panels through the panel host: Wi-Fi, volume and
 //! battery open Quick Settings anchored to their own target, the bell opens the
-//! combined notification centre and the clock opens its calendar. The chevron
-//! and show-desktop sliver keep the native Windows chords.
+//! combined notification centre, the clock opens its calendar and the chevron
+//! opens the hidden tray-overflow flyout anchored to its own target. The
+//! show-desktop sliver keeps the native Windows chord.
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_ui::rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::{icons_nothing, tokens};
 
+use crate::taskbar::BarState;
 use crate::taskbar::flyout::FlyoutKind;
 use crate::taskbar::geometry::Rect;
 use crate::taskbar::panels::open_panel;
-use crate::taskbar::{BarState, ShellAction};
 
-use super::super::{request_shell, show_desktop_sliver};
+use super::super::show_desktop_sliver;
 use super::{Anchors, nothing_date, panel_anchor};
 
 /// The Nothing capsule's live tray row.
@@ -54,6 +55,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
     let battery_anchor = panel_anchor(layout.battery, capsule_y);
     let bell_anchor = panel_anchor(layout.bell, capsule_y);
     let clock_anchor = panel_anchor(layout.clock, capsule_y);
+    let chevron_anchor = layout.chevron;
     let targets = row()
         .gap(bar.tray_gap)
         .items_center()
@@ -64,7 +66,9 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             &icons_nothing::CHEVRON_DOWN,
             bar.text_secondary,
             None,
-            |s: &mut BarState, _tx: &mut Tx| request_shell(s, ShellAction::HiddenIcons),
+            move |s: &mut BarState, _tx: &mut Tx| {
+                open_panel(s, FlyoutKind::TrayOverflow, chevron_anchor);
+            },
         ))
         .child(tray_slot(
             bar,

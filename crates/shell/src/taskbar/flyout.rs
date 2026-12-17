@@ -21,6 +21,8 @@ pub const LEAVE_DELAY_SECS: f64 = 0.25;
 pub enum FlyoutKind {
     /// The `...` second row of apps.
     Overflow,
+    /// The hidden tray icons above the chevron.
+    TrayOverflow,
     /// The Start panel's app grid and search field.
     Start,
     /// Quick Settings.
@@ -44,6 +46,11 @@ pub enum FlyoutState {
     /// The overflow second row.
     Overflow {
         /// The affordance the flyout is anchored to.
+        anchor: Rect,
+    },
+    /// The hidden tray overflow.
+    TrayOverflow {
+        /// The chevron the flyout is anchored to.
         anchor: Rect,
     },
     /// The Start panel's app grid.
@@ -97,6 +104,7 @@ impl FlyoutState {
         match self {
             Self::None => None,
             Self::Overflow { .. } => Some(FlyoutKind::Overflow),
+            Self::TrayOverflow { .. } => Some(FlyoutKind::TrayOverflow),
             Self::Start { .. } => Some(FlyoutKind::Start),
             Self::QuickSettings { .. } => Some(FlyoutKind::QuickSettings),
             Self::Spotlight { .. } => Some(FlyoutKind::Spotlight),
@@ -112,6 +120,7 @@ impl FlyoutState {
         match self {
             Self::None => None,
             Self::Overflow { anchor }
+            | Self::TrayOverflow { anchor }
             | Self::Start { anchor }
             | Self::QuickSettings { anchor }
             | Self::Spotlight { anchor, .. }
@@ -132,6 +141,7 @@ impl FlyoutState {
     pub fn open(kind: FlyoutKind, anchor: Rect) -> Self {
         match kind {
             FlyoutKind::Overflow => Self::Overflow { anchor },
+            FlyoutKind::TrayOverflow => Self::TrayOverflow { anchor },
             FlyoutKind::Start => Self::Start { anchor },
             FlyoutKind::QuickSettings => Self::QuickSettings { anchor },
             FlyoutKind::Spotlight => Self::Spotlight {

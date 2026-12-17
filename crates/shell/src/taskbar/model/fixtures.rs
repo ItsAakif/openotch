@@ -21,6 +21,7 @@ use openotch_platform::taskbar::{
     AppEntry, AppId, AppWindow, AppsSnapshot, CatalogEntry, CatalogLauncher, CatalogSnapshot,
     IconImage,
 };
+use openotch_platform::tray_overflow::{TrayIcon, TrayOverflowSnapshot};
 use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSnapshot};
 
 use super::super::fixture_icons::FixtureIcon;
@@ -403,6 +404,40 @@ impl BarTray {
     #[must_use]
     pub fn fixture_bluetooth_unavailable(reason: &str) -> BluetoothSnapshot {
         BluetoothSnapshot::unavailable(reason)
+    }
+
+    /// Three synthetic hidden tray icons with no icon pixels.
+    ///
+    /// The snapshots never contain a copied or invented app logo: every tile
+    /// exercises the neutral monogram plate fallback.
+    #[must_use]
+    pub fn fixture_tray_overflow() -> TrayOverflowSnapshot {
+        TrayOverflowSnapshot::ready(vec![
+            TrayIcon {
+                id: 501,
+                name: String::from("USB eject"),
+                tooltip: Some(String::from("Safely remove hardware")),
+                icon: None,
+            },
+            TrayIcon {
+                id: 502,
+                name: String::from("Docker"),
+                tooltip: Some(String::from("Docker Desktop")),
+                icon: None,
+            },
+            TrayIcon {
+                id: 503,
+                name: String::from("Background sync"),
+                tooltip: None,
+                icon: None,
+            },
+        ])
+    }
+
+    /// The honest foreign-shell unavailable snapshot.
+    #[must_use]
+    pub fn fixture_tray_overflow_unavailable(reason: &str) -> TrayOverflowSnapshot {
+        TrayOverflowSnapshot::unavailable(reason)
     }
 
     /// The deterministic fixture shared by the four headless scenes.

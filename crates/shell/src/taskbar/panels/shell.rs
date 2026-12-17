@@ -25,6 +25,7 @@ pub(super) fn panel_shell(
         FlyoutKind::Notifications => "island-panel-notifications",
         FlyoutKind::Calendar => "island-panel-calendar",
         FlyoutKind::Overflow => "island-panel-overflow",
+        FlyoutKind::TrayOverflow => "island-panel-tray-overflow",
         FlyoutKind::Clipboard => "island-panel-clipboard",
     };
     let shell = match panel.rim_style {

@@ -631,6 +631,7 @@ fn panel_host(
     let anchor = match kind {
         FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => frame.right,
         FlyoutKind::Overflow => frame.middle,
+        FlyoutKind::TrayOverflow => state.flyout.anchor().unwrap_or(frame.right),
         FlyoutKind::Start | FlyoutKind::Spotlight | FlyoutKind::Clipboard => frame.left,
     };
     let inset_x = if kind == FlyoutKind::Spotlight {

@@ -88,6 +88,9 @@ mod tests;
 pub mod time;
 #[cfg(test)]
 mod time_tests;
+mod tray_overflow;
+#[cfg(test)]
+mod tray_overflow_tests;
 mod view;
 
 pub use account_menu::AccountMenuState;
@@ -103,6 +106,7 @@ pub use power_menu::PowerMenuState;
 pub use scenes::{BarSceneClass, app_spec, island_app_spec, nthing_app_spec, scene_class};
 pub use state::{Event, State, reserves_space, step};
 pub use time::relative_time;
+pub use tray_overflow::{TrayOverflowPhase, TrayOverflowUi, monogram_label};
 pub use view::{islands_resting_height, resting_height, view};
 
 /// A native shell action the bar can ask for.
@@ -127,8 +131,6 @@ pub enum ShellAction {
     QuickSettings,
     /// The real Windows notification centre (Win+N): the clock and the bell.
     NotificationCenter,
-    /// Reveal the hidden notification icons (Win+B): the tray chevron.
-    HiddenIcons,
     /// Minimize every window and show the desktop (Win+D): the trailing sliver.
     ShowDesktop,
     /// Open Windows Settings' account page (`ms-settings:yourinfo`).
@@ -252,6 +254,8 @@ pub struct BarState {
     pub menu: Option<MenuState>,
     /// The one open flyout above the bar, or none.
     pub flyout: FlyoutState,
+    /// The hidden tray-overflow flyout's snapshot, cursor and worker channel.
+    pub tray_overflow: TrayOverflowUi,
     /// The bar's stored wall clock in Unix seconds for relative times and New.
     ///
     /// Headless scenes keep [`FIXTURE_NOW_UNIX_SECS`]; the live minute poll
@@ -360,6 +364,7 @@ impl Default for BarState {
             overlay_id: OverlayFocusId(0),
             menu: None,
             flyout: FlyoutState::None,
+            tray_overflow: TrayOverflowUi::default(),
             now_unix_secs: FIXTURE_NOW_UNIX_SECS,
             power_menu: PowerMenuState::Closed,
             account_menu: AccountMenuState::Closed,

@@ -219,6 +219,54 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     group
 }
 
+/// The resting tray-chevron rectangle beside the dock, in display points.
+///
+/// Mirrors the resting floor width without the hover warp; pressing the
+/// chevron happens with the pointer away from the dock, so the anchor matches
+/// the painted target and only feeds the flyout placement.
+pub(super) fn tray_chevron_anchor(
+    state: &BarState,
+    bar: &BarTokens,
+) -> super::super::geometry::Rect {
+    let metrics = metrics(state);
+    let order = ordered(state);
+    let separator_at = order
+        .iter()
+        .position(|&index| entry(state, index).is_some_and(|entry| !entry.pinned))
+        .filter(|&position| position > 0);
+    let mut total = 0.0;
+    let mut rest = 0.0;
+    if order.is_empty() {
+        total = tokens::BAR_DOCK_EMPTY_WIDTH;
+    } else {
+        for (position, &index) in order.iter().enumerate() {
+            if separator_at == Some(position) {
+                let slot = metrics.separator_slot();
+                total += slot;
+                rest += slot;
+            }
+            if entry(state, index).is_none() {
+                continue;
+            }
+            total += metrics.tile;
+            rest += metrics.tile;
+            if position + 1 < order.len() {
+                total += metrics.gap;
+                rest += metrics.gap;
+            }
+        }
+    }
+    let rest_floor = if order.is_empty() { total } else { rest } + metrics.side_pad * 2.0;
+    let dock_width = rest_floor + dock_overflow_margin(&metrics) * 2.0;
+    let tray_width = super::tray_width(bar);
+    let group_width = dock_width + tokens::BAR_DOCK_TRAY_GAP + tray_width;
+    let start_x = ((state.bar_width - group_width) / 2.0).max(0.0);
+    let tray_x = start_x + dock_width + tokens::BAR_DOCK_TRAY_GAP + bar.tray_padding;
+    let body_top = (state.bar_height - state.edge_inset - tokens::BAR_MAX_HEIGHT).max(0.0);
+    let tray_y = body_top + tokens::BAR_MAX_HEIGHT - (metrics.floor_height + bar.tray_height) / 2.0;
+    super::super::geometry::Rect::new(tray_x, tray_y, bar.tray_target, bar.tray_height)
+}
+
 /// The painted-glass floor: tint, inner gradient, white top/bottom rim,
 /// contact shadow and an optional per-element system material.
 fn glass_plate(width: f32, height: f32, native_material: bool) -> El {

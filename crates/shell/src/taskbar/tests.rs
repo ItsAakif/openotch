@@ -605,7 +605,10 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-small",
             "taskbar-ios-large",
             "taskbar-ios-tray",
+            "taskbar-ios-tray-overflow",
             "taskbar-material",
+            "taskbar-material-tray-overflow",
+            "taskbar-material-tray-overflow-unavailable",
             "taskbar-overflow"
         ]
     );
@@ -1086,7 +1089,6 @@ fn tray_and_clock_targets_request_the_real_windows_surfaces() {
         ("bar-volume", ShellAction::QuickSettings),
         ("bar-battery", ShellAction::QuickSettings),
         ("bar-notifications", ShellAction::NotificationCenter),
-        ("bar-hidden-icons", ShellAction::HiddenIcons),
         ("bar-show-desktop", ShellAction::ShowDesktop),
         ("bar-clock-target", ShellAction::NotificationCenter),
     ] {

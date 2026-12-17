@@ -13,7 +13,9 @@ use crate::tokens;
 
 mod popover;
 
-pub use popover::{AccountMenuTokens, MenuTokens, PowerMenuTokens, PreviewTokens};
+pub use popover::{
+    AccountMenuTokens, MenuTokens, PowerMenuTokens, PreviewTokens, TrayOverflowTokens,
+};
 
 /// The shell drawn by the open panel and collapsed bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1758,6 +1760,8 @@ pub struct PanelTokens {
     pub account_menu: AccountMenuTokens,
     /// The shared device-page (Wi-Fi, Bluetooth) values.
     pub device: DevicePageTokens,
+    /// The tray-overflow flyout values.
+    pub tray_overflow: TrayOverflowTokens,
 }
 
 impl PanelTokens {
@@ -2089,6 +2093,7 @@ impl PanelTokens {
             power_menu: PowerMenuTokens::ios(),
             account_menu: AccountMenuTokens::ios(),
             device: DevicePageTokens::ios(),
+            tray_overflow: TrayOverflowTokens::ios(),
         }
     }
 
@@ -2434,6 +2439,7 @@ impl PanelTokens {
             power_menu: PowerMenuTokens::material(),
             account_menu: AccountMenuTokens::material(),
             device: DevicePageTokens::material(),
+            tray_overflow: TrayOverflowTokens::material(),
         }
     }
 
@@ -2738,6 +2744,7 @@ impl PanelTokens {
             power_menu: PowerMenuTokens::nothing(),
             account_menu: AccountMenuTokens::nothing(),
             device: DevicePageTokens::nothing(),
+            tray_overflow: TrayOverflowTokens::nothing(),
         }
     }
 
@@ -3043,6 +3050,7 @@ impl PanelTokens {
             power_menu: PowerMenuTokens::haze(),
             account_menu: AccountMenuTokens::haze(),
             device: DevicePageTokens::haze(accent),
+            tray_overflow: TrayOverflowTokens::haze(),
         }
     }
 }
@@ -6333,6 +6341,84 @@ mod tests {
                 button >= 4.5,
                 "{name} device primary button contrast is {button:.2}:1"
             );
+        }
+    }
+
+    #[test]
+    fn tray_overflow_tokens_pin_dimensions_and_per_theme_defaults() {
+        use crate::tokens;
+        let ios = PanelTokens::ios().tray_overflow;
+        assert_eq!(ios.width, tokens::TRAY_OVERFLOW_PANEL_WIDTH);
+        assert_eq!(ios.width, 280.0);
+        assert_eq!(ios.target, tokens::TRAY_OVERFLOW_TARGET);
+        assert_eq!(ios.target, 44.0);
+        assert!(ios.target >= 32.0, "targets clear the 32 pt hit floor");
+        assert_eq!(ios.glyph, tokens::TRAY_OVERFLOW_GLYPH);
+        assert_eq!(ios.glyph, 22.0);
+        assert_eq!(ios.row, tokens::TRAY_OVERFLOW_ROW);
+        assert_eq!(ios.row, 64.0);
+        assert_eq!(ios.columns, 2);
+        assert_eq!(ios.max_height, 360.0);
+        assert_eq!(ios.empty_height, 96.0);
+        assert_eq!(ios.plate_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(ios.plate_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(ios.label_text, tokens::BAR_PANEL_META_TEXT);
+        assert_eq!(ios.header_text, tokens::BAR_PANEL_HEADER_TEXT);
+        assert_eq!(ios.header_text.size, 15.0);
+        assert_eq!(ios.header_text.weight, 600.0);
+        assert_eq!(ios.monogram_text.size, 22.0);
+        assert_eq!(ios.title, "Hidden tray icons");
+
+        let material = PanelTokens::material().tray_overflow;
+        assert_eq!(material.width, 280.0);
+        assert_eq!(material.target, 44.0);
+        assert_eq!(material.glyph, 22.0);
+        assert_eq!(material.row, 64.0);
+        assert_eq!(
+            material.plate_fill,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            )
+        );
+        assert_eq!(material.plate_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(material.label_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(material.header_text, tokens::M3E_TITLE_MEDIUM);
+        assert_eq!(material.title, "Hidden tray icons");
+
+        let nothing = PanelTokens::nothing().tray_overflow;
+        assert_eq!(nothing.width, tokens::NOTHING_TRAY_OVERFLOW_WIDTH);
+        assert_eq!(nothing.width, 280.0);
+        assert_eq!(nothing.plate_fill, tokens::NOTHING_RAISED);
+        assert_eq!(nothing.plate_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(nothing.label_text, tokens::NOTHING_LABEL_TEXT);
+        assert_eq!(nothing.header_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(nothing.title, "HIDDEN ICONS");
+
+        let haze = PanelTokens::haze(tokens::HAZE_ACCENT).tray_overflow;
+        assert_eq!(haze.width, 280.0);
+        assert_eq!(haze.plate_fill, tokens::HAZE_RAISED);
+        assert_eq!(haze.plate_radius, tokens::HAZE_PANEL_ROW_RADIUS);
+        assert_eq!(haze.label_text, tokens::HAZE_CAPTION_TEXT);
+        assert_eq!(haze.header_text, tokens::HAZE_PANEL_TITLE_TEXT);
+        assert_eq!(haze.title, "Hidden tray icons");
+
+        for (name, overflow) in [
+            ("ios", ios),
+            ("material", material),
+            ("nothing", nothing),
+            ("haze", haze),
+        ] {
+            assert!(
+                overflow.row >= overflow.target,
+                "{name} row fits its target"
+            );
+            assert!(
+                overflow.empty_height >= overflow.target,
+                "{name} empty block clears the target floor"
+            );
+            assert_eq!(overflow.glyph, 22.0, "{name} shares the glyph token");
         }
     }
 }

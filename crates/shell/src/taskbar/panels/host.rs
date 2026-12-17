@@ -118,6 +118,10 @@ pub(crate) fn panel_size(
             panel.overflow_width,
             overflow::overflow_height(state, panel, host.anchor.width, room),
         ),
+        FlyoutKind::TrayOverflow => (
+            panel.tray_overflow.width,
+            super::tray_overflow::tray_overflow_height(state, panel, room),
+        ),
     };
     (width.min(room.width), height.min(room.height))
 }

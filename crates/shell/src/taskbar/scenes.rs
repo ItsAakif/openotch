@@ -21,12 +21,13 @@ use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
 use super::{
     BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage, StartFocus,
-    StartPage, TaskbarLayout, view,
+    StartPage, TaskbarLayout, TrayOverflowUi, view,
 };
 
 mod haze;
 mod material;
 mod nthing;
+mod tray_overflow;
 
 use nthing::{NthingScene, nthing_scene};
 
@@ -73,7 +74,18 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-ios-tray", |state| {
                 dock_scene(state, DockScene::Tray)
             }),
+            ("taskbar-ios-tray-overflow", |state| {
+                dock_scene(state, DockScene::TrayOverflow)
+            }),
             ("taskbar-material", |state| scene(state, Theme::Material)),
+            (
+                "taskbar-material-tray-overflow",
+                tray_overflow::material_tray_overflow,
+            ),
+            (
+                "taskbar-material-tray-overflow-unavailable",
+                tray_overflow::material_tray_overflow_unavailable,
+            ),
             ("taskbar-overflow", overflow_scene),
         ],
         fonts: fonts::FONTS,
@@ -457,6 +469,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-overflow", |state| {
                 nthing_scene(state, NthingScene::Overflow)
             }),
+            ("taskbar-nothing-tray-overflow", |state| {
+                nthing_scene(state, NthingScene::TrayOverflow)
+            }),
             ("taskbar-nothing-menu", |state| {
                 nthing_scene(state, NthingScene::Menu)
             }),
@@ -785,6 +800,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.quick_page = QuickPage::Root;
     state.wifi_focus = None;
     state.bluetooth_focus = None;
+    state.tray_overflow = TrayOverflowUi::default();
     state.set_search_text("");
 }
 
@@ -812,6 +828,7 @@ enum DockScene {
     Small,
     Large,
     Tray,
+    TrayOverflow,
 }
 
 /// One deterministic iOS dock scene.
@@ -888,6 +905,10 @@ fn dock_scene(state: &mut BarState, kind: DockScene) {
         }
         DockScene::Tray => {
             state.taskbar_tray = true;
+        }
+        DockScene::TrayOverflow => {
+            state.taskbar_tray = true;
+            tray_overflow::arm_tray_overflow(state);
         }
     }
 }
@@ -1450,6 +1471,7 @@ mod tests {
                 "taskbar-nothing-notifications-empty",
                 "taskbar-nothing-notifications-denied",
                 "taskbar-nothing-overflow",
+                "taskbar-nothing-tray-overflow",
                 "taskbar-nothing-menu",
                 "taskbar-nothing-preview",
                 "taskbar-nothing-power-menu",
@@ -1640,5 +1662,92 @@ mod tests {
         let preview = build("taskbar-nothing-preview");
         assert!(preview.hovered.is_some());
         assert!(preview.pointer_x.is_none(), "preview needs no warp pointer");
+    }
+
+    #[test]
+    fn tray_overflow_scenes_arm_the_monogram_fixture_and_unavailable_copy() {
+        use super::super::TrayOverflowPhase;
+        let legacy = app_spec();
+        let build_legacy = |name: &str| {
+            let (_, builder) = legacy
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState {
+                bar_width: 960.0,
+                bar_height: 540.0,
+                ..BarState::default()
+            };
+            builder(&mut state);
+            state
+        };
+        for name in [
+            "taskbar-ios-tray-overflow",
+            "taskbar-material-tray-overflow",
+        ] {
+            let state = build_legacy(name);
+            assert_eq!(
+                state.flyout.kind(),
+                Some(FlyoutKind::TrayOverflow),
+                "{name}"
+            );
+            assert_eq!(
+                state.tray_overflow.phase,
+                TrayOverflowPhase::Ready,
+                "{name}"
+            );
+            assert_eq!(state.tray_overflow.items.len(), 3, "{name}");
+            assert_eq!(
+                state
+                    .tray_overflow
+                    .items
+                    .iter()
+                    .map(|item| item.name.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["USB eject", "Docker", "Background sync"],
+                "{name}"
+            );
+            assert!(
+                state
+                    .tray_overflow
+                    .items
+                    .iter()
+                    .all(|item| item.icon.is_none()),
+                "{name} uses only the monogram fallback"
+            );
+            assert!(state.tray_overflow.tx.is_none(), "{name} starts no worker");
+            assert!(state.is_primary, "{name}");
+        }
+        let unavailable = build_legacy("taskbar-material-tray-overflow-unavailable");
+        assert_eq!(
+            unavailable.tray_overflow.phase,
+            TrayOverflowPhase::Unavailable(String::from(
+                "The notification area is managed by another shell"
+            ))
+        );
+        assert!(unavailable.tray_overflow.items.is_empty());
+        assert_eq!(unavailable.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+
+        let nothing = nthing_app_spec();
+        let (_, builder) = nothing
+            .scenes
+            .iter()
+            .find(|(candidate, _)| *candidate == "taskbar-nothing-tray-overflow")
+            .expect("nothing tray overflow scene");
+        let mut state = BarState {
+            bar_width: 720.0,
+            bar_height: 540.0,
+            ..BarState::default()
+        };
+        builder(&mut state);
+        assert_eq!(state.theme, Theme::Nthing);
+        assert_eq!(state.tray_overflow.phase, TrayOverflowPhase::Ready);
+        assert_eq!(state.tray_overflow.items.len(), 3);
+        assert_eq!(state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+        assert!(matches!(
+            state.flyout.anchor(),
+            Some(rect) if (rect.y - 480.0).abs() < 0.5
+        ));
     }
 }

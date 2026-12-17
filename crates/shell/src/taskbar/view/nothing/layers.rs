@@ -49,6 +49,7 @@ pub(crate) fn panel_host(state: &BarState, bar: &BarTokens) -> Option<PanelHost>
         FlyoutKind::Overflow => {
             panel_anchor(layout.overflow.unwrap_or(layout.capsule), layout.capsule.y)
         }
+        FlyoutKind::TrayOverflow => panel_anchor(layout.chevron, layout.capsule.y),
         FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => {
             panel_anchor(stored, layout.capsule.y)
         }

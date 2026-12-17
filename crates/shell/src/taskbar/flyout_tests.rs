@@ -137,6 +137,42 @@ fn a_flyout_never_escapes_the_display() {
 }
 
 #[test]
+fn tray_overflow_is_its_own_flyout_and_closes_like_one() {
+    let (state, effects) = step(
+        &FlyoutState::None,
+        FlyoutEvent::Open(FlyoutKind::TrayOverflow, anchor()),
+    );
+    assert!(effects.changed);
+    assert_eq!(state.kind(), Some(FlyoutKind::TrayOverflow));
+    assert_eq!(state.anchor(), Some(anchor()));
+    assert!(matches!(state, FlyoutState::TrayOverflow { .. }));
+    assert!(
+        !state.holds_keys(),
+        "the tray overflow takes keys through the root preview, not Spotlight focus"
+    );
+
+    let app_overflow = FlyoutState::open(FlyoutKind::Overflow, anchor());
+    assert_ne!(
+        state.kind(),
+        app_overflow.kind(),
+        "TrayOverflow stays separate from the app-grid Overflow"
+    );
+
+    for event in [
+        FlyoutEvent::PressBar,
+        FlyoutEvent::Action,
+        FlyoutEvent::Close,
+        FlyoutEvent::OutsideClick,
+        FlyoutEvent::ModeChanged,
+        FlyoutEvent::DisplayChanged,
+    ] {
+        let (next, effects) = step(&state, event.clone());
+        assert_eq!(next, FlyoutState::None, "{event:?} must close");
+        assert!(effects.changed, "{event:?} requests one frame");
+    }
+}
+
+#[test]
 fn only_spotlight_reports_held_keys() {
     assert!(!FlyoutState::open(FlyoutKind::Overflow, anchor()).holds_keys());
     let mut spotlight = FlyoutState::open(FlyoutKind::Spotlight, anchor());

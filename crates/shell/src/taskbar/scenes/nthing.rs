@@ -41,6 +41,7 @@ pub(super) enum NthingScene {
     NotificationsEmpty,
     NotificationsDenied,
     Overflow,
+    TrayOverflow,
     Menu,
     Preview,
     PowerMenu,
@@ -213,6 +214,12 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
                 FlyoutKind::Overflow,
                 Rect::new(rect.x, layout.capsule.y, rect.width, rect.height),
             );
+        }
+        NthingScene::TrayOverflow => {
+            state
+                .tray_overflow
+                .apply_snapshot(BarTray::fixture_tray_overflow());
+            state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor(layout.chevron));
         }
         NthingScene::Menu => {
             if let Some(id) = state.apps.snapshot.apps.first().map(|app| app.id.clone())
