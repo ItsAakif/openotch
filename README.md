@@ -20,6 +20,10 @@ Click any image to open the full-size render.
 
 ## What it does
 
+- Optional Windows taskbar replacement with four themes: the iOS Dock,
+  Material 3 Expressive, Haze floating sheets and the Nthing capsule.
+- Full Start, All apps, Search, Quick Settings, notification centre with month
+  calendar, power menu, overflow and menus across the four taskbar themes.
 - Two silhouettes: a 220 x 28 bar flush with the top edge, or a 132 x 30
   floating island. Both open into the same 500 x 250 panel.
 - Timer with a 25 minute ring, start/pause and reset.
@@ -41,6 +45,8 @@ Click any image to open the full-size render.
 cargo run -p openotch
 cargo run -p openotch -- --island
 cargo test --workspace
+cargo run -p openotch -- --taskbar --takeover
+cargo run -p openotch -- --restore-taskbar
 ```
 
 Headless renders:
@@ -53,4 +59,4 @@ Toolchain `1.99.1`. Rune is pinned in `Cargo.toml`.
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. Icon and font attribution is in `THIRD_PARTY_NOTICES.md`.

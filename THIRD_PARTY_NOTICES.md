@@ -1,6 +1,7 @@
 # Third-party notices
 
-Openotch's icon catalogue bundles glyphs from the two Apache-2.0 sources below.
+Openotch's icon catalogue bundles glyphs from the two Apache-2.0 sources below,
+and the app embeds the three fonts listed under Bundled fonts.
 The two identity marks in `crates/ui/src/icons.rs` (`WORDMARK`, `WINDOWS`) are
 original Openotch drawings and are not from either source. The project's own
 licence is in `LICENSE`.
@@ -62,6 +63,23 @@ The full Apache License, Version 2.0 text for both sources is in
   and XML/vector wrapper are not copied.
 - No endorsement: The Android Open Source Project does not sponsor or endorse
   Openotch.
+
+## Bundled fonts
+
+Three typefaces are embedded in the app binary:
+
+- **Geist** and **Geist Mono** - Copyright (c) 2023 Vercel, in collaboration
+  with basement.studio. Licensed under the SIL Open Font License, Version 1.1;
+  the full licence text is in `assets/fonts/geist-OFL.txt`. The bundled files
+  are `assets/fonts/geist.ttf` and `assets/fonts/geist-mono.ttf`.
+- **dotmatrix.otf** - family "Nothing Font (5x7)". Supplied by the Openotch
+  project owner, who states it is free for any use. No separate licence text
+  was provided; `assets/fonts/dotmatrix-NOTICE.txt` records that statement
+  only and does not restate or invent a licence.
+
+`assets/fonts/doto.ttf` is an unused reference asset retained with its licence
+text `assets/fonts/doto-OFL.txt` (Copyright 2024 The Doto Project Authors,
+SIL Open Font License 1.1); it is not embedded in the app.
 
 ## Removed third-party notice
 
