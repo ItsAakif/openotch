@@ -452,6 +452,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
                         s.hovered = None;
                         s.flyout.close();
                         s.close_power_menu();
+                        s.close_account_menu();
                         s.arm_focus();
                     },
                 );

@@ -94,6 +94,9 @@ pub(crate) fn layers(state: &BarState, bar: &BarTokens) -> Vec<El> {
         if let Some(power) = power_menu::power_menu(state, bar, &panel_tokens, &host) {
             layers.push(power);
         }
+        if let Some(account) = panels::account_menu(state, bar, &panel_tokens, &host) {
+            layers.push(account);
+        }
     }
     let capsule_y = anchors(state, bar).capsule.y;
     if let Some(menu_state) = state.menu.as_ref()

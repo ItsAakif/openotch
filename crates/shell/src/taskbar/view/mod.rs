@@ -110,6 +110,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
             s.flyout = next;
             s.close_power_menu();
+            s.close_account_menu();
         })
         .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
             s.menu = Some(super::MenuState {
@@ -119,6 +120,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             });
             s.hovered = None;
             s.flyout.close();
+            s.close_account_menu();
             s.arm_focus();
         });
     // The dock owns one app strip hit region; its paint-only icons never take a
@@ -570,6 +572,7 @@ pub(super) fn activate(state: &mut BarState, app: openotch_platform::taskbar::Ap
     state.menu = None;
     state.flyout.close();
     state.close_power_menu();
+    state.close_account_menu();
     if hwnd == 0 {
         state.notice = Some(String::from("This app has no window to activate"));
         return;
@@ -603,6 +606,8 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::NotificationCenter => "bar-notifications-centre",
         ShellAction::HiddenIcons => "bar-hidden-icons",
         ShellAction::ShowDesktop => "bar-show-desktop",
+        ShellAction::AccountSettings => "bar-account-settings",
+        ShellAction::PersonalFolder => "bar-personal-folder",
     }
 }
 
@@ -883,6 +888,7 @@ pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     state.menu = None;
     state.flyout.close();
     state.close_power_menu();
+    state.close_account_menu();
     match &state.shell_tx {
         Some(shell_tx) => {
             if shell_tx.send(action).is_err() {

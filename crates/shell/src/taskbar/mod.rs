@@ -24,6 +24,9 @@ use openotch_ui::tokens;
 
 pub use crate::config::{BarMode, DockSize, TaskbarLayout};
 
+mod account_menu;
+#[cfg(test)]
+mod account_menu_tests;
 mod control_centre;
 #[cfg(test)]
 mod control_centre_tests;
@@ -81,6 +84,7 @@ pub mod time;
 mod time_tests;
 mod view;
 
+pub use account_menu::AccountMenuState;
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
 pub use model::{
@@ -120,6 +124,10 @@ pub enum ShellAction {
     HiddenIcons,
     /// Minimize every window and show the desktop (Win+D): the trailing sliver.
     ShowDesktop,
+    /// Open Windows Settings' account page (`ms-settings:yourinfo`).
+    AccountSettings,
+    /// Open the user's profile folder in File Explorer.
+    PersonalFolder,
 }
 
 /// The page the Start panel shows.
@@ -150,6 +158,8 @@ pub enum StartFocus {
 /// Which Start footer target owns the keyboard cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartFooter {
+    /// The account avatar that opens the account menu.
+    User,
     /// The settings gear.
     Gear,
     /// The power target that opens the power menu.
@@ -232,6 +242,8 @@ pub struct BarState {
     pub now_unix_secs: u64,
     /// The shared power menu state above Start's footer.
     pub power_menu: PowerMenuState,
+    /// The account menu state above Start's footer avatar.
+    pub account_menu: AccountMenuState,
     /// The 12-hour clock label.
     pub clock_label: String,
     /// The same time with an AM/PM suffix for the iOS tray.
@@ -330,6 +342,7 @@ impl Default for BarState {
             flyout: FlyoutState::None,
             now_unix_secs: FIXTURE_NOW_UNIX_SECS,
             power_menu: PowerMenuState::Closed,
+            account_menu: AccountMenuState::Closed,
             clock_label: String::from("9:41"),
             clock_ampm: String::from("9:41 AM"),
             date_label: String::from("Sunday, December 6"),
@@ -573,6 +586,11 @@ impl BarState {
         self.power_menu = PowerMenuState::Closed;
     }
 
+    /// Close the account menu, if it is open.
+    pub fn close_account_menu(&mut self) {
+        self.account_menu = AccountMenuState::Closed;
+    }
+
     /// Replace the stored wall clock and report whether relative times moved.
     ///
     /// The live poll calls this on the minute change; scenes and tests set it
@@ -703,6 +721,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.menu = None;
         state.flyout.close();
         state.close_power_menu();
+        state.close_account_menu();
         return false;
     }
     let first_clock = state.clock_hhmm == u16::MAX;

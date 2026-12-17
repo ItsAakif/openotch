@@ -14,6 +14,7 @@ use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
+use super::account_menu::{AccountAction, AccountMenuState};
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
@@ -156,6 +157,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-start-focus", |state| {
                 islands_scene(state, IslandsScene::StartFocus, Theme::Ios)
             }),
+            ("taskbar-islands-start-account", |state| {
+                islands_scene(state, IslandsScene::StartAccount, Theme::Ios)
+            }),
             ("taskbar-islands-search-empty", |state| {
                 islands_scene(state, IslandsScene::SearchEmpty, Theme::Ios)
             }),
@@ -251,6 +255,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 material::start_focus,
             ),
             (
+                "taskbar-material-islands-start-account",
+                material::start_account,
+            ),
+            (
                 "taskbar-material-islands-search-empty",
                 material::search_empty,
             ),
@@ -299,6 +307,7 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 haze::start_recommended_many,
             ),
             ("taskbar-haze-islands-start-focus", haze::start_focus),
+            ("taskbar-haze-islands-start-account", haze::start_account),
             ("taskbar-haze-islands-search", haze::search),
             ("taskbar-haze-islands-search-empty", haze::search_empty),
             ("taskbar-haze-islands-power-menu", haze::power_menu),
@@ -366,6 +375,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-start-focus", |state| {
                 nthing_scene(state, NthingScene::StartFocus)
             }),
+            ("taskbar-nothing-start-account", |state| {
+                nthing_scene(state, NthingScene::StartAccount)
+            }),
             ("taskbar-nothing-search", |state| {
                 nthing_scene(state, NthingScene::Search)
             }),
@@ -432,6 +444,7 @@ enum IslandsScene {
     StartAll,
     StartRecommendedMany,
     StartFocus,
+    StartAccount,
     Search,
     SearchEmpty,
     PowerMenu,
@@ -509,6 +522,14 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.catalog = BarCatalog::fixture();
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
             state.start_focus = Some(StartFocus::Pinned(1));
+        }
+        IslandsScene::StartAccount => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+            state.account_menu = AccountMenuState::Open {
+                focus: Some(AccountAction::ChangeAccountSettings),
+            };
         }
         IslandsScene::Search => {
             if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
@@ -657,6 +678,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.menu = None;
     state.flyout = FlyoutState::None;
     state.power_menu = PowerMenuState::Closed;
+    state.account_menu = AccountMenuState::Closed;
     state.now_unix_secs = FIXTURE_NOW_UNIX_SECS;
     state.settings_available = false;
     state.user_name = String::from(super::DEFAULT_USER_NAME);
@@ -918,6 +940,7 @@ mod tests {
             "taskbar-material-islands-start-all",
             "taskbar-material-islands-start-recommended-many",
             "taskbar-material-islands-start-focus",
+            "taskbar-material-islands-start-account",
             "taskbar-material-islands-search-empty",
             "taskbar-material-islands-power-menu",
             "taskbar-material-islands-control-media",
@@ -932,8 +955,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            69,
-            "the island spec carries the 23 iOS, 23 Material and 23 Haze scenes"
+            72,
+            "the island spec carries the 24 iOS, 24 Material and 24 Haze scenes"
         );
     }
 
@@ -1021,6 +1044,27 @@ mod tests {
         assert_eq!(recommended.recent.snapshot.entries.len(), 6);
         let focus = build("taskbar-islands-start-focus");
         assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+        let account = build("taskbar-islands-start-account");
+        assert!(matches!(account.flyout, FlyoutState::Start { .. }));
+        assert!(matches!(
+            account.account_menu,
+            AccountMenuState::Open { .. }
+        ));
+        assert_eq!(
+            account.account_menu,
+            AccountMenuState::Open {
+                focus: Some(AccountAction::ChangeAccountSettings),
+            }
+        );
+        assert!(
+            !account.settings_available,
+            "the scene keeps the gear disabled"
+        );
+        assert!(account.shell_tx.is_none(), "no shell worker is started");
+        assert!(
+            account.tray.power_tx.is_none(),
+            "no power worker is started"
+        );
         let search = build("taskbar-islands-search");
         assert_eq!(search.search_text, "note");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);
@@ -1035,6 +1079,7 @@ mod tests {
             "taskbar-islands-start-all",
             "taskbar-islands-start-recommended-many",
             "taskbar-islands-start-focus",
+            "taskbar-islands-start-account",
             "taskbar-islands-search-empty",
             "taskbar-islands-power-menu",
         ] {
@@ -1222,6 +1267,7 @@ mod tests {
                 "taskbar-nothing-start-all",
                 "taskbar-nothing-start-recommended-many",
                 "taskbar-nothing-start-focus",
+                "taskbar-nothing-start-account",
                 "taskbar-nothing-search",
                 "taskbar-nothing-search-empty",
                 "taskbar-nothing-control",
@@ -1306,6 +1352,17 @@ mod tests {
         assert_eq!(recommended.recent.snapshot.entries.len(), 6);
         let focus = build("taskbar-nothing-start-focus");
         assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+        let account = build("taskbar-nothing-start-account");
+        assert!(matches!(account.flyout, FlyoutState::Start { .. }));
+        assert_eq!(
+            account.account_menu,
+            AccountMenuState::Open {
+                focus: Some(AccountAction::ChangeAccountSettings),
+            }
+        );
+        assert!(!account.settings_available);
+        assert!(account.shell_tx.is_none());
+        assert!(account.tray.power_tx.is_none());
         let search = build("taskbar-nothing-search");
         assert_eq!(search.search_text, "note");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);

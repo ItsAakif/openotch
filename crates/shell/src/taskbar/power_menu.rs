@@ -196,6 +196,7 @@ pub(super) fn apply(state: &mut BarState, event: PowerMenuEvent) -> bool {
     let (next, effects) = step(state.power_menu, event, available);
     state.power_menu = next;
     if !was_open && matches!(next, PowerMenuState::Open { .. }) {
+        state.close_account_menu();
         state.arm_focus();
     }
     if let Some(action) = effects.send {

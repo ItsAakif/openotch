@@ -42,6 +42,7 @@ pub(super) fn plate(
             s.menu = None;
             s.flyout.close();
             s.close_power_menu();
+            s.close_account_menu();
         })
         .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
             s.menu = Some(MenuState {
@@ -52,6 +53,7 @@ pub(super) fn plate(
             s.hovered = None;
             s.flyout.close();
             s.close_power_menu();
+            s.close_account_menu();
             s.arm_focus();
         })
         // One pixel of top light, clipped by the plate's continuous corners. It

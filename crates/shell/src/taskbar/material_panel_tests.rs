@@ -994,12 +994,13 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 23);
+    assert_eq!(material_names.len(), 24);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
         "taskbar-material-islands-start-recommended-many",
         "taskbar-material-islands-start-focus",
+        "taskbar-material-islands-start-account",
         "taskbar-material-islands-search-empty",
         "taskbar-material-islands-power-menu",
         "taskbar-material-islands-control-media",
@@ -1166,6 +1167,11 @@ fn material_shared_bodies_have_no_theme_matches() {
         (
             "panels/popovers/preview.rs",
             include_str!("panels/popovers/preview.rs"),
+        ),
+        ("account_menu.rs", include_str!("account_menu.rs")),
+        (
+            "panels/popovers/account.rs",
+            include_str!("panels/popovers/account.rs"),
         ),
         ("power_menu.rs", include_str!("power_menu.rs")),
         ("start/mod.rs", include_str!("start/mod.rs")),

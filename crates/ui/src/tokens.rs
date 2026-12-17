@@ -3117,6 +3117,12 @@ pub const BAR_POWER_MENU_WIDTH: f32 = 220.0;
 pub const BAR_POWER_MENU_ITEM: f32 = 40.0;
 /// Height of the power menu's unavailable reason row: 32 pt.
 pub const BAR_POWER_MENU_REASON_HEIGHT: f32 = 32.0;
+/// Height of the account menu's header line: 24 pt.
+pub const BAR_ACCOUNT_MENU_HEADER: f32 = 24.0;
+/// Width of the iOS, Haze and Nothing account menu: 260 pt.
+pub const BAR_ACCOUNT_MENU_WIDTH: f32 = 260.0;
+/// Width of the Material account menu: 280 pt.
+pub const M3E_ACCOUNT_MENU_WIDTH: f32 = 280.0;
 /// Disabled ink opacity on iOS: 38%.
 pub const BAR_DISABLED_ALPHA: f32 = 0.38;
 /// Disabled control container on iOS: primary ink at 12% alpha.
@@ -4150,6 +4156,9 @@ mod tests {
             32.0,
             "iOS power menu reason row",
         );
+        close(BAR_ACCOUNT_MENU_HEADER, 24.0, "iOS account menu header");
+        close(BAR_ACCOUNT_MENU_WIDTH, 260.0, "iOS account menu width");
+        close(M3E_ACCOUNT_MENU_WIDTH, 280.0, "Material account menu width");
         close(BAR_DISABLED_ALPHA, 0.38, "iOS disabled alpha");
         close(BAR_QS_DISABLED_FILL.a, 0.12, "iOS disabled container");
         close(BAR_QS_DISABLED_INK.a, 0.38, "iOS disabled ink");

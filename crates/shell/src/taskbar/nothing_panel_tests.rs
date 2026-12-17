@@ -857,6 +857,11 @@ fn shared_panel_bodies_have_no_theme_matches() {
             "panels/popovers/preview.rs",
             include_str!("panels/popovers/preview.rs"),
         ),
+        ("account_menu.rs", include_str!("account_menu.rs")),
+        (
+            "panels/popovers/account.rs",
+            include_str!("panels/popovers/account.rs"),
+        ),
         ("power_menu.rs", include_str!("power_menu.rs")),
         ("view/nothing/mod.rs", include_str!("view/nothing/mod.rs")),
         ("view/nothing/tray.rs", include_str!("view/nothing/tray.rs")),

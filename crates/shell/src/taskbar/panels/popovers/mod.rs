@@ -1,8 +1,10 @@
 //! The floating popover cards above the bar: preview, jump menu and bar menu.
 
+mod account;
 mod menu;
 mod preview;
 
+pub(crate) use account::account_menu;
 pub(crate) use menu::{context_menu, jump_menu};
 pub(crate) use preview::preview;
 

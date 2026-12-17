@@ -47,6 +47,11 @@ pub(super) fn start_focus(state: &mut BarState) {
     islands_scene(state, IslandsScene::StartFocus, Theme::Material);
 }
 
+/// Start Home with the account menu open above the footer avatar.
+pub(super) fn start_account(state: &mut BarState) {
+    islands_scene(state, IslandsScene::StartAccount, Theme::Material);
+}
+
 /// Search with a query that matches nothing.
 pub(super) fn search_empty(state: &mut BarState) {
     islands_scene(state, IslandsScene::SearchEmpty, Theme::Material);

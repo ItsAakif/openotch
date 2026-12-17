@@ -57,6 +57,7 @@ pub(crate) fn activate_hit(state: &mut BarState, hit: AppHit) {
             if state.launch_catalog(&id) {
                 state.flyout.close();
                 state.close_power_menu();
+                state.close_account_menu();
                 state.start_focus = None;
             }
         }

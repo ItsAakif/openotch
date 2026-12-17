@@ -765,6 +765,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-start-all",
         "taskbar-haze-islands-start-recommended-many",
         "taskbar-haze-islands-start-focus",
+        "taskbar-haze-islands-start-account",
         "taskbar-haze-islands-search",
         "taskbar-haze-islands-search-empty",
         "taskbar-haze-islands-power-menu",
@@ -781,7 +782,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 69);
+    assert_eq!(spec.scenes.len(), 72);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),
@@ -904,6 +905,11 @@ fn haze_shared_panel_bodies_have_no_theme_matches() {
         (
             "panels/popovers/preview.rs",
             include_str!("panels/popovers/preview.rs"),
+        ),
+        ("account_menu.rs", include_str!("account_menu.rs")),
+        (
+            "panels/popovers/account.rs",
+            include_str!("panels/popovers/account.rs"),
         ),
         ("power_menu.rs", include_str!("power_menu.rs")),
         ("start/mod.rs", include_str!("start/mod.rs")),

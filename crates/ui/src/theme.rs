@@ -13,7 +13,7 @@ use crate::tokens;
 
 mod popover;
 
-pub use popover::{MenuTokens, PowerMenuTokens, PreviewTokens};
+pub use popover::{AccountMenuTokens, MenuTokens, PowerMenuTokens, PreviewTokens};
 
 /// The shell drawn by the open panel and collapsed bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1443,6 +1443,8 @@ pub struct PanelTokens {
     pub preview: PreviewTokens,
     /// The shared power-menu values.
     pub power_menu: PowerMenuTokens,
+    /// The account-menu values above Start's footer avatar.
+    pub account_menu: AccountMenuTokens,
 }
 
 impl PanelTokens {
@@ -1759,6 +1761,7 @@ impl PanelTokens {
             bar_menu: MenuTokens::bar_ios(),
             preview: PreviewTokens::ios(),
             power_menu: PowerMenuTokens::ios(),
+            account_menu: AccountMenuTokens::ios(),
         }
     }
 
@@ -2085,6 +2088,7 @@ impl PanelTokens {
             bar_menu: MenuTokens::bar_material(),
             preview: PreviewTokens::material(),
             power_menu: PowerMenuTokens::material(),
+            account_menu: AccountMenuTokens::material(),
         }
     }
 
@@ -2374,6 +2378,7 @@ impl PanelTokens {
             bar_menu: MenuTokens::bar_nothing(),
             preview: PreviewTokens::nothing(),
             power_menu: PowerMenuTokens::nothing(),
+            account_menu: AccountMenuTokens::nothing(),
         }
     }
 
@@ -2664,6 +2669,7 @@ impl PanelTokens {
             bar_menu: MenuTokens::bar_haze(),
             preview: PreviewTokens::haze(),
             power_menu: PowerMenuTokens::haze(),
+            account_menu: AccountMenuTokens::haze(),
         }
     }
 }
@@ -3004,10 +3010,10 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::{
-        BarDateStyle, CentreLayout, ClockAlign, IconSet, IslandTokens, MenuTokens, PanelMotionKind,
-        PanelStyle, PanelTokens, PowerMenuTokens, PreviewTokens, QuickLayout, RimStyle,
-        SliderStyle, StartPlanKind, Theme, ThemeTokens, TileOrientation, TileStyle,
-        UnreadDotAnchor,
+        AccountMenuTokens, BarDateStyle, CentreLayout, ClockAlign, IconSet, IslandTokens,
+        MenuTokens, PanelMotionKind, PanelStyle, PanelTokens, PowerMenuTokens, PreviewTokens,
+        QuickLayout, RimStyle, SliderStyle, StartPlanKind, Theme, ThemeTokens, TileOrientation,
+        TileStyle, UnreadDotAnchor,
     };
     use rune::Curve;
 
@@ -3720,6 +3726,87 @@ mod tests {
         assert_eq!(haze.item, tokens::HAZE_PANEL_POWER_ROW);
         assert_eq!(haze.item_gap, tokens::HAZE_MENU_ITEM_GAP);
         assert_eq!(haze.surface, Some(tokens::HAZE_PAGE));
+    }
+
+    #[test]
+    fn account_menu_tokens_match_the_design() {
+        use crate::tokens;
+        let ios = AccountMenuTokens::ios();
+        assert_eq!(ios.width, tokens::BAR_ACCOUNT_MENU_WIDTH);
+        assert_eq!(ios.width, 260.0);
+        assert_eq!(ios.radius, tokens::BAR_MENU_RADIUS);
+        assert_eq!(ios.radius, 12.0);
+        assert_eq!(ios.padding, tokens::BAR_PANEL_GAP);
+        assert_eq!(ios.padding, 8.0);
+        assert_eq!(ios.header, tokens::BAR_ACCOUNT_MENU_HEADER);
+        assert_eq!(ios.header, 24.0);
+        assert_eq!(ios.header_text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(ios.item, tokens::BAR_POWER_MENU_ITEM);
+        assert_eq!(ios.item, 40.0);
+        assert_eq!(ios.item_gap, tokens::BAR_LABEL_GAP);
+        assert_eq!(ios.item_gap, 2.0);
+        assert_eq!(ios.item_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(ios.glyph, tokens::BAR_JUMP_GLYPH);
+        assert_eq!(ios.glyph, 16.0);
+        assert_eq!(ios.text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(ios.surface, None);
+        assert_eq!(
+            ios.padding * 2.0 + ios.header + ios.item * 3.0 + ios.item_gap * 3.0,
+            166.0,
+            "the three-row iOS account menu is 166 pt high"
+        );
+        assert_eq!(PanelTokens::ios().account_menu, ios);
+
+        let material = AccountMenuTokens::material();
+        assert_eq!(material.width, tokens::M3E_ACCOUNT_MENU_WIDTH);
+        assert_eq!(material.width, 280.0);
+        assert_eq!(material.radius, tokens::M3E_MENU_RADIUS);
+        assert_eq!(material.padding, tokens::M3E_MENU_PADDING);
+        assert_eq!(material.header, tokens::M3E_MENU_TITLE);
+        assert_eq!(material.header_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(material.item, tokens::M3E_MENU_ITEM_H);
+        assert_eq!(material.item, 48.0);
+        assert_eq!(material.item_gap, tokens::M3E_ROW_GAP);
+        assert_eq!(material.item_radius, tokens::M3E_MENU_RADIUS);
+        assert_eq!(material.glyph, tokens::M3E_ICON);
+        assert_eq!(material.text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(
+            material.surface,
+            Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW)
+        );
+        assert_eq!(
+            material.padding * 2.0
+                + material.header
+                + material.item * 3.0
+                + material.item_gap * 3.0,
+            192.0,
+            "the three-row Material account menu is 192 pt high"
+        );
+        assert_eq!(PanelTokens::material().account_menu, material);
+
+        let nothing = AccountMenuTokens::nothing();
+        assert_eq!(nothing.width, tokens::BAR_ACCOUNT_MENU_WIDTH);
+        assert_eq!(nothing.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(nothing.padding, tokens::NOTHING_POWER_PADDING);
+        assert_eq!(nothing.header, tokens::NOTHING_HEADER_HEIGHT);
+        assert_eq!(nothing.item, tokens::NOTHING_POWER_ROW);
+        assert_eq!(nothing.item_gap, 0.0);
+        assert_eq!(nothing.item_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(nothing.glyph, tokens::NOTHING_MENU_GLYPH);
+        assert_eq!(nothing.surface, Some(tokens::NOTHING_BODY));
+        assert_eq!(PanelTokens::nothing().account_menu, nothing);
+
+        let haze = AccountMenuTokens::haze();
+        assert_eq!(haze.width, tokens::BAR_ACCOUNT_MENU_WIDTH);
+        assert_eq!(haze.radius, tokens::HAZE_MENU_RADIUS);
+        assert_eq!(haze.padding, tokens::HAZE_MENU_PADDING);
+        assert_eq!(haze.header, tokens::HAZE_PANEL_HEADER);
+        assert_eq!(haze.item, tokens::HAZE_PANEL_POWER_ROW);
+        assert_eq!(haze.item_gap, tokens::HAZE_MENU_ITEM_GAP);
+        assert_eq!(haze.item_radius, tokens::HAZE_PANEL_ROW_RADIUS);
+        assert_eq!(haze.glyph, tokens::HAZE_JUMP_GLYPH);
+        assert_eq!(haze.surface, Some(tokens::HAZE_PAGE));
+        assert_eq!(PanelTokens::haze(tokens::HAZE_ACCENT).account_menu, haze);
     }
 
     #[test]

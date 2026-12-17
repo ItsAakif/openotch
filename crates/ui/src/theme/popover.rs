@@ -378,6 +378,111 @@ impl PowerMenuTokens {
     }
 }
 
+/// The measured values the account menu above Start's footer renders with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccountMenuTokens {
+    /// Menu width.
+    pub width: f32,
+    /// Menu corner radius.
+    pub radius: f32,
+    /// Content padding.
+    pub padding: f32,
+    /// Header line height.
+    pub header: f32,
+    /// Header label type.
+    pub header_text: TextStyle,
+    /// One action row height.
+    pub item: f32,
+    /// Gap between the header, rows and each other.
+    pub item_gap: f32,
+    /// One action row corner radius.
+    pub item_radius: f32,
+    /// Leading action glyph size.
+    pub glyph: f32,
+    /// Action label type.
+    pub text: TextStyle,
+    /// Surface fill; `None` keeps the bar's measured menu fill.
+    pub surface: Option<Color>,
+}
+
+impl AccountMenuTokens {
+    /// The iOS account menu: 260 wide, r12 glass, 8 pt pad, 24 pt header and
+    /// three 40 pt rows.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            width: tokens::BAR_ACCOUNT_MENU_WIDTH,
+            radius: tokens::BAR_MENU_RADIUS,
+            padding: tokens::BAR_PANEL_GAP,
+            header: tokens::BAR_ACCOUNT_MENU_HEADER,
+            header_text: tokens::BAR_PANEL_TITLE_TEXT,
+            item: tokens::BAR_POWER_MENU_ITEM,
+            item_gap: tokens::BAR_LABEL_GAP,
+            item_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            glyph: tokens::BAR_JUMP_GLYPH,
+            text: tokens::BAR_PANEL_TITLE_TEXT,
+            surface: None,
+        }
+    }
+
+    /// The Material account menu: 280 wide, r4, 8 pt pad, 20 pt header and
+    /// three 48 pt rows on the low tonal container.
+    #[must_use]
+    pub const fn material() -> Self {
+        Self {
+            width: tokens::M3E_ACCOUNT_MENU_WIDTH,
+            radius: tokens::M3E_MENU_RADIUS,
+            padding: tokens::M3E_MENU_PADDING,
+            header: tokens::M3E_MENU_TITLE,
+            header_text: tokens::M3E_LABEL_LARGE,
+            item: tokens::M3E_MENU_ITEM_H,
+            item_gap: tokens::M3E_ROW_GAP,
+            item_radius: tokens::M3E_MENU_RADIUS,
+            glyph: tokens::M3E_ICON,
+            text: tokens::M3E_LABEL_LARGE,
+            surface: Some(tokens::MATERIAL_MENU_SURFACE),
+        }
+    }
+
+    /// The Nothing account menu: 260 wide, hairline r22, 8 pt pad, 24 pt
+    /// header and three 40 pt rows.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self {
+            width: tokens::BAR_ACCOUNT_MENU_WIDTH,
+            radius: tokens::NOTHING_PANEL_RADIUS,
+            padding: tokens::NOTHING_POWER_PADDING,
+            header: tokens::NOTHING_HEADER_HEIGHT,
+            header_text: tokens::NOTHING_MENU_TEXT,
+            item: tokens::NOTHING_POWER_ROW,
+            item_gap: 0.0,
+            item_radius: tokens::NOTHING_ROW_RADIUS,
+            glyph: tokens::NOTHING_MENU_GLYPH,
+            text: tokens::NOTHING_MENU_TEXT,
+            surface: Some(tokens::NOTHING_BODY),
+        }
+    }
+
+    /// The Haze account menu: 260 wide, r12 sheet, 8 pt pad, 40 pt header and
+    /// three 40 pt rows on the opaque page surface.
+    #[must_use]
+    pub const fn haze() -> Self {
+        Self {
+            width: tokens::BAR_ACCOUNT_MENU_WIDTH,
+            radius: tokens::HAZE_MENU_RADIUS,
+            padding: tokens::HAZE_MENU_PADDING,
+            header: tokens::HAZE_PANEL_HEADER,
+            header_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            item: tokens::HAZE_PANEL_POWER_ROW,
+            item_gap: tokens::HAZE_MENU_ITEM_GAP,
+            item_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            glyph: tokens::HAZE_JUMP_GLYPH,
+            text: tokens::HAZE_PANEL_LABEL_TEXT,
+            surface: Some(tokens::HAZE_PAGE),
+        }
+    }
+}
+
 /// The measured values the app window preview renders with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PreviewTokens {

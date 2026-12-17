@@ -9,13 +9,19 @@
 #![allow(unsafe_code)]
 
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 
+use windows::Win32::UI::Shell::FOLDERID_Profile;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
     VK_A, VK_B, VK_D, VK_LWIN, VK_N, VK_S, keybd_event,
 };
 
 use super::TaskbarError;
+use super::icons::ComGuard;
+
+/// The Settings URI that opens the signed-in account page.
+const ACCOUNT_SETTINGS_URI: &str = "ms-settings:yourinfo";
 
 /// Delay after Win+S before typed text is injected, in milliseconds.
 const SEARCH_SETTLE_MS: u64 = 800;
@@ -89,6 +95,80 @@ pub fn show_hidden_icons() -> Result<(), TaskbarError> {
 pub fn show_desktop() -> Result<(), TaskbarError> {
     chord(VK_LWIN, VK_D);
     Ok(())
+}
+
+/// Open Windows Settings' account page (`ms-settings:yourinfo`) on a worker.
+///
+/// The call runs through the same ShellExecute helper the catalog and recent
+/// workers use, so it never blocks or touches the UI thread.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the Shell open.
+pub fn open_account_settings() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_account_settings(&mut backend)
+}
+
+/// Open the signed-in user's profile folder in File Explorer on a worker.
+///
+/// The profile path comes from the Shell known-folder API; a failed lookup is
+/// reported instead of opening a guessed path.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the known folder cannot be
+/// resolved or Windows refuses the Shell open.
+pub fn open_personal_folder() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_personal_folder(&mut backend)
+}
+
+/// The shell-opening operations, separated so tests can record them.
+trait ShellOpenBackend {
+    /// Resolve the signed-in user's profile folder.
+    fn profile_folder(&self) -> Result<PathBuf, String>;
+    /// Open an `ms-settings:` URI.
+    fn open_uri(&mut self, uri: &str) -> Result<(), String>;
+    /// Open a filesystem path.
+    fn open_path(&mut self, path: &Path) -> Result<(), String>;
+}
+
+/// The production backend: COM on the worker thread and ShellExecuteW.
+struct RealShellOpenBackend;
+
+impl ShellOpenBackend for RealShellOpenBackend {
+    fn profile_folder(&self) -> Result<PathBuf, String> {
+        let _com = ComGuard::new();
+        super::shortcut::known_folder_path(&FOLDERID_Profile)
+    }
+
+    fn open_uri(&mut self, uri: &str) -> Result<(), String> {
+        let _com = ComGuard::new();
+        super::shortcut::open_path(Path::new(uri))
+    }
+
+    fn open_path(&mut self, path: &Path) -> Result<(), String> {
+        let _com = ComGuard::new();
+        super::shortcut::open_path(path)
+    }
+}
+
+/// Open the account settings URI through one backend.
+fn run_open_account_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
+    backend
+        .open_uri(ACCOUNT_SETTINGS_URI)
+        .map_err(TaskbarError::unavailable)
+}
+
+/// Resolve the profile folder and open it through one backend.
+fn run_open_personal_folder<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
+    let profile = backend
+        .profile_folder()
+        .map_err(TaskbarError::unavailable)?;
+    backend
+        .open_path(&profile)
+        .map_err(TaskbarError::unavailable)
 }
 
 /// Open Search with Win+S and inject `text` into the focused search field.
@@ -194,6 +274,81 @@ mod tests {
     #[test]
     fn empty_text_is_a_no_op() {
         assert!(type_text("").is_ok());
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum FakeOpen {
+        Uri(String),
+        Path(PathBuf),
+    }
+
+    struct FakeShellBackend {
+        profile: Result<PathBuf, String>,
+        fail_open: Option<String>,
+        opened: Vec<FakeOpen>,
+    }
+
+    impl ShellOpenBackend for FakeShellBackend {
+        fn profile_folder(&self) -> Result<PathBuf, String> {
+            self.profile.clone()
+        }
+
+        fn open_uri(&mut self, uri: &str) -> Result<(), String> {
+            if let Some(reason) = &self.fail_open {
+                return Err(reason.clone());
+            }
+            self.opened.push(FakeOpen::Uri(uri.to_owned()));
+            Ok(())
+        }
+
+        fn open_path(&mut self, path: &Path) -> Result<(), String> {
+            if let Some(reason) = &self.fail_open {
+                return Err(reason.clone());
+            }
+            self.opened.push(FakeOpen::Path(path.to_path_buf()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn account_settings_and_personal_folder_record_worker_actions() {
+        let mut fake = FakeShellBackend {
+            profile: Ok(PathBuf::from(r"C:\Profiles\Example")),
+            fail_open: None,
+            opened: Vec::new(),
+        };
+        assert!(run_open_account_settings(&mut fake).is_ok());
+        assert!(run_open_personal_folder(&mut fake).is_ok());
+        assert_eq!(
+            fake.opened,
+            vec![
+                FakeOpen::Uri(String::from("ms-settings:yourinfo")),
+                FakeOpen::Path(PathBuf::from(r"C:\Profiles\Example")),
+            ]
+        );
+    }
+
+    #[test]
+    fn personal_folder_reports_known_folder_failure_without_opening() {
+        let mut fake = FakeShellBackend {
+            profile: Err(String::from("profile folder missing")),
+            fail_open: None,
+            opened: Vec::new(),
+        };
+        let error = run_open_personal_folder(&mut fake).expect_err("the lookup must fail");
+        assert_eq!(error.to_string(), "profile folder missing");
+        assert!(fake.opened.is_empty());
+    }
+
+    #[test]
+    fn account_settings_reports_shell_refusal() {
+        let mut fake = FakeShellBackend {
+            profile: Ok(PathBuf::from(r"C:\Profiles\Example")),
+            fail_open: Some(String::from("ShellExecute returned code 2")),
+            opened: Vec::new(),
+        };
+        let error = run_open_account_settings(&mut fake).expect_err("the open must fail");
+        assert_eq!(error.to_string(), "ShellExecute returned code 2");
     }
 
     #[test]

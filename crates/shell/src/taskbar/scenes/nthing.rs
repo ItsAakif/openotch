@@ -8,6 +8,7 @@ use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_ui::theme::Theme;
 
+use super::super::account_menu::{AccountAction, AccountMenuState};
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::Rect;
 use super::super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
@@ -23,6 +24,7 @@ pub(super) enum NthingScene {
     StartAll,
     StartRecommendedMany,
     StartFocus,
+    StartAccount,
     Search,
     SearchEmpty,
     Control,
@@ -102,6 +104,14 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.catalog = BarCatalog::fixture();
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
             state.start_focus = Some(StartFocus::Pinned(1));
+        }
+        NthingScene::StartAccount => {
+            state.catalog = BarCatalog::fixture();
+            state.recent = BarRecent::fixture();
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+            state.account_menu = AccountMenuState::Open {
+                focus: Some(AccountAction::ChangeAccountSettings),
+            };
         }
         NthingScene::Search => {
             state.catalog = BarCatalog::fixture();

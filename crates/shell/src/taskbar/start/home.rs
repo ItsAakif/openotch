@@ -260,6 +260,7 @@ fn recent_file_grid(state: &BarState, bar: &BarTokens, panel: &PanelTokens, show
                 if s.activate_recent(path_taken) {
                     s.flyout.close();
                     s.close_power_menu();
+                    s.close_account_menu();
                     s.start_focus = None;
                 }
             },

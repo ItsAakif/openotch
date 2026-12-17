@@ -122,6 +122,9 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         if let Some(power) = super::power_menu::power_menu(state, bar, &panel_tokens, &host) {
             root = root.child(power);
         }
+        if let Some(account) = super::panels::account_menu(state, bar, &panel_tokens, &host) {
+            root = root.child(account);
+        }
     }
     if let Some(menu_state) = state.menu.as_ref() {
         if let Some(menu) = jump_menu(state, bar, &panel_tokens, menu_state.x, frame.middle.y) {
@@ -608,6 +611,7 @@ fn open_search(state: &mut BarState, anchor: Rect) {
     state.menu = None;
     state.start_focus = None;
     state.close_power_menu();
+    state.close_account_menu();
     state.load_panel_search();
 }
 
@@ -1233,6 +1237,7 @@ fn open_jump(state: &mut BarState, app: AppId, press: PointerPress) {
     state.hovered = None;
     state.flyout.close();
     state.close_power_menu();
+    state.close_account_menu();
     state.arm_focus();
 }
 

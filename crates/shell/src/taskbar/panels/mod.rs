@@ -24,7 +24,7 @@ pub(crate) use host::{
 pub(crate) use overflow::notice_banner;
 #[cfg(test)]
 pub(crate) use overflow::overflow_plan;
-pub(crate) use popovers::{context_menu, jump_menu, preview};
+pub(crate) use popovers::{account_menu, context_menu, jump_menu, preview};
 pub(crate) use shell::{PopoverClip, popover_surface};
 
 /// The open flyout panel, placed above its host anchor.
@@ -61,6 +61,7 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.menu = None;
     state.start_focus = None;
     state.close_power_menu();
+    state.close_account_menu();
     if kind == FlyoutKind::Start {
         state.start_page = StartPage::Home;
         state.load_panel_search();

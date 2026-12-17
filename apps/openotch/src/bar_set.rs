@@ -13,7 +13,6 @@
 //! primary switch moves the tray owner. No frame ever queries the display list
 //! or re-enumerates the desktop for reconciliation.
 
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -341,7 +340,7 @@ impl BarWorkers {
         pins_tx: Sender<Vec<String>>,
     ) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
-        spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
+        crate::bar_workers::spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -862,6 +861,11 @@ impl PendingSettings {
 /// Set by the shell worker and drained by the live bar poll on the UI thread.
 static SETTINGS_REQUEST: PendingSettings = PendingSettings::new();
 
+/// Mark one settings-window request pending from the shell worker.
+pub(crate) fn request_settings_poll() {
+    SETTINGS_REQUEST.request();
+}
+
 /// The live bar poll: the shell's poll plus the queued settings-open request.
 ///
 /// The overlay poll runs on the UI thread, so draining the request here is
@@ -873,23 +877,6 @@ fn bar_poll(state: &mut bar::BarState, t: f64, tx: &mut Tx) -> bool {
         changed |= crate::open_settings_from_ui(state);
     }
     changed
-}
-
-/// Signal a pending settings request and wake every bar poll to drain it.
-///
-/// `OverlayHandle::update` marks the overlay dirty even when the state closure
-/// changes nothing, so the next UI frame runs the bar poll. Every surface is
-/// woken because a single-surface bar can live on a non-primary display; with
-/// no surface open there is nothing to show, so no stale request is left.
-fn wake_settings_poll(surfaces: &Mutex<Vec<SurfaceEntry>>) {
-    let entries = lock(surfaces);
-    if entries.is_empty() {
-        return;
-    }
-    SETTINGS_REQUEST.request();
-    for entry in entries.iter() {
-        entry.surface.update_state(Box::new(|_state| {}));
-    }
 }
 
 /// Build the initial state for one surface; icon upload happens on the UI
@@ -1116,64 +1103,6 @@ fn spawn_tray_fanout<T, F>(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: {name} unavailable: {error}");
-    }
-}
-
-/// Run Start, Search and the context-menu actions on one worker.
-fn spawn_shell_worker(
-    actions: Receiver<bar::ShellAction>,
-    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-shell"))
-        .spawn(move || {
-            for action in actions {
-                let result: Result<(), String> = match action {
-                    bar::ShellAction::OpenSettings => {
-                        // The worker never creates a window: it sets the
-                        // thread-safe request and wakes the overlays so the UI
-                        // poll opens the host opener on the UI thread.
-                        wake_settings_poll(&surfaces);
-                        Ok(())
-                    }
-                    bar::ShellAction::Start => {
-                        taskbar::open_start_menu().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::Search => {
-                        taskbar::open_search().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::SearchText(text) => {
-                        taskbar::open_search_with_text(&text).map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::TaskManager => Command::new("taskmgr.exe")
-                        .spawn()
-                        .map(|_| ())
-                        .map_err(|error| error.to_string()),
-                    bar::ShellAction::TaskbarSettings => Command::new("explorer.exe")
-                        .arg("ms-settings:taskbar")
-                        .spawn()
-                        .map(|_| ())
-                        .map_err(|error| error.to_string()),
-                    bar::ShellAction::QuickSettings => {
-                        taskbar::open_quick_settings().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::NotificationCenter => {
-                        taskbar::open_notification_center().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::HiddenIcons => {
-                        taskbar::show_hidden_icons().map_err(|error| error.to_string())
-                    }
-                    bar::ShellAction::ShowDesktop => {
-                        taskbar::show_desktop().map_err(|error| error.to_string())
-                    }
-                };
-                if let Err(error) = result {
-                    eprintln!("openotch: could not open the native shell surface: {error}");
-                }
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar shell thread unavailable: {error}");
     }
 }
 

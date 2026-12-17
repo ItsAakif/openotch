@@ -8,6 +8,7 @@
 
 use openotch_ui::rune::{Key, KeyEvent, Tx};
 
+use super::account_menu::{self, AccountMenuEvent, AccountMenuState};
 use super::flyout::FlyoutState;
 use super::power_menu::{self, PowerMenuEvent, PowerMenuState};
 use super::{BarState, StartPage};
@@ -39,6 +40,10 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
     }
     if state.power_menu != PowerMenuState::Closed {
         state.close_power_menu();
+        changed = true;
+    }
+    if state.account_menu != AccountMenuState::Closed {
+        state.close_account_menu();
         changed = true;
     }
     if state.start_focus.take().is_some() {
@@ -83,12 +88,15 @@ pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
 /// The single root key-preview handler for every bar theme.
 ///
 /// Escape closes the top-most layer: an open context or jump menu, then the
-/// power menu, then the base flyout in one press. While the power menu is open
-/// its Up/Down/Enter navigation also lives here so the root preview sees it
-/// first. Every other key returns false, leaving Tab, Enter, arrows and text
-/// handling with the focused field or control.
+/// account menu, then the power menu, then the base flyout in one press. While
+/// the account or power menu is open its navigation lives here so the root
+/// preview sees it first. Every other key returns false, leaving Tab, arrows
+/// and text handling with the focused field or control.
 pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
     if event.key != Key::Escape {
+        if account_menu::key(state, &event.key) {
+            return true;
+        }
         if matches!(state.power_menu, PowerMenuState::Open { .. })
             && matches!(event.key, Key::Up | Key::Down | Key::Enter)
         {
@@ -97,9 +105,16 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool
         return false;
     }
     if state.menu.take().is_some() {
-        if !state.flyout.is_open() && !matches!(state.power_menu, PowerMenuState::Open { .. }) {
+        if !state.flyout.is_open()
+            && !matches!(state.power_menu, PowerMenuState::Open { .. })
+            && !matches!(state.account_menu, AccountMenuState::Open { .. })
+        {
             state.release_focus();
         }
+        return true;
+    }
+    if matches!(state.account_menu, AccountMenuState::Open { .. }) {
+        account_menu::apply(state, AccountMenuEvent::Escape);
         return true;
     }
     if matches!(state.power_menu, PowerMenuState::Open { .. }) {

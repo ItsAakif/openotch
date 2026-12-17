@@ -11,6 +11,7 @@ use openotch_ui::rune::{Align, El, Key, KeyEvent, Tx, col, el, icon, row, text, 
 use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
 use openotch_ui::{icons, tokens};
 
+use super::account_menu::{self, AccountMenuEvent};
 use super::panels::PanelRoom;
 use super::view::{activate, entry, request_shell};
 use super::{AppHit, BarState, ShellAction, StartFocus, StartFooter, StartPage};
@@ -81,6 +82,7 @@ fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
                         s.start_page = StartPage::Home;
                         s.start_focus = None;
                         s.close_power_menu();
+                        s.close_account_menu();
                     })
                     .child(
                         text(String::from("Back"))
@@ -311,6 +313,9 @@ fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<St
 
 /// Add the footer targets that can take keyboard focus.
 fn append_footer_focus(state: &BarState, panel: &PanelTokens, items: &mut Vec<StartFocus>) {
+    if panel.avatar_initial || panel.footer_gear {
+        items.push(StartFocus::Footer(StartFooter::User));
+    }
     if panel.footer_gear && state.settings_available {
         items.push(StartFocus::Footer(StartFooter::Gear));
     }
@@ -330,6 +335,7 @@ fn focus_key(state: &BarState, focus: StartFocus) -> Option<String> {
                 Some(hit_key("start-result", hit))
             }
         }
+        StartFocus::Footer(StartFooter::User) => Some(String::from("start-avatar")),
         StartFocus::Footer(StartFooter::Gear) => Some(String::from("start-gear")),
         StartFocus::Footer(StartFooter::Power) => Some(String::from("start-power")),
     }
@@ -437,6 +443,7 @@ fn activate_focused(state: &mut BarState, room: PanelRoom) {
             if state.activate_recent(index) {
                 state.flyout.close();
                 state.close_power_menu();
+                state.close_account_menu();
                 state.start_focus = None;
             }
         }
@@ -445,6 +452,9 @@ fn activate_focused(state: &mut BarState, room: PanelRoom) {
             if !state.flyout.is_open() {
                 state.start_focus = None;
             }
+        }
+        StartFocus::Footer(StartFooter::User) => {
+            account_menu::apply(state, AccountMenuEvent::Toggle);
         }
         StartFocus::Footer(StartFooter::Gear) => {
             if state.settings_available {

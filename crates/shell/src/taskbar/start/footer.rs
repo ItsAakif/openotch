@@ -8,6 +8,7 @@ use openotch_ui::rune::{Align, El, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
+use super::super::account_menu::{self, AccountMenuEvent, AccountMenuState};
 use super::super::panels::focus_ink;
 use super::super::view::request_shell;
 use super::super::{BarState, ShellAction, StartFocus, StartFooter};
@@ -23,7 +24,6 @@ pub(super) fn footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> 
 
 /// The full-panel footer with the user's initial and the settings gear.
 fn new_footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let avatar = panel.avatar;
     let initial = match user_initial(&state.user_name) {
         Some(letter) => text(letter.to_string())
             .font(panel.label_text)
@@ -31,20 +31,13 @@ fn new_footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
             .align(Align::Center),
         None => icon(&icons::USER, panel.avatar_glyph).color(panel.avatar_glyph_ink),
     };
-    let mut disc = el()
-        .size(avatar, avatar)
-        .radius(avatar / 2.0)
-        .fill(panel.avatar_fill);
-    if panel.avatar_rim > 0.0 {
-        disc = disc.border(panel.avatar_rim, panel.avatar_rim_ink);
-    }
     let mut footer_row = row()
         .w_full()
         .h(panel.start_footer)
         .key("start-footer")
         .items_center()
         .gap(panel.gap)
-        .child(disc.center().child(initial))
+        .child(avatar_target(state, bar, panel, initial))
         .child(
             text(state.user_name.clone())
                 .font(panel.user_name_text)
@@ -56,6 +49,43 @@ fn new_footer(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
         footer_row = footer_row.child(gear_target(state, bar, panel));
     }
     footer_row.child(power_target_new(state, bar, panel))
+}
+
+/// The footer avatar: a focusable account-menu target with the user initial
+/// or the shared person glyph as its fallback.
+fn avatar_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens, content: El) -> El {
+    let size = panel.avatar;
+    let focused = state.start_focus == Some(StartFocus::Footer(StartFooter::User));
+    let label = format!("Account: {}", state.user_name);
+    let mut target = el()
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(panel.avatar_fill)
+        .center()
+        .key("start-avatar")
+        .hit()
+        .role("button")
+        .label(label)
+        .help("Account menu")
+        .focusable(true)
+        .hover(panel.state_hover)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press(|s: &mut BarState| {
+            let event = if matches!(s.account_menu, AccountMenuState::Closed) {
+                AccountMenuEvent::Open
+            } else {
+                AccountMenuEvent::Close
+            };
+            account_menu::apply(s, event);
+        })
+        .child(content);
+    if panel.avatar_rim > 0.0 {
+        target = target.border(panel.avatar_rim, panel.avatar_rim_ink);
+    }
+    if focused {
+        target = target.border(panel.focus_ring, focus_ink(bar, panel));
+    }
+    target
 }
 
 /// The first alphabetic character of a user name, uppercased.
