@@ -140,8 +140,8 @@ fn keyboard_focus_steps_the_grid_and_lists_and_activates() {
     key(&mut rt, Key::Escape);
     assert_eq!(rt.state.search_text, "");
     assert!(
-        rt.state.flyout.is_open(),
-        "the first Escape clears the query"
+        !rt.state.flyout.is_open(),
+        "Escape closes Start in one press"
     );
 }
 
@@ -184,8 +184,8 @@ fn keyboard_focus_footer_gear_and_power_and_escape_priority() {
     );
     assert_eq!(rt.state.search_text, "note");
     key(&mut rt, Key::Escape);
+    assert!(!rt.state.flyout.is_open(), "the second Escape closes Start");
     assert_eq!(rt.state.search_text, "");
-    assert!(rt.state.flyout.is_open());
     key(&mut rt, Key::Escape);
     assert!(!rt.state.flyout.is_open());
 
@@ -257,7 +257,7 @@ fn all_apps_scroll_keeps_the_cursor_visible() {
 }
 
 #[test]
-fn typing_edits_the_panel_field_and_escape_clears_then_closes() {
+fn typing_edits_the_panel_field_and_escape_closes_in_one_press() {
     let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     focus_field(&mut rt);
@@ -275,9 +275,10 @@ fn typing_edits_the_panel_field_and_escape_clears_then_closes() {
     key(&mut rt, Key::Escape);
     assert_eq!(rt.state.search_text, "");
     assert_eq!(rt.state.panel_search_edit.text, "");
-    assert!(rt.state.flyout.is_open(), "Escape clears the query first");
-    key(&mut rt, Key::Escape);
-    assert!(!rt.state.flyout.is_open(), "the second Escape closes Start");
+    assert!(
+        !rt.state.flyout.is_open(),
+        "Escape closes Start and resets the query in one press"
+    );
 }
 
 #[test]

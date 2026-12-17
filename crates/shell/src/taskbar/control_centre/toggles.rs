@@ -16,7 +16,6 @@ use openotch_ui::tokens;
 
 use super::super::BarState;
 use super::super::islands::{request_audio, request_radio};
-use super::close_on_escape;
 
 /// The worker action a real toggle sends.
 #[derive(Clone, Copy)]
@@ -182,8 +181,7 @@ fn toggle_slot(
                 }
                 ToggleAction::Mute => request_audio(s, AudioCommand::ToggleMute),
                 ToggleAction::None => {}
-            })
-            .on_key(close_on_escape);
+            });
     }
     slot
 }

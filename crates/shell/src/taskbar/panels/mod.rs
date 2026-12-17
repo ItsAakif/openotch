@@ -54,6 +54,7 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
 /// Opening Quick Settings asks the media worker for one fresh snapshot; no
 /// flyout arms a timer and the minute poll never refreshes media.
 pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
+    state.arm_focus();
     let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
     state.flyout = next;
     state.hovered = None;

@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod bar_set;
+mod focus_bridge;
 mod shell_integration;
 
 use std::sync::mpsc::{self, Sender, SyncSender};

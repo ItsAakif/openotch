@@ -1,0 +1,139 @@
+//! Root keyboard preview and transient dismissal for the bar.
+//!
+//! One key-preview handler is installed on every bar root. It owns Escape by
+//! layer and never intercepts keys a focused field or control needs. Dismissal
+//! is pure state: focus loss and outside clicks close the same transient
+//! surfaces without restoring focus; an explicit action (Escape) may release
+//! the focus lease.
+
+use openotch_ui::rune::{Key, KeyEvent, Tx};
+
+use super::flyout::FlyoutState;
+use super::power_menu::{self, PowerMenuEvent, PowerMenuState};
+use super::{BarState, StartPage};
+
+/// Why transient bar surfaces are being dismissed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DismissReason {
+    /// The overlay lost foreground to another window.
+    FocusLost,
+    /// A press landed outside the overlay.
+    OutsideClick,
+    /// An explicit dismissal or completed local action.
+    Action,
+}
+
+/// Close every transient bar surface and reset Start's query and cursor.
+///
+/// Focus loss and outside clicks never request a focus restore; an explicit
+/// action sends one `Release` for this overlay's lease when anything closed.
+/// Returns whether visible state changed, so duplicate events are idempotent.
+pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
+    let mut changed = false;
+    if state.flyout.is_open() {
+        state.flyout.close();
+        changed = true;
+    }
+    if state.menu.take().is_some() {
+        changed = true;
+    }
+    if state.power_menu != PowerMenuState::Closed {
+        state.close_power_menu();
+        changed = true;
+    }
+    if state.start_focus.take().is_some() {
+        changed = true;
+    }
+    if state.start_page != StartPage::Home {
+        state.start_page = StartPage::Home;
+        changed = true;
+    }
+    if !state.search_text.is_empty()
+        || !state.search_edit.text.is_empty()
+        || !state.panel_search_edit.text.is_empty()
+    {
+        state.clear_search();
+        changed = true;
+    }
+    if changed && reason == DismissReason::Action {
+        state.release_focus();
+    }
+    changed
+}
+
+/// Rune's `on_focus` callback for a bar overlay.
+///
+/// On focus gain the worker verifies and binds this overlay, and the open
+/// panel's text field is focused explicitly by its stable key so typing never
+/// depends on `.autofocus()` running while the overlay was unfocused. On focus
+/// loss every transient dismisses without a restore and the worker is told the
+/// overlay blurred.
+pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
+    if focused {
+        state.overlay_focused();
+        if let Some(key) = state.open_panel_focus_key() {
+            tx.focus(key, false);
+        }
+    } else {
+        dismiss_transient(state, DismissReason::FocusLost);
+        state.overlay_blurred();
+    }
+}
+
+/// The single root key-preview handler for every bar theme.
+///
+/// Escape closes the top-most layer: an open context or jump menu, then the
+/// power menu, then the base flyout in one press. While the power menu is open
+/// its Up/Down/Enter navigation also lives here so the root preview sees it
+/// first. Every other key returns false, leaving Tab, Enter, arrows and text
+/// handling with the focused field or control.
+pub fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
+    if event.key != Key::Escape {
+        if matches!(state.power_menu, PowerMenuState::Open { .. })
+            && matches!(event.key, Key::Up | Key::Down | Key::Enter)
+        {
+            return power_menu_key(state, event.key.clone());
+        }
+        return false;
+    }
+    if state.menu.take().is_some() {
+        if !state.flyout.is_open() && !matches!(state.power_menu, PowerMenuState::Open { .. }) {
+            state.release_focus();
+        }
+        return true;
+    }
+    if matches!(state.power_menu, PowerMenuState::Open { .. }) {
+        power_menu::apply(state, PowerMenuEvent::Escape);
+        return true;
+    }
+    if matches!(state.flyout, FlyoutState::None) {
+        return false;
+    }
+    dismiss_transient(state, DismissReason::Action);
+    true
+}
+
+/// Move or confirm inside the open power menu.
+fn power_menu_key(state: &mut BarState, key: Key) -> bool {
+    match key {
+        Key::Up => {
+            power_menu::apply(state, PowerMenuEvent::MoveFocus(-1));
+            true
+        }
+        Key::Down => {
+            power_menu::apply(state, PowerMenuEvent::MoveFocus(1));
+            true
+        }
+        Key::Enter => {
+            if let PowerMenuState::Open {
+                focus: Some(action),
+                ..
+            } = state.power_menu
+            {
+                power_menu::apply(state, PowerMenuEvent::Press(action));
+            }
+            true
+        }
+        _ => false,
+    }
+}

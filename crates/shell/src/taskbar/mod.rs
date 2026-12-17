@@ -14,6 +14,7 @@
 use std::sync::mpsc::{Sender, SyncSender, TrySendError};
 
 use openotch_platform::clock;
+use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
@@ -41,6 +42,9 @@ pub mod geometry;
 mod geometry_tests;
 #[cfg(test)]
 mod haze_panel_tests;
+pub mod input;
+#[cfg(test)]
+mod input_tests;
 pub mod islands;
 #[cfg(test)]
 mod islands_tests;
@@ -78,6 +82,7 @@ mod time_tests;
 mod view;
 
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
+pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
 pub use model::{
     AppHit, BarApps, BarCatalog, BarRecent, BarTray, DEFAULT_USER_NAME, DockDrag, MenuState,
     NEW_APP_WINDOW_SECS, filter_snapshot, is_new_app, user_name_from,
@@ -211,6 +216,11 @@ pub struct BarState {
     /// Forwards Start/Search/Task View and the context-menu actions to the
     /// native shell worker.
     pub shell_tx: Option<Sender<ShellAction>>,
+    /// Forwards focus lease commands to the live focus worker; `None` in
+    /// tests, headless scenes and runs without a focus worker.
+    pub focus_tx: Option<Sender<FocusCommand>>,
+    /// The stable focus-lease owner id for this overlay surface.
+    pub overlay_id: OverlayFocusId,
     /// The open right-click menu's press point, if any.
     pub menu: Option<MenuState>,
     /// The one open flyout above the bar, or none.
@@ -314,6 +324,8 @@ impl Default for BarState {
             recent_tx: None,
             pins_tx: None,
             shell_tx: None,
+            focus_tx: None,
+            overlay_id: OverlayFocusId(0),
             menu: None,
             flyout: FlyoutState::None,
             now_unix_secs: FIXTURE_NOW_UNIX_SECS,
@@ -341,6 +353,53 @@ impl Default for BarState {
 }
 
 impl BarState {
+    /// Send one focus command when a live focus worker is attached.
+    fn send_focus(&self, command: FocusCommand) {
+        if let Some(tx) = &self.focus_tx {
+            // A stopped worker cannot restore focus; the bar stays usable and
+            // the bridge reports worker failures through the notice.
+            let _ = tx.send(command);
+        }
+    }
+
+    /// Arm the focus lease before opening a panel or menu.
+    pub fn arm_focus(&self) {
+        self.send_focus(FocusCommand::Arm {
+            owner: self.overlay_id,
+        });
+    }
+
+    /// Explicitly release the lease so the previous window can be restored.
+    pub fn release_focus(&self) {
+        self.send_focus(FocusCommand::Release {
+            owner: self.overlay_id,
+        });
+    }
+
+    /// Report that Rune observed keyboard focus on this overlay.
+    pub fn overlay_focused(&self) {
+        self.send_focus(FocusCommand::OverlayFocused {
+            owner: self.overlay_id,
+        });
+    }
+
+    /// Report that Rune observed keyboard blur on this overlay.
+    pub fn overlay_blurred(&self) {
+        self.send_focus(FocusCommand::OverlayBlurred {
+            owner: self.overlay_id,
+        });
+    }
+
+    /// The stable Rune key of the open panel's text field, when it has one.
+    #[must_use]
+    pub fn open_panel_focus_key(&self) -> Option<&'static str> {
+        match self.flyout.kind()? {
+            FlyoutKind::Start => Some("start-search-field"),
+            FlyoutKind::Spotlight => Some("search-field"),
+            _ => None,
+        }
+    }
+
     /// The theme tokens for the bar's live accent.
     #[must_use]
     pub fn tokens(&self) -> ThemeTokens {

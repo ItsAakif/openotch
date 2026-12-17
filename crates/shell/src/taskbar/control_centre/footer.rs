@@ -13,7 +13,6 @@ use openotch_ui::tokens;
 
 use super::super::view::request_shell;
 use super::super::{BarState, ShellAction};
-use super::close_on_escape;
 
 /// The battery value: percent, charging and the honest unavailable fallback.
 fn battery_value(state: &BarState) -> String {
@@ -151,8 +150,7 @@ fn gear_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
-            .on_press(|s: &mut BarState| request_shell(s, ShellAction::OpenSettings))
-            .on_key(close_on_escape);
+            .on_press(|s: &mut BarState| request_shell(s, ShellAction::OpenSettings));
     }
     target
 }

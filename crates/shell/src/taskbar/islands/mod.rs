@@ -17,9 +17,7 @@ use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
 use openotch_platform::taskbar::AppId;
 use openotch_ui::icons;
-use openotch_ui::rune::{
-    Color, Drag, El, KeyEvent, Phase, PointerPress, Tx, el, icon, row, text, text_input,
-};
+use openotch_ui::rune::{Color, Drag, El, Phase, PointerPress, el, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, IslandTokens, Theme};
 use openotch_ui::tokens;
 
@@ -50,9 +48,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .w_full()
         .h_full()
         .key("island-root")
-        .on_key_preview(|s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
-            super::power_menu::key_preview(s, event, tx)
-        })
+        .on_key_preview(super::input::key_preview)
         .on_hover_change(|s: &mut BarState, inside, tx| {
             let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
             if effects.changed {
@@ -602,6 +598,7 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
 
 /// Open the search panel with the current field text.
 fn open_search(state: &mut BarState, anchor: Rect) {
+    state.arm_focus();
     state.flyout = FlyoutState::Spotlight {
         anchor,
         query: state.search_text.clone(),
@@ -1236,6 +1233,7 @@ fn open_jump(state: &mut BarState, app: AppId, press: PointerPress) {
     state.hovered = None;
     state.flyout.close();
     state.close_power_menu();
+    state.arm_focus();
 }
 
 /// The app's name from the current roster.

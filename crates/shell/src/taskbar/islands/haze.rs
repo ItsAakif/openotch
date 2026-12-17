@@ -87,6 +87,7 @@ pub(super) fn plate(
             s.hovered = None;
             s.flyout.close();
             s.close_power_menu();
+            s.arm_focus();
         })
         // The static grain sits under every content child and never animates.
         .child(

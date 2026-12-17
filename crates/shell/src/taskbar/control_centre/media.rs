@@ -16,7 +16,6 @@ use openotch_ui::tokens;
 use crate::media::format_position;
 
 use super::super::BarState;
-use super::close_on_escape;
 
 /// The media card with artwork, text, transport controls and progress.
 pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
@@ -212,8 +211,7 @@ fn media_button(
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
-            .on_press(move |s: &mut BarState| send_media(s, command))
-            .on_key(close_on_escape);
+            .on_press(move |s: &mut BarState| send_media(s, command));
     }
     target
 }

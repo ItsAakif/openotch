@@ -52,6 +52,7 @@ pub(super) fn plate(
             s.hovered = None;
             s.flyout.close();
             s.close_power_menu();
+            s.arm_focus();
         })
         // One pixel of top light, clipped by the plate's continuous corners. It
         // is the only inner chrome: no second outline, no corner glow.

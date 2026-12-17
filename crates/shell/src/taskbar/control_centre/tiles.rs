@@ -16,7 +16,6 @@ use openotch_ui::tokens;
 
 use super::super::BarState;
 use super::super::islands::request_radio;
-use super::close_on_escape;
 
 /// The placeholder tiles that fill a 3 x 2 grid after the two real radios.
 const GRID_PLACEHOLDERS: [(&str, &str, &Icon); 4] = [
@@ -226,8 +225,7 @@ fn tile(
                 if let Some(command) = command {
                     request_radio(s, command);
                 }
-            })
-            .on_key(close_on_escape);
+            });
     } else {
         tile = tile.focusable(false);
     }

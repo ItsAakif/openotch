@@ -7,7 +7,7 @@
 //! colour, size and gap is read from PanelTokens, BarTokens or the shared icon
 //! catalogue.
 
-use openotch_ui::rune::{El, Key, KeyEvent, Tx, col, el};
+use openotch_ui::rune::{El, col, el};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::BarState;
@@ -94,11 +94,7 @@ pub(super) fn stacked(
     panel_width: f32,
 ) -> El {
     let quick = &panel.quick;
-    let mut body = col()
-        .w_full()
-        .h_full()
-        .gap(quick.row_gap)
-        .on_escape(|s: &mut BarState, _tx| s.flyout.close());
+    let mut body = col().w_full().h_full().gap(quick.row_gap);
     if quick.header > 0.0 {
         body = body.child(el().w_full().h(quick.header));
     }
@@ -140,17 +136,4 @@ pub(super) fn stacked(
         }
     }
     body
-}
-
-/// Close the Quick Settings flyout when Escape reaches a focused target.
-///
-/// Every enabled hit target attaches this handler; disabled targets never take
-/// focus, so Escape cannot reach them. No new state is added.
-pub(super) fn close_on_escape(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
-    if event.key == Key::Escape {
-        state.flyout.close();
-        true
-    } else {
-        false
-    }
 }

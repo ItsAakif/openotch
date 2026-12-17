@@ -7,7 +7,7 @@
 //! The calendar grid is pure platform calendar data for the stored
 //! `today_ymd` and `centre_month`, so headless scenes never read a clock.
 
-use openotch_ui::rune::{El, Key, KeyEvent, ScrollSpec, Tx, col};
+use openotch_ui::rune::{El, ScrollSpec, col};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
@@ -50,11 +50,7 @@ pub(super) fn centre_panel(
 ) -> El {
     let height = centre_height(state, panel, room);
     let body_height = (height - panel.padding * 2.0).max(0.0);
-    let mut body = col()
-        .w_full()
-        .h(body_height)
-        .key("centre-body")
-        .on_key(close_on_escape);
+    let mut body = col().w_full().h(body_height).key("centre-body");
     let scroll = col()
         .w_full()
         .grow(1.0)
@@ -74,14 +70,4 @@ pub(super) fn centre_panel(
         body = body.child(scroll);
     }
     body
-}
-
-/// Esc closes the open flyout when focus is inside the combined body.
-pub(super) fn close_on_escape(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
-    if event.key == Key::Escape {
-        state.flyout.close();
-        true
-    } else {
-        false
-    }
 }

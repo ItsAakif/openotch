@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
 use openotch_platform::clock;
+use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
 use openotch_platform::notifications::{
     NotificationCommand, NotificationService, NotificationSnapshot,
@@ -272,6 +273,45 @@ pub(crate) struct SurfaceSpec {
     pub(crate) follow_pointer: bool,
 }
 
+/// The overlay options for one live bar surface.
+///
+/// The resting bar stays non-activating; `OnDemand` lets a click on a hit
+/// region or an explicit `request_keys` take focus, and the focus callback
+/// reports the resulting foreground state to the focus worker. Rune removes
+/// `WS_EX_NOACTIVATE` itself for `OnDemand`; no style hack runs here.
+fn bar_overlay_options(spec: &SurfaceSpec, prefs: BarPrefs) -> OverlayOptions {
+    OverlayOptions {
+        // Pin to the monitor's physical bottom instead of
+        // `OverlayPlacement::Edge`: the takeover appbar shrinks the work area,
+        // and an edge anchor would float above the strip the bar itself
+        // reserved.
+        placement: Some(OverlayPlacement::Rect {
+            x: spec.placement.x,
+            y: spec.placement.y,
+            width: spec.placement.width,
+            height: spec.placement.height,
+        }),
+        display: spec.target.clone(),
+        follow_pointer: spec.follow_pointer,
+        input: OverlayInput::Regions,
+        keys: KeyPolicy::OnDemand,
+        exclude_from_capture: prefs.exclude_from_capture,
+        ..Default::default()
+    }
+}
+
+/// A stable focus owner id for one display's bar surface.
+fn overlay_id_for(name: &str) -> OverlayFocusId {
+    // FNV-1a keeps the id stable across surface recreation and distinct per
+    // display name; the high bit keeps id 0 reserved for default/headless states.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    OverlayFocusId(hash | (1 << 63))
+}
+
 /// Persists one sanitized pin list through the settings writer.
 pub(crate) type PinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
 
@@ -290,6 +330,7 @@ pub(crate) struct BarWorkers {
     pub(crate) brightness_tx: Option<Sender<BrightnessCommand>>,
     pub(crate) media_tx: Option<Sender<MediaCommand>>,
     pub(crate) power_tx: Option<Sender<PowerAction>>,
+    pub(crate) focus_tx: Option<Sender<FocusCommand>>,
 }
 
 impl BarWorkers {
@@ -457,6 +498,12 @@ impl BarWorkers {
                 },
             );
         }
+        // Unit tests install fake focus channels on surfaces, so the live
+        // focus worker and its bridge never start from the test binary.
+        #[cfg(not(test))]
+        let focus_tx = crate::focus_bridge::start_live(Arc::clone(&surfaces));
+        #[cfg(test)]
+        let focus_tx: Option<Sender<FocusCommand>> = None;
         Self {
             apps_tx,
             catalog_tx,
@@ -470,17 +517,25 @@ impl BarWorkers {
             brightness_tx,
             media_tx,
             power_tx,
+            focus_tx,
         }
     }
 }
 
 /// One open overlay and its display identity.
-struct SurfaceEntry {
+pub(crate) struct SurfaceEntry {
     key: DisplayKey,
     /// Lowercased monitor name, kept for the app fan-out filter.
     name: String,
     primary: bool,
     surface: Box<dyn BarSurface>,
+}
+
+impl SurfaceEntry {
+    /// Queue one state change on this surface's UI thread.
+    pub(crate) fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+        self.surface.update_state(apply);
+    }
 }
 
 /// The small surface contract the set needs, also implemented by a fake in
@@ -591,27 +646,11 @@ impl LiveBarSet {
                 let overlay = app.overlay(move || {
                     let mut state = state;
                     state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
-                    let options = OverlayOptions {
-                        // Pin to the monitor's physical bottom instead of
-                        // `OverlayPlacement::Edge`: the takeover appbar shrinks the
-                        // work area, and an edge anchor would float above the strip
-                        // the bar itself reserved.
-                        placement: Some(OverlayPlacement::Rect {
-                            x: spec.placement.x,
-                            y: spec.placement.y,
-                            width: spec.placement.width,
-                            height: spec.placement.height,
-                        }),
-                        display: spec.target.clone(),
-                        follow_pointer: spec.follow_pointer,
-                        input: OverlayInput::Regions,
-                        keys: KeyPolicy::None,
-                        exclude_from_capture: prefs.exclude_from_capture,
-                        ..Default::default()
-                    };
+                    let options = bar_overlay_options(&spec, prefs);
                     let mut configured =
                         OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
                             .options(options)
+                            .on_focus(bar::overlay_focus)
                             .release_gpu_when_hidden()
                             .poll(bar_poll);
                     if prefs.acrylic {
@@ -668,6 +707,18 @@ impl LiveBarSet {
             let mut surfaces = lock(&self.surfaces);
             std::mem::take(&mut *surfaces)
         };
+        if let Some(tx) = self
+            .workers
+            .as_ref()
+            .and_then(|workers| workers.focus_tx.as_ref())
+        {
+            for entry in &old {
+                // Best effort: a stopped focus worker already dropped its lease.
+                let _ = tx.send(FocusCommand::Forget {
+                    owner: overlay_id_for(&entry.name),
+                });
+            }
+        }
         for entry in old {
             entry.surface.close();
         }
@@ -704,6 +755,12 @@ impl LiveBarSet {
         current.retain(|entry| {
             let keep = desired.iter().any(|display| display.key == entry.key);
             if !keep {
+                if let Some(tx) = workers.focus_tx.as_ref() {
+                    // Best effort: a stopped focus worker already dropped its lease.
+                    let _ = tx.send(FocusCommand::Forget {
+                        owner: overlay_id_for(&entry.name),
+                    });
+                }
                 entry.surface.close();
             }
             keep
@@ -867,6 +924,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         bar_height: spec.height,
         apps_tx: workers.apps_tx.clone(),
         shell_tx: Some(workers.shell_tx.clone()),
+        focus_tx: workers.focus_tx.clone(),
+        overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
     };
     let initial_pins = lock(&workers.pin_values).clone();
@@ -920,6 +979,8 @@ fn apply_surface(
     state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
+    state.focus_tx = workers.focus_tx.clone();
+    state.overlay_id = overlay_id_for(&spec.name);
     state.pins_tx = workers.pins.clone();
     let pins = lock(&workers.pin_values).clone();
     state.apps.set_pins(&pins);
@@ -1117,7 +1178,7 @@ fn spawn_shell_worker(
 }
 
 /// Lock one mutex without panicking on poisoning.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1713,6 +1774,7 @@ mod tests {
             brightness_tx: None,
             media_tx: Some(media_tx),
             power_tx: None,
+            focus_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("\\\\.\\display1"),
@@ -1799,6 +1861,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             power_tx: Some(power_tx),
+            focus_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -1937,6 +2000,7 @@ mod tests {
             brightness_tx: None,
             media_tx: None,
             power_tx: None,
+            focus_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2048,5 +2112,146 @@ mod tests {
         let (has_art, title) = done_rx.recv().expect("surface updated");
         assert!(has_art, "the fanout uploads artwork through apply_media");
         assert_eq!(title, "Headless Fixture");
+    }
+
+    fn focus_spec(name: &str) -> SurfaceSpec {
+        SurfaceSpec {
+            name: String::from(name),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 540.0, 1920.0, 540.0),
+            follow_pointer: false,
+        }
+    }
+
+    fn workers_with_focus(focus_tx: Option<Sender<FocusCommand>>) -> BarWorkers {
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        BarWorkers {
+            apps_tx: None,
+            catalog_tx: None,
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            power_tx: None,
+            focus_tx,
+        }
+    }
+
+    #[test]
+    fn bar_overlay_options_keep_regions_and_on_demand_keys() {
+        let spec = focus_spec("\\\\.\\display1");
+        let options = bar_overlay_options(&spec, prefs());
+        assert_eq!(options.input, OverlayInput::Regions);
+        assert_eq!(options.keys, KeyPolicy::OnDemand);
+        assert_eq!(options.display, DisplayTarget::Primary);
+        assert_eq!(options.follow_pointer, spec.follow_pointer);
+        match options.placement {
+            Some(OverlayPlacement::Rect {
+                x,
+                y,
+                width,
+                height,
+            }) => {
+                assert_eq!((x, y), (spec.placement.x, spec.placement.y));
+                assert_eq!(
+                    (width, height),
+                    (spec.placement.width, spec.placement.height)
+                );
+            }
+            other => panic!("expected the pinned rect placement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn focus_tx_and_overlay_id_reach_state_and_emit_commands() {
+        let (focus_tx, focus_rx) = mpsc::channel::<FocusCommand>();
+        let workers = workers_with_focus(Some(focus_tx));
+        let spec = focus_spec("primary");
+        let owner = overlay_id_for("primary");
+        assert_ne!(owner, OverlayFocusId(0));
+        assert_eq!(owner, overlay_id_for("primary"), "the owner id is stable");
+        let mut state = state_for(&spec, &workers, prefs());
+        assert_eq!(state.overlay_id, owner);
+        assert!(state.focus_tx.is_some());
+        state.arm_focus();
+        assert_eq!(focus_rx.try_recv(), Ok(FocusCommand::Arm { owner }));
+        let mut tx = openotch_ui::rune::Tx::default();
+        bar::overlay_focus(&mut state, true, &mut tx);
+        assert_eq!(
+            focus_rx.try_recv(),
+            Ok(FocusCommand::OverlayFocused { owner })
+        );
+        bar::overlay_focus(&mut state, false, &mut tx);
+        assert_eq!(
+            focus_rx.try_recv(),
+            Ok(FocusCommand::OverlayBlurred { owner })
+        );
+        assert!(
+            focus_rx.try_recv().is_err(),
+            "focus loss never sends Release"
+        );
+        apply_surface(&mut state, prefs(), &spec, &workers);
+        assert!(state.focus_tx.is_some());
+        assert_eq!(state.overlay_id, owner);
+        state.release_focus();
+        assert_eq!(focus_rx.try_recv(), Ok(FocusCommand::Release { owner }));
+    }
+
+    #[test]
+    fn fake_focus_bridge_reaches_the_surface_state_closure_and_dismisses_start() {
+        struct StateSurface(Arc<Mutex<bar::BarState>>);
+        impl BarSurface for StateSurface {
+            fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+                apply(&mut lock(&self.0));
+            }
+            fn place(&self, _rect: geometry::Rect) {}
+            fn show(&self) {}
+            fn close(&self) {}
+        }
+        let owner = overlay_id_for("primary");
+        let state = Arc::new(Mutex::new(bar::BarState {
+            overlay_id: owner,
+            flyout: bar::FlyoutState::open(
+                bar::FlyoutKind::Start,
+                geometry::Rect::new(0.0, 0.0, 100.0, 40.0),
+            ),
+            ..bar::BarState::default()
+        }));
+        let surfaces = Arc::new(Mutex::new(vec![SurfaceEntry {
+            key: DisplayKey::Name(String::from("primary")),
+            name: String::from("primary"),
+            primary: true,
+            surface: Box::new(StateSurface(Arc::clone(&state))),
+        }]));
+        let (event_tx, event_rx) = mpsc::channel::<openotch_platform::focus::FocusEvent>();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let sink = Arc::clone(&surfaces);
+        assert!(crate::focus_bridge::spawn_bridge(event_rx, move |event| {
+            for entry in lock(&sink).iter() {
+                let event = event.clone();
+                entry.update_state(Box::new(move |state| {
+                    crate::focus_bridge::apply_focus_event(state, event);
+                }));
+            }
+            let _ = done_tx.send(());
+        }));
+        event_tx
+            .send(openotch_platform::focus::FocusEvent::FocusLost { owner })
+            .expect("focus event queued");
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("fake bridge reached the surface closure");
+        assert!(
+            !lock(&state).flyout.is_open(),
+            "FocusLost dismisses the open Start panel through the surface state closure"
+        );
     }
 }

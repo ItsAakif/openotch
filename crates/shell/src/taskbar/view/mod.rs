@@ -10,8 +10,7 @@ use std::time::Duration;
 use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
-    Color, Cx, El, Icon, KeyEvent, PointerPress, SurfaceFit, Tx, WindowBackdrop, col, el, icon,
-    row, text,
+    Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
 use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme, ThemeTokens};
 use openotch_ui::{icons, icons_ios, icons_material, icons_nothing, tokens};
@@ -120,6 +119,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
             });
             s.hovered = None;
             s.flyout.close();
+            s.arm_focus();
         });
     // The dock owns one app strip hit region; its paint-only icons never take a
     // native input region of their own. Other themes keep the whole body target
@@ -136,11 +136,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .items_center()
         .justify_end()
         .pb(state.edge_inset);
-    if state.theme == Theme::Nthing {
-        root = root.on_key_preview(|s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
-            super::power_menu::key_preview(s, event, tx)
-        });
-    }
+    root = root.on_key_preview(super::input::key_preview);
     if state.theme != Theme::Nthing
         && matches!(state.flyout, FlyoutState::Overflow { .. })
         && !slid
@@ -1166,6 +1162,7 @@ pub(super) fn overflow_button(state: &BarState, bar: &BarTokens) -> El {
                 } else {
                     let frame = frame(s, &bar);
                     let anchor = frame.overflow.unwrap_or(frame.apps);
+                    s.arm_focus();
                     step(
                         &s.flyout,
                         FlyoutEvent::Open(super::FlyoutKind::Overflow, anchor),

@@ -2,8 +2,8 @@
 //!
 //! The field, the result list and Start's inline query share one hit row and
 //! the same catalog-aware search. A query filters running and installed apps;
-//! arrows move a visible cursor, Enter launches it and Escape clears the query
-//! before it closes the panel. The panel height is content-driven and clamps
+//! arrows move a visible cursor, Enter launches it and the root key preview
+//! closes the panel in one press on Escape. The panel height is content-driven and clamps
 //! to the runtime room, so one result is a short card, not an empty window.
 
 use openotch_ui::icons;
@@ -149,16 +149,6 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
 /// The search field's key handler.
 fn search_key(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
-        Key::Escape => {
-            if state.search_text.trim().is_empty() {
-                state.flyout.close();
-                state.start_focus = None;
-                state.close_power_menu();
-            } else {
-                state.clear_search();
-            }
-            true
-        }
         Key::Up => {
             move_focus(state, -1, tx);
             true

@@ -6,7 +6,6 @@ use openotch_ui::theme::{BarTokens, CalendarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
 use super::super::BarState;
-use super::close_on_escape;
 
 /// Monday-first weekday labels for the seven-column month grid.
 const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -173,7 +172,6 @@ fn month_nav_button(
                 tx.scroll_into_view("centre-calendar-header");
             }
         })
-        .on_key(close_on_escape)
         .child(icon(glyph, panel.calendar.nav_glyph).color(bar.text_secondary))
 }
 
@@ -205,7 +203,6 @@ fn today_button(bar: &BarTokens, panel: &PanelTokens) -> El {
                 tx.scroll_into_view("centre-calendar-header");
             }
         })
-        .on_key(close_on_escape)
         .child(
             text(String::from("Today"))
                 .font(calendar.today_text)
@@ -314,10 +311,6 @@ fn day_cell(
 /// Arrow keys on the focused calendar grid step the displayed month.
 fn calendar_grid_key(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
-        Key::Escape => {
-            state.flyout.close();
-            true
-        }
         Key::Left | Key::Up => {
             state.centre_month = previous_month(state.centre_month.0, state.centre_month.1);
             tx.scroll_into_view("centre-calendar-grid");

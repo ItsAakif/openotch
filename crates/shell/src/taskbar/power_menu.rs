@@ -8,7 +8,7 @@
 //! paints through the shared popover surface, so every rim style is honoured.
 
 use openotch_platform::power::PowerAction;
-use openotch_ui::rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
+use openotch_ui::rune::{El, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
@@ -192,47 +192,16 @@ pub fn step(
 /// honest notice. Returns whether anything changed.
 pub(super) fn apply(state: &mut BarState, event: PowerMenuEvent) -> bool {
     let available = state.tray.power_available();
+    let was_open = matches!(state.power_menu, PowerMenuState::Open { .. });
     let (next, effects) = step(state.power_menu, event, available);
     state.power_menu = next;
+    if !was_open && matches!(next, PowerMenuState::Open { .. }) {
+        state.arm_focus();
+    }
     if let Some(action) = effects.send {
         state.send_power(action);
     }
     effects.changed
-}
-
-/// Route keyboard events to the open power menu before inner handlers see them.
-///
-/// The handler is installed as a root key preview, so Escape closes only the
-/// power menu first and never also clears Start's query or closes Start.
-pub(super) fn key_preview(state: &mut BarState, event: &KeyEvent, _tx: &mut Tx) -> bool {
-    if !matches!(state.power_menu, PowerMenuState::Open { .. }) {
-        return false;
-    }
-    match event.key {
-        Key::Escape => {
-            apply(state, PowerMenuEvent::Escape);
-            true
-        }
-        Key::Up => {
-            apply(state, PowerMenuEvent::MoveFocus(-1));
-            true
-        }
-        Key::Down => {
-            apply(state, PowerMenuEvent::MoveFocus(1));
-            true
-        }
-        Key::Enter => {
-            if let PowerMenuState::Open {
-                focus: Some(action),
-                ..
-            } = state.power_menu
-            {
-                apply(state, PowerMenuEvent::Press(action));
-            }
-            true
-        }
-        _ => false,
-    }
 }
 
 /// The shared power menu element, anchored above Start's footer power target.
@@ -295,10 +264,7 @@ pub(super) fn power_menu(
             .key("island-power-menu")
             .role("menu")
             .label_static("Power menu")
-            .on_press(|_: &mut BarState| {})
-            .on_escape(|s: &mut BarState, _tx| {
-                apply(s, PowerMenuEvent::Escape);
-            }),
+            .on_press(|_: &mut BarState| {}),
     )
 }
 

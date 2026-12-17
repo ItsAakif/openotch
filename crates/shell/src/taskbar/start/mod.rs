@@ -5,7 +5,7 @@
 //! grid, a recommended list, an alphabetical All apps page, a user footer and
 //! the power-menu entry. The field holds keyboard focus while the panel is
 //! open, arrows move a visible cursor, Enter launches the item under it and
-//! Escape clears the query before it closes the panel.
+//! the root key preview closes the panel in one press on Escape.
 
 use openotch_ui::rune::{Align, El, Key, KeyEvent, Tx, col, el, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
@@ -385,16 +385,6 @@ fn vertical_step(state: &BarState, panel: &PanelTokens) -> isize {
 /// The Start field's key handler.
 fn start_key(state: &mut BarState, event: &KeyEvent, tx: &mut Tx, room: PanelRoom) -> bool {
     match event.key {
-        Key::Escape => {
-            if state.search_text.trim().is_empty() {
-                state.flyout.close();
-                state.start_focus = None;
-                state.close_power_menu();
-            } else {
-                state.clear_search();
-            }
-            true
-        }
         Key::Up => {
             move_focus(state, -1, true, room, tx);
             true

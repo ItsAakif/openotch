@@ -7,7 +7,6 @@ use openotch_ui::{icons, tokens};
 
 use super::super::BarState;
 use super::super::panels::panel_header_styled;
-use super::close_on_escape;
 
 /// Whether the Clear-all footer is shown: allowed, non-empty and a command exists.
 pub(super) fn clear_visible(state: &BarState) -> bool {
@@ -38,7 +37,6 @@ pub(super) fn notifications_section(state: &BarState, bar: &BarTokens, panel: &P
         .role("list")
         .label(tray.notifications_label())
         .gap(panel.notification_gap)
-        .on_key(close_on_escape)
         .on_focus_change(
             |_: &mut BarState, focused, tx: &mut openotch_ui::rune::Tx| {
                 if focused {
@@ -200,7 +198,6 @@ pub(super) fn clear_all_footer(bar: &BarTokens, panel: &PanelTokens) -> El {
             // local snapshot so a failed or denied worker reports its truth.
             s.tray.clear_notifications();
         })
-        .on_key(close_on_escape)
         .child(
             text(String::from(panel.clear_label))
                 .font(panel.clear_text)

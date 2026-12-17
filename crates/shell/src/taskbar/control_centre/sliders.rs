@@ -18,7 +18,6 @@ use openotch_ui::tokens;
 
 use super::super::BarState;
 use super::super::islands::{request_audio, request_brightness};
-use super::close_on_escape;
 
 /// The volume slider row.
 pub(super) fn volume_slider(
@@ -278,8 +277,7 @@ fn step_target(
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
-            .on_press(move |s: &mut BarState| action(s))
-            .on_key(close_on_escape);
+            .on_press(move |s: &mut BarState| action(s));
     }
     target
 }
@@ -314,7 +312,7 @@ pub(crate) fn drag_percent(x: f32, track: f32, thumb: f32) -> u8 {
 }
 
 /// The keyboard handler of a drag slider track: arrow keys step by five.
-fn drag_key<G>(state: &mut BarState, event: &KeyEvent, tx: &mut Tx, percent: u8, on_set: &G) -> bool
+fn drag_key<G>(state: &mut BarState, event: &KeyEvent, percent: u8, on_set: &G) -> bool
 where
     G: Fn(&mut BarState, u8),
 {
@@ -333,7 +331,7 @@ where
             }
             true
         }
-        _ => close_on_escape(state, event, tx),
+        _ => false,
     }
 }
 
@@ -431,10 +429,10 @@ where
                 }
             });
         slot = match style {
-            SliderStyle::Step => slot.on_key(close_on_escape),
+            SliderStyle::Step => slot,
             SliderStyle::Drag => {
-                slot.on_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
-                    drag_key(s, event, tx, percent, &on_key_set)
+                slot.on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
+                    drag_key(s, event, percent, &on_key_set)
                 })
             }
         };
