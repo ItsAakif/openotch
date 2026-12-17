@@ -27,7 +27,9 @@
 //! enumerates running app windows, extracts their program icons and activates a
 //! window; the tray-overflow worker probes the stock notification overflow
 //! through bounded UI Automation and invokes one hidden icon; the notification
-//! worker reads Windows toast notifications when the user grants access.
+//! worker reads Windows toast notifications when the user grants access; the
+//! search module provides the pure ranking engine, query worker, bounded usage
+//! store, bookmark reader and app metadata resolver.
 
 #![deny(unsafe_code)]
 
@@ -54,6 +56,7 @@ pub mod paths;
 pub mod power;
 pub mod radios;
 pub mod recent;
+pub mod search;
 pub mod startup;
 pub mod store;
 pub mod system;

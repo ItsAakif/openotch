@@ -75,7 +75,10 @@ pub fn save<T: Serialize>(name: &str, value: &T) -> Result<(), StoreError> {
     save_to(&paths::data_dir(), name, value)
 }
 
-fn load_from<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>, StoreError> {
+pub(crate) fn load_from<T: DeserializeOwned>(
+    dir: &Path,
+    name: &str,
+) -> Result<Option<T>, StoreError> {
     let target = entry_path(dir, name)?;
     let bytes = match fs::read(&target) {
         Ok(bytes) => bytes,
@@ -86,7 +89,7 @@ fn load_from<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>, S
     Ok(Some(value))
 }
 
-fn save_to<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(), StoreError> {
+pub(crate) fn save_to<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(), StoreError> {
     let target = entry_path(dir, name)?;
     fs::create_dir_all(dir)?;
     let temp = dir.join(format!("{name}.tmp"));
