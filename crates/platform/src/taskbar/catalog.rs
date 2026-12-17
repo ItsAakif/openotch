@@ -231,11 +231,21 @@ impl CatalogBackend for RealBackend {
     }
 
     fn launch(&mut self, _name: &str, launcher: &CatalogLauncher) -> Result<(), String> {
-        let _com = ComGuard::new();
-        match launcher {
-            CatalogLauncher::Aumid(aumid) => activate_aumid(aumid),
-            CatalogLauncher::Shortcut(path) | CatalogLauncher::Exe(path) => open_path(path),
-        }
+        launch_launcher(launcher)
+    }
+}
+
+/// Launch one catalog entry on the calling worker thread.
+///
+/// Enters a COM apartment, activates AUMID-packaged apps through the
+/// activation manager and opens shortcuts or executables with
+/// `ShellExecuteW`. Returns a plain failure detail; callers wrap it in an
+/// honest notice. Never call this from the UI thread.
+pub(crate) fn launch_launcher(launcher: &CatalogLauncher) -> Result<(), String> {
+    let _com = ComGuard::new();
+    match launcher {
+        CatalogLauncher::Aumid(aumid) => activate_aumid(aumid),
+        CatalogLauncher::Shortcut(path) | CatalogLauncher::Exe(path) => open_path(path),
     }
 }
 

@@ -84,21 +84,31 @@ pub(crate) fn known_folder_path(folder: &GUID) -> Result<PathBuf, String> {
     value.map(PathBuf::from)
 }
 
-/// Open a filesystem path or shortcut with `ShellExecuteW`.
+/// Run `ShellExecuteW` on `program` with `verb` and optional parameters.
 ///
 /// Returns a plain failure detail when Windows refuses or reports an error
-/// code; the caller wraps it in a user-facing notice.
-pub(crate) fn open_path(path: &Path) -> Result<(), String> {
-    let verb = wide("open");
-    let target = wide_os(path.as_os_str());
-    // SAFETY: both wide strings are NUL-terminated and outlive the call; no
-    // window, parameters or working directory are needed.
+/// code; the caller wraps it in a user-facing notice. This must run on a
+/// worker thread, never in the frame loop.
+pub(crate) fn shell_execute(
+    program: &OsStr,
+    verb: &str,
+    parameters: Option<&str>,
+) -> Result<(), String> {
+    let wide_verb = wide(verb);
+    let wide_program = wide_os(program);
+    let wide_parameters = parameters.map(wide);
+    let parameters_ptr = wide_parameters
+        .as_deref()
+        .map_or(PCWSTR::null(), |value| PCWSTR(value.as_ptr()));
+    // SAFETY: the verb, program and optional parameter buffers are all
+    // NUL-terminated and outlive the call; no window or working directory is
+    // needed.
     let result = unsafe {
         ShellExecuteW(
             None,
-            PCWSTR(verb.as_ptr()),
-            PCWSTR(target.as_ptr()),
-            PCWSTR::null(),
+            PCWSTR(wide_verb.as_ptr()),
+            PCWSTR(wide_program.as_ptr()),
+            parameters_ptr,
             PCWSTR::null(),
             SW_SHOWNORMAL,
         )
@@ -109,6 +119,39 @@ pub(crate) fn open_path(path: &Path) -> Result<(), String> {
     } else {
         Err(format!("ShellExecute returned code {code}"))
     }
+}
+
+/// Open a filesystem path or shortcut with `ShellExecuteW`.
+///
+/// Returns a plain failure detail when Windows refuses or reports an error
+/// code; the caller wraps it in a user-facing notice.
+pub(crate) fn open_path(path: &Path) -> Result<(), String> {
+    shell_execute(path.as_os_str(), "open", None)
+}
+
+/// Show a file, folder or shortcut in Explorer with the item selected.
+pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
+    let parameters = reveal_parameters(path);
+    shell_execute(OsStr::new("explorer.exe"), "open", Some(&parameters))
+}
+
+/// The Explorer arguments that select one path in its containing folder.
+fn reveal_parameters(path: &Path) -> String {
+    format!("/select,\"{}\"", path.to_string_lossy())
+}
+
+/// The ShellExecute verb that requests administrator elevation.
+pub(crate) const RUNAS_VERB: &str = "runas";
+
+/// Launch an executable-like path with the `runas` elevation verb.
+pub(crate) fn run_as_admin(path: &Path) -> Result<(), String> {
+    shell_execute(path.as_os_str(), RUNAS_VERB, None)
+}
+
+/// Run an executable with command-line arguments through `ShellExecuteW`.
+pub(crate) fn open_with_arguments(program: &Path, arguments: &str) -> Result<(), String> {
+    let parameters = (!arguments.is_empty()).then_some(arguments);
+    shell_execute(program.as_os_str(), "open", parameters)
 }
 
 /// Whether a shortcut target is a URL rather than a filesystem path.

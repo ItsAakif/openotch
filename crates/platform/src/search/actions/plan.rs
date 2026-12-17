@@ -1,0 +1,582 @@
+//! Action planning, target validation and conservative uninstall matching.
+//!
+//! Every target here is untrusted input: paths must be absolute, free of
+//! traversal, bounded and exist where required; URLs must be http/https; web
+//! search uses one fixed engine template with a percent-encoded query.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use super::super::engine::normalize_query;
+use super::super::sanitize::{clean_text, is_http_url};
+use super::super::types::{
+    ActionTarget, CatalogLauncher, MAX_TARGET_PATH_CHARS, MAX_TARGET_URL_CHARS,
+};
+use super::{
+    ActionBackend, ActionCapability, ActionResult, PlannedAction, SearchAction, UninstallEntry,
+};
+
+/// Fixed Google search template used by the Web row in the MVP.
+pub const GOOGLE_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q=";
+/// Longest failure or unavailable reason kept, in characters.
+const MAX_REASON_CHARS: usize = 300;
+/// Longest AUMID considered valid, in characters.
+const MAX_AUMID_CHARS: usize = 512;
+/// Longest uninstall command read from the registry, in characters.
+const MAX_UNINSTALL_COMMAND_CHARS: usize = 4096;
+/// Longest uninstall arguments passed to ShellExecute, in characters.
+const MAX_UNINSTALL_ARGUMENTS_CHARS: usize = 2048;
+/// Minimum directory depth for a registry install location to be trusted.
+const MIN_INSTALL_LOCATION_DEPTH: usize = 2;
+
+/// Plan one action from untrusted target data.
+///
+/// Fails with [`ActionResult::Unavailable`] and a reason when the target,
+/// action or capability is not valid; never launches or reads anything beyond
+/// the backend checks needed for planning.
+///
+/// # Errors
+///
+/// Returns [`ActionResult::Unavailable`] with a human-readable reason.
+pub fn plan_action(
+    target: &ActionTarget,
+    action: SearchAction,
+    backend: &dyn ActionBackend,
+) -> Result<PlannedAction, ActionResult> {
+    match action {
+        SearchAction::PinToStart => Err(unavailable("Windows does not let apps pin to Start")),
+        SearchAction::CopyPath => Err(unavailable("Copy path is handled by the clipboard worker")),
+        SearchAction::Open => plan_open(target, backend),
+        SearchAction::Reveal => plan_reveal(target, backend),
+        SearchAction::RunAsAdmin => plan_run_as_admin(target, backend),
+        SearchAction::Uninstall => plan_uninstall(target, backend),
+        SearchAction::WebSearch => plan_web_search_target(target),
+    }
+}
+
+/// Report whether `action` can run now and whether it needs two-step confirm.
+#[must_use]
+pub fn action_capability(
+    target: &ActionTarget,
+    action: SearchAction,
+    backend: &dyn ActionBackend,
+) -> ActionCapability {
+    match plan_action(target, action, backend) {
+        Ok(_) => ActionCapability {
+            enabled: true,
+            reason: None,
+            two_step: action == SearchAction::Uninstall,
+        },
+        Err(ActionResult::Unavailable(reason)) => ActionCapability {
+            enabled: false,
+            reason: Some(reason),
+            two_step: false,
+        },
+        Err(ActionResult::Failed(reason)) => ActionCapability {
+            enabled: false,
+            reason: Some(reason),
+            two_step: false,
+        },
+        Err(ActionResult::Done) => ActionCapability {
+            enabled: false,
+            reason: Some(String::from("The action is unavailable")),
+            two_step: false,
+        },
+    }
+}
+
+fn plan_open(
+    target: &ActionTarget,
+    backend: &dyn ActionBackend,
+) -> Result<PlannedAction, ActionResult> {
+    match target {
+        ActionTarget::App { launcher, .. } => {
+            let launcher = validate_launcher(launcher, backend)?;
+            Ok(PlannedAction::LaunchApp { launcher })
+        }
+        ActionTarget::File { path } | ActionTarget::Folder { path } => {
+            let path = validate_existing_path(path, backend)?;
+            Ok(PlannedAction::OpenPath { path })
+        }
+        ActionTarget::Bookmark { url } => {
+            let url = validate_http_url(url)?;
+            Ok(PlannedAction::OpenUrl { url })
+        }
+        ActionTarget::Web { query } => plan_web_search(query),
+        ActionTarget::Setting { .. } => {
+            Err(unavailable("Settings are opened by the settings window"))
+        }
+    }
+}
+
+fn plan_reveal(
+    target: &ActionTarget,
+    backend: &dyn ActionBackend,
+) -> Result<PlannedAction, ActionResult> {
+    match target {
+        ActionTarget::File { path } | ActionTarget::Folder { path } => {
+            let path = validate_existing_path(path, backend)?;
+            Ok(PlannedAction::Reveal { path })
+        }
+        ActionTarget::App {
+            launcher: CatalogLauncher::Exe(path) | CatalogLauncher::Shortcut(path),
+            ..
+        } => {
+            let path = validate_existing_path(&path.to_string_lossy(), backend)?;
+            Ok(PlannedAction::Reveal { path })
+        }
+        ActionTarget::App {
+            launcher: CatalogLauncher::Aumid(_),
+            ..
+        } => Err(unavailable("This app has no file location to reveal")),
+        _ => Err(unavailable(
+            "Reveal is only available for files, folders and desktop apps",
+        )),
+    }
+}
+
+fn plan_run_as_admin(
+    target: &ActionTarget,
+    backend: &dyn ActionBackend,
+) -> Result<PlannedAction, ActionResult> {
+    let program = match target {
+        ActionTarget::File { path } => validate_existing_path(path, backend)?,
+        ActionTarget::App {
+            launcher: CatalogLauncher::Exe(path) | CatalogLauncher::Shortcut(path),
+            ..
+        } => validate_existing_path(&path.to_string_lossy(), backend)?,
+        ActionTarget::App {
+            launcher: CatalogLauncher::Aumid(_),
+            ..
+        } => {
+            return Err(unavailable(
+                "Run as administrator is only available for desktop apps",
+            ));
+        }
+        _ => {
+            return Err(unavailable(
+                "Run as administrator is only available for executable files",
+            ));
+        }
+    };
+    if !is_executable_like(&program) {
+        return Err(unavailable(
+            "Run as administrator is only available for executable-like targets",
+        ));
+    }
+    Ok(PlannedAction::RunAsAdmin { program })
+}
+
+fn plan_web_search_target(target: &ActionTarget) -> Result<PlannedAction, ActionResult> {
+    match target {
+        ActionTarget::Web { query } => plan_web_search(query),
+        _ => Err(unavailable("Web search is only available for web results")),
+    }
+}
+
+fn plan_web_search(raw_query: &str) -> Result<PlannedAction, ActionResult> {
+    let query = normalize_query(raw_query);
+    if query.is_empty() {
+        return Err(unavailable("Type something to search the web"));
+    }
+    let url = format!("{GOOGLE_SEARCH_TEMPLATE}{}", percent_encode_query(&query));
+    let url = validate_http_url(&url)?;
+    Ok(PlannedAction::OpenUrl { url })
+}
+
+fn plan_uninstall(
+    target: &ActionTarget,
+    backend: &dyn ActionBackend,
+) -> Result<PlannedAction, ActionResult> {
+    let ActionTarget::App { launcher, .. } = target else {
+        return Err(unavailable(
+            "Only registered applications can be uninstalled",
+        ));
+    };
+    let candidate = match launcher {
+        CatalogLauncher::Exe(path) => validate_candidate_path(path)?,
+        CatalogLauncher::Shortcut(path) => {
+            let shortcut = validate_candidate_path(path)?;
+            let Some(resolved) = backend.resolve_shortcut_target(&shortcut) else {
+                return Err(unavailable(
+                    "The shortcut target could not be resolved for uninstall matching",
+                ));
+            };
+            validate_candidate_path(&resolved)?
+        }
+        CatalogLauncher::Aumid(_) => {
+            return Err(unavailable(
+                "No registered uninstall entry matches this app",
+            ));
+        }
+    };
+    let candidate_lower = candidate.to_string_lossy().to_lowercase();
+    let entries = backend.uninstall_entries();
+    match_uninstall_entries(&entries, &candidate_lower)
+}
+
+fn validate_launcher(
+    launcher: &CatalogLauncher,
+    backend: &dyn ActionBackend,
+) -> Result<CatalogLauncher, ActionResult> {
+    match launcher {
+        CatalogLauncher::Aumid(aumid) => {
+            let trimmed = aumid.trim();
+            if trimmed.is_empty()
+                || trimmed.chars().count() > MAX_AUMID_CHARS
+                || trimmed.chars().any(char::is_control)
+                || !trimmed.contains('!')
+            {
+                return Err(unavailable("The app identity is invalid"));
+            }
+            Ok(CatalogLauncher::Aumid(trimmed.to_owned()))
+        }
+        CatalogLauncher::Exe(path) => {
+            let path = validate_existing_path(&path.to_string_lossy(), backend)?;
+            Ok(CatalogLauncher::Exe(path))
+        }
+        CatalogLauncher::Shortcut(path) => {
+            let path = validate_existing_path(&path.to_string_lossy(), backend)?;
+            Ok(CatalogLauncher::Shortcut(path))
+        }
+    }
+}
+
+fn validate_candidate_path(path: &Path) -> Result<PathBuf, ActionResult> {
+    normalize_path(&path.to_string_lossy()).map_err(unavailable)
+}
+
+fn validate_existing_path(raw: &str, backend: &dyn ActionBackend) -> Result<PathBuf, ActionResult> {
+    let path = normalize_path(raw).map_err(unavailable)?;
+    if !backend.path_exists(&path) {
+        return Err(unavailable("The target path does not exist"));
+    }
+    Ok(path)
+}
+
+fn validate_http_url(raw: &str) -> Result<String, ActionResult> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(unavailable("The URL is empty"));
+    }
+    if trimmed.chars().count() > MAX_TARGET_URL_CHARS {
+        return Err(unavailable(format!(
+            "The URL is longer than {MAX_TARGET_URL_CHARS} characters"
+        )));
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err(unavailable("The URL is not a valid web address"));
+    }
+    if !is_http_url(trimmed) {
+        return Err(unavailable("Only http and https URLs can be opened"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Validate and normalize an absolute Windows path, rejecting traversal.
+fn normalize_path(raw: &str) -> Result<PathBuf, String> {
+    if raw.chars().count() > MAX_TARGET_PATH_CHARS {
+        return Err(format!(
+            "The path is longer than {MAX_TARGET_PATH_CHARS} characters"
+        ));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(String::from("The path is empty"));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(String::from("The path contains control characters"));
+    }
+    let unified: String = trimmed
+        .chars()
+        .map(|ch| if ch == '/' { '\\' } else { ch })
+        .collect();
+    let bytes = unified.as_bytes();
+    if bytes.len() >= 4
+        && bytes[0] == b'\\'
+        && bytes[1] == b'\\'
+        && matches!(bytes[2], b'?' | b'.')
+        && bytes[3] == b'\\'
+    {
+        return Err(String::from("The path uses a device namespace"));
+    }
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+        let drive = char::from(bytes[0]).to_ascii_uppercase();
+        let mut normalized = format!("{drive}:");
+        let tail = unified.get(3..).unwrap_or("");
+        append_components(&mut normalized, tail)?;
+        if normalized.len() == 2 {
+            normalized.push('\\');
+        }
+        return Ok(PathBuf::from(normalized));
+    }
+    if bytes.len() >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\' {
+        let after = unified.get(2..).unwrap_or("");
+        let mut parts = after.split('\\');
+        let Some(server) = parts.next().filter(|part| !part.is_empty()) else {
+            return Err(String::from("The path is not an absolute path"));
+        };
+        let Some(share) = parts.next().filter(|part| !part.is_empty()) else {
+            return Err(String::from("The path is not an absolute path"));
+        };
+        validate_component(server)?;
+        validate_component(share)?;
+        let mut normalized = format!("\\\\{server}\\{share}");
+        for part in parts {
+            if part.is_empty() {
+                continue;
+            }
+            validate_component(part)?;
+            normalized.push('\\');
+            normalized.push_str(part);
+        }
+        return Ok(PathBuf::from(normalized));
+    }
+    Err(String::from("The path is not an absolute path"))
+}
+
+/// Append validated, normalized components to a drive-rooted path.
+fn append_components(normalized: &mut String, tail: &str) -> Result<(), String> {
+    for part in tail.split('\\') {
+        if part.is_empty() {
+            continue;
+        }
+        validate_component(part)?;
+        normalized.push('\\');
+        normalized.push_str(part);
+    }
+    Ok(())
+}
+
+/// Validate one path component against traversal and invalid characters.
+fn validate_component(part: &str) -> Result<(), String> {
+    if part == ".." {
+        return Err(String::from("The path contains a parent-directory segment"));
+    }
+    if part == "." {
+        return Err(String::from(
+            "The path contains a current-directory segment",
+        ));
+    }
+    if part
+        .chars()
+        .any(|ch| ch.is_control() || matches!(ch, '"' | '<' | '>' | '|' | '?' | '*' | ':'))
+    {
+        return Err(String::from("The path contains unsupported characters"));
+    }
+    Ok(())
+}
+
+/// Whether the extension is one of the executable-like RunAsAdmin targets.
+fn is_executable_like(path: &Path) -> bool {
+    extension_lower(path)
+        .is_some_and(|ext| matches!(ext.as_str(), "exe" | "msi" | "lnk" | "bat" | "cmd" | "com"))
+}
+
+/// Whether the extension may be launched as a registry uninstaller.
+fn is_uninstaller_executable(path: &Path) -> bool {
+    extension_lower(path)
+        .is_some_and(|ext| matches!(ext.as_str(), "exe" | "msi" | "bat" | "cmd" | "com"))
+}
+
+fn extension_lower(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+/// Percent-encode a query for a URL component (RFC 3986 unreserved kept).
+fn percent_encode_query(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for &byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let high = usize::from(byte >> 4);
+            let low = usize::from(byte & 0x0f);
+            out.push('%');
+            out.push(char::from(HEX[high]));
+            out.push(char::from(HEX[low]));
+        }
+    }
+    out
+}
+
+/// Match one normalized candidate path against fixture or registry entries.
+fn match_uninstall_entries(
+    entries: &[UninstallEntry],
+    candidate_lower: &str,
+) -> Result<PlannedAction, ActionResult> {
+    let mut seen = BTreeSet::new();
+    let mut matched: Option<&UninstallEntry> = None;
+    for entry in entries {
+        let identity = (
+            entry.display_name.to_lowercase(),
+            entry.install_location.as_deref().map(str::to_lowercase),
+            entry.uninstall_string.as_deref().map(str::to_lowercase),
+            entry.display_icon.as_deref().map(str::to_lowercase),
+        );
+        if !seen.insert(identity) {
+            continue;
+        }
+        if !uninstall_entry_matches(entry, candidate_lower) {
+            continue;
+        }
+        if matched.is_some() {
+            return Err(unavailable(
+                "More than one registered uninstall entry matches this app",
+            ));
+        }
+        matched = Some(entry);
+    }
+    let Some(entry) = matched else {
+        return Err(unavailable(
+            "No registered uninstall entry matches this app",
+        ));
+    };
+    let Some(raw_command) = entry.uninstall_string.as_deref() else {
+        return Err(unavailable(
+            "The matched uninstall entry has no uninstall command",
+        ));
+    };
+    let Some((program, arguments)) = parse_uninstall_command(raw_command) else {
+        return Err(unavailable(
+            "The matched uninstall entry has no safe uninstall executable",
+        ));
+    };
+    Ok(PlannedAction::Uninstall {
+        program,
+        arguments,
+        registry_key: entry.registry_key.clone(),
+    })
+}
+
+/// Whether one registry entry matches a candidate executable path.
+fn uninstall_entry_matches(entry: &UninstallEntry, candidate_lower: &str) -> bool {
+    if let Some(location) = entry
+        .install_location
+        .as_deref()
+        .and_then(install_location_prefix)
+        && path_is_inside(candidate_lower, &location)
+    {
+        return true;
+    }
+    if let Some(icon_path) = entry.display_icon.as_deref().and_then(registry_icon_path)
+        && icon_path == candidate_lower
+    {
+        return true;
+    }
+    if let Some((program, _)) = entry
+        .uninstall_string
+        .as_deref()
+        .and_then(parse_uninstall_command)
+        && program.to_string_lossy().to_lowercase() == candidate_lower
+    {
+        return true;
+    }
+    false
+}
+
+/// Normalize a registry install location when it is a narrow directory prefix.
+fn install_location_prefix(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    let path = normalize_path(trimmed).ok()?;
+    let text = path.to_string_lossy().to_lowercase();
+    let depth = if text.as_bytes().starts_with(b"\\\\") {
+        text.trim_start_matches('\\')
+            .split('\\')
+            .filter(|part| !part.is_empty())
+            .count()
+            .saturating_sub(2)
+    } else {
+        text.get(3..)
+            .unwrap_or("")
+            .split('\\')
+            .filter(|part| !part.is_empty())
+            .count()
+    };
+    (depth >= MIN_INSTALL_LOCATION_DEPTH).then_some(text)
+}
+
+/// Whether `candidate` lies strictly below `location` on a component boundary.
+fn path_is_inside(candidate: &str, location: &str) -> bool {
+    candidate.len() > location.len()
+        && candidate.starts_with(location)
+        && candidate.as_bytes().get(location.len()) == Some(&b'\\')
+}
+
+/// Extract an executable path from a `DisplayIcon` value such as `path,0`.
+fn registry_icon_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path_part = if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        rest.get(..end)?
+    } else if let Some(index) = trimmed.rfind(',') {
+        let suffix = trimmed.get(index + 1..).unwrap_or("").trim();
+        let digits = suffix.trim_start_matches('-');
+        if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {
+            trimmed.get(..index)?
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    let path = normalize_path(path_part).ok()?;
+    Some(path.to_string_lossy().to_lowercase())
+}
+
+/// Parse one registry uninstall command into an absolute executable and args.
+fn parse_uninstall_command(raw: &str) -> Option<(PathBuf, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_UNINSTALL_COMMAND_CHARS
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let (program_text, arguments) = if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        (rest.get(..end)?, rest.get(end + 1..).unwrap_or("").trim())
+    } else {
+        match trimmed.find(|ch: char| ch.is_whitespace()) {
+            Some(index) => (
+                trimmed.get(..index)?,
+                trimmed.get(index..).unwrap_or("").trim(),
+            ),
+            None => (trimmed, ""),
+        }
+    };
+    if program_text.is_empty()
+        || arguments.chars().count() > MAX_UNINSTALL_ARGUMENTS_CHARS
+        || arguments.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let program = normalize_path(program_text).ok()?;
+    if !is_uninstaller_executable(&program) {
+        return None;
+    }
+    Some((program, arguments.to_owned()))
+}
+
+/// Clip a reason to a bounded, control-free user-facing string.
+pub(super) fn bound_reason(raw: String) -> String {
+    let cleaned = clean_text(&raw, MAX_REASON_CHARS);
+    if cleaned.is_empty() {
+        String::from("The action is unavailable")
+    } else {
+        cleaned
+    }
+}
+
+fn unavailable(reason: impl Into<String>) -> ActionResult {
+    ActionResult::Unavailable(bound_reason(reason.into()))
+}

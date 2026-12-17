@@ -6,6 +6,7 @@
 
 mod sanitize;
 
+pub mod actions;
 pub mod bookmarks;
 pub mod engine;
 pub mod fixtures;
@@ -15,6 +16,12 @@ pub mod settings;
 pub mod types;
 pub mod usage;
 
+pub use actions::{
+    ActionBackend, ActionCapability, ActionId, ActionResult, GOOGLE_SEARCH_TEMPLATE,
+    MAX_PENDING_ACTION_COMMANDS, PlannedAction, SearchAction, SearchActionCommand,
+    SearchActionError, SearchActionEvent, SearchActionRequest, SearchActionService,
+    SystemActionBackend, UninstallEntry, action_capability, plan_action,
+};
 pub use bookmarks::{
     BookmarkReadResult, BookmarkRoots, BookmarkSource, FileBookmarkSource, MAX_BOOKMARK_FILE_BYTES,
     MAX_BOOKMARK_FOLDER_DEPTH, MAX_BOOKMARK_NOTICE_CHARS, MAX_BOOKMARKS, MAX_PROFILES_PER_BROWSER,
