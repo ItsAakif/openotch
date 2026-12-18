@@ -9,7 +9,7 @@
 //! headless scenes never start these workers or create overlays; the pure
 //! router and fake-channel helpers are exercised without Win32.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(not(test))]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
@@ -22,10 +22,10 @@ use openotch_platform::hotkey::{HotkeyChord, HotkeyCommand, HotkeyError, HotkeyR
 use openotch_platform::recent::RecentEntry;
 use openotch_platform::search::{
     AppId, DEFAULT_FILE_LIMIT, IndexStatus, RecentFile, SearchActionCommand, SearchActionEvent,
-    SearchApp, SearchCommand, SearchEvent, SearchSettings,
+    SearchApp, SearchCommand, SearchEngine, SearchEvent, SearchSettings,
 };
 use openotch_platform::taskbar::CatalogEntry;
-use openotch_shell::config::Settings;
+use openotch_shell::config::{SearchAffordance, Settings};
 use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
 use openotch_shell::settings_window::SearchSettingsApplier;
 use openotch_shell::taskbar::BarState;
@@ -51,9 +51,7 @@ use openotch_ui::rune::{
 #[cfg(not(test))]
 use std::time::Duration;
 
-use crate::bar_set::SurfaceEntry;
-#[cfg(not(test))]
-use crate::bar_set::lock;
+use crate::bar_set::{SurfaceEntry, lock};
 
 /// A cloneable, testable feed into the search command channel.
 #[derive(Clone, Default)]
@@ -75,6 +73,75 @@ impl SearchFeed {
     }
 }
 
+/// Typed atomic wrapper for the bar's search engine.
+#[derive(Debug)]
+pub(crate) struct AtomicSearchEngine(AtomicU8);
+
+impl AtomicSearchEngine {
+    /// Create the atomic seeded with `engine`.
+    pub(crate) fn new(engine: SearchEngine) -> Self {
+        Self(AtomicU8::new(match engine {
+            SearchEngine::Windows => 0,
+            SearchEngine::HyperSearch => 1,
+        }))
+    }
+
+    /// Load the current engine with acquire ordering.
+    pub(crate) fn load(&self) -> SearchEngine {
+        match self.0.load(Ordering::Acquire) {
+            1 => SearchEngine::HyperSearch,
+            _ => SearchEngine::Windows,
+        }
+    }
+
+    /// Store the current engine with release ordering.
+    pub(crate) fn store(&self, engine: SearchEngine) {
+        self.0.store(
+            match engine {
+                SearchEngine::Windows => 0,
+                SearchEngine::HyperSearch => 1,
+            },
+            Ordering::Release,
+        );
+    }
+}
+
+/// Typed atomic wrapper for the bar's search affordance.
+#[derive(Debug)]
+pub(crate) struct AtomicSearchAffordance(AtomicU8);
+
+impl AtomicSearchAffordance {
+    /// Create the atomic seeded with `affordance`.
+    pub(crate) fn new(affordance: SearchAffordance) -> Self {
+        Self(AtomicU8::new(match affordance {
+            SearchAffordance::Field => 0,
+            SearchAffordance::Icon => 1,
+            SearchAffordance::Hide => 2,
+        }))
+    }
+
+    /// Load the current affordance with acquire ordering.
+    pub(crate) fn load(&self) -> SearchAffordance {
+        match self.0.load(Ordering::Acquire) {
+            1 => SearchAffordance::Icon,
+            2 => SearchAffordance::Hide,
+            _ => SearchAffordance::Field,
+        }
+    }
+
+    /// Store the current affordance with release ordering.
+    pub(crate) fn store(&self, affordance: SearchAffordance) {
+        self.0.store(
+            match affordance {
+                SearchAffordance::Field => 0,
+                SearchAffordance::Icon => 1,
+                SearchAffordance::Hide => 2,
+            },
+            Ordering::Release,
+        );
+    }
+}
+
 /// The channels one live bar set shares with the search host.
 #[derive(Clone)]
 pub(crate) struct SearchHost {
@@ -86,8 +153,10 @@ pub(crate) struct SearchHost {
     pub(crate) overlay_tx: Option<Sender<SearchOverlayCommand>>,
     /// Shared monotonic query id sequence for Start and HyperSearch.
     pub(crate) query_ids: Option<QueryIds>,
-    /// Whether the bar search entry opens HyperSearch (from SearchSettings).
-    pub(crate) bar_opens_hypersearch: Arc<AtomicBool>,
+    /// Which engine the bar search entry opens.
+    pub(crate) search_engine: Arc<AtomicSearchEngine>,
+    /// How the bar draws its search entry.
+    pub(crate) search_affordance: Arc<AtomicSearchAffordance>,
     /// Shared Files result limit pushed to every bar state.
     pub(crate) search_file_limit: Arc<AtomicU8>,
     /// Shared focus broker commands for the bar and HyperSearch overlays.
@@ -101,10 +170,41 @@ impl Default for SearchHost {
             action_tx: None,
             overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             search_file_limit: Arc::new(AtomicU8::new(DEFAULT_FILE_LIMIT)),
             focus_tx: None,
         }
+    }
+}
+
+/// Apply one normalized search settings snapshot to the shared bar atomics,
+/// the action worker's uninstall mode and every open bar surface.
+///
+/// A full or stopped action channel keeps the worker's previous mode without
+/// blocking the settings window; the engine and limit atomics still update.
+pub(crate) fn apply_search_settings_to_bars(
+    settings: &SearchSettings,
+    engine_atomic: &AtomicSearchEngine,
+    file_limit_atomic: &AtomicU8,
+    action_tx: Option<&SyncSender<SearchActionCommand>>,
+    surfaces: &Arc<Mutex<Vec<SurfaceEntry>>>,
+) {
+    engine_atomic.store(settings.bar_search_engine);
+    let file_limit = settings.file_limit;
+    file_limit_atomic.store(file_limit, Ordering::Release);
+    if let Some(tx) = action_tx {
+        // Stub until R6 consumes the mode in the action worker.
+        let _ = tx.try_send(SearchActionCommand::SetUninstallMode(
+            settings.uninstall_mode,
+        ));
+    }
+    let engine = settings.bar_search_engine;
+    for entry in lock(surfaces).iter() {
+        entry.update_state(Box::new(move |state: &mut BarState| {
+            state.search_engine = engine;
+            state.set_search_file_limit(file_limit);
+        }));
     }
 }
 
@@ -399,7 +499,8 @@ pub(crate) fn apply_bar_channels(
     state.search_action_tx = workers.search_action_tx.clone();
     state.search_overlay_tx = workers.search_overlay_tx.clone();
     state.query_ids = workers.query_ids.clone();
-    state.bar_search_opens_hypersearch = host.bar_opens_hypersearch.load(Ordering::Acquire);
+    state.search_engine = host.search_engine.load();
+    state.search_affordance = host.search_affordance.load();
     state.set_search_file_limit(host.search_file_limit.load(Ordering::Acquire));
     state.focus_tx = workers.focus_tx.clone();
 }
@@ -840,8 +941,9 @@ struct LiveSearchApplier {
     live: Arc<LiveSearch>,
     hotkey_tx: Option<Sender<HotkeyCommand>>,
     search_tx: Option<Sender<SearchCommand>>,
+    action_tx: Option<SyncSender<SearchActionCommand>>,
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-    bar_opens: Arc<AtomicBool>,
+    search_engine: Arc<AtomicSearchEngine>,
     search_file_limit: Arc<AtomicU8>,
     index: Arc<crate::file_index_host::IndexBridge>,
     status_hub: Arc<IndexStatusHub>,
@@ -864,17 +966,13 @@ impl SearchSettingsApplier for LiveSearchApplier {
             let _ = tx.send(SearchCommand::ApplySettings(settings.clone()));
         }
         self.index.apply(&settings);
-        let bar_opens = settings.bar_search_opens_hypersearch;
-        let bar_file_limit = settings.file_limit;
-        self.bar_opens.store(bar_opens, Ordering::Release);
-        self.search_file_limit
-            .store(bar_file_limit, Ordering::Release);
-        for entry in lock(&self.surfaces).iter() {
-            entry.update_state(Box::new(move |state: &mut BarState| {
-                state.bar_search_opens_hypersearch = bar_opens;
-                state.set_search_file_limit(bar_file_limit);
-            }));
-        }
+        apply_search_settings_to_bars(
+            &settings,
+            &self.search_engine,
+            &self.search_file_limit,
+            self.action_tx.as_ref(),
+            &self.surfaces,
+        );
         let hypersearch_enabled = settings.hypersearch_enabled;
         let file_limit = settings.file_limit;
         for handle in handles {
@@ -1104,8 +1202,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         });
     }
 
-    let bar_opens = Arc::new(AtomicBool::new(
-        settings.search.bar_search_opens_hypersearch,
+    let search_engine = Arc::new(AtomicSearchEngine::new(settings.search.bar_search_engine));
+    let search_affordance = Arc::new(AtomicSearchAffordance::new(
+        settings.taskbar_search_affordance,
     ));
     let search_file_limit = Arc::new(AtomicU8::new(settings.search.file_limit.clamp(
         openotch_platform::search::MIN_FILE_LIMIT,
@@ -1115,8 +1214,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         live: Arc::clone(&live_search),
         hotkey_tx: hotkey_tx.clone(),
         search_tx: search_tx.clone(),
+        action_tx: action_tx.clone(),
         surfaces: Arc::clone(&surfaces),
-        bar_opens: Arc::clone(&bar_opens),
+        search_engine: Arc::clone(&search_engine),
         search_file_limit: Arc::clone(&search_file_limit),
         index: Arc::clone(&index_bridge),
         status_hub: Arc::clone(&status_hub),
@@ -1126,7 +1226,8 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         action_tx,
         overlay_tx: Some(overlay_cmd_tx),
         query_ids: Some(query_ids),
-        bar_opens_hypersearch: bar_opens,
+        search_engine,
+        search_affordance,
         search_file_limit,
         focus_tx,
     };
@@ -1874,6 +1975,62 @@ mod tests {
                 other => panic!("expected Execute {expected:?}, got {other:?}"),
             }
             assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn settings_apply_updates_engine_atomic_bar_states_and_uninstall_mode_stub() {
+        use openotch_platform::search::UninstallMode;
+
+        let engine = AtomicSearchEngine::new(SearchEngine::Windows);
+        let limit = AtomicU8::new(DEFAULT_FILE_LIMIT);
+        let (action_tx, action_rx) = mpsc::sync_channel(4);
+        let surface_state = Arc::new(Mutex::new(BarState::default()));
+        let surfaces = Arc::new(Mutex::new(vec![SurfaceEntry::test_entry(
+            r"\\.\display1",
+            Arc::clone(&surface_state),
+        )]));
+        let settings = SearchSettings {
+            bar_search_engine: SearchEngine::HyperSearch,
+            uninstall_mode: UninstallMode::WindowsSettings,
+            file_limit: 9,
+            ..SearchSettings::default()
+        }
+        .normalize();
+        assert!(settings.bar_search_opens_hypersearch);
+
+        apply_search_settings_to_bars(&settings, &engine, &limit, Some(&action_tx), &surfaces);
+        assert_eq!(engine.load(), SearchEngine::HyperSearch);
+        assert_eq!(limit.load(Ordering::Acquire), 9);
+        assert_eq!(
+            action_rx.try_recv(),
+            Ok(SearchActionCommand::SetUninstallMode(
+                UninstallMode::WindowsSettings
+            )),
+            "the worker receives the uninstall mode stub"
+        );
+        {
+            let state = lock(&surface_state);
+            assert_eq!(state.search_engine, SearchEngine::HyperSearch);
+            assert_eq!(state.search.file_limit, 9);
+        }
+
+        // Switching back with no action channel still updates the atomic and
+        // every bar state without blocking.
+        let windows = SearchSettings {
+            bar_search_engine: SearchEngine::Windows,
+            uninstall_mode: UninstallMode::Direct,
+            file_limit: 4,
+            ..SearchSettings::default()
+        }
+        .normalize();
+        apply_search_settings_to_bars(&windows, &engine, &limit, None, &surfaces);
+        assert_eq!(engine.load(), SearchEngine::Windows);
+        assert_eq!(limit.load(Ordering::Acquire), 4);
+        {
+            let state = lock(&surface_state);
+            assert_eq!(state.search_engine, SearchEngine::Windows);
+            assert_eq!(state.search.file_limit, 4);
         }
     }
 }

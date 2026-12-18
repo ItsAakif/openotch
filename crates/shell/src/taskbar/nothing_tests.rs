@@ -6,7 +6,7 @@ use openotch_ui::rune::{App, ElementInfo, Env, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
-use crate::config::TaskbarLayout;
+use crate::config::{SearchAffordance, TaskbarLayout};
 
 use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
@@ -26,6 +26,9 @@ fn nothing_state(width: f32, height: f32) -> BarState {
         edge_inset: tokens::BAR_THEME_BOTTOM_MARGIN,
         bar_width: width,
         bar_height: height,
+        // The icon affordance keeps the capsule geometry assertions stable;
+        // Field and Hide have their own cases below.
+        search_affordance: SearchAffordance::Icon,
         clock_label: String::from("9:41"),
         date_label: String::from("Sunday, December 6"),
         clock_hhmm: u16::MAX,
@@ -517,7 +520,6 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
     rt.frame(0.0);
     for (key, kind) in [
         ("bar-start", Some(FlyoutKind::Start)),
-        ("bar-search", Some(FlyoutKind::Spotlight)),
         ("bar-wifi", Some(FlyoutKind::QuickSettings)),
         ("bar-volume", Some(FlyoutKind::QuickSettings)),
         ("bar-battery", Some(FlyoutKind::QuickSettings)),
@@ -536,6 +538,12 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
     state.shell_tx = Some(tx.clone());
     let mut rt = runtime(state);
     rt.frame(0.0);
+    // Search routes through the engine router: Windows emits Win+S and never
+    // opens the internal Spotlight panel.
+    press(&mut rt, "bar-search");
+    assert_eq!(rx.try_recv(), Ok(ShellAction::Search));
+    assert!(rx.try_recv().is_err(), "Search sends one action");
+    assert_eq!(rt.state.flyout.kind(), None, "no internal Spotlight");
     press(&mut rt, "bar-show-desktop");
     assert_eq!(rx.try_recv(), Ok(ShellAction::ShowDesktop));
     assert!(rx.try_recv().is_err(), "show desktop sends one action");
@@ -633,7 +641,7 @@ fn nothing_anchors_track_widths_layouts_and_the_painted_tree() {
 
     // The search field widens the Search target and the capsule.
     let mut field = nothing_state(960.0, 540.0);
-    field.search_bar = true;
+    field.search_affordance = SearchAffordance::Field;
     let layout = anchors(&field, &bar);
     assert_eq!(layout.search.width, tokens::NOTHING_BAR_MENU_WIDTH);
     assert_eq!(layout.search.width, 188.0);

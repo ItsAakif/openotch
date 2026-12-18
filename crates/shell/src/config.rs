@@ -4,7 +4,7 @@
 //! (`Shape`, `Surface`, `DisplayChoice`) stay beside the notch state; this
 //! module owns the stable field names, defaults and the schema 2 migration.
 
-use openotch_platform::search::SearchSettings;
+use openotch_platform::search::{SearchEngine, SearchSettings, UninstallMode};
 use openotch_ui::tokens;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -13,7 +13,14 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 13;
+pub const CURRENT_SCHEMA: u32 = 14;
+
+/// The smallest persisted hover-preview scale percent.
+pub const MIN_PREVIEW_SIZE_PERCENT: u8 = 60;
+/// The largest persisted hover-preview scale percent.
+pub const MAX_PREVIEW_SIZE_PERCENT: u8 = 200;
+/// The default hover-preview scale percent.
+pub const DEFAULT_PREVIEW_SIZE_PERCENT: u8 = 100;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -233,6 +240,79 @@ impl BarMode {
     }
 }
 
+/// How the bar draws its search entry.
+///
+/// Field is the fresh default. Icon keeps a compact tile; Hide removes the
+/// entry and its layout space entirely.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SearchAffordance {
+    /// The inline editable search field.
+    #[default]
+    Field,
+    /// One compact search target.
+    Icon,
+    /// No search target on the bar.
+    Hide,
+}
+
+impl SearchAffordance {
+    /// The stable lower-case key written to the settings file.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Field => "field",
+            Self::Icon => "icon",
+            Self::Hide => "hide",
+        }
+    }
+
+    /// The user-facing affordance name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Field => "Search field",
+            Self::Icon => "Search icon",
+            Self::Hide => "Hide search",
+        }
+    }
+
+    fn parse_wire(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("field") {
+            Some(Self::Field)
+        } else if trimmed.eq_ignore_ascii_case("icon") {
+            Some(Self::Icon)
+        } else if trimmed.eq_ignore_ascii_case("hide") {
+            Some(Self::Hide)
+        } else {
+            None
+        }
+    }
+}
+
+impl serde::Serialize for SearchAffordance {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for SearchAffordance {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        // Wrong JSON types fall back to the default instead of failing the file.
+        let raw = Option::<String>::deserialize(deserializer)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        Ok(Self::parse_wire(&raw).unwrap_or_default())
+    }
+}
+
 /// The persisted shell settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -329,7 +409,10 @@ pub struct Settings {
     /// visible height as a bottom AppBar, exactly like the Windows taskbar.
     #[serde(default = "default_true")]
     pub taskbar_auto_hide: bool,
-    /// Whether the bar's search affordance is a field instead of one icon.
+    /// How the bar draws its search entry (schema 14 source of truth).
+    #[serde(default, deserialize_with = "deserialize_search_affordance")]
+    pub taskbar_search_affordance: SearchAffordance,
+    /// Legacy downgrade mirror: true only while the affordance is Field.
     #[serde(default)]
     pub taskbar_search_bar: bool,
     /// Beta: ask DWM for acrylic behind the glass bar. Falls back to the tint.
@@ -341,6 +424,12 @@ pub struct Settings {
     /// them; views ignore ids that are not in the installed catalog or roster.
     #[serde(default)]
     pub taskbar_pins: Vec<String>,
+    /// App identities the user pinned to Openotch's Start panel, in pin order.
+    ///
+    /// Seeded from the sanitized dock pins when a schema 13 or older file
+    /// loads; preserved across saves until the Start-pin UI lands in R5.
+    #[serde(default)]
+    pub start_pins: Vec<String>,
     /// Whether hovering or a press opens the notch.
     #[serde(default, deserialize_with = "deserialize_open_on")]
     pub open_on: OpenTrigger,
@@ -378,7 +467,19 @@ pub struct Settings {
     /// wordmark "NOTHING".
     #[serde(default)]
     pub nothing_name: String,
-    /// Search and HyperSearch preferences (D8 defaults; schema 13).
+    /// Whether hovering a bar app opens real window previews (schema 14).
+    #[serde(default = "default_true")]
+    pub preview_enabled: bool,
+    /// Hover-preview scale percent, clamped to 60..=200 (schema 14).
+    #[serde(
+        default = "default_preview_size_percent",
+        deserialize_with = "deserialize_preview_size_percent"
+    )]
+    pub preview_size_percent: u8,
+    /// Whether middle-clicking a preview card closes its window (schema 14).
+    #[serde(default)]
+    pub preview_middle_click_close: bool,
+    /// Search and HyperSearch preferences (D8 defaults; schema 14).
     #[serde(default)]
     pub search: SearchSettings,
 }
@@ -408,9 +509,11 @@ impl Default for Settings {
             taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
-            taskbar_search_bar: false,
+            taskbar_search_affordance: SearchAffordance::Field,
+            taskbar_search_bar: true,
             taskbar_acrylic: false,
             taskbar_pins: Vec::new(),
+            start_pins: Vec::new(),
             open_on: OpenTrigger::Hover,
             hover_open_delay_ms: default_hover_open_delay_ms(),
             hover_leave_delay_ms: default_hover_leave_delay_ms(),
@@ -421,6 +524,9 @@ impl Default for Settings {
             media_progress: ProgressStyle::Line,
             clipboard_limit: default_clipboard_limit(),
             nothing_name: String::new(),
+            preview_enabled: true,
+            preview_size_percent: DEFAULT_PREVIEW_SIZE_PERCENT,
+            preview_middle_click_close: false,
             search: SearchSettings::default(),
         }
     }
@@ -475,11 +581,32 @@ impl Settings {
     /// `last_tool` falls back to Timer so a hand-edited file still boots.
     #[must_use]
     pub fn normalize(mut self) -> Self {
+        let previous_schema = self.schema;
         self.hover_open_delay_ms = self.hover_open_delay_ms.min(MAX_HOVER_OPEN_DELAY_MS);
         self.hover_leave_delay_ms = self.hover_leave_delay_ms.min(MAX_HOVER_LEAVE_DELAY_MS);
         self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
         self.nothing_name = clamp_nothing_name(&self.nothing_name);
         self.taskbar_pins = sanitize_taskbar_pins(&self.taskbar_pins);
+        // Schema 13 and older files predate the typed search engine, the
+        // three-way affordance and the preserved preview/Start-pin fields.
+        // The old `bar_search_opens_hypersearch` default was the defect:
+        // HyperSearch is opt-in, so old files migrate to Windows Search.
+        if previous_schema < 14 {
+            self.search.bar_search_engine = SearchEngine::Windows;
+            self.search.uninstall_mode = UninstallMode::Direct;
+            self.taskbar_search_affordance = if self.taskbar_search_bar {
+                SearchAffordance::Field
+            } else {
+                SearchAffordance::Icon
+            };
+            self.start_pins = self.taskbar_pins.clone();
+            self.preview_enabled = true;
+            self.preview_size_percent = DEFAULT_PREVIEW_SIZE_PERCENT;
+            self.preview_middle_click_close = false;
+        }
+        self.start_pins = sanitize_taskbar_pins(&self.start_pins);
+        self.preview_size_percent = clamp_preview_size_percent(self.preview_size_percent);
+        self.taskbar_search_bar = self.taskbar_search_affordance == SearchAffordance::Field;
         // The iOS shell is always glass. A file that saved Black or Graphite
         // still loads, but its surface maps to glass in memory; the Material
         // shell keeps the saved preset.
@@ -508,6 +635,8 @@ impl Settings {
         // always reserves its visible height. Old files that carried the old
         // explicit flag load with the derived value.
         self.taskbar_reserve_space = !self.taskbar_auto_hide;
+        // `SearchSettings::normalize` rewrites the legacy engine mirror from
+        // the typed engine, so schema 14 and newer keep their canonical choice.
         self.search = self.search.normalize();
         if self.schema < CURRENT_SCHEMA {
             self.schema = CURRENT_SCHEMA;
@@ -556,6 +685,18 @@ pub const fn default_material_secondary() -> [u8; 3] {
 #[must_use]
 pub fn clamp_clipboard_limit(value: u16) -> u16 {
     value.clamp(MIN_CLIPBOARD_LIMIT, MAX_CLIPBOARD_LIMIT)
+}
+
+/// The default hover-preview scale percent.
+#[must_use]
+pub const fn default_preview_size_percent() -> u8 {
+    DEFAULT_PREVIEW_SIZE_PERCENT
+}
+
+/// Clamp a hover-preview scale percent into the supported 60..=200 range.
+#[must_use]
+pub fn clamp_preview_size_percent(value: u8) -> u8 {
+    value.clamp(MIN_PREVIEW_SIZE_PERCENT, MAX_PREVIEW_SIZE_PERCENT)
 }
 
 /// Clean a persisted pin list: trim, drop empty or malformed ids, dedupe first-wins and cap.
@@ -768,6 +909,69 @@ where
         Some("medium") | None => DockSize::Medium,
         Some(_) => DockSize::Medium,
     })
+}
+
+/// Read a search affordance, falling back to Field for an unknown value.
+fn deserialize_search_affordance<'de, D>(deserializer: D) -> Result<SearchAffordance, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    Ok(SearchAffordance::parse_wire(&raw).unwrap_or_default())
+}
+
+/// Read a preview scale percent, clamping any numeric value into 60..=200.
+///
+/// Out-of-range integers and wrong JSON types fall back or clamp instead of
+/// failing the whole settings file.
+fn deserialize_preview_size_percent<'de, D>(deserializer: D) -> Result<u8, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct PreviewSizeVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for PreviewSizeVisitor {
+        type Value = u8;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a preview size percent")
+        }
+
+        fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+            let clamped = value.min(u64::from(MAX_PREVIEW_SIZE_PERCENT)) as u8;
+            Ok(clamp_preview_size_percent(clamped))
+        }
+
+        fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+            let clamped = value.clamp(
+                i64::from(MIN_PREVIEW_SIZE_PERCENT),
+                i64::from(MAX_PREVIEW_SIZE_PERCENT),
+            ) as u8;
+            Ok(clamped)
+        }
+
+        fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> {
+            if !value.is_finite() {
+                return Ok(DEFAULT_PREVIEW_SIZE_PERCENT);
+            }
+            let rounded = value.round().clamp(
+                f64::from(MIN_PREVIEW_SIZE_PERCENT),
+                f64::from(MAX_PREVIEW_SIZE_PERCENT),
+            ) as u8;
+            Ok(rounded)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(DEFAULT_PREVIEW_SIZE_PERCENT)
+        }
+    }
+
+    Ok(deserializer
+        .deserialize_any(PreviewSizeVisitor)
+        .unwrap_or(DEFAULT_PREVIEW_SIZE_PERCENT))
 }
 
 /// Read an accent source, falling back to Windows for an unknown string.
@@ -1014,10 +1218,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 14,
+            schema: 15,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 14);
+        assert_eq!(settings.normalize().schema, 15);
     }
 
     #[test]
@@ -1105,7 +1309,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 13);
+        assert_eq!(CURRENT_SCHEMA, 14);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -1231,7 +1435,7 @@ mod tests {
 
     #[test]
     fn schema_eleven_round_trips_off_and_replacement_and_rejects_two_bars() {
-        assert_eq!(CURRENT_SCHEMA, 13);
+        assert_eq!(CURRENT_SCHEMA, 14);
         for (mode, key) in [(BarMode::Off, "off"), (BarMode::Takeover, "takeover")] {
             let settings = Settings {
                 taskbar_mode: mode,
@@ -1494,14 +1698,14 @@ mod tests {
     }
 
     #[test]
-    fn schema_twelve_loads_search_defaults_and_normalizes_to_thirteen() {
+    fn schema_twelve_loads_search_defaults_and_normalizes_to_fourteen() {
         use openotch_platform::search::{SearchSettings, SearchShortcut, WebEngine};
 
         let old: Settings = serde_json::from_str(r#"{"schema":12,"shape":"island"}"#)
             .expect("a schema-12 file must still load");
         assert_eq!(old.search, SearchSettings::default());
         let normalized = old.normalize();
-        assert_eq!(normalized.schema, 13);
+        assert_eq!(normalized.schema, 14);
         assert_eq!(normalized.schema, CURRENT_SCHEMA);
         assert_eq!(normalized.search, SearchSettings::default());
         assert!(normalized.search.hypersearch_enabled);
@@ -1509,21 +1713,259 @@ mod tests {
         assert_eq!(normalized.search.shortcut, SearchShortcut::AltSpace);
         assert_eq!(normalized.search.web_engine, WebEngine::Google);
         assert_eq!(normalized.search.file_limit, 7);
-        assert!(normalized.search.bar_search_opens_hypersearch);
+        assert_eq!(normalized.search.bar_search_engine, SearchEngine::Windows);
+        assert_eq!(normalized.search.uninstall_mode, UninstallMode::Direct);
+        assert!(
+            !normalized.search.bar_search_opens_hypersearch,
+            "schema 12 migrates HyperSearch off: Windows Search is the default"
+        );
 
         let edited: Settings = serde_json::from_str(
-            r#"{"schema":12,"search":{"file_limit":99,"hypersearch_enabled":false,"windows_search_content":true}}"#,
+            r#"{"schema":12,"search":{"file_limit":99,"hypersearch_enabled":false,"windows_search_content":true,"bar_search_opens_hypersearch":true,"bar_search_engine":"hypersearch"}}"#,
         )
         .expect("a hand-edited search block loads and normalizes");
         let normalized = edited.normalize();
-        assert_eq!(normalized.schema, 13);
+        assert_eq!(normalized.schema, 14);
         assert_eq!(normalized.search.file_limit, 14);
         assert!(!normalized.search.hypersearch_enabled);
         assert!(!normalized.search.windows_search_content);
-        let json = serde_json::to_string(&normalized).expect("schema 13 serialises");
-        assert!(json.contains(r#""schema":13"#), "{json}");
+        assert_eq!(
+            normalized.search.bar_search_engine,
+            SearchEngine::Windows,
+            "schema 13 and older always migrate the old engine to Windows Search"
+        );
+        assert!(!normalized.search.bar_search_opens_hypersearch);
+        let json = serde_json::to_string(&normalized).expect("schema 14 serialises");
+        assert!(json.contains(r#""schema":14"#), "{json}");
         assert!(json.contains(r#""search":{"#), "{json}");
-        let back: Settings = serde_json::from_str(&json).expect("schema 13 round-trips");
+        let back: Settings = serde_json::from_str(&json).expect("schema 14 round-trips");
         assert_eq!(back, normalized);
+    }
+
+    #[test]
+    fn schema_thirteen_migrates_affordance_pins_and_preview_defaults() {
+        let old: Settings = serde_json::from_str(
+            r#"{"schema":13,"shape":"notch","taskbar_search_bar":true,"taskbar_pins":["  notepad  ","","notepad","bad\u0007id"],"search":{"bar_search_opens_hypersearch":true}}"#,
+        )
+        .expect("a schema-13 file must still load");
+        assert_eq!(old.taskbar_search_affordance, SearchAffordance::Field);
+        let normalized = old.normalize();
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
+        assert_eq!(
+            normalized.taskbar_search_affordance,
+            SearchAffordance::Field,
+            "old true keeps the field choice"
+        );
+        assert!(normalized.taskbar_search_bar, "the mirror follows Field");
+        assert_eq!(normalized.search.bar_search_engine, SearchEngine::Windows);
+        assert_eq!(normalized.search.uninstall_mode, UninstallMode::Direct);
+        assert!(!normalized.search.bar_search_opens_hypersearch);
+        assert_eq!(
+            normalized.start_pins,
+            vec![String::from("notepad")],
+            "start pins seed from the sanitized legacy dock pins"
+        );
+        assert!(normalized.preview_enabled);
+        assert_eq!(normalized.preview_size_percent, 100);
+        assert!(!normalized.preview_middle_click_close);
+
+        let icon: Settings = serde_json::from_str(r#"{"schema":13,"taskbar_search_bar":false}"#)
+            .expect("an old icon file loads");
+        let icon = icon.normalize();
+        assert_eq!(
+            icon.taskbar_search_affordance,
+            SearchAffordance::Icon,
+            "old false keeps the icon choice"
+        );
+        assert!(!icon.taskbar_search_bar);
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":13}"#).expect("a file without the old bool loads");
+        assert_eq!(
+            missing.normalize().taskbar_search_affordance,
+            SearchAffordance::Icon,
+            "missing old bool means the old icon default"
+        );
+
+        let edited: Settings = serde_json::from_str(
+            r#"{"schema":13,"taskbar_search_bar":true,"taskbar_search_affordance":"hide","start_pins":["ignored"],"preview_enabled":false,"preview_size_percent":20,"preview_middle_click_close":true}"#,
+        )
+        .expect("hand-edited schema-13 fields load");
+        let normalized = edited.normalize();
+        assert_eq!(
+            normalized.taskbar_search_affordance,
+            SearchAffordance::Field,
+            "schema 13 ignores a hand-edited new affordance and migrates the bool"
+        );
+        assert_eq!(
+            normalized.start_pins,
+            Vec::<String>::new(),
+            "schema 13 seeds start pins from the dock pins, not a new field"
+        );
+        assert!(normalized.preview_enabled);
+        assert_eq!(normalized.preview_size_percent, 100);
+        assert!(!normalized.preview_middle_click_close);
+    }
+
+    #[test]
+    fn schema_fourteen_keeps_canonical_values_and_clamps_preview_size() {
+        assert_eq!(
+            Settings::default().taskbar_search_affordance,
+            SearchAffordance::Field
+        );
+        assert!(
+            Settings::default().taskbar_search_bar,
+            "the default mirror matches Field"
+        );
+        assert_eq!(
+            Settings::default().search.bar_search_engine,
+            SearchEngine::Windows
+        );
+        assert!(!Settings::default().search.bar_search_opens_hypersearch);
+        assert!(Settings::default().preview_enabled);
+        assert_eq!(Settings::default().preview_size_percent, 100);
+        assert!(!Settings::default().preview_middle_click_close);
+
+        let canonical: Settings = serde_json::from_str(
+            r#"{"schema":14,"taskbar_search_affordance":"hide","taskbar_search_bar":true,"taskbar_pins":["notepad"],"start_pins":["  calc  ","calc",""],"preview_enabled":false,"preview_size_percent":150,"preview_middle_click_close":true,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"windows-settings","bar_search_opens_hypersearch":false}}"#,
+        )
+        .expect("a schema-14 file loads");
+        let normalized = canonical.normalize();
+        assert_eq!(normalized.schema, 14);
+        assert_eq!(normalized.taskbar_search_affordance, SearchAffordance::Hide);
+        assert!(!normalized.taskbar_search_bar, "mirror rewrites from Hide");
+        assert_eq!(normalized.taskbar_pins, vec![String::from("notepad")]);
+        assert_eq!(normalized.start_pins, vec![String::from("calc")]);
+        assert!(!normalized.preview_enabled);
+        assert_eq!(normalized.preview_size_percent, 150);
+        assert!(normalized.preview_middle_click_close);
+        assert_eq!(
+            normalized.search.bar_search_engine,
+            SearchEngine::HyperSearch
+        );
+        assert_eq!(
+            normalized.search.uninstall_mode,
+            UninstallMode::WindowsSettings
+        );
+        assert!(
+            normalized.search.bar_search_opens_hypersearch,
+            "the HyperSearch engine rewrites the legacy search mirror on"
+        );
+
+        let windows: Settings = serde_json::from_str(
+            r#"{"schema":14,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"search":{"bar_search_engine":"windows","bar_search_opens_hypersearch":true}}"#,
+        )
+        .expect("a hand-edited schema-14 file loads");
+        let windows = windows.normalize();
+        assert_eq!(windows.taskbar_search_affordance, SearchAffordance::Icon);
+        assert!(!windows.taskbar_search_bar);
+        assert_eq!(windows.search.bar_search_engine, SearchEngine::Windows);
+        assert!(!windows.search.bar_search_opens_hypersearch);
+
+        for (raw, expected) in [
+            (0u32, 60u8),
+            (59, 60),
+            (60, 60),
+            (200, 200),
+            (201, 200),
+            (9999, 200),
+        ] {
+            let json = format!(r#"{{"schema":14,"preview_size_percent":{raw}}}"#);
+            let settings: Settings = serde_json::from_str(&json).expect("preview size loads");
+            assert_eq!(
+                settings.normalize().preview_size_percent,
+                expected,
+                "raw {raw}"
+            );
+        }
+        let low = Settings {
+            preview_size_percent: 1,
+            ..Settings::default()
+        };
+        assert_eq!(low.normalize().preview_size_percent, 60);
+
+        let unknown: Settings = serde_json::from_str(
+            r#"{"schema":14,"taskbar_search_affordance":"sideways","preview_size_percent":"large"}"#,
+        )
+        .expect("unknown affordance and wrong preview type still load");
+        let unknown = unknown.normalize();
+        assert_eq!(unknown.taskbar_search_affordance, SearchAffordance::Field);
+        assert_eq!(unknown.preview_size_percent, 100);
+
+        let wrong_types: Settings = serde_json::from_str(
+            r#"{"schema":14,"taskbar_search_affordance":7,"preview_size_percent":-40}"#,
+        )
+        .expect("wrong affordance and preview types still load");
+        assert_eq!(
+            wrong_types.taskbar_search_affordance,
+            SearchAffordance::Field
+        );
+        assert_eq!(wrong_types.normalize().preview_size_percent, 60);
+        let negative_size: Settings =
+            serde_json::from_str(r#"{"schema":14,"preview_size_percent":-40}"#)
+                .expect("a negative preview size clamps instead of failing");
+        assert_eq!(negative_size.normalize().preview_size_percent, 60);
+        let float_size: Settings =
+            serde_json::from_str(r#"{"schema":14,"preview_size_percent":150.6}"#)
+                .expect("a float preview size clamps instead of failing");
+        assert_eq!(float_size.normalize().preview_size_percent, 151);
+    }
+
+    #[test]
+    fn schema_fifteen_keeps_higher_schema_and_canonical_fields() {
+        let higher: Settings = serde_json::from_str(
+            r#"{"schema":15,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"start_pins":["calc"],"preview_enabled":false,"preview_size_percent":250,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"direct"}}"#,
+        )
+        .expect("a future schema loads");
+        let normalized = higher.normalize();
+        assert_eq!(normalized.schema, 15, "a higher schema stays untouched");
+        assert_eq!(normalized.taskbar_search_affordance, SearchAffordance::Icon);
+        assert!(
+            !normalized.taskbar_search_bar,
+            "mirror still follows the affordance"
+        );
+        assert_eq!(normalized.start_pins, vec![String::from("calc")]);
+        assert!(!normalized.preview_enabled);
+        assert_eq!(
+            normalized.preview_size_percent, 200,
+            "the scale stays clamped"
+        );
+        assert_eq!(
+            normalized.search.bar_search_engine,
+            SearchEngine::HyperSearch
+        );
+        assert!(normalized.search.bar_search_opens_hypersearch);
+    }
+
+    #[test]
+    fn search_affordance_wire_keys_round_trip_and_unknown_falls_back() {
+        for (affordance, key) in [
+            (SearchAffordance::Field, "field"),
+            (SearchAffordance::Icon, "icon"),
+            (SearchAffordance::Hide, "hide"),
+        ] {
+            let settings = Settings {
+                taskbar_search_affordance: affordance,
+                taskbar_search_bar: affordance == SearchAffordance::Field,
+                ..Settings::default()
+            };
+            let encoded = serde_json::to_string(&settings).expect("settings serialise");
+            let field = format!(r#""taskbar_search_affordance":"{key}""#);
+            assert!(encoded.contains(&field), "{encoded} must contain {field}");
+            let back: Settings = serde_json::from_str(&encoded).expect("round-trip");
+            assert_eq!(back.taskbar_search_affordance, affordance);
+        }
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":14}"#).expect("missing affordance defaults");
+        assert_eq!(missing.taskbar_search_affordance, SearchAffordance::Field);
+        for (key, expected) in [
+            ("field", SearchAffordance::Field),
+            ("icon", SearchAffordance::Icon),
+            ("hide", SearchAffordance::Hide),
+        ] {
+            let json = format!(r#"{{"schema":14,"taskbar_search_affordance":"{key}"}}"#);
+            let parsed: Settings = serde_json::from_str(&json).expect("known key loads");
+            assert_eq!(parsed.taskbar_search_affordance, expected);
+        }
     }
 }

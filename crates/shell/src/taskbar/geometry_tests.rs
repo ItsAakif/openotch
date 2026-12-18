@@ -498,3 +498,84 @@ fn island_layout_material_at_100_125_150_200() {
         }
     }
 }
+
+fn input_with(
+    width: f32,
+    roster: usize,
+    layout: ClusterLayout,
+    metrics: BarMetrics,
+) -> LayoutInput {
+    LayoutInput {
+        monitor: monitor(width),
+        metrics,
+        layout,
+        roster,
+        tray: true,
+    }
+}
+
+#[test]
+fn control_widths_total_adds_the_gap_only_with_a_visible_search() {
+    let field = ControlWidths {
+        start: 44.0,
+        search: 188.0,
+        gap: 8.0,
+    };
+    assert_eq!(field.total(), 240.0);
+    let icon = ControlWidths {
+        start: 44.0,
+        search: 44.0,
+        gap: 8.0,
+    };
+    assert_eq!(icon.total(), 96.0);
+    let hidden = ControlWidths {
+        start: 44.0,
+        search: 0.0,
+        gap: 8.0,
+    };
+    assert_eq!(
+        hidden.total(),
+        44.0,
+        "a hidden search contributes no width and no gap"
+    );
+}
+
+#[test]
+fn field_icon_and_hidden_widths_change_capacity_and_the_control_run() {
+    let mut field = metrics();
+    field.control_widths = ControlWidths {
+        start: 44.0,
+        search: 188.0,
+        gap: 8.0,
+    };
+    let mut icon = field;
+    icon.control_widths.search = 44.0;
+    let mut hidden = field;
+    hidden.control_widths.search = 0.0;
+
+    let field_frame = layout(&input_with(960.0, 8, ClusterLayout::Centered, field));
+    let icon_frame = layout(&input_with(960.0, 8, ClusterLayout::Centered, icon));
+    let hidden_frame = layout(&input_with(960.0, 8, ClusterLayout::Centered, hidden));
+
+    assert_eq!(field_frame.controls.width, 240.0);
+    assert_eq!(icon_frame.controls.width, 96.0);
+    assert_eq!(hidden_frame.controls.width, 44.0);
+    assert!(
+        hidden_frame.controls.width < icon_frame.controls.width
+            && icon_frame.controls.width < field_frame.controls.width
+    );
+
+    for cluster in [ClusterLayout::Centered, ClusterLayout::Split] {
+        let field_cap = capacity(&input_with(960.0, 8, cluster, field));
+        let icon_cap = capacity(&input_with(960.0, 8, cluster, icon));
+        let hidden_cap = capacity(&input_with(960.0, 8, cluster, hidden));
+        assert!(
+            hidden_cap >= icon_cap && icon_cap >= field_cap,
+            "{cluster:?}: hiding or shrinking search never reduces capacity: {hidden_cap} {icon_cap} {field_cap}"
+        );
+        assert!(
+            hidden_cap > field_cap || cluster == ClusterLayout::Split,
+            "{cluster:?}: the field consumes more room than the hidden affordance"
+        );
+    }
+}

@@ -87,6 +87,8 @@ pub enum ActionResult {
 pub enum SearchActionCommand {
     /// Plan and execute one request.
     Execute(SearchActionRequest),
+    /// Apply the persisted uninstall mode; the worker handling lands in R6.
+    SetUninstallMode(crate::search::UninstallMode),
     /// Stop the worker cleanly.
     Shutdown,
 }
@@ -305,6 +307,9 @@ fn run_worker(
                     break;
                 }
             }
+            // Stub for R6: the action worker keeps its current mode until it
+            // consumes the persisted uninstall preference.
+            SearchActionCommand::SetUninstallMode(_mode) => {}
             SearchActionCommand::Shutdown => break,
         }
     }

@@ -39,6 +39,8 @@ fn nothing_state(width: f32, height: f32) -> BarState {
         edge_inset: tokens::BAR_THEME_BOTTOM_MARGIN,
         bar_width: width,
         bar_height: height,
+        // Existing capsule tests pin the compact icon; Field/Hide have cases below.
+        search_affordance: crate::config::SearchAffordance::Icon,
         clock_label: String::from("9:41"),
         date_label: String::from("Sunday, December 6"),
         clock_hhmm: u16::MAX,
@@ -141,11 +143,21 @@ fn nothing_panel_host_anchors_at_the_capsule_top_for_every_room() {
     assert!((panel_bottom(panel.rect) - 676.0).abs() <= 0.6);
     assert!(panel.rect[1] >= 0.0);
 
-    // Spotlight anchors at the Search plate's x and the capsule top.
-    let mut search = runtime(nothing_state(720.0, 540.0));
+    // The fixture Spotlight panel anchors at the Search plate's x and the
+    // capsule top; the live bar search entry no longer opens it.
+    let mut search_state = nothing_state(720.0, 540.0);
+    let layout = anchors(&search_state, &search_state.tokens().bar());
+    search_state.flyout = FlyoutState::open(
+        FlyoutKind::Spotlight,
+        Rect::new(
+            layout.search.x,
+            layout.capsule.y,
+            layout.search.width,
+            layout.search.height,
+        ),
+    );
+    let mut search = runtime(search_state);
     search.frame(0.0);
-    let layout = anchors(&search.state, &search.state.tokens().bar());
-    press(&mut search, "bar-search");
     assert_eq!(search.state.flyout.kind(), Some(FlyoutKind::Spotlight));
     assert_eq!(search.state.flyout.anchor().map(|rect| rect.y), Some(480.0));
     let panel = element(&search, "island-panel-search");
@@ -195,9 +207,17 @@ fn nothing_targets_open_shared_flyouts_and_keep_native_chords() {
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Start));
     assert!(rt.find("island-panel-start").is_some());
     press(&mut rt, "bar-search");
-    assert!(rx.try_recv().is_err(), "Search opens Spotlight");
-    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Spotlight));
-    assert!(rt.find("island-panel-search").is_some());
+    assert_eq!(
+        rx.try_recv(),
+        Ok(super::ShellAction::Search),
+        "an empty Search press opens Windows Search on the default engine"
+    );
+    assert_eq!(
+        rt.state.flyout.kind(),
+        None,
+        "Search never opens internal Spotlight"
+    );
+    assert!(rt.find("island-panel-search").is_none());
 }
 
 #[test]
@@ -274,9 +294,19 @@ fn nothing_search_empty_copy_and_all_apps_header_use_nothing_tokens() {
     let mut state = nothing_state(720.0, 540.0);
     state.apps = BarApps::default();
     state.catalog = super::model::BarCatalog::default();
+    let bar = state.tokens().bar();
+    let layout = anchors(&state, &bar);
+    state.flyout = FlyoutState::open(
+        FlyoutKind::Spotlight,
+        Rect::new(
+            layout.search.x,
+            layout.capsule.y,
+            layout.search.width,
+            layout.search.height,
+        ),
+    );
     let mut rt = runtime(state);
     rt.frame(0.0);
-    press(&mut rt, "bar-search");
     assert!(has_text(&rt, "SEARCH"));
     assert!(has_text(&rt, "Type to search apps, settings and files"));
 
@@ -287,9 +317,19 @@ fn nothing_search_empty_copy_and_all_apps_header_use_nothing_tokens() {
         "zzz",
         fixture_snapshot(SearchScope::Start, "zzz", SEARCH_NOW),
     );
+    let bar = state.tokens().bar();
+    let layout = anchors(&state, &bar);
+    state.flyout = FlyoutState::open(
+        FlyoutKind::Spotlight,
+        Rect::new(
+            layout.search.x,
+            layout.capsule.y,
+            layout.search.width,
+            layout.search.height,
+        ),
+    );
     let mut rt = runtime(state);
     rt.frame(0.0);
-    press(&mut rt, "bar-search");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Spotlight));
     assert!(has_text(&rt, "SEARCH"));
     assert!(has_text(&rt, "No results for \"zzz\""));
@@ -933,11 +973,16 @@ fn nothing_rest_layer_has_no_unopened_panels() {
 }
 
 #[test]
-fn nothing_search_entry_opens_hypersearch_instead_of_spotlight_when_enabled() {
+fn nothing_search_entry_opens_hypersearch_instead_of_spotlight_when_selected() {
+    use openotch_platform::search::SearchEngine;
+
+    use crate::config::SearchAffordance;
+    use crate::taskbar::ShellAction;
+
     let mut state = nothing_state(720.0, 540.0);
     let (overlay_tx, overlay_rx) = mpsc::channel();
     state.search_overlay_tx = Some(overlay_tx);
-    state.bar_search_opens_hypersearch = true;
+    state.search_engine = SearchEngine::HyperSearch;
     state.display = String::from(r"\\.\DISPLAY1");
     let mut rt = runtime(state);
     rt.frame(0.0);
@@ -954,8 +999,8 @@ fn nothing_search_entry_opens_hypersearch_instead_of_spotlight_when_enabled() {
     let mut field = nothing_state(720.0, 540.0);
     let (overlay_tx, overlay_rx) = mpsc::channel();
     field.search_overlay_tx = Some(overlay_tx);
-    field.bar_search_opens_hypersearch = true;
-    field.search_bar = true;
+    field.search_engine = SearchEngine::HyperSearch;
+    field.search_affordance = SearchAffordance::Field;
     field.search_text = String::from("notepad");
     field.display = String::from(r"\\.\DISPLAY1");
     let mut rt = runtime(field);
@@ -973,4 +1018,32 @@ fn nothing_search_entry_opens_hypersearch_instead_of_spotlight_when_enabled() {
             seed: String::from("notepad"),
         })
     );
+
+    // Windows Search engine on either affordance emits ShellAction, never overlay.
+    for affordance in [SearchAffordance::Icon, SearchAffordance::Field] {
+        let mut win = nothing_state(720.0, 540.0);
+        let (shell_tx, shell_rx) = mpsc::channel();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        win.shell_tx = Some(shell_tx);
+        win.search_overlay_tx = Some(overlay_tx);
+        win.search_engine = SearchEngine::Windows;
+        win.search_affordance = affordance;
+        win.search_text = String::from("notepad");
+        let mut rt = runtime(win);
+        rt.frame(0.0);
+        let key = if affordance == SearchAffordance::Field {
+            "bar-search-field"
+        } else {
+            "bar-search"
+        };
+        press(&mut rt, key);
+        let expected = if affordance == SearchAffordance::Field {
+            ShellAction::SearchText(String::from("notepad"))
+        } else {
+            ShellAction::Search
+        };
+        assert_eq!(shell_rx.try_recv(), Ok(expected));
+        assert!(overlay_rx.try_recv().is_err(), "never opens HyperSearch");
+        assert_eq!(rt.state.flyout.kind(), None, "never opens Spotlight");
+    }
 }

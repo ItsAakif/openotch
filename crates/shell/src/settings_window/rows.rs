@@ -7,11 +7,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use openotch_platform::hotkey::HotkeyRegistration;
+use openotch_platform::search::SearchEngine;
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
-use crate::config::{AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, Theme};
+use crate::config::{
+    AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Theme,
+};
 use crate::notch::{DisplayChoice, Shape};
 
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
@@ -895,19 +898,39 @@ pub(super) fn taskbar_auto_hide_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The search-field row: one icon or the inline search field.
-pub(super) fn taskbar_search_bar_row(state: &SettingsWindowState) -> El {
+/// The search-affordance row: inline field, compact icon or hidden.
+pub(super) fn taskbar_search_affordance_row(state: &SettingsWindowState) -> El {
     row_with_key(
-        "taskbar-search-bar",
-        "Search field",
-        "Show an inline search field instead of the Search icon",
-        components::switch(
-            "taskbar-search-bar-toggle",
-            "Search field",
-            state.taskbar_search_bar,
-            |s: &mut SettingsWindowState, _tx| {
-                let next = !s.taskbar_search_bar;
-                s.set_taskbar_search_bar(next);
+        "taskbar-search",
+        "Search control",
+        "Show a search field, a search icon, or hide search on the bar",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "settings-search-field",
+                    label: "Field",
+                    selected: state.taskbar_search_affordance == SearchAffordance::Field,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "settings-search-icon",
+                    label: "Icon",
+                    selected: state.taskbar_search_affordance == SearchAffordance::Icon,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "settings-search-hide",
+                    label: "Hide",
+                    selected: state.taskbar_search_affordance == SearchAffordance::Hide,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_taskbar_search_affordance(match index {
+                    0 => SearchAffordance::Field,
+                    1 => SearchAffordance::Icon,
+                    _ => SearchAffordance::Hide,
+                });
             },
         ),
     )
@@ -974,14 +997,14 @@ pub(super) fn search_shortcut_row(state: &SettingsWindowState) -> El {
     let description: String = if !settings.hypersearch_enabled {
         String::from("Alt+Space is inactive while HyperSearch is off")
     } else if !settings.global_shortcut_enabled {
-        String::from("Alt+Space is off; the bar search entry still opens HyperSearch")
+        String::from("Alt+Space is off; HyperSearch stays available from its overlay entry")
     } else {
         match &status {
             HotkeyRegistration::Registered => {
                 String::from("Alt+Space is registered and toggles HyperSearch")
             }
             HotkeyRegistration::Conflict => String::from(
-                "Alt+Space is already used by another app; the bar search entry still opens HyperSearch",
+                "Alt+Space is already used by another app; open HyperSearch from its overlay entry",
             ),
             HotkeyRegistration::Unavailable(reason) => {
                 format!("Alt+Space could not be registered: {reason}")
@@ -1103,27 +1126,63 @@ pub(super) fn search_recent_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Whether the bar search entry opens HyperSearch or Windows Search.
-pub(super) fn search_bar_search_row(state: &SettingsWindowState) -> El {
-    let description = if state.search_settings.bar_search_opens_hypersearch {
-        "The bar search entry opens HyperSearch instead of Windows Search"
+/// Which engine the bar search entry opens.
+///
+/// HyperSearch is disabled while the overlay itself is off, with the reason
+/// written in the row description instead of pretending it can open.
+pub(super) fn search_engine_row(state: &SettingsWindowState) -> El {
+    let hypersearch_on = state.search_settings.hypersearch_enabled;
+    let description = if hypersearch_on {
+        "Windows Search opens Win+S; HyperSearch opens the Openotch overlay"
     } else {
-        "The bar search entry opens Windows Search (Win+S)"
+        "HyperSearch is off: turn on HyperSearch to use the overlay for bar search"
     };
     row_with_key(
-        "bar-search",
-        "Bar search opens HyperSearch",
+        "search-engine",
+        "Search engine",
         description,
-        components::switch(
-            "search-bar-toggle",
-            "Bar search opens HyperSearch",
-            state.search_settings.bar_search_opens_hypersearch,
-            |s: &mut SettingsWindowState, _tx| {
-                let next = !s.search_settings.bar_search_opens_hypersearch;
-                s.set_bar_search_opens_hypersearch(next);
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "search-engine-windows",
+                    label: "Windows Search",
+                    selected: state.search_settings.bar_search_engine == SearchEngine::Windows,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "search-engine-hypersearch",
+                    label: "HyperSearch",
+                    selected: state.search_settings.bar_search_engine == SearchEngine::HyperSearch,
+                    enabled: hypersearch_on,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_search_engine(if index == 0 {
+                    SearchEngine::Windows
+                } else {
+                    SearchEngine::HyperSearch
+                });
             },
         ),
     )
+}
+
+/// Honest disabled status for capturing Win+S and Win+Q while the bar runs.
+///
+/// The low-level keyboard hook is intentionally not part of this version, so
+/// the row says what is missing instead of offering a switch that does nothing.
+pub(super) fn search_capture_row() -> El {
+    row_with_key(
+        "search-capture",
+        "Capture Win+S and Win+Q",
+        "Not available in this version: requires a low-level keyboard hook",
+        text("Unavailable")
+            .key("settings-value-search-capture")
+            .font(tokens::SETTINGS_STATUS_TEXT)
+            .color(tokens::TEXT_FAINT)
+            .role("status"),
+    )
+    .disabled(true)
 }
 
 /// The Clear-history row. Empty history disables the button and says so.

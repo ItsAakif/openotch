@@ -60,8 +60,8 @@ pub use service::{
 };
 pub use settings::{
     DEFAULT_FILE_LIMIT, MAX_EXCLUSION_BYTES, MAX_EXTRA_EXCLUSIONS, MAX_FILE_LIMIT,
-    MAX_INDEXED_DRIVES, MIN_FILE_LIMIT, SearchSettings, SearchShortcut, WebEngine,
-    normalize_drives, normalize_exclusions,
+    MAX_INDEXED_DRIVES, MIN_FILE_LIMIT, SearchEngine, SearchSettings, SearchShortcut,
+    UninstallMode, WebEngine, normalize_drives, normalize_exclusions,
 };
 pub use types::{
     ActionEntry, ActionTarget, AppId, CatalogLauncher, HitId, HitKind, IconRef, IndexPhase,

@@ -30,6 +30,8 @@ pub(super) enum NthingScene {
     SearchEmpty,
     SearchActions,
     SearchUnavailable,
+    SearchIcon,
+    SearchHidden,
     Control,
     ControlMedia,
     ControlMixed,
@@ -160,6 +162,12 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         NthingScene::SearchUnavailable => {
             super::seed_search_unavailable(state, "note", "The search worker could not start");
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::SearchIcon => {
+            state.search_affordance = crate::config::SearchAffordance::Icon;
+        }
+        NthingScene::SearchHidden => {
+            state.search_affordance = crate::config::SearchAffordance::Hide;
         }
         NthingScene::Control => {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));

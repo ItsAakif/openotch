@@ -12,7 +12,8 @@ use openotch_platform::appbar::AppBarError;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{
-    FixedDrive, FolderPick, IndexStatus, MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings,
+    FixedDrive, FolderPick, IndexStatus, MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchEngine,
+    SearchSettings, UninstallMode,
 };
 use openotch_ui::rune::{DisplayTarget, OverlayHandle, TextEdit, Tx};
 use openotch_ui::tokens;
@@ -20,7 +21,7 @@ use openotch_ui::tokens;
 use crate::clipboard::ClipboardCount;
 use crate::config::{
     AccentSource, BarTheme, MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger,
-    ProgressStyle, Settings, Theme, clamp_clipboard_limit,
+    ProgressStyle, SearchAffordance, Settings, Theme, clamp_clipboard_limit,
 };
 use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
 
@@ -171,8 +172,8 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_theme(&self, theme: BarTheme, resolved: Theme);
     /// Turn the pointer-leave slide-away on or off.
     fn set_auto_hide(&self, enabled: bool);
-    /// Show a search field instead of the single search icon.
-    fn set_search_bar(&self, enabled: bool);
+    /// Draw the bar search entry as a field, an icon, or not at all.
+    fn set_search_affordance(&self, affordance: SearchAffordance);
     /// Arrange the controls and apps centred or split.
     fn set_layout(&self, layout: crate::config::TaskbarLayout);
     /// Resize the iOS dock's resting tiles.
@@ -205,7 +206,7 @@ pub trait TaskbarWriter: Send + Sync {
         self.set_all_displays(true);
         self.set_takeover_ack(false);
         self.set_auto_hide(crate::config::default_taskbar_auto_hide());
-        self.set_search_bar(false);
+        self.set_search_affordance(SearchAffordance::default());
         self.set_acrylic(false);
         self.set_taskbar_pins(&[]);
     }
@@ -374,13 +375,21 @@ pub struct SettingsWindowState {
     pub taskbar_reserve_space: bool,
     /// Whether the bar slides away after the pointer leaves.
     pub taskbar_auto_hide: bool,
-    /// Whether the bar shows a search field instead of the search icon.
-    pub taskbar_search_bar: bool,
+    /// How the bar draws its search entry: field, icon or hidden.
+    pub taskbar_search_affordance: SearchAffordance,
     /// Beta acrylic opt-in for the glass bar.
     pub taskbar_acrylic: bool,
     /// The dock's persisted pinned app ids, preserved across saves and cleared
     /// by Reset through [`TaskbarWriter::set_taskbar_pins`].
     pub taskbar_pins: Vec<String>,
+    /// Pinned Start app ids, preserved across R3 saves until the R5 UI.
+    pub start_pins: Vec<String>,
+    /// Whether hover window previews are enabled, preserved until R12.
+    pub preview_enabled: bool,
+    /// Hover-preview scale percent (60..=200), preserved until R12.
+    pub preview_size_percent: u8,
+    /// Whether middle-clicking a preview closes its window, preserved until R12.
+    pub preview_middle_click_close: bool,
     /// Why the last live replacement request was refused, if any.
     ///
     /// The switch stays off on a failure and the row shows this reason instead
@@ -467,9 +476,13 @@ impl Default for SettingsWindowState {
             taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
-            taskbar_search_bar: false,
+            taskbar_search_affordance: SearchAffordance::Field,
             taskbar_acrylic: false,
             taskbar_pins: Vec::new(),
+            start_pins: Vec::new(),
+            preview_enabled: true,
+            preview_size_percent: crate::config::DEFAULT_PREVIEW_SIZE_PERCENT,
+            preview_middle_click_close: false,
             taskbar_error: None,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
@@ -534,9 +547,14 @@ impl SettingsWindowState {
             // independent switch. Persist the derived value for older builds.
             taskbar_reserve_space: !self.taskbar_auto_hide,
             taskbar_auto_hide: self.taskbar_auto_hide,
-            taskbar_search_bar: self.taskbar_search_bar,
+            taskbar_search_affordance: self.taskbar_search_affordance,
+            taskbar_search_bar: self.taskbar_search_affordance == SearchAffordance::Field,
             taskbar_acrylic: self.taskbar_acrylic,
             taskbar_pins: self.taskbar_pins.clone(),
+            start_pins: self.start_pins.clone(),
+            preview_enabled: self.preview_enabled,
+            preview_size_percent: self.preview_size_percent,
+            preview_middle_click_close: self.preview_middle_click_close,
         }
     }
 
@@ -1046,8 +1064,14 @@ impl SettingsWindowState {
         self.taskbar_islands = defaults.taskbar_islands;
         self.taskbar_reserve_space = !defaults.taskbar_auto_hide;
         self.taskbar_auto_hide = defaults.taskbar_auto_hide;
-        self.taskbar_search_bar = defaults.taskbar_search_bar;
+        self.taskbar_search_affordance = defaults.taskbar_search_affordance;
         self.taskbar_acrylic = defaults.taskbar_acrylic;
+        // Start pins and preview settings are preserved across R3 saves; Reset
+        // restores the documented defaults instead of carrying them forward.
+        self.start_pins = defaults.start_pins.clone();
+        self.preview_enabled = defaults.preview_enabled;
+        self.preview_size_percent = defaults.preview_size_percent;
+        self.preview_middle_click_close = defaults.preview_middle_click_close;
         self.taskbar_pins = defaults.taskbar_pins.clone();
         self.taskbar_error = None;
         self.persist();
@@ -1347,16 +1371,39 @@ impl SettingsWindowState {
         true
     }
 
-    /// Switch the search affordance between one icon and an inline field.
-    pub fn set_taskbar_search_bar(&mut self, enabled: bool) -> bool {
-        if self.taskbar_search_bar == enabled {
+    /// Choose the bar search affordance: field, icon or hidden.
+    pub fn set_taskbar_search_affordance(&mut self, affordance: SearchAffordance) -> bool {
+        if self.taskbar_search_affordance == affordance {
             return false;
         }
-        self.taskbar_search_bar = enabled;
+        self.taskbar_search_affordance = affordance;
         self.persist();
         if let Some(taskbar) = &self.taskbar {
-            taskbar.set_search_bar(enabled);
+            taskbar.set_search_affordance(affordance);
         }
+        true
+    }
+
+    /// Choose which engine handles the bar search entry.
+    ///
+    /// Persists the full snapshot and pushes it through the search applier so
+    /// the live engine atomic and every bar surface follow.
+    pub fn set_search_engine(&mut self, engine: SearchEngine) -> bool {
+        if self.search_settings.bar_search_engine == engine {
+            return false;
+        }
+        self.search_settings.bar_search_engine = engine;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Choose how confirmed uninstall actions run (full UI lands in R6).
+    pub fn set_search_uninstall_mode(&mut self, mode: UninstallMode) -> bool {
+        if self.search_settings.uninstall_mode == mode {
+            return false;
+        }
+        self.search_settings.uninstall_mode = mode;
+        self.hotkey_status = self.apply_search_settings();
         true
     }
 
@@ -1452,16 +1499,6 @@ impl SettingsWindowState {
             return false;
         }
         self.search_settings.show_recent_when_empty = enabled;
-        self.hotkey_status = self.apply_search_settings();
-        true
-    }
-
-    /// Choose whether the bar search entry opens HyperSearch or Win+S.
-    pub fn set_bar_search_opens_hypersearch(&mut self, enabled: bool) -> bool {
-        if self.search_settings.bar_search_opens_hypersearch == enabled {
-            return false;
-        }
-        self.search_settings.bar_search_opens_hypersearch = enabled;
         self.hotkey_status = self.apply_search_settings();
         true
     }

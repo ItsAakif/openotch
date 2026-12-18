@@ -1227,7 +1227,10 @@ fn narrow_display_drops_the_search_field() {
     let island = state.tokens().islands();
     let plate = super::islands::IslandPlate::of(state.theme);
     let metrics = super::islands::metrics(&state, &island, plate);
-    assert_eq!(metrics.left_width, 112.0, "the narrow left plate");
+    assert_eq!(
+        metrics.left_width, 56.0,
+        "the narrow left plate drops the search affordance and keeps Start"
+    );
     assert_eq!(metrics.right_width, 144.0, "the secondary right plate");
     assert_eq!(
         metrics.middle_width, 0.0,
@@ -1612,14 +1615,17 @@ fn material_layout_bands_never_overlap() {
                 "{width}: the full band keeps the middle"
             );
         } else if width >= tokens::M3E_ISLAND_NARROW_DISPLAY {
-            assert_eq!(frame.left.width, 112.0, "{width}: narrow left plate");
+            assert_eq!(
+                frame.left.width, 56.0,
+                "{width}: narrow left plate drops search"
+            );
             assert_eq!(frame.right.width, 144.0, "{width}: narrow right plate");
             assert!(
                 frame.middle.width > 0.0,
                 "{width}: the narrow band keeps the middle"
             );
         } else {
-            assert_eq!(frame.left.width, 112.0, "{width}: tiny left plate");
+            assert_eq!(frame.left.width, 56.0, "{width}: tiny left plate");
             assert_eq!(frame.right.width, 144.0, "{width}: tiny right plate");
             assert_eq!(
                 frame.middle.width, 0.0,
@@ -2120,12 +2126,17 @@ fn material_fallback_glyph_uses_the_indicator_ink() {
 }
 
 #[test]
-fn island_search_submit_opens_hypersearch_when_enabled_and_spotlight_when_off() {
-    for enabled in [false, true] {
+fn island_search_submit_routes_by_engine_and_never_opens_spotlight() {
+    use openotch_platform::search::SearchEngine;
+
+    use super::ShellAction;
+    for engine in [SearchEngine::Windows, SearchEngine::HyperSearch] {
         let mut state = islands();
+        let (shell_tx, shell_rx) = mpsc::channel();
         let (overlay_tx, overlay_rx) = mpsc::channel();
+        state.shell_tx = Some(shell_tx);
         state.search_overlay_tx = Some(overlay_tx);
-        state.bar_search_opens_hypersearch = enabled;
+        state.search_engine = engine;
         state.display = String::from(r"\\.\DISPLAY1");
         let mut rt = runtime(state);
         rt.update(|_, tx| tx.focus_when_shown("island-search-input", false));
@@ -2142,7 +2153,7 @@ fn island_search_submit_opens_hypersearch_when_enabled_and_spotlight_when_off() 
             mods: Mods::default(),
         });
         rt.frame(0.0);
-        if enabled {
+        if engine == SearchEngine::HyperSearch {
             assert_eq!(
                 overlay_rx.try_recv(),
                 Ok(crate::search::SearchOverlayCommand::Open {
@@ -2150,14 +2161,189 @@ fn island_search_submit_opens_hypersearch_when_enabled_and_spotlight_when_off() 
                     seed: String::from("note"),
                 })
             );
-            assert_eq!(rt.state.flyout.kind(), None, "no inline Spotlight");
+            assert!(shell_rx.try_recv().is_err(), "never injects Win+S");
         } else {
-            assert!(overlay_rx.try_recv().is_err());
             assert_eq!(
-                rt.state.flyout.kind(),
-                Some(FlyoutKind::Spotlight),
-                "the legacy inline panel stays"
+                shell_rx.try_recv(),
+                Ok(ShellAction::SearchText(String::from("note"))),
+                "Windows Search receives the typed seed"
             );
+            assert!(overlay_rx.try_recv().is_err(), "never opens HyperSearch");
         }
+        assert_eq!(
+            rt.state.flyout.kind(),
+            None,
+            "no internal Spotlight panel opens"
+        );
     }
+}
+
+#[test]
+fn left_width_follows_the_search_affordance_and_recentres_the_middle() {
+    use crate::config::SearchAffordance;
+
+    let ios = IslandTokens::ios();
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Field, &ios),
+        tokens::BAR_ISLAND_LEFT_WIDTH
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Icon, &ios),
+        tokens::BAR_ISLAND_PAD * 2.0 + tokens::BAR_ISLAND_TARGET * 2.0 + tokens::BAR_ISLAND_GAP
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Hide, &ios),
+        tokens::BAR_ISLAND_PAD * 2.0 + tokens::BAR_ISLAND_TARGET
+    );
+    let material = IslandTokens::material();
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Field, &material),
+        tokens::M3E_ISLAND_LEFT_WIDTH
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Icon, &material),
+        tokens::M3E_ISLAND_LEFT_NARROW,
+        "the Material icon plate equals the measured 112 pt narrow plate"
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Hide, &material),
+        56.0
+    );
+    let haze = IslandTokens::haze(tokens::HAZE_ACCENT);
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Field, &haze),
+        tokens::HAZE_ISLAND_LEFT_WIDTH
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Icon, &haze),
+        102.0
+    );
+    assert_eq!(
+        super::islands::left_width(SearchAffordance::Hide, &haze),
+        tokens::HAZE_ISLAND_LEFT_NARROW
+    );
+
+    for (affordance, expected_left) in [
+        (SearchAffordance::Field, tokens::M3E_ISLAND_LEFT_WIDTH),
+        (SearchAffordance::Icon, tokens::M3E_ISLAND_LEFT_NARROW),
+        (SearchAffordance::Hide, 56.0),
+    ] {
+        let mut state = material_islands();
+        state.search_affordance = affordance;
+        let frame = super::islands::frame(&state);
+        assert_eq!(frame.left.width, expected_left, "{affordance:?}");
+        assert!(
+            (frame.middle.center_x() - TEST_WIDTH / 2.0).abs() <= 1.0,
+            "{affordance:?}: the middle plate stays centred"
+        );
+        assert!(frame.left.right() <= frame.middle.x);
+        assert!(frame.middle.right() <= frame.right.x);
+    }
+}
+
+#[test]
+fn ios_island_icon_affordance_is_a_compact_button_and_hide_omits_search() {
+    use crate::config::SearchAffordance;
+
+    let mut icon = islands();
+    icon.search_affordance = SearchAffordance::Icon;
+    let (shell_tx, shell_rx) = mpsc::channel();
+    icon.shell_tx = Some(shell_tx);
+    let mut rt = runtime(icon);
+    let search = element(&rt, "island-search");
+    assert_eq!(search.role, "button");
+    assert_eq!((search.rect[2], search.rect[3]), (40.0, 40.0));
+    assert!(
+        keyed(&rt, "island-search-input").is_empty(),
+        "the compact icon has no editable input"
+    );
+    assert_eq!(
+        element(&rt, "island-left").rect[2],
+        tokens::BAR_ISLAND_TARGET * 2.0 + tokens::BAR_ISLAND_PAD * 2.0 + tokens::BAR_ISLAND_GAP
+    );
+    press(&mut rt, "island-search");
+    assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::Search));
+    assert_eq!(rt.state.flyout.kind(), None, "no internal Spotlight");
+
+    let mut hidden = islands();
+    hidden.search_affordance = SearchAffordance::Hide;
+    let (shell_tx, shell_rx) = mpsc::channel();
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    hidden.shell_tx = Some(shell_tx);
+    hidden.search_overlay_tx = Some(overlay_tx);
+    let rt = runtime(hidden);
+    assert!(
+        keyed(&rt, "island-search").is_empty() && keyed(&rt, "island-search-input").is_empty(),
+        "Hide removes the whole search affordance"
+    );
+    assert_eq!(
+        element(&rt, "island-left").rect[2],
+        tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_PAD * 2.0
+    );
+    assert!(element(&rt, "island-start").rect[2] > 0.0);
+    assert!(shell_rx.try_recv().is_err());
+    assert!(overlay_rx.try_recv().is_err());
+}
+
+#[test]
+fn narrow_material_icons_and_hide_drop_search_consistently() {
+    use crate::config::SearchAffordance;
+
+    for affordance in [
+        SearchAffordance::Field,
+        SearchAffordance::Icon,
+        SearchAffordance::Hide,
+    ] {
+        let mut state = material_islands();
+        state.search_affordance = affordance;
+        state.apps = BarApps::default();
+        state.bar_width = tokens::M3E_ISLAND_FULL_DISPLAY - 1.0;
+        let width = state.bar_width;
+        let rt = runtime_sized(state, width, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        assert!(
+            keyed(&rt, "island-search").is_empty(),
+            "{affordance:?}: a narrow display drops the search affordance"
+        );
+        assert_eq!(
+            element(&rt, "island-left").rect[2],
+            56.0,
+            "{affordance:?}: the narrow plate keeps Start and padding"
+        );
+        assert!(element(&rt, "island-start").rect[2] > 0.0);
+    }
+}
+
+#[test]
+fn ios_island_field_click_focuses_and_keeps_inline_editing_before_submit() {
+    let mut state = islands();
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = runtime(state);
+    press(&mut rt, "island-search-input");
+    assert!(
+        element(&rt, "island-search-input").focused,
+        "clicking the editable field focuses it"
+    );
+    assert!(
+        shell_rx.try_recv().is_err(),
+        "clicking the input to edit never submits an empty seed"
+    );
+    for ch in ["n", "o", "t", "e"] {
+        rt.key(KeyEvent {
+            key: Key::Text(String::from(ch)),
+            mods: Mods::default(),
+        });
+        rt.frame(0.0);
+    }
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        shell_rx.try_recv(),
+        Ok(super::ShellAction::SearchText(String::from("note"))),
+        "Enter submits the typed seed through the router"
+    );
+    assert_eq!(rt.state.flyout.kind(), None);
 }

@@ -561,6 +561,8 @@ pub struct IslandTokens {
     pub gap: f32,
     /// Width of one app slot.
     pub slot: f32,
+    /// Width of the Start target on the left plate.
+    pub start_width: f32,
     /// Height of one app slot.
     pub slot_height: f32,
     /// Corner radius of an app slot's hover fill.
@@ -634,6 +636,7 @@ impl IslandTokens {
             space: tokens::BAR_ISLAND_SPACE,
             gap: tokens::BAR_ISLAND_GAP,
             slot: tokens::BAR_ISLAND_TILE,
+            start_width: tokens::BAR_ISLAND_TARGET,
             slot_height: tokens::BAR_ISLAND_TILE,
             slot_radius: tokens::BAR_ISLAND_TILE_RADIUS,
             // The iOS tile carries a selection ring, never a filled indicator:
@@ -682,6 +685,7 @@ impl IslandTokens {
             // Start target to search field.
             gap: tokens::BAR_PANEL_GAP,
             slot: tokens::M3E_NAV_ITEM,
+            start_width: tokens::M3E_ICON_BUTTON,
             slot_height: tokens::M3E_NAV_ITEM,
             slot_radius: tokens::M3E_SHAPE_MD,
             indicator_width: tokens::M3E_NAV_INDICATOR_W,
@@ -743,6 +747,7 @@ impl IslandTokens {
             space: tokens::HAZE_ISLAND_SPACE,
             gap: tokens::HAZE_ISLAND_GAP,
             slot: tokens::HAZE_ISLAND_SLOT,
+            start_width: tokens::HAZE_ISLAND_SLOT,
             slot_height: tokens::HAZE_ISLAND_SLOT_HEIGHT,
             slot_radius: tokens::HAZE_ISLAND_SLOT_RADIUS,
             indicator_width: tokens::HAZE_ISLAND_INDICATOR_WIDTH,

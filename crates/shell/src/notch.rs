@@ -2636,9 +2636,14 @@ mod tests {
                 taskbar_islands: true,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: true,
-                taskbar_search_bar: false,
+                taskbar_search_affordance: crate::config::SearchAffordance::Field,
+                taskbar_search_bar: true,
                 taskbar_acrylic: false,
                 taskbar_pins: Vec::new(),
+                start_pins: Vec::new(),
+                preview_enabled: true,
+                preview_size_percent: crate::config::DEFAULT_PREVIEW_SIZE_PERCENT,
+                preview_middle_click_close: false,
             }
         );
         assert_eq!(

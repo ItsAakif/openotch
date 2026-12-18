@@ -21,7 +21,7 @@ use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
 use super::super::view::{apply_clock_align, compact_date};
-use super::{PlatePress, open_panel, open_search};
+use super::{PlatePress, open_panel};
 
 /// One Haze sheet island plate at a display-local rectangle.
 ///
@@ -138,8 +138,9 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, an
 }
 
 /// The search field: a 220 x 40 r12 raised field with a 16 pt magnifier and a
-/// real editable input. Submitting opens the Search panel with the typed text.
-pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
+/// real editable input. Submitting or pressing routes the typed seed through
+/// `open_search_entry`.
+pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
     row()
         .key("island-search")
         .w(tokens::HAZE_ISLAND_SEARCH_WIDTH)
@@ -151,6 +152,10 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, a
         .px(island.pad)
         .gap(island.gap)
         .items_center()
+        .on_press(|s: &mut BarState| {
+            let seed = s.search_text.clone();
+            s.open_search_entry(Some(seed));
+        })
         .child(icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON).color(bar.text_secondary))
         .child(
             text_input(&state.search_edit, tokens::HAZE_PANEL_LABEL_TEXT)
@@ -162,16 +167,40 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, a
                 .label_static("Search apps")
                 .on_edit(|s: &mut BarState| &mut s.search_edit)
                 .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
-                .on_submit(move |s: &mut BarState, tx| {
-                    if s.bar_search_opens_hypersearch {
-                        let seed = s.search_text.clone();
-                        s.open_hypersearch_entry(seed);
-                    } else {
-                        open_search(s, anchor);
-                        tx.focus_when_shown("search-field", false);
-                    }
+                .on_submit(move |s: &mut BarState, _tx| {
+                    let seed = s.search_text.clone();
+                    s.open_search_entry(Some(seed));
                 }),
         )
+}
+
+/// The compact search target: a 40 pt r12 raised tile matching the field.
+pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
+    el().size(
+        tokens::HAZE_ISLAND_SEARCH_HEIGHT,
+        tokens::HAZE_ISLAND_SEARCH_HEIGHT,
+    )
+    .key("island-search")
+    .ml(island.gap)
+    .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
+    .fill(tokens::HAZE_RAISED)
+    .border(tokens::HAZE_BORDER_WIDTH, tokens::HAZE_BORDER)
+    .center()
+    .hit()
+    .role("button")
+    .label_static("Search")
+    .help("Search")
+    .focusable(true)
+    .hover(island.state_hover)
+    .hover_motion(bar.hover_motion, bar.hover_motion)
+    .press(island.state_press)
+    .press_scale(tokens::PRESS_SCALE)
+    .press_motion(bar.press_motion, bar.press_motion)
+    .focus_fill(island.state_focus)
+    .on_press(|s: &mut BarState| {
+        s.open_search_entry(None);
+    })
+    .child(icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON).color(bar.text_secondary))
 }
 
 /// One Haze app slot: a 40 x 40 r12 target with untinted 26 pt artwork.

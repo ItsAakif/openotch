@@ -355,7 +355,8 @@ impl LiveTaskbarWriter {
             tray: settings.taskbar_tray,
             islands: settings.taskbar_islands,
             auto_hide: settings.taskbar_auto_hide,
-            search_bar: settings.taskbar_search_bar,
+            search_affordance: settings.taskbar_search_affordance,
+            search_engine: settings.search.bar_search_engine,
             acrylic: settings.taskbar_acrylic,
             reduce_motion: settings.reduce_motion,
             exclude_from_capture: settings.exclude_from_capture,
@@ -749,10 +750,9 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.apply_reservation();
     }
 
-    fn set_search_bar(&self, enabled: bool) {
-        self.prefs().search_bar = enabled;
-        self.bars()
-            .update_all(move |state| state.search_bar = enabled);
+    fn set_search_affordance(&self, affordance: openotch_shell::config::SearchAffordance) {
+        self.prefs().search_affordance = affordance;
+        self.bars().set_search_affordance(affordance);
     }
 
     fn set_acrylic(&self, enabled: bool) {
@@ -850,7 +850,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// One write for the single settings writer thread.
 #[derive(Debug)]
 enum SettingsWrite {
-    /// Persist a full settings snapshot; the writer forces the latest pins.
+    /// Persist a full settings snapshot; the writer forces the latest pins and
+    /// preserved Start-pin and preview fields.
     Save(Settings),
     /// Replace the persisted pin list and save the full latest settings.
     Pins(Vec<String>),
@@ -860,21 +861,42 @@ enum SettingsWrite {
 #[derive(Debug)]
 struct SettingsWriterCore {
     latest: Settings,
+    /// Latest Start pins, preserved until the R5 Start-pin writer lands.
+    start_pins: Vec<String>,
+    /// Latest preview settings, preserved until the R12 preview rows land.
+    preview_enabled: bool,
+    preview_size_percent: u8,
+    preview_middle_click_close: bool,
 }
 
 impl SettingsWriterCore {
-    /// Start from the loaded settings with a sanitized pin list.
+    /// Start from the loaded settings with sanitized pin lists and clamped
+    /// preview values.
     fn new(initial: Settings) -> Self {
         let mut latest = initial;
         latest.taskbar_pins = sanitize_taskbar_pins(&latest.taskbar_pins);
-        Self { latest }
+        latest.start_pins = sanitize_taskbar_pins(&latest.start_pins);
+        latest.preview_size_percent =
+            openotch_shell::config::clamp_preview_size_percent(latest.preview_size_percent);
+        let start_pins = latest.start_pins.clone();
+        let preview_enabled = latest.preview_enabled;
+        let preview_size_percent = latest.preview_size_percent;
+        let preview_middle_click_close = latest.preview_middle_click_close;
+        Self {
+            latest,
+            start_pins,
+            preview_enabled,
+            preview_size_percent,
+            preview_middle_click_close,
+        }
     }
 
     /// Apply one write and return the full settings snapshot to persist.
     ///
-    /// A stale settings-window save can never clobber pins: [`Save`] always
-    /// takes the writer's latest pin list. [`Pins`] sanitizes the new list and
-    /// saves the whole latest settings snapshot atomically.
+    /// A stale settings-window save can never clobber pins or the preserved
+    /// Start-pin and preview fields: [`Save`] always takes the writer's latest
+    /// values for them. [`Pins`] sanitizes the new list and saves the whole
+    /// latest settings snapshot atomically.
     ///
     /// [`Save`]: SettingsWrite::Save
     /// [`Pins`]: SettingsWrite::Pins
@@ -882,6 +904,10 @@ impl SettingsWriterCore {
         match write {
             SettingsWrite::Save(mut settings) => {
                 settings.taskbar_pins = self.latest.taskbar_pins.clone();
+                settings.start_pins = self.start_pins.clone();
+                settings.preview_enabled = self.preview_enabled;
+                settings.preview_size_percent = self.preview_size_percent;
+                settings.preview_middle_click_close = self.preview_middle_click_close;
                 self.latest = settings.clone();
                 settings
             }
@@ -1055,9 +1081,13 @@ impl SettingsOpener {
                 taskbar_tray: settings.taskbar_tray,
                 taskbar_reserve_space: settings.taskbar_reserve_space,
                 taskbar_auto_hide: settings.taskbar_auto_hide,
-                taskbar_search_bar: settings.taskbar_search_bar,
+                taskbar_search_affordance: settings.taskbar_search_affordance,
                 taskbar_acrylic: settings.taskbar_acrylic,
                 taskbar_pins: settings.taskbar_pins.clone(),
+                start_pins: settings.start_pins.clone(),
+                preview_enabled: settings.preview_enabled,
+                preview_size_percent: settings.preview_size_percent,
+                preview_middle_click_close: settings.preview_middle_click_close,
                 clipboard_count: Some(self.clipboard_count.clone()),
                 monitors: self.monitors.clone(),
                 launch_at_startup: settings.launch_at_startup,
@@ -1245,9 +1275,13 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         taskbar_tray: settings.taskbar_tray,
         taskbar_reserve_space: settings.taskbar_reserve_space,
         taskbar_auto_hide: settings.taskbar_auto_hide,
-        taskbar_search_bar: settings.taskbar_search_bar,
+        taskbar_search_affordance: settings.taskbar_search_affordance,
         taskbar_acrylic: settings.taskbar_acrylic,
         taskbar_pins: settings.taskbar_pins.clone(),
+        start_pins: settings.start_pins.clone(),
+        preview_enabled: settings.preview_enabled,
+        preview_size_percent: settings.preview_size_percent,
+        preview_middle_click_close: settings.preview_middle_click_close,
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
         exclude_from_capture: settings.exclude_from_capture,
@@ -1752,6 +1786,76 @@ mod settings_writer_tests {
         assert!(saved.reduce_motion);
         assert_eq!(saved.taskbar_pins, vec![String::from("notepad")]);
         assert!(core.latest.reduce_motion);
+    }
+
+    #[test]
+    fn saves_preserve_start_pins_and_preview_fields() {
+        let mut core = SettingsWriterCore::new(Settings {
+            taskbar_pins: vec![String::from("notepad")],
+            start_pins: vec![
+                String::from("  calc  "),
+                String::from("calc"),
+                String::new(),
+                String::from("badid"),
+            ],
+            preview_enabled: true,
+            preview_size_percent: 150,
+            preview_middle_click_close: true,
+            ..Settings::default()
+        });
+        assert_eq!(core.latest.start_pins, vec![String::from("calc")]);
+
+        let stale = core.apply(SettingsWrite::Save(Settings {
+            taskbar_pins: Vec::new(),
+            start_pins: vec![String::from("clobbered")],
+            preview_enabled: false,
+            preview_size_percent: 60,
+            preview_middle_click_close: false,
+            taskbar_search_affordance: openotch_shell::config::SearchAffordance::Hide,
+            ..Settings::default()
+        }));
+        assert_eq!(
+            stale.taskbar_pins,
+            vec![String::from("notepad")],
+            "a stale save never clobbers dock pins"
+        );
+        assert_eq!(
+            stale.start_pins,
+            vec![String::from("calc")],
+            "a stale save never clobbers Start pins"
+        );
+        assert!(stale.preview_enabled, "preview enabled is preserved");
+        assert_eq!(stale.preview_size_percent, 150, "preview size is preserved");
+        assert!(
+            stale.preview_middle_click_close,
+            "preview middle-click close is preserved"
+        );
+        assert_eq!(
+            stale.taskbar_search_affordance,
+            openotch_shell::config::SearchAffordance::Hide,
+            "ordinary settings-window fields still save"
+        );
+
+        let pinned = core.apply(SettingsWrite::Pins(vec![String::from("calc")]));
+        assert_eq!(pinned.start_pins, vec![String::from("calc")]);
+        assert_eq!(pinned.taskbar_pins, vec![String::from("calc")]);
+        assert_eq!(pinned.preview_size_percent, 150);
+    }
+
+    #[test]
+    fn initial_preview_size_is_clamped_and_start_pins_are_sanitized() {
+        let core = SettingsWriterCore::new(Settings {
+            preview_size_percent: 240,
+            start_pins: vec![String::from("  "), String::from(" calc ")],
+            ..Settings::default()
+        });
+        assert_eq!(core.latest.preview_size_percent, 200);
+        assert_eq!(core.start_pins, vec![String::from("calc")]);
+        let low = SettingsWriterCore::new(Settings {
+            preview_size_percent: 1,
+            ..Settings::default()
+        });
+        assert_eq!(low.preview_size_percent, 60);
     }
 }
 

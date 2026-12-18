@@ -337,7 +337,7 @@ fn start_search_stays_inline_when_bar_hyper_search_is_enabled() {
     let (overlay_tx, overlay_rx) = mpsc::channel();
     state.search_tx = Some(tx);
     state.search_overlay_tx = Some(overlay_tx);
-    state.bar_search_opens_hypersearch = true;
+    state.search_engine = openotch_platform::search::SearchEngine::HyperSearch;
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     focus_field(&mut rt);

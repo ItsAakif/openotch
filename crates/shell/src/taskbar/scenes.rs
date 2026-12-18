@@ -20,8 +20,8 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
 use super::{
-    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage, StartFocus,
-    StartPage, TaskbarLayout, TrayOverflowUi, view,
+    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage,
+    SearchAffordance, StartFocus, StartPage, TaskbarLayout, TrayOverflowUi, view,
 };
 
 mod haze;
@@ -78,6 +78,10 @@ pub fn app_spec() -> AppSpec<BarState> {
                 dock_scene(state, DockScene::TrayOverflow)
             }),
             ("taskbar-material", |state| scene(state, Theme::Material)),
+            ("taskbar-material-search-hidden", |state| {
+                scene(state, Theme::Material);
+                state.search_affordance = SearchAffordance::Hide;
+            }),
             (
                 "taskbar-material-tray-overflow",
                 tray_overflow::material_tray_overflow,
@@ -181,6 +185,12 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-islands-search-unavailable", |state| {
                 islands_scene(state, IslandsScene::SearchUnavailable, Theme::Ios)
+            }),
+            ("taskbar-islands-search-icon", |state| {
+                islands_scene(state, IslandsScene::SearchIcon, Theme::Ios)
+            }),
+            ("taskbar-islands-search-hidden", |state| {
+                islands_scene(state, IslandsScene::SearchHidden, Theme::Ios)
             }),
             ("taskbar-islands-power-menu", |state| {
                 islands_scene(state, IslandsScene::PowerMenu, Theme::Ios)
@@ -369,6 +379,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-haze-islands-search-unavailable",
                 haze::search_unavailable,
             ),
+            ("taskbar-haze-islands-search-hidden", |state| {
+                islands_scene(state, IslandsScene::SearchHidden, Theme::Haze)
+            }),
             ("taskbar-haze-islands-power-menu", haze::power_menu),
             ("taskbar-haze-islands-menu", haze::menu),
             ("taskbar-haze-islands-preview", haze::preview),
@@ -455,6 +468,12 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-search-unavailable", |state| {
                 nthing_scene(state, NthingScene::SearchUnavailable)
             }),
+            ("taskbar-nothing-search-icon", |state| {
+                nthing_scene(state, NthingScene::SearchIcon)
+            }),
+            ("taskbar-nothing-search-hidden", |state| {
+                nthing_scene(state, NthingScene::SearchHidden)
+            }),
             ("taskbar-nothing-control", |state| {
                 nthing_scene(state, NthingScene::Control)
             }),
@@ -532,6 +551,8 @@ enum IslandsScene {
     SearchEmpty,
     SearchActions,
     SearchUnavailable,
+    SearchIcon,
+    SearchHidden,
     PowerMenu,
     Control,
     ControlMedia,
@@ -557,12 +578,25 @@ enum IslandsScene {
 /// One deterministic three-island scene for one island theme.
 fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
     scene(state, theme);
+    // The island left plate has always painted its editable field; pin the
+    // fixture affordance explicitly so the existing island hashes stay stable.
+    state.search_affordance = SearchAffordance::Field;
     state.islands = true;
     state.edge_inset = tokens::BAR_ISLAND_MARGIN;
     state.taskbar_tray = false;
     let frame = super::islands::frame(state);
     match kind {
         IslandsScene::Rest => {}
+        IslandsScene::SearchIcon => {
+            state.search_affordance = SearchAffordance::Icon;
+            state.islands = true;
+            state.edge_inset = tokens::BAR_ISLAND_MARGIN;
+        }
+        IslandsScene::SearchHidden => {
+            state.search_affordance = SearchAffordance::Hide;
+            state.islands = true;
+            state.edge_inset = tokens::BAR_ISLAND_MARGIN;
+        }
         IslandsScene::Start => {
             if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.catalog = BarCatalog::fixture();
@@ -799,6 +833,9 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
 fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
     state.mode = BarMode::Takeover;
+    // Legacy single-body scenes keep the compact search icon they always drew.
+    state.search_affordance = SearchAffordance::Icon;
+    state.search_engine = openotch_platform::search::SearchEngine::Windows;
     state.layout = TaskbarLayout::Centered;
     state.dock_size = DockSize::Medium;
     state.taskbar_tray = false;
@@ -1157,8 +1194,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            89,
-            "the island spec carries the 33 iOS, 29 Material and 29 Haze scenes"
+            92,
+            "the island spec adds the search icon/hidden and Haze hidden scenes"
         );
     }
 
@@ -1576,6 +1613,8 @@ mod tests {
                 "taskbar-nothing-search-empty",
                 "taskbar-nothing-search-actions",
                 "taskbar-nothing-search-unavailable",
+                "taskbar-nothing-search-icon",
+                "taskbar-nothing-search-hidden",
                 "taskbar-nothing-control",
                 "taskbar-nothing-control-media",
                 "taskbar-nothing-control-mixed",
@@ -1874,5 +1913,72 @@ mod tests {
             state.flyout.anchor(),
             Some(rect) if (rect.y - 480.0).abs() < 0.5
         ));
+    }
+
+    #[test]
+    fn search_affordance_scenes_pin_their_fixtures_and_engine() {
+        use crate::config::SearchAffordance;
+        let island = island_app_spec();
+        let legacy = app_spec();
+        let nothing = nthing_app_spec();
+        let build = |spec: &AppSpec<BarState>, name: &str| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState {
+                bar_width: 1920.0,
+                bar_height: 540.0,
+                ..BarState::default()
+            };
+            builder(&mut state);
+            state
+        };
+        for name in [
+            "taskbar-islands",
+            "taskbar-material-islands",
+            "taskbar-haze-islands",
+            "taskbar-material-islands-search",
+            "taskbar-haze-islands-search",
+        ] {
+            let state = build(&island, name);
+            assert_eq!(
+                state.search_affordance,
+                SearchAffordance::Field,
+                "{name} keeps the explicit field fixture"
+            );
+            assert_eq!(
+                state.search_engine,
+                openotch_platform::search::SearchEngine::Windows,
+                "{name} defaults to Windows Search"
+            );
+        }
+        let icon = build(&island, "taskbar-islands-search-icon");
+        assert_eq!(icon.search_affordance, SearchAffordance::Icon);
+        let hidden = build(&island, "taskbar-islands-search-hidden");
+        assert_eq!(hidden.search_affordance, SearchAffordance::Hide);
+        let haze_hidden = build(&island, "taskbar-haze-islands-search-hidden");
+        assert_eq!(haze_hidden.theme, Theme::Haze);
+        assert_eq!(haze_hidden.search_affordance, SearchAffordance::Hide);
+        let material_hidden = build(&legacy, "taskbar-material-search-hidden");
+        assert_eq!(material_hidden.theme, Theme::Material);
+        assert_eq!(material_hidden.search_affordance, SearchAffordance::Hide);
+        for (name, state) in [
+            ("taskbar-material", build(&legacy, "taskbar-material")),
+            ("taskbar-nothing", build(&nothing, "taskbar-nothing")),
+            (
+                "taskbar-nothing-search-icon",
+                build(&nothing, "taskbar-nothing-search-icon"),
+            ),
+        ] {
+            assert_eq!(
+                state.search_affordance,
+                SearchAffordance::Icon,
+                "{name} keeps the compact icon fixture"
+            );
+        }
+        let nothing_hidden = build(&nothing, "taskbar-nothing-search-hidden");
+        assert_eq!(nothing_hidden.search_affordance, SearchAffordance::Hide);
     }
 }

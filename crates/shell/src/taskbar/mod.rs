@@ -20,14 +20,14 @@ use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::search::{
     MAX_FILE_LIMIT, MIN_FILE_LIMIT, Revision, SearchActionCommand, SearchActionEvent,
-    SearchCommand, SearchScope, SearchSnapshot,
+    SearchCommand, SearchEngine, SearchScope, SearchSnapshot,
 };
 use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
-pub use crate::config::{BarMode, DockSize, TaskbarLayout};
+pub use crate::config::{BarMode, DockSize, SearchAffordance, TaskbarLayout};
 
 mod account_menu;
 #[cfg(test)]
@@ -206,9 +206,11 @@ pub struct BarState {
     pub accent: Color,
     /// Whether the bar slides away on leave and returns on a bottom-edge hover.
     pub auto_hide: bool,
-    /// Whether the search affordance is a field instead of a single icon.
-    pub search_bar: bool,
-    /// The text a search-field press submits to the native shell.
+    /// How the bar draws its search entry: field, compact icon or hidden.
+    pub search_affordance: SearchAffordance,
+    /// Which engine the bar search entry opens.
+    pub search_engine: SearchEngine,
+    /// The text a search-field press submits to the routed search entry.
     pub search_text: String,
     /// The editable model behind the island search field.
     pub search_edit: TextEdit,
@@ -261,8 +263,6 @@ pub struct BarState {
     pub search_action_tx: Option<SyncSender<SearchActionCommand>>,
     /// Forwards bar search presses to the live HyperSearch overlay host.
     pub search_overlay_tx: Option<Sender<crate::search::SearchOverlayCommand>>,
-    /// Whether the bar search entry opens HyperSearch (from SearchSettings).
-    pub bar_search_opens_hypersearch: bool,
     /// Shared monotonic query id allocator; `None` keeps local ids in tests/scenes.
     pub query_ids: Option<crate::search::QueryIds>,
     /// Forwards copied paths to the existing clipboard copy worker.
@@ -359,7 +359,8 @@ impl Default for BarState {
             islands: false,
             accent: tokens::ACCENT_CYAN,
             auto_hide: false,
-            search_bar: false,
+            search_affordance: SearchAffordance::Field,
+            search_engine: SearchEngine::Windows,
             search_text: String::new(),
             search_edit: TextEdit::default(),
             panel_search_edit: TextEdit::default(),
@@ -384,7 +385,6 @@ impl Default for BarState {
             search_tx: None,
             search_action_tx: None,
             search_overlay_tx: None,
-            bar_search_opens_hypersearch: false,
             query_ids: None,
             clipboard_tx: None,
             overlay_id: OverlayFocusId(0),
@@ -602,6 +602,48 @@ impl BarState {
         }
     }
 
+    /// Close bar transients and route one bar search entry press.
+    ///
+    /// This is the one router every theme and every affordance (field or
+    /// compact icon) calls. The configured engine decides the destination:
+    /// - `Windows`: empty/None seed sends `ShellAction::Search` (Win+S); a
+    ///   non-empty seed sends `ShellAction::SearchText(text)` (Win+S then
+    ///   SendInput). It never opens the overlay or internal Spotlight.
+    /// - `HyperSearch`: sends one [`crate::search::SearchOverlayCommand::Open`]
+    ///   with the seed and never injects Win+S.
+    ///
+    /// Returns whether the command was queued. A missing or stopped channel
+    /// records an honest notice instead of pretending it worked.
+    pub fn open_search_entry(&mut self, seed: Option<String>) -> bool {
+        self.menu = None;
+        self.flyout.close();
+        self.start_focus = None;
+        self.close_power_menu();
+        self.close_account_menu();
+        match self.search_engine {
+            SearchEngine::Windows => self.open_windows_search(seed),
+            SearchEngine::HyperSearch => self.open_hypersearch_from_bar(seed.unwrap_or_default()),
+        }
+    }
+
+    /// Send one Windows Search shell action; missing or stopped shell workers
+    /// leave an honest notice.
+    fn open_windows_search(&mut self, seed: Option<String>) -> bool {
+        let action = match seed {
+            Some(text) if !text.is_empty() => ShellAction::SearchText(text),
+            _ => ShellAction::Search,
+        };
+        let notice = match &self.shell_tx {
+            Some(tx) => match tx.send(action) {
+                Ok(()) => return true,
+                Err(_) => "The shell action worker has stopped",
+            },
+            None => "Windows Search is unavailable in this run",
+        };
+        self.notice = Some(String::from(notice));
+        false
+    }
+
     /// Close bar transients and open HyperSearch from a bar search entry.
     ///
     /// Returns whether the open command was queued; a missing host channel
@@ -615,12 +657,10 @@ impl BarState {
         self.open_hypersearch_from_bar(seed)
     }
 
-    /// Route the bar search affordance: HyperSearch when enabled, else the
-    /// legacy Windows Search action stays in the view.
+    /// Send one HyperSearch overlay open command for this surface's display.
     ///
-    /// Sends one [`crate::search::SearchOverlayCommand::Open`] with this
-    /// surface's display name and the seed text. A missing or stopped host
-    /// channel records an honest notice instead of pretending it opened.
+    /// A missing or stopped host channel records an honest notice instead of
+    /// pretending it opened.
     pub fn open_hypersearch_from_bar(&mut self, seed: String) -> bool {
         let command = crate::search::SearchOverlayCommand::Open {
             display: self.display.clone(),

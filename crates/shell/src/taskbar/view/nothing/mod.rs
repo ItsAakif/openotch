@@ -17,11 +17,12 @@ use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
 use openotch_ui::{icons_nothing, tokens};
 
-use crate::config::TaskbarLayout;
+use crate::config::{SearchAffordance, TaskbarLayout};
 use crate::taskbar::flyout::{FlyoutKind, FlyoutState};
 use crate::taskbar::geometry::Rect;
 use crate::taskbar::panels::open_panel;
 use crate::taskbar::{BarState, MenuState};
+use openotch_platform::search::SearchEngine;
 
 use super::{app_button, app_plan, app_target, entry, roster_empty, roster_note};
 
@@ -98,20 +99,25 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
     let display_width = state.bar_width;
     let plate = bar.tile_size;
     let plate_h = bar.button_height;
-    let search_w = if state.search_bar {
-        tokens::NOTHING_BAR_MENU_WIDTH
-    } else {
-        plate
+    let search_visible = state.search_affordance != SearchAffordance::Hide;
+    let search_w = match state.search_affordance {
+        SearchAffordance::Field => tokens::NOTHING_BAR_MENU_WIDTH,
+        SearchAffordance::Icon => plate,
+        SearchAffordance::Hide => 0.0,
     };
+    let controls_width = plate
+        + if search_visible {
+            bar.gap + search_w
+        } else {
+            0.0
+        };
     let empty = roster_empty(state);
     let tray_width = if state.is_primary {
         super::tray_width(bar)
     } else {
         0.0
     };
-    let main_width = plate
-        + bar.gap
-        + search_w
+    let main_width = controls_width
         + if empty {
             bar.gap + tokens::NOTHING_NOTE_WIDTH
         } else {
@@ -139,12 +145,17 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
     let plate_y = capsule_y + (bar.height - plate_h) / 2.0;
 
     let start = Rect::new(inner_x, plate_y, plate, plate_h);
-    let search_x = inner_x + plate + bar.gap;
-    let search = Rect::new(search_x, plate_y, search_w, plate_h);
+    let search = if search_visible {
+        let search_x = inner_x + plate + bar.gap;
+        Rect::new(search_x, plate_y, search_w, plate_h)
+    } else {
+        Rect::default()
+    };
     let overflow_rect = if overflow.is_empty() {
         None
     } else {
-        let overflow_x = search_x + search_w + visible.len() as f32 * (bar.gap + plate) + bar.gap;
+        let overflow_x =
+            inner_x + controls_width + visible.len() as f32 * (bar.gap + plate) + bar.gap;
         Some(Rect::new(overflow_x, plate_y, plate, plate_h))
     };
 
@@ -276,20 +287,6 @@ pub(super) fn state_mark(bar: &BarTokens, entry: &AppEntry, width: f32, height: 
     None
 }
 
-/// Open Spotlight with the current query, anchored to the capsule top.
-fn open_spotlight(state: &mut BarState, anchor: Rect) {
-    open_panel(state, FlyoutKind::Spotlight, anchor);
-    state.flyout = FlyoutState::Spotlight {
-        anchor,
-        query: state.search_text.clone(),
-        focus: true,
-    };
-    state.reset_search_for_start();
-    state.load_panel_search();
-    let text = state.search_text.clone();
-    state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
-}
-
 /// The Start plate: a dark plate carrying the 3 x 3 dot mark.
 fn start_target(bar: &BarTokens, anchor: Rect) -> El {
     plate(bar, "bar-start", "Start")
@@ -300,19 +297,18 @@ fn start_target(bar: &BarTokens, anchor: Rect) -> El {
         .child(start_mark())
 }
 
-/// The Search plate, or the wider search field when that setting is on.
-fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
-    if state.search_bar {
+/// The Search plate, or the wider search field when that affordance is on.
+fn search_target(state: &BarState, bar: &BarTokens, _anchor: Rect) -> El {
+    if state.search_affordance == SearchAffordance::Field {
         let typed = state.search_text.clone();
         let label = if typed.is_empty() {
             String::from("Search")
         } else {
             typed.clone()
         };
-        let accessible = if state.bar_search_opens_hypersearch {
-            format!("Search HyperSearch: {label}")
-        } else {
-            format!("Search Windows: {label}")
+        let accessible = match state.search_engine {
+            SearchEngine::HyperSearch => format!("Search HyperSearch: {label}"),
+            SearchEngine::Windows => format!("Search Windows: {label}"),
         };
         return row()
             .key("bar-search-field")
@@ -333,14 +329,9 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
             .press_scale(tokens::PRESS_SCALE)
             .press_motion(bar.press_motion, bar.press_motion)
             .press(bar.press)
-            .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
-                if s.bar_search_opens_hypersearch {
-                    let seed = s.search_text.clone();
-                    s.open_hypersearch_entry(seed);
-                } else {
-                    open_spotlight(s, anchor);
-                    tx.focus_when_shown("search-field", false);
-                }
+            .on_press_tx(move |s: &mut BarState, _tx: &mut Tx| {
+                let seed = s.search_text.clone();
+                s.open_search_entry(Some(seed));
             })
             .child(
                 icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text_secondary),
@@ -357,13 +348,8 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
             );
     }
     plate(bar, "bar-search", "Search")
-        .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
-            if s.bar_search_opens_hypersearch {
-                s.open_hypersearch_entry(String::new());
-            } else {
-                open_spotlight(s, anchor);
-                tx.focus_when_shown("search-field", false);
-            }
+        .on_press(|s: &mut BarState| {
+            s.open_search_entry(None);
         })
         .child(icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text))
 }
@@ -435,17 +421,17 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     if state.layout == TaskbarLayout::Split {
         capsule = capsule.self_start();
     }
-    capsule = capsule
-        .child(start_target(
-            bar,
-            panel_anchor(layout.start, layout.capsule.y),
-        ))
-        .child(spacer(bar.gap))
-        .child(search_target(
+    capsule = capsule.child(start_target(
+        bar,
+        panel_anchor(layout.start, layout.capsule.y),
+    ));
+    if state.search_affordance != SearchAffordance::Hide {
+        capsule = capsule.child(spacer(bar.gap)).child(search_target(
             state,
             bar,
             panel_anchor(layout.search, layout.capsule.y),
         ));
+    }
     if roster_empty(state) {
         capsule = capsule.child(spacer(bar.gap)).child(
             text(roster_note(state))

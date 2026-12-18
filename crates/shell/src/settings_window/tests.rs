@@ -12,7 +12,7 @@ use openotch_ui::rune::{
 use super::*;
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, Settings, Theme,
+    AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Settings, Theme,
 };
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
@@ -759,11 +759,34 @@ fn taskbar_page_has_the_replace_rows() {
         "taskbar-dock-large",
         "taskbar-tray-toggle",
         "taskbar-autohide-toggle",
-        "taskbar-search-bar-toggle",
+        "settings-search-field",
+        "settings-search-icon",
+        "settings-search-hide",
         "taskbar-acrylic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Taskbar has {key}");
     }
+    assert!(
+        rt.find("settings-row-taskbar-search").is_some(),
+        "the hidden search control row uses the stable taskbar-search key"
+    );
+    assert_eq!(
+        element(&rt, "settings-search-field").label.as_deref(),
+        Some("Field")
+    );
+    assert_eq!(
+        element(&rt, "settings-search-icon").label.as_deref(),
+        Some("Icon")
+    );
+    assert_eq!(
+        element(&rt, "settings-search-hide").label.as_deref(),
+        Some("Hide")
+    );
+    assert_eq!(
+        element(&rt, "settings-search-field").fill,
+        tokens::PILL_BONE,
+        "Field is the fresh default"
+    );
     assert!(
         rt.find("taskbar-reserve-toggle").is_none(),
         "reservation is automatic from auto-hide, not a second switch"
@@ -1351,7 +1374,7 @@ struct FakeTaskbar {
     modes: std::sync::Mutex<Vec<crate::config::BarMode>>,
     themes: std::sync::Mutex<Vec<(BarTheme, Theme)>>,
     auto_hide: std::sync::Mutex<Vec<bool>>,
-    search_bars: std::sync::Mutex<Vec<bool>>,
+    search_affordances: std::sync::Mutex<Vec<SearchAffordance>>,
     acrylic: std::sync::Mutex<Vec<bool>>,
     dock_sizes: std::sync::Mutex<Vec<DockSize>>,
     trays: std::sync::Mutex<Vec<bool>>,
@@ -1365,7 +1388,7 @@ impl FakeTaskbar {
             modes: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
             auto_hide: std::sync::Mutex::new(Vec::new()),
-            search_bars: std::sync::Mutex::new(Vec::new()),
+            search_affordances: std::sync::Mutex::new(Vec::new()),
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
@@ -1379,7 +1402,7 @@ impl FakeTaskbar {
             modes: std::sync::Mutex::new(Vec::new()),
             themes: std::sync::Mutex::new(Vec::new()),
             auto_hide: std::sync::Mutex::new(Vec::new()),
-            search_bars: std::sync::Mutex::new(Vec::new()),
+            search_affordances: std::sync::Mutex::new(Vec::new()),
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
@@ -1409,8 +1432,8 @@ impl FakeTaskbar {
             .unwrap_or_default()
     }
 
-    fn search_bar_calls(&self) -> Vec<bool> {
-        self.search_bars
+    fn search_affordance_calls(&self) -> Vec<SearchAffordance> {
+        self.search_affordances
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1461,9 +1484,9 @@ impl TaskbarWriter for FakeTaskbar {
         }
     }
 
-    fn set_search_bar(&self, enabled: bool) {
-        if let Ok(mut calls) = self.search_bars.lock() {
-            calls.push(enabled);
+    fn set_search_affordance(&self, affordance: SearchAffordance) {
+        if let Ok(mut calls) = self.search_affordances.lock() {
+            calls.push(affordance);
         }
     }
 
@@ -1668,7 +1691,7 @@ fn three_islands_toggle_persists_once() {
 }
 
 #[test]
-fn taskbar_search_field_switch_live_applies_and_persists_once() {
+fn taskbar_search_affordance_live_applies_and_persists_once() {
     let (tx, rx) = std::sync::mpsc::channel();
     let fake = FakeTaskbar::new();
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
@@ -1678,20 +1701,32 @@ fn taskbar_search_field_switch_live_applies_and_persists_once() {
         ..SettingsWindowState::default()
     };
 
-    assert!(!state.taskbar_search_bar, "the icon is the default");
-    assert!(state.set_taskbar_search_bar(true));
-    assert_eq!(fake.search_bar_calls(), vec![true]);
+    assert_eq!(
+        state.taskbar_search_affordance,
+        SearchAffordance::Field,
+        "the field is the fresh default"
+    );
+    assert!(state.set_taskbar_search_affordance(SearchAffordance::Icon));
+    assert_eq!(fake.search_affordance_calls(), vec![SearchAffordance::Icon]);
     assert_eq!(
         rx.try_recv(),
         Ok(Settings {
-            taskbar_search_bar: true,
+            taskbar_search_affordance: SearchAffordance::Icon,
+            taskbar_search_bar: false,
             ..Settings::default()
         })
     );
-    assert!(
-        !state.set_taskbar_search_bar(true),
-        "a repeated switch is a no-op"
+    assert!(state.set_taskbar_search_affordance(SearchAffordance::Hide));
+    assert_eq!(
+        fake.search_affordance_calls(),
+        vec![SearchAffordance::Icon, SearchAffordance::Hide]
     );
+    assert!(rx.try_recv().is_ok());
+    assert!(
+        !state.set_taskbar_search_affordance(SearchAffordance::Hide),
+        "a repeated affordance is a no-op"
+    );
+    assert!(rx.try_recv().is_err(), "a no-op persists nothing");
 }
 
 #[test]
@@ -2183,7 +2218,7 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::Media, "settings-row-media-volume"),
         (Page::Panels, "settings-row-files"),
         (Page::Taskbar, "settings-row-taskbar-acrylic"),
-        (Page::Search, "settings-row-bar-search"),
+        (Page::Search, "settings-row-search-capture"),
         (Page::SearchIndex, "settings-row-network-cloud"),
         (Page::Clipboard, "settings-row-clipboard-pins"),
         (Page::Accessibility, "settings-row-text-size"),

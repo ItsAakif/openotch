@@ -120,7 +120,129 @@ impl<'de> Deserialize<'de> for WebEngine {
     }
 }
 
-/// Persisted search preferences (D8 defaults).
+/// Which engine handles a bar search entry press.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SearchEngine {
+    /// The real Windows Search surface through Win+S.
+    #[default]
+    Windows,
+    /// Openotch's HyperSearch overlay.
+    HyperSearch,
+}
+
+impl SearchEngine {
+    /// The stable lower-case key written to JSON.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::HyperSearch => "hypersearch",
+        }
+    }
+
+    /// The user-facing engine name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Windows => "Windows Search",
+            Self::HyperSearch => "HyperSearch",
+        }
+    }
+
+    fn parse_wire(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("windows") {
+            Some(Self::Windows)
+        } else if trimmed.eq_ignore_ascii_case("hypersearch") {
+            Some(Self::HyperSearch)
+        } else {
+            None
+        }
+    }
+}
+
+impl Serialize for SearchEngine {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for SearchEngine {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer).unwrap_or_default();
+        Ok(Self::parse_wire(&raw).unwrap_or_default())
+    }
+}
+
+/// How an uninstall action runs once the user confirms it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum UninstallMode {
+    /// Run the app's own uninstaller or MSI package removal directly.
+    #[default]
+    Direct,
+    /// Open Windows Settings at the installed-apps page.
+    WindowsSettings,
+}
+
+impl UninstallMode {
+    /// The stable lower-case wire key written to JSON.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::WindowsSettings => "windows-settings",
+        }
+    }
+
+    /// The user-facing mode name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Direct => "Direct",
+            Self::WindowsSettings => "Windows Settings",
+        }
+    }
+
+    fn parse_wire(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("direct") {
+            Some(Self::Direct)
+        } else if trimmed.eq_ignore_ascii_case("windows-settings")
+            || trimmed.eq_ignore_ascii_case("windowssettings")
+        {
+            Some(Self::WindowsSettings)
+        } else {
+            None
+        }
+    }
+}
+
+impl Serialize for UninstallMode {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for UninstallMode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer).unwrap_or_default();
+        Ok(Self::parse_wire(&raw).unwrap_or_default())
+    }
+}
+
+/// Persisted search preferences (D8 defaults, schema 14 engine and uninstall mode).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
@@ -138,7 +260,11 @@ pub struct SearchSettings {
     pub search_bookmarks: bool,
     /// Whether an empty query shows Recent.
     pub show_recent_when_empty: bool,
-    /// Whether the bar search entry opens HyperSearch.
+    /// Which engine the bar search entry opens (schema 14 source of truth).
+    pub bar_search_engine: SearchEngine,
+    /// How uninstall actions run once confirmed (schema 14).
+    pub uninstall_mode: UninstallMode,
+    /// Legacy downgrade mirror: true only while `bar_search_engine` is HyperSearch.
     pub bar_search_opens_hypersearch: bool,
     /// Whether the fast filename index is enabled.
     pub fast_file_index: bool,
@@ -162,7 +288,9 @@ impl Default for SearchSettings {
             web_engine: WebEngine::Google,
             search_bookmarks: true,
             show_recent_when_empty: true,
-            bar_search_opens_hypersearch: true,
+            bar_search_engine: SearchEngine::Windows,
+            uninstall_mode: UninstallMode::Direct,
+            bar_search_opens_hypersearch: false,
             fast_file_index: true,
             index_hard_drives: false,
             indexed_drives: Vec::new(),
@@ -176,12 +304,14 @@ impl SearchSettings {
     /// Clamp and sanitize every field into a valid persisted state.
     ///
     /// Invalid drives and extra exclusions are dropped, lists are deduped and
-    /// capped, and `windows_search_content` is forced off until L1 exists.
+    /// capped, `windows_search_content` is forced off until L1 exists, and
+    /// the legacy mirror is rewritten from the typed bar engine.
     #[must_use]
     pub fn normalize(mut self) -> Self {
         self.file_limit = self.file_limit.clamp(MIN_FILE_LIMIT, MAX_FILE_LIMIT);
         // The typed enums only hold supported values; deserialization maps
         // unknown wire strings to these defaults.
+        self.bar_search_opens_hypersearch = self.bar_search_engine == SearchEngine::HyperSearch;
         self.windows_search_content = false;
         self.indexed_drives = normalize_drives(&self.indexed_drives);
         self.extra_exclusions = normalize_exclusions(&self.extra_exclusions);

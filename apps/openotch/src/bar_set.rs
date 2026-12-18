@@ -21,8 +21,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
+use openotch_platform::search::SearchEngine;
 use openotch_platform::taskbar::{AppsCommand, AppsSnapshot};
-use openotch_shell::config::{BarMode, DockSize, TaskbarLayout, sanitize_taskbar_pins};
+use openotch_shell::config::{
+    BarMode, DockSize, SearchAffordance, TaskbarLayout, sanitize_taskbar_pins,
+};
 use openotch_shell::taskbar as bar;
 use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
@@ -36,6 +39,8 @@ use crate::bar_workers::{
     BarWorkers, SearchFeedWorkers, spawn_pins_relay, spawn_pins_worker, spawn_search_feeds,
 };
 use crate::search_host::SearchHost;
+#[cfg(test)]
+use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine};
 
 /// The live preferences every surface reads when it is created or re-skinned.
 #[derive(Clone, Copy, Debug)]
@@ -52,8 +57,10 @@ pub(crate) struct BarPrefs {
     pub(crate) islands: bool,
     /// Slide away when the pointer leaves.
     pub(crate) auto_hide: bool,
-    /// Show the inline search field instead of one icon.
-    pub(crate) search_bar: bool,
+    /// Draw the bar search entry as a field, an icon, or not at all.
+    pub(crate) search_affordance: SearchAffordance,
+    /// Which engine the bar search entry opens.
+    pub(crate) search_engine: SearchEngine,
     /// The beta acrylic opt-in.
     pub(crate) acrylic: bool,
     /// Instant motion.
@@ -85,7 +92,8 @@ impl Default for BarPrefs {
             // legacy single pill for the existing deterministic fixtures.
             islands: false,
             auto_hide: true,
-            search_bar: false,
+            search_affordance: SearchAffordance::Field,
+            search_engine: SearchEngine::Windows,
             acrylic: false,
             reduce_motion: false,
             exclude_from_capture: false,
@@ -320,6 +328,27 @@ impl SurfaceEntry {
     pub(crate) fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
         self.surface.update_state(apply);
     }
+
+    /// A fake surface whose updates apply straight to `state`, for fake-channel tests.
+    #[cfg(test)]
+    pub(crate) fn test_entry(name: &str, state: Arc<Mutex<bar::BarState>>) -> Self {
+        struct TestSurface(Arc<Mutex<bar::BarState>>);
+        impl BarSurface for TestSurface {
+            fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
+                let mut state = lock(&self.0);
+                apply(&mut state);
+            }
+            fn place(&self, _rect: geometry::Rect) {}
+            fn show(&self) {}
+            fn close(&self) {}
+        }
+        Self {
+            key: DisplayKey::Name(name.to_ascii_lowercase()),
+            name: name.to_ascii_lowercase(),
+            primary: true,
+            surface: Box::new(TestSurface(state)),
+        }
+    }
 }
 
 /// The small surface contract the set needs, also implemented by a fake in
@@ -463,6 +492,12 @@ impl LiveBarSet {
     /// toggle already in flight is never overtaken by a later Reset.
     pub(crate) fn set_pins(&self, pins: &[String]) -> bool {
         self.ui_pins_tx.send(pins.to_vec()).is_ok()
+    }
+
+    /// Update the shared search affordance and every open bar surface.
+    pub(crate) fn set_search_affordance(&self, affordance: SearchAffordance) {
+        self.search_host.search_affordance.store(affordance);
+        self.update_all(move |state| state.search_affordance = affordance);
     }
 
     /// The production set: each surface is a Rune overlay.
@@ -737,7 +772,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         taskbar_tray: prefs.tray,
         accent: accent_for(&prefs),
         auto_hide: prefs.auto_hide,
-        search_bar: prefs.search_bar,
+        search_affordance: prefs.search_affordance,
+        search_engine: prefs.search_engine,
         reduce_motion: prefs.reduce_motion,
         acrylic: prefs.acrylic,
         display: spec.name.clone(),
@@ -758,11 +794,12 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         search_action_tx: workers.search_action_tx.clone(),
         search_overlay_tx: workers.search_overlay_tx.clone(),
         query_ids: workers.query_ids.clone(),
-        bar_search_opens_hypersearch: workers.bar_opens_hypersearch.load(Ordering::Acquire),
         clipboard_tx: workers.clipboard_tx.clone(),
         overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
     };
+    state.search_engine = workers.search_engine.load();
+    state.search_affordance = workers.search_affordance.load();
     let initial_pins = lock(&workers.pin_values).clone();
     state.apps.set_pins(&initial_pins);
     state.sync_search_pins(&initial_pins);
@@ -806,7 +843,6 @@ fn apply_surface(
     state.taskbar_tray = prefs.tray;
     state.accent = accent_for(&prefs);
     state.auto_hide = prefs.auto_hide;
-    state.search_bar = prefs.search_bar;
     state.reduce_motion = prefs.reduce_motion;
     state.acrylic = prefs.acrylic;
     state.display.clone_from(&spec.name);
@@ -824,7 +860,8 @@ fn apply_surface(
     state.search_action_tx = workers.search_action_tx.clone();
     state.search_overlay_tx = workers.search_overlay_tx.clone();
     state.query_ids = workers.query_ids.clone();
-    state.bar_search_opens_hypersearch = workers.bar_opens_hypersearch.load(Ordering::Acquire);
+    state.search_engine = workers.search_engine.load();
+    state.search_affordance = workers.search_affordance.load();
     state.clipboard_tx = workers.clipboard_tx.clone();
     state.overlay_id = overlay_id_for(&spec.name);
     state.pins_tx = workers.pins.clone();
@@ -1468,7 +1505,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1565,7 +1603,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1714,7 +1753,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1865,7 +1905,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         }
     }
@@ -2006,7 +2047,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2125,7 +2167,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2244,7 +2287,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2365,7 +2409,8 @@ mod tests {
             search_action_tx: None,
             search_overlay_tx: None,
             query_ids: None,
-            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {

@@ -22,6 +22,7 @@ use openotch_ui::theme::{BarTokens, IslandTokens, Theme};
 use openotch_ui::tokens;
 
 use super::BarState;
+use super::SearchAffordance;
 use super::State as Visibility;
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::{
@@ -177,6 +178,43 @@ fn display_rect(state: &BarState) -> Rect {
 /// that with its own [`tokens::HAZE_ISLAND_FULL_DISPLAY`] and
 /// [`tokens::HAZE_ISLAND_NARROW_DISPLAY`] thresholds, dropping the search
 /// field and status symbols first. iOS keeps its measured widths at every size.
+/// Whether the display is too narrow for the left plate's search affordance.
+fn is_narrow(state: &BarState, plate: IslandPlate) -> bool {
+    let display = display_rect(state);
+    match plate {
+        IslandPlate::Tonal => display.width < tokens::M3E_ISLAND_FULL_DISPLAY,
+        IslandPlate::Sheet => display.width < tokens::HAZE_ISLAND_FULL_DISPLAY,
+        IslandPlate::Glass => false,
+    }
+}
+
+/// The search affordance this plate actually paints.
+///
+/// A narrow display drops the search affordance consistently: Field, Icon and
+/// Hide all fall back to no search target, so the plate width and the element
+/// tree always agree.
+pub(super) fn effective_affordance(state: &BarState, plate: IslandPlate) -> SearchAffordance {
+    if is_narrow(state, plate) {
+        SearchAffordance::Hide
+    } else {
+        state.search_affordance
+    }
+}
+
+/// The left plate width for one search affordance and theme token set.
+///
+/// Field uses the theme's measured left width, Icon shrinks to padding plus
+/// two targets on the inner gap, and Hide keeps only Start and the padding, so
+/// the centred middle plate recentres beside the narrower plate.
+pub(super) fn left_width(affordance: SearchAffordance, island: &IslandTokens) -> f32 {
+    let start = island.start_width;
+    match affordance {
+        SearchAffordance::Field => island.left_width,
+        SearchAffordance::Icon => island.pad * 2.0 + start * 2.0 + island.gap,
+        SearchAffordance::Hide => island.pad * 2.0 + start,
+    }
+}
+
 pub(super) fn metrics(
     state: &BarState,
     island: &IslandTokens,
@@ -187,13 +225,8 @@ pub(super) fn metrics(
     let sheet = plate == IslandPlate::Sheet;
     let tiny = (material && display.width < tokens::M3E_ISLAND_NARROW_DISPLAY)
         || (sheet && display.width < tokens::HAZE_ISLAND_NARROW_DISPLAY);
-    let narrow = (material && display.width < tokens::M3E_ISLAND_FULL_DISPLAY)
-        || (sheet && display.width < tokens::HAZE_ISLAND_FULL_DISPLAY);
-    let left_narrow = if sheet {
-        tokens::HAZE_ISLAND_LEFT_NARROW
-    } else {
-        tokens::M3E_ISLAND_LEFT_NARROW
-    };
+    let narrow = is_narrow(state, plate);
+    let affordance = effective_affordance(state, plate);
     let strip = Strip::of(island, plate);
     let order = state.apps.ordered().len();
     let tiles = order.max(1);
@@ -205,11 +238,7 @@ pub(super) fn metrics(
         + strip.pad * 2.0
         + overflow * 2.0;
     IslandMetrics {
-        left_width: if narrow {
-            left_narrow
-        } else {
-            island.left_width
-        },
+        left_width: left_width(affordance, island),
         middle_width: if tiny {
             0.0
         } else {
@@ -491,23 +520,36 @@ fn side_island(
     )
     .justify_center()
     .items_center();
+    let affordance = effective_affordance(state, painter);
     match (kind, painter) {
         (Kind::Left, IslandPlate::Glass) => {
             let anchor = rect;
-            body = body
-                .px(island.pad)
-                .child(start_target(state, bar, anchor))
-                .child(search_target(state, bar, anchor));
+            body = body.px(island.pad).child(start_target(state, bar, anchor));
+            match affordance {
+                SearchAffordance::Field => {
+                    body = body.child(search_target(state, bar, anchor));
+                }
+                SearchAffordance::Icon => {
+                    body = body.child(search_icon_target(bar));
+                }
+                SearchAffordance::Hide => {}
+            }
         }
         (Kind::Left, IslandPlate::Tonal) => {
             let anchor = rect;
             let mut left = body
                 .px(island.pad)
                 .child(material::start(state, bar, island, anchor));
-            // The narrow fallback drops the field, so Start stands alone in the
-            // 112 pt plate and the search lives in the Start panel instead.
-            if rect.width >= tokens::M3E_ISLAND_LEFT_WIDTH {
-                left = left.child(material::search(state, bar, island, anchor));
+            // A narrow display drops the affordance entirely, so Start stands
+            // alone and the search lives in the Start panel instead.
+            match affordance {
+                SearchAffordance::Field => {
+                    left = left.child(material::search(state, bar, island));
+                }
+                SearchAffordance::Icon => {
+                    left = left.child(material::search_icon(bar, island));
+                }
+                SearchAffordance::Hide => {}
             }
             body = left;
         }
@@ -526,10 +568,16 @@ fn side_island(
             let mut left = body
                 .px(island.pad)
                 .child(haze::start(state, bar, island, anchor));
-            // The narrow plate drops the field, so Start stands alone in the
-            // 56 pt plate and the search lives in the Start panel instead.
-            if rect.width >= tokens::HAZE_ISLAND_LEFT_WIDTH {
-                left = left.child(haze::search(state, bar, island, anchor));
+            // A narrow display drops the affordance entirely, so Start stands
+            // alone and the search lives in the Start panel instead.
+            match affordance {
+                SearchAffordance::Field => {
+                    left = left.child(haze::search(state, bar, island));
+                }
+                SearchAffordance::Icon => {
+                    left = left.child(haze::search_icon(bar, island));
+                }
+                SearchAffordance::Hide => {}
             }
             body = left;
         }
@@ -570,7 +618,10 @@ fn start_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
 }
 
 /// The island search field: a real single-line input in a pill.
-fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
+///
+/// Submitting (or pressing) the field routes through `open_search_entry` with
+/// the typed seed; the typed engine decides Windows Search or HyperSearch.
+fn search_target(state: &BarState, bar: &BarTokens, _anchor: Rect) -> El {
     row()
         .key("island-search")
         .w(tokens::BAR_ISLAND_SEARCH_WIDTH)
@@ -581,6 +632,10 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .px(tokens::BAR_ISLAND_PAD)
         .gap(tokens::BAR_ISLAND_GAP)
         .items_center()
+        .on_press(|s: &mut BarState| {
+            let seed = s.search_text.clone();
+            s.open_search_entry(Some(seed));
+        })
         .child(icon(&icons::SEARCH, tokens::BAR_ISLAND_ICON).color(bar.text_secondary))
         .child(
             text_input(&state.search_edit, bar.label_text)
@@ -592,35 +647,34 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
                 .label_static("Search apps")
                 .on_edit(|s: &mut BarState| &mut s.search_edit)
                 .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
-                .on_submit(move |s: &mut BarState, tx| {
-                    if s.bar_search_opens_hypersearch {
-                        let seed = s.search_text.clone();
-                        s.open_hypersearch_entry(seed);
-                    } else {
-                        open_search(s, anchor);
-                        tx.focus_when_shown("search-field", false);
-                    }
+                .on_submit(move |s: &mut BarState, _tx| {
+                    let seed = s.search_text.clone();
+                    s.open_search_entry(Some(seed));
                 }),
         )
 }
 
-/// Open the search panel with the current field text.
-fn open_search(state: &mut BarState, anchor: Rect) {
-    state.arm_focus();
-    state.flyout = FlyoutState::Spotlight {
-        anchor,
-        query: state.search_text.clone(),
-        focus: true,
-    };
-    state.hovered = None;
-    state.menu = None;
-    state.start_focus = None;
-    state.close_power_menu();
-    state.close_account_menu();
-    state.reset_search_for_start();
-    state.load_panel_search();
-    let text = state.search_text.clone();
-    state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
+/// The compact glass search target: one 40 pt tile routing an empty seed.
+fn search_icon_target(bar: &BarTokens) -> El {
+    el().size(tokens::BAR_ISLAND_TARGET, tokens::BAR_ISLAND_TARGET)
+        .key("island-search")
+        .ml(tokens::BAR_ISLAND_GAP)
+        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .fill(tokens::TRANSPARENT)
+        .center()
+        .hit()
+        .role("button")
+        .label_static("Search")
+        .help("Search")
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(bar.press_motion, bar.press_motion)
+        .on_press(|s: &mut BarState| {
+            s.open_search_entry(None);
+        })
+        .child(icon(&icons::SEARCH, tokens::BAR_ISLAND_LOGO).color(bar.text))
 }
 
 /// The host a panel anchors to for the open flyout kind.

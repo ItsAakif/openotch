@@ -9,7 +9,6 @@
 //! action without touching the OS.
 
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
@@ -49,7 +48,7 @@ use openotch_shell::search::{QueryIds, SearchOverlayCommand};
 use openotch_shell::taskbar as bar;
 
 use crate::bar_set::{PinsSink, SurfaceEntry, lock, request_settings_poll};
-use crate::search_host::SearchHost;
+use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine, SearchHost};
 
 /// The command channels one surface shares with its siblings.
 #[derive(Clone)]
@@ -75,7 +74,8 @@ pub(crate) struct BarWorkers {
     pub(crate) search_action_tx: Option<SyncSender<SearchActionCommand>>,
     pub(crate) search_overlay_tx: Option<Sender<SearchOverlayCommand>>,
     pub(crate) query_ids: Option<QueryIds>,
-    pub(crate) bar_opens_hypersearch: Arc<AtomicBool>,
+    pub(crate) search_engine: Arc<AtomicSearchEngine>,
+    pub(crate) search_affordance: Arc<AtomicSearchAffordance>,
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
 }
 
@@ -86,7 +86,8 @@ impl BarWorkers {
         self.search_action_tx = host.action_tx.clone();
         self.search_overlay_tx = host.overlay_tx.clone();
         self.query_ids = host.query_ids.clone();
-        self.bar_opens_hypersearch = Arc::clone(&host.bar_opens_hypersearch);
+        self.search_engine = Arc::clone(&host.search_engine);
+        self.search_affordance = Arc::clone(&host.search_affordance);
         self.focus_tx = host.focus_tx.clone();
     }
 
@@ -388,7 +389,8 @@ impl BarWorkers {
             search_action_tx: search_host.action_tx,
             search_overlay_tx: search_host.overlay_tx,
             query_ids: search_host.query_ids,
-            bar_opens_hypersearch: search_host.bar_opens_hypersearch,
+            search_engine: search_host.search_engine,
+            search_affordance: search_host.search_affordance,
             clipboard_tx,
         }
     }

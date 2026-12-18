@@ -121,9 +121,16 @@ pub struct ControlWidths {
 
 impl ControlWidths {
     /// The full control run width.
+    ///
+    /// The gap only exists when the search affordance has a width: a hidden
+    /// search contributes neither a tile nor a trailing gap.
     #[must_use]
     pub fn total(self) -> f32 {
-        self.start + self.gap + self.search
+        if self.search > 0.0 {
+            self.start + self.gap + self.search
+        } else {
+            self.start
+        }
     }
 }
 

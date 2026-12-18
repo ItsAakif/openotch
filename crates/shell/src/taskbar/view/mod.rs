@@ -23,7 +23,8 @@ use super::geometry::{
 pub(super) use super::panels::context_menu;
 pub(super) use super::panels::notice_banner;
 use super::state::{Event, State, step as visibility_step};
-use super::{BarState, DockSize, ShellAction};
+use super::{BarState, DockSize, SearchAffordance, ShellAction};
+use openotch_platform::search::SearchEngine;
 
 mod dock;
 mod material;
@@ -213,10 +214,10 @@ pub(super) fn dock_metrics(state: &BarState) -> geometry::DockMetrics {
 /// The measured metrics the pure layout consumes for this theme and state.
 #[must_use]
 pub(super) fn metrics(state: &BarState, bar: &BarTokens) -> BarMetrics {
-    let search_width = if state.search_bar {
-        tokens::BAR_MENU_WIDTH
-    } else {
-        bar.tile_size
+    let search_width = match state.search_affordance {
+        SearchAffordance::Field => tokens::BAR_MENU_WIDTH,
+        SearchAffordance::Icon => bar.tile_size,
+        SearchAffordance::Hide => 0.0,
     };
     BarMetrics {
         band: bar.height,
@@ -649,11 +650,11 @@ pub(super) fn control_target(
         .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text))
 }
 
-/// The two Windows controls: the real Start menu and the real Search surface.
+/// The two Windows controls: the real Start menu and the routed Search entry.
 ///
-/// When `search_bar` is on, Search is a field instead of one icon. With
-/// `bar_search_opens_hypersearch` on, both the icon and the field open the
-/// HyperSearch overlay instead of injecting Win+S.
+/// Every affordance routes through [`BarState::open_search_entry`]: Field is
+/// the inline field, Icon is one compact tile and Hide omits the search target
+/// and its layout gap entirely.
 pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
     let mut row = row().gap(bar.gap).items_center().child(control_target(
@@ -663,15 +664,19 @@ pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) ->
         "Start",
         ShellAction::Start,
     ));
-    if state.search_bar {
-        row = row.child(search_field_target(state, bar, surface, glyph.search));
-    } else {
-        row = row.child(search_control_target(bar, surface, glyph.search));
+    match state.search_affordance {
+        SearchAffordance::Field => {
+            row = row.child(search_field_target(state, bar, surface, glyph.search));
+        }
+        SearchAffordance::Icon => {
+            row = row.child(search_control_target(bar, surface, glyph.search));
+        }
+        SearchAffordance::Hide => {}
     }
     row
 }
 
-/// The Search icon: opens HyperSearch when enabled, else injects Win+S.
+/// The Search icon: routes an empty seed through the typed search router.
 fn search_control_target(bar: &BarTokens, surface: Color, glyph: &'static Icon) -> El {
     el().size(bar.tile_size, bar.button_height)
         .key("bar-search")
@@ -688,11 +693,7 @@ fn search_control_target(bar: &BarTokens, surface: Color, glyph: &'static Icon) 
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(|s: &mut BarState| {
-            if s.bar_search_opens_hypersearch {
-                s.open_hypersearch_entry(String::new());
-            } else {
-                request_shell(s, ShellAction::Search);
-            }
+            s.open_search_entry(None);
         })
         .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text))
 }
@@ -710,10 +711,9 @@ fn search_field_target(
     } else {
         typed.clone()
     };
-    let accessible = if state.bar_search_opens_hypersearch {
-        format!("Search HyperSearch: {label}")
-    } else {
-        format!("Search Windows: {label}")
+    let accessible = match state.search_engine {
+        SearchEngine::HyperSearch => format!("Search HyperSearch: {label}"),
+        SearchEngine::Windows => format!("Search Windows: {label}"),
     };
     row()
         .key("bar-search-field")
@@ -735,11 +735,7 @@ fn search_field_target(
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .on_press(|s: &mut BarState| {
             let text = s.search_text.clone();
-            if s.bar_search_opens_hypersearch {
-                s.open_hypersearch_entry(text);
-            } else {
-                request_shell(s, ShellAction::SearchText(text));
-            }
+            s.open_search_entry(Some(text));
         })
         .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text_secondary))
         .child(

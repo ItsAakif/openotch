@@ -14,11 +14,11 @@ use super::rows::{
     accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
-    reserve_row, reset_settings_row, search_bar_search_row, search_bookmarks_row,
+    reserve_row, reset_settings_row, search_bookmarks_row, search_capture_row, search_engine_row,
     search_file_limit_row, search_hypersearch_row, search_recent_row, search_shortcut_row,
     search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
     taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
-    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_bar_row,
+    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row,
     taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
@@ -361,10 +361,18 @@ const TASKBAR_ROWS: &[RowSpec] = &[
         keywords: &["taskbar", "dock", "window", "motion"],
     },
     RowSpec {
-        key: "taskbar-search-bar",
-        title: "Search field",
-        description: "Show an inline search field instead of the Search icon",
-        synonyms: &["search", "field", "icon", "start search", "win s"],
+        key: "taskbar-search",
+        title: "Search control",
+        description: "Show a search field, a search icon, or hide search on the bar",
+        synonyms: &[
+            "search",
+            "field",
+            "icon",
+            "hide",
+            "none",
+            "start search",
+            "win s",
+        ],
         keywords: &["taskbar", "search"],
     },
     RowSpec {
@@ -433,11 +441,27 @@ const SEARCH_ROWS: &[RowSpec] = &[
         keywords: &["search", "recent"],
     },
     RowSpec {
-        key: "bar-search",
-        title: "Bar search opens HyperSearch",
-        description: "The bar search entry opens HyperSearch instead of Windows Search",
-        synonyms: &["bar", "win s", "windows search", "taskbar search", "entry"],
+        key: "search-engine",
+        title: "Search engine",
+        description: "Windows Search opens Win+S; HyperSearch opens the Openotch overlay",
+        synonyms: &[
+            "bar search",
+            "win s",
+            "windows search",
+            "hypersearch",
+            "overlay",
+            "engine",
+            "taskbar search",
+            "entry",
+        ],
         keywords: &["search", "taskbar", "bar"],
+    },
+    RowSpec {
+        key: "search-capture",
+        title: "Capture Win+S and Win+Q",
+        description: "Not available in this version: requires a low-level keyboard hook",
+        synonyms: &["win q", "win s", "capture", "hook", "keyboard"],
+        keywords: &["search", "shortcut", "keyboard"],
     },
 ];
 
@@ -1008,7 +1032,10 @@ fn taskbar(state: &SettingsWindowState) -> El {
         ))
         .child(section(
             "Window",
-            vec![taskbar_auto_hide_row(state), taskbar_search_bar_row(state)],
+            vec![
+                taskbar_auto_hide_row(state),
+                taskbar_search_affordance_row(state),
+            ],
         ))
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
@@ -1032,7 +1059,10 @@ fn search(state: &SettingsWindowState) -> El {
                 search_recent_row(state),
             ],
         ))
-        .child(section("Bar", vec![search_bar_search_row(state)]))
+        .child(section(
+            "Bar",
+            vec![search_engine_row(state), search_capture_row()],
+        ))
 }
 
 /// Clipboard: the retained-entry limit, Clear and the image status.

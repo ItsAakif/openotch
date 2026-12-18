@@ -133,7 +133,8 @@ fn search_page_has_every_row_and_only_real_controls() {
         "settings-row-web-engine",
         "settings-row-bookmarks",
         "settings-row-recent",
-        "settings-row-bar-search",
+        "settings-row-search-engine",
+        "settings-row-search-capture",
     ] {
         assert!(rt.find(row).is_some(), "Search page has {row}");
     }
@@ -142,13 +143,49 @@ fn search_page_has_every_row_and_only_real_controls() {
         ("search-shortcut-toggle", "Global shortcut"),
         ("search-bookmarks-toggle", "Search browser bookmarks"),
         ("search-recent-toggle", "Show recent items when empty"),
-        ("search-bar-toggle", "Bar search opens HyperSearch"),
     ] {
         let control = element(&rt, key);
         assert_eq!(control.role, "switch", "{key} is a switch");
         assert_eq!(control.label.as_deref(), Some(label), "{key} label");
         assert!(control.focusable, "{key} is focusable");
     }
+    for (key, label) in [
+        ("search-engine-windows", "Windows Search"),
+        ("search-engine-hypersearch", "HyperSearch"),
+    ] {
+        let segment = element(&rt, key);
+        assert_eq!(segment.role, "button", "{key} is a segment");
+        assert_eq!(segment.label.as_deref(), Some(label), "{key} label");
+        assert!(
+            segment.focusable,
+            "{key} is focusable while HyperSearch is on"
+        );
+    }
+    assert_eq!(
+        element(&rt, "search-engine-windows").fill,
+        tokens::PILL_BONE,
+        "Windows Search is selected by default"
+    );
+    assert_ne!(
+        element(&rt, "search-engine-hypersearch").fill,
+        tokens::PILL_BONE,
+        "HyperSearch is opt-in"
+    );
+    assert_eq!(
+        element(&rt, "settings-row-search-capture").label.as_deref(),
+        Some("Capture Win+S and Win+Q")
+    );
+    assert_eq!(
+        element(&rt, "settings-value-search-capture")
+            .text
+            .as_deref(),
+        Some("Unavailable")
+    );
+    assert!(has_text(&rt, "Capture Win+S and Win+Q"));
+    assert!(has_text_containing(
+        &rt,
+        "Not available in this version: requires a low-level keyboard hook"
+    ));
     for key in [
         "settings-search-file-limit-decrease",
         "settings-search-file-limit-increase",
@@ -260,14 +297,47 @@ fn search_controls_write_through_the_writer_and_applier_once() {
     assert_eq!(fake.last().map(|s| s.show_recent_when_empty), Some(false));
     assert!(rx.try_recv().is_ok());
 
-    press(&mut rt, "search-bar-toggle");
-    assert!(!rt.state.search_settings.bar_search_opens_hypersearch);
+    press(&mut rt, "search-engine-hypersearch");
+    assert_eq!(
+        rt.state.search_settings.bar_search_engine,
+        openotch_platform::search::SearchEngine::HyperSearch
+    );
+    assert_eq!(
+        fake.last().map(|s| s.bar_search_engine),
+        Some(openotch_platform::search::SearchEngine::HyperSearch)
+    );
+    assert_eq!(
+        fake.last().map(|s| s.bar_search_opens_hypersearch),
+        Some(true),
+        "the normalized mirror follows the typed engine"
+    );
+    assert!(rx.try_recv().is_ok());
+    press(&mut rt, "search-engine-windows");
+    assert_eq!(
+        rt.state.search_settings.bar_search_engine,
+        openotch_platform::search::SearchEngine::Windows
+    );
     assert_eq!(
         fake.last().map(|s| s.bar_search_opens_hypersearch),
         Some(false)
     );
     assert!(rx.try_recv().is_ok());
     assert!(rx.try_recv().is_err(), "each press writes one Settings");
+
+    // Turning HyperSearch off disables its segment with an honest reason.
+    rt.update(|state, _| {
+        state.search_settings.hypersearch_enabled = false;
+    });
+    rt.frame(0.0);
+    let disabled = element(&rt, "search-engine-hypersearch");
+    assert!(
+        !disabled.focusable,
+        "HyperSearch is disabled while it is off"
+    );
+    assert!(has_text_containing(
+        &rt,
+        "HyperSearch is off: turn on HyperSearch to use the overlay for bar search"
+    ));
 
     let applies = fake.apply_count();
     let mut state = SettingsWindowState::default();
@@ -356,7 +426,7 @@ fn unavailable_status_states_the_reason_and_off_states_hide_retry() {
     );
     assert!(has_text(
         &off,
-        "Alt+Space is off; the bar search entry still opens HyperSearch"
+        "Alt+Space is off; HyperSearch stays available from its overlay entry"
     ));
     assert!(off.find("search-shortcut-retry").is_none());
 }
@@ -414,6 +484,20 @@ fn search_index_and_scenes_cover_the_new_page() {
         );
     }
     let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    let index = SearchIndex::default();
+    for (query, page, row) in [
+        ("windows search", Page::Search, "search-engine"),
+        ("capture win", Page::Search, "search-capture"),
+        ("low-level hook", Page::Search, "search-capture"),
+        ("search control", Page::Taskbar, "taskbar-search"),
+        ("hide search", Page::Taskbar, "taskbar-search"),
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter().any(|hit| hit.page == page && hit.row == row),
+            "{query} ranked {hits:?}, expected {page:?}/{row}"
+        );
+    }
     for expected in [
         "settings-search",
         "settings-search-conflict",
@@ -440,4 +524,119 @@ fn search_index_and_scenes_cover_the_new_page() {
             );
         }
     }
+}
+
+#[test]
+fn typed_search_setters_persist_and_reach_the_applier_once() {
+    use openotch_platform::search::{SearchEngine, UninstallMode};
+
+    let (tx, rx) = mpsc::channel();
+    let fake = FakeApplier::new(HotkeyRegistration::Registered);
+    let mut state = SettingsWindowState {
+        page: Page::Search,
+        settings_tx: Some(tx),
+        search_applier: Some(fake.clone()),
+        hotkey_status: HotkeyRegistration::Registered,
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(
+        state.search_settings.bar_search_engine,
+        SearchEngine::Windows
+    );
+    assert_eq!(state.search_settings.uninstall_mode, UninstallMode::Direct);
+
+    assert!(state.set_search_engine(SearchEngine::HyperSearch));
+    let written: Settings = rx.try_recv().expect("engine change persists");
+    assert_eq!(written.search.bar_search_engine, SearchEngine::HyperSearch);
+    assert!(
+        written.search.bar_search_opens_hypersearch,
+        "the legacy mirror follows the typed engine on save"
+    );
+    assert_eq!(
+        fake.last().map(|s| s.bar_search_engine),
+        Some(SearchEngine::HyperSearch)
+    );
+    assert!(rx.try_recv().is_err(), "one write per change");
+    assert!(!state.set_search_engine(SearchEngine::HyperSearch));
+    assert!(rx.try_recv().is_err(), "a repeated engine is a no-op");
+
+    assert!(state.set_search_uninstall_mode(UninstallMode::WindowsSettings));
+    let written: Settings = rx.try_recv().expect("uninstall mode persists");
+    assert_eq!(
+        written.search.uninstall_mode,
+        UninstallMode::WindowsSettings
+    );
+    assert_eq!(
+        fake.last().map(|s| s.uninstall_mode),
+        Some(UninstallMode::WindowsSettings)
+    );
+    assert!(
+        !state.set_search_uninstall_mode(UninstallMode::WindowsSettings),
+        "a repeated mode is a no-op"
+    );
+}
+
+#[test]
+fn preserved_start_pins_preview_and_affordance_survive_r3_saves() {
+    use crate::config::SearchAffordance;
+
+    let (tx, rx) = mpsc::channel();
+    let mut state = SettingsWindowState {
+        settings_tx: Some(tx.clone()),
+        taskbar_search_affordance: SearchAffordance::Hide,
+        start_pins: vec![String::from("calc"), String::from("notepad")],
+        preview_enabled: false,
+        preview_size_percent: 150,
+        preview_middle_click_close: true,
+        ..SettingsWindowState::default()
+    };
+    let settings = state.current_settings();
+    assert_eq!(settings.taskbar_search_affordance, SearchAffordance::Hide);
+    assert!(
+        !settings.taskbar_search_bar,
+        "the mirror is rewritten for the non-field affordance"
+    );
+    assert_eq!(
+        settings.start_pins,
+        vec![String::from("calc"), String::from("notepad")]
+    );
+    assert!(!settings.preview_enabled);
+    assert_eq!(settings.preview_size_percent, 150);
+    assert!(settings.preview_middle_click_close);
+
+    // Another row's save still carries every preserved field.
+    assert!(state.set_reduce_motion(true));
+    let written: Settings = rx.try_recv().expect("one settings write");
+    assert_eq!(written.taskbar_search_affordance, SearchAffordance::Hide);
+    assert_eq!(written.start_pins, settings.start_pins);
+    assert_eq!(written.preview_enabled, settings.preview_enabled);
+    assert_eq!(written.preview_size_percent, settings.preview_size_percent);
+    assert_eq!(
+        written.preview_middle_click_close,
+        settings.preview_middle_click_close
+    );
+
+    // Reset restores the fresh defaults for every one of them.
+    let mut reset = SettingsWindowState {
+        page: Page::Advanced,
+        settings_tx: Some(tx),
+        taskbar_search_affordance: SearchAffordance::Hide,
+        start_pins: vec![String::from("calc")],
+        preview_enabled: false,
+        preview_size_percent: 150,
+        preview_middle_click_close: true,
+        ..SettingsWindowState::default()
+    };
+    let _ = reset.press_reset_at(1.0);
+    reset.press_reset_at(1.1);
+    assert_eq!(reset.taskbar_search_affordance, SearchAffordance::Field);
+    assert!(reset.start_pins.is_empty());
+    assert!(reset.preview_enabled);
+    assert_eq!(reset.preview_size_percent, 100);
+    assert!(!reset.preview_middle_click_close);
+    assert_eq!(
+        rx.try_recv()
+            .map(|settings| settings.taskbar_search_affordance),
+        Ok(SearchAffordance::Field)
+    );
 }

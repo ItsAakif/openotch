@@ -35,6 +35,8 @@ fn bar(theme: Theme) -> BarState {
         apps: BarApps::fixture(),
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_BOTTOM_MARGIN,
+        // Legacy single-body tests keep the compact icon affordance.
+        search_affordance: super::SearchAffordance::Icon,
         ..BarState::default()
     }
 }
@@ -277,10 +279,11 @@ fn pressing_start_asks_the_native_shell_once() {
 
 #[test]
 fn the_search_field_submits_its_text_once() {
+    use super::SearchAffordance;
     let (tx, rx) = mpsc::channel();
     let mut state = bar(Theme::Material);
     state.shell_tx = Some(tx);
-    state.search_bar = true;
+    state.search_affordance = SearchAffordance::Field;
     state.search_text = String::from("notepad");
     let mut rt = runtime(state);
     rt.frame(0.0);
@@ -297,7 +300,7 @@ fn the_search_field_submits_its_text_once() {
 }
 
 #[test]
-fn the_search_icon_keeps_the_legacy_win_s_action_when_hypersearch_is_off() {
+fn the_search_icon_keeps_the_legacy_win_s_action_on_the_windows_engine() {
     let (tx, rx) = mpsc::channel();
     let mut state = bar(Theme::Material);
     state.shell_tx = Some(tx);
@@ -309,20 +312,62 @@ fn the_search_icon_keeps_the_legacy_win_s_action_when_hypersearch_is_off() {
 }
 
 #[test]
-fn hypersearch_enabled_search_entries_open_the_overlay_and_never_inject_win_s() {
-    for search_bar in [false, true] {
+fn hiding_the_search_affordance_removes_the_target_and_layout_gap() {
+    use super::SearchAffordance;
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.shell_tx = Some(tx);
+    state.search_affordance = SearchAffordance::Hide;
+    let bar_tokens = state.tokens().bar();
+    let metrics = super::view::metrics(&state, &bar_tokens);
+    assert_eq!(
+        metrics.control_widths.search, 0.0,
+        "hidden search owns no width"
+    );
+    assert_eq!(
+        metrics.control_widths.total(),
+        metrics.control_widths.start,
+        "a hidden search adds no gap to the controls"
+    );
+    let frame = super::view::frame(&state, &bar_tokens);
+    assert!(
+        (frame.controls.width - metrics.control_widths.start).abs() <= 0.5,
+        "the control run is Start alone: {:?}",
+        frame.controls
+    );
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    assert!(rt.find("bar-search").is_none(), "icon target is omitted");
+    assert!(
+        rt.find("bar-search-field").is_none(),
+        "field target is omitted"
+    );
+    assert!(rx.try_recv().is_err(), "nothing is sent on mount");
+    let start = rt.find("bar-start").expect("start stays");
+    let first_app = rt.find("bar-app-1").expect("apps stay");
+    assert!(
+        start.0 < first_app.0,
+        "apps follow Start directly with no search slot between"
+    );
+}
+
+#[test]
+fn hypersearch_engine_search_entries_open_the_overlay_and_never_inject_win_s() {
+    use super::{SearchAffordance, SearchEngine};
+    for affordance in [SearchAffordance::Icon, SearchAffordance::Field] {
         let (shell_tx, shell_rx) = mpsc::channel();
         let (overlay_tx, overlay_rx) = mpsc::channel();
         let mut state = bar(Theme::Material);
         state.shell_tx = Some(shell_tx);
         state.search_overlay_tx = Some(overlay_tx);
-        state.bar_search_opens_hypersearch = true;
+        state.search_engine = SearchEngine::HyperSearch;
         state.display = String::from(r"\\.\DISPLAY1");
-        state.search_bar = search_bar;
+        state.search_affordance = affordance;
         state.search_text = String::from("notepad");
         let mut rt = runtime(state);
         rt.frame(0.0);
-        let key = if search_bar {
+        let field = affordance == SearchAffordance::Field;
+        let key = if field {
             "bar-search-field"
         } else {
             "bar-search"
@@ -332,7 +377,7 @@ fn hypersearch_enabled_search_entries_open_the_overlay_and_never_inject_win_s() 
             overlay_rx.try_recv(),
             Ok(crate::search::SearchOverlayCommand::Open {
                 display: String::from(r"\\.\DISPLAY1"),
-                seed: if search_bar {
+                seed: if field {
                     String::from("notepad")
                 } else {
                     String::new()
@@ -353,10 +398,11 @@ fn hypersearch_enabled_search_entries_open_the_overlay_and_never_inject_win_s() 
 
 #[test]
 fn a_missing_overlay_host_leaves_an_honest_notice_instead_of_injecting_win_s() {
+    use super::SearchEngine;
     let (shell_tx, shell_rx) = mpsc::channel();
     let mut state = bar(Theme::Material);
     state.shell_tx = Some(shell_tx);
-    state.bar_search_opens_hypersearch = true;
+    state.search_engine = SearchEngine::HyperSearch;
     let mut rt = runtime(state);
     rt.frame(0.0);
     press(&mut rt, "bar-search");
@@ -678,6 +724,7 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-tray",
             "taskbar-ios-tray-overflow",
             "taskbar-material",
+            "taskbar-material-search-hidden",
             "taskbar-material-tray-overflow",
             "taskbar-material-tray-overflow-unavailable",
             "taskbar-overflow"
@@ -1357,4 +1404,211 @@ fn open_settings_maps_to_the_bar_command_and_headless_settings_stay_unavailable(
     state.shell_tx = Some(tx);
     super::view::request_shell(&mut state, ShellAction::OpenSettings);
     assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
+}
+
+/// One live-shaped state for the per-theme search routing matrix.
+fn matrix_state(theme: Theme, islands: bool) -> BarState {
+    let (accent, inset, height) = match theme {
+        Theme::Ios => (tokens::ACCENT_CYAN, tokens::BAR_ISLAND_MARGIN, 540.0),
+        Theme::Material => (
+            tokens::MATERIAL_SECONDARY,
+            if islands {
+                tokens::BAR_ISLAND_MARGIN
+            } else {
+                tokens::BAR_BOTTOM_MARGIN
+            },
+            if islands { 540.0 } else { 120.0 },
+        ),
+        Theme::Haze => (tokens::HAZE_ACCENT, tokens::BAR_ISLAND_MARGIN, 540.0),
+        Theme::Nthing => (
+            tokens::NOTHING_ACCENT,
+            tokens::BAR_THEME_BOTTOM_MARGIN,
+            540.0,
+        ),
+    };
+    BarState {
+        theme,
+        accent,
+        visibility: State::Shown,
+        islands,
+        layout: TaskbarLayout::Centered,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: inset,
+        bar_width: 1920.0,
+        bar_height: height,
+        display: String::from(r"\\.\DISPLAY1"),
+        ..BarState::default()
+    }
+}
+
+#[test]
+fn view_metrics_report_zero_tile_and_field_search_widths() {
+    use super::{SearchAffordance, view::metrics};
+    let mut state = bar(Theme::Material);
+    let bar_tokens = state.tokens().bar();
+    state.search_affordance = SearchAffordance::Field;
+    assert_eq!(
+        metrics(&state, &bar_tokens).control_widths.search,
+        tokens::BAR_MENU_WIDTH
+    );
+    state.search_affordance = SearchAffordance::Icon;
+    assert_eq!(
+        metrics(&state, &bar_tokens).control_widths.search,
+        bar_tokens.tile_size
+    );
+    state.search_affordance = SearchAffordance::Hide;
+    let hidden = metrics(&state, &bar_tokens);
+    assert_eq!(hidden.control_widths.search, 0.0);
+    assert_eq!(hidden.control_widths.total(), hidden.control_widths.start);
+}
+
+#[test]
+fn every_theme_routes_every_affordance_by_engine_with_fake_channels() {
+    use super::{SearchAffordance, SearchEngine};
+    use std::sync::mpsc;
+
+    // (theme, islands, expected search key suffix / key per affordance)
+    let surfaces = [
+        (Theme::Material, false),
+        (Theme::Material, true),
+        (Theme::Haze, true),
+        (Theme::Nthing, false),
+        (Theme::Ios, true),
+    ];
+    for (theme, islands) in surfaces {
+        for affordance in [
+            SearchAffordance::Field,
+            SearchAffordance::Icon,
+            SearchAffordance::Hide,
+        ] {
+            for engine in [SearchEngine::Windows, SearchEngine::HyperSearch] {
+                let mut state = matrix_state(theme, islands);
+                state.search_affordance = affordance;
+                state.search_engine = engine;
+                state.search_text = String::from("notepad");
+                let (shell_tx, shell_rx) = mpsc::channel();
+                let (overlay_tx, overlay_rx) = mpsc::channel();
+                state.shell_tx = Some(shell_tx);
+                state.search_overlay_tx = Some(overlay_tx);
+                let mut rt = Runtime::new(state, view, (1920.0, 540.0), Env::new(true, 1.0));
+                rt.frame(0.0);
+                let key = match (theme, islands, affordance) {
+                    (_, _, SearchAffordance::Hide) => None,
+                    (Theme::Material | Theme::Haze, true, SearchAffordance::Field) => {
+                        Some("island-search")
+                    }
+                    (Theme::Material | Theme::Haze, true, SearchAffordance::Icon) => {
+                        Some("island-search")
+                    }
+                    (Theme::Ios, true, SearchAffordance::Field) => Some("island-search"),
+                    (Theme::Ios, true, SearchAffordance::Icon) => Some("island-search"),
+                    (Theme::Nthing, false, SearchAffordance::Field) => Some("bar-search-field"),
+                    (Theme::Nthing, false, SearchAffordance::Icon) => Some("bar-search"),
+                    (Theme::Material, false, SearchAffordance::Field) => Some("bar-search-field"),
+                    (Theme::Material, false, SearchAffordance::Icon) => Some("bar-search"),
+                    _ => None,
+                };
+                match key {
+                    Some(key) => {
+                        assert!(
+                            rt.find(key).is_some(),
+                            "{theme:?} islands={islands} {affordance:?} draws {key}"
+                        );
+                        if islands && affordance == SearchAffordance::Field {
+                            // The editable input consumes a press in its centre;
+                            // pressing the field's leading icon routes the seed
+                            // while the input itself stays editable.
+                            let rect = rt
+                                .elements()
+                                .into_iter()
+                                .find(|element| element.key.as_deref() == Some(key))
+                                .map(|element| element.rect)
+                                .unwrap_or_else(|| panic!("missing {key}"));
+                            let (x, y) = (rect[0] + 3.0, rect[1] + rect[3] / 2.0);
+                            rt.pointer_down(x, y);
+                            rt.pointer_up(x, y);
+                            rt.frame(0.0);
+                        } else {
+                            press(&mut rt, key);
+                        }
+                        let seed = if affordance == SearchAffordance::Field {
+                            String::from("notepad")
+                        } else {
+                            String::new()
+                        };
+                        match engine {
+                            SearchEngine::Windows => {
+                                let expected = if seed.is_empty() {
+                                    ShellAction::Search
+                                } else {
+                                    ShellAction::SearchText(seed.clone())
+                                };
+                                assert_eq!(
+                                    shell_rx.try_recv(),
+                                    Ok(expected),
+                                    "{theme:?} islands={islands} {affordance:?} Windows routes Win+S"
+                                );
+                                assert!(
+                                    overlay_rx.try_recv().is_err(),
+                                    "{theme:?} {affordance:?} Windows never opens HyperSearch"
+                                );
+                            }
+                            SearchEngine::HyperSearch => {
+                                assert_eq!(
+                                    overlay_rx.try_recv(),
+                                    Ok(crate::search::SearchOverlayCommand::Open {
+                                        display: String::from(r"\\.\DISPLAY1"),
+                                        seed: seed.clone(),
+                                    }),
+                                    "{theme:?} islands={islands} {affordance:?} HyperSearch opens overlay"
+                                );
+                                assert!(
+                                    shell_rx.try_recv().is_err(),
+                                    "{theme:?} {affordance:?} HyperSearch never injects Win+S"
+                                );
+                            }
+                        }
+                        assert_eq!(
+                            rt.state.flyout.kind(),
+                            None,
+                            "{theme:?} {affordance:?} never opens internal Spotlight"
+                        );
+                    }
+                    None => {
+                        for absent in ["bar-search", "bar-search-field", "island-search"] {
+                            assert!(
+                                rt.find(absent).is_none(),
+                                "{theme:?} islands={islands} Hide omits {absent}"
+                            );
+                        }
+                        assert!(shell_rx.try_recv().is_err());
+                        assert!(overlay_rx.try_recv().is_err());
+                    }
+                }
+            }
+        }
+    }
+
+    // The legacy iOS dock keeps no Start/Search pair by design.
+    for affordance in [
+        SearchAffordance::Field,
+        SearchAffordance::Icon,
+        SearchAffordance::Hide,
+    ] {
+        let mut state = matrix_state(Theme::Ios, false);
+        state.search_affordance = affordance;
+        state.search_engine = SearchEngine::Windows;
+        let (shell_tx, shell_rx) = mpsc::channel();
+        state.shell_tx = Some(shell_tx);
+        let mut rt = Runtime::new(state, view, (1920.0, 160.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        for absent in ["bar-search", "bar-search-field", "island-search"] {
+            assert!(
+                rt.find(absent).is_none(),
+                "the legacy iOS dock has no search pair: {absent}"
+            );
+        }
+        assert!(shell_rx.try_recv().is_err());
+    }
 }

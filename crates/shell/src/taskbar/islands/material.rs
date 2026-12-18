@@ -23,7 +23,7 @@ use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
 use super::super::view::{apply_clock_align, compact_date};
-use super::{PlatePress, open_panel, open_search};
+use super::{PlatePress, open_panel};
 
 /// One flat tonal island plate at a display-local rectangle.
 ///
@@ -217,8 +217,8 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, an
 }
 
 /// The search field: a 236 x 48 field with a 24 pt magnifier and body-large
-/// text. It opens the Search panel with the current field text.
-pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
+/// text. Submitting or pressing routes the typed seed through `open_search_entry`.
+pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
     row()
         .key("island-search")
         .w(tokens::M3E_SEARCH_WIDTH)
@@ -229,6 +229,10 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, a
         .px(tokens::M3E_CONTROL_TILE_PAD)
         .gap(tokens::BAR_PANEL_GAP)
         .items_center()
+        .on_press(|s: &mut BarState| {
+            let seed = s.search_text.clone();
+            s.open_search_entry(Some(seed));
+        })
         .child(icon(&icons::SEARCH, tokens::M3E_ICON).color(bar.text_secondary))
         .child(
             text_input(&state.search_edit, tokens::M3E_BODY_LARGE)
@@ -240,16 +244,36 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, a
                 .label_static("Search apps")
                 .on_edit(|s: &mut BarState| &mut s.search_edit)
                 .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
-                .on_submit(move |s: &mut BarState, tx| {
-                    if s.bar_search_opens_hypersearch {
-                        let seed = s.search_text.clone();
-                        s.open_hypersearch_entry(seed);
-                    } else {
-                        open_search(s, anchor);
-                        tx.focus_when_shown("search-field", false);
-                    }
+                .on_submit(move |s: &mut BarState, _tx| {
+                    let seed = s.search_text.clone();
+                    s.open_search_entry(Some(seed));
                 }),
         )
+}
+
+/// The compact search target: a 48 pt tile on the field's tonal fill.
+pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
+    el().size(tokens::M3E_ICON_BUTTON, tokens::M3E_FIELD_HEIGHT)
+        .key("island-search")
+        .ml(island.gap)
+        .radius(tokens::M3E_SHAPE_MD)
+        .fill(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
+        .center()
+        .hit()
+        .role("button")
+        .label_static("Search")
+        .help("Search")
+        .focusable(true)
+        .hover(island.state_hover)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
+        .press(island.state_press)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(bar.press_motion, bar.press_motion)
+        .focus_fill(island.state_focus)
+        .on_press(|s: &mut BarState| {
+            s.open_search_entry(None);
+        })
+        .child(icon(&icons::SEARCH, tokens::M3E_ICON).color(bar.text_secondary))
 }
 
 /// The right plate's status run, the bell and the two-line clock.
