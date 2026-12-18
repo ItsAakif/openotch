@@ -12,18 +12,19 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use super::IconImage;
-use super::icons::{IconSource, extract};
+use super::icons::{ICON_SIZE, IconSource, extract_sized};
 
-/// Maximum cached icons.
-const MAX_ENTRIES: usize = 64;
-/// Maximum cached RGBA bytes: about one hundred 192 px icons, or six 192 px
-/// icons for each of sixteen roster slots.
+/// Maximum cached icons: the 160-entry catalog bound with headroom for the
+/// 48-entry roster; the byte bound still caps large 192 px icons.
+const MAX_ENTRIES: usize = 160;
+/// Maximum cached RGBA bytes: about 56 roster icons at 192 px or all 160
+/// catalog icons at 64 px.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// On-disk header magic: "OTIC" (Openotch icon cache).
 const MAGIC: [u8; 4] = *b"OTIC";
-/// On-disk header version. Version 3 invalidates the old 256 px entries from
-/// the retired macOS dock, so the iOS dock reads its 192 px artwork.
-const VERSION: u32 = 3;
+/// On-disk header version. Version 4 keys entries by icon edge so the 64 px
+/// catalog and 192 px roster icons never overwrite each other on disk.
+const VERSION: u32 = 4;
 /// Header length: magic, version, width, height, stamp.
 const HEADER: usize = 4 + 4 + 4 + 4 + 8;
 
@@ -51,12 +52,17 @@ impl IconCache {
         }
     }
 
-    /// Return the icon for a source, from memory, disk or extraction.
+    /// Return the 192 px roster icon for a source, from memory, disk or extraction.
     pub(crate) fn icon(&mut self, source: &IconSource) -> Option<IconImage> {
+        self.icon_sized(source, ICON_SIZE)
+    }
+
+    /// Return the icon for a source at `side` spatial pixels.
+    pub(crate) fn icon_sized(&mut self, source: &IconSource, side: u32) -> Option<IconImage> {
         if matches!(source, IconSource::None) {
             return None;
         }
-        let key = source.key();
+        let key = cache_key(source, side);
         if let Some(hit) = self.memory(&key) {
             return Some(hit);
         }
@@ -65,7 +71,7 @@ impl IconCache {
             self.insert(key, image.clone());
             return Some(image);
         }
-        let image = extract(source)?;
+        let image = extract_sized(source, side)?;
         self.insert(key.clone(), image.clone());
         self.write_disk(&key, stamp, &image);
         Some(image)
@@ -148,6 +154,11 @@ impl IconCache {
             let _ = fs::rename(&temp, &path);
         }
     }
+}
+
+/// The memory and disk key for one source at one icon edge.
+fn cache_key(source: &IconSource, side: u32) -> String {
+    format!("{}@{side}", source.key())
 }
 
 /// Decode a cache file when its header and stamp match.
@@ -257,5 +268,15 @@ mod tests {
     fn fnv_is_stable_and_content_sensitive() {
         assert_eq!(fnv1a(b"notepad"), fnv1a(b"notepad"));
         assert_ne!(fnv1a(b"notepad"), fnv1a(b"Notepad"));
+    }
+
+    #[test]
+    fn icon_cache_keys_separate_the_catalog_and_roster_sizes() {
+        let source = IconSource::ParsingName(String::from("shell:AppsFolder\\App!Id"));
+        let catalog = cache_key(&source, 64);
+        let roster = cache_key(&source, 192);
+        assert_ne!(catalog, roster, "64 px and 192 px entries never collide");
+        assert!(catalog.ends_with("@64"));
+        assert!(roster.ends_with("@192"));
     }
 }

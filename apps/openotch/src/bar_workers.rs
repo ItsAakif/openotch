@@ -55,6 +55,7 @@ use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine, SearchHost}
 pub(crate) struct BarWorkers {
     pub(crate) apps_tx: Option<SyncSender<AppsCommand>>,
     pub(crate) catalog_tx: Option<SyncSender<CatalogCommand>>,
+    pub(crate) icon_book: bar::SharedAppIconBook,
     pub(crate) recent_tx: Option<SyncSender<RecentCommand>>,
     pub(crate) pins: Option<Sender<Vec<String>>>,
     pub(crate) pin_values: Arc<Mutex<Vec<String>>>,
@@ -89,6 +90,7 @@ impl BarWorkers {
         self.search_engine = Arc::clone(&host.search_engine);
         self.search_affordance = Arc::clone(&host.search_affordance);
         self.focus_tx = host.focus_tx.clone();
+        self.icon_book = Arc::clone(&host.icon_book);
     }
 
     pub(crate) fn start(
@@ -110,7 +112,12 @@ impl BarWorkers {
             }
         };
         if let Some(events) = apps_rx {
-            spawn_apps_fanout(events, Arc::clone(&surfaces), roster);
+            spawn_apps_fanout(
+                events,
+                Arc::clone(&surfaces),
+                roster,
+                Arc::clone(&search_host.icon_book),
+            );
         }
         // Unit tests install fake channels on primary surfaces, so the live
         // catalog/recent workers are never spawned from the test binary.
@@ -370,6 +377,7 @@ impl BarWorkers {
         Self {
             apps_tx,
             catalog_tx,
+            icon_book: Arc::clone(&search_host.icon_book),
             recent_tx,
             pins: Some(pins_tx),
             pin_values,
@@ -464,6 +472,7 @@ fn spawn_apps_fanout(
     events: Receiver<AppsEvent>,
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     roster: Arc<Mutex<AppsSnapshot>>,
+    icon_book: bar::SharedAppIconBook,
 ) {
     let spawned = std::thread::Builder::new()
         .name(String::from("openotch-bar-apps-fanout"))
@@ -472,11 +481,15 @@ fn spawn_apps_fanout(
                 match event {
                     AppsEvent::Snapshot(snapshot) => {
                         *lock(&roster) = snapshot.clone();
+                        {
+                            let mut book = lock(&icon_book);
+                            let _ = book.apply_roster(&snapshot);
+                        }
                         for entry in lock(&surfaces).iter() {
                             let filtered = bar::filter_snapshot(&snapshot, &entry.name);
-                            entry
-                                .surface
-                                .update_state(Box::new(move |state| state.apps.apply(filtered)));
+                            entry.surface.update_state(Box::new(move |state| {
+                                state.apply_apps_snapshot(filtered);
+                            }));
                         }
                     }
                     other => {

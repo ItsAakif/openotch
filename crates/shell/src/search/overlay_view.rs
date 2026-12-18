@@ -1,5 +1,7 @@
 //! Token-only HyperSearch overlay view and deterministic headless scenes.
 
+use std::sync::{Arc, Mutex};
+
 use openotch_platform::search::{DEFAULT_FILE_LIMIT, SearchScope};
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, col, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, PanelTokens, ThemeTokens};
@@ -15,6 +17,7 @@ use crate::search::actions;
 use crate::search::state::{SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
 use crate::search::surface::SearchSurface;
 use crate::search::view;
+use crate::taskbar::{AppIconBook, SharedAppIconBook};
 
 /// The rendered panel height for the current content, clamped to the tokens.
 #[must_use]
@@ -150,6 +153,26 @@ fn scene_accent(theme: Theme) -> Color {
     ThemeTokens::for_theme(theme).accent
 }
 
+/// Deterministic raw icon book for scenes: every fixture corpus app gets one
+/// painted mark from the shared fixture icon helper.
+fn fixture_icon_book() -> SharedAppIconBook {
+    let corpus = openotch_platform::search::fixture_corpus();
+    let mut book = AppIconBook::default();
+    book.set_catalog(corpus.apps.into_iter().map(|app| {
+        let icon = crate::taskbar::fixture_app_art(app.id.as_str());
+        (app.id, icon)
+    }));
+    Arc::new(Mutex::new(book))
+}
+
+/// Build one scene surface with deterministic fixture icon pixels prefilled.
+fn scene_surface(machine: HyperSearchState, theme: Theme) -> HyperSearchSurface {
+    let mut surface = HyperSearchSurface::fixture(machine, theme, scene_accent(theme));
+    surface.channels.icon_book = Some(fixture_icon_book());
+    let _ = surface.ensure_hit_icons();
+    surface
+}
+
 fn open_scene(
     theme: Theme,
     query: &str,
@@ -181,11 +204,7 @@ fn open_scene(
     if pane == SearchPane::Actions {
         ui.action_focus = ui.selected_hit().and_then(actions::first_enabled_action);
     }
-    HyperSearchSurface::fixture(
-        HyperSearchState::open_fixture(ui, pane),
-        theme,
-        scene_accent(theme),
-    )
+    scene_surface(HyperSearchState::open_fixture(ui, pane), theme)
 }
 
 fn scene_recent(state: &mut HyperSearchSurface) {
@@ -204,14 +223,13 @@ fn scene_actions(state: &mut HyperSearchSurface) {
 
 fn scene_unfocused(state: &mut HyperSearchSurface) {
     let ui = scene_search("");
-    *state = HyperSearchSurface::fixture(
+    *state = scene_surface(
         HyperSearchState::opening_fixture(
             HyperSearchFocus::Unfocused,
             HyperSearchOrigin::Hotkey,
             ui,
         ),
         Theme::Ios,
-        scene_accent(Theme::Ios),
     );
 }
 
@@ -223,14 +241,13 @@ fn scene_loading(state: &mut HyperSearchSurface) {
         phase: SearchPhase::Loading,
         ..SearchUiState::default()
     };
-    *state = HyperSearchSurface::fixture(
+    *state = scene_surface(
         HyperSearchState::opening_fixture(
             HyperSearchFocus::Requested,
             HyperSearchOrigin::Hotkey,
             ui,
         ),
         Theme::Ios,
-        scene_accent(Theme::Ios),
     );
 }
 
@@ -245,20 +262,18 @@ fn scene_empty(state: &mut HyperSearchSurface) {
     );
     let mut ui = SearchUiState::fixture("", snapshot);
     ui.scope = SearchScope::Global;
-    *state = HyperSearchSurface::fixture(
+    *state = scene_surface(
         HyperSearchState::open_fixture(ui, SearchPane::Results),
         Theme::Ios,
-        scene_accent(Theme::Ios),
     );
 }
 
 fn scene_unavailable(state: &mut HyperSearchSurface) {
     let mut ui = SearchUiState::unavailable("The search worker could not start");
     ui.scope = SearchScope::Global;
-    *state = HyperSearchSurface::fixture(
+    *state = scene_surface(
         HyperSearchState::open_fixture(ui, SearchPane::Results),
         Theme::Ios,
-        scene_accent(Theme::Ios),
     );
 }
 

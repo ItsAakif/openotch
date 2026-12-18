@@ -119,7 +119,6 @@ fn panel_app_row(
         .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
         .child(super::super::view::program_icon_sized(
             state,
-            index,
             app,
             bar,
             panel.row_icon,

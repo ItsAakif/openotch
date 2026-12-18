@@ -3,11 +3,10 @@
 //! The unified engine owns search result rows in `crate::search`; this module
 //! keeps only the running-roster/catalog row helpers the All apps grid uses.
 
-use openotch_ui::icons;
-use openotch_ui::rune::{El, SurfaceFit, el, icon, text};
+use openotch_ui::rune::{El, el, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
-use super::super::view::{activate, program_icon_sized};
+use super::super::view::{activate, program_icon_by_id, program_icon_sized};
 use super::super::{AppHit, BarState};
 
 /// The stable element key for one app-grid row.
@@ -47,16 +46,10 @@ pub(crate) fn activate_hit(state: &mut BarState, hit: AppHit) {
     }
 }
 
-/// One catalog entry's artwork, or the neutral folder fallback.
-pub(super) fn catalog_icon(state: &BarState, index: usize, bar: &BarTokens, size: f32) -> El {
-    let frame = el().size(size, size).center();
-    if let Some(pixels) = state.catalog.icon(index) {
-        return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
-    }
-    frame.child(icon(&icons::FOLDER, size).color(bar.text_secondary))
-}
-
-/// The icon for one app-grid hit: running artwork or catalog artwork.
+/// The icon for one app-grid hit, resolved by app id through the unified cache.
+///
+/// A catalog-only row and a running row with the same id resolve the same book
+/// entry (the roster icon wins when both exist).
 pub(super) fn hit_icon(state: &BarState, hit: AppHit, bar: &BarTokens, size: f32) -> Option<El> {
     match hit {
         AppHit::Running(index) => state
@@ -64,11 +57,11 @@ pub(super) fn hit_icon(state: &BarState, hit: AppHit, bar: &BarTokens, size: f32
             .snapshot
             .apps
             .get(index)
-            .map(|app| program_icon_sized(state, index, app, bar, size)),
+            .map(|app| program_icon_sized(state, app, bar, size)),
         AppHit::Catalog(index) => state
             .catalog
             .entry(index)
-            .map(|_| catalog_icon(state, index, bar, size)),
+            .map(|entry| program_icon_by_id(state, &entry.id, false, bar, size)),
     }
 }
 

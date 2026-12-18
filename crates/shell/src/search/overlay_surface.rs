@@ -1,12 +1,13 @@
 //! Rune state, typed channels and effect execution for the HyperSearch overlay.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, SyncSender};
 use std::time::Duration;
 
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
-use openotch_platform::search::{Revision, SearchActionCommand, SearchCommand};
-use openotch_ui::rune::{Color, Key, KeyEvent, TextEdit, Tx};
+use openotch_platform::search::{IconRef, Revision, SearchActionCommand, SearchCommand};
+use openotch_ui::rune::{Color, Key, KeyEvent, Pixels, TextEdit, Tx};
 use openotch_ui::tokens;
 
 use super::{
@@ -18,7 +19,10 @@ use crate::search::map_key;
 use crate::search::state::{SearchPane, SearchUiEffects, SearchUiEvent, SearchUiState};
 use crate::search::surface::{QueryIds, SearchSurface};
 use crate::search::view;
-use crate::taskbar::ShellAction;
+use crate::taskbar::{AppIconCache, SharedAppIconBook, ShellAction};
+
+/// Most app-hit ids whose icons one HyperSearch surface ensures per update.
+const MAX_OVERLAY_ICON_IDS: usize = 32;
 
 /// Command sent from a bar surface to the live HyperSearch host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +77,8 @@ pub struct HyperSearchChannels {
     pub host_tx: Option<Sender<HyperSearchHostSignal>>,
     /// Shared monotonic query id allocator.
     pub query_ids: Option<QueryIds>,
+    /// Shared raw roster and catalog icon book.
+    pub icon_book: Option<SharedAppIconBook>,
 }
 
 /// The Rune state of one HyperSearch overlay window.
@@ -92,6 +98,7 @@ pub struct HyperSearchSurface {
     /// Armed one-shot grace timer: `(session, deadline_secs)`.
     pub grace: Option<(u64, f64)>,
     empty: SearchUiState,
+    icon_cache: AppIconCache,
 }
 
 impl Default for HyperSearchSurface {
@@ -105,6 +112,7 @@ impl Default for HyperSearchSurface {
             channels: HyperSearchChannels::default(),
             grace: None,
             empty: SearchUiState::default(),
+            icon_cache: AppIconCache::default(),
         }
     }
 }
@@ -160,8 +168,45 @@ impl HyperSearchSurface {
         true
     }
 
+    /// Ensure uploaded pixels for the bounded app hits in the current snapshot.
+    ///
+    /// Called on open and whenever a search snapshot applies; already cached
+    /// ids re-use their pixel handle and never upload again.
+    pub(crate) fn ensure_hit_icons(&mut self) -> usize {
+        let Some(handle) = self.channels.icon_book.as_ref().map(Arc::clone) else {
+            return 0;
+        };
+        let mut ids: Vec<openotch_platform::search::AppId> = Vec::new();
+        if let Some(ui) = self.machine.search()
+            && let Some(snapshot) = &ui.snapshot
+        {
+            'hits: for section in &snapshot.sections {
+                for hit in &section.hits {
+                    if let IconRef::App(id) = &hit.icon {
+                        if ids.len() >= MAX_OVERLAY_ICON_IDS {
+                            break 'hits;
+                        }
+                        ids.push(id.clone());
+                    }
+                }
+            }
+        }
+        if ids.is_empty() {
+            return 0;
+        }
+        let book = crate::taskbar::lock_icon_book(&handle);
+        self.icon_cache.ensure(&book, ids.iter())
+    }
+
     /// Apply one event to the machine and execute its effects.
     pub fn apply_event(&mut self, event: HyperSearchEvent, tx: &mut Tx) -> bool {
+        let refresh_icons = matches!(
+            &event,
+            HyperSearchEvent::HotkeyPressed { .. }
+                | HyperSearchEvent::OpenFromBar { .. }
+                | HyperSearchEvent::FocusGained
+                | HyperSearchEvent::Search(SearchUiEvent::Snapshot(_))
+        );
         let previous = self.machine.clone();
         let (next, effects) = step(previous.clone(), event);
         self.machine = next;
@@ -172,6 +217,9 @@ impl HyperSearchSurface {
         {
             self.input.replace_text(ui.query.clone());
             changed = true;
+        }
+        if refresh_icons && self.machine.is_visible() {
+            changed |= self.ensure_hit_icons() > 0;
         }
         changed
     }
@@ -207,6 +255,7 @@ impl HyperSearchSurface {
                     }
                     HyperSearchEffects::Hide => {
                         self.grace = None;
+                        self.icon_cache.clear();
                         self.signal(HyperSearchHostSignal::Hide {
                             owner: self.overlay_id,
                         });
@@ -361,10 +410,18 @@ impl SearchSurface for HyperSearchSurface {
         self.machine.search().unwrap_or(&self.empty)
     }
 
+    fn app_icon(&self, id: &openotch_platform::search::AppId) -> Option<&Pixels> {
+        self.icon_cache.get(id)
+    }
+
     fn apply_surface_event(&mut self, event: SearchUiEvent) {
+        let snapshot_arrived = matches!(event, SearchUiEvent::Snapshot(_));
         let (next, effects) = step(self.machine.clone(), HyperSearchEvent::Search(event));
         self.machine = next;
         let _ = self.run_effects(effects, None);
+        if snapshot_arrived && self.machine.is_visible() {
+            let _ = self.ensure_hit_icons();
+        }
     }
 }
 

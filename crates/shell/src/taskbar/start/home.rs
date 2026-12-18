@@ -185,7 +185,7 @@ fn start_cell(
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .child(program_icon_sized(state, index, app, bar, panel.grid_icon))
+        .child(program_icon_sized(state, app, bar, panel.grid_icon))
         .child({
             let label = text(app.name.clone())
                 .font(panel.grid_text)
@@ -285,7 +285,7 @@ fn recent_app_grid(
         let id = app.id.clone();
         let detail = window_detail(app);
         let label = app_label(app);
-        let icon_el = program_icon_sized(state, index, app, bar, panel.recent_icon);
+        let icon_el = program_icon_sized(state, app, bar, panel.recent_icon);
         cells.push(recent_row(
             state,
             bar,

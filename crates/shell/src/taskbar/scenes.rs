@@ -827,6 +827,8 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
         }
     }
+    state.sync_app_icons();
+    seed_search_fixture_icons(state);
 }
 
 /// Configure one deterministic bar scene.
@@ -880,6 +882,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.search_action_tx = None;
     state.clipboard_tx = None;
     state.set_search_text("");
+    state.sync_app_icons();
 }
 
 /// Seed the shared search surface from the deterministic engine fixture.
@@ -891,6 +894,55 @@ fn seed_search(state: &mut BarState, query: &str) {
     );
     state.set_search_text(query);
     state.search = crate::search::SearchUiState::fixture(query, snapshot);
+}
+
+/// Prefill deterministic fixture art for search-fixture app hits the roster
+/// and catalog fixtures do not back.
+///
+/// Live surfaces get these icons from catalog snapshots in the shared book.
+/// Headless Start search fixtures use synthetic app ids, so the scene mirrors
+/// the HyperSearch scene prefill with the same painted marks; an app hit that
+/// already resolves keeps its roster or catalog artwork.
+fn seed_search_fixture_icons(state: &mut BarState) {
+    let Some(snapshot) = state.search.snapshot.as_ref() else {
+        return;
+    };
+    let mut missing: Vec<(
+        openotch_platform::taskbar::AppId,
+        openotch_platform::taskbar::IconImage,
+    )> = Vec::new();
+    {
+        let book = super::lock_icon_book(&state.icon_book);
+        for hit in snapshot.sections.iter().flat_map(|section| &section.hits) {
+            if let openotch_platform::search::IconRef::App(id) = &hit.icon
+                && book.get(id).is_none()
+                && !missing.iter().any(|(existing, _)| existing == id)
+            {
+                missing.push((id.clone(), super::fixture_app_art(id.as_str())));
+            }
+        }
+    }
+    if missing.is_empty() {
+        return;
+    }
+    {
+        let mut book = super::lock_icon_book(&state.icon_book);
+        let mut icons: Vec<_> = state
+            .catalog
+            .snapshot
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .icon
+                    .as_ref()
+                    .map(|icon| (entry.id.clone(), icon.clone()))
+            })
+            .collect();
+        icons.extend(missing);
+        let _ = book.set_catalog(icons);
+    }
+    let _ = state.ensure_surface_icons();
 }
 
 /// Prefer a file hit for the existing search scene's action pane.
@@ -1082,6 +1134,7 @@ fn overflow_scene(state: &mut BarState) {
     state.flyout = FlyoutState::Overflow {
         anchor: frame.overflow.unwrap_or(frame.apps),
     };
+    state.sync_app_icons();
 }
 
 #[cfg(test)]
@@ -1980,5 +2033,51 @@ mod tests {
         }
         let nothing_hidden = build(&nothing, "taskbar-nothing-search-hidden");
         assert_eq!(nothing_hidden.search_affordance, SearchAffordance::Hide);
+    }
+
+    #[test]
+    fn bar_search_scenes_resolve_fixture_app_icons_for_every_hit() {
+        let island = island_app_spec();
+        let nothing = nthing_app_spec();
+        let mut app_hits = 0usize;
+        let mut selected_app_icon = false;
+        for (name, build) in island.scenes.iter().chain(nothing.scenes.iter()) {
+            if !name.contains("search") {
+                continue;
+            }
+            let mut state = BarState::default();
+            build(&mut state);
+            let Some(snapshot) = state.search.snapshot.as_ref() else {
+                continue;
+            };
+            for hit in snapshot.sections.iter().flat_map(|section| &section.hits) {
+                if let openotch_platform::search::IconRef::App(id) = &hit.icon {
+                    assert!(
+                        state.app_icon(id).is_some(),
+                        "{name} app hit {} has no prefilled fixture icon",
+                        id.as_str()
+                    );
+                    app_hits += 1;
+                }
+            }
+            if name.ends_with("-search-actions")
+                && let Some(hit) = state.search.selected_hit()
+                && let openotch_platform::search::IconRef::App(id) = &hit.icon
+            {
+                assert!(
+                    state.app_icon(id).is_some(),
+                    "{name} action header app icon resolves"
+                );
+                selected_app_icon = true;
+            }
+        }
+        assert!(
+            app_hits >= 4,
+            "bar search scenes cover app hits ({app_hits})"
+        );
+        assert!(
+            selected_app_icon,
+            "an actions scene header proves a resolved app icon"
+        );
     }
 }

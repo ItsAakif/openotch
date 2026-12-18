@@ -7,11 +7,16 @@ use openotch_platform::clock;
 use openotch_platform::recent::{
     FIXTURE_NOW_UNIX_SECS, RecentCommand, RecentEntry, RecentEvent, RecentSnapshot,
 };
-use openotch_platform::taskbar::{AppId, CatalogCommand, CatalogEvent, CatalogLauncher, IconImage};
+use openotch_platform::search::{IconRef, SearchScope, fixture_snapshot};
+use openotch_platform::taskbar::{
+    AppId, CatalogCommand, CatalogEntry, CatalogEvent, CatalogLauncher, CatalogSnapshot, IconImage,
+};
 use openotch_ui::rune::Tx;
 
+use super::flyout::{FlyoutKind, FlyoutState};
+use super::geometry::Rect;
 use super::model::{BarApps, BarCatalog, BarRecent, NEW_APP_WINDOW_SECS, is_new_app};
-use super::{BarState, State, poll};
+use super::{AppIconOrigin, BarState, State, lock_icon_book, poll};
 
 fn base_state() -> BarState {
     BarState {
@@ -191,7 +196,14 @@ fn catalog_fixture_is_twenty_sorted_apps_with_one_new() {
 
     let catalog = BarCatalog::fixture();
     assert_eq!(catalog.snapshot, first);
-    assert!(catalog.icon(0).is_some());
+    assert!(
+        catalog
+            .snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.icon.is_some()),
+        "every catalog fixture entry keeps its artwork"
+    );
     assert!(catalog.entry(0).is_some());
     assert!(catalog.entry(20).is_none());
     assert_eq!(catalog.search(""), (0..20).collect::<Vec<_>>());
@@ -211,10 +223,10 @@ fn catalog_fixture_is_twenty_sorted_apps_with_one_new() {
 }
 
 #[test]
-fn catalog_apply_and_set_unavailable_upload_capped_icons() {
-    let mut catalog = BarCatalog::default();
+fn catalog_apply_keeps_every_entry_and_icons_beyond_the_old_prefix() {
+    let mut state = base_state();
     let entries: Vec<_> = (0..70)
-        .map(|index| openotch_platform::taskbar::CatalogEntry {
+        .map(|index| CatalogEntry {
             id: AppId::new(format!("app-{index:02}")),
             name: format!("App {index:02}"),
             installed_at: 0,
@@ -222,17 +234,26 @@ fn catalog_apply_and_set_unavailable_upload_capped_icons() {
             icon: Some(tiny_image(index as u8)),
         })
         .collect();
-    catalog.apply(openotch_platform::taskbar::CatalogSnapshot {
-        entries,
-        unavailable: None,
-    });
-    assert!(catalog.icon(0).is_some());
-    assert!(catalog.icon(63).is_some());
-    assert!(catalog.icon(64).is_none());
-    assert!(catalog.set_unavailable("catalog stopped"));
-    assert!(!catalog.set_unavailable("catalog stopped"));
+    let ids: Vec<AppId> = entries.iter().map(|entry| entry.id.clone()).collect();
+    assert!(
+        state.apply_catalog_event(CatalogEvent::Snapshot(CatalogSnapshot {
+            entries,
+            unavailable: None,
+        }))
+    );
+    assert_eq!(state.catalog.snapshot.entries.len(), 70);
+    assert_eq!(state.ensure_app_icons(&ids), 70, "every entry uploads once");
+    assert_eq!(state.ensure_app_icons(&ids), 0, "no duplicate uploads");
+    assert!(state.app_icon(&ids[0]).is_some());
+    assert!(state.app_icon(&ids[63]).is_some());
+    assert!(
+        state.app_icon(&ids[69]).is_some(),
+        "an entry past the retired 64-entry prefix still resolves its icon"
+    );
+    assert!(state.catalog.set_unavailable("catalog stopped"));
+    assert!(!state.catalog.set_unavailable("catalog stopped"));
     assert_eq!(
-        catalog.snapshot.unavailable.as_deref(),
+        state.catalog.snapshot.unavailable.as_deref(),
         Some("catalog stopped")
     );
 }
@@ -394,7 +415,9 @@ fn catalog_and_recent_events_apply_snapshots_and_set_notices() {
     let catalog = BarApps::fixture_catalog();
     assert!(state.apply_catalog_event(CatalogEvent::Snapshot(catalog.clone())));
     assert_eq!(state.catalog.snapshot, catalog);
-    assert!(state.catalog.icon(0).is_some());
+    let first_id = state.catalog.snapshot.entries[0].id.clone();
+    assert_eq!(state.ensure_app_icons(std::slice::from_ref(&first_id)), 1);
+    assert!(state.app_icon(&first_id).is_some());
     assert!(state.apply_catalog_event(CatalogEvent::Failed(String::from(
         "Windows could not open Alarm"
     ))));
@@ -521,4 +544,83 @@ fn visible_poll_without_workers_sets_honest_unavailable_states_on_primary() {
     assert!(!poll(&mut other, 0.0, &mut tx));
     assert!(other.catalog.error.is_none());
     assert!(other.recent.error.is_none());
+}
+
+#[test]
+fn unified_icon_cache_prefers_roster_art_and_ensures_start_catalog_by_id() {
+    let mut state = base_state();
+    state.catalog = BarCatalog::fixture();
+    state.sync_app_icons();
+    let shared = state
+        .apps
+        .snapshot
+        .apps
+        .iter()
+        .find(|app| app.icon.is_some())
+        .map(|app| app.id.clone())
+        .expect("fixture app with an icon");
+    assert!(state.has_app_icon(&shared));
+    {
+        let book = lock_icon_book(&state.icon_book);
+        assert_eq!(book.origin(&shared), Some(AppIconOrigin::Roster));
+        assert_eq!(book.roster_len(), 5, "five fixture roster apps carry icons");
+        assert!(book.catalog_len() >= 20);
+    }
+    state.flyout = FlyoutState::open(FlyoutKind::Start, Rect::new(0.0, 0.0, 10.0, 10.0));
+    let uploads = state.ensure_surface_icons();
+    assert!(uploads > 0, "opening Start uploads catalog icons");
+    for entry in &state.catalog.snapshot.entries {
+        assert!(
+            state.app_icon(&entry.id).is_some(),
+            "catalog row {} resolves an icon by id",
+            entry.name
+        );
+    }
+    assert_eq!(
+        state.ensure_surface_icons(),
+        0,
+        "one upload per AppId per surface"
+    );
+}
+
+#[test]
+fn start_search_app_hit_icons_ensure_by_app_id() {
+    let snapshot = fixture_snapshot(SearchScope::Start, "notes", FIXTURE_NOW_UNIX_SECS);
+    let hit_id = snapshot
+        .sections
+        .iter()
+        .flat_map(|section| &section.hits)
+        .find_map(|hit| match &hit.icon {
+            IconRef::App(id) => Some(id.clone()),
+            _ => None,
+        })
+        .expect("fixture app hit");
+    let mut state = BarState::default();
+    let entries = vec![CatalogEntry {
+        id: hit_id.clone(),
+        name: String::from("Aurora Notes"),
+        installed_at: 0,
+        launcher: CatalogLauncher::Exe(std::path::PathBuf::from(
+            r"C:\Openotch\Apps\AuroraNotes.exe",
+        )),
+        icon: Some(tiny_image(9)),
+    }];
+    assert!(
+        state.apply_catalog_event(CatalogEvent::Snapshot(CatalogSnapshot {
+            entries,
+            unavailable: None,
+        }))
+    );
+    assert!(
+        !state.has_app_icon(&hit_id),
+        "catalog icons stay lazy until a surface needs them"
+    );
+    state.flyout = FlyoutState::open(FlyoutKind::Start, Rect::new(0.0, 0.0, 10.0, 10.0));
+    state.set_search_text("notes");
+    assert!(state.apply_search_snapshot(snapshot));
+    assert!(
+        state.has_app_icon(&hit_id),
+        "Start search app hit resolves the shared icon"
+    );
+    assert_eq!(state.ensure_surface_icons(), 0);
 }

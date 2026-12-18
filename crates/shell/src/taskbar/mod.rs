@@ -11,7 +11,9 @@
 //! Activation is a short worker command, exactly as the panel's Apps tab does
 //! it.
 
+use std::collections::HashSet;
 use std::sync::mpsc::{Sender, SyncSender, TrySendError};
+use std::sync::{Arc, MutexGuard};
 
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
@@ -19,11 +21,13 @@ use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::search::{
-    MAX_FILE_LIMIT, MIN_FILE_LIMIT, Revision, SearchActionCommand, SearchActionEvent,
+    IconRef, MAX_FILE_LIMIT, MIN_FILE_LIMIT, Revision, SearchActionCommand, SearchActionEvent,
     SearchCommand, SearchEngine, SearchScope, SearchSnapshot,
 };
-use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
-use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
+use openotch_platform::taskbar::{
+    AppId, AppsCommand, AppsSnapshot, CatalogCommand, CatalogEvent, MAX_CATALOG,
+};
+use openotch_ui::rune::{Color, Pixels, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
@@ -32,6 +36,7 @@ pub use crate::config::{BarMode, DockSize, SearchAffordance, TaskbarLayout};
 mod account_menu;
 #[cfg(test)]
 mod account_menu_tests;
+mod app_icons;
 mod control_centre;
 #[cfg(test)]
 mod control_centre_bluetooth_tests;
@@ -48,6 +53,7 @@ mod control_status_tests;
 #[cfg(test)]
 mod control_test_support;
 mod fixture_icons;
+pub(crate) use fixture_icons::fixture_app_art;
 pub mod flyout;
 #[cfg(test)]
 mod flyout_tests;
@@ -98,7 +104,11 @@ mod tray_overflow;
 mod tray_overflow_tests;
 mod view;
 
+/// Most app-hit ids whose icons one bar search snapshot ensures per update.
+const MAX_SURFACE_SEARCH_ICON_HITS: usize = 32;
+
 pub use account_menu::AccountMenuState;
+pub use app_icons::{AppIconBook, AppIconCache, AppIconOrigin, SharedAppIconBook};
 pub use control_centre::{BluetoothFocus, QuickPage, WifiFocus};
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
@@ -233,12 +243,16 @@ pub struct BarState {
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
     pub acrylic: bool,
-    /// The app roster and uploaded icons.
+    /// The app roster.
     pub apps: BarApps,
-    /// The installed-app catalog and uploaded icons.
+    /// The installed-app catalog.
     pub catalog: BarCatalog,
     /// The recent-files list and uploaded icons.
     pub recent: BarRecent,
+    /// Shared raw roster and catalog icons, also used by HyperSearch.
+    pub icon_book: SharedAppIconBook,
+    /// This surface's lazily uploaded icon pixels, resolved by app id.
+    pub icon_cache: AppIconCache,
     /// The read-only tray snapshots and their workers.
     pub tray: BarTray,
     /// Forwards refresh and activation commands to the app worker.
@@ -374,6 +388,8 @@ impl Default for BarState {
             apps: BarApps::default(),
             catalog: BarCatalog::default(),
             recent: BarRecent::default(),
+            icon_book: SharedAppIconBook::default(),
+            icon_cache: AppIconCache::default(),
             tray: BarTray::default(),
             apps_tx: None,
             catalog_tx: None,
@@ -477,6 +493,7 @@ impl BarState {
     /// channel becomes an honest notice instead of fabricated fallback hits.
     pub fn apply_search_event(&mut self, event: crate::search::SearchUiEvent) -> bool {
         use crate::search::SearchUiEffects;
+        let snapshot_arrived = matches!(event, crate::search::SearchUiEvent::Snapshot(_));
         let (next, effects) = crate::search::state::step(self.search.clone(), event);
         let mut changed = next != self.search;
         self.search = next;
@@ -557,6 +574,9 @@ impl BarState {
                     self.close_account_menu();
                 }
             }
+        }
+        if snapshot_arrived {
+            let _ = self.ensure_surface_icons();
         }
         changed
     }
@@ -763,6 +783,11 @@ impl BarState {
         match event {
             CatalogEvent::Snapshot(snapshot) => {
                 self.catalog.apply(snapshot);
+                {
+                    let mut book = lock_icon_book(&self.icon_book);
+                    let _ = book.apply_catalog(&self.catalog.snapshot);
+                }
+                let _ = self.ensure_surface_icons();
                 true
             }
             CatalogEvent::Failed(reason) => {
@@ -919,6 +944,100 @@ impl BarState {
             }
         }
     }
+
+    /// The uploaded icon pixels for `id` from the unified roster and catalog book.
+    #[must_use]
+    pub fn app_icon(&self, id: &AppId) -> Option<&Pixels> {
+        self.icon_cache.get(id)
+    }
+
+    /// Whether the unified icon cache currently holds pixels for `id`.
+    #[must_use]
+    pub fn has_app_icon(&self, id: &AppId) -> bool {
+        self.icon_cache.contains(id)
+    }
+
+    /// Ensure uploaded pixels for `ids`; returns how many uploads ran.
+    pub fn ensure_app_icons(&mut self, ids: &[AppId]) -> usize {
+        let book = lock_icon_book(&self.icon_book);
+        self.icon_cache.ensure(&book, ids.iter())
+    }
+
+    /// Replace the shared icon book handle and refill this surface's cache.
+    pub fn set_icon_book(&mut self, book: SharedAppIconBook) {
+        if !Arc::ptr_eq(&self.icon_book, &book) {
+            self.icon_book = book;
+        }
+        self.icon_cache.clear();
+        let _ = self.ensure_surface_icons();
+    }
+
+    /// Feed this state's roster and catalog icons into the shared book and cache.
+    pub fn sync_app_icons(&mut self) {
+        {
+            let mut book = lock_icon_book(&self.icon_book);
+            let _ = book.apply_roster(&self.apps.snapshot);
+            let _ = book.apply_catalog(&self.catalog.snapshot);
+        }
+        let _ = self.ensure_surface_icons();
+    }
+
+    /// Replace the roster and upload the icons this surface still needs.
+    pub fn apply_apps_snapshot(&mut self, snapshot: AppsSnapshot) {
+        self.apps.apply(snapshot);
+        let _ = self.ensure_surface_icons();
+    }
+
+    /// Whether Start or Spotlight search is open on this surface.
+    fn search_surface_open(&self) -> bool {
+        matches!(
+            self.flyout.kind(),
+            Some(FlyoutKind::Start | FlyoutKind::Spotlight)
+        )
+    }
+
+    /// Upload pixels for the roster, Start catalog and search app-hit ids.
+    ///
+    /// Bounded to the roster cap, the catalog cap and a fixed app-hit cap, so a
+    /// surface uploads at most one bounded batch on open or update.
+    pub fn ensure_surface_icons(&mut self) -> usize {
+        let mut ids: Vec<AppId> = Vec::new();
+        let mut seen: HashSet<AppId> = HashSet::new();
+        let mut push = |id: &AppId| {
+            if seen.insert(id.clone()) {
+                ids.push(id.clone());
+            }
+        };
+        for app in self.apps.snapshot.apps.iter().take(model::MAX_BAR_ICONS) {
+            push(&app.id);
+        }
+        if self.search_surface_open() {
+            for entry in self.catalog.snapshot.entries.iter().take(MAX_CATALOG) {
+                push(&entry.id);
+            }
+            if let Some(snapshot) = &self.search.snapshot {
+                let mut hits = 0usize;
+                'hits: for section in &snapshot.sections {
+                    for hit in &section.hits {
+                        if let IconRef::App(id) = &hit.icon {
+                            if hits >= MAX_SURFACE_SEARCH_ICON_HITS {
+                                break 'hits;
+                            }
+                            hits += 1;
+                            push(id);
+                        }
+                    }
+                }
+            }
+        }
+        let book = lock_icon_book(&self.icon_book);
+        self.icon_cache.ensure(&book, ids.iter())
+    }
+}
+
+/// Lock the shared app-icon book, recovering from a poisoned worker panic.
+pub(crate) fn lock_icon_book(book: &SharedAppIconBook) -> MutexGuard<'_, AppIconBook> {
+    book.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl crate::search::SearchSurface for BarState {
@@ -926,13 +1045,8 @@ impl crate::search::SearchSurface for BarState {
         &self.search
     }
 
-    fn app_icon(&self, id: &AppId) -> Option<&openotch_ui::rune::Pixels> {
-        self.catalog
-            .snapshot
-            .entries
-            .iter()
-            .position(|entry| &entry.id == id)
-            .and_then(|index| self.catalog.icon(index))
+    fn app_icon(&self, id: &AppId) -> Option<&Pixels> {
+        BarState::app_icon(self, id)
     }
 
     fn apply_surface_event(&mut self, event: crate::search::SearchUiEvent) {
@@ -963,6 +1077,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.drag = None;
         state.start_focus = None;
         state.menu = None;
+        state.icon_cache.clear();
         state.flyout.close();
         state.close_power_menu();
         state.close_account_menu();

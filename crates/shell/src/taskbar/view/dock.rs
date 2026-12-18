@@ -350,7 +350,7 @@ fn app_tile(
         .continuous_corners()
         .absolute((width - artwork_size) / 2.0, artwork_top)
         .center();
-    if let Some(pixels) = state.apps.icon(index) {
+    if let Some(pixels) = state.app_icon(&app.id) {
         artwork = artwork.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     } else {
         artwork =

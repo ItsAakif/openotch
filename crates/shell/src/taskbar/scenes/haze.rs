@@ -39,6 +39,7 @@ pub(super) fn start_all(state: &mut BarState) {
         entries,
         unavailable: None,
     });
+    state.sync_app_icons();
 }
 
 /// Start Home with the recommended-files grid.

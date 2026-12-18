@@ -77,6 +77,7 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
             let text = state.search_text.clone();
             state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
         }
+        let _ = state.ensure_surface_icons();
     }
     if kind == FlyoutKind::QuickSettings {
         state.quick_page = super::QuickPage::Root;

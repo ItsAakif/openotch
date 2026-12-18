@@ -27,7 +27,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::{IUnknown, PCWSTR};
 
 use super::icon_cache::IconCache;
-use super::icons::{ComGuard, IconSource, free_shell_string};
+use super::icons::{ComGuard, ICON_CATALOG_SIZE, IconSource, free_shell_string};
 use super::shortcut::{
     ResolvedShortcut, free_pidl, is_url, known_folder_path, open_path, resolve_shortcut, unix_secs,
     wide,
@@ -36,8 +36,6 @@ use super::{AppId, IconImage};
 
 /// Longest catalog sent to the shell after dedupe and sorting.
 pub const MAX_CATALOG: usize = 160;
-/// Longest prefix of the catalog whose icons are extracted and uploaded.
-pub const MAX_CATALOG_ICONS: usize = 64;
 /// Deepest Start Menu subfolder walked, with the Programs root at depth 0.
 const MAX_SCAN_DEPTH: usize = 4;
 /// Most files visited across the Start Menu folders in one scan.
@@ -72,7 +70,7 @@ pub struct CatalogEntry {
     pub installed_at: u64,
     /// The action that launches this entry.
     pub launcher: CatalogLauncher,
-    /// The extracted 192 px icon, when one was resolved and within the icon cap.
+    /// The extracted 64 px catalog icon, when one was resolved.
     pub icon: Option<IconImage>,
 }
 
@@ -223,7 +221,7 @@ impl CatalogBackend for RealBackend {
             return Err(errors.join("; "));
         }
         let cache = &mut self.cache;
-        let entries = assemble(raw, |source| cache.icon(source));
+        let entries = assemble(raw, |source| cache.icon_sized(source, ICON_CATALOG_SIZE));
         Ok(CatalogSnapshot {
             entries,
             unavailable: None,
@@ -291,7 +289,11 @@ struct ShortcutPlan {
     icon_source: IconSource,
 }
 
-/// Deduplicate, sort, cap and attach icons to the raw catalog entries.
+/// Deduplicate, sort, cap and attach an icon to every kept catalog entry.
+///
+/// Icons are extracted on the catalog worker thread for each unique entry up to
+/// [`MAX_CATALOG`]; a refused or missing icon leaves that entry's `icon` as
+/// `None` so the view draws its neutral fallback.
 fn assemble(
     raw: Vec<RawCatalogEntry>,
     mut icons: impl FnMut(&IconSource) -> Option<IconImage>,
@@ -312,12 +314,9 @@ fn assemble(
     unique.truncate(MAX_CATALOG);
     unique
         .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
+        .map(|item| {
             let mut entry = item.entry;
-            if index < MAX_CATALOG_ICONS {
-                entry.icon = icons(&item.icon_source);
-            }
+            entry.icon = icons(&item.icon_source);
             entry
         })
         .collect()
@@ -924,28 +923,63 @@ mod tests {
     }
 
     #[test]
-    fn assemble_attaches_icons_only_to_the_first_sixty_four() {
+    fn assemble_attaches_icons_to_every_entry() {
         let mut items = Vec::new();
-        for index in 0..80 {
-            items.push(raw(&format!("app-{index:02}"), &format!("App {index:02}")));
+        for index in 0..(MAX_CATALOG + 10) {
+            items.push(raw(&format!("app-{index:03}"), &format!("App {index:03}")));
         }
         let mut calls = 0usize;
         let entries = assemble(items, |_| {
             calls += 1;
-            Some(image(calls as u8))
+            Some(image((calls % 251) as u8))
         });
-        assert_eq!(entries.len(), 80);
-        assert_eq!(calls, MAX_CATALOG_ICONS);
-        assert!(
-            entries[..MAX_CATALOG_ICONS]
-                .iter()
-                .all(|e| e.icon.is_some())
+        assert_eq!(entries.len(), MAX_CATALOG);
+        assert_eq!(
+            calls, MAX_CATALOG,
+            "every kept unique entry asks for an icon"
         );
         assert!(
-            entries[MAX_CATALOG_ICONS..]
-                .iter()
-                .all(|e| e.icon.is_none())
+            entries.iter().all(|entry| entry.icon.is_some()),
+            "entries beyond the retired 64-entry prefix keep their icon"
         );
+    }
+
+    #[test]
+    fn assemble_falls_back_when_an_icon_cannot_be_extracted() {
+        let mut items = Vec::new();
+        for index in 0..70 {
+            items.push(raw(&format!("app-{index:02}"), &format!("App {index:02}")));
+        }
+        let mut calls = 0usize;
+        let entries = assemble(items, |source| {
+            calls += 1;
+            let index: usize = match source {
+                IconSource::Path(path) => path
+                    .to_string_lossy()
+                    .trim_start_matches(r"C:\app-")
+                    .trim_end_matches(".exe")
+                    .parse()
+                    .unwrap_or(0),
+                _ => 0,
+            };
+            (!index.is_multiple_of(5)).then_some(image((index % 251) as u8))
+        });
+        assert_eq!(entries.len(), 70);
+        assert_eq!(calls, 70);
+        let missing: Vec<String> = entries
+            .iter()
+            .filter(|entry| entry.icon.is_none())
+            .map(|entry| entry.id.as_str().to_owned())
+            .collect();
+        let expected: Vec<String> = (0..70usize)
+            .filter(|index| index.is_multiple_of(5))
+            .map(|index| format!("app-{index:02}"))
+            .collect();
+        assert_eq!(
+            missing, expected,
+            "refused icons keep the entry with no art"
+        );
+        assert!(entries.iter().any(|entry| entry.icon.is_some()));
     }
 
     #[test]

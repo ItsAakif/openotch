@@ -515,7 +515,7 @@ impl LiveBarSet {
                 let state = state_for(&spec, workers, prefs);
                 let overlay = app.overlay(move || {
                     let mut state = state;
-                    state.apps.apply(bar::filter_snapshot(&roster, &spec.name));
+                    state.apply_apps_snapshot(bar::filter_snapshot(&roster, &spec.name));
                     let options = bar_overlay_options(&spec, prefs);
                     let mut configured =
                         OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
@@ -788,6 +788,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         // islands pin to the real bottom edge at any scale.
         bar_height: spec.height,
         apps_tx: workers.apps_tx.clone(),
+        icon_book: Arc::clone(&workers.icon_book),
         shell_tx: Some(workers.shell_tx.clone()),
         focus_tx: workers.focus_tx.clone(),
         search_tx: workers.search_tx.clone(),
@@ -891,6 +892,7 @@ fn apply_surface(
         state.catalog.requested = false;
         state.recent.requested = false;
     }
+    state.set_icon_book(Arc::clone(&workers.icon_book));
 }
 
 /// Lock one mutex without panicking on poisoning.
@@ -1486,6 +1488,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -1584,6 +1587,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -1734,6 +1738,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
             catalog_tx: Some(catalog_tx),
+            icon_book: Default::default(),
             recent_tx: Some(recent_tx),
             pins: Some(pins_tx),
             pin_values: Arc::new(Mutex::new(vec![String::from("notepad")])),
@@ -1785,6 +1790,11 @@ mod tests {
         );
         assert!(primary_state.apps.is_pinned(&notepad));
         assert!(secondary_state.apps.is_pinned(&notepad));
+        assert!(
+            Arc::ptr_eq(&primary_state.icon_book, &workers.icon_book),
+            "state_for wires the shared icon book"
+        );
+        assert!(Arc::ptr_eq(&secondary_state.icon_book, &workers.icon_book));
 
         primary_state
             .catalog_tx
@@ -1828,6 +1838,14 @@ mod tests {
         assert!(secondary_state.recent.error.is_none());
         assert!(!secondary_state.catalog.requested);
         assert!(!secondary_state.recent.requested);
+        assert!(Arc::ptr_eq(&secondary_state.icon_book, &workers.icon_book));
+
+        let host = SearchHost::default();
+        crate::search_host::apply_bar_channels(&mut secondary_state, &host, &workers);
+        assert!(
+            Arc::ptr_eq(&secondary_state.icon_book, &host.icon_book),
+            "apply_bar_channels replaces the surface icon book with the host book"
+        );
     }
 
     #[test]
@@ -1886,6 +1904,7 @@ mod tests {
         BarWorkers {
             apps_tx: None,
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -2028,6 +2047,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: None,
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -2148,6 +2168,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: None,
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -2268,6 +2289,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: None,
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
@@ -2390,6 +2412,7 @@ mod tests {
         let workers = BarWorkers {
             apps_tx: None,
             catalog_tx: None,
+            icon_book: Default::default(),
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),

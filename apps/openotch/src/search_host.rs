@@ -28,7 +28,7 @@ use openotch_platform::taskbar::CatalogEntry;
 use openotch_shell::config::{SearchAffordance, Settings};
 use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
 use openotch_shell::settings_window::SearchSettingsApplier;
-use openotch_shell::taskbar::BarState;
+use openotch_shell::taskbar::{BarState, SharedAppIconBook};
 use openotch_shell::{NotchState, Theme};
 use openotch_ui::rune::{AnyWindowSpec, AppHandle, Color, Display, WindowOptions, WindowSpec};
 
@@ -53,19 +53,36 @@ use std::time::Duration;
 
 use crate::bar_set::{SurfaceEntry, lock};
 
-/// A cloneable, testable feed into the search command channel.
+/// A cloneable, testable feed into the search command channel and icon book.
 #[derive(Clone, Default)]
-pub(crate) struct SearchFeed(Option<Arc<Mutex<Sender<SearchCommand>>>>);
+pub(crate) struct SearchFeed {
+    commands: Option<Arc<Mutex<Sender<SearchCommand>>>>,
+    icon_book: SharedAppIconBook,
+}
 
 impl SearchFeed {
-    /// Build a feed around a live search command sender.
-    pub(crate) fn new(tx: Sender<SearchCommand>) -> Self {
-        Self(Some(Arc::new(Mutex::new(tx))))
+    /// Build a feed around a live search command sender and shared icon book.
+    pub(crate) fn new(tx: Sender<SearchCommand>, icon_book: SharedAppIconBook) -> Self {
+        Self {
+            commands: Some(Arc::new(Mutex::new(tx))),
+            icon_book,
+        }
+    }
+
+    /// Replace the shared raw catalog icons without cloning them into apps.
+    pub(crate) fn set_catalog_icons(&self, entries: &[CatalogEntry]) {
+        let mut book = lock(&self.icon_book);
+        let _ = book.set_catalog(entries.iter().filter_map(|entry| {
+            entry
+                .icon
+                .as_ref()
+                .map(|icon| (entry.id.clone(), icon.clone()))
+        }));
     }
 
     /// Best-effort send of one corpus command; a stopped worker is ignored.
     pub(crate) fn send(&self, command: SearchCommand) {
-        let Some(tx) = &self.0 else {
+        let Some(tx) = &self.commands else {
             return;
         };
         let guard = tx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -161,6 +178,8 @@ pub(crate) struct SearchHost {
     pub(crate) search_file_limit: Arc<AtomicU8>,
     /// Shared focus broker commands for the bar and HyperSearch overlays.
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
+    /// Shared raw roster and catalog icon book used by bars and overlays.
+    pub(crate) icon_book: SharedAppIconBook,
 }
 
 impl Default for SearchHost {
@@ -174,6 +193,7 @@ impl Default for SearchHost {
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             search_file_limit: Arc::new(AtomicU8::new(DEFAULT_FILE_LIMIT)),
             focus_tx: None,
+            icon_book: SharedAppIconBook::default(),
         }
     }
 }
@@ -211,9 +231,10 @@ pub(crate) fn apply_search_settings_to_bars(
 impl SearchHost {
     /// A feed clone for corpus fan-outs.
     pub(crate) fn feed(&self) -> SearchFeed {
-        self.search_tx
-            .clone()
-            .map_or_else(SearchFeed::default, SearchFeed::new)
+        SearchFeed {
+            commands: self.search_tx.clone().map(|tx| Arc::new(Mutex::new(tx))),
+            icon_book: Arc::clone(&self.icon_book),
+        }
     }
 }
 
@@ -503,6 +524,7 @@ pub(crate) fn apply_bar_channels(
     state.search_affordance = host.search_affordance.load();
     state.set_search_file_limit(host.search_file_limit.load(Ordering::Acquire));
     state.focus_tx = workers.focus_tx.clone();
+    state.set_icon_book(Arc::clone(&host.icon_book));
 }
 
 /// Apply one search worker event to one bar state.
@@ -1043,6 +1065,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         open_settings,
         index_status_sink,
     } = live;
+    let icon_book = SharedAppIconBook::default();
     let (search_tx, search_events) = match SearchService::start() {
         Ok((tx, rx)) => (Some(tx), Some(rx)),
         Err(error) => {
@@ -1050,9 +1073,13 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
             (None, None)
         }
     };
-    let feed = search_tx
-        .as_ref()
-        .map_or_else(SearchFeed::default, |tx| SearchFeed::new(tx.clone()));
+    let feed = search_tx.as_ref().map_or_else(
+        || SearchFeed {
+            commands: None,
+            icon_book: Arc::clone(&icon_book),
+        },
+        |tx| SearchFeed::new(tx.clone(), Arc::clone(&icon_book)),
+    );
     feed.send(SearchCommand::SetSettings(search_entries()));
     feed.send(SearchCommand::ApplySettings(
         settings.search.clone().normalize(),
@@ -1121,6 +1148,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         focus_tx: focus_tx.clone(),
         host_tx: Some(host_signal_tx),
         query_ids: Some(query_ids.clone()),
+        icon_book: Some(Arc::clone(&icon_book)),
     };
     let live_search = Arc::new(LiveSearch {
         app,
@@ -1230,6 +1258,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         search_affordance,
         search_file_limit,
         focus_tx,
+        icon_book,
     };
     SearchRuntime {
         host,
@@ -1270,8 +1299,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     SearchRuntime::disabled()
 }
 
-/// Feed one catalog snapshot into the shared search corpus.
+/// Feed one catalog snapshot into the shared search corpus and icon book.
 pub(crate) fn feed_catalog(feed: &SearchFeed, entries: &[CatalogEntry]) {
+    feed.set_catalog_icons(entries);
     feed.send(SearchCommand::SetApps(search_apps(entries)));
 }
 
@@ -1300,7 +1330,7 @@ mod tests {
         SearchAction, SearchActionCommand, SearchActionEvent, SearchActionKind, SearchCommand,
         SearchEvent, SearchScope, SearchSnapshot, fixture_snapshot,
     };
-    use openotch_platform::taskbar::{AppId, CatalogEntry, CatalogLauncher, CatalogSnapshot};
+    use openotch_platform::taskbar::{AppId, CatalogEntry, CatalogLauncher};
     use openotch_shell::search::{SearchUiEvent, SearchUiState};
     use openotch_shell::taskbar::ShellAction;
 
@@ -1392,7 +1422,7 @@ mod tests {
         };
 
         let (search_tx, search_rx) = mpsc::channel();
-        let feed = SearchFeed::new(search_tx);
+        let feed = SearchFeed::new(search_tx, SharedAppIconBook::default());
         let seen: Arc<Mutex<Vec<IndexStatus>>> = Arc::new(Mutex::new(Vec::new()));
         let seen_sink = Arc::clone(&seen);
         let sink: crate::file_index_host::IndexStatusSink = Arc::new(move |status: IndexStatus| {
@@ -1535,7 +1565,7 @@ mod tests {
     #[test]
     fn feed_commands_go_only_to_the_injected_fake_channel() {
         let (tx, rx) = mpsc::channel();
-        let feed = SearchFeed::new(tx);
+        let feed = SearchFeed::new(tx, SharedAppIconBook::default());
         let entry = openotch_platform::taskbar::CatalogEntry {
             id: AppId::new(r"c:\openotch\apps\auroranotes.exe"),
             name: String::from("Aurora Notes"),
@@ -1938,10 +1968,34 @@ mod tests {
     }
 
     #[test]
-    fn catalog_snapshot_icon_buffers_are_not_cloned_into_search_apps() {
-        let snapshot = CatalogSnapshot::default();
-        let apps = search_apps(&snapshot.entries);
-        assert!(apps.is_empty());
+    fn catalog_snapshot_icon_buffers_go_to_the_shared_book_not_search_apps() {
+        let icon = openotch_platform::taskbar::IconImage::new(2, 2, vec![9u8; 16])
+            .expect("2 x 2 RGBA fixture");
+        let entry = CatalogEntry {
+            id: AppId::new(r"c:\openotch\apps\auroranotes.exe"),
+            name: String::from("Aurora Notes"),
+            installed_at: 7,
+            launcher: CatalogLauncher::Exe(std::path::PathBuf::from(
+                r"C:\Openotch\Apps\AuroraNotes.exe",
+            )),
+            icon: Some(icon.clone()),
+        };
+        let book = SharedAppIconBook::default();
+        let (tx, rx) = mpsc::channel();
+        let feed = SearchFeed::new(tx, Arc::clone(&book));
+        feed_catalog(&feed, std::slice::from_ref(&entry));
+        match rx.try_recv() {
+            Ok(SearchCommand::SetApps(apps)) => {
+                assert_eq!(apps.len(), 1);
+                assert_eq!(apps[0].name, "Aurora Notes");
+            }
+            other => panic!("expected SetApps, got {other:?}"),
+        }
+        {
+            let guard = lock(&book);
+            assert_eq!(guard.get(&entry.id), Some(&icon));
+        }
+        assert!(search_apps(std::slice::from_ref(&entry)).len() == 1);
     }
 
     #[test]

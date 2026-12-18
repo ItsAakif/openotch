@@ -2090,7 +2090,8 @@ fn material_search_rows_are_44_with_18_pt_icons() {
 
 #[test]
 fn material_fallback_glyph_uses_the_indicator_ink() {
-    let state = material_islands();
+    let mut state = material_islands();
+    state.sync_app_icons();
     let island = state.tokens().islands();
     let bar = state.tokens().bar();
     let with_icon = state
@@ -2098,27 +2099,29 @@ fn material_fallback_glyph_uses_the_indicator_ink() {
         .snapshot
         .apps
         .iter()
-        .position(|app| app.icon.is_some())
+        .find(|app| app.icon.is_some())
+        .map(|app| app.id.clone())
         .expect("the fixture keeps an app with an icon");
     let without_icon = state
         .apps
         .snapshot
         .apps
         .iter()
-        .position(|app| app.icon.is_none())
+        .find(|app| app.icon.is_none())
+        .map(|app| app.id.clone())
         .expect("the fixture keeps an app without an icon");
     assert_eq!(
-        super::islands::slot_icon(&state, &island, &bar, with_icon, true),
+        super::islands::slot_icon(&state, &island, &bar, &with_icon, true),
         super::islands::SlotIcon::Artwork,
         "a real app icon is drawn as extracted artwork, never tinted"
     );
     assert_eq!(
-        super::islands::slot_icon(&state, &island, &bar, without_icon, true),
+        super::islands::slot_icon(&state, &island, &bar, &without_icon, true),
         super::islands::SlotIcon::Fallback(island.indicator_ink),
         "the foreground fallback glyph takes the on-primary-container ink"
     );
     assert_eq!(
-        super::islands::slot_icon(&state, &island, &bar, without_icon, false),
+        super::islands::slot_icon(&state, &island, &bar, &without_icon, false),
         super::islands::SlotIcon::Fallback(bar.text_secondary),
         "a background fallback keeps the secondary ink"
     );

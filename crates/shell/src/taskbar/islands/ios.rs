@@ -89,7 +89,7 @@ pub(super) fn app_tile(
     island: &IslandTokens,
     metrics: &DockMetrics,
     slot: usize,
-    index: usize,
+    _index: usize,
     app: &AppEntry,
     width: f32,
 ) -> El {
@@ -114,7 +114,6 @@ pub(super) fn app_tile(
         .center()
         .child(super::super::view::program_icon_sized(
             state,
-            index,
             app,
             bar,
             artwork_size,

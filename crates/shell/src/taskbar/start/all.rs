@@ -374,13 +374,7 @@ fn legacy_app_row(
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
         .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .child(program_icon_sized(
-            state,
-            index,
-            app,
-            bar,
-            panel.recent_icon,
-        ));
+        .child(program_icon_sized(state, app, bar, panel.recent_icon));
     let mut labels = col().grow(1.0).min_w(0.0).gap(tokens::BAR_LABEL_GAP).child(
         text(app.name.clone())
             .font(panel.label_text)

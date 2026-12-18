@@ -1,8 +1,9 @@
 //! The bar's app model: an immutable snapshot plus pinned-first ordering.
 //!
 //! The view never enumerates a window or reads a file. It reads the last good
-//! roster, uploads each program icon once and draws the deterministic order the
-//! model returns: pinned apps first, then running apps in snapshot order.
+//! roster, resolves program icons through the shared icon book and draws the
+//! deterministic order the model returns: pinned apps first, then running apps
+//! in snapshot order.
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -35,12 +36,10 @@ pub use bluetooth::{
     bluetooth_device_state_label,
 };
 
-/// Longest roster whose program icons are uploaded once. The platform caps the
-/// roster at 48, and every one of those apps can appear in Start or the
-/// overflow panel, so the whole roster keeps its extracted artwork.
+/// Longest roster whose program icons one surface ensures in its cache. The
+/// platform caps the roster at 48, and every one of those apps can appear in
+/// Start or the overflow panel, so the whole roster keeps its extracted artwork.
 pub const MAX_BAR_ICONS: usize = 48;
-/// Longest catalog prefix whose icons are uploaded on the UI thread.
-pub const MAX_BAR_CATALOG_ICONS: usize = 64;
 /// Longest recent-file list whose icons are uploaded on the UI thread.
 pub const MAX_BAR_RECENT_ICONS: usize = 8;
 /// How long an installed app counts as new for the Start chip, in seconds.
@@ -71,8 +70,6 @@ pub struct BarApps {
     pub requested: bool,
     /// The last failure, kept over the last good roster.
     pub error: Option<String>,
-    /// Uploaded icons, aligned with the first [`MAX_BAR_ICONS`] snapshot entries.
-    icons: Vec<Option<Pixels>>,
     /// The dock's own pinned ids, persisted by the caller. A pinned app keeps
     /// its flag across a snapshot that only knows running windows.
     local_pins: Vec<AppId>,
@@ -99,14 +96,14 @@ impl BarApps {
         filtered
     }
 
-    /// The snapshot form of [`Self::filtered`], for a fan-out worker that must
-    /// upload the icons later on the UI thread.
+    /// The snapshot form of [`Self::filtered`], for a fan-out worker that
+    /// applies it to another surface.
     #[must_use]
     pub fn filtered_snapshot(&self, monitor_name: &str) -> AppsSnapshot {
         filter_snapshot(&self.snapshot, monitor_name)
     }
 
-    /// Replace the roster and upload its icons once on the UI thread.
+    /// Replace the roster; icons resolve by id through the shared icon book.
     ///
     /// The dock's own pin list is applied first, so a pinned app keeps its flag
     /// even though the Windows port does not report pins.
@@ -117,12 +114,6 @@ impl BarApps {
             }
         }
         self.error = snapshot.unavailable.clone();
-        self.icons = snapshot
-            .apps
-            .iter()
-            .take(MAX_BAR_ICONS)
-            .map(|app| app.icon.as_ref().and_then(upload))
-            .collect();
         self.remember_order(&snapshot);
         self.snapshot = snapshot;
     }
@@ -286,12 +277,6 @@ impl BarApps {
         true
     }
 
-    /// The uploaded icon for the app at snapshot `index`.
-    #[must_use]
-    pub fn icon(&self, index: usize) -> Option<&Pixels> {
-        self.icons.get(index).and_then(Option::as_ref)
-    }
-
     /// Snapshot indices in draw order: pinned apps first, then running apps.
     ///
     /// Without a manual drag order, each group keeps the first-seen stable
@@ -331,7 +316,7 @@ impl BarApps {
     }
 }
 
-/// The installed-app catalog and its uploaded icons.
+/// The installed-app catalog.
 #[derive(Clone, Default)]
 pub struct BarCatalog {
     /// The most recent catalog snapshot.
@@ -340,20 +325,12 @@ pub struct BarCatalog {
     pub requested: bool,
     /// The last failure, kept over the last good snapshot.
     pub error: Option<String>,
-    /// Uploaded icons, aligned with the first [`MAX_BAR_CATALOG_ICONS`] entries.
-    icons: Vec<Option<Pixels>>,
 }
 
 impl BarCatalog {
-    /// Replace the catalog and upload its first icon window once on the UI thread.
+    /// Replace the catalog; icons resolve by id through the shared icon book.
     pub fn apply(&mut self, snapshot: CatalogSnapshot) {
         self.error = snapshot.unavailable.clone();
-        self.icons = snapshot
-            .entries
-            .iter()
-            .take(MAX_BAR_CATALOG_ICONS)
-            .map(|entry| entry.icon.as_ref().and_then(upload))
-            .collect();
         self.snapshot = snapshot;
     }
 
@@ -367,12 +344,6 @@ impl BarCatalog {
         self.error = Some(reason.clone());
         self.snapshot.unavailable = Some(reason);
         true
-    }
-
-    /// The uploaded icon for the entry at snapshot `index`.
-    #[must_use]
-    pub fn icon(&self, index: usize) -> Option<&Pixels> {
-        self.icons.get(index).and_then(Option::as_ref)
     }
 
     /// The entry at snapshot `index`.

@@ -775,3 +775,171 @@ fn scenes_cover_the_expected_registry_and_theme_variants() {
         );
     }
 }
+
+fn app_hit_ids(state: &HyperSearchSurface) -> Vec<AppId> {
+    state
+        .search_ui()
+        .snapshot
+        .iter()
+        .flat_map(|snapshot| snapshot.sections.iter())
+        .flat_map(|section| section.hits.iter())
+        .filter_map(|hit| match &hit.icon {
+            openotch_platform::search::IconRef::App(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn snapshot_apply_uploads_bounded_app_hit_icons_once_and_hide_clears_them() {
+    use std::sync::{Arc, Mutex};
+
+    use crate::taskbar::{AppIconBook, SharedAppIconBook};
+
+    let snapshot = fixture_snapshot(SearchScope::Global, "notes", FIXTURE_NOW_UNIX_SECS);
+    let hit_id = snapshot
+        .sections
+        .iter()
+        .flat_map(|section| &section.hits)
+        .find_map(|hit| match &hit.icon {
+            openotch_platform::search::IconRef::App(id) => Some(id.clone()),
+            _ => None,
+        })
+        .expect("global fixture app hit");
+    let other_id = AppId::new(r"c:\openotch\apps\blueprintstudio.exe");
+    let small = |fill: u8| {
+        openotch_platform::taskbar::IconImage::new(2, 2, vec![fill; 16]).expect("2 x 2 RGBA")
+    };
+    let mut book = AppIconBook::default();
+    assert!(book.set_catalog(vec![
+        (hit_id.clone(), small(4)),
+        (other_id.clone(), small(5)),
+    ]));
+    let shared: SharedAppIconBook = Arc::new(Mutex::new(book));
+    let channels = HyperSearchChannels {
+        icon_book: Some(shared),
+        ..HyperSearchChannels::default()
+    };
+    let ui = SearchUiState {
+        scope: SearchScope::Global,
+        ..SearchUiState::default()
+    };
+    let mut surface = surface_with(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        channels,
+    );
+    let mut tx = openotch_ui::rune::Tx::default();
+    assert!(surface.apply_event(
+        HyperSearchEvent::Search(SearchUiEvent::Snapshot(snapshot)),
+        &mut tx,
+    ));
+    assert!(
+        SearchSurface::app_icon(&surface, &hit_id).is_some(),
+        "the app hit resolves its uploaded icon"
+    );
+    assert!(
+        SearchSurface::app_icon(&surface, &other_id).is_none(),
+        "an app outside the snapshot stays lazy"
+    );
+    assert_eq!(
+        surface.ensure_hit_icons(),
+        0,
+        "one upload per AppId per surface"
+    );
+
+    let mut blueprint = fixture_snapshot(SearchScope::Global, "blueprint", FIXTURE_NOW_UNIX_SECS);
+    blueprint.request = QueryId(2);
+    blueprint.revision = Revision(2);
+    assert!(surface.apply_event(
+        HyperSearchEvent::Search(SearchUiEvent::Snapshot(blueprint)),
+        &mut tx,
+    ));
+    assert!(
+        SearchSurface::app_icon(&surface, &other_id).is_some(),
+        "the next snapshot uploads its app hit"
+    );
+    assert_eq!(surface.ensure_hit_icons(), 0);
+
+    surface.apply_event(HyperSearchEvent::Escape, &mut tx);
+    assert!(surface.machine.is_closed());
+    assert!(
+        SearchSurface::app_icon(&surface, &hit_id).is_none(),
+        "hiding the overlay clears its uploaded pixels"
+    );
+}
+
+#[test]
+fn scene_app_hits_prefill_fixture_icons() {
+    let scenes = HYPERSEARCH_SCENES;
+    let (_, build) = scenes
+        .iter()
+        .find(|(candidate, _)| *candidate == "hypersearch-results")
+        .expect("results scene is registered");
+    let mut state = HyperSearchSurface::default();
+    build(&mut state);
+    assert!(state.channels.icon_book.is_some());
+    let ids = app_hit_ids(&state);
+    assert!(
+        !ids.is_empty(),
+        "the notes scene contains at least one app hit"
+    );
+    for id in &ids {
+        assert!(
+            SearchSurface::app_icon(&state, id).is_some(),
+            "scene app hit {} resolves a prefilled fixture icon",
+            id.as_str()
+        );
+    }
+    for (name, build) in HYPERSEARCH_SCENES {
+        let mut state = HyperSearchSurface::default();
+        build(&mut state);
+        for id in app_hit_ids(&state) {
+            assert!(
+                SearchSurface::app_icon(&state, &id).is_some(),
+                "{name} app hit {} resolves a prefilled fixture icon",
+                id.as_str()
+            );
+        }
+    }
+}
+
+#[test]
+fn app_hit_action_pane_uses_the_shared_app_icon() {
+    use std::sync::{Arc, Mutex};
+
+    use openotch_platform::search::HitKind;
+    use openotch_platform::taskbar::IconImage;
+
+    use crate::taskbar::AppIconBook;
+
+    let mut ui = global_fixture("note");
+    let app_hit = ui
+        .hits()
+        .find(|hit| hit.kind == HitKind::App)
+        .cloned()
+        .expect("the note query matches an app");
+    let hit_id = match &app_hit.icon {
+        openotch_platform::search::IconRef::App(id) => id.clone(),
+        other => panic!("app hit icon must be App, got {other:?}"),
+    };
+    ui.selected = Some(app_hit.id.clone());
+    ui.pane = SearchPane::Actions;
+    ui.action_focus = Some(openotch_platform::search::SearchActionKind::Open);
+    let mut book = AppIconBook::default();
+    book.set_catalog(vec![(
+        hit_id.clone(),
+        IconImage::new(2, 2, vec![7u8; 16]).expect("2 x 2 RGBA"),
+    )]);
+    let channels = HyperSearchChannels {
+        icon_book: Some(Arc::new(Mutex::new(book))),
+        ..HyperSearchChannels::default()
+    };
+    let mut surface = surface_with(
+        HyperSearchState::open_fixture(ui, SearchPane::Actions),
+        channels,
+    );
+    assert_eq!(surface.ensure_hit_icons(), 1);
+    assert!(SearchSurface::app_icon(&surface, &hit_id).is_some());
+    let rt = runtime(surface);
+    assert!(rt.find("search-action-header").is_some());
+}

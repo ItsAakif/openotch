@@ -30,7 +30,7 @@ pub mod takeover;
 
 pub use catalog::{
     CatalogCommand, CatalogEntry, CatalogError, CatalogEvent, CatalogLauncher, CatalogService,
-    CatalogSnapshot, MAX_CATALOG, MAX_CATALOG_ICONS,
+    CatalogSnapshot, MAX_CATALOG,
 };
 pub use native::NativeTaskbar;
 pub use shell::{

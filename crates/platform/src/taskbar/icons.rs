@@ -1,8 +1,9 @@
-//! Program icon extraction at 192 px and the per-thread COM guard.
+//! Program icon extraction at 192 px and 64 px and the per-thread COM guard.
 //!
 //! Enumeration resolves an [`IconSource`] from the app identity. The Shell
-//! image factory renders that source at 192 spatial pixels, the dock's 96 pt
-//! hard peak at 200% (`96 DIP * 2`); the result is copied out of a 32-bit
+//! image factory renders that source at 192 spatial pixels for the running
+//! roster (the dock's 96 pt hard peak at 200%, `96 DIP * 2`) or at 64 spatial
+//! pixels for installed catalog entries; the result is copied out of a 32-bit
 //! top-down DIB into straight-alpha RGBA. Every call stays on the worker thread,
 //! and the in-memory/disk caches live beside this module.
 
@@ -28,11 +29,22 @@ use windows::core::HSTRING;
 
 use super::IconImage;
 
-/// The requested icon edge, in spatial pixels. 192 covers the 96 pt dock peak
-/// at 200% DPI.
+/// The requested roster icon edge, in spatial pixels. 192 covers the 96 pt
+/// dock peak at 200% DPI.
 pub const ICON_SIZE: u32 = 192;
+/// The requested catalog icon edge, in spatial pixels. Catalog entries are
+/// drawn in 24-44 pt slots, so 64 px covers 150% and keeps 160 icons bounded.
+pub const ICON_CATALOG_SIZE: u32 = 64;
 /// Guard against a malformed bitmap from a shell extension.
 const MAX_ICON_EDGE: i32 = 192;
+
+/// Bound a requested icon edge to the supported `1..=192` spatial pixels.
+fn bounded_icon_side(side: u32) -> Option<i32> {
+    if side == 0 || side > MAX_ICON_EDGE as u32 {
+        return None;
+    }
+    Some(side as i32)
+}
 
 /// A COINIT apartment held for the worker thread's lifetime.
 ///
@@ -107,11 +119,12 @@ impl IconSource {
     }
 }
 
-/// Render an icon source as straight-alpha RGBA at [`ICON_SIZE`].
+/// Render an icon source as straight-alpha RGBA at `side` spatial pixels.
 ///
-/// Returns `None` for a missing source or a Shell refusal; the view then draws
-/// a neutral glyph instead of an empty row.
-pub(crate) fn extract(source: &IconSource) -> Option<IconImage> {
+/// Returns `None` for a missing source, an out-of-range edge (zero or above
+/// [`ICON_SIZE`]) or a Shell refusal; the view then draws its neutral glyph.
+pub(crate) fn extract_sized(source: &IconSource, side: u32) -> Option<IconImage> {
+    let side = bounded_icon_side(side)?;
     let parsing_name = match source {
         IconSource::Path(path) => path.to_string_lossy().to_string(),
         IconSource::ParsingName(name) => name.clone(),
@@ -123,25 +136,11 @@ pub(crate) fn extract(source: &IconSource) -> Option<IconImage> {
     let factory: IShellItemImageFactory =
         unsafe { SHCreateItemFromParsingName(&hstring, None) }.ok()?;
     // SAFETY: the factory is live on this COM-initialised thread.
-    let bitmap = unsafe {
-        factory.GetImage(
-            SIZE {
-                cx: ICON_SIZE as i32,
-                cy: ICON_SIZE as i32,
-            },
-            SIIGBF_ICONONLY,
-        )
-    }
-    .ok()?;
-    let image = bitmap_to_rgba(bitmap);
+    let bitmap = unsafe { factory.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY) }.ok()?;
+    let image = bitmap_to_rgba_sized(bitmap, side);
     // SAFETY: the bitmap came from the factory and is not used afterwards.
     let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
     image
-}
-
-/// Copy an HBITMAP into straight-alpha RGBA, bounded to the app icon edge.
-fn bitmap_to_rgba(bitmap: HBITMAP) -> Option<IconImage> {
-    bitmap_to_rgba_sized(bitmap, MAX_ICON_EDGE)
 }
 
 /// Copy an HBITMAP into straight-alpha RGBA, clamped to `max_side` pixels.
@@ -232,5 +231,31 @@ pub(crate) fn free_shell_string(pointer: windows::core::PWSTR) {
         // SAFETY: `pointer` came from a Windows API that allocates with
         // CoTaskMemAlloc, and ownership is transferred exactly once here.
         unsafe { CoTaskMemFree(Some(pointer.0 as *const c_void)) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requested_icon_sides_are_bounded_to_the_extraction_edge() {
+        assert_eq!(bounded_icon_side(ICON_CATALOG_SIZE), Some(64));
+        assert_eq!(bounded_icon_side(ICON_SIZE), Some(192));
+        assert_eq!(bounded_icon_side(1), Some(1));
+        assert_eq!(bounded_icon_side(0), None);
+        assert_eq!(bounded_icon_side(ICON_SIZE + 1), None);
+        assert_eq!(bounded_icon_side(u32::MAX), None);
+    }
+
+    #[test]
+    fn missing_sources_and_invalid_sides_skip_the_shell() {
+        assert!(extract_sized(&IconSource::None, ICON_CATALOG_SIZE).is_none());
+        assert!(extract_sized(&IconSource::None, ICON_SIZE).is_none());
+        assert!(
+            extract_sized(&IconSource::Path(PathBuf::from(r"C:\missing\none.exe")), 0).is_none(),
+            "an invalid side never reaches the Shell image factory"
+        );
+        assert!(extract_sized(&IconSource::None, ICON_SIZE + 1).is_none());
     }
 }

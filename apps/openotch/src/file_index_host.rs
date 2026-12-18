@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn snapshot_events_feed_search_and_forward_status_once() {
         let (search_tx, search_rx) = mpsc::channel();
-        let feed = SearchFeed::new(search_tx);
+        let feed = SearchFeed::new(search_tx, Default::default());
         let latest = Mutex::new(IndexStatus::default());
         let seen: Arc<Mutex<Vec<IndexPhase>>> = Arc::new(Mutex::new(Vec::new()));
         let seen_sink = Arc::clone(&seen);
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn disabled_or_empty_snapshot_forwards_without_fake_files() {
         let (search_tx, search_rx) = mpsc::channel();
-        let feed = SearchFeed::new(search_tx);
+        let feed = SearchFeed::new(search_tx, Default::default());
         let latest = Mutex::new(IndexStatus {
             phase: IndexPhase::Idle,
             entries: 4,

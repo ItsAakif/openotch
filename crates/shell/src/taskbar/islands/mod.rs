@@ -406,10 +406,10 @@ pub(super) fn slot_icon(
     state: &BarState,
     island: &IslandTokens,
     bar: &BarTokens,
-    index: usize,
+    id: &AppId,
     foreground: bool,
 ) -> SlotIcon {
-    if state.apps.icon(index).is_some() {
+    if state.has_app_icon(id) {
         return SlotIcon::Artwork;
     }
     SlotIcon::Fallback(if foreground {

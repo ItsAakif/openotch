@@ -288,4 +288,6 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             };
         }
     }
+    state.sync_app_icons();
+    super::seed_search_fixture_icons(state);
 }

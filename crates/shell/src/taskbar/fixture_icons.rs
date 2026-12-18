@@ -9,6 +9,8 @@
 //! plain rounded rects, circles, segments and triangles, and none of them uses
 //! text or letters.
 
+use std::sync::OnceLock;
+
 use openotch_platform::taskbar::IconImage;
 
 /// The canvas edge of every painted fixture icon.
@@ -87,6 +89,13 @@ pub(super) enum FixtureIcon {
 impl FixtureIcon {
     /// Paint the mark into a new straight-alpha RGBA image.
     pub(super) fn art(self) -> IconImage {
+        // Existing marks keep their exact pixels; the shared cache below reuses
+        // them for deterministic search-fixture icons without repainting.
+        self.paint()
+    }
+
+    /// Paint the mark into a fresh straight-alpha RGBA image.
+    fn paint(self) -> IconImage {
         let mut canvas = Canvas::new(ICON_SIZE);
         let edge = ICON_SIZE as f32;
         let pad = edge * PADDING_FRACTION;
@@ -102,6 +111,33 @@ impl FixtureIcon {
         canvas.darken_bottom_edge(pad, extent);
         canvas.into_image()
     }
+}
+
+/// One deterministic painted mark for a search-fixture app id.
+///
+/// The mark is chosen by the first alphabetic letter of the app id's leaf, so
+/// the synthetic Aurora/Blueprint/Cobalt/Drift/Ember/Fjord apps each get a
+/// distinct mark. The marks are painted once per process so headless
+/// HyperSearch scenes can prefill an icon book without repainting 192 px images
+/// per scene.
+pub(crate) fn fixture_app_art(id: &str) -> IconImage {
+    const MARKS: [FixtureIcon; 6] = [
+        FixtureIcon::Extra(0),
+        FixtureIcon::Extra(1),
+        FixtureIcon::Extra(2),
+        FixtureIcon::Extra(3),
+        FixtureIcon::Extra(4),
+        FixtureIcon::Extra(5),
+    ];
+    static ARTS: OnceLock<[IconImage; 6]> = OnceLock::new();
+    let leaf = id.rsplit(['\\', '/']).next().unwrap_or(id);
+    let first = leaf
+        .bytes()
+        .find(u8::is_ascii_alphabetic)
+        .unwrap_or(b'a')
+        .to_ascii_lowercase();
+    let index = usize::from(first.saturating_sub(b'a')) % MARKS.len();
+    ARTS.get_or_init(|| MARKS.map(FixtureIcon::paint))[index].clone()
 }
 
 /// A small straight-alpha painting surface.
@@ -602,6 +638,28 @@ mod tests {
                 alpha(&image, edge + 2, 96) > 200,
                 "{mark:?} plate starts inside the padding"
             );
+        }
+    }
+
+    #[test]
+    fn search_fixture_app_ids_get_distinct_marks() {
+        let ids = [
+            r"c:\openotch\apps\auroranotes.exe",
+            r"c:\openotch\apps\blueprintstudio.exe",
+            r"shell:appsfolder\openotch.synthetic.cobaltmail!app",
+            r"c:\openotch\shortcuts\drift music.lnk",
+            r"c:\openotch\apps\embercalculator.exe",
+            r"c:\openotch\apps\fjordreader.exe",
+        ];
+        let arts: Vec<IconImage> = ids.iter().map(|id| fixture_app_art(id)).collect();
+        for left in 0..arts.len() {
+            for right in (left + 1)..arts.len() {
+                assert_ne!(
+                    arts[left], arts[right],
+                    "{} and {} share a fixture mark",
+                    ids[left], ids[right]
+                );
+            }
         }
     }
 }

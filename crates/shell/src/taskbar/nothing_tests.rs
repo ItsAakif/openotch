@@ -196,7 +196,8 @@ fn nothing_start_mark_is_a_3x3_dot_grid_in_a_17_pt_box() {
 
 #[test]
 fn nothing_artwork_is_26_and_the_fallback_is_the_20_folder_not_a_monogram() {
-    let state = nothing_state(960.0, 540.0);
+    let mut state = nothing_state(960.0, 540.0);
+    state.sync_app_icons();
     let missing = state
         .apps
         .snapshot

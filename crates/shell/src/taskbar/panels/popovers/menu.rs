@@ -62,7 +62,6 @@ pub(crate) fn jump_menu(
                 .items_center()
                 .child(super::super::super::view::program_icon_sized(
                     state,
-                    index,
                     app,
                     bar,
                     menu.header_icon,

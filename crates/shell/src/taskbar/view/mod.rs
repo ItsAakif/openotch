@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use openotch_platform::taskbar::AppEntry;
+use openotch_platform::taskbar::{AppEntry, AppId};
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
@@ -476,38 +476,43 @@ pub(super) fn app_label(entry: &AppEntry) -> String {
 }
 
 /// One program icon at the theme's own measured size.
-pub(super) fn program_icon(
-    state: &BarState,
-    index: usize,
-    entry: &AppEntry,
-    bar: &BarTokens,
-) -> El {
-    program_icon_sized(state, index, entry, bar, bar.icon_size)
+pub(super) fn program_icon(state: &BarState, entry: &AppEntry, bar: &BarTokens) -> El {
+    program_icon_sized(state, entry, bar, bar.icon_size)
 }
 
-/// One program icon at an explicit edge.
+/// One program icon at an explicit edge, resolved by the entry's app id.
 ///
-/// The 192 px extracted artwork is fitted into the requested slot with its
+/// The unified icon book's artwork is fitted into the requested slot with its
 /// original colours: a real app icon is never tinted or monochromed, because
 /// that reads as a placeholder. Nothing routes to the untainted helper so its
 /// missing-icon fallback is the 20 pt folder glyph; every other theme keeps its
 /// measured fallback and ink.
 pub(super) fn program_icon_sized(
     state: &BarState,
-    index: usize,
     entry: &AppEntry,
     bar: &BarTokens,
     size: f32,
 ) -> El {
+    program_icon_by_id(state, &entry.id, entry.foreground, bar, size)
+}
+
+/// One program icon for an app id, including catalog-only Start rows.
+pub(super) fn program_icon_by_id(
+    state: &BarState,
+    id: &AppId,
+    foreground: bool,
+    bar: &BarTokens,
+    size: f32,
+) -> El {
     if state.theme == Theme::Nthing {
-        return program_icon_untainted(state, index, bar, size);
+        return program_icon_untainted(state, id, bar, size);
     }
     let frame = el().size(size, size).center();
-    if let Some(pixels) = state.apps.icon(index) {
+    if let Some(pixels) = state.app_icon(id) {
         return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     }
     let (glyph, ink) = match state.theme {
-        Theme::Material if entry.foreground => (&icons_material::FOLDER, bar.on_accent),
+        Theme::Material if foreground => (&icons_material::FOLDER, bar.on_accent),
         Theme::Ios => (&icons_ios::GRID_ICON, bar.text_secondary),
         // Nothing returned above; the arm keeps the match exhaustive without a
         // panic in production.
@@ -523,12 +528,12 @@ pub(super) fn program_icon_sized(
 /// in secondary ink, never a letter monogram plate.
 pub(super) fn program_icon_untainted(
     state: &BarState,
-    index: usize,
+    id: &AppId,
     bar: &BarTokens,
     size: f32,
 ) -> El {
     let frame = el().size(size, size).center();
-    if let Some(pixels) = state.apps.icon(index) {
+    if let Some(pixels) = state.app_icon(id) {
         return frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     }
     if state.theme == Theme::Nthing {
@@ -1091,7 +1096,7 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
     let (visible, overflow) = app_plan(state);
     for index in visible {
         if let Some(entry) = entry(state, index) {
-            let target = app_target(state, index, entry, bar);
+            let target = app_target(state, entry, bar);
             strip = strip.child(app_button(state, index, entry, bar, target));
         }
     }
@@ -1109,7 +1114,7 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
 /// a white-5% hover, white-9% press and a red state mark (4 pt dot while
 /// running, 12 x 4 capsule while foreground). Haze draws its own island
 /// slots instead of this legacy target.
-pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
+pub(super) fn app_target(state: &BarState, entry: &AppEntry, bar: &BarTokens) -> El {
     let width = bar.tile_size;
     let height = bar.button_height;
     let mut target = el().size(width, height).center().radius(bar.tile_radius);
@@ -1127,7 +1132,7 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
         }
         _ => {}
     }
-    target = target.child(program_icon(state, index, entry, bar));
+    target = target.child(program_icon(state, entry, bar));
     match state.theme {
         Theme::Ios => {
             if entry.running || entry.foreground {
@@ -1237,7 +1242,7 @@ pub(super) fn overflow_flyout(state: &BarState, bar: &BarTokens) -> Option<El> {
             let Some(entry) = entry(state, index) else {
                 continue;
             };
-            let target = app_target(state, index, entry, bar);
+            let target = app_target(state, entry, bar);
             line = line.child(app_button(state, index, entry, bar, target));
         }
         rows = rows.child(line);

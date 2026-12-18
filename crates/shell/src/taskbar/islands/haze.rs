@@ -234,9 +234,9 @@ pub(super) fn slot(
     } else {
         tokens::TRANSPARENT
     };
-    let glyph = match super::slot_icon(state, island, bar, index, foreground) {
+    let glyph = match super::slot_icon(state, island, bar, &app.id, foreground) {
         super::SlotIcon::Artwork => {
-            super::super::view::program_icon_untainted(state, index, bar, island.icon)
+            super::super::view::program_icon_untainted(state, &app.id, bar, island.icon)
         }
         super::SlotIcon::Fallback(ink) => neutral_glyph(island.icon, ink),
     };

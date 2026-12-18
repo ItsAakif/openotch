@@ -443,7 +443,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     } else {
         for index in plan.visible {
             if let Some(app) = entry(state, index) {
-                let target = app_target(state, index, app, bar);
+                let target = app_target(state, app, bar);
                 let app_id = app.id.clone();
                 let button = app_button(state, index, app, bar, target).on_secondary_press(
                     move |s: &mut BarState, press, _tx| {
