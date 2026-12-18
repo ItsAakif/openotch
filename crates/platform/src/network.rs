@@ -14,13 +14,46 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
-    IF_TYPE_ETHERNET_CSMACD, IP_ADAPTER_ADDRESSES_LH,
+    GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+    GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, GetIfEntry2, IF_TYPE_ETHERNET_CSMACD,
+    IP_ADAPTER_ADDRESSES_LH, MIB_IF_ROW2,
 };
-use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusUp, NET_LUID_LH};
 
 /// Longest adapter display name kept from the OS, in characters.
 const MAX_ADAPTER_NAME_CHARS: usize = 64;
+/// Longest adapter description kept from the OS, in characters.
+const MAX_ADAPTER_DESCRIPTION_CHARS: usize = 128;
+/// Case-insensitive markers that identify a virtual adapter description.
+const VIRTUAL_ADAPTER_MARKERS: &[&str] = &[
+    "hyper-v",
+    "vethernet",
+    "virtual",
+    "vmware",
+    "virtualbox",
+    "vbox",
+    "tap-windows",
+    "tap-win32",
+    "openvpn",
+    "wintun",
+    "wireguard",
+    "npcap",
+    "loopback",
+    "pseudo",
+    "docker",
+    "hamachi",
+    "zerotier",
+    "tailscale",
+    "vpn",
+    "bluetooth",
+    "wi-fi direct",
+];
+/// `MIB_IF_ROW2.InterfaceAndOperStatusFlags` bit 0 is `HardwareInterface`.
+///
+/// The Windows SDK (`netioapi.h`) declares `BOOLEAN HardwareInterface : 1`
+/// as the first bit of the flag byte; `windows-sys` exposes that byte as
+/// `_bitfield`.
+const MIB_IF_ROW2_HARDWARE_INTERFACE: u8 = 1 << 0;
 /// Address-family value meaning "every family" (`AF_UNSPEC`).
 const AF_UNSPEC_FAMILY: u32 = 0;
 /// The sizing call and up to this many retries cover a growing adapter list.
@@ -211,12 +244,26 @@ struct AdapterInfo {
     up: bool,
     /// The raw friendly name reported by Windows.
     name: String,
+    /// The raw driver description reported by Windows.
+    description: String,
+    /// Whether Windows marks the adapter as a hardware interface.
+    hardware_interface: bool,
+    /// Whether Windows reports at least one gateway address for the adapter.
+    has_gateway: bool,
 }
 
 /// Choose the Ethernet state from the reported adapter summaries.
 fn summarize_adapters(adapters: &[AdapterInfo]) -> NetworkSnapshot {
     for adapter in adapters {
-        if adapter.kind != IF_TYPE_ETHERNET_CSMACD || !adapter.up {
+        if adapter.kind != IF_TYPE_ETHERNET_CSMACD
+            || !adapter.up
+            || !adapter.hardware_interface
+            || !adapter.has_gateway
+        {
+            continue;
+        }
+        let description = sanitize_description(&adapter.description);
+        if is_virtual_description(&description) {
             continue;
         }
         let name = sanitize_name(&adapter.name);
@@ -232,17 +279,38 @@ fn summarize_adapters(adapters: &[AdapterInfo]) -> NetworkSnapshot {
 
 /// Keep a bounded, control-free adapter name for display.
 fn sanitize_name(raw: &str) -> String {
+    sanitize_text(raw, MAX_ADAPTER_NAME_CHARS)
+}
+
+/// Keep a bounded, control-free adapter description for matching.
+fn sanitize_description(raw: &str) -> String {
+    sanitize_text(raw, MAX_ADAPTER_DESCRIPTION_CHARS)
+}
+
+/// Keep the control-free prefix of an OS adapter string up to `max_chars`.
+fn sanitize_text(raw: &str, max_chars: usize) -> String {
     raw.chars()
         .filter(|ch| !ch.is_control())
-        .take(MAX_ADAPTER_NAME_CHARS)
+        .take(max_chars)
         .collect::<String>()
         .trim()
         .to_owned()
 }
 
+/// Whether an adapter description names a virtual, tunnel or loopback device.
+fn is_virtual_description(description: &str) -> bool {
+    let lower = description.to_ascii_lowercase();
+    VIRTUAL_ADAPTER_MARKERS
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
+
 /// Read the machine's Ethernet adapters through `GetAdaptersAddresses`.
 fn read_ethernet() -> Result<NetworkSnapshot, String> {
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let flags = GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_INCLUDE_GATEWAYS;
     let mut size: u32 = 0;
     // SAFETY: the sizing call passes a null buffer with a valid size pointer;
     // `GetAdaptersAddresses` writes only the required byte count.
@@ -280,11 +348,13 @@ fn read_ethernet() -> Result<NetworkSnapshot, String> {
                 // of nodes inside `buffer`; each node stays alive because
                 // `buffer` is not mutated until the list is consumed.
                 let node = unsafe { &*current };
-                let name = friendly_name(node.FriendlyName);
                 adapters.push(AdapterInfo {
                     kind: node.IfType,
                     up: node.OperStatus == IfOperStatusUp,
-                    name,
+                    name: wide_string(node.FriendlyName),
+                    description: wide_string(node.Description),
+                    hardware_interface: is_hardware_interface(node.Luid),
+                    has_gateway: !node.FirstGatewayAddress.is_null(),
                 });
                 current = node.Next;
             }
@@ -299,15 +369,33 @@ fn read_ethernet() -> Result<NetworkSnapshot, String> {
     ))
 }
 
-/// Decode one null-terminated `FriendlyName` pointer, or return an empty name.
-fn friendly_name(pointer: *const u16) -> String {
+/// Decode one null-terminated UTF-16 OS string, or return an empty string.
+fn wide_string(pointer: *const u16) -> String {
     if pointer.is_null() {
         return String::new();
     }
-    // SAFETY: `FriendlyName` is a null-terminated UTF-16 string owned by the
+    // SAFETY: the pointer is a null-terminated UTF-16 string owned by the
     // adapter node and valid until the adapter buffer is dropped.
-    let name = unsafe { windows::core::PWSTR(pointer.cast_mut()).to_string() };
-    name.unwrap_or_default()
+    let text = unsafe { windows::core::PWSTR(pointer.cast_mut()).to_string() };
+    text.unwrap_or_default()
+}
+
+/// Whether `GetIfEntry2` reports the adapter behind `luid` as hardware.
+///
+/// `GetAdaptersAddresses` does not expose `HardwareInterface` on the adapter
+/// node in this binding, so the flag is read from `MIB_IF_ROW2` for the same
+/// interface. A failed lookup reports `false` so the adapter stays honestly
+/// not connected.
+fn is_hardware_interface(luid: NET_LUID_LH) -> bool {
+    let mut row = MIB_IF_ROW2 {
+        InterfaceLuid: luid,
+        ..MIB_IF_ROW2::default()
+    };
+    // SAFETY: `row` is a valid, writable `MIB_IF_ROW2` initialized with the
+    // adapter LUID; `GetIfEntry2` writes only into it and returns a Win32 code.
+    let result = unsafe { GetIfEntry2(&mut row) };
+    result == ERROR_SUCCESS
+        && (row.InterfaceAndOperStatusFlags._bitfield & MIB_IF_ROW2_HARDWARE_INTERFACE) != 0
 }
 
 /// Map a Win32 adapter error code to a user-facing reason sentence.
@@ -358,21 +446,30 @@ mod tests {
         (command_tx, snapshot_rx, handle)
     }
 
+    fn physical(name: &str, description: &str) -> AdapterInfo {
+        AdapterInfo {
+            kind: IF_TYPE_ETHERNET_CSMACD,
+            up: true,
+            name: String::from(name),
+            description: String::from(description),
+            hardware_interface: true,
+            has_gateway: true,
+        }
+    }
+
     #[test]
     fn fake_backend_reports_connected_not_connected_and_unavailable() {
         assert_eq!(
-            summarize_adapters(&[AdapterInfo {
-                kind: IF_TYPE_ETHERNET_CSMACD,
-                up: true,
-                name: String::from("  Ethernet 2 \u{0007}"),
-            }]),
+            summarize_adapters(&[physical(
+                "  Ethernet 2 \u{0007}",
+                "Intel(R) Ethernet Connection"
+            )]),
             NetworkSnapshot::connected("Ethernet 2")
         );
         assert_eq!(
             summarize_adapters(&[AdapterInfo {
-                kind: IF_TYPE_ETHERNET_CSMACD,
                 up: false,
-                name: String::from("Ethernet"),
+                ..physical("Ethernet", "Intel(R) Ethernet Connection")
             }]),
             NetworkSnapshot::not_connected()
         );
@@ -382,16 +479,94 @@ mod tests {
             "a machine with no Ethernet adapter is not connected, not unavailable"
         );
         assert_eq!(
-            summarize_adapters(&[AdapterInfo {
-                kind: IF_TYPE_ETHERNET_CSMACD,
-                up: true,
-                name: String::from("   "),
-            }]),
+            summarize_adapters(&[physical("   ", "Realtek PCIe GbE Family Controller")]),
             NetworkSnapshot::connected(FALLBACK_ADAPTER_NAME)
         );
         assert_eq!(
             sanitize_name(&format!("{}\u{0001}", "a".repeat(80))).len(),
             MAX_ADAPTER_NAME_CHARS
+        );
+        assert_eq!(
+            sanitize_description(&format!("{}\u{0001}", "d".repeat(200))).len(),
+            MAX_ADAPTER_DESCRIPTION_CHARS
+        );
+    }
+
+    #[test]
+    fn physical_ethernet_requires_up_hardware_and_gateway() {
+        let pcie = "Intel(R) I219-V Ethernet";
+        assert_eq!(
+            summarize_adapters(&[physical("Ethernet", pcie)]),
+            NetworkSnapshot::connected("Ethernet")
+        );
+        assert_eq!(
+            summarize_adapters(&[AdapterInfo {
+                has_gateway: false,
+                ..physical("Ethernet", pcie)
+            }]),
+            NetworkSnapshot::not_connected(),
+            "a physical adapter without a gateway is not connected"
+        );
+        assert_eq!(
+            summarize_adapters(&[AdapterInfo {
+                up: false,
+                ..physical("Ethernet", pcie)
+            }]),
+            NetworkSnapshot::not_connected(),
+            "a down physical adapter is not connected"
+        );
+        assert_eq!(
+            summarize_adapters(&[AdapterInfo {
+                hardware_interface: false,
+                ..physical("Ethernet", pcie)
+            }]),
+            NetworkSnapshot::not_connected(),
+            "a non-hardware adapter is not connected"
+        );
+    }
+
+    #[test]
+    fn virtual_adapters_never_report_connected() {
+        for description in [
+            "Hyper-V Virtual Ethernet Adapter",
+            "vEthernet (Default Switch)",
+            "TAP-Windows Adapter V9",
+            "TAP-Win32 Adapter V9",
+            "OpenVPN Wintun",
+            "WireGuard Tunnel",
+            "WAN Miniport (VPN)",
+            "VirtualBox Host-Only Ethernet Adapter",
+            "VBoxNetAdp Ethernet Adapter",
+            "VMware Virtual Ethernet Adapter for VMnet8",
+            "Npcap Loopback Adapter",
+            "Microsoft Loopback Adapter",
+            "Docker Desktop Virtual Switch",
+            "Bluetooth Device (Personal Area Network)",
+            "Microsoft Wi-Fi Direct Virtual Adapter",
+            "Tailscale Tunnel",
+        ] {
+            assert_eq!(
+                summarize_adapters(&[physical("Ethernet", description)]),
+                NetworkSnapshot::not_connected(),
+                "{description} is virtual and must not report Connected"
+            );
+        }
+    }
+
+    #[test]
+    fn virtual_adapters_are_skipped_for_the_first_physical_adapter() {
+        let adapters = [
+            physical(
+                "vEthernet (Default Switch)",
+                "Hyper-V Virtual Ethernet Adapter",
+            ),
+            physical("Ethernet 2", "Intel(R) I219-V Ethernet"),
+            physical("Ethernet 3", "Realtek PCIe GbE Family Controller"),
+        ];
+        assert_eq!(
+            summarize_adapters(&adapters),
+            NetworkSnapshot::connected("Ethernet 2"),
+            "the first accepted physical adapter reports Connected"
         );
     }
 
