@@ -1772,7 +1772,7 @@ mod tests {
         assert!(denied.tray.notifications.reason.is_some());
 
         let overflow = build("taskbar-nothing-overflow");
-        assert_eq!(overflow.apps.snapshot.apps.len(), 12);
+        assert_eq!(overflow.apps.snapshot.apps.len(), 13);
         assert!(matches!(overflow.flyout, FlyoutState::Overflow { .. }));
         assert!(matches!(
             overflow.flyout.anchor(),

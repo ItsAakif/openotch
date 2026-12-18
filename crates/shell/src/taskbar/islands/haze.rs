@@ -20,7 +20,7 @@ use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
-use super::super::view::compact_date;
+use super::super::view::{apply_clock_align, compact_date};
 use super::{PlatePress, open_panel, open_search};
 
 /// One Haze sheet island plate at a display-local rectangle.
@@ -265,7 +265,7 @@ fn neutral_glyph(size: f32, ink: Color) -> El {
 /// The right plate's status run, bell and two-line clock.
 ///
 /// The full-width primary plate carries Wi-Fi, Bluetooth, volume, battery and
-/// the bell on a 4 pt gap, then the 100 pt clock on the 8 pt plate gap, with no
+/// the bell on a 4 pt gap, then the 84 pt clock on the 8 pt plate gap, with no
 /// divider. A narrow or secondary plate keeps only the bell and the clock.
 pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let mut status = row().gap(island.tray_gap).items_center();
@@ -281,7 +281,6 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
     row()
         .gap(island.space)
         .items_center()
-        .justify_end()
         .child(status)
         .child(clock(state, bar, island, rect))
 }
@@ -442,10 +441,11 @@ pub(super) fn overflow(bar: &BarTokens) -> El {
     icon(&icons_haze::MORE, tokens::HAZE_ISLAND_TRAY_GLYPH).color(bar.text_secondary)
 }
 
-/// The two-line clock: 14 pt mono time over the 11 pt date in a 100 x 40 block.
+/// The two-line clock: 14 pt mono time over the 11 pt date in an 84 x 40
+/// content-fit block.
 fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
-    col()
+    let column = col()
         .w(island.clock_width)
         .h(tokens::HAZE_ISLAND_TRAY_HEIGHT)
         .key("island-clock")
@@ -456,7 +456,7 @@ fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -
             tokens::TRANSPARENT
         })
         .justify_center()
-        .items_end()
+        .gap(bar.clock_line_gap)
         .hit()
         .role("button")
         .label_static("Open calendar")
@@ -481,5 +481,6 @@ fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -
                 .font(island.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
-        )
+        );
+    apply_clock_align(column, bar)
 }

@@ -22,7 +22,7 @@ use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
-use super::super::view::compact_date;
+use super::super::view::{apply_clock_align, compact_date};
 use super::{PlatePress, open_panel, open_search};
 
 /// One flat tonal island plate at a display-local rectangle.
@@ -273,7 +273,6 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
     row()
         .gap(island.space)
         .items_center()
-        .justify_end()
         .child(status)
         .child(clock(state, bar, island, rect))
 }
@@ -422,11 +421,11 @@ pub(super) fn overflow(bar: &BarTokens) -> El {
     icon(&icons_material::MORE, tokens::M3E_ICON).color(bar.text_secondary)
 }
 
-/// The two-line clock: label-large time over a label-medium date, right
-/// aligned, in a 120 x 48 block. It opens the calendar panel.
+/// The two-line clock: label-large time over a label-medium date in an 84 x 48
+/// content-fit block. It opens the calendar panel.
 pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
-    col()
+    let column = col()
         .w(island.clock_width)
         .h(tokens::M3E_FIELD_HEIGHT)
         .key("island-clock")
@@ -437,7 +436,7 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
             tokens::TRANSPARENT
         })
         .justify_center()
-        .items_end()
+        .gap(bar.clock_line_gap)
         .hit()
         .role("button")
         .label_static("Open calendar")
@@ -459,5 +458,6 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
                 .font(island.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
-        )
+        );
+    apply_clock_align(column, bar)
 }

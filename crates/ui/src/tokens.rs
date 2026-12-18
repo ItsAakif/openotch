@@ -1600,8 +1600,8 @@ pub const HAZE_ISLAND_ICON: f32 = 26.0;
 pub const HAZE_ISLAND_DOT: f32 = 3.0;
 /// Bottom inset of the Haze running-state dot inside its slot: 4 pt.
 pub const HAZE_ISLAND_DOT_INSET: f32 = 4.0;
-/// Width of the Haze tray clock block: 100 pt.
-pub const HAZE_ISLAND_CLOCK_WIDTH: f32 = 100.0;
+/// Width of the Haze tray clock block: 84 pt.
+pub const HAZE_ISLAND_CLOCK_WIDTH: f32 = 84.0;
 /// Width of one Haze tray target: 32 pt.
 pub const HAZE_ISLAND_TRAY_TARGET: f32 = 32.0;
 /// Height of one Haze tray target and its clock block: 40 pt.
@@ -1614,10 +1614,15 @@ pub const HAZE_ISLAND_TRAY_GLYPH: f32 = 20.0;
 pub const HAZE_ISLAND_LEFT_WIDTH: f32 = 282.0;
 /// Width of the Haze left plate once the search field is dropped: 56 pt.
 pub const HAZE_ISLAND_LEFT_NARROW: f32 = 56.0;
-/// Width of the Haze right tray/clock plate on the primary display: 300 pt.
-pub const HAZE_ISLAND_RIGHT_WIDTH: f32 = 300.0;
-/// Width of the Haze right plate on a secondary display: 156 pt.
-pub const HAZE_ISLAND_RIGHT_SECONDARY_WIDTH: f32 = 156.0;
+/// Width of the Haze right tray/clock plate on the primary display: 284 pt.
+///
+/// Pad, five 32 pt tray targets on 4 pt gaps, the 8 pt plate gap and the
+/// 84 pt content-fit clock column.
+pub const HAZE_ISLAND_RIGHT_WIDTH: f32 = 284.0;
+/// Width of the Haze right plate on a secondary display: 140 pt.
+///
+/// Pad, the bell, the 8 pt plate gap and the 84 pt content-fit clock column.
+pub const HAZE_ISLAND_RIGHT_SECONDARY_WIDTH: f32 = 140.0;
 /// Narrowest Haze middle app plate: 120 pt.
 pub const HAZE_ISLAND_MIDDLE_MIN: f32 = 120.0;
 /// Widest Haze middle app plate before the roster overflows: 560 pt.
@@ -2184,8 +2189,8 @@ pub const NOTHING_TRAY_GLYPH: f32 = 20.0;
 pub const NOTHING_TRAY_GAP: f32 = 2.0;
 /// Gap between the tray targets, the clock and the show-desktop sliver: 8 DIP.
 pub const NOTHING_TRAY_SECTION_GAP: f32 = 8.0;
-/// Width of the Nothing tray clock column: 96 DIP.
-pub const NOTHING_CLOCK_WIDTH: f32 = 96.0;
+/// Width of the Nothing tray clock column: 84 DIP.
+pub const NOTHING_CLOCK_WIDTH: f32 = 84.0;
 /// Diameter of the Nothing unread notification dot: 4 DIP.
 pub const NOTHING_UNREAD_DOT: f32 = 4.0;
 /// Inset of the Nothing unread dot from the bell target corner: 3 DIP.
@@ -2429,6 +2434,8 @@ pub const BAR_GAP: f32 = 8.0;
 pub const BAR_ITEM_GAP: f32 = 4.0;
 /// Vertical gap between an app tile and its name or underline.
 pub const BAR_LABEL_GAP: f32 = 2.0;
+/// Vertical gap between the clock time and date lines: 0 pt.
+pub const BAR_CLOCK_LINE_GAP: f32 = 0.0;
 /// Hairline divider width between Haze segments.
 pub const BAR_DIVIDER_WIDTH: f32 = 1.0;
 /// Running-state dot diameter.
@@ -2780,18 +2787,18 @@ pub const BAR_ISLAND_TILE: f32 = 40.0;
 pub const BAR_ISLAND_ICON: f32 = 28.0;
 /// App tile corner radius.
 pub const BAR_ISLAND_TILE_RADIUS: f32 = 10.0;
-/// Resting width of the left island.
-///
-/// The left and right plates share one width so the display-centred app island
-/// keeps even gaps on both sides.
+/// Resting width of the left island: pad, Start and the search field.
 pub const BAR_ISLAND_LEFT_WIDTH: f32 = 292.0;
 /// Search field width inside the left island.
 pub const BAR_ISLAND_SEARCH_WIDTH: f32 = 230.0;
 /// Resting width of the right island on the primary display.
-pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 292.0;
+///
+/// Pad, five 20 pt tray targets on 12 pt gaps, the separator and the 96 pt
+/// content-fit clock column, keeping the measured 3 pt slack on the 4 pt grid.
+pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 288.0;
 /// Resting width of the right island on a secondary display, where the status
 /// symbols are absent and only the bell, separator and clock remain.
-pub const BAR_ISLAND_SECONDARY_RIGHT_WIDTH: f32 = 168.0;
+pub const BAR_ISLAND_SECONDARY_RIGHT_WIDTH: f32 = 164.0;
 /// Smallest middle island, used by the empty roster.
 pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
 /// Widest middle island before the overflow button takes over.
@@ -3270,8 +3277,10 @@ pub const BAR_PREVIEW_ROW_HEIGHT: f32 = 40.0;
 pub const BAR_PREVIEW_CARET: f32 = 10.0;
 /// The preview header's app name: 12 pt at 600 weight.
 pub const BAR_PREVIEW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
-/// Clock column width inside the right island.
-pub const BAR_ISLAND_CLOCK_WIDTH: f32 = 100.0;
+/// Clock column width inside the right island: 96 pt.
+///
+/// Fits the widest 20 pt mono time line, "10:38 PM", at 96 pt measured width.
+pub const BAR_ISLAND_CLOCK_WIDTH: f32 = 96.0;
 /// Width of the app jump menu.
 pub const BAR_JUMP_WIDTH: f32 = 220.0;
 /// Height of the jump menu's app header row.
@@ -3408,9 +3417,14 @@ pub const M3E_ISLAND_LEFT_WIDTH: f32 = 300.0;
 /// Width of the left plate when the display drops its search field: Start only.
 pub const M3E_ISLAND_LEFT_NARROW: f32 = 112.0;
 /// Width of the right tray/clock plate on the primary display.
-pub const M3E_ISLAND_RIGHT_WIDTH: f32 = 312.0;
+///
+/// Pad, four 40 pt tray targets on 4 pt gaps, the 12 pt plate gap and the
+/// 84 pt content-fit clock column.
+pub const M3E_ISLAND_RIGHT_WIDTH: f32 = 276.0;
 /// Width of the right plate on a secondary display: bell plus clock only.
-pub const M3E_ISLAND_RIGHT_SECONDARY: f32 = 180.0;
+///
+/// Pad, the 40 pt bell, the 12 pt plate gap and the 84 pt clock column.
+pub const M3E_ISLAND_RIGHT_SECONDARY: f32 = 144.0;
 /// Display width at which the full three-plate layout fits.
 ///
 /// The full left plate, the full right plate, both 12 pt gaps and the narrowest
@@ -3424,7 +3438,7 @@ pub const M3E_ISLAND_FULL_DISPLAY: f32 =
 /// The narrow left plate, the secondary right plate, both 12 pt gaps and the
 /// narrowest middle plate. Between this and [`M3E_ISLAND_FULL_DISPLAY`] the
 /// narrow plates keep the middle; below it the middle is dropped and the two
-/// side plates fit with one gap (320 pt exactly).
+/// side plates fit with one gap (352 pt exactly).
 pub const M3E_ISLAND_NARROW_DISPLAY: f32 =
     M3E_ISLAND_LEFT_NARROW + M3E_ISLAND_RIGHT_SECONDARY + M3E_ISLAND_SPACE * 2.0 + M3E_MIDDLE_MIN;
 /// A square icon target: the Start button.
@@ -3458,7 +3472,7 @@ pub const M3E_APP_CAPACITY: usize = 9;
 /// The tray target: a 40 pt square hit box around a 24 pt glyph.
 pub const M3E_TRAY_TARGET: f32 = 40.0;
 /// The clock block width.
-pub const M3E_CLOCK_WIDTH: f32 = 120.0;
+pub const M3E_CLOCK_WIDTH: f32 = 84.0;
 /// The strip reserved under the primary display for the islands: 56 + 8.
 pub const M3E_ISLAND_RESERVE: f32 = M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN;
 
@@ -4550,6 +4564,22 @@ mod tests {
     }
 
     #[test]
+    fn clock_tokens_are_content_fit_across_themes() {
+        assert_eq!(BAR_CLOCK_LINE_GAP, 0.0);
+        assert_eq!(BAR_CLOCK_WIDTH, 92.0, "the legacy bar keeps its width");
+        assert_eq!(BAR_ISLAND_CLOCK_WIDTH, 96.0);
+        assert_eq!(M3E_CLOCK_WIDTH, 84.0);
+        assert_eq!(HAZE_ISLAND_CLOCK_WIDTH, 84.0);
+        assert_eq!(NOTHING_CLOCK_WIDTH, 84.0);
+        assert_eq!(BAR_ISLAND_RIGHT_WIDTH, 288.0);
+        assert_eq!(BAR_ISLAND_SECONDARY_RIGHT_WIDTH, 164.0);
+        assert_eq!(M3E_ISLAND_RIGHT_WIDTH, 276.0);
+        assert_eq!(M3E_ISLAND_RIGHT_SECONDARY, 144.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_WIDTH, 284.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_SECONDARY_WIDTH, 140.0);
+    }
+
+    #[test]
     fn nothing_tokens_match_the_design() {
         assert_eq!(NOTHING_PLATE, 40.0);
         assert_eq!(NOTHING_PLATE_RADIUS, 20.0);
@@ -4573,7 +4603,7 @@ mod tests {
         assert_eq!(NOTHING_TRAY_GLYPH, 20.0);
         assert_eq!(NOTHING_TRAY_GAP, 2.0);
         assert_eq!(NOTHING_TRAY_SECTION_GAP, 8.0);
-        assert_eq!(NOTHING_CLOCK_WIDTH, 96.0);
+        assert_eq!(NOTHING_CLOCK_WIDTH, 84.0);
         assert_eq!(NOTHING_BAR_CLOCK_TEXT.size, 20.0);
         assert_eq!(
             NOTHING_BAR_CLOCK_TEXT.family,
@@ -4728,15 +4758,15 @@ mod tests {
         assert_eq!(HAZE_ISLAND_ICON, 26.0);
         assert_eq!(HAZE_ISLAND_DOT, 3.0);
         assert_eq!(HAZE_ISLAND_DOT_INSET, 4.0);
-        assert_eq!(HAZE_ISLAND_CLOCK_WIDTH, 100.0);
+        assert_eq!(HAZE_ISLAND_CLOCK_WIDTH, 84.0);
         assert_eq!(HAZE_ISLAND_TRAY_TARGET, 32.0);
         assert_eq!(HAZE_ISLAND_TRAY_HEIGHT, 40.0);
         assert_eq!(HAZE_ISLAND_TRAY_GAP, 4.0);
         assert_eq!(HAZE_ISLAND_TRAY_GLYPH, 20.0);
         assert_eq!(HAZE_ISLAND_LEFT_WIDTH, 282.0);
         assert_eq!(HAZE_ISLAND_LEFT_NARROW, 56.0);
-        assert_eq!(HAZE_ISLAND_RIGHT_WIDTH, 300.0);
-        assert_eq!(HAZE_ISLAND_RIGHT_SECONDARY_WIDTH, 156.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_WIDTH, 284.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_SECONDARY_WIDTH, 140.0);
         assert_eq!(HAZE_ISLAND_MIDDLE_MIN, 120.0);
         assert_eq!(HAZE_ISLAND_MIDDLE_MAX, 560.0);
         assert_eq!(HAZE_ISLAND_APP_GAP, 4.0);

@@ -966,6 +966,14 @@ pub(super) fn compact_date(label: &str) -> String {
     format!("{}, {} {}", short(weekday.trim()), short(month), day)
 }
 
+/// Align a clock column's time and date lines per [`BarTokens::clock_align`].
+pub(super) fn apply_clock_align(column: El, bar: &BarTokens) -> El {
+    match bar.clock_align {
+        ClockAlign::Start => column.items_start(),
+        ClockAlign::Center => column.items_center(),
+    }
+}
+
 /// The clock plus date column used by every tray; a press opens the real
 /// Windows notification centre (Win+N).
 pub(super) fn clock_column(
@@ -993,7 +1001,7 @@ pub(super) fn clock_column(
         .min_w(bar.clock_width)
         .h(bar.tray_height)
         .justify_center()
-        .gap(tokens::BAR_LABEL_GAP)
+        .gap(bar.clock_line_gap)
         .hit()
         .role("button")
         .label_static("Open notification centre")
@@ -1002,10 +1010,7 @@ pub(super) fn clock_column(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion);
-    let column = match bar.clock_align {
-        ClockAlign::Start => column.items_start(),
-        ClockAlign::Center => column.items_center(),
-    };
+    let column = apply_clock_align(column, bar);
     column
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(

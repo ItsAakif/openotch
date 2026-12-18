@@ -49,6 +49,25 @@ pub(super) enum NthingScene {
     PowerMenu,
 }
 
+/// The overflow fixture with one extra app so the 960 pt scene still shows the
+/// overflow plate after the content-fit clock raised the capsule capacity to 12.
+fn overflow_fixture() -> BarApps {
+    let mut apps = BarApps::fixture_overflow();
+    let mut snapshot = apps.snapshot.clone();
+    if let Some(template) = snapshot.apps.last().cloned() {
+        let number = snapshot.apps.len() + 1;
+        let mut extra = template;
+        extra.id = openotch_platform::taskbar::AppId::new(format!("extra-app-{number}"));
+        extra.name = format!("Extra App {number}");
+        extra.pinned = false;
+        extra.foreground = false;
+        extra.windows = Vec::new();
+        snapshot.apps.push(extra);
+        apps.apply(snapshot);
+    }
+    apps
+}
+
 /// One deterministic Nothing scene: the capsule plus one shared panel state.
 pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
     scene(state, Theme::Nthing);
@@ -221,7 +240,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.flyout = FlyoutState::open(FlyoutKind::Notifications, anchor(layout.bell));
         }
         NthingScene::Overflow => {
-            state.apps = BarApps::fixture_overflow();
+            state.apps = overflow_fixture();
             let layout = super::super::view::nothing::anchors(state, &bar);
             let rect = layout.overflow.unwrap_or(layout.capsule);
             state.flyout = FlyoutState::open(

@@ -6,7 +6,7 @@ use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::taskbar::AppsCommand;
-use openotch_ui::rune::{ElementInfo, Env, Runtime, WindowBackdrop};
+use openotch_ui::rune::{App, ElementInfo, Env, Runtime, WindowBackdrop};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
 
@@ -1146,6 +1146,94 @@ fn user_name_trims_and_falls_back_to_openotch() {
         "Openotch",
         "the headless fixture keeps the default name"
     );
+}
+
+#[test]
+fn legacy_clocks_align_and_fit_their_content_columns() {
+    for theme in [Theme::Ios, Theme::Material] {
+        let mut state = bar(theme);
+        state.taskbar_tray = theme == Theme::Ios;
+        state.bar_width = 960.0;
+        let tokens = state.tokens().bar();
+        let spec = super::app_spec();
+        let mut rt = App::new(spec).init(move || state.clone()).headless_runtime(
+            (960.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let clock = element(&rt, "bar-clock-target").rect;
+        assert!(
+            clock[2] >= tokens.clock_width - 0.5,
+            "{theme:?}: clock width never falls below its token: {clock:?}"
+        );
+        let time = element(&rt, "bar-clock");
+        let date = element(&rt, "bar-date");
+        match tokens.clock_align {
+            openotch_ui::theme::ClockAlign::Start => {
+                assert!(
+                    (time.rect[0] - clock[0]).abs() <= 0.5,
+                    "{theme:?}: time starts at the column start: {:?} vs {clock:?}",
+                    time.rect
+                );
+                assert!(
+                    (date.rect[0] - clock[0]).abs() <= 0.5,
+                    "{theme:?}: date starts at the column start: {:?} vs {clock:?}",
+                    date.rect
+                );
+            }
+            openotch_ui::theme::ClockAlign::Center => {
+                let center = clock[0] + clock[2] / 2.0;
+                for (name, text) in [("time", &time), ("date", &date)] {
+                    let got = text.rect[0] + text.rect[2] / 2.0;
+                    assert!(
+                        (got - center).abs() <= 0.6,
+                        "{theme:?}: {name} is centered: {got} vs {center}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_clocks_fit_the_widest_time_and_date_strings() {
+    for theme in [Theme::Ios, Theme::Material] {
+        for scale in [1.0_f32, 1.5] {
+            let mut state = bar(theme);
+            state.taskbar_tray = theme == Theme::Ios;
+            state.clock_ampm = String::from("10:38 PM");
+            state.clock_label = String::from("10:38 PM");
+            state.date_label = String::from("Sunday, December 6");
+            state.bar_width = if scale > 1.0 { 1280.0 } else { 960.0 };
+            let width = state.bar_width;
+            let spec = super::app_spec();
+            let mut rt = App::new(spec).init(move || state.clone()).headless_runtime(
+                (width, tokens::BAR_WINDOW_HEIGHT + 40.0),
+                Env::new(true, scale),
+            );
+            rt.frame(0.0);
+            let clock = element(&rt, "bar-clock-target").rect;
+            let time = element(&rt, "bar-clock");
+            let date = element(&rt, "bar-date");
+            assert!(!time.text_cut, "{theme:?}@{scale}: time was cut");
+            assert!(!date.text_cut, "{theme:?}@{scale}: date was cut");
+            for (name, text) in [("time", &time), ("date", &date)] {
+                let size = text
+                    .text_size
+                    .unwrap_or_else(|| panic!("{theme:?}@{scale}: {name} has no text size"));
+                assert!(
+                    size[0] <= clock[2] + 0.5,
+                    "{theme:?}@{scale}: {name} {size:?} is wider than {clock:?}"
+                );
+                assert!(
+                    text.rect[0] >= clock[0] - 0.5
+                        && text.rect[0] + text.rect[2] <= clock[0] + clock[2] + 0.5,
+                    "{theme:?}@{scale}: {name} overflows the clock: {:?} vs {clock:?}",
+                    text.rect
+                );
+            }
+        }
+    }
 }
 
 #[test]

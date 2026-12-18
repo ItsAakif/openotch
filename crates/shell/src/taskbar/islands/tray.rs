@@ -12,7 +12,7 @@ use openotch_ui::{icons_ios, icons_material, tokens};
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::Rect;
-use super::super::view::compact_date;
+use super::super::view::{apply_clock_align, compact_date};
 use super::ios;
 use super::open_panel;
 
@@ -22,11 +22,7 @@ use super::open_panel;
 /// a set of clusters with runt gaps. The battery is a drawn fill, not a stock
 /// glyph, so its level is the real value.
 pub(super) fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
-    let mut tray = row()
-        .key("island-tray")
-        .gap(island.tray_gap)
-        .items_center()
-        .justify_end();
+    let mut tray = row().key("island-tray").gap(island.tray_gap).items_center();
     if state.is_primary {
         tray = tray
             .child(status_target(state, bar, island, rect, Status::Wifi))
@@ -244,14 +240,14 @@ fn bell_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: R
 /// The clock and date; a press opens the calendar panel.
 fn clock_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
-    col()
+    let column = col()
         .h(island.plate_height)
         .w(island.clock_width)
         .key("island-clock")
         .radius(island.slot_radius)
         .fill(if open { bar.hover } else { tokens::TRANSPARENT })
         .justify_center()
-        .items_end()
+        .gap(bar.clock_line_gap)
         .hit()
         .role("button")
         .label_static("Open calendar")
@@ -274,5 +270,6 @@ fn clock_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: 
                 .font(island.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
-        )
+        );
+    apply_clock_align(column, bar)
 }

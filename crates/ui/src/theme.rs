@@ -293,6 +293,8 @@ pub struct BarTokens {
     pub clock_width: f32,
     /// Horizontal alignment of the clock's time and date.
     pub clock_align: ClockAlign,
+    /// Vertical gap between the clock time and date lines.
+    pub clock_line_gap: f32,
     /// Width of the trailing show-desktop sliver.
     pub show_desktop_width: f32,
     /// Ink of a present battery glyph.
@@ -356,6 +358,7 @@ impl BarTokens {
                 tray_padding: tokens::BAR_TRAY_PADDING,
                 clock_width: tokens::BAR_CLOCK_WIDTH,
                 clock_align: ClockAlign::Start,
+                clock_line_gap: tokens::BAR_CLOCK_LINE_GAP,
                 show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
                 battery_live: tokens::ACCENT_GREEN,
                 unread_dot: tokens::ACCENT_RED,
@@ -405,6 +408,7 @@ impl BarTokens {
                 tray_padding: tokens::BAR_TRAY_PADDING,
                 clock_width: tokens::BAR_CLOCK_WIDTH,
                 clock_align: ClockAlign::Start,
+                clock_line_gap: tokens::BAR_CLOCK_LINE_GAP,
                 show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
                 battery_live: tokens::ACCENT_GREEN,
                 unread_dot: tokens::ACCENT_RED,
@@ -452,6 +456,7 @@ impl BarTokens {
                 tray_padding: tokens::BAR_TRAY_PADDING,
                 clock_width: tokens::BAR_CLOCK_WIDTH,
                 clock_align: ClockAlign::Start,
+                clock_line_gap: tokens::BAR_CLOCK_LINE_GAP,
                 show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
                 battery_live: tokens::ACCENT_GREEN,
                 unread_dot: tokens::ACCENT_RED,
@@ -499,6 +504,7 @@ impl BarTokens {
                 tray_padding: 0.0,
                 clock_width: tokens::NOTHING_CLOCK_WIDTH,
                 clock_align: ClockAlign::Center,
+                clock_line_gap: tokens::BAR_CLOCK_LINE_GAP,
                 show_desktop_width: tokens::BAR_SHOW_DESKTOP_WIDTH,
                 battery_live: tokens::NOTHING_TEXT,
                 unread_dot: tokens::NOTHING_ACCENT,
@@ -659,7 +665,7 @@ impl IslandTokens {
     }
 
     /// The Material tonal island anatomy: three 56 pt plates with 16 pt
-    /// corners, a 56 pt nav slot, a filled 56 x 32 indicator and a 120 pt clock.
+    /// corners, a 56 pt nav slot, a filled 56 x 32 indicator and an 84 pt clock.
     ///
     /// Every value is the measured Material 3 Expressive island geometry. The
     /// plate is a flat tonal container, so it carries no rim, shadow or glass.
@@ -721,7 +727,7 @@ impl IslandTokens {
     }
 
     /// The Haze sheet island anatomy: 52 pt plates with 16 pt corners, 40 pt
-    /// r12 slots, a 14 x 2 accent underline and a 100 pt clock.
+    /// r12 slots, a 14 x 2 accent underline and an 84 pt clock.
     ///
     /// Every value comes from the Haze island tokens; `accent` is the live
     /// accent (the bright cyan floor by default) that paints the underline.
@@ -4063,6 +4069,8 @@ mod tests {
         let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
 
         for bar in [ios, material, haze, nothing] {
+            assert_eq!(bar.clock_line_gap, tokens::BAR_CLOCK_LINE_GAP);
+            assert_eq!(bar.clock_line_gap, 0.0);
             assert!(
                 (44.0..=61.0).contains(&bar.height),
                 "the bar stays in the 44-61 pt band, got {}",
@@ -4178,6 +4186,7 @@ mod tests {
         assert_eq!(nothing.tray_section_gap, tokens::NOTHING_TRAY_SECTION_GAP);
         assert_eq!(nothing.tray_padding, 0.0);
         assert_eq!(nothing.clock_width, tokens::NOTHING_CLOCK_WIDTH);
+        assert_eq!(nothing.clock_width, 84.0);
         assert_eq!(nothing.clock_align, ClockAlign::Center);
         assert_eq!(nothing.unread_anchor, UnreadDotAnchor::GlyphCorner);
         assert_eq!(nothing.show_desktop_width, tokens::BAR_SHOW_DESKTOP_WIDTH);
@@ -4263,6 +4272,9 @@ mod tests {
         assert_eq!(island.dot, tokens::BAR_ISLAND_DOT);
         assert_eq!(island.dot_inset, tokens::BAR_ISLAND_DOT_INSET);
         assert_eq!(island.clock_width, tokens::BAR_ISLAND_CLOCK_WIDTH);
+        assert_eq!(island.clock_width, 96.0);
+        assert_eq!(island.right_width, 288.0);
+        assert_eq!(island.right_secondary_width, 164.0);
         assert_eq!(island.clock_text, tokens::BAR_ISLAND_CLOCK_TIME_TEXT);
         assert_eq!(island.date_text, tokens::BAR_ISLAND_CLOCK_DATE_TEXT);
         assert_eq!(island.tray_target, tokens::BAR_ISLAND_TRAY_TARGET);
@@ -4345,7 +4357,9 @@ mod tests {
         assert_eq!(island.dot_inset, tokens::HAZE_ISLAND_DOT_INSET);
         assert_eq!(island.dot_inset, 4.0);
         assert_eq!(island.clock_width, tokens::HAZE_ISLAND_CLOCK_WIDTH);
-        assert_eq!(island.clock_width, 100.0);
+        assert_eq!(island.clock_width, 84.0);
+        assert_eq!(island.right_width, 284.0);
+        assert_eq!(island.right_secondary_width, 140.0);
         assert_eq!(island.clock_text, tokens::HAZE_CLOCK_TEXT);
         assert_eq!(island.date_text, tokens::HAZE_CAPTION_TEXT);
         assert_eq!(island.tray_target, tokens::HAZE_ISLAND_TRAY_TARGET);
@@ -4355,12 +4369,12 @@ mod tests {
         assert_eq!(island.left_width, tokens::HAZE_ISLAND_LEFT_WIDTH);
         assert_eq!(island.left_width, 282.0);
         assert_eq!(island.right_width, tokens::HAZE_ISLAND_RIGHT_WIDTH);
-        assert_eq!(island.right_width, 300.0);
+        assert_eq!(island.right_width, 284.0);
         assert_eq!(
             island.right_secondary_width,
             tokens::HAZE_ISLAND_RIGHT_SECONDARY_WIDTH
         );
-        assert_eq!(island.right_secondary_width, 156.0);
+        assert_eq!(island.right_secondary_width, 140.0);
         assert_eq!(island.middle_min, tokens::HAZE_ISLAND_MIDDLE_MIN);
         assert_eq!(island.middle_min, 120.0);
         assert_eq!(island.middle_max, tokens::HAZE_ISLAND_MIDDLE_MAX);
@@ -5084,14 +5098,14 @@ mod tests {
         assert_eq!(island.icon, 24.0);
         assert_eq!(island.dot, 4.0);
         assert_eq!(island.dot_inset, 6.0);
-        assert_eq!(island.clock_width, 120.0);
+        assert_eq!(island.clock_width, 84.0);
         assert_eq!(island.clock_text, tokens::M3E_LABEL_LARGE);
         assert_eq!(island.date_text, tokens::M3E_LABEL_MEDIUM);
         assert_eq!(island.tray_target, 40.0);
         assert_eq!(island.tray_gap, 4.0);
         assert_eq!(island.left_width, 300.0);
-        assert_eq!(island.right_width, 312.0);
-        assert_eq!(island.right_secondary_width, 180.0);
+        assert_eq!(island.right_width, 276.0);
+        assert_eq!(island.right_secondary_width, 144.0);
         assert_eq!(island.middle_min, 72.0);
         assert_eq!(island.middle_max, 560.0);
         assert_eq!(island.app_gap, 4.0);

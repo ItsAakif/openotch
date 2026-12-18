@@ -104,7 +104,7 @@ fn haze_full_and_narrow_thresholds_are_760_and_460() {
         "460 pt still keeps the middle plate"
     );
     assert_eq!(element(&middle, "island-left").rect[2], 56.0);
-    assert_eq!(element(&middle, "island-right").rect[2], 156.0);
+    assert_eq!(element(&middle, "island-right").rect[2], 140.0);
 
     let mut tiny_state = haze_islands();
     tiny_state.bar_width = tokens::HAZE_ISLAND_NARROW_DISPLAY - 1.0;
@@ -114,7 +114,7 @@ fn haze_full_and_narrow_thresholds_are_760_and_460() {
         "below 460 pt the middle plate drops"
     );
     assert_eq!(element(&tiny, "island-left").rect[2], 56.0);
-    assert_eq!(element(&tiny, "island-right").rect[2], 156.0);
+    assert_eq!(element(&tiny, "island-right").rect[2], 140.0);
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn haze_right_island_has_status_bell_and_clock_with_no_divider() {
     let bell = element(&rt, "island-bell");
     assert_eq!(bell.label.as_deref(), Some("2 unread notifications"));
     let clock = element(&rt, "island-clock");
-    assert_eq!((clock.rect[2], clock.rect[3]), (100.0, 40.0));
+    assert_eq!((clock.rect[2], clock.rect[3]), (84.0, 40.0));
     assert_eq!(clock.label.as_deref(), Some("Open calendar"));
     let time = rt
         .elements()
@@ -290,6 +290,41 @@ fn haze_right_island_has_status_bell_and_clock_with_no_divider() {
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::QuickSettings));
     press(&mut rt, "island-bell");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Notifications));
+}
+
+#[test]
+fn haze_clock_aligns_with_its_content_column() {
+    let state = haze_islands();
+    let island = state.tokens().islands();
+    let rt = runtime(state);
+    let clock = element(&rt, "island-clock").rect;
+    assert_eq!(clock[2], island.clock_width);
+    assert_eq!(clock[2], 84.0);
+    let time = text_element(&rt, "9:41 AM");
+    let date = text_element(&rt, "Sun, Dec 6");
+    assert!(
+        (time.rect[0] - clock[0]).abs() <= 0.5,
+        "the Haze time starts at the column start: {:?} vs {clock:?}",
+        time.rect
+    );
+    assert!(
+        (date.rect[0] - clock[0]).abs() <= 0.5,
+        "the Haze date starts at the column start: {:?} vs {clock:?}",
+        date.rect
+    );
+    for (name, text) in [("time", &time), ("date", &date)] {
+        assert!(
+            text.rect[0] >= clock[0] - 0.5
+                && text.rect[0] + text.rect[2] <= clock[0] + clock[2] + 0.5,
+            "the Haze {name} stays inside the clock: {:?} vs {clock:?}",
+            text.rect
+        );
+    }
+    let right = element(&rt, "island-right").rect;
+    assert!(
+        (clock[0] + clock[2] - (right[0] + right[2] - tokens::HAZE_ISLAND_PAD)).abs() <= 0.5,
+        "the Haze clock ends at the plate padding: clock {clock:?}, plate {right:?}"
+    );
 }
 
 #[test]

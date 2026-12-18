@@ -2,7 +2,7 @@
 
 use std::sync::mpsc;
 
-use openotch_ui::rune::{ElementInfo, Env, Runtime};
+use openotch_ui::rune::{App, ElementInfo, Env, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
@@ -113,8 +113,8 @@ fn nothing_bar_is_one_opaque_hairline_capsule_with_dark_plates() {
     assert!((capsule.rect[2] - layout.capsule.width).abs() < 0.6);
     assert!((capsule.rect[3] - tokens::BAR_NOTHING_HEIGHT).abs() < 0.6);
     assert!(
-        (capsule.rect[2] - 688.0).abs() < 0.6,
-        "the six-app capsule is 688 pt wide, got {:?}",
+        (capsule.rect[2] - 676.0).abs() < 0.6,
+        "the six-app capsule is 676 pt wide, got {:?}",
         capsule.rect
     );
     assert!((capsule.rect[1] - 480.0).abs() < 0.6, "8 pt bottom margin");
@@ -251,7 +251,7 @@ fn nothing_artwork_is_26_and_the_fallback_is_the_20_folder_not_a_monogram() {
 }
 
 #[test]
-fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_96_clock() {
+fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
     let state = nothing_state(960.0, 540.0);
     let layout = anchors(&state, &state.tokens().bar());
     let mut rt = runtime(state);
@@ -284,9 +284,9 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_96_clock() {
     let clock = element(&rt, "bar-clock-target");
     assert!(
         (clock.rect[0] - layout.clock.x).abs() < 0.6
-            && (clock.rect[2] - 96.0).abs() < 0.6
+            && (clock.rect[2] - 84.0).abs() < 0.6
             && (clock.rect[3] - 52.0).abs() < 0.6,
-        "the clock column is 96 x 52: {:?} vs {:?}",
+        "the clock column is 84 x 52: {:?} vs {:?}",
         clock.rect,
         layout.clock
     );
@@ -311,6 +311,20 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_96_clock() {
         (time_center - date_center).abs() < 0.6,
         "the centred clock stacks time over date: {time_center} vs {date_center}"
     );
+    let clock_center = clock.rect[0] + clock.rect[2] / 2.0;
+    assert!(
+        (time_center - clock_center).abs() < 0.6 && (date_center - clock_center).abs() < 0.6,
+        "the centred clock centres time and date: {time_center}/{date_center} vs {clock_center}"
+    );
+    for (name, text) in [("time", &time), ("date", &date)] {
+        assert!(
+            text.rect[0] >= clock.rect[0] - 0.6
+                && text.rect[0] + text.rect[2] <= clock.rect[0] + clock.rect[2] + 0.6,
+            "the Nothing {name} stays inside the clock column: {:?} vs {:?}",
+            text.rect,
+            clock.rect
+        );
+    }
 
     let sliver = element(&rt, "bar-show-desktop");
     assert!(
@@ -319,7 +333,7 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_96_clock() {
     );
 
     // Tray anchors sit inside the capsule with 2 pt target gaps and 8 pt group gaps.
-    assert!((layout.tray.width - 306.0).abs() < 0.01);
+    assert!((layout.tray.width - 294.0).abs() < 0.01);
     let targets = [
         layout.chevron,
         layout.wifi,
@@ -340,6 +354,50 @@ fn ink_of(element: &ElementInfo) -> openotch_ui::rune::Color {
         color
     } else {
         element.fill
+    }
+}
+
+#[test]
+fn nothing_clock_fits_the_widest_time_and_date_strings() {
+    for scale in [1.0_f32, 1.5] {
+        let mut state = nothing_state(
+            if scale > 1.0 { 1280.0 } else { 960.0 },
+            if scale > 1.0 { 720.0 } else { 540.0 },
+        );
+        state.clock_label = String::from("10:38 PM");
+        state.date_label = String::from("Wednesday, September 30");
+        let (width, height) = (state.bar_width, state.bar_height);
+        let marker = state.bar_width;
+        let spec = super::nthing_app_spec();
+        let mut rt = App::new(spec)
+            .init(move || state.clone())
+            .headless_runtime((width, height), Env::new(true, scale));
+        rt.frame(0.0);
+        let clock = element(&rt, "bar-clock-target").rect;
+        assert!(
+            clock[2] >= 84.0 - 0.5,
+            "@{scale}: the clock column never shrinks below its 84 pt token: {clock:?}"
+        );
+        let time = element(&rt, "bar-clock");
+        let date = element(&rt, "bar-date");
+        assert_eq!(date.text.as_deref(), Some("WED, SEP 30"));
+        assert!(!time.text_cut, "@{scale}: time was cut");
+        assert!(!date.text_cut, "@{scale}: date was cut");
+        for (name, text) in [("time", &time), ("date", &date)] {
+            let size = text
+                .text_size
+                .unwrap_or_else(|| panic!("@{scale}: {name} has no text size"));
+            assert!(
+                size[0] <= clock[2] + 0.5,
+                "@{scale}: {name} {size:?} is wider than {clock:?} ({marker})"
+            );
+            assert!(
+                text.rect[0] >= clock[0] - 0.6
+                    && text.rect[0] + text.rect[2] <= clock[0] + clock[2] + 0.6,
+                "@{scale}: {name} overflows the clock: {:?} vs {clock:?}",
+                text.rect
+            );
+        }
     }
 }
 
@@ -485,12 +543,12 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
 
 #[test]
 fn nothing_overflows_to_the_shared_panel_from_the_anchored_plate() {
-    let mut state = nothing_state(960.0, 540.0);
+    let mut state = nothing_state(900.0, 540.0);
     state.apps = BarApps::fixture_overflow();
     let layout = anchors(&state, &state.tokens().bar());
-    let overflow = layout.overflow.expect("twelve apps overflow 960 pt");
+    let overflow = layout.overflow.expect("twelve apps overflow 900 pt");
     assert!((overflow.width - 40.0).abs() < 0.01);
-    assert!(layout.capsule.right() <= 960.0);
+    assert!(layout.capsule.right() <= 900.0);
     let (_, hidden) = view::app_plan(&state);
     assert!(!hidden.is_empty());
 
@@ -531,7 +589,7 @@ fn nothing_never_magnifies_on_hover() {
 #[test]
 fn nothing_anchors_track_widths_layouts_and_the_painted_tree() {
     let bar = nothing_state(960.0, 540.0).tokens().bar();
-    let base_capsule = 688.0;
+    let base_capsule = 676.0;
     for width in [1920.0, 960.0, 1280.0] {
         let state = nothing_state(width, 540.0);
         let layout = anchors(&state, &bar);
@@ -592,12 +650,12 @@ fn nothing_anchors_track_widths_layouts_and_the_painted_tree() {
     assert_eq!(layout.capsule.x, (960.0 - 374.0) / 2.0);
 
     // Overflow anchors sit between the last visible app and the tray.
-    let mut crowded = nothing_state(960.0, 540.0);
+    let mut crowded = nothing_state(900.0, 540.0);
     crowded.apps = BarApps::fixture_overflow();
     let layout = anchors(&crowded, &bar);
     let overflow = layout.overflow.expect("overflow plate");
     assert!(overflow.right() + 8.0 <= layout.tray.x + 0.01);
-    assert!(layout.capsule.right() <= 960.0);
+    assert!(layout.capsule.right() <= 900.0);
 
     // Wide displays fit the whole twelve-app fixture without an overflow plate.
     let mut wide = nothing_state(1920.0, 540.0);

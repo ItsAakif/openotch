@@ -10,8 +10,8 @@ use openotch_platform::search::{
     FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchScope, fixture_snapshot,
 };
 use openotch_platform::taskbar::{AppId, AppsCommand};
-use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-use openotch_ui::theme::{IslandTokens, Theme};
+use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use openotch_ui::theme::{ClockAlign, IslandTokens, Theme};
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
@@ -1192,7 +1192,10 @@ fn material_is_three_56_plates_on_one_baseline() {
         );
     }
     assert_eq!(left[2], 300.0, "the left plate uses the island width");
-    assert_eq!(right[2], 312.0, "the right plate uses the status width");
+    assert_eq!(
+        right[2], 276.0,
+        "the right plate uses the content-fit width"
+    );
     assert!(
         (middle[2] - (16.0 + 6.0 * 56.0 + 5.0 * 4.0)).abs() <= 0.5,
         "the middle plate is pad plus six 56 pt slots on 4 pt gaps: {middle:?}"
@@ -1219,15 +1222,16 @@ fn material_middle_is_centred_and_never_overlaps() {
 fn narrow_display_drops_the_search_field() {
     let mut state = material_islands();
     state.apps = BarApps::default();
-    state.bar_width = 380.0;
+    state.bar_width = tokens::M3E_ISLAND_NARROW_DISPLAY - 1.0;
+    let narrow_width = state.bar_width;
     let island = state.tokens().islands();
     let plate = super::islands::IslandPlate::of(state.theme);
     let metrics = super::islands::metrics(&state, &island, plate);
     assert_eq!(metrics.left_width, 112.0, "the narrow left plate");
-    assert_eq!(metrics.right_width, 180.0, "the secondary right plate");
+    assert_eq!(metrics.right_width, 144.0, "the secondary right plate");
     assert_eq!(
         metrics.middle_width, 0.0,
-        "380 pt is below the three-plate band, so the middle is dropped"
+        "351 pt is below the three-plate band, so the middle is dropped"
     );
     let frame = super::islands::frame(&state);
     for (name, rect) in [
@@ -1246,7 +1250,7 @@ fn narrow_display_drops_the_search_field() {
         frame.left.right() <= frame.right.x,
         "the two side plates never overlap: {frame:?}"
     );
-    let rt = runtime_sized(state, 380.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, narrow_width, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     assert!(
         keyed(&rt, "island-search").is_empty(),
         "the narrow display drops the search field"
@@ -1380,7 +1384,7 @@ fn material_right_plate_has_no_divider_and_even_targets() {
         assert_eq!((target[2], target[3]), (40.0, 40.0), "a 40 pt tray target");
     }
     let clock = element(&rt, "island-clock").rect;
-    assert_eq!((clock[2], clock[3]), (120.0, 48.0), "the 120 x 48 clock");
+    assert_eq!((clock[2], clock[3]), (84.0, 48.0), "the 84 x 48 clock");
     let bell = element(&rt, "island-bell").rect;
     assert!(
         (clock[0] - (bell[0] + bell[2]) - 12.0).abs() <= 0.5,
@@ -1398,6 +1402,136 @@ fn material_clock_is_not_mono() {
         tokens::BAR_CLOCK_TEXT.family,
         "the Material clock is never the mono bar clock"
     );
+}
+
+/// One island clock state for the given theme.
+fn island_clock_state(theme: Theme) -> BarState {
+    let accent = if theme == Theme::Haze {
+        tokens::HAZE_ACCENT
+    } else {
+        tokens::ACCENT_CYAN
+    };
+    BarState {
+        theme,
+        accent,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: TEST_WIDTH,
+        ..BarState::default()
+    }
+}
+
+/// One element whose text equals the label.
+fn text_element(rt: &Runtime<BarState>, label: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("missing text {label:?}"))
+}
+
+#[test]
+fn island_clocks_align_and_fit_their_content_columns() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let state = island_clock_state(theme);
+        let bar = state.tokens().bar();
+        let island = state.tokens().islands();
+        let rt = runtime(state);
+        let clock = element(&rt, "island-clock").rect;
+        assert_eq!(clock[2], island.clock_width, "{theme:?}: clock width");
+        assert_eq!(
+            clock[2],
+            if theme == Theme::Ios { 96.0 } else { 84.0 },
+            "{theme:?}: content-fit clock column"
+        );
+        let time = text_element(&rt, "9:41 AM");
+        let date = text_element(&rt, "Sun, Dec 6");
+        match bar.clock_align {
+            ClockAlign::Start => {
+                assert!(
+                    (time.rect[0] - clock[0]).abs() <= 0.5,
+                    "{theme:?}: time starts at the column start: {:?} vs {clock:?}",
+                    time.rect
+                );
+                assert!(
+                    (date.rect[0] - clock[0]).abs() <= 0.5,
+                    "{theme:?}: date starts at the column start: {:?} vs {clock:?}",
+                    date.rect
+                );
+            }
+            ClockAlign::Center => {
+                let clock_center = clock[0] + clock[2] / 2.0;
+                for (name, text) in [("time", &time), ("date", &date)] {
+                    let center = text.rect[0] + text.rect[2] / 2.0;
+                    assert!(
+                        (center - clock_center).abs() <= 0.6,
+                        "{theme:?}: {name} is centered: {center} vs {clock_center}"
+                    );
+                }
+            }
+        }
+        for (name, text) in [("time", &time), ("date", &date)] {
+            assert!(
+                text.rect[0] >= clock[0] - 0.5
+                    && text.rect[0] + text.rect[2] <= clock[0] + clock[2] + 0.5,
+                "{theme:?}: {name} stays inside the clock column: {:?} vs {clock:?}",
+                text.rect
+            );
+        }
+        let right = element(&rt, "island-right").rect;
+        let plate_pad = island.pad;
+        assert!(
+            (clock[0] + clock[2] - (right[0] + right[2] - plate_pad)).abs() <= 2.0,
+            "{theme:?}: the clock ends at the plate padding, not behind dead space: \
+             clock {clock:?}, plate {right:?}, pad {plate_pad}"
+        );
+    }
+}
+
+#[test]
+fn island_clocks_fit_the_widest_time_and_date_strings() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        for scale in [1.0_f32, 1.5] {
+            let mut state = island_clock_state(theme);
+            state.clock_ampm = String::from("10:38 PM");
+            state.date_label = String::from("Wednesday, September 30");
+            state.bar_width = if scale > 1.0 { 1280.0 } else { TEST_WIDTH };
+            let width = state.bar_width;
+            let spec = super::island_app_spec();
+            let mut rt = App::new(spec).init(move || state.clone()).headless_runtime(
+                (width, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+                Env::new(true, scale),
+            );
+            rt.frame(0.0);
+            let clock = element(&rt, "island-clock").rect;
+            assert_eq!(
+                clock[2],
+                if theme == Theme::Ios { 96.0 } else { 84.0 },
+                "{theme:?}@{scale}: clock column"
+            );
+            let time = text_element(&rt, "10:38 PM");
+            let date = text_element(&rt, "Wed, Sep 30");
+            assert!(!time.text_cut, "{theme:?}@{scale}: time was cut");
+            assert!(!date.text_cut, "{theme:?}@{scale}: date was cut");
+            for (name, text) in [("time", time), ("date", date)] {
+                let size = text
+                    .text_size
+                    .unwrap_or_else(|| panic!("{theme:?}@{scale}: {name} has no text size"));
+                assert!(
+                    size[0] <= clock[2] + 0.5,
+                    "{theme:?}@{scale}: {name} {size:?} is wider than the {clock:?} clock"
+                );
+                assert!(
+                    text.rect[0] >= clock[0] - 0.5
+                        && text.rect[0] + text.rect[2] <= clock[0] + clock[2] + 0.5,
+                    "{theme:?}@{scale}: {name} overflows the clock: {:?} vs {clock:?}",
+                    text.rect
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -1418,7 +1552,7 @@ fn material_overflow_uses_the_more_glyph() {
 #[test]
 fn material_layout_bands_never_overlap() {
     for width in [
-        320.0_f32, 380.0, 400.0, 500.0, 707.0, 708.0, 960.0, 1280.0, 1920.0,
+        320.0_f32, 351.0, 352.0, 400.0, 500.0, 671.0, 672.0, 960.0, 1280.0, 1920.0,
     ] {
         let mut state = material_islands();
         // An empty roster asks for the narrowest middle plate, so the band
@@ -1472,21 +1606,21 @@ fn material_layout_bands_never_overlap() {
         );
         if width >= tokens::M3E_ISLAND_FULL_DISPLAY {
             assert_eq!(frame.left.width, 300.0, "{width}: full left plate");
-            assert_eq!(frame.right.width, 312.0, "{width}: full right plate");
+            assert_eq!(frame.right.width, 276.0, "{width}: full right plate");
             assert!(
                 frame.middle.width > 0.0,
                 "{width}: the full band keeps the middle"
             );
         } else if width >= tokens::M3E_ISLAND_NARROW_DISPLAY {
             assert_eq!(frame.left.width, 112.0, "{width}: narrow left plate");
-            assert_eq!(frame.right.width, 180.0, "{width}: narrow right plate");
+            assert_eq!(frame.right.width, 144.0, "{width}: narrow right plate");
             assert!(
                 frame.middle.width > 0.0,
                 "{width}: the narrow band keeps the middle"
             );
         } else {
             assert_eq!(frame.left.width, 112.0, "{width}: tiny left plate");
-            assert_eq!(frame.right.width, 180.0, "{width}: tiny right plate");
+            assert_eq!(frame.right.width, 144.0, "{width}: tiny right plate");
             assert_eq!(
                 frame.middle.width, 0.0,
                 "{width}: the tiny band drops the middle"
@@ -1494,7 +1628,7 @@ fn material_layout_bands_never_overlap() {
         }
     }
     // A dropped middle is not painted; a kept one is.
-    for (width, painted) in [(320.0, false), (380.0, false), (400.0, true), (708.0, true)] {
+    for (width, painted) in [(320.0, false), (351.0, false), (352.0, true), (672.0, true)] {
         let mut state = material_islands();
         state.apps = BarApps::default();
         state.bar_width = width;
@@ -1505,8 +1639,8 @@ fn material_layout_bands_never_overlap() {
             "{width}: island-middle painted = {painted}"
         );
     }
-    assert_eq!(tokens::M3E_ISLAND_FULL_DISPLAY, 708.0);
-    assert_eq!(tokens::M3E_ISLAND_NARROW_DISPLAY, 388.0);
+    assert_eq!(tokens::M3E_ISLAND_FULL_DISPLAY, 672.0);
+    assert_eq!(tokens::M3E_ISLAND_NARROW_DISPLAY, 352.0);
 }
 
 /// A Material island state with an open Start or Search panel.

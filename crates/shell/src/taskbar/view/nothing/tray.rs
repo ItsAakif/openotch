@@ -17,7 +17,7 @@ use crate::taskbar::flyout::FlyoutKind;
 use crate::taskbar::geometry::Rect;
 use crate::taskbar::panels::open_panel;
 
-use super::super::show_desktop_sliver;
+use super::super::{apply_clock_align, show_desktop_sliver};
 use super::{Anchors, nothing_date, panel_anchor};
 
 /// The Nothing capsule's live tray row.
@@ -176,14 +176,14 @@ where
     target
 }
 
-/// The 96 pt clock column; a press opens the combined calendar panel.
+/// The 84 pt clock column; a press opens the combined calendar panel.
 fn clock_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
-    col()
+    let column = col()
         .key("bar-clock-target")
         .min_w(bar.clock_width)
         .h(bar.tray_height)
         .justify_center()
-        .gap(tokens::BAR_LABEL_GAP)
+        .gap(bar.clock_line_gap)
         .hit()
         .role("button")
         .label_static("Open calendar")
@@ -192,7 +192,6 @@ fn clock_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .items_center()
         .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
             open_panel(s, FlyoutKind::Calendar, anchor);
             tx.focus_when_shown("centre-calendar-grid", false);
@@ -209,5 +208,6 @@ fn clock_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
                 .font(bar.date_text)
                 .color(bar.text_secondary)
                 .truncate(),
-        )
+        );
+    apply_clock_align(column, bar)
 }
