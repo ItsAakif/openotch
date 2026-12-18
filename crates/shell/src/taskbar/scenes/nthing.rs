@@ -122,7 +122,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         }
         NthingScene::Search => {
             state.catalog = BarCatalog::fixture();
-            super::seed_search(state, "note");
+            super::seed_search(state, "notes");
             super::select_file_hit(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
         }

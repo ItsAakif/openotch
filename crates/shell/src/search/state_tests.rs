@@ -493,3 +493,123 @@ fn key_map_covers_enter_modifiers_tab_and_shift_enter_unbound() {
     );
     assert_eq!(map_key(&space, SearchPane::Results), SearchKey::Ignore);
 }
+
+#[test]
+fn file_and_folder_action_rows_route_and_copy_path() {
+    let state = ready("note");
+    let exe = state
+        .hits()
+        .find(|hit| hit.title == "Note Keeper.exe")
+        .expect("exe-like fixture file");
+    assert_eq!(exe.kind, HitKind::File);
+    let exe_actions = actions::normalized_actions(exe);
+    let kinds: Vec<SearchActionKind> = exe_actions.iter().map(|entry| entry.action).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            SearchActionKind::Open,
+            SearchActionKind::RunAsAdmin,
+            SearchActionKind::Reveal,
+            SearchActionKind::CopyPath,
+        ]
+    );
+    assert!(exe_actions.iter().all(|entry| entry.enabled));
+    assert!(!kinds.contains(&SearchActionKind::Uninstall));
+    assert!(!kinds.contains(&SearchActionKind::PinToStart));
+
+    let non_exe = state
+        .hits()
+        .find(|hit| hit.title == "Design notes.md")
+        .expect("non-exe file");
+    let non_exe_kinds: Vec<SearchActionKind> = actions::normalized_actions(non_exe)
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert_eq!(
+        non_exe_kinds,
+        vec![
+            SearchActionKind::Open,
+            SearchActionKind::Reveal,
+            SearchActionKind::CopyPath,
+        ],
+        "disabled admin row is omitted for non-executable files"
+    );
+
+    let folder = state
+        .hits()
+        .find(|hit| hit.title == "Notes")
+        .expect("folder fixture");
+    assert_eq!(folder.kind, HitKind::Folder);
+    assert_eq!(folder.icon, IconRef::Glyph(SearchGlyph::Folder));
+    let folder_kinds: Vec<SearchActionKind> = actions::normalized_actions(folder)
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert_eq!(
+        folder_kinds,
+        vec![
+            SearchActionKind::Open,
+            SearchActionKind::Reveal,
+            SearchActionKind::CopyPath,
+        ]
+    );
+
+    let mut selected = state.clone();
+    selected.selected = Some(exe.id.clone());
+    for (event, expected) in [
+        (SearchUiEvent::Activate, SearchAction::Open),
+        (SearchUiEvent::Reveal, SearchAction::Reveal),
+        (SearchUiEvent::RunAsAdmin, SearchAction::RunAsAdmin),
+    ] {
+        let (_, effects) = step(selected.clone(), event);
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            SearchUiEffects::ExecuteAction { request, .. } if request.action == expected
+        )));
+    }
+    let (_, copy) = step(
+        selected,
+        SearchUiEvent::SelectAction(SearchActionKind::CopyPath),
+    );
+    assert!(copy.iter().any(|effect| matches!(
+        effect,
+        SearchUiEffects::CopyPath(path) if path.ends_with("Note Keeper.exe")
+    )));
+    let mut folder_state = state.clone();
+    folder_state.selected = Some(folder.id.clone());
+    let (_, copy_folder) = step(
+        folder_state,
+        SearchUiEvent::SelectAction(SearchActionKind::CopyPath),
+    );
+    assert!(copy_folder.iter().any(|effect| matches!(
+        effect,
+        SearchUiEffects::CopyPath(path) if path.ends_with(r"Openotch\Notes")
+    )));
+}
+
+#[test]
+fn bar_state_file_limit_updates_reach_start_queries() {
+    use crate::taskbar::BarState;
+    use openotch_platform::search::SearchCommand;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut bar = BarState {
+        search_tx: Some(tx),
+        ..BarState::default()
+    };
+    assert_eq!(bar.search.file_limit, 7);
+    assert!(bar.set_search_file_limit(4));
+    assert_eq!(bar.search.file_limit, 4);
+    assert!(!bar.set_search_file_limit(4));
+    assert!(bar.set_search_file_limit(0));
+    assert_eq!(bar.search.file_limit, 1);
+    assert!(bar.set_search_file_limit(99));
+    assert_eq!(bar.search.file_limit, 14);
+    bar.set_search_file_limit(5);
+    bar.set_search_text("note");
+    assert!(bar.apply_search_event(SearchUiEvent::EditQuery(String::from("note"))));
+    match rx.try_recv() {
+        Ok(SearchCommand::Query(query)) => assert_eq!(query.file_limit, 5),
+        other => panic!("expected Query command, got {other:?}"),
+    }
+}

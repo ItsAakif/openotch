@@ -334,13 +334,13 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.catalog = BarCatalog::fixture();
-    seed_search(&mut state, "note");
+    seed_search(&mut state, "notes");
     open_spotlight(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     let frame = super::islands::frame(&rt.state);
     assert_eq!(panel.rect[2], 420.0);
-    assert_eq!(panel.rect[3], 332.0);
+    assert_eq!(panel.rect[3], 380.0);
     assert!((panel.rect[0] - (frame.left.x + 54.0)).abs() <= 0.6);
     assert!((panel_bottom(panel.rect) - (frame.left.y - 8.0)).abs() <= 0.6);
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
@@ -351,11 +351,11 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
         Some((16.0, 650.0))
     );
     assert!(
-        has_text(&rt, "2 results"),
-        "the engine fixture counts both sections"
+        has_text(&rt, "3 results"),
+        "the engine fixture counts the Apps and Files rows"
     );
     let rows = keyed(&rt, "search-result-");
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     for row in &rows {
         assert_eq!(row.rect[3], 44.0);
     }
@@ -832,7 +832,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     let focus = build("taskbar-haze-islands-start-focus");
     assert_eq!(focus.start_focus, Some(super::StartFocus::Pinned(1)));
     let search = build("taskbar-haze-islands-search");
-    assert_eq!(search.search_text, "note");
+    assert_eq!(search.search_text, "notes");
     assert_eq!(search.catalog.snapshot.entries.len(), 20);
     assert!(matches!(search.flyout, FlyoutState::Start { .. }));
     assert!(search.search.hit_count() > 0);

@@ -161,11 +161,16 @@ fn open_scene(
         let file_id = ui
             .hits()
             .find(|hit| {
-                matches!(
-                    hit.kind,
-                    openotch_platform::search::HitKind::File
-                        | openotch_platform::search::HitKind::Folder
-                )
+                hit.kind == openotch_platform::search::HitKind::File
+                    && hit.title.to_ascii_lowercase().ends_with(".exe")
+            })
+            .or_else(|| {
+                ui.hits()
+                    .find(|hit| hit.kind == openotch_platform::search::HitKind::File)
+            })
+            .or_else(|| {
+                ui.hits()
+                    .find(|hit| hit.kind == openotch_platform::search::HitKind::Folder)
             })
             .map(|hit| hit.id.clone());
         if let Some(id) = file_id {
@@ -188,11 +193,13 @@ fn scene_recent(state: &mut HyperSearchSurface) {
 }
 
 fn scene_results(state: &mut HyperSearchSurface) {
-    *state = open_scene(Theme::Ios, "note", true, SearchPane::Results);
+    *state = open_scene(Theme::Ios, "notes", true, SearchPane::Results);
 }
 
 fn scene_actions(state: &mut HyperSearchSurface) {
-    *state = open_scene(Theme::Ios, "aurora", false, SearchPane::Actions);
+    // Files action pane: Open, Run as administrator (exe-like), Reveal, Copy
+    // path; no Uninstall or Pin to Start rows.
+    *state = open_scene(Theme::Ios, "keeper", true, SearchPane::Actions);
 }
 
 fn scene_unfocused(state: &mut HyperSearchSurface) {
@@ -258,13 +265,13 @@ fn scene_unavailable(state: &mut HyperSearchSurface) {
 fn scene_theme_results(theme: Theme) -> fn(&mut HyperSearchSurface) {
     match theme {
         Theme::Material => |state: &mut HyperSearchSurface| {
-            *state = open_scene(Theme::Material, "note", true, SearchPane::Results);
+            *state = open_scene(Theme::Material, "notes", true, SearchPane::Results);
         },
         Theme::Haze => |state: &mut HyperSearchSurface| {
-            *state = open_scene(Theme::Haze, "note", true, SearchPane::Results);
+            *state = open_scene(Theme::Haze, "notes", true, SearchPane::Results);
         },
         Theme::Nthing => |state: &mut HyperSearchSurface| {
-            *state = open_scene(Theme::Nthing, "note", true, SearchPane::Results);
+            *state = open_scene(Theme::Nthing, "notes", true, SearchPane::Results);
         },
         Theme::Ios => scene_results,
     }

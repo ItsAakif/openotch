@@ -109,6 +109,12 @@ pub fn fixture_corpus() -> SearchCorpus {
             false,
         ),
         SearchFile::new("Budget.xlsx", r"C:\Openotch\Documents\Budget.xlsx", false),
+        SearchFile::new("Notes", r"C:\Openotch\Notes", true),
+        SearchFile::new(
+            "Note Keeper.exe",
+            r"C:\Openotch\Apps\Note Keeper.exe",
+            false,
+        ),
     ];
 
     let recent_files = vec![

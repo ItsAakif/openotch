@@ -19,7 +19,8 @@ use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::search::{
-    Revision, SearchActionCommand, SearchActionEvent, SearchCommand, SearchScope, SearchSnapshot,
+    MAX_FILE_LIMIT, MIN_FILE_LIMIT, Revision, SearchActionCommand, SearchActionEvent,
+    SearchCommand, SearchScope, SearchSnapshot,
 };
 use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
@@ -580,6 +581,16 @@ impl BarState {
     /// Reset the shared search surface for Start search (scope `Start`).
     pub fn reset_search_for_start(&mut self) {
         self.search.reset_for_scope(SearchScope::Start);
+    }
+
+    /// Update the configured Files result limit for Start search, clamped.
+    pub fn set_search_file_limit(&mut self, file_limit: u8) -> bool {
+        let limit = file_limit.clamp(MIN_FILE_LIMIT, MAX_FILE_LIMIT);
+        if self.search.file_limit == limit {
+            return false;
+        }
+        self.search.file_limit = limit;
+        true
     }
 
     /// Mirror persisted pins into the search state and corpus.

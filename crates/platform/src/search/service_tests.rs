@@ -11,8 +11,8 @@ use super::*;
 use crate::search::bookmarks::{BookmarkReadResult, MAX_BOOKMARKS};
 use crate::search::settings::{MIN_FILE_LIMIT, SearchSettings};
 use crate::search::types::{
-    ActionTarget, AppId, CatalogLauncher, QueryId, RecentFile, Revision, SearchBookmark,
-    SearchQuery, SearchScope, SectionKind, SettingsEntry,
+    ActionTarget, AppId, CatalogLauncher, IndexPhase, IndexStatus, QueryId, RecentFile, Revision,
+    SearchBookmark, SearchFile, SearchQuery, SearchScope, SectionKind, SettingsEntry,
 };
 use crate::search::usage::USAGE_FILE_NAME;
 
@@ -695,5 +695,319 @@ fn shutdown_channel_drop_and_closed_events_exit_cleanly() {
             Err(error) => panic!("worker did not exit: {error}"),
         }
     }
+    clean(&dir);
+}
+
+fn file_entry(name: &str, path: &str, is_dir: bool) -> SearchFile {
+    SearchFile::new(name, path, is_dir)
+}
+
+fn index_feed(entries: Vec<SearchFile>, phase: IndexPhase) -> FileIndexFeed {
+    FileIndexFeed {
+        entries: Arc::from(entries),
+        status: IndexStatus {
+            phase,
+            entries: 0,
+            partial: false,
+            stale: false,
+            last_saved_unix: Some(1_796_550_060),
+            watcher: Some(String::from("ReadDirectoryChangesW")),
+        },
+    }
+}
+
+fn wait_for_snapshot(
+    rx: &Receiver<SearchEvent>,
+    mut predicate: impl FnMut(&crate::search::types::SearchSnapshot) -> bool,
+) -> crate::search::types::SearchSnapshot {
+    loop {
+        let snapshot = recv_snapshot(rx);
+        if predicate(&snapshot) {
+            return snapshot;
+        }
+    }
+}
+
+#[test]
+fn files_section_appears_only_when_feed_non_empty_and_limit_is_clamped() {
+    let dir = temp_dir("files-limit");
+    let now = Arc::new(AtomicU64::new(1_796_550_060));
+    let (tx, rx, handle) = spawn_worker(&dir, now, FakeBookmarks::new(vec![]));
+    tx.send(query_command(1, "report", SearchScope::Start))
+        .expect("empty query");
+    let empty = recv_snapshot(&rx);
+    assert!(
+        !empty
+            .sections
+            .iter()
+            .any(|section| section.kind == SectionKind::Files)
+    );
+    assert!(empty.empty_reason.is_some());
+
+    let files: Vec<SearchFile> = (0..10)
+        .map(|index| {
+            file_entry(
+                &format!("Report {index:02}.txt"),
+                &format!(r"C:\Openotch\Reports\Report {index:02}.txt"),
+                false,
+            )
+        })
+        .collect();
+    tx.send(SearchCommand::SetIndex(index_feed(
+        files.clone(),
+        IndexPhase::Idle,
+    )))
+    .expect("set index");
+    let snapshot = wait_for_snapshot(&rx, |snapshot| {
+        snapshot
+            .sections
+            .iter()
+            .any(|section| section.kind == SectionKind::Files)
+    });
+    let section = snapshot
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files section");
+    assert_eq!(section.hits.len(), 7, "default file limit is 7");
+    assert!(section.truncated);
+
+    tx.send(SearchCommand::Query(SearchQuery {
+        request: QueryId(2),
+        text: String::from("report"),
+        scope: SearchScope::Start,
+        file_limit: 255,
+    }))
+    .expect("max query");
+    let maximum = wait_for_snapshot(&rx, |snapshot| snapshot.request == QueryId(2));
+    let section = maximum
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files section");
+    assert_eq!(
+        section.hits.len(),
+        10,
+        "limit clamps to 14, ten matches kept"
+    );
+
+    tx.send(SearchCommand::Query(SearchQuery {
+        request: QueryId(3),
+        text: String::from("report"),
+        scope: SearchScope::Start,
+        file_limit: 0,
+    }))
+    .expect("min query");
+    let minimum = wait_for_snapshot(&rx, |snapshot| snapshot.request == QueryId(3));
+    let section = minimum
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files section");
+    assert_eq!(section.hits.len(), 1, "limit clamps to 1");
+
+    tx.send(SearchCommand::ApplySettings(SearchSettings {
+        file_limit: 3,
+        ..SearchSettings::default()
+    }))
+    .expect("apply limit");
+    let limited = wait_for_snapshot(&rx, |snapshot| snapshot.request == QueryId(3));
+    let section = limited
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files section");
+    assert_eq!(
+        section.hits.len(),
+        3,
+        "settings limit updates the rerun query"
+    );
+    shutdown(tx, handle);
+    clean(&dir);
+}
+
+#[test]
+fn files_section_order_icons_and_actions_match_the_contract() {
+    let dir = temp_dir("files-actions");
+    let now = Arc::new(AtomicU64::new(1_796_550_060));
+    let bookmarks = FakeBookmarks::new(vec![BookmarkReadResult {
+        bookmarks: vec![SearchBookmark {
+            title: String::from("Report Bookmark"),
+            url: String::from("https://docs.example.test/report"),
+            folder: String::from("Docs"),
+        }],
+        notice: None,
+    }]);
+    let (tx, rx, handle) = spawn_worker(&dir, now, bookmarks);
+    tx.send(SearchCommand::SetApps(vec![app(
+        "report-app",
+        "Report App",
+    )]))
+    .expect("apps");
+    tx.send(SearchCommand::SetSettings(vec![SettingsEntry::new(
+        "search",
+        "Search",
+        "report",
+        "Report Settings",
+    )]))
+    .expect("settings");
+    tx.send(SearchCommand::SetIndex(index_feed(
+        vec![
+            file_entry(
+                "Report Setup.exe",
+                r"C:\Openotch\Apps\Report Setup.exe",
+                false,
+            ),
+            file_entry(
+                "Report Notes.txt",
+                r"C:\Openotch\Documents\Report Notes.txt",
+                false,
+            ),
+            file_entry("Report Docs", r"C:\Openotch\Report Docs", true),
+        ],
+        IndexPhase::Idle,
+    )))
+    .expect("files");
+    tx.send(SearchCommand::RefreshAux).expect("aux");
+    tx.send(query_command(1, "report", SearchScope::Global))
+        .expect("query");
+    let global = wait_for_snapshot(&rx, |snapshot| {
+        snapshot
+            .sections
+            .iter()
+            .any(|section| section.kind == SectionKind::Files)
+            && snapshot
+                .sections
+                .iter()
+                .any(|section| section.kind == SectionKind::Bookmarks)
+    });
+    let order: Vec<SectionKind> = global.sections.iter().map(|section| section.kind).collect();
+    assert_eq!(
+        order,
+        vec![
+            SectionKind::Apps,
+            SectionKind::Settings,
+            SectionKind::Files,
+            SectionKind::Bookmarks,
+            SectionKind::Web,
+        ]
+    );
+    let files = &global
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files")
+        .hits;
+    let exe = files
+        .iter()
+        .find(|hit| hit.title == "Report Setup.exe")
+        .expect("exe hit");
+    assert_eq!(
+        exe.icon,
+        crate::search::IconRef::Glyph(crate::search::SearchGlyph::File)
+    );
+    let exe_actions: Vec<crate::search::SearchActionKind> =
+        exe.actions.iter().map(|entry| entry.action).collect();
+    for required in [
+        crate::search::SearchActionKind::Open,
+        crate::search::SearchActionKind::RunAsAdmin,
+        crate::search::SearchActionKind::Reveal,
+        crate::search::SearchActionKind::CopyPath,
+    ] {
+        let entry = exe
+            .actions
+            .iter()
+            .find(|entry| entry.action == required)
+            .expect("file action");
+        assert!(entry.enabled, "{required:?} enabled for exe-like file");
+    }
+    for forbidden in [
+        crate::search::SearchActionKind::Uninstall,
+        crate::search::SearchActionKind::PinToStart,
+    ] {
+        assert!(!exe_actions.contains(&forbidden));
+    }
+    let notes = files
+        .iter()
+        .find(|hit| hit.title == "Report Notes.txt")
+        .expect("notes hit");
+    let notes_admin = notes
+        .actions
+        .iter()
+        .find(|entry| entry.action == crate::search::SearchActionKind::RunAsAdmin)
+        .expect("Run as administrator row");
+    assert!(!notes_admin.enabled);
+    assert!(notes_admin.reason.is_some());
+    let folder = files
+        .iter()
+        .find(|hit| hit.title == "Report Docs")
+        .expect("folder hit");
+    assert_eq!(
+        folder.icon,
+        crate::search::IconRef::Glyph(crate::search::SearchGlyph::Folder)
+    );
+    assert!(
+        folder
+            .actions
+            .iter()
+            .all(|entry| entry.action != crate::search::SearchActionKind::RunAsAdmin)
+    );
+    assert!(
+        folder
+            .actions
+            .iter()
+            .all(|entry| entry.action != crate::search::SearchActionKind::Uninstall)
+    );
+
+    tx.send(query_command(2, "report", SearchScope::Start))
+        .expect("start query");
+    let start = wait_for_snapshot(&rx, |snapshot| snapshot.request == QueryId(2));
+    let order: Vec<SectionKind> = start.sections.iter().map(|section| section.kind).collect();
+    assert_eq!(
+        order,
+        vec![SectionKind::Apps, SectionKind::Settings, SectionKind::Files]
+    );
+    shutdown(tx, handle);
+    clean(&dir);
+}
+
+#[test]
+fn empty_or_disabled_index_feed_produces_no_files_section() {
+    let dir = temp_dir("files-disabled");
+    let now = Arc::new(AtomicU64::new(1_796_550_060));
+    let (tx, rx, handle) = spawn_worker(&dir, now, FakeBookmarks::new(vec![]));
+    tx.send(query_command(1, "report", SearchScope::Start))
+        .expect("query");
+    let _ = recv_snapshot(&rx);
+    tx.send(SearchCommand::SetIndex(index_feed(
+        vec![file_entry(
+            "Report.txt",
+            r"C:\Openotch\Documents\Report.txt",
+            false,
+        )],
+        IndexPhase::Idle,
+    )))
+    .expect("files");
+    let with_files = wait_for_snapshot(&rx, |snapshot| {
+        snapshot
+            .sections
+            .iter()
+            .any(|section| section.kind == SectionKind::Files)
+    });
+    assert_eq!(with_files.sections[0].kind, SectionKind::Files);
+    tx.send(SearchCommand::SetIndex(index_feed(
+        Vec::new(),
+        IndexPhase::Disabled,
+    )))
+    .expect("disable index");
+    let disabled = wait_for_snapshot(&rx, |snapshot| snapshot.index.phase == IndexPhase::Disabled);
+    assert!(
+        !disabled
+            .sections
+            .iter()
+            .any(|section| section.kind == SectionKind::Files)
+    );
+    assert!(disabled.empty_reason.is_some());
+    shutdown(tx, handle);
     clean(&dir);
 }

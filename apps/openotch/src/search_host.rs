@@ -9,19 +9,20 @@
 //! headless scenes never start these workers or create overlays; the pure
 //! router and fake-channel helpers are exercised without Win32.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 #[cfg(not(test))]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use crate::file_index_host::IndexStatusSink;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::hotkey::{HotkeyChord, HotkeyCommand, HotkeyError, HotkeyRegistration};
 use openotch_platform::recent::RecentEntry;
 use openotch_platform::search::{
-    AppId, RecentFile, SearchActionCommand, SearchActionEvent, SearchApp, SearchCommand,
-    SearchEvent, SearchSettings,
+    AppId, DEFAULT_FILE_LIMIT, RecentFile, SearchActionCommand, SearchActionEvent, SearchApp,
+    SearchCommand, SearchEvent, SearchSettings,
 };
 use openotch_platform::taskbar::CatalogEntry;
 use openotch_shell::config::Settings;
@@ -75,7 +76,7 @@ impl SearchFeed {
 }
 
 /// The channels one live bar set shares with the search host.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct SearchHost {
     /// Query/corpus channel to `SearchService`.
     pub(crate) search_tx: Option<Sender<SearchCommand>>,
@@ -87,8 +88,24 @@ pub(crate) struct SearchHost {
     pub(crate) query_ids: Option<QueryIds>,
     /// Whether the bar search entry opens HyperSearch (from SearchSettings).
     pub(crate) bar_opens_hypersearch: Arc<AtomicBool>,
+    /// Shared Files result limit pushed to every bar state.
+    pub(crate) search_file_limit: Arc<AtomicU8>,
     /// Shared focus broker commands for the bar and HyperSearch overlays.
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
+}
+
+impl Default for SearchHost {
+    fn default() -> Self {
+        Self {
+            search_tx: None,
+            action_tx: None,
+            overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
+            search_file_limit: Arc::new(AtomicU8::new(DEFAULT_FILE_LIMIT)),
+            focus_tx: None,
+        }
+    }
 }
 
 impl SearchHost {
@@ -277,6 +294,8 @@ pub(crate) struct LiveSearchStart<'a> {
     pub(crate) accent: Color,
     /// Opens the settings window from a search result.
     pub(crate) open_settings: Arc<dyn Fn() + Send + Sync>,
+    /// App-level index status listener wired by F11; tests pass `None`.
+    pub(crate) index_status_sink: Option<IndexStatusSink>,
 }
 
 /// The host channels and live applier returned to the app.
@@ -381,6 +400,7 @@ pub(crate) fn apply_bar_channels(
     state.search_overlay_tx = workers.search_overlay_tx.clone();
     state.query_ids = workers.query_ids.clone();
     state.bar_search_opens_hypersearch = host.bar_opens_hypersearch.load(Ordering::Acquire);
+    state.set_search_file_limit(host.search_file_limit.load(Ordering::Acquire));
     state.focus_tx = workers.focus_tx.clone();
 }
 
@@ -822,6 +842,8 @@ struct LiveSearchApplier {
     search_tx: Option<Sender<SearchCommand>>,
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     bar_opens: Arc<AtomicBool>,
+    search_file_limit: Arc<AtomicU8>,
+    index: Arc<crate::file_index_host::IndexBridge>,
 }
 
 #[cfg(not(test))]
@@ -840,11 +862,16 @@ impl SearchSettingsApplier for LiveSearchApplier {
         if let Some(tx) = &self.search_tx {
             let _ = tx.send(SearchCommand::ApplySettings(settings.clone()));
         }
+        self.index.apply(&settings);
         let bar_opens = settings.bar_search_opens_hypersearch;
+        let bar_file_limit = settings.file_limit;
         self.bar_opens.store(bar_opens, Ordering::Release);
+        self.search_file_limit
+            .store(bar_file_limit, Ordering::Release);
         for entry in lock(&self.surfaces).iter() {
             entry.update_state(Box::new(move |state: &mut BarState| {
                 state.bar_search_opens_hypersearch = bar_opens;
+                state.set_search_file_limit(bar_file_limit);
             }));
         }
         let hypersearch_enabled = settings.hypersearch_enabled;
@@ -885,6 +912,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         theme,
         accent,
         open_settings,
+        index_status_sink,
     } = live;
     let (search_tx, search_events) = match SearchService::start() {
         Ok((tx, rx)) => (Some(tx), Some(rx)),
@@ -903,6 +931,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     let pinned = lock(&pins).clone();
     feed_pins(&feed, &pinned);
     feed.send(SearchCommand::RefreshAux);
+
+    let index_bridge = crate::file_index_host::IndexBridge::new(feed.clone(), index_status_sink);
+    index_bridge.apply(&settings.search);
 
     let (action_tx, action_events) = match SearchActionService::start() {
         Ok((tx, rx)) => (Some(tx), Some(rx)),
@@ -1043,12 +1074,18 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     let bar_opens = Arc::new(AtomicBool::new(
         settings.search.bar_search_opens_hypersearch,
     ));
+    let search_file_limit = Arc::new(AtomicU8::new(settings.search.file_limit.clamp(
+        openotch_platform::search::MIN_FILE_LIMIT,
+        openotch_platform::search::MAX_FILE_LIMIT,
+    )));
     let applier: Arc<dyn SearchSettingsApplier> = Arc::new(LiveSearchApplier {
         live: Arc::clone(&live_search),
         hotkey_tx: hotkey_tx.clone(),
         search_tx: search_tx.clone(),
         surfaces: Arc::clone(&surfaces),
         bar_opens: Arc::clone(&bar_opens),
+        search_file_limit: Arc::clone(&search_file_limit),
+        index: Arc::clone(&index_bridge),
     });
     let host = SearchHost {
         search_tx,
@@ -1056,6 +1093,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         overlay_tx: Some(overlay_cmd_tx),
         query_ids: Some(query_ids),
         bar_opens_hypersearch: bar_opens,
+        search_file_limit,
         focus_tx,
     };
     SearchRuntime {
@@ -1079,6 +1117,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         theme,
         accent,
         open_settings,
+        index_status_sink,
     } = live;
     let _ = (
         app,
@@ -1091,6 +1130,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         theme,
         accent,
         open_settings,
+        index_status_sink,
     );
     SearchRuntime::disabled()
 }
@@ -1121,9 +1161,9 @@ mod tests {
     use openotch_platform::hotkey::{HotkeyEvent, HotkeyRegistration};
     use openotch_platform::recent::RecentEntry;
     use openotch_platform::search::{
-        ActionId, ActionResult, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction,
-        SearchActionCommand, SearchActionEvent, SearchActionKind, SearchCommand, SearchEvent,
-        SearchScope, SearchSnapshot, fixture_snapshot,
+        ActionId, ActionResult, ActionTarget, FIXTURE_NOW_UNIX_SECS, QueryId, Revision,
+        SearchAction, SearchActionCommand, SearchActionEvent, SearchActionKind, SearchCommand,
+        SearchEvent, SearchScope, SearchSnapshot, fixture_snapshot,
     };
     use openotch_platform::taskbar::{AppId, CatalogEntry, CatalogLauncher, CatalogSnapshot};
     use openotch_shell::search::{SearchUiEvent, SearchUiState};
@@ -1162,6 +1202,10 @@ mod tests {
             "no HyperSearch overlay host in tests"
         );
         assert!(runtime.host.focus_tx.is_none(), "no FocusService in tests");
+        assert_eq!(
+            runtime.host.search_file_limit.load(Ordering::Acquire),
+            DEFAULT_FILE_LIMIT
+        );
         assert_eq!(
             runtime.applier.apply(&SearchSettings::default()),
             HotkeyRegistration::Disabled
@@ -1612,5 +1656,39 @@ mod tests {
         let snapshot = CatalogSnapshot::default();
         let apps = search_apps(&snapshot.entries);
         assert!(apps.is_empty());
+    }
+
+    #[test]
+    fn fake_file_actions_route_through_the_action_channel_without_launching() {
+        let snapshot = fixture_snapshot(SearchScope::Start, "note", FIXTURE_NOW_UNIX_SECS);
+        let mut state = BarState {
+            search: SearchUiState::fixture("note", snapshot),
+            ..BarState::default()
+        };
+        let exe_id = state
+            .search
+            .hits()
+            .find(|hit| hit.title == "Note Keeper.exe")
+            .map(|hit| hit.id.clone())
+            .expect("exe-like fixture file");
+        state.search.selected = Some(exe_id);
+        for (event, expected) in [
+            (SearchUiEvent::Activate, SearchAction::Open),
+            (SearchUiEvent::Reveal, SearchAction::Reveal),
+            (SearchUiEvent::RunAsAdmin, SearchAction::RunAsAdmin),
+        ] {
+            let (tx, rx) = mpsc::sync_channel(2);
+            let mut attempt = state.clone();
+            attempt.search_action_tx = Some(tx);
+            assert!(attempt.apply_search_event(event));
+            match rx.try_recv() {
+                Ok(SearchActionCommand::Execute(request)) => {
+                    assert_eq!(request.action, expected);
+                    assert!(matches!(request.target, ActionTarget::File { .. }));
+                }
+                other => panic!("expected Execute {expected:?}, got {other:?}"),
+            }
+            assert!(rx.try_recv().is_err());
+        }
     }
 }

@@ -82,6 +82,10 @@ windows-sys = { version = "0.61", features = [
 # (`Win32_UI_Controls`), and process memory reads for the guarded toolbar
 # fallback (`Win32_System_Memory`, `Win32_System_Diagnostics_Debug`).
 windows = { version = "0.62", features = [
+    # The filename index reads ReadDirectoryChangesW overlapped events
+    # (Foundation/Threading/FileSystem) with CancelIoEx (System_IO), queries
+    # the USN journal through DeviceIoControl (System_IO/System_Ioctl) and
+    # resolves known user folders (UI_Shell/Com). No new crate is added.
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
     "ApplicationModel",
     "Devices_Bluetooth",
@@ -116,6 +120,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Registry",
     "Win32_System_Rpc",
     "Win32_System_Shutdown",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WinRT",

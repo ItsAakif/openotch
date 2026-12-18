@@ -1869,12 +1869,12 @@ fn material_search_panel_is_content_high_and_quotes_a_miss() {
 
 #[test]
 fn material_search_height_is_content_driven() {
-    let state = material_panel(FlyoutKind::Spotlight, "note");
+    let state = material_panel(FlyoutKind::Spotlight, "notes");
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 348.0,
-        "two sections and footer hints drive the Material Search height"
+        panel.rect[3], 396.0,
+        "two sections with three fixture hits and footer hints drive the Material Search height"
     );
     let state = material_panel(FlyoutKind::Spotlight, "");
     let rt = runtime(state);

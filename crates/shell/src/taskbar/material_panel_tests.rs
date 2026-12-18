@@ -1051,7 +1051,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
     let focus = build("taskbar-material-islands-start-focus");
     assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
     let search = build("taskbar-material-islands-search");
-    assert_eq!(search.search_text, "note");
+    assert_eq!(search.search_text, "notes");
     assert_eq!(search.catalog.snapshot.entries.len(), 20);
     let search_empty = build("taskbar-material-islands-search-empty");
     assert_eq!(search_empty.search_text, "zzz");

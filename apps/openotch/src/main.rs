@@ -14,6 +14,7 @@
 
 mod bar_set;
 mod bar_workers;
+mod file_index_host;
 mod focus_bridge;
 mod search_host;
 mod shell_integration;
@@ -1566,6 +1567,7 @@ fn live_window(
         theme: settings.resolved_bar_theme(),
         accent: accent_color,
         open_settings: show_settings,
+        index_status_sink: None,
     });
     taskbar.set_search_host(search_runtime.host.clone());
     // Hot-plug and primary changes arrive on the UI thread with the updated

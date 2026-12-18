@@ -10,6 +10,7 @@ pub mod actions;
 pub mod bookmarks;
 pub mod engine;
 pub mod fixtures;
+pub mod index;
 pub mod meta;
 pub mod service;
 pub mod settings;
@@ -34,14 +35,18 @@ pub use engine::{
 pub use fixtures::{
     FIXTURE_NOW_UNIX_SECS, fixture_corpus, fixture_query, fixture_snapshot, snapshot_has_section,
 };
+pub use index::{
+    CrawlLimits, FileIndexCommand, FileIndexError, FileIndexEvent, FileIndexFeed, FileIndexRuntime,
+    FileIndexService, FileIndexSettings, FileIndexSnapshot, IndexClock, StoreMeta, StoredIndex,
+};
 pub use meta::{
     AppMetadata, MAX_PUBLISHER_CHARS, MAX_VERSION_CHARS, RawVersionInfo, VersionInfoBackend,
     WindowsVersionInfo, metadata_from_raw, metadata_path, resolve_app_metadata,
 };
 pub use service::{
-    MAX_CORPUS_APPS, MAX_CORPUS_PINNED, MAX_CORPUS_RECENT_FILES, MAX_CORPUS_SETTINGS,
-    REFRESH_AUX_MIN_INTERVAL_SECS, SearchClock, SearchCommand, SearchError, SearchEvent,
-    SearchService, SearchServiceConfig, SystemClock,
+    MAX_CORPUS_APPS, MAX_CORPUS_FILES, MAX_CORPUS_PINNED, MAX_CORPUS_RECENT_FILES,
+    MAX_CORPUS_SETTINGS, REFRESH_AUX_MIN_INTERVAL_SECS, SearchClock, SearchCommand, SearchError,
+    SearchEvent, SearchService, SearchServiceConfig, SystemClock,
 };
 pub use settings::{
     DEFAULT_FILE_LIMIT, MAX_EXCLUSION_BYTES, MAX_EXTRA_EXCLUSIONS, MAX_FILE_LIMIT,

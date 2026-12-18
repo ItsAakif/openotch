@@ -623,7 +623,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         }
         IslandsScene::Search => {
             state.catalog = BarCatalog::fixture();
-            seed_search(state, "note");
+            seed_search(state, "notes");
             select_file_hit(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
@@ -862,11 +862,20 @@ fn select_file_hit(state: &mut BarState) {
         .search
         .hits()
         .find(|hit| {
-            matches!(
-                hit.kind,
-                openotch_platform::search::HitKind::File
-                    | openotch_platform::search::HitKind::Folder
-            )
+            hit.kind == openotch_platform::search::HitKind::File
+                && hit.title.to_ascii_lowercase().ends_with(".exe")
+        })
+        .or_else(|| {
+            state
+                .search
+                .hits()
+                .find(|hit| hit.kind == openotch_platform::search::HitKind::File)
+        })
+        .or_else(|| {
+            state
+                .search
+                .hits()
+                .find(|hit| hit.kind == openotch_platform::search::HitKind::Folder)
         })
         .map(|hit| hit.id.clone());
     if let Some(id) = selected {
@@ -1259,11 +1268,27 @@ mod tests {
             "no power worker is started"
         );
         let search = build("taskbar-islands-search");
-        assert_eq!(search.search_text, "note");
+        assert_eq!(search.search_text, "notes");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);
         assert!(matches!(search.flyout, FlyoutState::Start { .. }));
-        assert_eq!(search.search.hit_count(), 2);
+        assert_eq!(search.search.hit_count(), 3);
         assert!(search.search.selected.is_some());
+        assert!(
+            search
+                .search
+                .hits()
+                .any(|hit| hit.kind == openotch_platform::search::HitKind::File)
+        );
+        assert!(
+            search
+                .search
+                .hits()
+                .any(|hit| hit.kind == openotch_platform::search::HitKind::Folder)
+        );
+        assert_eq!(
+            search.search.selected_hit().map(|hit| hit.title.as_str()),
+            Some("Design notes.md")
+        );
         let empty = build("taskbar-islands-search-empty");
         assert_eq!(empty.search_text, "zzz");
         assert_eq!(empty.search.hit_count(), 0);
@@ -1649,7 +1674,7 @@ mod tests {
         assert!(account.shell_tx.is_none());
         assert!(account.tray.power_tx.is_none());
         let search = build("taskbar-nothing-search");
-        assert_eq!(search.search_text, "note");
+        assert_eq!(search.search_text, "notes");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);
         assert!(matches!(search.flyout, FlyoutState::Start { .. }));
         assert!(search.search.hit_count() > 0);

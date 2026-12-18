@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::bookmarks::{BookmarkRoots, BookmarkSource, FileBookmarkSource, MAX_BOOKMARKS};
 use super::engine::{self, SearchCorpus};
+use super::index::FileIndexFeed;
 use super::sanitize::{
     MAX_NOTICE_CHARS, MAX_PATH_CHARS, MAX_SUBTITLE_CHARS, MAX_TITLE_CHARS, MAX_URL_CHARS,
     clean_path, clean_text, is_http_url,
@@ -23,7 +24,7 @@ use super::sanitize::{
 use super::settings::SearchSettings;
 use super::types::{
     ActionTarget, AppId, CatalogLauncher, IndexStatus, RecentFile, SearchApp, SearchBookmark,
-    SearchQuery, SearchSnapshot, SettingsEntry,
+    SearchFile, SearchQuery, SearchSnapshot, SettingsEntry,
 };
 use super::usage::UsageStore;
 use crate::paths;
@@ -38,6 +39,8 @@ pub const MAX_CORPUS_SETTINGS: usize = 512;
 pub const MAX_CORPUS_RECENT_FILES: usize = 64;
 /// Most pinned app ids kept in the worker corpus.
 pub const MAX_CORPUS_PINNED: usize = 512;
+/// Most indexed file/folder records kept in the worker corpus.
+pub const MAX_CORPUS_FILES: usize = super::index::walk::MAX_INDEX_ENTRIES as usize;
 
 const MAX_BATCH_COMMANDS: usize = 256;
 const MAX_APP_ID_CHARS: usize = 512;
@@ -122,6 +125,8 @@ pub enum SearchCommand {
     SetRecentFiles(Vec<RecentFile>),
     /// Replace the settings entries corpus.
     SetSettings(Vec<SettingsEntry>),
+    /// Replace the indexed file/folder corpus and index status.
+    SetIndex(FileIndexFeed),
     /// Refresh bookmarks/recent; rate-limited to once per five seconds.
     RefreshAux,
     /// Apply normalized search settings.
@@ -334,13 +339,23 @@ impl Worker {
                     self.bump_revision();
                     dirty = true;
                 }
+                SearchCommand::SetIndex(feed) => {
+                    self.corpus.files = sanitize_files(&feed.entries);
+                    self.corpus.index = feed.status;
+                    self.bump_revision();
+                    dirty = true;
+                }
                 SearchCommand::RefreshAux => {
                     if self.refresh_aux(&mut notices) {
                         dirty = true;
                     }
                 }
                 SearchCommand::ApplySettings(settings) => {
-                    self.corpus.options = settings.normalize();
+                    let normalized = settings.normalize();
+                    if let Some(query) = &mut self.last_query {
+                        query.file_limit = normalized.file_limit;
+                    }
+                    self.corpus.options = normalized;
                     self.bump_revision();
                     dirty = true;
                 }
@@ -492,6 +507,39 @@ fn sanitize_settings_entries(entries: Vec<SettingsEntry>) -> Vec<SettingsEntry> 
             title,
             keywords,
         });
+    }
+    out
+}
+
+fn sanitize_files(entries: &[SearchFile]) -> Vec<SearchFile> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for file in entries {
+        if out.len() >= MAX_CORPUS_FILES {
+            break;
+        }
+        let raw_path = file.path.trim();
+        if raw_path.is_empty()
+            || raw_path.chars().count() > MAX_PATH_CHARS
+            || raw_path.chars().any(char::is_control)
+        {
+            continue;
+        }
+        let path = clean_path(raw_path, MAX_PATH_CHARS);
+        let name = clean_text(&file.name, MAX_TITLE_CHARS);
+        let name = if name.is_empty() {
+            let trimmed = path.trim_end_matches(['\\', '/']);
+            clean_text(
+                trimmed.rsplit(['\\', '/']).next().unwrap_or(""),
+                MAX_TITLE_CHARS,
+            )
+        } else {
+            name
+        };
+        if path.is_empty() || name.is_empty() || !seen.insert(path.to_lowercase()) {
+            continue;
+        }
+        out.push(SearchFile::new(name, path, file.is_dir));
     }
     out
 }

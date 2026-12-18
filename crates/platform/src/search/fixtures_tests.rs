@@ -28,6 +28,18 @@ fn fixture_corpus_is_synthetic_and_deterministic() {
     for file in &corpus.files {
         assert!(file.path.starts_with(r"C:\Openotch"), "{}", file.path);
     }
+    assert!(
+        corpus
+            .files
+            .iter()
+            .any(|file| file.name == "Note Keeper.exe" && !file.is_dir)
+    );
+    assert!(
+        corpus
+            .files
+            .iter()
+            .any(|file| file.name == "Notes" && file.is_dir)
+    );
     for file in &corpus.recent_files {
         assert!(file.path.starts_with(r"C:\Openotch"), "{}", file.path);
     }
@@ -83,4 +95,17 @@ fn fixture_query_uses_default_limit_and_request_id() {
         request.file_limit,
         crate::search::settings::DEFAULT_FILE_LIMIT
     );
+}
+
+#[test]
+fn fixture_note_query_covers_files_and_folder_rows() {
+    let start = fixture_snapshot(SearchScope::Start, "note", FIXTURE_NOW_UNIX_SECS);
+    let files = start
+        .sections
+        .iter()
+        .find(|section| section.kind == SectionKind::Files)
+        .expect("Files section for note");
+    assert!(files.hits.iter().any(|hit| hit.title == "Note Keeper.exe"));
+    assert!(files.hits.iter().any(|hit| hit.title == "Notes"));
+    assert!(files.hits.iter().any(|hit| hit.title == "Design notes.md"));
 }
