@@ -931,3 +931,46 @@ fn nothing_rest_layer_has_no_unopened_panels() {
         "clamped into the safe display"
     );
 }
+
+#[test]
+fn nothing_search_entry_opens_hypersearch_instead_of_spotlight_when_enabled() {
+    let mut state = nothing_state(720.0, 540.0);
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    state.search_overlay_tx = Some(overlay_tx);
+    state.bar_search_opens_hypersearch = true;
+    state.display = String::from(r"\\.\DISPLAY1");
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    press(&mut rt, "bar-search");
+    assert_eq!(
+        overlay_rx.try_recv(),
+        Ok(crate::search::SearchOverlayCommand::Open {
+            display: String::from(r"\\.\DISPLAY1"),
+            seed: String::new(),
+        })
+    );
+    assert_eq!(rt.state.flyout.kind(), None, "no Spotlight panel opens");
+
+    let mut field = nothing_state(720.0, 540.0);
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    field.search_overlay_tx = Some(overlay_tx);
+    field.bar_search_opens_hypersearch = true;
+    field.search_bar = true;
+    field.search_text = String::from("notepad");
+    field.display = String::from(r"\\.\DISPLAY1");
+    let mut rt = runtime(field);
+    rt.frame(0.0);
+    let label = element(&rt, "bar-search-field").label.unwrap_or_default();
+    assert!(
+        label.starts_with("Search HyperSearch:"),
+        "the accessible label names the real target: {label}"
+    );
+    press(&mut rt, "bar-search-field");
+    assert_eq!(
+        overlay_rx.try_recv(),
+        Ok(crate::search::SearchOverlayCommand::Open {
+            display: String::from(r"\\.\DISPLAY1"),
+            seed: String::from("notepad"),
+        })
+    );
+}

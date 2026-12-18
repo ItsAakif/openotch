@@ -445,6 +445,8 @@ fn corrupt_usage_file_starts_empty_and_recovers_on_record() {
     let aurora = app("aurora", "Aurora Notes");
     tx.send(SearchCommand::SetApps(vec![aurora.clone()]))
         .expect("apps");
+    let apps_snapshot = recv_snapshot(&rx);
+    assert_eq!(apps_snapshot.request, QueryId(1));
     tx.send(SearchCommand::RecordOpened(app_target(&aurora)))
         .expect("record");
     let second = recv_snapshot(&rx);

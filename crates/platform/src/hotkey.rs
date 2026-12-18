@@ -197,6 +197,55 @@ impl fmt::Display for HotkeyError {
 
 impl std::error::Error for HotkeyError {}
 
+/// The UI-facing registration status of one global shortcut.
+///
+/// Stored by the live search host and shown on the Search settings page; it
+/// never claims a chord is active when Windows refused it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum HotkeyRegistration {
+    /// No shortcut is active (HyperSearch or the global shortcut is off).
+    #[default]
+    Disabled,
+    /// The chord is registered and the worker reports presses.
+    Registered,
+    /// Another application already owns the chord.
+    Conflict,
+    /// Windows rejected the chord for another reason.
+    Unavailable(String),
+}
+
+impl HotkeyRegistration {
+    /// Map one worker registration reply into the display status.
+    #[must_use]
+    pub fn from_result(result: Result<(), HotkeyError>) -> Self {
+        match result {
+            Ok(()) => Self::Registered,
+            Err(HotkeyError::Conflict) => Self::Conflict,
+            Err(HotkeyError::Unavailable(reason)) => Self::Unavailable(reason),
+            Err(HotkeyError::Spawn) => {
+                Self::Unavailable(String::from("the hotkey worker thread could not start"))
+            }
+        }
+    }
+
+    /// The short label shown beside the Search page shortcut switch.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Disabled => "Disabled",
+            Self::Registered => "Registered",
+            Self::Conflict => "Conflict",
+            Self::Unavailable(_) => "Unavailable",
+        }
+    }
+
+    /// Whether registration failed and a retry can be attempted.
+    #[must_use]
+    pub const fn is_failure(&self) -> bool {
+        matches!(self, Self::Conflict | Self::Unavailable(_))
+    }
+}
+
 /// One command sent to the hotkey worker.
 #[derive(Debug)]
 pub enum HotkeyCommand {
@@ -665,6 +714,40 @@ mod tests {
                 .contains("already registered")
         );
         assert!(HotkeyError::Spawn.to_string().contains("thread"));
+    }
+
+    #[test]
+    fn registration_status_maps_every_reply_to_a_honest_label() {
+        assert_eq!(
+            HotkeyRegistration::from_result(Ok(())),
+            HotkeyRegistration::Registered
+        );
+        assert_eq!(
+            HotkeyRegistration::from_result(Err(HotkeyError::Conflict)),
+            HotkeyRegistration::Conflict
+        );
+        assert_eq!(
+            HotkeyRegistration::from_result(Err(HotkeyError::Unavailable(String::from(
+                "Windows error 5"
+            )))),
+            HotkeyRegistration::Unavailable(String::from("Windows error 5"))
+        );
+        assert!(matches!(
+            HotkeyRegistration::from_result(Err(HotkeyError::Spawn)),
+            HotkeyRegistration::Unavailable(_)
+        ));
+        assert_eq!(HotkeyRegistration::default(), HotkeyRegistration::Disabled);
+        assert_eq!(HotkeyRegistration::Disabled.label(), "Disabled");
+        assert_eq!(HotkeyRegistration::Registered.label(), "Registered");
+        assert_eq!(HotkeyRegistration::Conflict.label(), "Conflict");
+        assert_eq!(
+            HotkeyRegistration::Unavailable(String::from("x")).label(),
+            "Unavailable"
+        );
+        assert!(!HotkeyRegistration::Disabled.is_failure());
+        assert!(!HotkeyRegistration::Registered.is_failure());
+        assert!(HotkeyRegistration::Conflict.is_failure());
+        assert!(HotkeyRegistration::Unavailable(String::from("x")).is_failure());
     }
 
     #[test]

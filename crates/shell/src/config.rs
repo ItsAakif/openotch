@@ -4,6 +4,7 @@
 //! (`Shape`, `Surface`, `DisplayChoice`) stay beside the notch state; this
 //! module owns the stable field names, defaults and the schema 2 migration.
 
+use openotch_platform::search::SearchSettings;
 use openotch_ui::tokens;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -12,7 +13,7 @@ use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 12;
+pub const CURRENT_SCHEMA: u32 = 13;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;
@@ -377,6 +378,9 @@ pub struct Settings {
     /// wordmark "NOTHING".
     #[serde(default)]
     pub nothing_name: String,
+    /// Search and HyperSearch preferences (D8 defaults; schema 13).
+    #[serde(default)]
+    pub search: SearchSettings,
 }
 
 impl Default for Settings {
@@ -417,6 +421,7 @@ impl Default for Settings {
             media_progress: ProgressStyle::Line,
             clipboard_limit: default_clipboard_limit(),
             nothing_name: String::new(),
+            search: SearchSettings::default(),
         }
     }
 }
@@ -503,6 +508,7 @@ impl Settings {
         // always reserves its visible height. Old files that carried the old
         // explicit flag load with the derived value.
         self.taskbar_reserve_space = !self.taskbar_auto_hide;
+        self.search = self.search.normalize();
         if self.schema < CURRENT_SCHEMA {
             self.schema = CURRENT_SCHEMA;
         }
@@ -1008,10 +1014,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 13,
+            schema: 14,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 13);
+        assert_eq!(settings.normalize().schema, 14);
     }
 
     #[test]
@@ -1099,7 +1105,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 12);
+        assert_eq!(CURRENT_SCHEMA, 13);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -1215,7 +1221,7 @@ mod tests {
         assert!(normalized.taskbar_enabled);
         assert!(!normalized.takeover_ack);
         assert!(normalized.taskbar_all_displays, "all displays defaults on");
-        assert_eq!(normalized.schema, 12);
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
 
         let off: Settings =
             serde_json::from_str(r#"{"schema":9,"shape":"notch","taskbar_enabled":false}"#)
@@ -1225,7 +1231,7 @@ mod tests {
 
     #[test]
     fn schema_eleven_round_trips_off_and_replacement_and_rejects_two_bars() {
-        assert_eq!(CURRENT_SCHEMA, 12);
+        assert_eq!(CURRENT_SCHEMA, 13);
         for (mode, key) in [(BarMode::Off, "off"), (BarMode::Takeover, "takeover")] {
             let settings = Settings {
                 taskbar_mode: mode,
@@ -1485,5 +1491,39 @@ mod tests {
             serde_json::from_str(r#"{"schema":12,"taskbar_pins":["  a  ","","a","bad\u0007id"]}"#)
                 .expect("a hand-edited pin list loads");
         assert_eq!(loaded.normalize().taskbar_pins, vec![String::from("a")]);
+    }
+
+    #[test]
+    fn schema_twelve_loads_search_defaults_and_normalizes_to_thirteen() {
+        use openotch_platform::search::{SearchSettings, SearchShortcut, WebEngine};
+
+        let old: Settings = serde_json::from_str(r#"{"schema":12,"shape":"island"}"#)
+            .expect("a schema-12 file must still load");
+        assert_eq!(old.search, SearchSettings::default());
+        let normalized = old.normalize();
+        assert_eq!(normalized.schema, 13);
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
+        assert_eq!(normalized.search, SearchSettings::default());
+        assert!(normalized.search.hypersearch_enabled);
+        assert!(normalized.search.global_shortcut_enabled);
+        assert_eq!(normalized.search.shortcut, SearchShortcut::AltSpace);
+        assert_eq!(normalized.search.web_engine, WebEngine::Google);
+        assert_eq!(normalized.search.file_limit, 7);
+        assert!(normalized.search.bar_search_opens_hypersearch);
+
+        let edited: Settings = serde_json::from_str(
+            r#"{"schema":12,"search":{"file_limit":99,"hypersearch_enabled":false,"windows_search_content":true}}"#,
+        )
+        .expect("a hand-edited search block loads and normalizes");
+        let normalized = edited.normalize();
+        assert_eq!(normalized.schema, 13);
+        assert_eq!(normalized.search.file_limit, 14);
+        assert!(!normalized.search.hypersearch_enabled);
+        assert!(!normalized.search.windows_search_content);
+        let json = serde_json::to_string(&normalized).expect("schema 13 serialises");
+        assert!(json.contains(r#""schema":13"#), "{json}");
+        assert!(json.contains(r#""search":{"#), "{json}");
+        let back: Settings = serde_json::from_str(&json).expect("schema 13 round-trips");
+        assert_eq!(back, normalized);
     }
 }

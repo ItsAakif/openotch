@@ -1984,3 +1984,46 @@ fn material_fallback_glyph_uses_the_indicator_ink() {
     );
     assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
 }
+
+#[test]
+fn island_search_submit_opens_hypersearch_when_enabled_and_spotlight_when_off() {
+    for enabled in [false, true] {
+        let mut state = islands();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        state.search_overlay_tx = Some(overlay_tx);
+        state.bar_search_opens_hypersearch = enabled;
+        state.display = String::from(r"\\.\DISPLAY1");
+        let mut rt = runtime(state);
+        rt.update(|_, tx| tx.focus_when_shown("island-search-input", false));
+        rt.frame(0.0);
+        for ch in ["n", "o", "t", "e"] {
+            rt.key(KeyEvent {
+                key: Key::Text(String::from(ch)),
+                mods: Mods::default(),
+            });
+            rt.frame(0.0);
+        }
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(0.0);
+        if enabled {
+            assert_eq!(
+                overlay_rx.try_recv(),
+                Ok(crate::search::SearchOverlayCommand::Open {
+                    display: String::from(r"\\.\DISPLAY1"),
+                    seed: String::from("note"),
+                })
+            );
+            assert_eq!(rt.state.flyout.kind(), None, "no inline Spotlight");
+        } else {
+            assert!(overlay_rx.try_recv().is_err());
+            assert_eq!(
+                rt.state.flyout.kind(),
+                Some(FlyoutKind::Spotlight),
+                "the legacy inline panel stays"
+            );
+        }
+    }
+}

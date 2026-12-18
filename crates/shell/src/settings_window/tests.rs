@@ -165,7 +165,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_eleven_shipped_pages_in_order() {
+fn nav_mounts_the_twelve_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -174,6 +174,7 @@ fn nav_mounts_the_eleven_shipped_pages_in_order() {
         ("settings-nav-media", "Media"),
         ("settings-nav-panels", "Panels"),
         ("settings-nav-taskbar", "Taskbar"),
+        ("settings-nav-search", "Search"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
         ("settings-nav-shortcuts", "Shortcuts"),
@@ -214,9 +215,14 @@ fn nav_mounts_the_eleven_shipped_pages_in_order() {
         taskbar.rect[1] + taskbar.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
         "the new Taskbar row is visible without scrolling"
     );
+    let search = element(&rt, "settings-nav-search");
+    assert!(
+        search.rect[1] + search.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
+        "the new Search row is visible without scrolling"
+    );
     assert!(
         nav.scroll_axes[1],
-        "eleven nav rows make the navigation column scroll"
+        "twelve nav rows make the navigation column scroll"
     );
 }
 
@@ -906,11 +912,17 @@ fn shortcuts_page_names_the_live_chord_and_the_missing_rebinding_port() {
     for key in ["settings-row-toggle-notch", "settings-row-change-shortcut"] {
         assert!(rt.find(key).is_some(), "Shortcuts has {key}");
     }
-    assert!(has_text(&rt, "Toggle notch"));
-    assert!(has_text(&rt, "Ctrl + Alt + N"));
-    assert!(has_text(&rt, "Global shortcut"));
-    assert!(has_text(&rt, "Change shortcut"));
-    assert!(has_text(&rt, "Hotkey rebinding port not built"));
+    assert!(has_text(&rt, "HyperSearch shortcut"));
+    assert!(has_text(
+        &rt,
+        "Alt+Space toggles HyperSearch; configure it on the Search page"
+    ));
+    assert!(has_text(&rt, "Alt + Space"));
+    assert!(has_text(&rt, "Rebind shortcuts"));
+    assert!(has_text(
+        &rt,
+        "General rebinding is not built; the HyperSearch shortcut lives on the Search page"
+    ));
     assert!(has_text(&rt, "Unavailable"));
 }
 
@@ -2096,13 +2108,14 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 11] = [
+const ALL_PAGES: [Page; 12] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
     Page::Media,
     Page::Panels,
     Page::Taskbar,
+    Page::Search,
     Page::Clipboard,
     Page::Accessibility,
     Page::Shortcuts,
@@ -2119,6 +2132,7 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::Media, "settings-row-media-volume"),
         (Page::Panels, "settings-row-files"),
         (Page::Taskbar, "settings-row-taskbar-acrylic"),
+        (Page::Search, "settings-row-bar-search"),
         (Page::Clipboard, "settings-row-clipboard-pins"),
         (Page::Accessibility, "settings-row-text-size"),
         (Page::Shortcuts, "settings-row-change-shortcut"),

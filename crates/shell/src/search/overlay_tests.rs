@@ -1,0 +1,777 @@
+//! Pure HyperSearch state tests and fake-channel Rune surface tests.
+
+use std::sync::mpsc;
+
+use openotch_platform::clipboard::ClipboardWrite;
+use openotch_platform::focus::{FocusCommand, OverlayFocusId};
+use openotch_platform::search::{
+    AppId, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction, SearchActionCommand,
+    SearchActionKind, SearchCommand, SearchScope, SearchSnapshot, fixture_snapshot,
+};
+use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::tokens;
+
+use super::overlay::*;
+use super::state::{SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState};
+use super::surface::{QueryIds, SearchSurface};
+use crate::Theme;
+use crate::taskbar::ShellAction;
+
+fn open_hotkey() -> (HyperSearchState, Vec<HyperSearchEffects>) {
+    step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::HotkeyPressed { file_limit: 7 },
+    )
+}
+
+fn opened_focused() -> HyperSearchState {
+    let (opening, _) = open_hotkey();
+    let (open, _) = step(opening, HyperSearchEvent::FocusGained);
+    open
+}
+
+fn global_fixture(query: &str) -> SearchUiState {
+    let snapshot = fixture_snapshot(SearchScope::Global, query, FIXTURE_NOW_UNIX_SECS);
+    let mut ui = SearchUiState::fixture(query, snapshot);
+    ui.scope = SearchScope::Global;
+    ui
+}
+
+fn surface_with(machine: HyperSearchState, channels: HyperSearchChannels) -> HyperSearchSurface {
+    let mut surface = HyperSearchSurface::fixture(machine, Theme::Ios, tokens::ACCENT_CYAN);
+    surface.channels = channels;
+    surface.overlay_id = OverlayFocusId(42);
+    surface
+}
+
+fn runtime(surface: HyperSearchSurface) -> Runtime<HyperSearchSurface> {
+    let mut rt = Runtime::new(
+        surface,
+        hypersearch_view,
+        (1280.0, 760.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn has_text(rt: &Runtime<HyperSearchSurface>, wanted: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(wanted))
+}
+
+fn has_text_containing(rt: &Runtime<HyperSearchSurface>, needle: &str) -> bool {
+    rt.elements().iter().any(|element| {
+        element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(needle))
+    })
+}
+
+fn all_text(rt: &Runtime<HyperSearchSurface>) -> String {
+    rt.elements()
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn open_with_empty_query_resets_and_requests_recent() {
+    let (state, effects) = open_hotkey();
+    match &state {
+        HyperSearchState::Opening {
+            focus,
+            origin,
+            session,
+            search,
+        } => {
+            assert_eq!(*focus, HyperSearchFocus::Requested);
+            assert_eq!(*origin, HyperSearchOrigin::Hotkey);
+            assert_eq!(*session, 1);
+            assert!(search.query.is_empty());
+            assert!(search.selected.is_none());
+            assert!(search.snapshot.is_none());
+            assert_eq!(search.scope, SearchScope::Global);
+            assert_eq!(search.file_limit, 7);
+            assert_eq!(search.phase, SearchPhase::Loading);
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    assert!(effects.contains(&HyperSearchEffects::Show {
+        session: 1,
+        keyboard: true,
+    }));
+    assert!(effects.contains(&HyperSearchEffects::ArmFocus));
+    assert!(effects.contains(&HyperSearchEffects::RequestKeys));
+    assert!(effects.contains(&HyperSearchEffects::StartGraceTimer { session: 1 }));
+    let query = effects
+        .iter()
+        .find_map(|effect| match effect {
+            HyperSearchEffects::Search(SearchUiEffects::SendQuery(query)) => Some(query),
+            _ => None,
+        })
+        .expect("open sends the initial query");
+    assert!(query.text.is_empty(), "empty query requests Recent");
+    assert_eq!(query.scope, SearchScope::Global);
+    assert_eq!(query.request, QueryId(1));
+    assert_eq!(query.file_limit, 7);
+}
+
+#[test]
+fn open_from_bar_uses_the_seed_and_arms_the_focus_grace_timer() {
+    let (state, effects) = step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::from("note"),
+            file_limit: 4,
+        },
+    );
+    match &state {
+        HyperSearchState::Opening { origin, search, .. } => {
+            assert_eq!(*origin, HyperSearchOrigin::Bar);
+            assert_eq!(search.query, "note");
+            assert_eq!(search.file_limit, 4);
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    assert!(effects.contains(&HyperSearchEffects::Show {
+        session: 1,
+        keyboard: false,
+    }));
+    assert!(
+        effects.contains(&HyperSearchEffects::StartGraceTimer { session: 1 }),
+        "a bar-opened overlay also waits for focus with the one-shot grace timer"
+    );
+    let query = effects
+        .iter()
+        .find_map(|effect| match effect {
+            HyperSearchEffects::Search(SearchUiEffects::SendQuery(query)) => Some(query),
+            _ => None,
+        })
+        .expect("bar open sends its seed query");
+    assert_eq!(query.text, "note");
+}
+
+#[test]
+fn focus_gain_opens_the_overlay_and_focuses_the_input_explicitly() {
+    let (opening, _) = open_hotkey();
+    let (next, effects) = step(opening, HyperSearchEvent::FocusGained);
+    assert!(matches!(
+        next,
+        HyperSearchState::Open {
+            pane: SearchPane::Results,
+            ..
+        }
+    ));
+    assert_eq!(effects, vec![HyperSearchEffects::FocusInput]);
+}
+
+#[test]
+fn grace_timer_sets_unfocused_only_for_the_opening_session() {
+    let (opening, _) = open_hotkey();
+    let (same, effects) = step(
+        opening.clone(),
+        HyperSearchEvent::GraceTimer { session: 99 },
+    );
+    assert_eq!(same, opening);
+    assert!(effects.is_empty());
+    let (unfocused, _) = step(opening.clone(), HyperSearchEvent::GraceTimer { session: 1 });
+    assert!(unfocused.is_unfocused_hint());
+    let (again, effects) = step(
+        unfocused.clone(),
+        HyperSearchEvent::GraceTimer { session: 1 },
+    );
+    assert_eq!(again, unfocused);
+    assert!(effects.is_empty());
+    let (bar, _) = step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::new(),
+            file_limit: 7,
+        },
+    );
+    let (bar_after, _) = step(bar.clone(), HyperSearchEvent::GraceTimer { session: 1 });
+    assert!(
+        bar_after.is_unfocused_hint(),
+        "a bar-opened overlay shows the hint when focus does not arrive"
+    );
+    let open = opened_focused();
+    let (open_after, effects) = step(open.clone(), HyperSearchEvent::GraceTimer { session: 1 });
+    assert_eq!(open_after, open);
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn hotkey_press_while_open_closes_and_release_ack_hides() {
+    let open = opened_focused();
+    let (closing, effects) = step(open, HyperSearchEvent::HotkeyPressed { file_limit: 7 });
+    assert!(matches!(closing, HyperSearchState::Closing { .. }));
+    assert_eq!(effects, vec![HyperSearchEffects::ReleaseFocus]);
+    let (closed, effects) = step(closing, HyperSearchEvent::Released { restored: true });
+    assert!(closed.is_closed());
+    assert_eq!(effects, vec![HyperSearchEffects::Hide]);
+}
+
+#[test]
+fn escape_requests_release_while_focus_loss_hides_without_restore() {
+    let open = opened_focused();
+    let (closing, effects) = step(open.clone(), HyperSearchEvent::Escape);
+    assert!(matches!(closing, HyperSearchState::Closing { .. }));
+    assert_eq!(effects, vec![HyperSearchEffects::ReleaseFocus]);
+
+    let (closed, effects) = step(open, HyperSearchEvent::FocusLost);
+    assert!(closed.is_closed());
+    assert_eq!(effects, vec![HyperSearchEffects::Hide]);
+    assert!(
+        !effects.contains(&HyperSearchEffects::ReleaseFocus),
+        "focus loss never restores the previous foreground"
+    );
+    let (same, effects) = step(
+        closed.clone(),
+        HyperSearchEvent::Released { restored: true },
+    );
+    assert_eq!(same, closed);
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn reopen_clears_previous_query_selection_and_ignores_the_old_timer() {
+    let (opening, _) = open_hotkey();
+    let (open, _) = step(opening, HyperSearchEvent::FocusGained);
+    let (open, _) = step(
+        open,
+        HyperSearchEvent::Search(SearchUiEvent::EditQuery(String::from("note"))),
+    );
+    let mut snapshot = fixture_snapshot(SearchScope::Global, "note", FIXTURE_NOW_UNIX_SECS);
+    snapshot.request = QueryId(2);
+    snapshot.revision = Revision(1);
+    let (open, _) = step(
+        open,
+        HyperSearchEvent::Search(SearchUiEvent::Snapshot(snapshot)),
+    );
+    assert!(open.search().is_some_and(|ui| ui.selected.is_some()));
+    let (closing, _) = step(open, HyperSearchEvent::Escape);
+    let (closed, _) = step(closing, HyperSearchEvent::Released { restored: false });
+    let (reopened, effects) = step(closed, HyperSearchEvent::HotkeyPressed { file_limit: 7 });
+    match &reopened {
+        HyperSearchState::Opening {
+            session, search, ..
+        } => {
+            assert_eq!(*session, 2, "session ids stay monotonic");
+            assert!(search.query.is_empty());
+            assert!(search.selected.is_none());
+            assert!(search.snapshot.is_none());
+            assert_eq!(search.phase, SearchPhase::Loading);
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    let query = effects
+        .iter()
+        .find_map(|effect| match effect {
+            HyperSearchEffects::Search(SearchUiEffects::SendQuery(query)) => Some(query),
+            _ => None,
+        })
+        .expect("reopen requests Recent");
+    assert!(query.text.is_empty());
+    assert_eq!(query.request, QueryId(3), "request ids stay monotonic");
+    let (after_stale, effects) = step(
+        reopened.clone(),
+        HyperSearchEvent::GraceTimer { session: 1 },
+    );
+    assert_eq!(after_stale, reopened, "old session timer is ignored");
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn action_completion_hands_off_focus_and_hides_without_restore() {
+    let ui = global_fixture("aurora");
+    let open = HyperSearchState::open_fixture(ui, SearchPane::Results);
+    let (next, effects) = step(open, HyperSearchEvent::Search(SearchUiEvent::Activate));
+    assert!(next.is_closed());
+    assert!(
+        effects.iter().any(|effect| matches!(
+            effect,
+            HyperSearchEffects::Search(SearchUiEffects::ExecuteAction { .. })
+        )),
+        "the worker action is still emitted"
+    );
+    assert!(effects.contains(&HyperSearchEffects::HandOffFocus));
+    assert!(effects.contains(&HyperSearchEffects::Hide));
+    assert!(!effects.contains(&HyperSearchEffects::ReleaseFocus));
+    assert!(!effects.iter().any(|effect| matches!(
+        effect,
+        HyperSearchEffects::Search(SearchUiEffects::CloseSurface)
+    )));
+}
+
+#[test]
+fn file_limit_updates_are_clamped() {
+    let open = opened_focused();
+    let (next, _) = step(open, HyperSearchEvent::SetFileLimit(99));
+    assert_eq!(next.search().map(|ui| ui.file_limit), Some(14));
+    let (next, _) = step(next, HyperSearchEvent::SetFileLimit(0));
+    assert_eq!(next.search().map(|ui| ui.file_limit), Some(1));
+}
+
+#[test]
+fn surface_query_ids_are_shared_and_stale_snapshots_are_ignored() {
+    let (search_tx, search_rx) = mpsc::channel::<SearchCommand>();
+    let ids = QueryIds::new();
+    let ui = SearchUiState {
+        scope: SearchScope::Global,
+        ..SearchUiState::default()
+    };
+    let machine = HyperSearchState::opening_fixture(
+        HyperSearchFocus::Requested,
+        HyperSearchOrigin::Hotkey,
+        ui,
+    );
+    let mut surface = surface_with(
+        machine,
+        HyperSearchChannels {
+            search_tx: Some(search_tx),
+            query_ids: Some(ids),
+            ..HyperSearchChannels::default()
+        },
+    );
+    surface.apply_surface_event(SearchUiEvent::EditQuery(String::from("n")));
+    surface.apply_surface_event(SearchUiEvent::EditQuery(String::from("no")));
+    let first = match search_rx.try_recv() {
+        Ok(SearchCommand::Query(query)) => query,
+        other => panic!("expected Query, got {other:?}"),
+    };
+    let second = match search_rx.try_recv() {
+        Ok(SearchCommand::Query(query)) => query,
+        other => panic!("expected Query, got {other:?}"),
+    };
+    assert_eq!(first.request, QueryId(1));
+    assert_eq!(second.request, QueryId(2));
+    assert_eq!(second.text, "no");
+    let mut snapshot = fixture_snapshot(SearchScope::Global, "no", FIXTURE_NOW_UNIX_SECS);
+    snapshot.request = QueryId(2);
+    snapshot.revision = Revision(1);
+    surface.apply_surface_event(SearchUiEvent::Snapshot(snapshot.clone()));
+    assert_eq!(surface.search_ui().phase, SearchPhase::Ready);
+    assert!(surface.search_ui().selected.is_some());
+    let mut stale = snapshot;
+    stale.request = QueryId(1);
+    stale.revision = Revision(9);
+    stale.query = String::from("stale");
+    surface.apply_surface_event(SearchUiEvent::Snapshot(stale));
+    assert_eq!(
+        surface.search_ui().snapshot.as_ref().map(|s| s.request),
+        Some(QueryId(2))
+    );
+    assert_eq!(surface.search_ui().query, "no");
+}
+
+#[test]
+fn surface_action_pin_copy_and_settings_use_fake_channels() {
+    let (action_tx, action_rx) = mpsc::sync_channel(2);
+    let (host_tx, host_rx) = mpsc::channel();
+    let mut surface = surface_with(
+        HyperSearchState::open_fixture(global_fixture("aurora"), SearchPane::Results),
+        HyperSearchChannels {
+            search_action_tx: Some(action_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    surface.apply_surface_event(SearchUiEvent::Activate);
+    assert!(matches!(
+        action_rx.try_recv(),
+        Ok(SearchActionCommand::Execute(request)) if request.action == SearchAction::Open
+    ));
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Hide {
+            owner: OverlayFocusId(42)
+        })
+    );
+
+    let (clip_tx, clip_rx) = mpsc::channel();
+    let mut copy_ui = global_fixture("note");
+    let file = copy_ui
+        .hits()
+        .find(|hit| {
+            matches!(
+                hit.kind,
+                openotch_platform::search::HitKind::File
+                    | openotch_platform::search::HitKind::Folder
+            )
+        })
+        .map(|hit| hit.id.clone());
+    if let Some(id) = file {
+        copy_ui.selected = Some(id);
+    }
+    let mut copy_surface = surface_with(
+        HyperSearchState::open_fixture(copy_ui, SearchPane::Results),
+        HyperSearchChannels {
+            clipboard_tx: Some(clip_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    copy_surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::CopyPath));
+    assert!(matches!(clip_rx.try_recv(), Ok(ClipboardWrite::Text(_))));
+    assert_eq!(
+        copy_surface.search_ui().notice.as_deref(),
+        Some("Path copied")
+    );
+
+    let (pins_tx, pins_rx) = mpsc::channel();
+    let mut pin_ui = global_fixture("aurora");
+    pin_ui.set_pinned_ids(&[AppId::new("other")]);
+    let mut pin_surface = surface_with(
+        HyperSearchState::open_fixture(pin_ui, SearchPane::Results),
+        HyperSearchChannels {
+            pins_tx: Some(pins_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    pin_surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::PinToDock));
+    match pins_rx.try_recv() {
+        Ok(ids) => {
+            assert!(ids.iter().any(|id| id == "other"), "{ids:?}");
+            assert!(
+                ids.iter().any(|id| id.ends_with("auroranotes.exe")),
+                "the app is pinned onto the mirrored list: {ids:?}"
+            );
+        }
+        Err(error) => panic!("pin relay got nothing: {error}"),
+    }
+
+    let (shell_tx, shell_rx) = mpsc::channel();
+    let (host_tx, host_rx) = mpsc::channel();
+    let mut settings_ui = global_fixture("hyper");
+    let setting = settings_ui
+        .hits()
+        .find(|hit| hit.kind == openotch_platform::search::HitKind::Setting)
+        .map(|hit| hit.id.clone());
+    let Some(setting) = setting else {
+        panic!("fixture query 'hyper' has a setting hit");
+    };
+    settings_ui.selected = Some(setting);
+    let mut settings_surface = surface_with(
+        HyperSearchState::open_fixture(settings_ui, SearchPane::Results),
+        HyperSearchChannels {
+            shell_tx: Some(shell_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    settings_surface.apply_surface_event(SearchUiEvent::Activate);
+    assert_eq!(
+        shell_rx.try_recv(),
+        Ok(ShellAction::OpenSettings),
+        "the settings opener is asked through the shell channel"
+    );
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Hide {
+            owner: OverlayFocusId(42)
+        })
+    );
+    assert!(settings_surface.machine.is_closed());
+}
+
+#[test]
+fn focus_lost_hides_without_release_on_fake_focus_channel() {
+    let (focus_tx, focus_rx) = mpsc::channel::<FocusCommand>();
+    let (host_tx, host_rx) = mpsc::channel();
+    let surface = surface_with(
+        opened_focused(),
+        HyperSearchChannels {
+            focus_tx: Some(focus_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|s, tx| {
+        let _ = s.apply_event(HyperSearchEvent::FocusLost, tx);
+    });
+    rt.frame(0.01);
+    assert!(rt.state.machine.is_closed());
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Hide {
+            owner: OverlayFocusId(42)
+        })
+    );
+    assert!(
+        focus_rx.try_recv().is_err(),
+        "FocusLost sends no Release command"
+    );
+}
+
+#[test]
+fn escape_requests_release_and_release_ack_hides_surface() {
+    let (focus_tx, focus_rx) = mpsc::channel::<FocusCommand>();
+    let (host_tx, host_rx) = mpsc::channel();
+    let surface = surface_with(
+        opened_focused(),
+        HyperSearchChannels {
+            focus_tx: Some(focus_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|s, tx| {
+        let _ = s.apply_event(HyperSearchEvent::Escape, tx);
+    });
+    assert!(matches!(rt.state.machine, HyperSearchState::Closing { .. }));
+    assert_eq!(
+        focus_rx.try_recv(),
+        Ok(FocusCommand::Release {
+            owner: OverlayFocusId(42)
+        })
+    );
+    assert!(
+        host_rx.try_recv().is_err(),
+        "hide waits for the release acknowledgement"
+    );
+    rt.update(|s, tx| {
+        let _ = s.apply_event(HyperSearchEvent::Released { restored: true }, tx);
+    });
+    assert!(rt.state.machine.is_closed());
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Hide {
+            owner: OverlayFocusId(42)
+        })
+    );
+}
+
+#[test]
+fn escape_without_a_focus_broker_finishes_closing_instead_of_hanging() {
+    let (host_tx, host_rx) = mpsc::channel();
+    let surface = surface_with(
+        opened_focused(),
+        HyperSearchChannels {
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|s, tx| {
+        let _ = s.apply_event(HyperSearchEvent::Escape, tx);
+    });
+    assert!(rt.state.machine.is_closed());
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Hide {
+            owner: OverlayFocusId(42)
+        })
+    );
+}
+
+#[test]
+fn poll_fires_the_grace_timer_once_and_turns_unfocused() {
+    let mut surface =
+        HyperSearchSurface::fixture(HyperSearchState::closed(), Theme::Ios, tokens::ACCENT_CYAN);
+    surface.overlay_id = OverlayFocusId(7);
+    let mut rt = runtime(surface);
+    rt.poll = Some(hypersearch_poll);
+    rt.update(|s, tx| {
+        let _ = s.apply_event(HyperSearchEvent::HotkeyPressed { file_limit: 7 }, tx);
+    });
+    assert!(matches!(
+        rt.state.machine,
+        HyperSearchState::Opening {
+            focus: HyperSearchFocus::Requested,
+            ..
+        }
+    ));
+    assert!(rt.state.grace.is_some(), "the one-shot timer was armed");
+    let fired = rt.update_if(|s, tx| hypersearch_poll(s, 0.16, tx));
+    assert!(fired, "the 150 ms deadline changes the state");
+    assert!(
+        rt.state.machine.is_unfocused_hint(),
+        "the one-shot 150 ms timer fired at its deadline"
+    );
+    assert!(rt.state.grace.is_none(), "the timer never re-arms");
+}
+
+#[test]
+fn focus_gain_focuses_the_text_input_key() {
+    let ui = SearchUiState {
+        scope: SearchScope::Global,
+        ..SearchUiState::default()
+    };
+    let surface = HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Requested,
+            HyperSearchOrigin::Hotkey,
+            ui,
+        ),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    );
+    let mut rt = runtime(surface);
+    rt.update(|s, tx| hypersearch_focus(s, true, tx));
+    rt.frame(0.01);
+    let input = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(INPUT_KEY))
+        .expect("the input field lays out");
+    assert!(input.focused, "focus gain focuses {INPUT_KEY} explicitly");
+}
+
+#[test]
+fn overlay_view_covers_visual_states_with_input_rows_actions_and_footer() {
+    let results = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(global_fixture("note"), SearchPane::Results),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    for key in [
+        "hypersearch-panel",
+        "hypersearch-input",
+        "search-result-0",
+        "search-actions-pane",
+        "search-footer-hints",
+    ] {
+        assert!(
+            results
+                .elements()
+                .iter()
+                .any(|element| element.key.as_deref() == Some(key)),
+            "overlay renders {key}"
+        );
+    }
+    let text = all_text(&results);
+    assert!(
+        !results
+            .elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Shift+Enter")),
+        "footer never shows a plain Shift+Enter binding"
+    );
+    assert!(text.contains("Enter"));
+    assert!(text.contains("Tab"));
+    assert!(text.contains("Esc"));
+    assert!(text.contains("Close"));
+    assert!(!text.contains("Click to type"));
+
+    let recent = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(global_fixture(""), SearchPane::Results),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    assert!(has_text(&recent, "Recent"));
+
+    let unfocused = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Unfocused,
+            HyperSearchOrigin::Hotkey,
+            global_fixture(""),
+        ),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    assert!(unfocused.find("hypersearch-unfocused-hint").is_some());
+    assert!(unfocused.find("hypersearch-input").is_none());
+    assert!(has_text(&unfocused, "Click to type"));
+
+    let loading_ui = SearchUiState {
+        scope: SearchScope::Global,
+        query: String::from("note"),
+        phase: SearchPhase::Loading,
+        ..SearchUiState::default()
+    };
+    let loading = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Requested,
+            HyperSearchOrigin::Hotkey,
+            loading_ui,
+        ),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    assert!(has_text(&loading, "Searching..."));
+
+    let unavailable = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(
+            {
+                let mut ui = SearchUiState::unavailable("The search worker could not start");
+                ui.scope = SearchScope::Global;
+                ui
+            },
+            SearchPane::Results,
+        ),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    assert!(has_text_containing(
+        &unavailable,
+        "Search is unavailable: The search worker could not start"
+    ));
+
+    let empty_snapshot = SearchSnapshot {
+        request: QueryId(1),
+        revision: Revision(1),
+        query: String::new(),
+        sections: Vec::new(),
+        empty_reason: Some(String::from(
+            "Start typing to search apps, files and the web",
+        )),
+        index: openotch_platform::search::IndexStatus::default(),
+    };
+    let mut empty_ui = SearchUiState::fixture("", empty_snapshot);
+    empty_ui.scope = SearchScope::Global;
+    let empty = runtime(HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(empty_ui, SearchPane::Results),
+        Theme::Ios,
+        tokens::ACCENT_CYAN,
+    ));
+    assert!(has_text(
+        &empty,
+        "Start typing to search apps, files and the web"
+    ));
+}
+
+#[test]
+fn scenes_cover_the_expected_registry_and_theme_variants() {
+    let names: Vec<&str> = HYPERSEARCH_SCENES.iter().map(|(name, _)| *name).collect();
+    for expected in [
+        "hypersearch-recent",
+        "hypersearch-results",
+        "hypersearch-actions",
+        "hypersearch-unfocused",
+        "hypersearch-loading",
+        "hypersearch-empty",
+        "hypersearch-unavailable",
+        "hypersearch-material-results",
+        "hypersearch-haze-results",
+        "hypersearch-nothing-results",
+    ] {
+        assert!(names.contains(&expected), "scene registry has {expected}");
+    }
+    let spec = hypersearch_app_spec();
+    assert_eq!(spec.fonts.len(), 3);
+    assert_eq!(spec.families, ("Geist", "Geist Mono"));
+    for (name, scene) in HYPERSEARCH_SCENES {
+        let mut state = HyperSearchSurface::default();
+        scene(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            hypersearch_view,
+            (1280.0, 760.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(
+            rt.find("hypersearch-panel").is_some(),
+            "{name} renders the panel"
+        );
+        assert!(
+            rt.find("search-footer-hints").is_some(),
+            "{name} renders footer hints"
+        );
+    }
+}

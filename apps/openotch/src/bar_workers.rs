@@ -9,6 +9,7 @@
 //! action without touching the OS.
 
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
@@ -44,9 +45,11 @@ use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
 use openotch_platform::wifi::WifiService;
 use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_shell::config::sanitize_taskbar_pins;
+use openotch_shell::search::{QueryIds, SearchOverlayCommand};
 use openotch_shell::taskbar as bar;
 
 use crate::bar_set::{PinsSink, SurfaceEntry, lock, request_settings_poll};
+use crate::search_host::SearchHost;
 
 /// The command channels one surface shares with its siblings.
 #[derive(Clone)]
@@ -70,21 +73,33 @@ pub(crate) struct BarWorkers {
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
     pub(crate) search_tx: Option<Sender<SearchCommand>>,
     pub(crate) search_action_tx: Option<SyncSender<SearchActionCommand>>,
+    pub(crate) search_overlay_tx: Option<Sender<SearchOverlayCommand>>,
+    pub(crate) query_ids: Option<QueryIds>,
+    pub(crate) bar_opens_hypersearch: Arc<AtomicBool>,
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
 }
 
 impl BarWorkers {
+    /// Point the worker channels at the live search host after startup.
+    pub(crate) fn install_search_host(&mut self, host: &SearchHost) {
+        self.search_tx = host.search_tx.clone();
+        self.search_action_tx = host.action_tx.clone();
+        self.search_overlay_tx = host.overlay_tx.clone();
+        self.query_ids = host.query_ids.clone();
+        self.bar_opens_hypersearch = Arc::clone(&host.bar_opens_hypersearch);
+        self.focus_tx = host.focus_tx.clone();
+    }
+
     pub(crate) fn start(
         surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
         roster: Arc<Mutex<AppsSnapshot>>,
         pin_values: Arc<Mutex<Vec<String>>>,
         pins_tx: Sender<Vec<String>>,
         clipboard_tx: Option<Sender<ClipboardWrite>>,
+        search_host: SearchHost,
     ) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
         crate::bar_workers::spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
-        let search_host =
-            crate::search_host::start_live(Arc::clone(&surfaces), Arc::clone(&pin_values));
         let search_feed = search_host.feed();
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
@@ -348,12 +363,9 @@ impl BarWorkers {
                 },
             );
         }
-        // Unit tests install fake focus channels on surfaces, so the live
-        // focus worker and its bridge never start from the test binary.
-        #[cfg(not(test))]
-        let focus_tx = crate::focus_bridge::start_live(Arc::clone(&surfaces));
-        #[cfg(test)]
-        let focus_tx: Option<Sender<FocusCommand>> = None;
+        // The shared FocusService is started once by the search host at
+        // launch; tests install fake channels on surfaces and never start it.
+        let focus_tx = search_host.focus_tx.clone();
         Self {
             apps_tx,
             catalog_tx,
@@ -374,9 +386,75 @@ impl BarWorkers {
             focus_tx,
             search_tx: search_host.search_tx,
             search_action_tx: search_host.action_tx,
+            search_overlay_tx: search_host.overlay_tx,
+            query_ids: search_host.query_ids,
+            bar_opens_hypersearch: search_host.bar_opens_hypersearch,
             clipboard_tx,
         }
     }
+}
+
+/// Live-only catalog/recent workers that feed SearchService without a bar.
+///
+/// When the taskbar is off or hidden, Alt+Space still needs apps and recent
+/// files in the unified corpus. These two workers live only in non-test builds
+/// and are dropped as soon as the bar's own workers take over.
+pub(crate) struct SearchFeedWorkers {
+    #[cfg(not(test))]
+    _catalog: Option<SyncSender<CatalogCommand>>,
+    #[cfg(not(test))]
+    _recent: Option<SyncSender<RecentCommand>>,
+}
+
+/// Start the standalone search corpus feeds; tests get an inert placeholder.
+#[cfg(not(test))]
+pub(crate) fn spawn_search_feeds(host: &SearchHost) -> SearchFeedWorkers {
+    let feed = host.feed();
+    let (catalog_tx, catalog_rx) = match CatalogService::start() {
+        Ok((tx, rx)) => (Some(tx), Some(rx)),
+        Err(error) => {
+            eprintln!("openotch: search catalog worker unavailable: {error}");
+            (None, None)
+        }
+    };
+    if let Some(tx) = &catalog_tx {
+        let _ = tx.try_send(CatalogCommand::Refresh);
+    }
+    let catalog_feed = feed.clone();
+    if let Some(events) = catalog_rx {
+        crate::search_host::spawn_event_pump("openotch-search-catalog", events, move |event| {
+            if let CatalogEvent::Snapshot(snapshot) = &event {
+                crate::search_host::feed_catalog(&catalog_feed, &snapshot.entries);
+            }
+        });
+    }
+    let (recent_tx, recent_rx) = match RecentService::start() {
+        Ok((tx, rx)) => (Some(tx), Some(rx)),
+        Err(error) => {
+            eprintln!("openotch: search recent-files worker unavailable: {error}");
+            (None, None)
+        }
+    };
+    if let Some(tx) = &recent_tx {
+        let _ = tx.try_send(RecentCommand::Refresh);
+    }
+    if let Some(events) = recent_rx {
+        crate::search_host::spawn_event_pump("openotch-search-recent", events, move |event| {
+            if let RecentEvent::Snapshot(snapshot) = &event {
+                crate::search_host::feed_recent(&feed, &snapshot.entries);
+            }
+        });
+    }
+    SearchFeedWorkers {
+        _catalog: catalog_tx,
+        _recent: recent_tx,
+    }
+}
+
+/// Test stub: no background workers start in the test binary.
+#[cfg(test)]
+pub(crate) fn spawn_search_feeds(_host: &SearchHost) -> SearchFeedWorkers {
+    SearchFeedWorkers {}
 }
 
 /// One app event fan-out to every surface, filtered by its display.

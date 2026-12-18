@@ -1,9 +1,9 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Eleven pages ship: General, Appearance, Motion,
-//! Media, Panels, Taskbar, Clipboard, Accessibility, Shortcuts, Advanced and
-//! About.
+//! a scrolling content column. Twelve pages ship: General, Appearance, Motion,
+//! Media, Panels, Taskbar, Search, Clipboard, Accessibility, Shortcuts,
+//! Advanced and About.
 //! Search is a pure function over a static index built from the same page
 //! registry.
 //!
@@ -24,6 +24,8 @@ pub mod pages;
 pub mod rows;
 mod scenes;
 mod search;
+#[cfg(test)]
+mod search_tests;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -33,7 +35,7 @@ pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{
     AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, ResetState,
-    SettingsWindowState, StartupWriter, TaskbarWriter, clamped_size,
+    SearchSettingsApplier, SettingsWindowState, StartupWriter, TaskbarWriter, clamped_size,
 };
 
 /// Settle a pending top-space worker result, clear an expired search highlight

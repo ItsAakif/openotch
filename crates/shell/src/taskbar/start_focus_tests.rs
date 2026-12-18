@@ -329,3 +329,29 @@ fn enabled_gear_press_opens_settings_and_closes_start() {
     assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
     assert!(!rt.state.flyout.is_open());
 }
+
+#[test]
+fn start_search_stays_inline_when_bar_hyper_search_is_enabled() {
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::channel();
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    state.search_tx = Some(tx);
+    state.search_overlay_tx = Some(overlay_tx);
+    state.bar_search_opens_hypersearch = true;
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    for ch in ["n", "o", "t", "e"] {
+        key(&mut rt, Key::Text(String::from(ch)));
+    }
+    let mut scope = None;
+    while let Ok(SearchCommand::Query(query)) = rx.try_recv() {
+        scope = Some(query.scope);
+    }
+    assert_eq!(scope, Some(SearchScope::Start), "Start stays inline");
+    assert!(
+        overlay_rx.try_recv().is_err(),
+        "typing in Start never opens the HyperSearch overlay"
+    );
+    assert!(rt.state.flyout.is_open(), "Start keeps its own panel");
+}

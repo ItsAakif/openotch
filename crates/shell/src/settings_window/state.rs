@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use openotch_platform::appbar::AppBarError;
 use openotch_platform::clipboard::ClipboardWrite;
+use openotch_platform::hotkey::HotkeyRegistration;
+use openotch_platform::search::{MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings};
 use openotch_ui::rune::{DisplayTarget, OverlayHandle, TextEdit, Tx};
 use openotch_ui::tokens;
 
@@ -207,6 +209,31 @@ pub trait TaskbarWriter: Send + Sync {
     }
 }
 
+/// Applies Search page changes to the live search worker, shortcut and bar.
+///
+/// The settings window only holds this trait object; tests inject a fake that
+/// records calls. The live implementation in the app search host sends
+/// `ApplySettings` to the search worker, registers/unregisters the global
+/// shortcut and pushes the bar entry mode to every bar surface. `apply`
+/// returns the shortcut status the Search page shows.
+pub trait SearchSettingsApplier: Send + Sync {
+    /// Push one normalized settings snapshot and return the shortcut status.
+    fn apply(&self, settings: &SearchSettings) -> HotkeyRegistration;
+
+    /// Retry the global shortcut after a conflict or failure.
+    fn retry_hotkey(&self, settings: &SearchSettings) -> HotkeyRegistration {
+        self.apply(settings)
+    }
+
+    /// The shortcut status currently held by the live applier.
+    ///
+    /// A settings window rebuilt after a retry reads this instead of a
+    /// stale startup snapshot.
+    fn status(&self, _settings: &SearchSettings) -> HotkeyRegistration {
+        HotkeyRegistration::Disabled
+    }
+}
+
 /// Writes launch-at-login changes on a short worker thread.
 ///
 /// Present only in a live run. Keeping the OS write out of the view handler
@@ -271,6 +298,12 @@ pub struct SettingsWindowState {
     pub clipboard_limit: u16,
     /// The short Nothing footer name plate, preserved across settings writes.
     pub nothing_name: String,
+    /// Search and HyperSearch preferences (D8 defaults; schema 13).
+    pub search_settings: SearchSettings,
+    /// The live registration status of the HyperSearch shortcut.
+    pub hotkey_status: HotkeyRegistration,
+    /// Applies Search page changes to live workers; `None` in headless runs.
+    pub search_applier: Option<Arc<dyn SearchSettingsApplier>>,
     /// Whether the taskbar replacement is enabled. This page does not edit the
     /// bar yet, but it must preserve the saved choice when any other row writes.
     pub taskbar_mode: crate::config::BarMode,
@@ -362,6 +395,9 @@ impl Default for SettingsWindowState {
             media_progress: ProgressStyle::Line,
             clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
             nothing_name: String::new(),
+            search_settings: SearchSettings::default(),
+            hotkey_status: HotkeyRegistration::Disabled,
+            search_applier: None,
             taskbar_mode: crate::config::BarMode::default(),
             taskbar_all_displays: true,
             takeover_ack: false,
@@ -423,6 +459,7 @@ impl SettingsWindowState {
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
             nothing_name: self.nothing_name.clone(),
+            search: self.search_settings.clone(),
             taskbar_enabled: !matches!(self.taskbar_mode, crate::config::BarMode::Off),
             taskbar_mode: self.taskbar_mode,
             taskbar_all_displays: self.taskbar_all_displays,
@@ -930,6 +967,7 @@ impl SettingsWindowState {
         self.clock_seconds = defaults.clock_seconds;
         self.media_progress = defaults.media_progress;
         self.clipboard_limit = defaults.clipboard_limit;
+        self.search_settings = defaults.search.clone();
         self.launch_at_startup = defaults.launch_at_startup;
         self.reserve_space = defaults.reserve_space;
         self.exclude_from_capture = defaults.exclude_from_capture;
@@ -957,6 +995,10 @@ impl SettingsWindowState {
         if let Some(taskbar) = &self.taskbar {
             taskbar.reset();
         }
+        self.hotkey_status = match &self.search_applier {
+            Some(applier) => applier.apply(&self.search_settings),
+            None => HotkeyRegistration::Disabled,
+        };
     }
 
     /// Flip launch at login, persist the full settings once, and return the new
@@ -1264,6 +1306,108 @@ impl SettingsWindowState {
             taskbar.set_acrylic(enabled);
         }
         true
+    }
+
+    /// Push the current search settings through the writer and live applier.
+    fn apply_search_settings(&mut self) -> HotkeyRegistration {
+        self.search_settings = self.search_settings.clone().normalize();
+        self.persist();
+        match &self.search_applier {
+            Some(applier) => applier.apply(&self.search_settings),
+            None => HotkeyRegistration::Disabled,
+        }
+    }
+
+    /// The shortcut registration status shown on the Search page.
+    ///
+    /// HyperSearch or the shortcut being off always reads Disabled, even if a
+    /// stale live status is still stored.
+    #[must_use]
+    pub fn effective_hotkey_status(&self) -> HotkeyRegistration {
+        if !self.search_settings.hypersearch_enabled
+            || !self.search_settings.global_shortcut_enabled
+        {
+            HotkeyRegistration::Disabled
+        } else {
+            self.hotkey_status.clone()
+        }
+    }
+
+    /// Turn HyperSearch on or off; disabling also unregisters the shortcut.
+    pub fn set_hypersearch_enabled(&mut self, enabled: bool) -> bool {
+        if self.search_settings.hypersearch_enabled == enabled {
+            return false;
+        }
+        self.search_settings.hypersearch_enabled = enabled;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Turn the global Alt+Space shortcut on or off.
+    pub fn set_global_shortcut_enabled(&mut self, enabled: bool) -> bool {
+        if self.search_settings.global_shortcut_enabled == enabled {
+            return false;
+        }
+        self.search_settings.global_shortcut_enabled = enabled;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Set the Files section limit, clamped to 1..=14.
+    pub fn set_search_file_limit(&mut self, limit: u8) -> bool {
+        let limit = limit.clamp(MIN_FILE_LIMIT, MAX_FILE_LIMIT);
+        if self.search_settings.file_limit == limit {
+            return false;
+        }
+        self.search_settings.file_limit = limit;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Step the Files section limit by one row within 1..=14.
+    pub fn step_search_file_limit(&mut self, delta: i32) -> bool {
+        let next = (i32::from(self.search_settings.file_limit) + delta)
+            .clamp(i32::from(MIN_FILE_LIMIT), i32::from(MAX_FILE_LIMIT)) as u8;
+        self.set_search_file_limit(next)
+    }
+
+    /// Toggle browser bookmarks in the search corpus.
+    pub fn set_search_bookmarks(&mut self, enabled: bool) -> bool {
+        if self.search_settings.search_bookmarks == enabled {
+            return false;
+        }
+        self.search_settings.search_bookmarks = enabled;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Toggle Recent rows for an empty query.
+    pub fn set_search_show_recent(&mut self, enabled: bool) -> bool {
+        if self.search_settings.show_recent_when_empty == enabled {
+            return false;
+        }
+        self.search_settings.show_recent_when_empty = enabled;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Choose whether the bar search entry opens HyperSearch or Win+S.
+    pub fn set_bar_search_opens_hypersearch(&mut self, enabled: bool) -> bool {
+        if self.search_settings.bar_search_opens_hypersearch == enabled {
+            return false;
+        }
+        self.search_settings.bar_search_opens_hypersearch = enabled;
+        self.hotkey_status = self.apply_search_settings();
+        true
+    }
+
+    /// Retry the global shortcut after a conflict or registration failure.
+    pub fn retry_search_hotkey(&mut self) -> HotkeyRegistration {
+        let Some(applier) = &self.search_applier else {
+            return self.hotkey_status.clone();
+        };
+        self.hotkey_status = applier.retry_hotkey(&self.search_settings);
+        self.hotkey_status.clone()
     }
 }
 

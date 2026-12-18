@@ -9,7 +9,8 @@ use openotch_ui::tokens;
 
 use super::actions;
 use super::results;
-use super::state::{SearchPane, SearchPhase};
+use super::state::{SearchPane, SearchPhase, SearchUiState};
+use super::surface::SearchSurface;
 use crate::taskbar::BarState;
 
 /// Whether a panel width uses the narrow toggled pane.
@@ -19,21 +20,20 @@ pub(crate) fn uses_toggled_pane(width: f32) -> bool {
 }
 
 /// The content height of the shared search body for one width.
-pub(crate) fn body_height(state: &BarState, panel: &PanelTokens, width: f32) -> f32 {
+pub(crate) fn body_height<S: SearchSurface>(state: &S, panel: &PanelTokens, width: f32) -> f32 {
     let search = panel.search;
-    let ui = &state.search;
+    let ui = state.search_ui();
     let toggled = uses_toggled_pane(width);
     let headline = if ui.phase.is_unavailable() || ui.snapshot.is_none() {
-        results::results_height(state, &search)
+        results::results_height(ui, &search)
     } else if toggled {
         if ui.pane == SearchPane::Actions {
-            actions::action_pane_height(state, &search, true)
+            actions::action_pane_height(ui, &search, true)
         } else {
-            results::results_height(state, &search)
+            results::results_height(ui, &search)
         }
     } else {
-        results::results_height(state, &search)
-            .max(actions::action_pane_height(state, &search, false))
+        results::results_height(ui, &search).max(actions::action_pane_height(ui, &search, false))
     };
     let notice = if ui.notice.is_some() {
         search.notice_row + search.row_gap
@@ -44,14 +44,14 @@ pub(crate) fn body_height(state: &BarState, panel: &PanelTokens, width: f32) -> 
 }
 
 /// Build the shared search body: results, action pane, notice and footer hints.
-pub(crate) fn search_body(
-    state: &BarState,
+pub(crate) fn search_body<S: SearchSurface>(
+    state: &S,
     bar: &BarTokens,
     panel: &PanelTokens,
     width: f32,
 ) -> El {
     let search = panel.search;
-    let ui = &state.search;
+    let ui = state.search_ui();
     let toggled = uses_toggled_pane(width);
     let mut body = col()
         .w_full()
@@ -114,8 +114,13 @@ pub(crate) fn search_body(
     body
 }
 
-fn footer_hints(state: &BarState, bar: &BarTokens, search: &SearchTokens, toggled: bool) -> El {
-    let ui = &state.search;
+fn footer_hints<S: SearchSurface>(
+    state: &S,
+    bar: &BarTokens,
+    search: &SearchTokens,
+    toggled: bool,
+) -> El {
+    let ui = state.search_ui();
     let mut hints: Vec<(&'static str, &'static str)> = Vec::new();
     if ui.snapshot.is_none() || ui.phase.is_unavailable() || ui.hit_count() == 0 {
         hints.push(("Esc", "Close"));
@@ -169,9 +174,8 @@ fn footer_hints(state: &BarState, bar: &BarTokens, search: &SearchTokens, toggle
     footer
 }
 
-/// The header meta label for the standalone search panel.
-pub(crate) fn result_meta(state: &BarState) -> String {
-    let ui = &state.search;
+/// The header meta label for one search state.
+pub(crate) fn result_meta_for(ui: &SearchUiState) -> String {
     if let Some(reason) = ui.phase.unavailable_reason() {
         return format!("Unavailable: {reason}");
     }
@@ -190,13 +194,23 @@ pub(crate) fn result_meta(state: &BarState) -> String {
     }
 }
 
-/// The scroll key for the selected result row, when results own focus.
-pub(crate) fn selected_scroll_key(state: &BarState) -> Option<String> {
-    if state.search.pane == SearchPane::Actions {
-        return state
-            .search
+/// The header meta label for the standalone search panel.
+pub(crate) fn result_meta(state: &BarState) -> String {
+    result_meta_for(&state.search)
+}
+
+/// The scroll key for the selected row of any search surface.
+pub(crate) fn selected_scroll_key_for<S: SearchSurface>(state: &S) -> Option<String> {
+    let ui = state.search_ui();
+    if ui.pane == SearchPane::Actions {
+        return ui
             .action_focus
             .map(|action| format!("search-action-{}", actions::action_key(action)));
     }
-    state.search.selected_index().map(results::hit_key)
+    ui.selected_index().map(results::hit_key)
+}
+
+/// The scroll key for the selected result row, when results own focus.
+pub(crate) fn selected_scroll_key(state: &BarState) -> Option<String> {
+    selected_scroll_key_for(state)
 }

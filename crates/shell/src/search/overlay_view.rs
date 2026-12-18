@@ -1,0 +1,313 @@
+//! Token-only HyperSearch overlay view and deterministic headless scenes.
+
+use openotch_platform::search::{DEFAULT_FILE_LIMIT, SearchScope};
+use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, col, icon, row, text, text_input};
+use openotch_ui::theme::{BarTokens, PanelTokens, ThemeTokens};
+use openotch_ui::{fonts, icons, tokens};
+
+use super::overlay_surface::overlay_input_key;
+use super::{
+    HyperSearchEvent, HyperSearchFocus, HyperSearchOrigin, HyperSearchState, HyperSearchSurface,
+    INPUT_KEY, INPUT_PLACEHOLDER, UNFOCUSED_HINT, hypersearch_key_preview,
+};
+use crate::Theme;
+use crate::search::actions;
+use crate::search::state::{SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
+use crate::search::surface::SearchSurface;
+use crate::search::view;
+
+/// The rendered panel height for the current content, clamped to the tokens.
+#[must_use]
+pub fn overlay_height(state: &HyperSearchSurface, panel: &PanelTokens) -> f32 {
+    let search = panel.search;
+    let body = view::body_height(state, panel, search.overlay_width);
+    let total = panel.padding * 2.0 + search.overlay_field_height + search.overlay_field_gap + body;
+    total.clamp(search.overlay_min_height, search.overlay_max_height)
+}
+
+/// Build the HyperSearch overlay view: transparent full-display canvas with
+/// one centred panel, input field, shared results/actions body and footer.
+#[must_use]
+pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
+    let bar = tokens.bar();
+    let panel = tokens.panel();
+    let search = panel.search;
+    let height = overlay_height(state, &panel);
+    let unfocused = state.machine.is_unfocused_hint();
+    let mut shell = col()
+        .key("hypersearch-panel")
+        .w(search.overlay_width)
+        .h(height)
+        .radius(search.overlay_radius)
+        .fill(search.overlay_fill)
+        .clip_rounded(search.overlay_radius)
+        .padding(panel.padding)
+        .gap(search.overlay_field_gap)
+        .hit()
+        .role("dialog")
+        .label_static("HyperSearch")
+        .on_press_tx(|s: &mut HyperSearchSurface, tx: &mut Tx| {
+            if s.machine.is_unfocused_hint() {
+                s.enter_focused(tx);
+            }
+        });
+    if search.overlay_rim_width > 0.0 {
+        shell = shell.border(search.overlay_rim_width, search.overlay_rim);
+    }
+    col()
+        .key("hypersearch-canvas")
+        .w_full()
+        .h_full()
+        .fill(tokens::TRANSPARENT)
+        .items_center()
+        .justify_start()
+        .pt(search.overlay_top)
+        .on_key_preview(hypersearch_key_preview)
+        .child(
+            shell
+                .child(overlay_field(state, &bar, &panel, unfocused))
+                .child(view::search_body(state, &bar, &panel, search.overlay_width)),
+        )
+}
+
+fn overlay_field(
+    state: &HyperSearchSurface,
+    bar: &BarTokens,
+    panel: &PanelTokens,
+    unfocused: bool,
+) -> El {
+    let search = panel.search;
+    let field = row()
+        .key("hypersearch-field")
+        .w_full()
+        .h(search.overlay_field_height)
+        .radius(search.overlay_field_radius)
+        .fill(search.overlay_field_fill)
+        .px(tokens::SEARCH_OVERLAY_FIELD_PADDING)
+        .gap(panel.field_gap)
+        .items_center()
+        .child(icon(&icons::SEARCH, tokens::SEARCH_OVERLAY_FIELD_ICON).color(bar.text_secondary));
+    if unfocused {
+        return field
+            .hit()
+            .role("button")
+            .label_static(UNFOCUSED_HINT)
+            .help(UNFOCUSED_HINT)
+            .focusable(true)
+            .on_press_tx(|s: &mut HyperSearchSurface, tx: &mut Tx| {
+                s.enter_focused(tx);
+            })
+            .child(
+                text(String::from(UNFOCUSED_HINT))
+                    .key("hypersearch-unfocused-hint")
+                    .font(panel.field_text)
+                    .color(bar.text_secondary),
+            );
+    }
+    field.child(
+        text_input(&state.input, panel.field_text)
+            .key(INPUT_KEY)
+            .grow(1.0)
+            .min_w(0.0)
+            .single_line()
+            .placeholder(INPUT_PLACEHOLDER, bar.text_secondary)
+            .label_static(INPUT_PLACEHOLDER)
+            .on_edit(|s: &mut HyperSearchSurface| &mut s.input)
+            .on_input_change(|s: &mut HyperSearchSurface, _tx| {
+                let text = s.input.text.clone();
+                s.apply_surface_event(SearchUiEvent::EditQuery(text));
+            })
+            .on_input_key(overlay_input_key)
+            .on_submit(|s: &mut HyperSearchSurface, tx: &mut Tx| {
+                let _ = s.apply_event(HyperSearchEvent::Search(SearchUiEvent::Activate), tx);
+            }),
+    )
+}
+
+/// Rune view entry point: derive the theme tokens and render the overlay.
+pub fn hypersearch_view(state: &HyperSearchSurface, _cx: &mut Cx<HyperSearchSurface>) -> El {
+    let tokens = ThemeTokens::for_accent(state.theme, state.accent, false);
+    overlay_view(state, &tokens)
+}
+
+// ---------------------------------------------------------------------------
+// Headless scenes (deterministic fixtures, no workers or timers)
+// ---------------------------------------------------------------------------
+
+fn scene_search(query: &str) -> SearchUiState {
+    let snapshot = openotch_platform::search::fixture_snapshot(
+        SearchScope::Global,
+        query,
+        openotch_platform::search::FIXTURE_NOW_UNIX_SECS,
+    );
+    let mut ui = SearchUiState::fixture(query, snapshot);
+    ui.scope = SearchScope::Global;
+    ui.file_limit = DEFAULT_FILE_LIMIT;
+    ui
+}
+
+fn scene_accent(theme: Theme) -> Color {
+    ThemeTokens::for_theme(theme).accent
+}
+
+fn open_scene(
+    theme: Theme,
+    query: &str,
+    select_file: bool,
+    pane: SearchPane,
+) -> HyperSearchSurface {
+    let mut ui = scene_search(query);
+    if select_file {
+        let file_id = ui
+            .hits()
+            .find(|hit| {
+                matches!(
+                    hit.kind,
+                    openotch_platform::search::HitKind::File
+                        | openotch_platform::search::HitKind::Folder
+                )
+            })
+            .map(|hit| hit.id.clone());
+        if let Some(id) = file_id {
+            ui.selected = Some(id);
+        }
+    }
+    ui.pane = pane;
+    if pane == SearchPane::Actions {
+        ui.action_focus = ui.selected_hit().and_then(actions::first_enabled_action);
+    }
+    HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(ui, pane),
+        theme,
+        scene_accent(theme),
+    )
+}
+
+fn scene_recent(state: &mut HyperSearchSurface) {
+    *state = open_scene(Theme::Ios, "", false, SearchPane::Results);
+}
+
+fn scene_results(state: &mut HyperSearchSurface) {
+    *state = open_scene(Theme::Ios, "note", true, SearchPane::Results);
+}
+
+fn scene_actions(state: &mut HyperSearchSurface) {
+    *state = open_scene(Theme::Ios, "aurora", false, SearchPane::Actions);
+}
+
+fn scene_unfocused(state: &mut HyperSearchSurface) {
+    let ui = scene_search("");
+    *state = HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Unfocused,
+            HyperSearchOrigin::Hotkey,
+            ui,
+        ),
+        Theme::Ios,
+        scene_accent(Theme::Ios),
+    );
+}
+
+fn scene_loading(state: &mut HyperSearchSurface) {
+    let ui = SearchUiState {
+        scope: SearchScope::Global,
+        file_limit: DEFAULT_FILE_LIMIT,
+        query: String::from("note"),
+        phase: SearchPhase::Loading,
+        ..SearchUiState::default()
+    };
+    *state = HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Requested,
+            HyperSearchOrigin::Hotkey,
+            ui,
+        ),
+        Theme::Ios,
+        scene_accent(Theme::Ios),
+    );
+}
+
+fn scene_empty(state: &mut HyperSearchSurface) {
+    let mut corpus = openotch_platform::search::fixture_corpus();
+    corpus.options.show_recent_when_empty = false;
+    let query = openotch_platform::search::fixture_query(SearchScope::Global, "");
+    let snapshot = openotch_platform::search::query(
+        &corpus,
+        &query,
+        openotch_platform::search::FIXTURE_NOW_UNIX_SECS,
+    );
+    let mut ui = SearchUiState::fixture("", snapshot);
+    ui.scope = SearchScope::Global;
+    *state = HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        Theme::Ios,
+        scene_accent(Theme::Ios),
+    );
+}
+
+fn scene_unavailable(state: &mut HyperSearchSurface) {
+    let mut ui = SearchUiState::unavailable("The search worker could not start");
+    ui.scope = SearchScope::Global;
+    *state = HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        Theme::Ios,
+        scene_accent(Theme::Ios),
+    );
+}
+
+fn scene_theme_results(theme: Theme) -> fn(&mut HyperSearchSurface) {
+    match theme {
+        Theme::Material => |state: &mut HyperSearchSurface| {
+            *state = open_scene(Theme::Material, "note", true, SearchPane::Results);
+        },
+        Theme::Haze => |state: &mut HyperSearchSurface| {
+            *state = open_scene(Theme::Haze, "note", true, SearchPane::Results);
+        },
+        Theme::Nthing => |state: &mut HyperSearchSurface| {
+            *state = open_scene(Theme::Nthing, "note", true, SearchPane::Results);
+        },
+        Theme::Ios => scene_results,
+    }
+}
+
+/// One named HyperSearch headless scene.
+pub type HyperSearchScene = (&'static str, fn(&mut HyperSearchSurface));
+
+/// Headless HyperSearch snapshot scenes shared by the app's spec and tests.
+pub const HYPERSEARCH_SCENES: &[HyperSearchScene] = &[
+    ("hypersearch-recent", scene_recent),
+    ("hypersearch-results", scene_results),
+    ("hypersearch-actions", scene_actions),
+    ("hypersearch-unfocused", scene_unfocused),
+    ("hypersearch-loading", scene_loading),
+    ("hypersearch-empty", scene_empty),
+    ("hypersearch-unavailable", scene_unavailable),
+    ("hypersearch-material-results", |state| {
+        scene_theme_results(Theme::Material)(state)
+    }),
+    ("hypersearch-haze-results", |state| {
+        scene_theme_results(Theme::Haze)(state)
+    }),
+    ("hypersearch-nothing-results", |state| {
+        scene_theme_results(Theme::Nthing)(state)
+    }),
+];
+
+/// The Rune application specification for headless HyperSearch scenes.
+#[must_use]
+pub fn hypersearch_app_spec() -> AppSpec<HyperSearchSurface> {
+    AppSpec {
+        fonts: fonts::FONTS,
+        families: (fonts::SANS_FAMILY, fonts::MONO_FAMILY),
+        scenes: HYPERSEARCH_SCENES,
+        ..AppSpec::new(
+            "Openotch HyperSearch",
+            (
+                tokens::SEARCH_OVERLAY_WIDTH,
+                tokens::SEARCH_OVERLAY_MAX_HEIGHT,
+            ),
+            HyperSearchSurface::default,
+            hypersearch_view,
+        )
+    }
+}

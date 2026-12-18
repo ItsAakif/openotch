@@ -27,10 +27,10 @@ use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
 use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout, sanitize_taskbar_pins};
-use openotch_shell::settings_window::TaskbarWriter;
+use openotch_shell::settings_window::{SearchSettingsApplier, TaskbarWriter};
 use openotch_shell::taskbar as bar;
 
-use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink};
+use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink, SurfaceEntry};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility, app_spec,
@@ -126,6 +126,12 @@ fn main() {
     } else {
         None
     };
+    // HyperSearch overlay scenes render the full-display transparent canvas.
+    let hypersearch_scene = if headless {
+        argument_value("--scene").filter(|name| name.starts_with("hypersearch-"))
+    } else {
+        None
+    };
     // Live runs claim the single-instance mutex before any window, tray or
     // worker exists. Headless exports skip it so two renders can run at once.
     // Holding the guard for the rest of `main` keeps the name for this process.
@@ -168,6 +174,8 @@ fn main() {
         if headless {
             if settings_scene.is_some() {
                 vec![headless_settings_window(display, settings)]
+            } else if hypersearch_scene.is_some() {
+                vec![search_host::headless_hypersearch_window(display)]
             } else if let Some(scene) = bar_scene.as_deref() {
                 vec![headless_bar_window(
                     display,
@@ -376,6 +384,22 @@ impl LiveTaskbarWriter {
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
             bars: Mutex::new(bars),
         }
+    }
+
+    fn search_surfaces(&self) -> Arc<Mutex<Vec<SurfaceEntry>>> {
+        self.bars().surfaces_handle()
+    }
+
+    fn search_pins(&self) -> Arc<Mutex<Vec<String>>> {
+        self.bars().pins_handle()
+    }
+
+    fn search_pin_sender(&self) -> Sender<Vec<String>> {
+        self.bars().pin_sender()
+    }
+
+    fn set_search_host(&self, host: search_host::SearchHost) {
+        self.bars().set_search_host(host);
     }
 
     fn gate(&self) -> std::sync::MutexGuard<'_, taskbar::takeover::TakeoverGate> {
@@ -968,6 +992,7 @@ struct SettingsOpener {
     copy_tx: Option<Sender<clipboard::ClipboardWrite>>,
     overlay: OverlayHandle<NotchState>,
     taskbar: Option<Arc<dyn TaskbarWriter>>,
+    search_applier: Arc<dyn SearchSettingsApplier>,
     size: (f32, f32),
     scale: f32,
     handle: Mutex<Option<WindowHandle>>,
@@ -1013,6 +1038,9 @@ impl SettingsOpener {
             media_progress: settings.media_progress,
             clipboard_limit: settings.clipboard_limit,
             nothing_name: settings.nothing_name.clone(),
+            search_settings: settings.search.clone(),
+            hotkey_status: self.search_applier.status(&settings.search),
+            search_applier: Some(self.search_applier.clone()),
             taskbar_mode: settings.taskbar_mode,
             taskbar_all_displays: settings.taskbar_all_displays,
             takeover_ack: settings.takeover_ack,
@@ -1198,6 +1226,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         media_progress: settings.media_progress,
         clipboard_limit: settings.clipboard_limit,
         nothing_name: settings.nothing_name.clone(),
+        search_settings: settings.search.clone(),
         taskbar_mode: settings.taskbar_mode,
         taskbar_all_displays: settings.taskbar_all_displays,
         takeover_ack: settings.takeover_ack,
@@ -1505,12 +1534,49 @@ fn live_window(
         accent_color,
         &settings,
         settings_writer,
-        bar_copy_tx,
+        bar_copy_tx.clone(),
     ));
+    // Live-only unified search, HyperSearch shortcuts and hidden per-display
+    // overlays. The host shares the bar surface list and the FocusService with
+    // the bar, and works even while the bar itself is off.
+    // Search host actions arrive on a worker pump, and Rune's `open_window`
+    // queues the window on the UI thread's thread-local list. Bounce the
+    // settings opener through the main overlay's UI-thread update queue.
+    let settings_overlay = overlay.clone();
+    let show_settings: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let overlay = settings_overlay.clone();
+        overlay.update(move |_, _| {
+            if let Some(opener) = SETTINGS_OPENER.get() {
+                opener.show();
+            } else {
+                eprintln!(
+                    "openotch: settings opener unavailable; the settings window was not opened"
+                );
+            }
+        });
+    });
+    let search_runtime = search_host::start_live(search_host::LiveSearchStart {
+        app: app.handle(),
+        displays,
+        settings: &settings,
+        surfaces: taskbar.search_surfaces(),
+        pins: taskbar.search_pins(),
+        pin_tx: taskbar.search_pin_sender(),
+        clipboard_tx: bar_copy_tx,
+        theme: settings.resolved_bar_theme(),
+        accent: accent_color,
+        open_settings: show_settings,
+    });
+    taskbar.set_search_host(search_runtime.host.clone());
     // Hot-plug and primary changes arrive on the UI thread with the updated
-    // list; the writer reconciles surfaces without a per-frame query.
+    // list; the writer and search host reconcile surfaces without a per-frame
+    // query.
     let bar_for_displays = Arc::clone(&taskbar);
-    app = app.on_displays(move |_event, displays| bar_for_displays.on_displays(displays));
+    let search_for_displays = search_runtime.clone();
+    app = app.on_displays(move |_event, displays| {
+        bar_for_displays.on_displays(displays);
+        search_for_displays.on_displays(displays);
+    });
     // Startup: an acknowledged replacement hides the Windows taskbar and draws
     // the Openotch bar. It may hide only when every display gets a bar; otherwise
     // the native taskbar stays visible and the reason is reported. There is no
@@ -1556,6 +1622,7 @@ fn live_window(
         copy_tx: settings_copy_tx,
         overlay: overlay.clone(),
         taskbar: Some(taskbar.clone() as Arc<dyn TaskbarWriter>),
+        search_applier: search_runtime.applier.clone(),
         size: (settings_w, settings_h),
         scale,
         handle: Mutex::new(None),

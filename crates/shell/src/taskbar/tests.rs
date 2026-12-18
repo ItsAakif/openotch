@@ -297,6 +297,77 @@ fn the_search_field_submits_its_text_once() {
 }
 
 #[test]
+fn the_search_icon_keeps_the_legacy_win_s_action_when_hypersearch_is_off() {
+    let (tx, rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.shell_tx = Some(tx);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    press(&mut rt, "bar-search");
+    assert_eq!(rx.try_recv(), Ok(ShellAction::Search));
+    assert!(rx.try_recv().is_err(), "one press sends one action");
+}
+
+#[test]
+fn hypersearch_enabled_search_entries_open_the_overlay_and_never_inject_win_s() {
+    for search_bar in [false, true] {
+        let (shell_tx, shell_rx) = mpsc::channel();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        let mut state = bar(Theme::Material);
+        state.shell_tx = Some(shell_tx);
+        state.search_overlay_tx = Some(overlay_tx);
+        state.bar_search_opens_hypersearch = true;
+        state.display = String::from(r"\\.\DISPLAY1");
+        state.search_bar = search_bar;
+        state.search_text = String::from("notepad");
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let key = if search_bar {
+            "bar-search-field"
+        } else {
+            "bar-search"
+        };
+        press(&mut rt, key);
+        assert_eq!(
+            overlay_rx.try_recv(),
+            Ok(crate::search::SearchOverlayCommand::Open {
+                display: String::from(r"\\.\DISPLAY1"),
+                seed: if search_bar {
+                    String::from("notepad")
+                } else {
+                    String::new()
+                },
+            }),
+            "{key} opens HyperSearch on the bar display"
+        );
+        assert!(
+            shell_rx.try_recv().is_err(),
+            "{key} never injects Win+S or SearchText when HyperSearch is on"
+        );
+        assert!(
+            matches!(rt.state.flyout, FlyoutState::None),
+            "{key} leaves no legacy search panel open"
+        );
+    }
+}
+
+#[test]
+fn a_missing_overlay_host_leaves_an_honest_notice_instead_of_injecting_win_s() {
+    let (shell_tx, shell_rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.shell_tx = Some(shell_tx);
+    state.bar_search_opens_hypersearch = true;
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    press(&mut rt, "bar-search");
+    assert!(shell_rx.try_recv().is_err(), "no Win+S fallback");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("HyperSearch is unavailable in this run")
+    );
+}
+
+#[test]
 fn a_static_bar_reserves_and_an_auto_hidden_bar_never_does() {
     assert!(!reserves_space(BarMode::Off, false));
     assert!(!reserves_space(BarMode::Takeover, true));

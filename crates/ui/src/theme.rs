@@ -1381,6 +1381,30 @@ pub struct SearchTokens {
     pub action_row: f32,
     /// Footer hint strip height in points.
     pub footer: f32,
+    /// HyperSearch overlay panel width in points.
+    pub overlay_width: f32,
+    /// Tallest HyperSearch overlay panel height in points.
+    pub overlay_max_height: f32,
+    /// Shortest HyperSearch overlay panel height in points.
+    pub overlay_min_height: f32,
+    /// Distance from the top of the display to the panel, in points.
+    pub overlay_top: f32,
+    /// HyperSearch input field height in points.
+    pub overlay_field_height: f32,
+    /// HyperSearch input field corner radius in points.
+    pub overlay_field_radius: f32,
+    /// HyperSearch input field fill colour.
+    pub overlay_field_fill: Color,
+    /// Gap between the overlay input field and the results body.
+    pub overlay_field_gap: f32,
+    /// HyperSearch panel surface fill.
+    pub overlay_fill: Color,
+    /// HyperSearch panel rim ink.
+    pub overlay_rim: Color,
+    /// HyperSearch panel rim width; zero is a borderless panel.
+    pub overlay_rim_width: f32,
+    /// HyperSearch panel corner radius in points.
+    pub overlay_radius: f32,
     /// Hairline divider width between results and actions.
     pub divider_width: f32,
     /// Hairline divider ink.
@@ -1465,6 +1489,18 @@ impl SearchTokens {
             section_header: tokens::SEARCH_SECTION_HEADER,
             action_row: tokens::SEARCH_ACTION_ROW,
             footer: tokens::SEARCH_FOOTER,
+            overlay_width: tokens::SEARCH_OVERLAY_WIDTH,
+            overlay_max_height: tokens::SEARCH_OVERLAY_MAX_HEIGHT,
+            overlay_min_height: tokens::SEARCH_OVERLAY_MIN_HEIGHT,
+            overlay_top: tokens::SEARCH_OVERLAY_TOP,
+            overlay_field_height: tokens::SEARCH_OVERLAY_FIELD_HEIGHT,
+            overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
+            overlay_field_fill: tokens::GLASS_RAISED,
+            overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
+            overlay_fill: tokens::BAR_GLASS_BODY,
+            overlay_rim: tokens::BAR_PANEL_RIM_FILL,
+            overlay_rim_width: tokens::BAR_ISLAND_RIM_WIDTH,
+            overlay_radius: tokens::BAR_PANEL_RADIUS,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::HAIRLINE,
             pane_gap: tokens::SEARCH_PANE_GAP,
@@ -1513,6 +1549,18 @@ impl SearchTokens {
             section_header: tokens::SEARCH_SECTION_HEADER,
             action_row: tokens::SEARCH_ACTION_ROW,
             footer: tokens::SEARCH_FOOTER,
+            overlay_width: tokens::SEARCH_OVERLAY_WIDTH,
+            overlay_max_height: tokens::SEARCH_OVERLAY_MAX_HEIGHT,
+            overlay_min_height: tokens::SEARCH_OVERLAY_MIN_HEIGHT,
+            overlay_top: tokens::SEARCH_OVERLAY_TOP,
+            overlay_field_height: tokens::SEARCH_OVERLAY_FIELD_HEIGHT,
+            overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
+            overlay_field_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
+            overlay_fill: tokens::MATERIAL_SURFACE_CONTAINER,
+            overlay_rim: tokens::TRANSPARENT,
+            overlay_rim_width: 0.0,
+            overlay_radius: tokens::M3E_SHAPE_XL,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::state_layer(
                 tokens::MATERIAL_SURFACE_CONTAINER,
@@ -1577,6 +1625,18 @@ impl SearchTokens {
             section_header: tokens::SEARCH_SECTION_HEADER,
             action_row: tokens::SEARCH_ACTION_ROW,
             footer: tokens::SEARCH_FOOTER,
+            overlay_width: tokens::SEARCH_OVERLAY_WIDTH,
+            overlay_max_height: tokens::SEARCH_OVERLAY_MAX_HEIGHT,
+            overlay_min_height: tokens::SEARCH_OVERLAY_MIN_HEIGHT,
+            overlay_top: tokens::SEARCH_OVERLAY_TOP,
+            overlay_field_height: tokens::SEARCH_OVERLAY_FIELD_HEIGHT,
+            overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
+            overlay_field_fill: tokens::NOTHING_RAISED,
+            overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
+            overlay_fill: tokens::NOTHING_BODY,
+            overlay_rim: tokens::NOTHING_HAIRLINE,
+            overlay_rim_width: tokens::NOTHING_HAIRLINE_WIDTH,
+            overlay_radius: tokens::NOTHING_PANEL_RADIUS,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::NOTHING_HAIRLINE,
             pane_gap: tokens::SEARCH_PANE_GAP,
@@ -1625,6 +1685,18 @@ impl SearchTokens {
             section_header: tokens::SEARCH_SECTION_HEADER,
             action_row: tokens::SEARCH_ACTION_ROW,
             footer: tokens::SEARCH_FOOTER,
+            overlay_width: tokens::SEARCH_OVERLAY_WIDTH,
+            overlay_max_height: tokens::SEARCH_OVERLAY_MAX_HEIGHT,
+            overlay_min_height: tokens::SEARCH_OVERLAY_MIN_HEIGHT,
+            overlay_top: tokens::SEARCH_OVERLAY_TOP,
+            overlay_field_height: tokens::SEARCH_OVERLAY_FIELD_HEIGHT,
+            overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
+            overlay_field_fill: tokens::HAZE_RAISED,
+            overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
+            overlay_fill: tokens::HAZE_PAGE,
+            overlay_rim: tokens::HAZE_BORDER,
+            overlay_rim_width: tokens::PANEL_EDGE_WIDTH,
+            overlay_radius: tokens::HAZE_PANEL_RADIUS,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::HAZE_BORDER,
             pane_gap: tokens::SEARCH_PANE_GAP,
@@ -6753,6 +6825,11 @@ mod tests {
         assert_eq!(ios.section_text, tokens::BAR_PANEL_SECTION_TEXT);
         assert_eq!(ios.action_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(ios.focus_ring_color, None);
+        assert_eq!(ios.overlay_fill, tokens::BAR_GLASS_BODY);
+        assert_eq!(ios.overlay_rim, tokens::BAR_PANEL_RIM_FILL);
+        assert_eq!(ios.overlay_rim_width, tokens::BAR_ISLAND_RIM_WIDTH);
+        assert_eq!(ios.overlay_radius, tokens::BAR_PANEL_RADIUS);
+        assert_eq!(ios.overlay_field_fill, tokens::GLASS_RAISED);
 
         let material = PanelTokens::material().search;
         assert_eq!(material.pane_width, 196.0);
@@ -6777,6 +6854,14 @@ mod tests {
         assert_eq!(material.action_text, tokens::M3E_LABEL_MEDIUM);
         assert_eq!(material.focus_ring, tokens::M3E_FOCUS_RING);
         assert_eq!(material.focus_ring_color, Some(tokens::MATERIAL_PRIMARY));
+        assert_eq!(material.overlay_fill, tokens::MATERIAL_SURFACE_CONTAINER);
+        assert_eq!(material.overlay_rim_width, 0.0);
+        assert_eq!(material.overlay_rim, tokens::TRANSPARENT);
+        assert_eq!(material.overlay_radius, tokens::M3E_SHAPE_XL);
+        assert_eq!(
+            material.overlay_field_fill,
+            tokens::MATERIAL_SURFACE_CONTAINER_HIGH
+        );
 
         let nothing = PanelTokens::nothing().search;
         assert_eq!(nothing.pane_width, 196.0);
@@ -6785,6 +6870,11 @@ mod tests {
         assert_eq!(nothing.row_radius, tokens::NOTHING_ROW_RADIUS);
         assert_eq!(nothing.action_text, tokens::NOTHING_ROW_TITLE_TEXT);
         assert_eq!(nothing.focus_ring_color, Some(tokens::NOTHING_TEXT));
+        assert_eq!(nothing.overlay_fill, tokens::NOTHING_BODY);
+        assert_eq!(nothing.overlay_rim, tokens::NOTHING_HAIRLINE);
+        assert_eq!(nothing.overlay_rim_width, tokens::NOTHING_HAIRLINE_WIDTH);
+        assert_eq!(nothing.overlay_radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(nothing.overlay_field_fill, tokens::NOTHING_RAISED);
 
         let haze = PanelTokens::haze(tokens::HAZE_ACCENT).search;
         assert_eq!(haze.pane_width, 196.0);
@@ -6793,6 +6883,11 @@ mod tests {
         assert_eq!(haze.row_radius, tokens::HAZE_PANEL_ROW_RADIUS);
         assert_eq!(haze.focus_ring, tokens::HAZE_PANEL_FOCUS_RING);
         assert_eq!(haze.focus_ring_color, Some(tokens::HAZE_ACCENT));
+        assert_eq!(haze.overlay_fill, tokens::HAZE_PAGE);
+        assert_eq!(haze.overlay_rim, tokens::HAZE_BORDER);
+        assert_eq!(haze.overlay_rim_width, tokens::PANEL_EDGE_WIDTH);
+        assert_eq!(haze.overlay_radius, tokens::HAZE_PANEL_RADIUS);
+        assert_eq!(haze.overlay_field_fill, tokens::HAZE_RAISED);
 
         for (name, search) in [
             ("ios", ios),
@@ -6817,6 +6912,20 @@ mod tests {
             assert!(
                 search.empty_height >= search.result_row,
                 "{name} empty block"
+            );
+            assert_eq!(search.overlay_width, 720.0, "{name} overlay width");
+            assert_eq!(search.overlay_max_height, 560.0, "{name} overlay max");
+            assert_eq!(search.overlay_min_height, 96.0, "{name} overlay min");
+            assert_eq!(search.overlay_top, 120.0, "{name} overlay top");
+            assert_eq!(search.footer, 32.0, "{name} overlay footer");
+            assert!(search.overlay_radius >= 16.0, "{name} radius");
+            assert!(
+                search.overlay_field_height >= 32.0,
+                "{name} overlay field target"
+            );
+            assert!(
+                search.overlay_min_height <= search.overlay_max_height,
+                "{name} overlay height range"
             );
         }
     }

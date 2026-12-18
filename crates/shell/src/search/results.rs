@@ -6,8 +6,8 @@ use openotch_ui::theme::{BarTokens, SearchTokens};
 use openotch_ui::{icons, tokens};
 
 use super::actions;
-use super::state::{SearchPane, SearchPhase, SearchUiEvent};
-use crate::taskbar::BarState;
+use super::state::{SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
+use super::surface::SearchSurface;
 
 /// Stable section key suffix.
 #[must_use]
@@ -42,18 +42,16 @@ pub(crate) const fn glyph_icon(glyph: SearchGlyph) -> &'static openotch_ui::rune
 }
 
 /// One hit's artwork: the uploaded app icon when present, else a neutral glyph.
-pub(crate) fn hit_icon(state: &BarState, hit: &SearchHit, bar: &BarTokens, size: f32) -> El {
+pub(crate) fn hit_icon<S: SearchSurface>(
+    state: &S,
+    hit: &SearchHit,
+    bar: &BarTokens,
+    size: f32,
+) -> El {
     let frame = el().size(size, size).center();
     match &hit.icon {
         IconRef::App(id) => {
-            let pixels = state
-                .catalog
-                .snapshot
-                .entries
-                .iter()
-                .position(|entry| &entry.id == id)
-                .and_then(|index| state.catalog.icon(index));
-            if let Some(pixels) = pixels {
+            if let Some(pixels) = state.app_icon(id) {
                 frame.child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit))
             } else {
                 frame.child(icon(&icons::GRID, size).color(bar.text_secondary))
@@ -67,8 +65,7 @@ pub(crate) fn hit_icon(state: &BarState, hit: &SearchHit, bar: &BarTokens, size:
 }
 
 /// The content height of the result list for the current state.
-pub(crate) fn results_height(state: &BarState, search: &SearchTokens) -> f32 {
-    let ui = &state.search;
+pub(crate) fn results_height(ui: &SearchUiState, search: &SearchTokens) -> f32 {
     if ui.phase.is_unavailable() {
         return search.empty_height;
     }
@@ -95,8 +92,12 @@ pub(crate) fn results_height(state: &BarState, search: &SearchTokens) -> f32 {
 }
 
 /// Build the scrollable results column.
-pub(crate) fn results_pane(state: &BarState, bar: &BarTokens, search: &SearchTokens) -> El {
-    let ui = &state.search;
+pub(crate) fn results_pane<S: SearchSurface>(
+    state: &S,
+    bar: &BarTokens,
+    search: &SearchTokens,
+) -> El {
+    let ui = state.search_ui();
     let mut list = col()
         .w_full()
         .grow(1.0)
@@ -170,15 +171,16 @@ pub(crate) fn results_pane(state: &BarState, bar: &BarTokens, search: &SearchTok
     list
 }
 
-fn hit_row(
-    state: &BarState,
+fn hit_row<S: SearchSurface>(
+    state: &S,
     bar: &BarTokens,
     search: &SearchTokens,
     hit: &SearchHit,
     index: usize,
 ) -> El {
-    let selected = state.search.selected.as_ref() == Some(&hit.id);
-    let focused = selected && state.search.pane == SearchPane::Results;
+    let ui = state.search_ui();
+    let selected = ui.selected.as_ref() == Some(&hit.id);
+    let focused = selected && ui.pane == SearchPane::Results;
     let subtitle = if hit.subtitle.trim().is_empty() {
         actions::kind_label(hit.kind).to_owned()
     } else {
@@ -209,9 +211,9 @@ fn hit_row(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| {
-            s.apply_search_event(SearchUiEvent::SelectHit(id.clone()));
-            s.apply_search_event(SearchUiEvent::Activate);
+        .on_press(move |s: &mut S| {
+            s.apply_surface_event(SearchUiEvent::SelectHit(id.clone()));
+            s.apply_surface_event(SearchUiEvent::Activate);
         })
         .child(hit_icon(state, hit, bar, search.hit_icon))
         .child(

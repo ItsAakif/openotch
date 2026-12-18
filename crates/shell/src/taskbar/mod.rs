@@ -19,7 +19,7 @@ use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::search::{
-    SearchActionCommand, SearchActionEvent, SearchCommand, SearchScope, SearchSnapshot,
+    Revision, SearchActionCommand, SearchActionEvent, SearchCommand, SearchScope, SearchSnapshot,
 };
 use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
@@ -258,6 +258,12 @@ pub struct BarState {
     pub search_tx: Option<Sender<SearchCommand>>,
     /// Forwards validated actions to the search action worker.
     pub search_action_tx: Option<SyncSender<SearchActionCommand>>,
+    /// Forwards bar search presses to the live HyperSearch overlay host.
+    pub search_overlay_tx: Option<Sender<crate::search::SearchOverlayCommand>>,
+    /// Whether the bar search entry opens HyperSearch (from SearchSettings).
+    pub bar_search_opens_hypersearch: bool,
+    /// Shared monotonic query id allocator; `None` keeps local ids in tests/scenes.
+    pub query_ids: Option<crate::search::QueryIds>,
     /// Forwards copied paths to the existing clipboard copy worker.
     pub clipboard_tx: Option<Sender<ClipboardWrite>>,
     /// The stable focus-lease owner id for this overlay surface.
@@ -376,6 +382,9 @@ impl Default for BarState {
             search: crate::search::SearchUiState::default(),
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            bar_search_opens_hypersearch: false,
+            query_ids: None,
             clipboard_tx: None,
             overlay_id: OverlayFocusId(0),
             menu: None,
@@ -472,8 +481,18 @@ impl BarState {
         self.search = next;
         for effect in effects {
             match effect {
-                SearchUiEffects::SendQuery(query) => {
+                SearchUiEffects::SendQuery(mut query) => {
                     if let Some(tx) = &self.search_tx {
+                        if let Some(ids) = &self.query_ids {
+                            // Share one monotonic request sequence with the
+                            // HyperSearch overlay so both surfaces agree with
+                            // the worker's latest-wins guard.
+                            let real = ids.next();
+                            query.request = real;
+                            self.search.request_id = real;
+                            self.search.last_revision = Revision(0);
+                            changed = true;
+                        }
                         if tx.send(SearchCommand::Query(query)).is_err() {
                             self.search.set_unavailable("The search worker has stopped");
                             changed = true;
@@ -570,6 +589,40 @@ impl BarState {
         if let Some(tx) = &self.search_tx {
             let _ = tx.send(SearchCommand::SetPinnedApps(ids));
         }
+    }
+
+    /// Close bar transients and open HyperSearch from a bar search entry.
+    ///
+    /// Returns whether the open command was queued; a missing host channel
+    /// leaves an honest notice on the bar.
+    pub fn open_hypersearch_entry(&mut self, seed: String) -> bool {
+        self.menu = None;
+        self.flyout.close();
+        self.start_focus = None;
+        self.close_power_menu();
+        self.close_account_menu();
+        self.open_hypersearch_from_bar(seed)
+    }
+
+    /// Route the bar search affordance: HyperSearch when enabled, else the
+    /// legacy Windows Search action stays in the view.
+    ///
+    /// Sends one [`crate::search::SearchOverlayCommand::Open`] with this
+    /// surface's display name and the seed text. A missing or stopped host
+    /// channel records an honest notice instead of pretending it opened.
+    pub fn open_hypersearch_from_bar(&mut self, seed: String) -> bool {
+        let command = crate::search::SearchOverlayCommand::Open {
+            display: self.display.clone(),
+            seed,
+        };
+        let opened = self
+            .search_overlay_tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(command).is_ok());
+        if !opened {
+            self.notice = Some(String::from("HyperSearch is unavailable in this run"));
+        }
+        opened
     }
 
     /// Toggle one app's pin on the dock and persist the new list.
@@ -814,6 +867,25 @@ impl BarState {
                 }
             }
         }
+    }
+}
+
+impl crate::search::SearchSurface for BarState {
+    fn search_ui(&self) -> &crate::search::SearchUiState {
+        &self.search
+    }
+
+    fn app_icon(&self, id: &AppId) -> Option<&openotch_ui::rune::Pixels> {
+        self.catalog
+            .snapshot
+            .entries
+            .iter()
+            .position(|entry| &entry.id == id)
+            .and_then(|index| self.catalog.icon(index))
+    }
+
+    fn apply_surface_event(&mut self, event: crate::search::SearchUiEvent) {
+        let _ = self.apply_search_event(event);
     }
 }
 

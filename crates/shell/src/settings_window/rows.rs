@@ -6,6 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
@@ -943,6 +944,183 @@ pub(super) fn clipboard_limit_row(state: &SettingsWindowState) -> El {
             state.clipboard_limit,
             |s, delta| {
                 s.step_clipboard_limit(delta);
+            },
+        ),
+    )
+}
+
+/// The HyperSearch switch row.
+pub(super) fn search_hypersearch_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "hypersearch",
+        "HyperSearch",
+        "Open a global search overlay over apps, files and the web",
+        components::switch(
+            "search-hypersearch-toggle",
+            "HyperSearch",
+            state.search_settings.hypersearch_enabled,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.search_settings.hypersearch_enabled;
+                s.set_hypersearch_enabled(next);
+            },
+        ),
+    )
+}
+
+/// The global shortcut row: Alt+Space, live registration status and retry.
+pub(super) fn search_shortcut_row(state: &SettingsWindowState) -> El {
+    let settings = &state.search_settings;
+    let status = state.effective_hotkey_status();
+    let description: String = if !settings.hypersearch_enabled {
+        String::from("Alt+Space is inactive while HyperSearch is off")
+    } else if !settings.global_shortcut_enabled {
+        String::from("Alt+Space is off; the bar search entry still opens HyperSearch")
+    } else {
+        match &status {
+            HotkeyRegistration::Registered => {
+                String::from("Alt+Space is registered and toggles HyperSearch")
+            }
+            HotkeyRegistration::Conflict => String::from(
+                "Alt+Space is already used by another app; the bar search entry still opens HyperSearch",
+            ),
+            HotkeyRegistration::Unavailable(reason) => {
+                format!("Alt+Space could not be registered: {reason}")
+            }
+            HotkeyRegistration::Disabled => String::from("Alt+Space is not registered"),
+        }
+    };
+    let failed =
+        settings.hypersearch_enabled && settings.global_shortcut_enabled && status.is_failure();
+    let mut control = row().gap(tokens::CHIP_LABEL_GAP).items_center().child(
+        text(status.label().to_owned())
+            .key("search-shortcut-status")
+            .font(tokens::CAPTION_TEXT)
+            .color(if failed {
+                tokens::ACCENT_RED
+            } else {
+                tokens::TEXT_SECONDARY
+            })
+            .role("status"),
+    );
+    if failed {
+        control = control.child(retry_hotkey_button());
+    }
+    control = control.child(components::switch(
+        "search-shortcut-toggle",
+        "Global shortcut",
+        settings.global_shortcut_enabled,
+        |s: &mut SettingsWindowState, _tx| {
+            let next = !s.search_settings.global_shortcut_enabled;
+            s.set_global_shortcut_enabled(next);
+        },
+    ));
+    row_with_key("shortcut", "Global shortcut", &description, control)
+}
+
+/// A secondary Retry button shown when the shortcut registration failed.
+fn retry_hotkey_button() -> El {
+    el().key("search-shortcut-retry")
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::BUTTON_PILL_PADDING)
+        .radius(tokens::BUTTON_PILL_RADIUS)
+        .fill(tokens::SURFACE_BASE)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .hover(tokens::RAIL_HOVER)
+        .role("button")
+        .label_static("Retry shortcut")
+        .focusable(true)
+        .on_press(|s: &mut SettingsWindowState| {
+            s.retry_search_hotkey();
+        })
+        .child(
+            text("Retry")
+                .font(tokens::PILL_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        )
+}
+
+/// The Files section limit stepper: 1 to 14 results.
+pub(super) fn search_file_limit_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "file-limit",
+        "File result limit",
+        "How many file results can appear in the Files section",
+        count_stepper(
+            "search-file-limit",
+            "File result limit, decrease",
+            "File result limit, increase",
+            u16::from(state.search_settings.file_limit),
+            |s, delta| {
+                s.step_search_file_limit(delta);
+            },
+        ),
+    )
+}
+
+/// The fixed web engine row: only Google ships in this round.
+pub(super) fn search_web_engine_row() -> El {
+    status_row(
+        "web-engine",
+        "Web search engine",
+        "Only Google is supported in this version",
+        "Google",
+    )
+}
+
+/// Browser bookmarks in Global search.
+pub(super) fn search_bookmarks_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "bookmarks",
+        "Search browser bookmarks",
+        "Include Chrome and Edge bookmarks in Global results",
+        components::switch(
+            "search-bookmarks-toggle",
+            "Search browser bookmarks",
+            state.search_settings.search_bookmarks,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.search_settings.search_bookmarks;
+                s.set_search_bookmarks(next);
+            },
+        ),
+    )
+}
+
+/// Recent apps and files shown for an empty query.
+pub(super) fn search_recent_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "recent",
+        "Show recent items when empty",
+        "Show recent apps and files before you type",
+        components::switch(
+            "search-recent-toggle",
+            "Show recent items when empty",
+            state.search_settings.show_recent_when_empty,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.search_settings.show_recent_when_empty;
+                s.set_search_show_recent(next);
+            },
+        ),
+    )
+}
+
+/// Whether the bar search entry opens HyperSearch or Windows Search.
+pub(super) fn search_bar_search_row(state: &SettingsWindowState) -> El {
+    let description = if state.search_settings.bar_search_opens_hypersearch {
+        "The bar search entry opens HyperSearch instead of Windows Search"
+    } else {
+        "The bar search entry opens Windows Search (Win+S)"
+    };
+    row_with_key(
+        "bar-search",
+        "Bar search opens HyperSearch",
+        description,
+        components::switch(
+            "search-bar-toggle",
+            "Bar search opens HyperSearch",
+            state.search_settings.bar_search_opens_hypersearch,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.search_settings.bar_search_opens_hypersearch;
+                s.set_bar_search_opens_hypersearch(next);
             },
         ),
     )

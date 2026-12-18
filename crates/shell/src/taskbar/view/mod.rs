@@ -651,8 +651,9 @@ pub(super) fn control_target(
 
 /// The two Windows controls: the real Start menu and the real Search surface.
 ///
-/// When `search_bar` is on, Search is a field instead of one icon. Pressing the
-/// field submits its text; Win+S with no text is the honest fallback.
+/// When `search_bar` is on, Search is a field instead of one icon. With
+/// `bar_search_opens_hypersearch` on, both the icon and the field open the
+/// HyperSearch overlay instead of injecting Win+S.
 pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
     let mut row = row().gap(bar.gap).items_center().child(control_target(
@@ -665,15 +666,35 @@ pub(super) fn controls_row(state: &BarState, bar: &BarTokens, surface: Color) ->
     if state.search_bar {
         row = row.child(search_field_target(state, bar, surface, glyph.search));
     } else {
-        row = row.child(control_target(
-            bar,
-            surface,
-            glyph.search,
-            "Search",
-            ShellAction::Search,
-        ));
+        row = row.child(search_control_target(bar, surface, glyph.search));
     }
     row
+}
+
+/// The Search icon: opens HyperSearch when enabled, else injects Win+S.
+fn search_control_target(bar: &BarTokens, surface: Color, glyph: &'static Icon) -> El {
+    el().size(bar.tile_size, bar.button_height)
+        .key("bar-search")
+        .radius(bar.tile_radius)
+        .fill(surface)
+        .hit()
+        .center()
+        .role("button")
+        .label_static("Search")
+        .help("Search")
+        .focusable(true)
+        .hover(bar.hover)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(bar.press_motion, bar.press_motion)
+        .on_press(|s: &mut BarState| {
+            if s.bar_search_opens_hypersearch {
+                s.open_hypersearch_entry(String::new());
+            } else {
+                request_shell(s, ShellAction::Search);
+            }
+        })
+        .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text))
 }
 
 /// The compact search field: a magnifier, the typed text or its placeholder.
@@ -689,6 +710,11 @@ fn search_field_target(
     } else {
         typed.clone()
     };
+    let accessible = if state.bar_search_opens_hypersearch {
+        format!("Search HyperSearch: {label}")
+    } else {
+        format!("Search Windows: {label}")
+    };
     row()
         .key("bar-search-field")
         .w(tokens::BAR_MENU_WIDTH)
@@ -700,7 +726,7 @@ fn search_field_target(
         .items_center()
         .hit()
         .role("textbox")
-        .label(format!("Search Windows: {label}"))
+        .label(accessible)
         .help(label.clone())
         .focusable(true)
         .hover(bar.hover)
@@ -709,7 +735,11 @@ fn search_field_target(
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .on_press(|s: &mut BarState| {
             let text = s.search_text.clone();
-            request_shell(s, ShellAction::SearchText(text));
+            if s.bar_search_opens_hypersearch {
+                s.open_hypersearch_entry(text);
+            } else {
+                request_shell(s, ShellAction::SearchText(text));
+            }
         })
         .child(icon(glyph, tokens::BAR_CONTROL_GLYPH).color(bar.text_secondary))
         .child(

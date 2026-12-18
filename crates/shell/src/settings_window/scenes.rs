@@ -1,5 +1,6 @@
 //! Headless snapshot scenes for the mounted settings pages and search states.
 
+use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_ui::rune::TextEdit;
 
 use super::SettingsWindowState;
@@ -28,6 +29,14 @@ pub const SCENES: &[Scene] = &[
     ("settings-taskbar", |state| {
         state.page = Page::Taskbar;
     }),
+    ("settings-search", |state| {
+        state.page = Page::Search;
+        state.hotkey_status = HotkeyRegistration::Registered;
+    }),
+    ("settings-search-conflict", |state| {
+        state.page = Page::Search;
+        state.hotkey_status = HotkeyRegistration::Conflict;
+    }),
     ("settings-clipboard", |state| {
         state.page = Page::Clipboard;
     }),
@@ -43,10 +52,10 @@ pub const SCENES: &[Scene] = &[
     ("settings-about", |state| {
         state.page = Page::About;
     }),
-    ("settings-search", |state| {
+    ("settings-search-query", |state| {
         state.search = TextEdit::new("delay");
     }),
-    ("settings-search-none", |state| {
+    ("settings-search-query-none", |state| {
         state.search = TextEdit::new("zzzz");
     }),
 ];

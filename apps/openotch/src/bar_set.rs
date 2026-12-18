@@ -32,7 +32,10 @@ use openotch_ui::rune::{
 };
 use openotch_ui::{srgb8, tokens};
 
-use crate::bar_workers::{BarWorkers, spawn_pins_relay, spawn_pins_worker};
+use crate::bar_workers::{
+    BarWorkers, SearchFeedWorkers, spawn_pins_relay, spawn_pins_worker, spawn_search_feeds,
+};
+use crate::search_host::SearchHost;
 
 /// The live preferences every surface reads when it is created or re-skinned.
 #[derive(Clone, Copy, Debug)]
@@ -372,6 +375,8 @@ pub(crate) struct LiveBarSet {
     pins: Arc<Mutex<Vec<String>>>,
     ui_pins_tx: Sender<Vec<String>>,
     clipboard_tx: Option<Sender<ClipboardWrite>>,
+    search_host: SearchHost,
+    search_feeds: Option<SearchFeedWorkers>,
     all_displays: bool,
     follow_pointer: bool,
     preferred: Option<DisplayKey>,
@@ -399,10 +404,56 @@ impl LiveBarSet {
             pins,
             ui_pins_tx,
             clipboard_tx: None,
+            search_host: SearchHost::default(),
+            search_feeds: None,
             all_displays: true,
             follow_pointer: false,
             preferred: None,
             visible: false,
+        }
+    }
+
+    /// The live bar surface registry shared with the focus bridge host.
+    pub(crate) fn surfaces_handle(&self) -> Arc<Mutex<Vec<SurfaceEntry>>> {
+        Arc::clone(&self.surfaces)
+    }
+
+    /// The shared persisted pin values.
+    pub(crate) fn pins_handle(&self) -> Arc<Mutex<Vec<String>>> {
+        Arc::clone(&self.pins)
+    }
+
+    /// The UI-thread pin relay sender used by HyperSearch pin actions.
+    pub(crate) fn pin_sender(&self) -> Sender<Vec<String>> {
+        self.ui_pins_tx.clone()
+    }
+
+    /// Install the search host channels before or after surfaces exist.
+    pub(crate) fn set_search_host(&mut self, host: SearchHost) {
+        self.search_host = host;
+        if let Some(workers) = self.workers.as_mut() {
+            workers.install_search_host(&self.search_host);
+        } else {
+            self.sync_search_feeds();
+        }
+        let host = self.search_host.clone();
+        let Some(workers) = self.workers.clone() else {
+            return;
+        };
+        for entry in lock(&self.surfaces).iter() {
+            let (host, workers) = (host.clone(), workers.clone());
+            entry.update_state(Box::new(move |state| {
+                crate::search_host::apply_bar_channels(state, &host, &workers);
+            }));
+        }
+    }
+
+    /// Keep SearchService fed while the bar's own workers are not running.
+    fn sync_search_feeds(&mut self) {
+        if self.workers.is_some() {
+            self.search_feeds = None;
+        } else if self.search_feeds.is_none() {
+            self.search_feeds = Some(spawn_search_feeds(&self.search_host));
         }
     }
 
@@ -509,6 +560,7 @@ impl LiveBarSet {
             entry.surface.close();
         }
         self.workers = None;
+        self.sync_search_feeds();
     }
 
     /// Reconcile the open surfaces with `displays` incrementally.
@@ -620,7 +672,9 @@ impl LiveBarSet {
                 Arc::clone(&self.pins),
                 self.ui_pins_tx.clone(),
                 self.clipboard_tx.clone(),
+                self.search_host.clone(),
             ));
+            self.search_feeds = None;
         }
     }
 }
@@ -702,6 +756,9 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         focus_tx: workers.focus_tx.clone(),
         search_tx: workers.search_tx.clone(),
         search_action_tx: workers.search_action_tx.clone(),
+        search_overlay_tx: workers.search_overlay_tx.clone(),
+        query_ids: workers.query_ids.clone(),
+        bar_search_opens_hypersearch: workers.bar_opens_hypersearch.load(Ordering::Acquire),
         clipboard_tx: workers.clipboard_tx.clone(),
         overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
@@ -765,6 +822,9 @@ fn apply_surface(
     state.focus_tx = workers.focus_tx.clone();
     state.search_tx = workers.search_tx.clone();
     state.search_action_tx = workers.search_action_tx.clone();
+    state.search_overlay_tx = workers.search_overlay_tx.clone();
+    state.query_ids = workers.query_ids.clone();
+    state.bar_search_opens_hypersearch = workers.bar_opens_hypersearch.load(Ordering::Acquire);
     state.clipboard_tx = workers.clipboard_tx.clone();
     state.overlay_id = overlay_id_for(&spec.name);
     state.pins_tx = workers.pins.clone();
@@ -1406,6 +1466,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1500,6 +1563,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1646,6 +1712,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -1794,6 +1863,9 @@ mod tests {
             focus_tx,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         }
     }
@@ -1932,6 +2004,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2048,6 +2123,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2164,6 +2242,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {
@@ -2282,6 +2363,9 @@ mod tests {
             focus_tx: None,
             search_tx: None,
             search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            bar_opens_hypersearch: Arc::new(AtomicBool::new(false)),
             clipboard_tx: None,
         };
         let primary = SurfaceSpec {

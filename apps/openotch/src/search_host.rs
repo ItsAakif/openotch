@@ -1,26 +1,54 @@
-//! Live-only unified search host for the bar surfaces.
+//! Live-only unified search and HyperSearch overlay host.
 //!
-//! Starts `SearchService` and `SearchActionService` only in live builds, feeds
-//! the corpus from the catalog/recent/pins fan-outs and settings registry,
-//! forwards snapshots and action results into bar states, and routes copies to
-//! the existing clipboard worker. Tests and headless scenes never start these
-//! workers; they install fake channels on `BarState` instead.
+//! Starts `SearchService`, `SearchActionService`, the HyperSearch
+//! `HotkeyService` registration, the shared `FocusService` bridge and one
+//! hidden full-display HyperSearch overlay per connected display only in live
+//! builds. Feeds the corpus from the catalog/recent/pins fan-outs and settings
+//! registry, forwards snapshots and action results into bar states and open
+//! overlays, and routes copies to the existing clipboard worker. Tests and
+//! headless scenes never start these workers or create overlays; the pure
+//! router and fake-channel helpers are exercised without Win32.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(test))]
+use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use openotch_platform::clipboard::ClipboardWrite;
+use openotch_platform::focus::{FocusCommand, OverlayFocusId};
+use openotch_platform::hotkey::{HotkeyChord, HotkeyCommand, HotkeyError, HotkeyRegistration};
 use openotch_platform::recent::RecentEntry;
 use openotch_platform::search::{
     AppId, RecentFile, SearchActionCommand, SearchActionEvent, SearchApp, SearchCommand,
-    SearchEvent,
+    SearchEvent, SearchSettings,
 };
 use openotch_platform::taskbar::CatalogEntry;
+use openotch_shell::config::Settings;
+use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
+use openotch_shell::settings_window::SearchSettingsApplier;
 use openotch_shell::taskbar::BarState;
+use openotch_shell::{NotchState, Theme};
+use openotch_ui::rune::{AnyWindowSpec, AppHandle, Color, Display, WindowOptions, WindowSpec};
 
+#[cfg(not(test))]
+use openotch_platform::focus::FocusEvent;
+#[cfg(not(test))]
+use openotch_platform::hotkey::{HotkeyEvent, HotkeyService};
 #[cfg(not(test))]
 use openotch_platform::search::{SearchActionService, SearchService};
 #[cfg(not(test))]
-use openotch_shell::search::search_entries;
+use openotch_shell::search::{
+    HyperSearchChannels, HyperSearchHostSignal, HyperSearchState, HyperSearchSurface,
+    SearchUiEvent, hypersearch_focus, hypersearch_poll, hypersearch_view, search_entries,
+};
+#[cfg(not(test))]
+use openotch_ui::rune::{
+    DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions, OverlayPlacement,
+    OverlaySpec,
+};
+#[cfg(not(test))]
+use std::time::Duration;
 
 use crate::bar_set::SurfaceEntry;
 #[cfg(not(test))]
@@ -53,6 +81,14 @@ pub(crate) struct SearchHost {
     pub(crate) search_tx: Option<Sender<SearchCommand>>,
     /// Action channel to `SearchActionService`.
     pub(crate) action_tx: Option<SyncSender<SearchActionCommand>>,
+    /// Bar search presses routed to the live HyperSearch host.
+    pub(crate) overlay_tx: Option<Sender<SearchOverlayCommand>>,
+    /// Shared monotonic query id sequence for Start and HyperSearch.
+    pub(crate) query_ids: Option<QueryIds>,
+    /// Whether the bar search entry opens HyperSearch (from SearchSettings).
+    pub(crate) bar_opens_hypersearch: Arc<AtomicBool>,
+    /// Shared focus broker commands for the bar and HyperSearch overlays.
+    pub(crate) focus_tx: Option<Sender<FocusCommand>>,
 }
 
 impl SearchHost {
@@ -62,6 +98,243 @@ impl SearchHost {
             .clone()
             .map_or_else(SearchFeed::default, SearchFeed::new)
     }
+}
+
+/// One display reduced to what the HyperSearch host needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OverlayTarget {
+    /// Lowercased monitor device name, matching the bar display name.
+    pub(crate) name: String,
+    /// Stable focus owner id of this display's overlay.
+    pub(crate) owner: OverlayFocusId,
+    /// Physical display bounds `(x, y, width, height)`.
+    pub(crate) bounds: (i32, i32, u32, u32),
+    /// Whether this is the primary display.
+    pub(crate) primary: bool,
+}
+
+/// Host-side routing state for the global shortcut and bar entry.
+#[derive(Clone, Debug)]
+pub(crate) struct HyperSearchRouter {
+    /// Latest normalized search settings.
+    pub(crate) settings: SearchSettings,
+    /// Latest shortcut registration status.
+    pub(crate) hotkey_status: HotkeyRegistration,
+    /// Display overlay that is opening, open or closing, if any.
+    pub(crate) active: Option<OverlayFocusId>,
+}
+
+impl HyperSearchRouter {
+    /// Build a router from settings; the shortcut starts unregistered.
+    #[must_use]
+    pub(crate) fn new(settings: SearchSettings) -> Self {
+        Self {
+            settings: settings.normalize(),
+            hotkey_status: HotkeyRegistration::Disabled,
+            active: None,
+        }
+    }
+
+    /// Decide which overlay a registered hotkey press toggles or opens.
+    ///
+    /// Returns `None` when HyperSearch is off, the shortcut is off, or the
+    /// last registration did not succeed, so a conflict can never open the
+    /// overlay from the shortcut.
+    #[must_use]
+    pub(crate) fn hotkey(
+        &mut self,
+        targets: &[OverlayTarget],
+        foreground: Option<(i32, i32, i32, i32)>,
+        pointer: Option<(i32, i32)>,
+    ) -> Option<(OverlayFocusId, HyperSearchEvent)> {
+        if !self.settings.hypersearch_enabled
+            || !self.settings.global_shortcut_enabled
+            || self.hotkey_status != HotkeyRegistration::Registered
+        {
+            return None;
+        }
+        let owner = match self.active {
+            Some(owner) if targets.iter().any(|target| target.owner == owner) => owner,
+            _ => pick_overlay_display(targets, foreground, pointer)?.owner,
+        };
+        self.active = Some(owner);
+        Some((
+            owner,
+            HyperSearchEvent::HotkeyPressed {
+                file_limit: self.settings.file_limit,
+            },
+        ))
+    }
+
+    /// Choose the overlay for one bar search entry, falling back to primary.
+    #[must_use]
+    pub(crate) fn bar_open(
+        &mut self,
+        targets: &[OverlayTarget],
+        display: &str,
+        seed: String,
+    ) -> Option<(OverlayFocusId, HyperSearchEvent)> {
+        let wanted = display.to_ascii_lowercase();
+        let target = targets
+            .iter()
+            .find(|target| target.name == wanted)
+            .or_else(|| targets.iter().find(|target| target.primary))
+            .or_else(|| targets.first())?;
+        self.active = Some(target.owner);
+        Some((
+            target.owner,
+            HyperSearchEvent::OpenFromBar {
+                seed,
+                file_limit: self.settings.file_limit,
+            },
+        ))
+    }
+
+    /// Clear the active overlay after its surface hid.
+    pub(crate) fn hidden(&mut self, owner: OverlayFocusId) {
+        if self.active == Some(owner) {
+            self.active = None;
+        }
+    }
+}
+
+/// Pick the display overlay for a fresh hotkey open.
+///
+/// Foreground-window bounds choose the display with the largest overlap, then
+/// the pointer picks a display, then the primary display, then the first.
+#[must_use]
+pub(crate) fn pick_overlay_display(
+    targets: &[OverlayTarget],
+    foreground: Option<(i32, i32, i32, i32)>,
+    pointer: Option<(i32, i32)>,
+) -> Option<&OverlayTarget> {
+    if let Some(rect) = foreground {
+        let mut best: Option<(&OverlayTarget, i64)> = None;
+        for target in targets {
+            let area = intersection_area(target.bounds, rect);
+            if area > 0 && best.is_none_or(|(_, current)| area > current) {
+                best = Some((target, area));
+            }
+        }
+        if let Some((target, _)) = best {
+            return Some(target);
+        }
+    }
+    if let Some((x, y)) = pointer
+        && let Some(target) = targets
+            .iter()
+            .find(|target| contains_point(target.bounds, x, y))
+    {
+        return Some(target);
+    }
+    targets
+        .iter()
+        .find(|target| target.primary)
+        .or_else(|| targets.first())
+}
+
+fn contains_point(bounds: (i32, i32, u32, u32), x: i32, y: i32) -> bool {
+    let left = i64::from(bounds.0);
+    let top = i64::from(bounds.1);
+    let right = left + i64::from(bounds.2);
+    let bottom = top + i64::from(bounds.3);
+    let x = i64::from(x);
+    let y = i64::from(y);
+    (left..right).contains(&x) && (top..bottom).contains(&y)
+}
+
+fn intersection_area(bounds: (i32, i32, u32, u32), rect: (i32, i32, i32, i32)) -> i64 {
+    let left = i64::from(bounds.0).max(i64::from(rect.0));
+    let top = i64::from(bounds.1).max(i64::from(rect.1));
+    let right = (i64::from(bounds.0) + i64::from(bounds.2)).min(i64::from(rect.2));
+    let bottom = (i64::from(bounds.1) + i64::from(bounds.3)).min(i64::from(rect.3));
+    if right <= left || bottom <= top {
+        0
+    } else {
+        (right - left) * (bottom - top)
+    }
+}
+
+/// Inputs the live composition root gives the search host at startup.
+pub(crate) struct LiveSearchStart<'a> {
+    /// The app handle that creates the hidden per-display overlays.
+    pub(crate) app: AppHandle<NotchState>,
+    /// Connected displays at launch.
+    pub(crate) displays: &'a [Display],
+    /// Normalized launch settings.
+    pub(crate) settings: &'a Settings,
+    /// The live bar surface registry shared with the focus bridge.
+    pub(crate) surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    /// Shared persisted pin values.
+    pub(crate) pins: Arc<Mutex<Vec<String>>>,
+    /// UI-thread pin relay sender used by overlay Pin to dock.
+    pub(crate) pin_tx: Sender<Vec<String>>,
+    /// Shared clipboard copy worker channel.
+    pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
+    /// Resolved bar theme for overlay rendering.
+    pub(crate) theme: Theme,
+    /// Live accent for focus rings and selection.
+    pub(crate) accent: Color,
+    /// Opens the settings window from a search result.
+    pub(crate) open_settings: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// The host channels and live applier returned to the app.
+#[derive(Clone)]
+pub(crate) struct SearchRuntime {
+    /// Channels shared with the bar workers.
+    pub(crate) host: SearchHost,
+    /// Applies Search settings to the worker, shortcut and bar surfaces.
+    pub(crate) applier: Arc<dyn SearchSettingsApplier>,
+    #[cfg(not(test))]
+    live: Option<Arc<LiveSearch>>,
+}
+
+impl SearchRuntime {
+    /// Reconcile the hidden overlays after a display hot-plug or removal.
+    pub(crate) fn on_displays(&self, displays: &[Display]) {
+        #[cfg(not(test))]
+        if let Some(live) = &self.live {
+            live.sync_displays(displays);
+        }
+        #[cfg(test)]
+        let _ = displays;
+    }
+
+    /// A disabled runtime with no workers, overlays or applier side effects.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn disabled() -> Self {
+        Self {
+            host: SearchHost::default(),
+            applier: Arc::new(DisabledApplier),
+        }
+    }
+}
+
+/// Applier used when no live search host exists in tests.
+#[cfg(test)]
+struct DisabledApplier;
+
+#[cfg(test)]
+impl SearchSettingsApplier for DisabledApplier {
+    fn apply(&self, _settings: &SearchSettings) -> HotkeyRegistration {
+        HotkeyRegistration::Disabled
+    }
+}
+
+/// Headless `hypersearch-*` window spec: the full-display transparent canvas.
+///
+/// The scene itself is selected by Rune's `--scene` flag from the app spec, so
+/// this helper creates no overlay handle, worker or timer.
+#[must_use]
+pub(crate) fn headless_hypersearch_window(display: &Display) -> AnyWindowSpec {
+    WindowSpec::new(
+        "hypersearch",
+        openotch_shell::search::hypersearch_app_spec(),
+    )
+    .configured_options(WindowOptions::overlay(display).into())
+    .into()
 }
 
 /// Map catalog entries to search corpus apps without cloning icon buffers.
@@ -95,6 +368,20 @@ pub(crate) fn search_recent_files(entries: &[RecentEntry]) -> Vec<RecentFile> {
 #[must_use]
 pub(crate) fn search_pinned(ids: &[String]) -> Vec<AppId> {
     ids.iter().cloned().map(AppId::new).collect()
+}
+
+/// Re-apply the search host channels to one existing bar state.
+pub(crate) fn apply_bar_channels(
+    state: &mut BarState,
+    host: &SearchHost,
+    workers: &crate::bar_workers::BarWorkers,
+) {
+    state.search_tx = workers.search_tx.clone();
+    state.search_action_tx = workers.search_action_tx.clone();
+    state.search_overlay_tx = workers.search_overlay_tx.clone();
+    state.query_ids = workers.query_ids.clone();
+    state.bar_search_opens_hypersearch = host.bar_opens_hypersearch.load(Ordering::Acquire);
+    state.focus_tx = workers.focus_tx.clone();
 }
 
 /// Apply one search worker event to one bar state.
@@ -141,73 +428,671 @@ pub(crate) fn spawn_event_pump<E: Send + 'static>(
     true
 }
 
-/// Start the live search and action workers and their event pumps.
-///
-/// Called only by the live bar worker start. Tests compile this out so they
-/// can never launch a real action, registry read or worker thread.
+/// One display's hidden HyperSearch overlay and display identity.
 #[cfg(not(test))]
-pub(crate) fn start_live(
-    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+struct HyperOverlay {
+    target: OverlayTarget,
+    handle: OverlayHandle<HyperSearchSurface>,
+}
+
+/// The live router and hidden overlays behind one mutex.
+#[cfg(not(test))]
+struct LiveHostState {
+    router: HyperSearchRouter,
+    overlays: Vec<HyperOverlay>,
+}
+
+#[cfg(not(test))]
+impl LiveHostState {
+    fn targets(&self) -> Vec<OverlayTarget> {
+        self.overlays
+            .iter()
+            .map(|overlay| overlay.target.clone())
+            .collect()
+    }
+
+    fn handle_for(&self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
+        self.overlays
+            .iter()
+            .find(|overlay| overlay.target.owner == owner)
+            .map(|overlay| overlay.handle.clone())
+    }
+}
+
+/// The live HyperSearch host: display overlays, channels and shared state.
+#[cfg(not(test))]
+struct LiveSearch {
+    app: AppHandle<NotchState>,
+    shared: Arc<Mutex<LiveHostState>>,
     pins: Arc<Mutex<Vec<String>>>,
-) -> SearchHost {
+    focus_tx: Option<Sender<FocusCommand>>,
+    channels: HyperSearchChannels,
+    theme: Theme,
+    accent: Color,
+    exclude_from_capture: bool,
+}
+
+/// Whether the shortcut should be registered for these settings.
+fn hotkey_enabled(settings: &SearchSettings) -> bool {
+    settings.hypersearch_enabled && settings.global_shortcut_enabled
+}
+
+/// Build the `Set` command for the HyperSearch chord from settings.
+fn hotkey_set_command(
+    settings: &SearchSettings,
+    reply: Sender<Result<(), HotkeyError>>,
+) -> HotkeyCommand {
+    HotkeyCommand::Set {
+        chord: HotkeyChord::alt_space(),
+        enabled: hotkey_enabled(settings),
+        reply,
+    }
+}
+
+/// Send one Set request and wait briefly for the worker's typed reply.
+#[cfg(not(test))]
+fn request_hotkey(
+    tx: Option<&Sender<HotkeyCommand>>,
+    settings: &SearchSettings,
+) -> HotkeyRegistration {
+    let enabled = hotkey_enabled(settings);
+    let Some(tx) = tx else {
+        return if enabled {
+            HotkeyRegistration::Unavailable(String::from("the hotkey worker is unavailable"))
+        } else {
+            HotkeyRegistration::Disabled
+        };
+    };
+    let (reply_tx, reply_rx) = mpsc::channel();
+    if tx.send(hotkey_set_command(settings, reply_tx)).is_err() {
+        return if enabled {
+            HotkeyRegistration::Unavailable(String::from("the hotkey worker has stopped"))
+        } else {
+            HotkeyRegistration::Disabled
+        };
+    }
+    if !enabled {
+        // Unregister is best effort: a stopped worker leaves the shortcut off.
+        let _ = reply_rx.recv_timeout(Duration::from_millis(500));
+        return HotkeyRegistration::Disabled;
+    }
+    match reply_rx.recv_timeout(Duration::from_millis(500)) {
+        Ok(result) => HotkeyRegistration::from_result(result),
+        Err(_) => HotkeyRegistration::Unavailable(String::from("the hotkey worker did not answer")),
+    }
+}
+
+#[cfg(not(test))]
+fn overlay_key(display: &Display) -> String {
+    match display
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => name.to_ascii_lowercase(),
+        None => format!("{}:{}", display.position.0, display.position.1),
+    }
+}
+
+/// A stable per-display HyperSearch focus owner id, distinct from bar ids.
+#[cfg(not(test))]
+fn hyper_overlay_owner(key: &str) -> OverlayFocusId {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in b"HyperSearch|".iter().chain(key.as_bytes()) {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    OverlayFocusId(hash | (1 << 63))
+}
+
+#[cfg(not(test))]
+fn target_for_display(display: &Display) -> OverlayTarget {
+    let key = overlay_key(display);
+    let name = match display
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        Some(name) => name.to_ascii_lowercase(),
+        None => key.clone(),
+    };
+    OverlayTarget {
+        name,
+        owner: hyper_overlay_owner(&key),
+        bounds: (
+            display.position.0,
+            display.position.1,
+            display.size.0,
+            display.size.1,
+        ),
+        primary: display.primary,
+    }
+}
+
+#[cfg(not(test))]
+fn display_target(display: &Display) -> DisplayTarget {
+    if let Some(id) = display.id.clone() {
+        DisplayTarget::Id(id)
+    } else if let Some(native) = display.native_id() {
+        DisplayTarget::Native(native)
+    } else {
+        DisplayTarget::Primary
+    }
+}
+
+#[cfg(not(test))]
+fn overlay_size(display: &Display) -> (f32, f32) {
+    let scale = if display.scale.is_finite() && display.scale > 0.0 {
+        display.scale as f32
+    } else {
+        1.0
+    };
+    (display.size.0 as f32 / scale, display.size.1 as f32 / scale)
+}
+
+#[cfg(not(test))]
+fn update_overlay_event(
+    shared: &Arc<Mutex<LiveHostState>>,
+    owner: OverlayFocusId,
+    event: HyperSearchEvent,
+) {
+    let handle = lock(shared).handle_for(owner);
+    let Some(handle) = handle else {
+        return;
+    };
+    handle.update(move |surface, tx| {
+        let _ = surface.apply_event(event, tx);
+    });
+}
+
+#[cfg(not(test))]
+fn update_overlay_notice(shared: &Arc<Mutex<LiveHostState>>, owner: OverlayFocusId, notice: &str) {
+    let handle = lock(shared).handle_for(owner);
+    let Some(handle) = handle else {
+        return;
+    };
+    let notice = notice.to_owned();
+    handle.update(move |surface, _tx| {
+        let _ = surface.apply_service_notice(&notice);
+    });
+}
+
+#[cfg(not(test))]
+impl LiveSearch {
+    fn create_overlay(&self, target: OverlayTarget, display: &Display) -> HyperOverlay {
+        let size = overlay_size(display);
+        let display_target = display_target(display);
+        let owner = target.owner;
+        let theme = self.theme;
+        let accent = self.accent;
+        let exclude_from_capture = self.exclude_from_capture;
+        let channels = self.channels.clone();
+        let handle = self.app.overlay(move || {
+            let mut state = HyperSearchSurface::fixture(HyperSearchState::closed(), theme, accent);
+            state.overlay_id = owner;
+            state.channels = channels;
+            let options = OverlayOptions {
+                placement: Some(OverlayPlacement::FullScreen),
+                display: display_target,
+                input: OverlayInput::Regions,
+                keys: KeyPolicy::OnDemand,
+                exclude_from_capture,
+                ..OverlayOptions::default()
+            };
+            let configured = OverlaySpec::new("HyperSearch", size, hypersearch_view)
+                .options(options)
+                .on_focus(hypersearch_focus)
+                .release_gpu_when_hidden()
+                .poll(hypersearch_poll);
+            (configured, state)
+        });
+        HyperOverlay { target, handle }
+    }
+
+    fn sync_displays(self: &Arc<Self>, displays: &[Display]) {
+        let desired: Vec<(OverlayTarget, Display)> = displays
+            .iter()
+            .map(|display| (target_for_display(display), display.clone()))
+            .collect();
+        let mut removed = Vec::new();
+        let new_targets = {
+            let mut state = lock(&self.shared);
+            let old = std::mem::take(&mut state.overlays);
+            for mut overlay in old {
+                if let Some((target, _)) = desired
+                    .iter()
+                    .find(|(target, _)| target.owner == overlay.target.owner)
+                {
+                    overlay.target = target.clone();
+                    state.overlays.push(overlay);
+                } else {
+                    if state.router.active == Some(overlay.target.owner) {
+                        state.router.active = None;
+                    }
+                    removed.push((overlay.target.owner, overlay.handle));
+                }
+            }
+            let existing: Vec<OverlayFocusId> =
+                state.overlays.iter().map(|o| o.target.owner).collect();
+            desired
+                .into_iter()
+                .filter(|(target, _)| !existing.contains(&target.owner))
+                .collect::<Vec<_>>()
+        };
+        for (target, display) in new_targets {
+            let overlay = self.create_overlay(target, &display);
+            lock(&self.shared).overlays.push(overlay);
+        }
+        for (owner, handle) in removed {
+            // A removed display closes its overlay and reports focus loss.
+            handle.update(|surface, tx| {
+                let _ = surface.apply_event(HyperSearchEvent::FocusLost, tx);
+            });
+            handle.close();
+            if let Some(tx) = &self.focus_tx {
+                let _ = tx.send(FocusCommand::Forget { owner });
+            }
+        }
+    }
+
+    fn handle_for(&self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
+        lock(&self.shared).handle_for(owner)
+    }
+
+    fn overlay_handles(&self) -> Vec<OverlayHandle<HyperSearchSurface>> {
+        lock(&self.shared)
+            .overlays
+            .iter()
+            .map(|overlay| overlay.handle.clone())
+            .collect()
+    }
+
+    fn send_event(&self, owner: OverlayFocusId, event: HyperSearchEvent) {
+        let Some(handle) = self.handle_for(owner) else {
+            return;
+        };
+        let pinned: Vec<AppId> = lock(&self.pins).iter().cloned().map(AppId::new).collect();
+        handle.update(move |surface, tx| {
+            let _ = surface.apply_event(event, tx);
+            let _ = surface.apply_event(HyperSearchEvent::SetPinned(pinned), tx);
+        });
+    }
+
+    fn open_from_bar(&self, display: &str, seed: String) {
+        let (previous, dispatch) = {
+            let mut state = lock(&self.shared);
+            let targets = state.targets();
+            let previous = state.router.active;
+            let dispatch = state.router.bar_open(&targets, display, seed);
+            (previous, dispatch)
+        };
+        let Some((owner, event)) = dispatch else {
+            return;
+        };
+        if let Some(previous) = previous
+            && previous != owner
+        {
+            update_overlay_event(&self.shared, previous, HyperSearchEvent::FocusLost);
+        }
+        self.send_event(owner, event);
+    }
+
+    fn hotkey_pressed(&self) {
+        let foreground = openotch_platform::focus::foreground_window_bounds();
+        let pointer = openotch_platform::focus::pointer_position();
+        let dispatch = {
+            let mut state = lock(&self.shared);
+            let targets = state.targets();
+            state.router.hotkey(&targets, foreground, pointer)
+        };
+        if let Some((owner, event)) = dispatch {
+            self.send_event(owner, event);
+        }
+    }
+
+    fn handle_signal(&self, signal: HyperSearchHostSignal) {
+        match signal {
+            HyperSearchHostSignal::Show { owner, keyboard: _ } => {
+                if let Some(handle) = self.handle_for(owner) {
+                    handle.show();
+                }
+                // Refresh bookmarks on each open; the worker rate-limits reads
+                // to once per five seconds.
+                if let Some(tx) = &self.channels.search_tx {
+                    let _ = tx.send(SearchCommand::RefreshAux);
+                }
+            }
+            HyperSearchHostSignal::RequestKeys { owner } => {
+                if let Some(handle) = self.handle_for(owner) {
+                    handle.request_keys();
+                }
+            }
+            HyperSearchHostSignal::Hide { owner } => {
+                if let Some(handle) = self.handle_for(owner) {
+                    handle.hide();
+                }
+                lock(&self.shared).router.hidden(owner);
+            }
+        }
+    }
+
+    fn fanout_search_event(&self, event: &SearchEvent) {
+        match event {
+            SearchEvent::Snapshot(snapshot) => {
+                for handle in self.overlay_handles() {
+                    let snapshot = snapshot.clone();
+                    handle.update(move |surface, tx| {
+                        let _ = surface.apply_event(
+                            HyperSearchEvent::Search(SearchUiEvent::Snapshot(snapshot)),
+                            tx,
+                        );
+                    });
+                }
+            }
+            SearchEvent::Notice(notice) => {
+                for handle in self.overlay_handles() {
+                    let notice = notice.clone();
+                    handle.update(move |surface, _tx| {
+                        let _ = surface.apply_service_notice(&notice);
+                    });
+                }
+            }
+            SearchEvent::IndexStatus(_) => {}
+        }
+    }
+
+    fn fanout_action_event(&self, event: &SearchActionEvent) {
+        let ui_event = openotch_shell::search::action_event(event.clone());
+        for handle in self.overlay_handles() {
+            let ui_event = ui_event.clone();
+            handle.update(move |surface, tx| {
+                let _ = surface.apply_event(HyperSearchEvent::Search(ui_event), tx);
+            });
+        }
+    }
+}
+
+/// The live applier: pushes Search settings to the worker, shortcut and bars.
+#[cfg(not(test))]
+struct LiveSearchApplier {
+    live: Arc<LiveSearch>,
+    hotkey_tx: Option<Sender<HotkeyCommand>>,
+    search_tx: Option<Sender<SearchCommand>>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    bar_opens: Arc<AtomicBool>,
+}
+
+#[cfg(not(test))]
+impl SearchSettingsApplier for LiveSearchApplier {
+    fn apply(&self, settings: &SearchSettings) -> HotkeyRegistration {
+        let settings = settings.clone().normalize();
+        let handles = {
+            let mut state = lock(&self.live.shared);
+            state.router.settings = settings.clone();
+            state
+                .overlays
+                .iter()
+                .map(|overlay| overlay.handle.clone())
+                .collect::<Vec<_>>()
+        };
+        if let Some(tx) = &self.search_tx {
+            let _ = tx.send(SearchCommand::ApplySettings(settings.clone()));
+        }
+        let bar_opens = settings.bar_search_opens_hypersearch;
+        self.bar_opens.store(bar_opens, Ordering::Release);
+        for entry in lock(&self.surfaces).iter() {
+            entry.update_state(Box::new(move |state: &mut BarState| {
+                state.bar_search_opens_hypersearch = bar_opens;
+            }));
+        }
+        let hypersearch_enabled = settings.hypersearch_enabled;
+        let file_limit = settings.file_limit;
+        for handle in handles {
+            handle.update(move |surface, tx| {
+                if hypersearch_enabled {
+                    let _ = surface.apply_event(HyperSearchEvent::SetFileLimit(file_limit), tx);
+                } else {
+                    let _ = surface.apply_event(HyperSearchEvent::FocusLost, tx);
+                }
+            });
+        }
+        let status = request_hotkey(self.hotkey_tx.as_ref(), &settings);
+        lock(&self.live.shared).router.hotkey_status = status.clone();
+        status
+    }
+
+    fn status(&self, _settings: &SearchSettings) -> HotkeyRegistration {
+        lock(&self.live.shared).router.hotkey_status.clone()
+    }
+}
+
+/// Start the live search workers, shortcut, focus bridge and overlays.
+///
+/// Called once from `live_window`; tests compile this out so no worker,
+/// hotkey registration or overlay is ever started from the test binary.
+#[cfg(not(test))]
+pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
+    let LiveSearchStart {
+        app,
+        displays,
+        settings,
+        surfaces,
+        pins,
+        pin_tx,
+        clipboard_tx,
+        theme,
+        accent,
+        open_settings,
+    } = live;
     let (search_tx, search_events) = match SearchService::start() {
-        Ok(worker) => worker,
+        Ok((tx, rx)) => (Some(tx), Some(rx)),
         Err(error) => {
             eprintln!("openotch: bar search worker unavailable: {error}");
-            return SearchHost::default();
+            (None, None)
         }
     };
-    let feed = SearchFeed::new(search_tx.clone());
+    let feed = search_tx
+        .as_ref()
+        .map_or_else(SearchFeed::default, |tx| SearchFeed::new(tx.clone()));
     feed.send(SearchCommand::SetSettings(search_entries()));
     feed.send(SearchCommand::ApplySettings(
-        openotch_platform::search::SearchSettings::default(),
+        settings.search.clone().normalize(),
     ));
     let pinned = lock(&pins).clone();
     feed_pins(&feed, &pinned);
     feed.send(SearchCommand::RefreshAux);
 
-    let search_sink = Arc::clone(&surfaces);
-    spawn_event_pump("openotch-bar-search-events", search_events, move |event| {
-        for entry in lock(&search_sink).iter() {
-            let event = event.clone();
-            entry.update_state(Box::new(move |state| {
-                apply_search_event(state, event);
-            }));
-        }
-    });
     let (action_tx, action_events) = match SearchActionService::start() {
-        Ok(worker) => worker,
+        Ok((tx, rx)) => (Some(tx), Some(rx)),
         Err(error) => {
             eprintln!("openotch: bar search action worker unavailable: {error}");
-            // Keep the query worker usable; actions report their own missing channel.
-            return SearchHost {
-                search_tx: Some(search_tx),
-                action_tx: None,
-            };
+            (None, None)
         }
     };
-    let action_sink = Arc::clone(&surfaces);
-    spawn_event_pump("openotch-bar-search-actions", action_events, move |event| {
-        for entry in lock(&action_sink).iter() {
-            let event = event.clone();
-            entry.update_state(Box::new(move |state| {
-                apply_action_event(state, event);
-            }));
+
+    let shared = Arc::new(Mutex::new(LiveHostState {
+        router: HyperSearchRouter::new(settings.search.clone()),
+        overlays: Vec::new(),
+    }));
+    let (overlay_cmd_tx, overlay_cmd_rx) = mpsc::channel::<SearchOverlayCommand>();
+    let (host_signal_tx, host_signal_rx) = mpsc::channel::<HyperSearchHostSignal>();
+    let (shell_tx, shell_rx) = mpsc::channel::<openotch_shell::taskbar::ShellAction>();
+    spawn_event_pump("openotch-hypersearch-shell", shell_rx, move |action| {
+        if matches!(action, openotch_shell::taskbar::ShellAction::OpenSettings) {
+            open_settings();
         }
     });
-    SearchHost {
-        search_tx: Some(search_tx),
-        action_tx: Some(action_tx),
+
+    // One FocusService worker serves the bar and every HyperSearch overlay.
+    let focus_shared = Arc::clone(&shared);
+    let focus_extra: Arc<dyn Fn(FocusEvent) + Send + Sync> = Arc::new(move |event| match event {
+        FocusEvent::FocusLost { owner } => {
+            update_overlay_event(&focus_shared, owner, HyperSearchEvent::FocusLost);
+        }
+        FocusEvent::Released { owner, restored } => {
+            update_overlay_event(
+                &focus_shared,
+                owner,
+                HyperSearchEvent::Released { restored },
+            );
+        }
+        FocusEvent::Failed { owner, reason } => {
+            update_overlay_notice(
+                &focus_shared,
+                owner,
+                &format!("Focus unavailable: {reason}"),
+            );
+        }
+        FocusEvent::ForegroundDisplayHint { .. } => {}
+    });
+    let focus_tx = crate::focus_bridge::start_live(Arc::clone(&surfaces), Some(focus_extra));
+
+    let query_ids = QueryIds::new();
+    let channels = HyperSearchChannels {
+        search_tx: search_tx.clone(),
+        search_action_tx: action_tx.clone(),
+        clipboard_tx,
+        pins_tx: Some(pin_tx),
+        shell_tx: Some(shell_tx),
+        focus_tx: focus_tx.clone(),
+        host_tx: Some(host_signal_tx),
+        query_ids: Some(query_ids.clone()),
+    };
+    let live_search = Arc::new(LiveSearch {
+        app,
+        shared: Arc::clone(&shared),
+        pins: Arc::clone(&pins),
+        focus_tx: focus_tx.clone(),
+        channels,
+        theme,
+        accent,
+        exclude_from_capture: settings.exclude_from_capture,
+    });
+    live_search.sync_displays(displays);
+
+    let signal_live = Arc::clone(&live_search);
+    spawn_event_pump(
+        "openotch-hypersearch-signals",
+        host_signal_rx,
+        move |signal| signal_live.handle_signal(signal),
+    );
+    let bar_live = Arc::clone(&live_search);
+    spawn_event_pump(
+        "openotch-hypersearch-commands",
+        overlay_cmd_rx,
+        move |command| match command {
+            SearchOverlayCommand::Open { display, seed } => {
+                bar_live.open_from_bar(&display, seed);
+            }
+        },
+    );
+
+    let (hotkey_tx, hotkey_events) = match HotkeyService::start() {
+        Ok((tx, rx)) => (Some(tx), Some(rx)),
+        Err(error) => {
+            eprintln!("openotch: HyperSearch shortcut unavailable: {error}");
+            (None, None)
+        }
+    };
+    let hotkey_status = request_hotkey(hotkey_tx.as_ref(), &settings.search);
+    if hotkey_status.is_failure() {
+        eprintln!(
+            "openotch: HyperSearch shortcut is {}; the bar search entry still opens HyperSearch",
+            hotkey_status.label()
+        );
+    }
+    lock(&shared).router.hotkey_status = hotkey_status.clone();
+    if let Some(events) = hotkey_events {
+        let hotkey_live = Arc::clone(&live_search);
+        spawn_event_pump("openotch-hypersearch-hotkey", events, move |event| {
+            if matches!(event, HotkeyEvent::Pressed { .. }) {
+                hotkey_live.hotkey_pressed();
+            }
+        });
+    }
+
+    if let Some(events) = search_events {
+        let search_sink = Arc::clone(&surfaces);
+        let live_events = Arc::clone(&live_search);
+        spawn_event_pump("openotch-bar-search-events", events, move |event| {
+            live_events.fanout_search_event(&event);
+            for entry in lock(&search_sink).iter() {
+                let event = event.clone();
+                entry.update_state(Box::new(move |state| {
+                    apply_search_event(state, event);
+                }));
+            }
+        });
+    }
+    if let Some(events) = action_events {
+        let action_sink = Arc::clone(&surfaces);
+        let live_actions = Arc::clone(&live_search);
+        spawn_event_pump("openotch-bar-search-actions", events, move |event| {
+            live_actions.fanout_action_event(&event);
+            for entry in lock(&action_sink).iter() {
+                let event = event.clone();
+                entry.update_state(Box::new(move |state| {
+                    apply_action_event(state, event);
+                }));
+            }
+        });
+    }
+
+    let bar_opens = Arc::new(AtomicBool::new(
+        settings.search.bar_search_opens_hypersearch,
+    ));
+    let applier: Arc<dyn SearchSettingsApplier> = Arc::new(LiveSearchApplier {
+        live: Arc::clone(&live_search),
+        hotkey_tx: hotkey_tx.clone(),
+        search_tx: search_tx.clone(),
+        surfaces: Arc::clone(&surfaces),
+        bar_opens: Arc::clone(&bar_opens),
+    });
+    let host = SearchHost {
+        search_tx,
+        action_tx,
+        overlay_tx: Some(overlay_cmd_tx),
+        query_ids: Some(query_ids),
+        bar_opens_hypersearch: bar_opens,
+        focus_tx,
+    };
+    SearchRuntime {
+        host,
+        applier,
+        live: Some(live_search),
     }
 }
 
-/// Test-only stub: live workers never start in the test binary.
+/// Test-only stub: live workers and overlays never start in the test binary.
 #[cfg(test)]
-pub(crate) fn start_live(
-    _surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-    _pins: Arc<Mutex<Vec<String>>>,
-) -> SearchHost {
-    SearchHost::default()
+pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
+    let LiveSearchStart {
+        app,
+        displays,
+        settings,
+        surfaces,
+        pins,
+        pin_tx,
+        clipboard_tx,
+        theme,
+        accent,
+        open_settings,
+    } = live;
+    let _ = (
+        app,
+        displays,
+        settings,
+        surfaces,
+        pins,
+        pin_tx,
+        clipboard_tx,
+        theme,
+        accent,
+        open_settings,
+    );
+    SearchRuntime::disabled()
 }
 
 /// Feed one catalog snapshot into the shared search corpus.
@@ -229,7 +1114,11 @@ pub(crate) fn feed_pins(feed: &SearchFeed, ids: &[String]) {
 mod tests {
     use std::sync::mpsc;
 
+    use std::time::Duration;
+
     use openotch_platform::clipboard::ClipboardWrite;
+    use openotch_platform::hotkey::fake::FakeHotkey;
+    use openotch_platform::hotkey::{HotkeyEvent, HotkeyRegistration};
     use openotch_platform::recent::RecentEntry;
     use openotch_platform::search::{
         ActionId, ActionResult, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction,
@@ -258,12 +1147,29 @@ mod tests {
     }
 
     #[test]
-    fn live_workers_are_disabled_in_the_test_binary() {
-        let surfaces = Arc::new(Mutex::new(Vec::new()));
-        let pins = Arc::new(Mutex::new(Vec::new()));
-        let host = start_live(surfaces, pins);
-        assert!(host.search_tx.is_none(), "no SearchService in tests");
-        assert!(host.action_tx.is_none(), "no SearchActionService in tests");
+    fn live_workers_and_overlays_are_disabled_in_the_test_binary() {
+        let runtime = SearchRuntime::disabled();
+        assert!(
+            runtime.host.search_tx.is_none(),
+            "no SearchService in tests"
+        );
+        assert!(
+            runtime.host.action_tx.is_none(),
+            "no SearchActionService in tests"
+        );
+        assert!(
+            runtime.host.overlay_tx.is_none(),
+            "no HyperSearch overlay host in tests"
+        );
+        assert!(runtime.host.focus_tx.is_none(), "no FocusService in tests");
+        assert_eq!(
+            runtime.applier.apply(&SearchSettings::default()),
+            HotkeyRegistration::Disabled
+        );
+        assert_eq!(
+            runtime.applier.status(&SearchSettings::default()),
+            HotkeyRegistration::Disabled
+        );
     }
 
     #[test]
@@ -470,6 +1376,235 @@ mod tests {
                 .is_err(),
             "pump ends when the fake channel closes"
         );
+    }
+
+    fn targets() -> Vec<OverlayTarget> {
+        vec![
+            OverlayTarget {
+                name: String::from(r"\\.\display1"),
+                owner: OverlayFocusId(1),
+                bounds: (0, 0, 1920, 1080),
+                primary: true,
+            },
+            OverlayTarget {
+                name: String::from(r"\\.\display2"),
+                owner: OverlayFocusId(2),
+                bounds: (1920, 0, 1280, 1024),
+                primary: false,
+            },
+        ]
+    }
+
+    fn fake_send(
+        fake: &mut FakeHotkey,
+        tx: &Sender<HotkeyCommand>,
+        settings: &SearchSettings,
+    ) -> Result<(), HotkeyError> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(hotkey_set_command(settings, reply_tx))
+            .expect("fake hotkey accepts Set");
+        fake.pump();
+        reply_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("fake hotkey replies")
+    }
+
+    #[test]
+    fn display_selection_prefers_foreground_then_pointer_then_primary() {
+        let targets = targets();
+        let secondary =
+            pick_overlay_display(&targets, Some((2000, 100, 2600, 700)), Some((10, 10)))
+                .expect("a display is chosen");
+        assert_eq!(secondary.owner, OverlayFocusId(2));
+        // A window spanning both displays chooses the larger overlap.
+        let spanning = pick_overlay_display(&targets, Some((1500, 0, 2000, 800)), None)
+            .expect("overlap selects a display");
+        assert_eq!(spanning.owner, OverlayFocusId(1));
+        let pointer =
+            pick_overlay_display(&targets, None, Some((2000, 100))).expect("pointer display");
+        assert_eq!(pointer.owner, OverlayFocusId(2));
+        let fallback =
+            pick_overlay_display(&targets, None, Some((-50, -50))).expect("primary fallback");
+        assert_eq!(fallback.owner, OverlayFocusId(1));
+        let empty: Vec<OverlayTarget> = Vec::new();
+        assert!(pick_overlay_display(&empty, None, None).is_none());
+    }
+
+    #[test]
+    fn registered_hotkey_opens_the_foreground_display_and_toggles_closed() {
+        let targets = targets();
+        let mut router = HyperSearchRouter::new(SearchSettings::default());
+        assert!(
+            router.hotkey(&targets, None, None).is_none(),
+            "unregistered"
+        );
+
+        router.hotkey_status = HotkeyRegistration::Registered;
+        let (owner, event) = router
+            .hotkey(&targets, Some((2000, 100, 2600, 700)), Some((10, 10)))
+            .expect("registered hotkey opens");
+        assert_eq!(owner, OverlayFocusId(2));
+        assert_eq!(event, HyperSearchEvent::HotkeyPressed { file_limit: 7 });
+        assert_eq!(router.active, Some(OverlayFocusId(2)));
+        let (again_owner, again) = router
+            .hotkey(&targets, Some((10, 10, 100, 100)), None)
+            .expect("second press toggles the open overlay");
+        assert_eq!(again_owner, OverlayFocusId(2));
+        assert_eq!(again, HyperSearchEvent::HotkeyPressed { file_limit: 7 });
+        router.hidden(owner);
+        assert_eq!(router.active, None);
+    }
+
+    #[test]
+    fn conflict_and_disabled_settings_never_open_from_the_hotkey() {
+        let targets = targets();
+        let mut settings = SearchSettings {
+            file_limit: 3,
+            ..SearchSettings::default()
+        };
+        let mut router = HyperSearchRouter::new(settings.clone());
+        router.hotkey_status = HotkeyRegistration::Conflict;
+        assert!(
+            router.hotkey(&targets, None, None).is_none(),
+            "a conflict never opens the overlay from the hotkey"
+        );
+        // The bar entry still opens the overlay and overrides active tracking.
+        let (owner, event) = router
+            .bar_open(&targets, r"\\.\DISPLAY2", String::from("note"))
+            .expect("bar entry works despite conflict");
+        assert_eq!(owner, OverlayFocusId(2));
+        assert_eq!(
+            event,
+            HyperSearchEvent::OpenFromBar {
+                seed: String::from("note"),
+                file_limit: 3,
+            }
+        );
+        assert_eq!(router.active, Some(owner));
+
+        router.hotkey_status = HotkeyRegistration::Registered;
+        settings.hypersearch_enabled = false;
+        router.settings = settings.clone();
+        assert!(router.hotkey(&targets, None, None).is_none());
+        settings.hypersearch_enabled = true;
+        settings.global_shortcut_enabled = false;
+        router.settings = settings;
+        assert!(router.hotkey(&targets, None, None).is_none());
+    }
+
+    #[test]
+    fn bar_open_falls_back_to_primary_for_unknown_or_empty_display() {
+        let targets = targets();
+        let mut router = HyperSearchRouter::new(SearchSettings::default());
+        let (owner, event) = router
+            .bar_open(&targets, "", String::new())
+            .expect("primary fallback");
+        assert_eq!(owner, OverlayFocusId(1));
+        assert_eq!(
+            event,
+            HyperSearchEvent::OpenFromBar {
+                seed: String::new(),
+                file_limit: 7,
+            }
+        );
+        let empty: Vec<OverlayTarget> = Vec::new();
+        assert!(router.bar_open(&empty, "", String::new()).is_none());
+    }
+
+    #[test]
+    fn fake_hotkey_register_conflict_disable_re_enable_and_retry() {
+        let mut fake = FakeHotkey::new();
+        let tx = fake.sender();
+        let mut settings = SearchSettings::default();
+        let mut router = HyperSearchRouter::new(settings.clone());
+        let targets = targets();
+
+        // Registered opens the overlay on a press event.
+        assert_eq!(fake_send(&mut fake, &tx, &settings), Ok(()));
+        router.hotkey_status = HotkeyRegistration::Registered;
+        assert!(router.hotkey(&targets, None, None).is_some());
+
+        // A conflict reply is surfaced and blocks hotkey opens; bar still opens.
+        fake.set_reply(Err(HotkeyError::Conflict));
+        let reply = fake_send(&mut fake, &tx, &settings);
+        router.hotkey_status = HotkeyRegistration::from_result(reply);
+        assert_eq!(router.hotkey_status, HotkeyRegistration::Conflict);
+        assert!(router.hotkey(&targets, None, None).is_none());
+        assert!(router.bar_open(&targets, "", String::new()).is_some());
+
+        // Disabling unregisters; re-enabling retries and registers again.
+        settings.global_shortcut_enabled = false;
+        fake.set_reply(Ok(()));
+        assert_eq!(fake_send(&mut fake, &tx, &settings), Ok(()));
+        settings.global_shortcut_enabled = true;
+        assert_eq!(fake_send(&mut fake, &tx, &settings), Ok(()));
+        router.hotkey_status =
+            HotkeyRegistration::from_result(fake_send(&mut fake, &tx, &settings));
+        assert_eq!(router.hotkey_status, HotkeyRegistration::Registered);
+        assert!(router.hotkey(&targets, None, None).is_some());
+
+        settings.hypersearch_enabled = false;
+        assert_eq!(fake_send(&mut fake, &tx, &settings), Ok(()));
+        assert_eq!(
+            fake.recorded(),
+            &[
+                (HotkeyChord::alt_space(), true),
+                (HotkeyChord::alt_space(), true),
+                (HotkeyChord::alt_space(), false),
+                (HotkeyChord::alt_space(), true),
+                (HotkeyChord::alt_space(), true),
+                (HotkeyChord::alt_space(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn fake_hotkey_press_event_reaches_the_router_without_register_hotkey() {
+        let mut fake = FakeHotkey::new();
+        let events = fake.take_events().expect("events receiver");
+        let (seen_tx, seen_rx) = mpsc::channel();
+        assert!(spawn_event_pump(
+            "openotch-test-hyper-hotkey",
+            events,
+            move |event| {
+                let _ = seen_tx.send(event);
+            }
+        ));
+        assert!(fake.inject(HotkeyEvent::Pressed {
+            chord: HotkeyChord::alt_space(),
+        }));
+        let event = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("hotkey event delivered");
+        assert_eq!(
+            event,
+            HotkeyEvent::Pressed {
+                chord: HotkeyChord::alt_space(),
+            }
+        );
+        let mut router = HyperSearchRouter::new(SearchSettings::default());
+        router.hotkey_status = HotkeyRegistration::Registered;
+        assert!(router.hotkey(&targets(), None, None).is_some());
+    }
+
+    #[test]
+    fn settings_applier_mapping_is_honest_without_a_live_host() {
+        let mut settings = SearchSettings {
+            bar_search_opens_hypersearch: false,
+            hypersearch_enabled: false,
+            ..SearchSettings::default()
+        };
+        let runtime = SearchRuntime::disabled();
+        assert_eq!(
+            runtime.applier.apply(&settings),
+            HotkeyRegistration::Disabled
+        );
+        assert!(!hotkey_enabled(&settings));
+        settings.hypersearch_enabled = true;
+        settings.global_shortcut_enabled = false;
+        assert!(!hotkey_enabled(&settings));
+        settings.global_shortcut_enabled = true;
+        assert!(hotkey_enabled(&settings));
     }
 
     #[test]

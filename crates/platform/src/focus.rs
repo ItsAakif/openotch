@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{
@@ -33,10 +33,10 @@ use windows_sys::Win32::UI::Accessibility::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND,
-    GetDesktopWindow, GetForegroundWindow, GetMessageW, GetShellWindow, GetWindowRect,
-    GetWindowThreadProcessId, HWND_MESSAGE, IsWindow, MSG, PM_NOREMOVE, PeekMessageW,
-    PostQuitMessage, PostThreadMessageW, RegisterClassW, SetForegroundWindow, TranslateMessage,
-    WINEVENT_OUTOFCONTEXT, WM_APP, WNDCLASSW,
+    GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetMessageW, GetShellWindow,
+    GetWindowRect, GetWindowThreadProcessId, HWND_MESSAGE, IsWindow, MSG, PM_NOREMOVE,
+    PeekMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassW, SetForegroundWindow,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_APP, WNDCLASSW,
 };
 
 /// Message posted by the channel relay when one or more commands are queued.
@@ -716,6 +716,29 @@ fn window_is_restorable(raw: RawWindow) -> bool {
         return false;
     }
     !is_own_process(window)
+}
+
+/// The foreground window's physical-pixel rectangle, when one exists.
+///
+/// Used on the live HyperSearch host worker to choose the display containing
+/// the foreground window before opening the overlay.
+#[must_use]
+pub fn foreground_window_bounds() -> Option<(i32, i32, i32, i32)> {
+    foreground_bounds()
+}
+
+/// The pointer position in physical desktop pixels, when Windows reports it.
+///
+/// The live HyperSearch host falls back to the display under the pointer when
+/// no foreground window bounds are available.
+#[must_use]
+pub fn pointer_position() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a writable local and `GetCursorPos` fills it on success.
+    if unsafe { GetCursorPos(&mut point) } == 0 {
+        return None;
+    }
+    Some((point.x, point.y))
 }
 
 /// The foreground window's physical-pixel rectangle, when one exists.

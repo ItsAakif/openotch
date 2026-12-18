@@ -81,14 +81,21 @@ fn update_surfaces(surfaces: &Arc<Mutex<Vec<SurfaceEntry>>>, event: FocusEvent) 
 
 /// Start the live focus worker and its event bridge.
 ///
-/// Called only from the live bar worker start; tests never invoke this and
-/// instead exercise [`spawn_bridge`] and [`apply_focus_event`] with fake
-/// channels.
+/// Every event first reaches the optional extra sink (the HyperSearch overlay
+/// host), then updates the bar surfaces. Called only from the live search host
+/// startup; tests never invoke this and instead exercise [`spawn_bridge`] and
+/// [`apply_focus_event`] with fake channels.
 #[cfg(not(test))]
-pub(crate) fn start_live(surfaces: Arc<Mutex<Vec<SurfaceEntry>>>) -> Option<Sender<FocusCommand>> {
+pub(crate) fn start_live(
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    extra: Option<Arc<dyn Fn(FocusEvent) + Send + Sync>>,
+) -> Option<Sender<FocusCommand>> {
     let (command_tx, events) = FocusService::start();
     let sink = Arc::clone(&surfaces);
     let started = spawn_bridge(events, move |event| {
+        if let Some(extra) = &extra {
+            extra(event.clone());
+        }
         update_surfaces(&sink, event);
     });
     if started { Some(command_tx) } else { None }

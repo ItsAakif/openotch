@@ -1,6 +1,6 @@
 //! The mounted settings pages.
 //!
-//! Ten pages ship. The registry below is the only source for the nav and the
+//! Twelve pages ship. The registry below is the only source for the nav and the
 //! search index, so a page that is not listed here cannot appear in either.
 
 use openotch_platform::search::SettingsEntry;
@@ -14,10 +14,12 @@ use super::rows::{
     accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
-    reserve_row, reset_settings_row, secondary_color_row, section, shape_row, startup_row,
-    status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
-    taskbar_dock_size_row, taskbar_islands_row, taskbar_layout_row, taskbar_mode_row,
-    taskbar_search_bar_row, taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
+    reserve_row, reset_settings_row, search_bar_search_row, search_bookmarks_row,
+    search_file_limit_row, search_hypersearch_row, search_recent_row, search_shortcut_row,
+    search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
+    taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
+    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_bar_row,
+    taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -36,6 +38,8 @@ pub enum Page {
     Panels,
     /// The Windows taskbar replacement and its work-area reservation.
     Taskbar,
+    /// HyperSearch, its shortcut, result scope and bar entry.
+    Search,
     /// In-memory text history.
     Clipboard,
     /// Motion and readability preferences.
@@ -58,6 +62,7 @@ impl Page {
             Page::Media => "media",
             Page::Panels => "panels",
             Page::Taskbar => "taskbar",
+            Page::Search => "search",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
             Page::Shortcuts => "shortcuts",
@@ -368,6 +373,71 @@ const TASKBAR_ROWS: &[RowSpec] = &[
     },
 ];
 
+const SEARCH_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "hypersearch",
+        title: "HyperSearch",
+        description: "Open a global search overlay over apps, files and the web",
+        synonyms: &[
+            "launcher",
+            "overlay",
+            "global search",
+            "quick search",
+            "alt space",
+        ],
+        keywords: &["search", "hypersearch", "overlay"],
+    },
+    RowSpec {
+        key: "shortcut",
+        title: "Global shortcut",
+        description: "Alt+Space toggles HyperSearch",
+        synonyms: &[
+            "hotkey",
+            "alt space",
+            "chord",
+            "keyboard",
+            "conflict",
+            "retry",
+        ],
+        keywords: &["search", "shortcut", "hotkey"],
+    },
+    RowSpec {
+        key: "file-limit",
+        title: "File result limit",
+        description: "How many file results appear",
+        synonyms: &["files", "results", "limit", "count"],
+        keywords: &["search", "files"],
+    },
+    RowSpec {
+        key: "web-engine",
+        title: "Web search engine",
+        description: "The engine behind the Web result",
+        synonyms: &["google", "web", "browser"],
+        keywords: &["search", "web"],
+    },
+    RowSpec {
+        key: "bookmarks",
+        title: "Search browser bookmarks",
+        description: "Include Chrome and Edge bookmarks",
+        synonyms: &["chrome", "edge", "bookmarks", "favourites"],
+        keywords: &["search", "bookmarks"],
+    },
+    RowSpec {
+        key: "recent",
+        title: "Show recent items when empty",
+        description: "Show recent apps and files before typing",
+        synonyms: &["recent", "empty", "history"],
+        keywords: &["search", "recent"],
+    },
+    RowSpec {
+        key: "bar-search",
+        title: "Bar search opens HyperSearch",
+        description: "The bar search entry opens HyperSearch instead of Windows Search",
+        synonyms: &["bar", "win s", "windows search", "taskbar search", "entry"],
+        keywords: &["search", "taskbar", "bar"],
+    },
+];
+
 const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-limit",
@@ -426,15 +496,15 @@ const ACCESSIBILITY_ROWS: &[RowSpec] = &[
 const SHORTCUTS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "toggle-notch",
-        title: "Toggle notch",
-        description: "Global shortcut",
-        synonyms: &["shortcut", "hotkey", "keyboard", "chord"],
+        title: "HyperSearch shortcut",
+        description: "Alt+Space toggles HyperSearch; configure it on the Search page",
+        synonyms: &["shortcut", "hotkey", "keyboard", "chord", "alt space"],
         keywords: &["shortcut", "hotkey"],
     },
     RowSpec {
         key: "change-shortcut",
-        title: "Change shortcut",
-        description: "Hotkey rebinding port not built",
+        title: "Rebind shortcuts",
+        description: "General rebinding is not built; the HyperSearch shortcut lives on the Search page",
         synonyms: &["shortcut", "hotkey", "rebind"],
         keywords: &["shortcut", "hotkey"],
     },
@@ -534,6 +604,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: TASKBAR_ROWS,
     },
     PageSpec {
+        page: Page::Search,
+        title: "Search",
+        subtitle: "HyperSearch, its shortcut and what results include.",
+        rows: SEARCH_ROWS,
+    },
+    PageSpec {
         page: Page::Clipboard,
         title: "Clipboard",
         subtitle: "The in-memory clipboard history.",
@@ -628,6 +704,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::Media => media(state),
         Page::Panels => panels(state),
         Page::Taskbar => taskbar(state),
+        Page::Search => search(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
         Page::Shortcuts => shortcuts(),
@@ -926,6 +1003,28 @@ fn taskbar(state: &SettingsWindowState) -> El {
         .child(section("Beta", vec![taskbar_acrylic_row(state)]))
 }
 
+/// Search: HyperSearch, its shortcut, result scope and the bar entry.
+fn search(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(tokens::SETTINGS_SECTION_GAP)
+        .child(page_head(Page::Search))
+        .child(section(
+            "HyperSearch",
+            vec![search_hypersearch_row(state), search_shortcut_row(state)],
+        ))
+        .child(section(
+            "Results",
+            vec![
+                search_file_limit_row(state),
+                search_web_engine_row(),
+                search_bookmarks_row(state),
+                search_recent_row(state),
+            ],
+        ))
+        .child(section("Bar", vec![search_bar_search_row(state)]))
+}
+
 /// Clipboard: the retained-entry limit, Clear and the image status.
 fn clipboard(state: &SettingsWindowState) -> El {
     col()
@@ -976,7 +1075,7 @@ fn accessibility(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Shortcuts: the live chord and the honest missing rebinding port.
+/// Shortcuts: points at the Search page and states rebinding is not built.
 fn shortcuts() -> El {
     col()
         .w_full()
@@ -987,14 +1086,14 @@ fn shortcuts() -> El {
             vec![
                 status_row(
                     "toggle-notch",
-                    "Toggle notch",
-                    "Global shortcut",
-                    "Ctrl + Alt + N",
+                    "HyperSearch shortcut",
+                    "Alt+Space toggles HyperSearch; configure it on the Search page",
+                    "Alt + Space",
                 ),
                 unavailable_row(
                     "change-shortcut",
-                    "Change shortcut",
-                    "Hotkey rebinding port not built",
+                    "Rebind shortcuts",
+                    "General rebinding is not built; the HyperSearch shortcut lives on the Search page",
                 ),
             ],
         ))

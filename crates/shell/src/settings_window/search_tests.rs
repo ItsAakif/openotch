@@ -1,0 +1,439 @@
+//! Search settings page tests: rows, writer persistence and applier calls.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+use openotch_platform::hotkey::HotkeyRegistration;
+use openotch_platform::search::{MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings};
+use openotch_ui::rune::{ElementInfo, Env, Runtime};
+
+use super::pages::Page;
+use super::state::SettingsWindowState;
+use super::{SCENES, SearchIndex, SearchSettingsApplier, search, view};
+use crate::config::Settings;
+use openotch_ui::tokens;
+
+struct FakeApplier {
+    applied: Mutex<Vec<SearchSettings>>,
+    retries: AtomicUsize,
+    reply: Mutex<HotkeyRegistration>,
+}
+
+impl FakeApplier {
+    fn new(reply: HotkeyRegistration) -> Arc<Self> {
+        Arc::new(Self {
+            applied: Mutex::new(Vec::new()),
+            retries: AtomicUsize::new(0),
+            reply: Mutex::new(reply),
+        })
+    }
+
+    fn last(&self) -> Option<SearchSettings> {
+        self.applied
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last()
+            .cloned()
+    }
+
+    fn apply_count(&self) -> usize {
+        self.applied
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+
+    fn set_reply(&self, reply: HotkeyRegistration) {
+        *self
+            .reply
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = reply;
+    }
+
+    fn retry_count(&self) -> usize {
+        self.retries.load(Ordering::SeqCst)
+    }
+}
+
+impl SearchSettingsApplier for FakeApplier {
+    fn apply(&self, settings: &SearchSettings) -> HotkeyRegistration {
+        self.applied
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(settings.clone());
+        self.reply
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn retry_hotkey(&self, settings: &SearchSettings) -> HotkeyRegistration {
+        self.retries.fetch_add(1, Ordering::SeqCst);
+        self.apply(settings)
+    }
+}
+
+fn element(rt: &Runtime<SettingsWindowState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} lays out"))
+}
+
+fn has_text(rt: &Runtime<SettingsWindowState>, wanted: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(wanted))
+}
+
+fn has_text_containing(rt: &Runtime<SettingsWindowState>, needle: &str) -> bool {
+    rt.elements().iter().any(|element| {
+        element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(needle))
+    })
+}
+
+fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<SettingsWindowState>, key: &str) {
+    // Long pages scroll; bring the control into the viewport before pressing it.
+    let target = key.to_owned();
+    rt.update(move |_state, tx| {
+        tx.scroll_into_view(&target);
+    });
+    rt.frame(0.5);
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+}
+
+#[test]
+fn search_page_has_every_row_and_only_real_controls() {
+    let rt = render(SettingsWindowState {
+        page: Page::Search,
+        ..SettingsWindowState::default()
+    });
+    for row in [
+        "settings-row-hypersearch",
+        "settings-row-shortcut",
+        "settings-row-file-limit",
+        "settings-row-web-engine",
+        "settings-row-bookmarks",
+        "settings-row-recent",
+        "settings-row-bar-search",
+    ] {
+        assert!(rt.find(row).is_some(), "Search page has {row}");
+    }
+    for (key, label) in [
+        ("search-hypersearch-toggle", "HyperSearch"),
+        ("search-shortcut-toggle", "Global shortcut"),
+        ("search-bookmarks-toggle", "Search browser bookmarks"),
+        ("search-recent-toggle", "Show recent items when empty"),
+        ("search-bar-toggle", "Bar search opens HyperSearch"),
+    ] {
+        let control = element(&rt, key);
+        assert_eq!(control.role, "switch", "{key} is a switch");
+        assert_eq!(control.label.as_deref(), Some(label), "{key} label");
+        assert!(control.focusable, "{key} is focusable");
+    }
+    for key in [
+        "settings-search-file-limit-decrease",
+        "settings-search-file-limit-increase",
+        "settings-search-file-limit-value",
+    ] {
+        assert!(
+            element(&rt, key).focusable || key.contains("value"),
+            "{key}"
+        );
+    }
+    assert!(has_text(&rt, "7"), "file limit defaults to 7");
+    assert_eq!(
+        element(&rt, "settings-value-web-engine").text.as_deref(),
+        Some("Google")
+    );
+    assert!(
+        !element(&rt, "settings-value-web-engine").focusable,
+        "web engine is a fixed read-only value, not a fake selector"
+    );
+    assert_eq!(
+        element(&rt, "search-shortcut-status").text.as_deref(),
+        Some("Disabled")
+    );
+    assert!(
+        rt.find("search-shortcut-retry").is_none(),
+        "no retry button when the shortcut is merely off"
+    );
+    assert!(
+        has_text(&rt, "Only Google is supported in this version"),
+        "the fixed engine is stated honestly"
+    );
+}
+
+#[test]
+fn search_controls_write_through_the_writer_and_applier_once() {
+    let (tx, rx) = mpsc::channel();
+    let fake = FakeApplier::new(HotkeyRegistration::Registered);
+    let mut rt = render(SettingsWindowState {
+        page: Page::Search,
+        settings_tx: Some(tx),
+        search_applier: Some(fake.clone()),
+        hotkey_status: HotkeyRegistration::Registered,
+        ..SettingsWindowState::default()
+    });
+
+    press(&mut rt, "search-hypersearch-toggle");
+    assert!(!rt.state.search_settings.hypersearch_enabled);
+    let written = rx.try_recv().expect("hypersearch toggle persists");
+    assert_eq!(
+        written.search,
+        SearchSettings {
+            hypersearch_enabled: false,
+            ..SearchSettings::default()
+        }
+    );
+    assert_eq!(
+        fake.last(),
+        Some(SearchSettings {
+            hypersearch_enabled: false,
+            ..SearchSettings::default()
+        })
+    );
+    assert_eq!(
+        rt.state.effective_hotkey_status(),
+        HotkeyRegistration::Disabled,
+        "turning HyperSearch off disables the shortcut row"
+    );
+    assert!(rx.try_recv().is_err(), "one press sends one Settings");
+
+    press(&mut rt, "search-hypersearch-toggle");
+    assert!(rx.try_recv().is_ok());
+    press(&mut rt, "search-shortcut-toggle");
+    assert!(!rt.state.search_settings.global_shortcut_enabled);
+    assert!(rx.try_recv().is_ok());
+    assert_eq!(
+        fake.last().map(|settings| settings.global_shortcut_enabled),
+        Some(false)
+    );
+    assert_eq!(
+        rt.state.effective_hotkey_status(),
+        HotkeyRegistration::Disabled
+    );
+
+    press(&mut rt, "search-hypersearch-toggle");
+    press(&mut rt, "search-shortcut-toggle");
+    // Re-align on defaults before checking the remaining controls.
+    rt.update(|state, _| {
+        state.search_settings = SearchSettings::default();
+        state.hotkey_status = HotkeyRegistration::Registered;
+    });
+    rt.frame(0.0);
+    while rx.try_recv().is_ok() {}
+
+    press(&mut rt, "settings-search-file-limit-increase");
+    assert_eq!(rt.state.search_settings.file_limit, 8);
+    assert_eq!(fake.last().map(|s| s.file_limit), Some(8));
+    assert!(rx.try_recv().is_ok());
+    press(&mut rt, "settings-search-file-limit-decrease");
+    assert_eq!(rt.state.search_settings.file_limit, 7);
+    assert!(rx.try_recv().is_ok());
+
+    press(&mut rt, "search-bookmarks-toggle");
+    assert!(!rt.state.search_settings.search_bookmarks);
+    assert_eq!(fake.last().map(|s| s.search_bookmarks), Some(false));
+    assert!(rx.try_recv().is_ok());
+
+    press(&mut rt, "search-recent-toggle");
+    assert!(!rt.state.search_settings.show_recent_when_empty);
+    assert_eq!(fake.last().map(|s| s.show_recent_when_empty), Some(false));
+    assert!(rx.try_recv().is_ok());
+
+    press(&mut rt, "search-bar-toggle");
+    assert!(!rt.state.search_settings.bar_search_opens_hypersearch);
+    assert_eq!(
+        fake.last().map(|s| s.bar_search_opens_hypersearch),
+        Some(false)
+    );
+    assert!(rx.try_recv().is_ok());
+    assert!(rx.try_recv().is_err(), "each press writes one Settings");
+
+    let applies = fake.apply_count();
+    let mut state = SettingsWindowState::default();
+    assert!(state.set_search_file_limit(MIN_FILE_LIMIT));
+    assert!(!state.set_search_file_limit(0), "clamped to 1 and no-op");
+    assert!(state.set_search_file_limit(MAX_FILE_LIMIT));
+    assert!(!state.set_search_file_limit(99), "clamped to 14 and no-op");
+    assert!(!state.step_search_file_limit(1), "cannot exceed 14");
+    assert!(state.step_search_file_limit(-1));
+    assert_eq!(state.search_settings.file_limit, 13);
+    assert_eq!(
+        fake.apply_count(),
+        applies,
+        "direct state edits never reach the window applier"
+    );
+}
+
+#[test]
+fn conflict_status_is_surfaced_and_retry_reaches_the_applier() {
+    let fake = FakeApplier::new(HotkeyRegistration::Conflict);
+    let (tx, rx) = mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Search,
+        settings_tx: Some(tx),
+        search_applier: Some(fake.clone()),
+        hotkey_status: HotkeyRegistration::Conflict,
+        ..SettingsWindowState::default()
+    });
+    assert_eq!(
+        element(&rt, "search-shortcut-status").text.as_deref(),
+        Some("Conflict")
+    );
+    assert!(has_text_containing(
+        &rt,
+        "Alt+Space is already used by another app"
+    ));
+    let retry = element(&rt, "search-shortcut-retry");
+    assert_eq!(retry.role, "button");
+    assert_eq!(retry.label.as_deref(), Some("Retry shortcut"));
+    assert!(retry.focusable);
+
+    press(&mut rt, "search-shortcut-retry");
+    assert_eq!(fake.retry_count(), 1);
+    assert_eq!(rt.state.hotkey_status, HotkeyRegistration::Conflict);
+    assert!(rx.try_recv().is_err(), "retry does not rewrite settings");
+
+    fake.set_reply(HotkeyRegistration::Registered);
+    press(&mut rt, "search-shortcut-retry");
+    assert_eq!(fake.retry_count(), 2);
+    assert_eq!(rt.state.hotkey_status, HotkeyRegistration::Registered);
+    rt.frame(0.0);
+    assert!(has_text(&rt, "Registered"));
+    assert!(has_text_containing(&rt, "Alt+Space is registered"));
+    assert!(
+        rt.find("search-shortcut-retry").is_none(),
+        "the retry button disappears once registered"
+    );
+}
+
+#[test]
+fn unavailable_status_states_the_reason_and_off_states_hide_retry() {
+    let rt = render(SettingsWindowState {
+        page: Page::Search,
+        hotkey_status: HotkeyRegistration::Unavailable(String::from("Windows error 5")),
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "Unavailable"));
+    assert!(has_text_containing(
+        &rt,
+        "Alt+Space could not be registered: Windows error 5"
+    ));
+    assert!(rt.find("search-shortcut-retry").is_some());
+
+    let off = render(SettingsWindowState {
+        page: Page::Search,
+        hotkey_status: HotkeyRegistration::Conflict,
+        search_settings: SearchSettings {
+            global_shortcut_enabled: false,
+            ..SearchSettings::default()
+        },
+        ..SettingsWindowState::default()
+    });
+    assert_eq!(
+        element(&off, "search-shortcut-status").text.as_deref(),
+        Some("Disabled")
+    );
+    assert!(has_text(
+        &off,
+        "Alt+Space is off; the bar search entry still opens HyperSearch"
+    ));
+    assert!(off.find("search-shortcut-retry").is_none());
+}
+
+#[test]
+fn reset_restores_search_defaults_and_applies_them() {
+    let (tx, rx) = mpsc::channel();
+    let fake = FakeApplier::new(HotkeyRegistration::Registered);
+    let mut state = SettingsWindowState {
+        page: Page::Advanced,
+        settings_tx: Some(tx),
+        search_applier: Some(fake.clone()),
+        search_settings: SearchSettings {
+            hypersearch_enabled: false,
+            global_shortcut_enabled: false,
+            file_limit: 3,
+            search_bookmarks: false,
+            show_recent_when_empty: false,
+            bar_search_opens_hypersearch: false,
+            ..SearchSettings::default()
+        },
+        ..SettingsWindowState::default()
+    };
+    let first = state.press_reset_at(10.0);
+    assert!(first.as_millis() > 0);
+    state.press_reset_at(10.1);
+    assert_eq!(state.search_settings, SearchSettings::default());
+    let written: Settings = rx.try_recv().expect("reset persists defaults");
+    assert_eq!(written.search, SearchSettings::default());
+    assert_eq!(fake.last(), Some(SearchSettings::default()));
+    assert_eq!(state.hotkey_status, HotkeyRegistration::Registered);
+    assert_eq!(
+        state.effective_hotkey_status(),
+        HotkeyRegistration::Registered
+    );
+}
+
+#[test]
+fn search_index_and_scenes_cover_the_new_page() {
+    let index = SearchIndex::default();
+    for query in [
+        "hypersearch",
+        "alt space",
+        "file limit",
+        "bookmarks",
+        "recent",
+        "win s",
+        "google",
+    ] {
+        let hits = search(query, &index);
+        assert!(!hits.is_empty(), "{query} has a hit");
+        assert!(
+            hits.iter().any(|hit| hit.page == Page::Search),
+            "{query} ranked {hits:?}, expected a Search page hit"
+        );
+    }
+    let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    for expected in [
+        "settings-search",
+        "settings-search-conflict",
+        "settings-search-query",
+        "settings-search-query-none",
+    ] {
+        assert!(names.contains(&expected), "scene {expected} exists");
+    }
+    for (name, scene) in SCENES {
+        let mut state = SettingsWindowState::default();
+        scene(&mut state);
+        let rt = render(state);
+        if name.starts_with("settings-search")
+            && *name != "settings-search-query"
+            && *name != "settings-search-query-none"
+        {
+            assert!(
+                has_text(&rt, "HyperSearch"),
+                "{name} renders the Search page"
+            );
+        }
+    }
+}

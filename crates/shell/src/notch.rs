@@ -2620,6 +2620,7 @@ mod tests {
                 media_progress: ProgressStyle::Line,
                 clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
                 nothing_name: String::new(),
+                search: openotch_platform::search::SearchSettings::default(),
                 taskbar_enabled: true,
                 taskbar_mode: crate::config::BarMode::Takeover,
                 taskbar_all_displays: true,

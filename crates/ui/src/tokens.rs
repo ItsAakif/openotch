@@ -3877,6 +3877,24 @@ pub const SEARCH_EMPTY_HEIGHT: f32 = 96.0;
 pub const SEARCH_ACTION_HEADER: f32 = 52.0;
 /// Notice line height inside the search surface: 28 pt.
 pub const SEARCH_NOTICE_ROW: f32 = 28.0;
+/// Width of the dedicated HyperSearch overlay panel from D6: 720 pt.
+pub const SEARCH_OVERLAY_WIDTH: f32 = 720.0;
+/// Tallest HyperSearch overlay panel height from D6: 560 pt.
+pub const SEARCH_OVERLAY_MAX_HEIGHT: f32 = 560.0;
+/// Shortest HyperSearch overlay panel height from D6: 96 pt.
+pub const SEARCH_OVERLAY_MIN_HEIGHT: f32 = 96.0;
+/// Distance from the top of the display to the HyperSearch panel: 120 pt.
+pub const SEARCH_OVERLAY_TOP: f32 = 120.0;
+/// Gap between the HyperSearch input field and the results body: 8 pt.
+pub const SEARCH_OVERLAY_FIELD_GAP: f32 = 8.0;
+/// Height of the HyperSearch input field: 40 pt.
+pub const SEARCH_OVERLAY_FIELD_HEIGHT: f32 = 40.0;
+/// Corner radius of the HyperSearch input field: 10 pt.
+pub const SEARCH_OVERLAY_FIELD_RADIUS: f32 = 10.0;
+/// Horizontal inset inside the HyperSearch input field: 12 pt.
+pub const SEARCH_OVERLAY_FIELD_PADDING: f32 = 12.0;
+/// Magnifier glyph size inside the HyperSearch input field: 18 pt.
+pub const SEARCH_OVERLAY_FIELD_ICON: f32 = 18.0;
 
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
@@ -4854,5 +4872,17 @@ mod tests {
         }
         let chip = ratio(TEXT_PRIMARY, HAZE_TEAL);
         assert!(chip >= 4.5, "Haze chip ink contrast is {chip:.2}:1");
+    }
+
+    #[test]
+    fn hypersearch_overlay_geometry_matches_the_spec() {
+        assert_eq!(SEARCH_OVERLAY_WIDTH, 720.0);
+        assert_eq!(SEARCH_OVERLAY_MAX_HEIGHT, 560.0);
+        assert_eq!(SEARCH_OVERLAY_MIN_HEIGHT, 96.0);
+        assert_eq!(SEARCH_OVERLAY_TOP, 120.0);
+        assert_eq!(SEARCH_FOOTER, 32.0);
+        assert_eq!(SEARCH_OVERLAY_FIELD_GAP % 4.0, 0.0);
+        assert_eq!(SEARCH_OVERLAY_FIELD_HEIGHT % 4.0, 0.0);
+        assert_eq!(SEARCH_OVERLAY_FIELD_PADDING % 4.0, 0.0);
     }
 }

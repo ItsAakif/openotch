@@ -241,8 +241,13 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens, a
                 .on_edit(|s: &mut BarState| &mut s.search_edit)
                 .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
                 .on_submit(move |s: &mut BarState, tx| {
-                    open_search(s, anchor);
-                    tx.focus_when_shown("search-field", false);
+                    if s.bar_search_opens_hypersearch {
+                        let seed = s.search_text.clone();
+                        s.open_hypersearch_entry(seed);
+                    } else {
+                        open_search(s, anchor);
+                        tx.focus_when_shown("search-field", false);
+                    }
                 }),
         )
 }

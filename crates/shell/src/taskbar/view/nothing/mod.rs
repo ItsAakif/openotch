@@ -309,6 +309,11 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         } else {
             typed.clone()
         };
+        let accessible = if state.bar_search_opens_hypersearch {
+            format!("Search HyperSearch: {label}")
+        } else {
+            format!("Search Windows: {label}")
+        };
         return row()
             .key("bar-search-field")
             .w(tokens::NOTHING_BAR_MENU_WIDTH)
@@ -320,7 +325,7 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
             .items_center()
             .hit()
             .role("textbox")
-            .label(format!("Search Windows: {label}"))
+            .label(accessible)
             .help(label.clone())
             .focusable(true)
             .hover(bar.hover)
@@ -329,8 +334,13 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
             .press_motion(bar.press_motion, bar.press_motion)
             .press(bar.press)
             .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
-                open_spotlight(s, anchor);
-                tx.focus_when_shown("search-field", false);
+                if s.bar_search_opens_hypersearch {
+                    let seed = s.search_text.clone();
+                    s.open_hypersearch_entry(seed);
+                } else {
+                    open_spotlight(s, anchor);
+                    tx.focus_when_shown("search-field", false);
+                }
             })
             .child(
                 icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text_secondary),
@@ -348,8 +358,12 @@ fn search_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
     }
     plate(bar, "bar-search", "Search")
         .on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
-            open_spotlight(s, anchor);
-            tx.focus_when_shown("search-field", false);
+            if s.bar_search_opens_hypersearch {
+                s.open_hypersearch_entry(String::new());
+            } else {
+                open_spotlight(s, anchor);
+                tx.focus_when_shown("search-field", false);
+            }
         })
         .child(icon(&icons_nothing::SEARCH, tokens::NOTHING_RAIL_GLYPH).color(bar.text))
 }

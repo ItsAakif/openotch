@@ -259,12 +259,11 @@ use openotch_ui::theme::{BarTokens, SearchTokens};
 use openotch_ui::{icons, tokens};
 
 use super::results;
-use super::state::{SearchPane, SearchUiEvent};
-use crate::taskbar::BarState;
+use super::state::{SearchPane, SearchUiEvent, SearchUiState};
+use super::surface::SearchSurface;
 
 /// The content height of the action pane for the selected hit.
-pub(crate) fn action_pane_height(state: &BarState, search: &SearchTokens, toggled: bool) -> f32 {
-    let ui = &state.search;
+pub(crate) fn action_pane_height(ui: &SearchUiState, search: &SearchTokens, toggled: bool) -> f32 {
     let Some(hit) = ui.selected_hit() else {
         return search.empty_height;
     };
@@ -281,13 +280,13 @@ pub(crate) fn action_pane_height(state: &BarState, search: &SearchTokens, toggle
 }
 
 /// Build the shared action pane for the selected hit.
-pub(crate) fn action_pane(
-    state: &BarState,
+pub(crate) fn action_pane<S: SearchSurface>(
+    state: &S,
     bar: &BarTokens,
     search: &SearchTokens,
     toggled: bool,
 ) -> El {
-    let ui = &state.search;
+    let ui = state.search_ui();
     let mut pane = col()
         .w_full()
         .grow(1.0)
@@ -405,8 +404,8 @@ fn placeholder(bar: &BarTokens, search: &SearchTokens, note: String) -> El {
         )
 }
 
-fn back_target(state: &BarState, bar: &BarTokens, search: &SearchTokens) -> El {
-    let focused = state.search.pane == SearchPane::Actions;
+fn back_target<S: SearchSurface>(state: &S, bar: &BarTokens, search: &SearchTokens) -> El {
+    let focused = state.search_ui().pane == SearchPane::Actions;
     let mut target = row()
         .w_full()
         .h(search.action_row)
@@ -422,8 +421,8 @@ fn back_target(state: &BarState, bar: &BarTokens, search: &SearchTokens) -> El {
         .focusable(true)
         .hover(search.hover_fill)
         .press_scale(tokens::PRESS_SCALE)
-        .on_press(|s: &mut BarState| {
-            s.apply_search_event(SearchUiEvent::SetPane(SearchPane::Results));
+        .on_press(|s: &mut S| {
+            s.apply_surface_event(SearchUiEvent::SetPane(SearchPane::Results));
         })
         .child(icon(&icons::CHEVRON_LEFT, search.action_icon).color(bar.text_secondary))
         .child(
@@ -440,21 +439,21 @@ fn back_target(state: &BarState, bar: &BarTokens, search: &SearchTokens) -> El {
     target
 }
 
-fn action_row(
-    state: &BarState,
+fn action_row<S: SearchSurface>(
+    state: &S,
     bar: &BarTokens,
     search: &SearchTokens,
     hit: &openotch_platform::search::SearchHit,
     entry: openotch_platform::search::ActionEntry,
 ) -> El {
+    let ui = state.search_ui();
     let armed = entry.action == SearchActionKind::Uninstall
-        && state.search.pending_action.as_ref().is_some_and(|pending| {
+        && ui.pending_action.as_ref().is_some_and(|pending| {
             pending.hit_id == hit.id
                 && pending.action == SearchActionKind::Uninstall
                 && pending.id.0 == 0
         });
-    let focused =
-        state.search.pane == SearchPane::Actions && state.search.action_focus == Some(entry.action);
+    let focused = ui.pane == SearchPane::Actions && ui.action_focus == Some(entry.action);
     let label = if armed {
         String::from("Press again to uninstall")
     } else {
@@ -523,8 +522,8 @@ fn action_row(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| {
-            s.apply_search_event(SearchUiEvent::SelectAction(entry.action));
+        .on_press(move |s: &mut S| {
+            s.apply_surface_event(SearchUiEvent::SelectAction(entry.action));
         })
         .child(content);
     if focused {
