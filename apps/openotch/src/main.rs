@@ -994,6 +994,8 @@ struct SettingsOpener {
     overlay: OverlayHandle<NotchState>,
     taskbar: Option<Arc<dyn TaskbarWriter>>,
     search_applier: Arc<dyn SearchSettingsApplier>,
+    /// App handle for pushing index status into the settings window state.
+    state_handle: Arc<Mutex<Option<AppHandle<SettingsWindowState>>>>,
     size: (f32, f32),
     scale: f32,
     handle: Mutex<Option<WindowHandle>>,
@@ -1013,73 +1015,79 @@ impl SettingsOpener {
             return handle.clone();
         }
         let settings = &self.settings;
-        let spec = WindowSpec::from_app(
-            "settings",
-            // No native window until the first `show()`: a queued window is
-            // created deferred, so only the handle and its state exist until a
-            // request actually opens it. Closing hides instead of ending the
-            // window, so the tray can reopen the same state.
-            App::new(settings_window::app_spec()).windowless(),
-        )
-        .state(SettingsWindowState {
-            shape: settings.shape,
-            surface: settings.surface,
-            theme: settings.theme,
-            accent_source: settings.accent_source,
-            material_secondary: settings.material_secondary,
-            material_dynamic: settings.material_dynamic,
-            display: self.display,
-            open_on: settings.open_on,
-            hover_open_delay_ms: settings.hover_open_delay_ms,
-            hover_leave_delay_ms: settings.hover_leave_delay_ms,
-            reduce_motion: settings.reduce_motion,
-            remember_last_tool: settings.remember_last_tool,
-            last_tool: self.last_tool.clone(),
-            clock_seconds: settings.clock_seconds,
-            media_progress: settings.media_progress,
-            clipboard_limit: settings.clipboard_limit,
-            nothing_name: settings.nothing_name.clone(),
-            search_settings: settings.search.clone(),
-            hotkey_status: self.search_applier.status(&settings.search),
-            search_applier: Some(self.search_applier.clone()),
-            taskbar_mode: settings.taskbar_mode,
-            taskbar_all_displays: settings.taskbar_all_displays,
-            takeover_ack: settings.takeover_ack,
-            taskbar_theme: settings.taskbar_theme,
-            taskbar_layout: settings.taskbar_layout,
-            taskbar_dock_size: settings.taskbar_dock_size,
-            taskbar_tray: settings.taskbar_tray,
-            taskbar_reserve_space: settings.taskbar_reserve_space,
-            taskbar_auto_hide: settings.taskbar_auto_hide,
-            taskbar_search_bar: settings.taskbar_search_bar,
-            taskbar_acrylic: settings.taskbar_acrylic,
-            taskbar_pins: settings.taskbar_pins.clone(),
-            clipboard_count: Some(self.clipboard_count.clone()),
-            monitors: self.monitors.clone(),
-            launch_at_startup: settings.launch_at_startup,
-            reserve_space: settings.reserve_space,
-            exclude_from_capture: settings.exclude_from_capture,
-            settings_tx: Some(self.settings_tx.clone()),
-            copy_tx: self.copy_tx.clone(),
-            overlay: Some(self.overlay.clone()),
-            startup: Some(StartupWriter),
-            appbar: Some(Arc::new(LiveAppBarWriter)),
-            taskbar: self.taskbar.clone(),
-            ..SettingsWindowState::default()
-        })
-        .options(WindowOptions {
-            visible: false,
-            borderless: false,
-            resizable: false,
-            physical_size: Some((
-                (self.size.0 * self.scale).round() as u32,
-                (self.size.1 * self.scale).round() as u32,
-            )),
-            min_size: Some((self.size.0, self.size.1)),
-            max_size: Some((self.size.0, self.size.1)),
-            ..Default::default()
-        });
+        // No native window until the first `show()`: a queued window is
+        // created deferred, so only the handle and its state exist until a
+        // request actually opens it. Closing hides instead of ending the
+        // window, so the tray can reopen the same state. The app handle lets
+        // the live index status sink update the Search index page on the UI
+        // thread only while that page is mounted and visible.
+        let app = App::new(settings_window::app_spec()).windowless();
+        let state_handle = app.handle();
+        let spec = WindowSpec::from_app("settings", app)
+            .on_visibility(settings_window::on_visibility)
+            .state(SettingsWindowState {
+                shape: settings.shape,
+                surface: settings.surface,
+                theme: settings.theme,
+                accent_source: settings.accent_source,
+                material_secondary: settings.material_secondary,
+                material_dynamic: settings.material_dynamic,
+                display: self.display,
+                open_on: settings.open_on,
+                hover_open_delay_ms: settings.hover_open_delay_ms,
+                hover_leave_delay_ms: settings.hover_leave_delay_ms,
+                reduce_motion: settings.reduce_motion,
+                remember_last_tool: settings.remember_last_tool,
+                last_tool: self.last_tool.clone(),
+                clock_seconds: settings.clock_seconds,
+                media_progress: settings.media_progress,
+                clipboard_limit: settings.clipboard_limit,
+                nothing_name: settings.nothing_name.clone(),
+                search_settings: settings.search.clone(),
+                hotkey_status: self.search_applier.status(&settings.search),
+                search_applier: Some(self.search_applier.clone()),
+                taskbar_mode: settings.taskbar_mode,
+                taskbar_all_displays: settings.taskbar_all_displays,
+                takeover_ack: settings.takeover_ack,
+                taskbar_theme: settings.taskbar_theme,
+                taskbar_layout: settings.taskbar_layout,
+                taskbar_dock_size: settings.taskbar_dock_size,
+                taskbar_tray: settings.taskbar_tray,
+                taskbar_reserve_space: settings.taskbar_reserve_space,
+                taskbar_auto_hide: settings.taskbar_auto_hide,
+                taskbar_search_bar: settings.taskbar_search_bar,
+                taskbar_acrylic: settings.taskbar_acrylic,
+                taskbar_pins: settings.taskbar_pins.clone(),
+                clipboard_count: Some(self.clipboard_count.clone()),
+                monitors: self.monitors.clone(),
+                launch_at_startup: settings.launch_at_startup,
+                reserve_space: settings.reserve_space,
+                exclude_from_capture: settings.exclude_from_capture,
+                settings_tx: Some(self.settings_tx.clone()),
+                copy_tx: self.copy_tx.clone(),
+                overlay: Some(self.overlay.clone()),
+                startup: Some(StartupWriter),
+                appbar: Some(Arc::new(LiveAppBarWriter)),
+                taskbar: self.taskbar.clone(),
+                ..SettingsWindowState::default()
+            })
+            .options(WindowOptions {
+                visible: false,
+                borderless: false,
+                resizable: false,
+                physical_size: Some((
+                    (self.size.0 * self.scale).round() as u32,
+                    (self.size.1 * self.scale).round() as u32,
+                )),
+                min_size: Some((self.size.0, self.size.1)),
+                max_size: Some((self.size.0, self.size.1)),
+                ..Default::default()
+            });
         let handle = open_window(spec);
+        *self
+            .state_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(state_handle);
         *slot = Some(handle.clone());
         handle
     }
@@ -1556,6 +1564,22 @@ fn live_window(
             }
         });
     });
+    let settings_state_handle: Arc<Mutex<Option<AppHandle<SettingsWindowState>>>> =
+        Arc::new(Mutex::new(None));
+    let index_status_sink: Option<crate::file_index_host::IndexStatusSink> = {
+        let slot = Arc::clone(&settings_state_handle);
+        Some(Arc::new(
+            move |status: openotch_platform::search::IndexStatus| {
+                let handle = slot
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                if let Some(handle) = handle {
+                    handle.update_if(move |state, _tx| state.receive_index_status(status));
+                }
+            },
+        ))
+    };
     let search_runtime = search_host::start_live(search_host::LiveSearchStart {
         app: app.handle(),
         displays,
@@ -1567,7 +1591,7 @@ fn live_window(
         theme: settings.resolved_bar_theme(),
         accent: accent_color,
         open_settings: show_settings,
-        index_status_sink: None,
+        index_status_sink,
     });
     taskbar.set_search_host(search_runtime.host.clone());
     // Hot-plug and primary changes arrive on the UI thread with the updated
@@ -1625,6 +1649,7 @@ fn live_window(
         overlay: overlay.clone(),
         taskbar: Some(taskbar.clone() as Arc<dyn TaskbarWriter>),
         search_applier: search_runtime.applier.clone(),
+        state_handle: settings_state_handle,
         size: (settings_w, settings_h),
         scale,
         handle: Mutex::new(None),

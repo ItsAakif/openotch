@@ -15,14 +15,14 @@ use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
-use crate::file_index_host::IndexStatusSink;
+use crate::file_index_host::{IndexStatusHub, IndexStatusSink};
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::hotkey::{HotkeyChord, HotkeyCommand, HotkeyError, HotkeyRegistration};
 use openotch_platform::recent::RecentEntry;
 use openotch_platform::search::{
-    AppId, DEFAULT_FILE_LIMIT, RecentFile, SearchActionCommand, SearchActionEvent, SearchApp,
-    SearchCommand, SearchEvent, SearchSettings,
+    AppId, DEFAULT_FILE_LIMIT, IndexStatus, RecentFile, SearchActionCommand, SearchActionEvent,
+    SearchApp, SearchCommand, SearchEvent, SearchSettings,
 };
 use openotch_platform::taskbar::CatalogEntry;
 use openotch_shell::config::Settings;
@@ -844,6 +844,7 @@ struct LiveSearchApplier {
     bar_opens: Arc<AtomicBool>,
     search_file_limit: Arc<AtomicU8>,
     index: Arc<crate::file_index_host::IndexBridge>,
+    status_hub: Arc<IndexStatusHub>,
 }
 
 #[cfg(not(test))]
@@ -893,6 +894,36 @@ impl SearchSettingsApplier for LiveSearchApplier {
     fn status(&self, _settings: &SearchSettings) -> HotkeyRegistration {
         lock(&self.live.shared).router.hotkey_status.clone()
     }
+
+    fn list_drives(&self, reply: Sender<openotch_shell::settings_window::DriveListReply>) {
+        let _ = openotch_platform::search::spawn_drive_list(
+            Arc::new(openotch_platform::search::SystemDrives),
+            reply,
+        );
+    }
+
+    fn pick_folder(&self, reply: Sender<openotch_shell::settings_window::PickFolderReply>) {
+        let _ = openotch_platform::search::spawn_picker(
+            Arc::new(openotch_platform::search::NativeFolderPicker),
+            reply,
+        );
+    }
+
+    fn rebuild_index(&self, settings: &SearchSettings) {
+        self.index.rebuild(settings);
+    }
+
+    fn index_status(&self) -> Option<IndexStatus> {
+        self.status_hub.latest()
+    }
+
+    fn watch_index_status(&self, watching: bool) {
+        self.status_hub.watch(watching);
+    }
+
+    fn refresh_index_status(&self) {
+        self.index.refresh_status();
+    }
 }
 
 /// Start the live search workers, shortcut, focus bridge and overlays.
@@ -932,7 +963,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     feed_pins(&feed, &pinned);
     feed.send(SearchCommand::RefreshAux);
 
-    let index_bridge = crate::file_index_host::IndexBridge::new(feed.clone(), index_status_sink);
+    let status_hub = IndexStatusHub::new(index_status_sink);
+    let index_bridge =
+        crate::file_index_host::IndexBridge::new(feed.clone(), Some(status_hub.status_sink()));
     index_bridge.apply(&settings.search);
 
     let (action_tx, action_events) = match SearchActionService::start() {
@@ -1086,6 +1119,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         bar_opens: Arc::clone(&bar_opens),
         search_file_limit: Arc::clone(&search_file_limit),
         index: Arc::clone(&index_bridge),
+        status_hub: Arc::clone(&status_hub),
     });
     let host = SearchHost {
         search_tx,
@@ -1186,6 +1220,157 @@ mod tests {
         snapshot
     }
 
+    #[test]
+    fn index_status_hub_delivers_only_while_watching() {
+        let seen: Arc<Mutex<Vec<IndexStatus>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_sink = Arc::clone(&seen);
+        let sink: crate::file_index_host::IndexStatusSink = Arc::new(move |status: IndexStatus| {
+            seen_sink
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(status);
+        });
+        let hub = IndexStatusHub::new(Some(sink));
+        let bridge_sink = hub.status_sink();
+        let idle = IndexStatus {
+            phase: openotch_platform::search::IndexPhase::Idle,
+            entries: 3,
+            ..IndexStatus::default()
+        };
+        assert!(!hub.watching(), "the page starts unmounted");
+        bridge_sink(idle.clone());
+        assert_eq!(
+            hub.latest(),
+            Some(idle.clone()),
+            "the latest status is cached even while unmounted"
+        );
+        assert!(
+            seen.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty(),
+            "no sink call while the page is closed"
+        );
+
+        hub.watch(true);
+        assert!(hub.watching());
+        let building = IndexStatus {
+            phase: openotch_platform::search::IndexPhase::Building {
+                entries: 5,
+                truncated: false,
+            },
+            entries: 5,
+            ..IndexStatus::default()
+        };
+        bridge_sink(building.clone());
+        {
+            let seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(seen.as_slice(), std::slice::from_ref(&building));
+        }
+
+        hub.watch(false);
+        bridge_sink(IndexStatus::default());
+        assert_eq!(
+            seen.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len(),
+            1,
+            "leaving the page stops delivery"
+        );
+        assert_eq!(hub.latest(), Some(IndexStatus::default()));
+
+        let no_settings = IndexStatusHub::new(None);
+        no_settings.watch(true);
+        no_settings.status_sink()(idle.clone());
+        assert_eq!(no_settings.latest(), Some(idle));
+    }
+
+    #[test]
+    fn fake_channels_forward_index_events_through_the_gated_hub() {
+        use openotch_platform::search::{
+            FileIndexEvent, FileIndexFeed, FileIndexSnapshot, SearchCommand, SearchFile,
+        };
+
+        let (search_tx, search_rx) = mpsc::channel();
+        let feed = SearchFeed::new(search_tx);
+        let seen: Arc<Mutex<Vec<IndexStatus>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_sink = Arc::clone(&seen);
+        let sink: crate::file_index_host::IndexStatusSink = Arc::new(move |status: IndexStatus| {
+            seen_sink
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(status);
+        });
+        let hub = IndexStatusHub::new(Some(sink));
+        let latest = Mutex::new(IndexStatus::default());
+        let status = IndexStatus {
+            phase: openotch_platform::search::IndexPhase::Idle,
+            entries: 2,
+            ..IndexStatus::default()
+        };
+        // Status before the page mounts: cached, not delivered.
+        crate::file_index_host::forward_index_event(
+            &feed,
+            &latest,
+            Some(&hub.status_sink()),
+            FileIndexEvent::Status(status.clone()),
+        );
+        assert_eq!(hub.latest(), Some(status.clone()));
+        assert!(
+            seen.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+        );
+
+        hub.watch(true);
+        let building = IndexStatus {
+            phase: openotch_platform::search::IndexPhase::Building {
+                entries: 2,
+                truncated: false,
+            },
+            entries: 2,
+            ..IndexStatus::default()
+        };
+        // A new status while mounted is delivered once.
+        crate::file_index_host::forward_index_event(
+            &feed,
+            &latest,
+            Some(&hub.status_sink()),
+            FileIndexEvent::Status(building.clone()),
+        );
+        {
+            let seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(seen.as_slice(), std::slice::from_ref(&building));
+        }
+        // A snapshot with the same status coalesces the sink call but feeds
+        // the fake search channel.
+        let snapshot = Arc::new(FileIndexSnapshot {
+            entries: Arc::from(vec![SearchFile::new(
+                "Report.txt",
+                r"C:\Openotch\Report.txt",
+                false,
+            )]),
+            status: building.clone(),
+            generation: 1,
+        });
+        crate::file_index_host::forward_index_event(
+            &feed,
+            &latest,
+            Some(&hub.status_sink()),
+            FileIndexEvent::Snapshot(snapshot),
+        );
+        match search_rx.try_recv() {
+            Ok(SearchCommand::SetIndex(FileIndexFeed {
+                entries,
+                status: fed,
+            })) => {
+                assert_eq!(entries.len(), 1);
+                assert_eq!(fed, building);
+            }
+            other => panic!("expected SetIndex feed, got {other:?}"),
+        }
+        let seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(seen.as_slice(), std::slice::from_ref(&building));
+    }
     #[test]
     fn live_workers_and_overlays_are_disabled_in_the_test_binary() {
         let runtime = SearchRuntime::disabled();

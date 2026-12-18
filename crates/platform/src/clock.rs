@@ -41,6 +41,21 @@ pub fn today_label() -> String {
     format!("{}, {} {}", now.format("%A"), now.format("%B"), now.day())
 }
 
+/// Format Unix seconds as a local `YYYY-MM-DD HH:MM` minute stamp.
+///
+/// Formats a stored timestamp such as `IndexStatus::last_saved_unix`; it never
+/// reads the current clock. Returns `None` when `unix_secs` is outside
+/// chrono's representable range.
+pub fn format_unix_minute(unix_secs: u64) -> Option<String> {
+    let secs = i64::try_from(unix_secs).ok()?;
+    let utc = chrono::DateTime::from_timestamp(secs, 0)?;
+    Some(
+        utc.with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string(),
+    )
+}
+
 /// The current local date as `(year, month, day)`, with `month` in `1..=12`.
 ///
 /// The shell stores this structured date so views never call the clock; the
@@ -105,6 +120,14 @@ mod tests {
     #[test]
     fn unix_seconds_are_after_the_calendar_floor() {
         assert!(now_unix_secs() > 1_700_000_000);
+    }
+
+    #[test]
+    fn unix_minute_stamp_is_bounded_and_formatted() {
+        let stamp = format_unix_minute(0).expect("epoch formats");
+        assert_eq!(stamp.len(), 16, "YYYY-MM-DD HH:MM: {stamp}");
+        assert!(stamp.contains(':'), "{stamp}");
+        assert_eq!(format_unix_minute(u64::MAX), None, "out-of-range is None");
     }
 
     #[test]

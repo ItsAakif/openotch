@@ -11,7 +11,9 @@ use std::time::Duration;
 use openotch_platform::appbar::AppBarError;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::hotkey::HotkeyRegistration;
-use openotch_platform::search::{MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings};
+use openotch_platform::search::{
+    FixedDrive, FolderPick, IndexStatus, MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings,
+};
 use openotch_ui::rune::{DisplayTarget, OverlayHandle, TextEdit, Tx};
 use openotch_ui::tokens;
 
@@ -209,13 +211,20 @@ pub trait TaskbarWriter: Send + Sync {
     }
 }
 
+/// Reply from a drive-list request: detected drives or an honest reason.
+pub type DriveListReply = Result<Vec<FixedDrive>, String>;
+/// Reply from a folder-picker request: a cancelled or picked folder.
+pub type PickFolderReply = Result<FolderPick, String>;
+
 /// Applies Search page changes to the live search worker, shortcut and bar.
 ///
 /// The settings window only holds this trait object; tests inject a fake that
 /// records calls. The live implementation in the app search host sends
 /// `ApplySettings` to the search worker, registers/unregisters the global
 /// shortcut and pushes the bar entry mode to every bar surface. `apply`
-/// returns the shortcut status the Search page shows.
+/// returns the shortcut status the Search page shows. The Search index
+/// callbacks deliver worker results on their own threads without blocking the
+/// UI; the defaults are honest no-ops for fakes that only record `apply`.
 pub trait SearchSettingsApplier: Send + Sync {
     /// Push one normalized settings snapshot and return the shortcut status.
     fn apply(&self, settings: &SearchSettings) -> HotkeyRegistration;
@@ -232,6 +241,26 @@ pub trait SearchSettingsApplier: Send + Sync {
     fn status(&self, _settings: &SearchSettings) -> HotkeyRegistration {
         HotkeyRegistration::Disabled
     }
+
+    /// Request the detected fixed drives for the Search index page.
+    fn list_drives(&self, _reply: Sender<DriveListReply>) {}
+
+    /// Open the native folder picker for Add folder.
+    fn pick_folder(&self, _reply: Sender<PickFolderReply>) {}
+
+    /// Force the filename index to rebuild with the current settings.
+    fn rebuild_index(&self, _settings: &SearchSettings) {}
+
+    /// Read the latest known index status without blocking, when available.
+    fn index_status(&self) -> Option<IndexStatus> {
+        None
+    }
+
+    /// Tell the live feed whether the Search index page is mounted and visible.
+    fn watch_index_status(&self, _watching: bool) {}
+
+    /// Ask the index worker for one fresh status emission.
+    fn refresh_index_status(&self) {}
 }
 
 /// Writes launch-at-login changes on a short worker thread.
@@ -304,6 +333,26 @@ pub struct SettingsWindowState {
     pub hotkey_status: HotkeyRegistration,
     /// Applies Search page changes to live workers; `None` in headless runs.
     pub search_applier: Option<Arc<dyn SearchSettingsApplier>>,
+    /// Latest filename index status shown on the Search index page.
+    pub index_status: IndexStatus,
+    /// Detected fixed local drives: fixture in tests/headless, worker live.
+    pub detected_drives: Vec<FixedDrive>,
+    /// Why the drive list could not be read, when it failed.
+    pub drives_error: Option<String>,
+    /// Whether the drive list was requested or supplied by a fixture.
+    pub drives_loaded: bool,
+    /// Pending drive-list worker reply, settled by `poll` while mounted.
+    pub drives_pending: Option<Receiver<DriveListReply>>,
+    /// Pending folder-picker worker reply, settled by `poll` while mounted.
+    pub pick_pending: Option<Receiver<PickFolderReply>>,
+    /// Last Add folder rejection or picker error shown on the page.
+    pub pick_error: Option<String>,
+    /// Whether the Search index page is mounted, visible and watching status.
+    pub index_page_active: bool,
+    /// Whether the settings window is visible; headless runs stay visible.
+    pub window_visible: bool,
+    /// Whether the first hard-drive enable still needs default selection.
+    pub pending_default_drives: bool,
     /// Whether the taskbar replacement is enabled. This page does not edit the
     /// bar yet, but it must preserve the saved choice when any other row writes.
     pub taskbar_mode: crate::config::BarMode,
@@ -398,6 +447,16 @@ impl Default for SettingsWindowState {
             search_settings: SearchSettings::default(),
             hotkey_status: HotkeyRegistration::Disabled,
             search_applier: None,
+            index_status: IndexStatus::default(),
+            detected_drives: Vec::new(),
+            drives_error: None,
+            drives_loaded: false,
+            drives_pending: None,
+            pick_pending: None,
+            pick_error: None,
+            index_page_active: false,
+            window_visible: true,
+            pending_default_drives: false,
             taskbar_mode: crate::config::BarMode::default(),
             taskbar_all_displays: true,
             takeover_ack: false,
@@ -459,7 +518,9 @@ impl SettingsWindowState {
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
             nothing_name: self.nothing_name.clone(),
-            search: self.search_settings.clone(),
+            // Normalized at the single write boundary so reserved fields such
+            // as the disabled Windows Search content flag can never persist.
+            search: self.search_settings.clone().normalize(),
             taskbar_enabled: !matches!(self.taskbar_mode, crate::config::BarMode::Off),
             taskbar_mode: self.taskbar_mode,
             taskbar_all_displays: self.taskbar_all_displays,
@@ -531,6 +592,7 @@ impl SettingsWindowState {
         }
         let changed = self.page != page || !self.query().is_empty() || self.highlight.is_some();
         self.page = page;
+        self.sync_index_page();
         self.clear_search();
         changed
     }
@@ -541,6 +603,7 @@ impl SettingsWindowState {
             self.cancel_reset();
         }
         self.page = hit.page;
+        self.sync_index_page();
         self.search.clear();
         self.highlight = Some(hit.row);
         self.highlight_armed = false;
@@ -968,6 +1031,8 @@ impl SettingsWindowState {
         self.media_progress = defaults.media_progress;
         self.clipboard_limit = defaults.clipboard_limit;
         self.search_settings = defaults.search.clone();
+        self.pending_default_drives = false;
+        self.pick_error = None;
         self.launch_at_startup = defaults.launch_at_startup;
         self.reserve_space = defaults.reserve_space;
         self.exclude_from_capture = defaults.exclude_from_capture;
@@ -1309,7 +1374,7 @@ impl SettingsWindowState {
     }
 
     /// Push the current search settings through the writer and live applier.
-    fn apply_search_settings(&mut self) -> HotkeyRegistration {
+    pub(super) fn apply_search_settings(&mut self) -> HotkeyRegistration {
         self.search_settings = self.search_settings.clone().normalize();
         self.persist();
         match &self.search_applier {

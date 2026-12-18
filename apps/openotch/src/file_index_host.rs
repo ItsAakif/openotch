@@ -7,10 +7,11 @@
 //! forwarding helpers run against fake channels without any filesystem I/O.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use openotch_platform::search::index::{
-    FileIndexEvent, FileIndexFeed, FileIndexSettings, IndexStatus,
+    FileIndexCommand, FileIndexEvent, FileIndexFeed, FileIndexSettings, IndexStatus,
 };
 use openotch_platform::search::{SearchCommand, SearchSettings};
 
@@ -18,6 +19,70 @@ use crate::search_host::SearchFeed;
 
 /// App-level status listener used by the settings page in F11.
 pub(crate) type IndexStatusSink = Arc<dyn Fn(IndexStatus) + Send + Sync>;
+
+/// Shared index status cache and delivery gate for the Search index page.
+///
+/// The cache always keeps the latest status so a freshly mounted page can read
+/// it once. The optional sink (which wakes the settings window) is invoked
+/// only while the page is mounted and visible, so a closed window or another
+/// page never wakes for index progress.
+pub(crate) struct IndexStatusHub {
+    watching: AtomicBool,
+    latest: Mutex<Option<IndexStatus>>,
+    sink: Option<IndexStatusSink>,
+}
+
+impl IndexStatusHub {
+    /// Build a hub around an optional settings-window status sink.
+    #[must_use]
+    pub(crate) fn new(sink: Option<IndexStatusSink>) -> Arc<Self> {
+        Arc::new(Self {
+            watching: AtomicBool::new(false),
+            latest: Mutex::new(None),
+            sink,
+        })
+    }
+
+    /// Turn status delivery on while the Search index page is mounted.
+    pub(crate) fn watch(&self, watching: bool) {
+        self.watching.store(watching, Ordering::Release);
+    }
+
+    /// Whether the Search index page is currently awaiting status.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn watching(&self) -> bool {
+        self.watching.load(Ordering::Acquire)
+    }
+
+    /// The latest status seen from the index worker, when any arrived.
+    #[must_use]
+    pub(crate) fn latest(&self) -> Option<IndexStatus> {
+        self.latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// The sink handed to the index bridge; always caches, gated delivery.
+    #[must_use]
+    pub(crate) fn status_sink(self: &Arc<Self>) -> IndexStatusSink {
+        let hub = Arc::clone(self);
+        Arc::new(move |status| hub.publish(status))
+    }
+
+    fn publish(&self, status: IndexStatus) {
+        *self
+            .latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(status.clone());
+        if self.watching.load(Ordering::Acquire)
+            && let Some(sink) = &self.sink
+        {
+            sink(status);
+        }
+    }
+}
 
 /// Map normalized persisted Search settings to the index worker settings.
 ///
@@ -81,6 +146,14 @@ pub(crate) fn forward_index_event(
     }
 }
 
+/// Build the `ApplySettings` command for one search settings snapshot.
+///
+/// Kept outside the live module so tests can assert the exact command shape
+/// over a fake channel without starting the index worker.
+#[must_use]
+pub(crate) fn index_apply_command(settings: &SearchSettings) -> FileIndexCommand {
+    FileIndexCommand::ApplySettings(file_index_settings(settings))
+}
 #[cfg(not(test))]
 mod live {
     use std::sync::mpsc::Sender;
@@ -88,10 +161,11 @@ mod live {
     use std::thread;
 
     use openotch_platform::search::SearchSettings;
-    use openotch_platform::search::index::{FileIndexCommand, FileIndexService};
+    use openotch_platform::search::index::{FileIndexCommand, FileIndexService, FileIndexSettings};
 
     use super::{
         IndexStatus, IndexStatusSink, SearchFeed, file_index_settings, forward_index_event,
+        index_apply_command,
     };
 
     struct BridgeState {
@@ -118,6 +192,52 @@ mod live {
             })
         }
 
+        /// Start the worker and its event pump once when the index is enabled.
+        ///
+        /// Returns true when this call started the worker, so a rebuild can
+        /// send the settings before `Rebuild`. A failure is logged once and
+        /// leaves the bridge idle; the next enabled apply retries.
+        fn ensure_started(
+            self: &Arc<Self>,
+            guard: &mut BridgeState,
+            file_settings: &FileIndexSettings,
+        ) -> bool {
+            if !file_settings.enabled || guard.tx.is_some() {
+                return false;
+            }
+            match FileIndexService::start() {
+                Ok((tx, rx)) => {
+                    let weak: Weak<Self> = Arc::downgrade(self);
+                    let spawned = thread::Builder::new()
+                        .name(String::from("openotch-file-index-events"))
+                        .spawn(move || {
+                            for event in rx {
+                                let Some(bridge) = weak.upgrade() else {
+                                    break;
+                                };
+                                forward_index_event(
+                                    &bridge.feed,
+                                    &bridge.latest_status,
+                                    bridge.status_sink.as_ref(),
+                                    event,
+                                );
+                            }
+                        });
+                    if spawned.is_ok() {
+                        guard.tx = Some(tx);
+                        true
+                    } else {
+                        eprintln!("openotch: file index event pump unavailable");
+                        false
+                    }
+                }
+                Err(error) => {
+                    eprintln!("openotch: file index worker unavailable: {error}");
+                    false
+                }
+            }
+        }
+
         /// Apply settings, lazily starting the worker the first time it is enabled.
         pub(crate) fn apply(self: &Arc<Self>, settings: &SearchSettings) {
             let file_settings = file_index_settings(settings);
@@ -125,43 +245,51 @@ mod live {
                 .inner
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if file_settings.enabled && guard.tx.is_none() {
-                match FileIndexService::start() {
-                    Ok((tx, rx)) => {
-                        let weak: Weak<Self> = Arc::downgrade(self);
-                        let spawned = thread::Builder::new()
-                            .name(String::from("openotch-file-index-events"))
-                            .spawn(move || {
-                                for event in rx {
-                                    let Some(bridge) = weak.upgrade() else {
-                                        break;
-                                    };
-                                    forward_index_event(
-                                        &bridge.feed,
-                                        &bridge.latest_status,
-                                        bridge.status_sink.as_ref(),
-                                        event,
-                                    );
-                                }
-                            });
-                        if spawned.is_ok() {
-                            guard.tx = Some(tx);
-                        } else {
-                            eprintln!("openotch: file index event pump unavailable");
-                        }
-                    }
-                    Err(error) => {
-                        eprintln!("openotch: file index worker unavailable: {error}");
-                    }
-                }
-            }
+            self.ensure_started(&mut guard, &file_settings);
             if let Some(tx) = guard.tx.clone() {
                 // A stopped worker is a no-op; there is no retry channel here.
-                let _ = tx.send(FileIndexCommand::ApplySettings(file_settings));
+                let _ = tx.send(index_apply_command(settings));
+            }
+        }
+
+        /// Force a rebuild with the current settings.
+        ///
+        /// A rebuild while the index is disabled does nothing; the settings
+        /// page disables the action in that state. When the worker was not
+        /// running yet it is started and given the settings first.
+        pub(crate) fn rebuild(self: &Arc<Self>, settings: &SearchSettings) {
+            let file_settings = file_index_settings(settings);
+            if !file_settings.enabled {
+                return;
+            }
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let started = self.ensure_started(&mut guard, &file_settings);
+            if let Some(tx) = guard.tx.clone() {
+                if started {
+                    // A fresh worker has no settings yet; apply before rebuild.
+                    let _ = tx.send(index_apply_command(settings));
+                }
+                let _ = tx.send(FileIndexCommand::Rebuild);
+            }
+        }
+
+        /// Ask the worker to emit its current status once.
+        ///
+        /// A stopped or not-yet-started worker has no status to refresh; the
+        /// settings page reads the last cached value.
+        pub(crate) fn refresh_status(&self) {
+            let guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(tx) = guard.tx.as_ref() {
+                let _ = tx.send(FileIndexCommand::RefreshStatus);
             }
         }
     }
-
     impl Drop for IndexBridge {
         fn drop(&mut self) {
             let tx = self
@@ -288,6 +416,43 @@ mod tests {
         assert_eq!(latest.lock().expect("latest lock").entries, 1);
     }
 
+    #[test]
+    fn fake_index_channel_receives_apply_then_rebuild_commands() {
+        use openotch_platform::search::index::FileIndexCommand;
+
+        let (tx, rx) = mpsc::channel::<FileIndexCommand>();
+        let settings = SearchSettings {
+            fast_file_index: true,
+            index_hard_drives: true,
+            indexed_drives: vec![String::from("C:"), String::from("d:\\")],
+            extra_exclusions: vec![String::from(r"C:\Openotch\Secret")],
+            ..SearchSettings::default()
+        };
+        tx.send(super::index_apply_command(&settings))
+            .expect("fake channel accepts apply");
+        tx.send(FileIndexCommand::Rebuild)
+            .expect("fake channel accepts rebuild");
+        match rx.try_recv() {
+            Ok(FileIndexCommand::ApplySettings(file_settings)) => {
+                assert!(file_settings.enabled);
+                assert_eq!(
+                    file_settings.drive_roots,
+                    vec![PathBuf::from("c:\\"), PathBuf::from("d:\\")]
+                );
+                assert_eq!(
+                    file_settings.extra_exclusions,
+                    vec![String::from(r"C:\Openotch\Secret")]
+                );
+            }
+            other => panic!("expected ApplySettings, got {other:?}"),
+        }
+        assert_eq!(
+            rx.try_recv(),
+            Ok(FileIndexCommand::Rebuild),
+            "rebuild follows on the same worker channel"
+        );
+        assert!(rx.try_recv().is_err(), "no extra commands");
+    }
     #[test]
     fn disabled_or_empty_snapshot_forwards_without_fake_files() {
         let (search_tx, search_rx) = mpsc::channel();

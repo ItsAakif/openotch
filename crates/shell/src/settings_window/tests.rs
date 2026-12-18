@@ -165,7 +165,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_twelve_shipped_pages_in_order() {
+fn nav_mounts_the_thirteen_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -175,6 +175,7 @@ fn nav_mounts_the_twelve_shipped_pages_in_order() {
         ("settings-nav-panels", "Panels"),
         ("settings-nav-taskbar", "Taskbar"),
         ("settings-nav-search", "Search"),
+        ("settings-nav-search-index", "Search index"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
         ("settings-nav-shortcuts", "Shortcuts"),
@@ -218,11 +219,16 @@ fn nav_mounts_the_twelve_shipped_pages_in_order() {
     let search = element(&rt, "settings-nav-search");
     assert!(
         search.rect[1] + search.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
-        "the new Search row is visible without scrolling"
+        "the Search row is visible without scrolling"
+    );
+    let search_index = element(&rt, "settings-nav-search-index");
+    assert!(
+        search_index.rect[1] + search_index.rect[3] <= nav.rect[1] + nav.rect[3] + 0.5,
+        "the Search index row is visible without scrolling"
     );
     assert!(
         nav.scroll_axes[1],
-        "twelve nav rows make the navigation column scroll"
+        "thirteen nav rows make the navigation column scroll"
     );
 }
 
@@ -2108,7 +2114,7 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 12] = [
+const ALL_PAGES: [Page; 13] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
@@ -2116,6 +2122,7 @@ const ALL_PAGES: [Page; 12] = [
     Page::Panels,
     Page::Taskbar,
     Page::Search,
+    Page::SearchIndex,
     Page::Clipboard,
     Page::Accessibility,
     Page::Shortcuts,
@@ -2133,6 +2140,7 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::Panels, "settings-row-files"),
         (Page::Taskbar, "settings-row-taskbar-acrylic"),
         (Page::Search, "settings-row-bar-search"),
+        (Page::SearchIndex, "settings-row-network-cloud"),
         (Page::Clipboard, "settings-row-clipboard-pins"),
         (Page::Accessibility, "settings-row-text-size"),
         (Page::Shortcuts, "settings-row-change-shortcut"),

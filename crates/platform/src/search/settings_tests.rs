@@ -184,6 +184,57 @@ fn normalize_caps_lists_and_exclusion_bytes() {
 }
 
 #[test]
+fn normalize_feeds_index_ui_fields_honestly() {
+    let edited = SearchSettings {
+        fast_file_index: false,
+        index_hard_drives: true,
+        indexed_drives: vec![String::from(" E:/ "), String::from("e:\\")],
+        extra_exclusions: vec![String::from(r"  D:\Cache\  ")],
+        windows_search_content: true,
+        ..SearchSettings::default()
+    };
+    let normalized = edited.normalize();
+    assert!(
+        !normalized.fast_file_index,
+        "the fast index toggle persists off"
+    );
+    assert!(
+        normalized.index_hard_drives,
+        "the hard-drive toggle persists on"
+    );
+    assert_eq!(
+        normalized.indexed_drives,
+        vec!["e:\\"],
+        "drive roots dedupe"
+    );
+    assert_eq!(normalized.extra_exclusions, vec![r"D:\Cache"]);
+    assert!(
+        !normalized.windows_search_content,
+        "the disabled Windows Search content row can never persist true"
+    );
+}
+
+#[test]
+fn normalize_rejects_ui_folder_edge_cases_and_caps_lists() {
+    let exclusions = vec![
+        String::from(r"C:\Folder"),
+        String::from(r"c:\folder\"),
+        String::from("C:relative"),
+        String::from(r"C:\Folder\..\Parent"),
+        String::from("C:\\Bad\u{0007}Name"),
+    ];
+    assert_eq!(normalize_exclusions(&exclusions), vec![r"C:\Folder"]);
+
+    let full: Vec<String> = (0..MAX_EXTRA_EXCLUSIONS)
+        .map(|index| format!(r"C:\Openotch\Ex{index}"))
+        .collect();
+    let extra = String::from(r"C:\Openotch\Overflow");
+    let mut with_extra = full.clone();
+    with_extra.push(extra);
+    assert_eq!(normalize_exclusions(&with_extra), full);
+}
+
+#[test]
 fn normalize_is_idempotent_and_keeps_bools() {
     let settings = SearchSettings {
         hypersearch_enabled: false,

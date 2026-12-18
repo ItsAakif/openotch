@@ -579,6 +579,18 @@ pub const SETTINGS_HEADER_TEXT: TextStyle = TextStyle::new(18.0, 650.0);
 pub const SETTINGS_ROW_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
 /// Settings row description: 12 pt at 450 weight.
 pub const SETTINGS_ROW_DESCRIPTION_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
+/// Opacity applied to a disabled settings control, matching the row switch.
+pub const SETTINGS_DISABLED_OPACITY: f32 = 0.5;
+/// Edge length of a settings checklist checkbox in points.
+pub const SETTINGS_CHECKBOX_SIZE: f32 = 18.0;
+/// Corner radius of a settings checklist checkbox in points.
+pub const SETTINGS_CHECKBOX_RADIUS: f32 = 5.0;
+/// Edge length of the inner checkbox mark in points.
+pub const SETTINGS_CHECKBOX_MARK: f32 = 8.0;
+/// Corner radius of the inner checkbox mark in points.
+pub const SETTINGS_CHECKBOX_MARK_RADIUS: f32 = 2.0;
+/// Minimum height of one checklist row in points.
+pub const SETTINGS_CHECK_ROW_HEIGHT: f32 = 44.0;
 
 /// Recessed track behind a settings segmented control: the window base.
 pub const SEGMENTED_TRACK_FILL: Color = SURFACE_BASE;

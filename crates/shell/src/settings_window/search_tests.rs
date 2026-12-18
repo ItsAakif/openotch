@@ -426,13 +426,17 @@ fn search_index_and_scenes_cover_the_new_page() {
         let mut state = SettingsWindowState::default();
         scene(&mut state);
         let rt = render(state);
-        if name.starts_with("settings-search")
-            && *name != "settings-search-query"
-            && *name != "settings-search-query-none"
-        {
+        if name.starts_with("settings-search") && !name.starts_with("settings-search-index") {
+            if *name != "settings-search-query" && *name != "settings-search-query-none" {
+                assert!(
+                    has_text(&rt, "HyperSearch"),
+                    "{name} renders the Search page"
+                );
+            }
+        } else if name.starts_with("settings-search-index") {
             assert!(
-                has_text(&rt, "HyperSearch"),
-                "{name} renders the Search page"
+                has_text(&rt, "Fast file search index"),
+                "{name} renders the Search index page"
             );
         }
     }

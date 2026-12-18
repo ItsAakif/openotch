@@ -127,7 +127,7 @@ pub(super) fn card_hairline() -> El {
 }
 
 /// One settings row with its stable element key and accessibility name.
-fn row_with_key(key: &str, title: &str, description: &str, control: El) -> El {
+pub(super) fn row_with_key(key: &str, title: &str, description: &str, control: El) -> El {
     components::settings_row(title, description, control)
         .key(format!("settings-row-{key}"))
         .role("group")

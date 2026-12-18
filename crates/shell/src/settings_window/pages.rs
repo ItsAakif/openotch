@@ -1,6 +1,6 @@
 //! The mounted settings pages.
 //!
-//! Twelve pages ship. The registry below is the only source for the nav and the
+//! Thirteen pages ship. The registry below is the only source for the nav and the
 //! search index, so a page that is not listed here cannot appear in either.
 
 use openotch_platform::search::SettingsEntry;
@@ -40,6 +40,8 @@ pub enum Page {
     Taskbar,
     /// HyperSearch, its shortcut, result scope and bar entry.
     Search,
+    /// Fast filename index, detected drives, exclusions and live status.
+    SearchIndex,
     /// In-memory text history.
     Clipboard,
     /// Motion and readability preferences.
@@ -63,6 +65,7 @@ impl Page {
             Page::Panels => "panels",
             Page::Taskbar => "taskbar",
             Page::Search => "search",
+            Page::SearchIndex => "search-index",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
             Page::Shortcuts => "shortcuts",
@@ -610,6 +613,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: SEARCH_ROWS,
     },
     PageSpec {
+        page: Page::SearchIndex,
+        title: "Search index",
+        subtitle: "Control the fast filename index, drives and exclusions.",
+        rows: super::search_index::ROWS,
+    },
+    PageSpec {
         page: Page::Clipboard,
         title: "Clipboard",
         subtitle: "The in-memory clipboard history.",
@@ -705,6 +714,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::Panels => panels(state),
         Page::Taskbar => taskbar(state),
         Page::Search => search(state),
+        Page::SearchIndex => super::search_index::view(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
         Page::Shortcuts => shortcuts(),
@@ -714,7 +724,7 @@ pub fn view(state: &SettingsWindowState) -> El {
 }
 
 /// The page title block shared by every page.
-fn page_head(page: Page) -> El {
+pub(super) fn page_head(page: Page) -> El {
     let spec = PAGE_SPECS
         .iter()
         .find(|spec| spec.page == page)

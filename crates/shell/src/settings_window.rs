@@ -1,9 +1,9 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Twelve pages ship: General, Appearance, Motion,
-//! Media, Panels, Taskbar, Search, Clipboard, Accessibility, Shortcuts,
-//! Advanced and About.
+//! a scrolling content column. Thirteen pages ship: General, Appearance,
+//! Motion, Media, Panels, Taskbar, Search, Search index, Clipboard,
+//! Accessibility, Shortcuts, Advanced and About.
 //! Search is a pure function over a static index built from the same page
 //! registry.
 //!
@@ -24,6 +24,10 @@ pub mod pages;
 pub mod rows;
 mod scenes;
 mod search;
+mod search_index;
+mod search_index_state;
+#[cfg(test)]
+mod search_index_tests;
 #[cfg(test)]
 mod search_tests;
 mod state;
@@ -34,8 +38,9 @@ pub use self::pages::search_entries;
 pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{
-    AppBarWriter, LiveAppBarWriter, MonitorTargets, ReservePending, ResetState,
-    SearchSettingsApplier, SettingsWindowState, StartupWriter, TaskbarWriter, clamped_size,
+    AppBarWriter, DriveListReply, LiveAppBarWriter, MonitorTargets, PickFolderReply,
+    ReservePending, ResetState, SearchSettingsApplier, SettingsWindowState, StartupWriter,
+    TaskbarWriter, clamped_size,
 };
 
 /// Settle a pending top-space worker result, clear an expired search highlight
@@ -48,6 +53,7 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(RESERVE_POLL_MS));
         }
     }
+    changed |= state.poll_index_page(tx);
     changed |= state.poll_reset(t);
     if state.highlight.is_some() {
         if state.highlight_armed {
@@ -60,6 +66,12 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed
+}
+
+/// Window visibility hook: a hidden window stops index-status watching and
+/// drops pending worker replies, so closing it never arms an index wake.
+pub fn on_visibility(state: &mut SettingsWindowState, visible: bool, _tx: &mut Tx) {
+    state.set_window_visible(visible);
 }
 
 /// `Ctrl+F` or `Ctrl+K` focuses search; `Esc` cancels an armed reset or

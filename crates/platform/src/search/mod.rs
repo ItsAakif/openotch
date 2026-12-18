@@ -8,10 +8,12 @@ mod sanitize;
 
 pub mod actions;
 pub mod bookmarks;
+pub mod drives;
 pub mod engine;
 pub mod fixtures;
 pub mod index;
 pub mod meta;
+pub mod picker;
 pub mod service;
 pub mod settings;
 pub mod types;
@@ -28,6 +30,10 @@ pub use bookmarks::{
     MAX_BOOKMARK_FOLDER_DEPTH, MAX_BOOKMARK_NOTICE_CHARS, MAX_BOOKMARKS, MAX_PROFILES_PER_BROWSER,
     read_bookmarks,
 };
+pub use drives::{
+    DriveListError, DriveSource, FakeDrives, FixedDrive, MAX_DRIVE_LABEL_CHARS, MAX_FIXED_DRIVES,
+    SystemDrives, fixture_drive, list_fixed_drives, sanitize_fixed_drives, spawn_drive_list,
+};
 pub use engine::{
     APPS_CAP, BOOKMARKS_CAP, MAX_QUERY_CHARS, MAX_QUERY_TOKENS, MAX_SNAPSHOT_ROWS, RECENT_CAP,
     SETTINGS_CAP, SearchCorpus, WEB_CAP, normalize_query, query,
@@ -42,6 +48,10 @@ pub use index::{
 pub use meta::{
     AppMetadata, MAX_PUBLISHER_CHARS, MAX_VERSION_CHARS, RawVersionInfo, VersionInfoBackend,
     WindowsVersionInfo, metadata_from_raw, metadata_path, resolve_app_metadata,
+};
+pub use picker::{
+    FakeFolderPicker, FolderPick, FolderPickError, FolderPicker, NativeFolderPicker, spawn_picker,
+    validate_folder_path,
 };
 pub use service::{
     MAX_CORPUS_APPS, MAX_CORPUS_FILES, MAX_CORPUS_PINNED, MAX_CORPUS_RECENT_FILES,
