@@ -284,7 +284,10 @@ fn open_spotlight(state: &mut BarState, anchor: Rect) {
         query: state.search_text.clone(),
         focus: true,
     };
+    state.reset_search_for_start();
     state.load_panel_search();
+    let text = state.search_text.clone();
+    state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
 }
 
 /// The Start plate: a dark plate carrying the 3 x 3 dot mark.

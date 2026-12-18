@@ -2,20 +2,28 @@
 
 use std::sync::mpsc;
 
+use crate::search::SearchUiState;
 use openotch_platform::recent::{FIXTURE_NOW_UNIX_SECS, RecentCommand};
-use openotch_platform::taskbar::{
-    AppId, CatalogCommand, CatalogEntry, CatalogLauncher, CatalogSnapshot,
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchScope, fixture_snapshot,
 };
-use openotch_ui::rune::{ElementInfo, Env, Runtime};
+use openotch_platform::taskbar::{AppId, CatalogEntry, CatalogLauncher, CatalogSnapshot};
+use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{PanelTokens, Theme};
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
-use super::model::{AppHit, BarApps, BarCatalog, BarRecent, BarTray};
+use super::model::{BarApps, BarCatalog, BarRecent, BarTray};
 use super::panels::PanelRoom;
-use super::{BarState, StartFocus, StartPage, State};
+use super::{BarState, ShellAction, StartPage, State};
 
 const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
+
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = fixture_snapshot(SearchScope::Start, query, SEARCH_NOW);
+    state.set_search_text(query);
+    state.search = SearchUiState::fixture(query, snapshot);
+}
 
 fn ios_state() -> BarState {
     BarState {
@@ -385,82 +393,85 @@ fn all_apps_hash_section_empty_and_catalog_unavailable_copy() {
 }
 
 #[test]
-fn spotlight_uses_search_all_dedupes_and_has_ios_geometry() {
+fn spotlight_uses_the_shared_search_view_with_a_toggled_action_pane() {
     let mut state = ios_state();
     state.catalog = BarCatalog::fixture();
-    state.set_search_text("note");
-    assert_eq!(
-        state.search_all("note"),
-        vec![AppHit::Running(1), AppHit::Catalog(15)],
-        "the aligned Notepad id dedupes and Sticky Notes follows"
-    );
-    let state = open_spotlight(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    let (tx, rx) = mpsc::sync_channel(2);
-    let mut state = state;
-    state.catalog_tx = Some(tx);
+    seed_search(&mut state, "note");
+    let (action_tx, action_rx) = mpsc::sync_channel(2);
+    let mut state = open_spotlight(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.search_action_tx = Some(action_tx);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let panel = element(&rt, "island-panel-search").rect;
     assert_eq!(panel[2], 420.0);
-    assert_eq!(panel[3], 198.0, "100 chrome + 2 rows of 48 + 2 gap");
+    assert!(panel[3] <= tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let field = element(&rt, "search-field-row");
     assert_eq!(field.rect[3], 40.0);
     assert_eq!(field.radius, 20.0);
     assert_eq!(field.fill, tokens::BAR_GLASS_RAISED);
-    let row = element(&rt, "search-result-1");
-    assert_eq!(row.rect[3], 48.0);
+    assert_eq!(element(&rt, "search-result-0").rect[3], 44.0);
     assert!(
-        rt.elements()
-            .iter()
-            .any(|el| el.key.as_deref() == Some("search-result-catalog-15"))
+        rt.find("search-actions-pane").is_none(),
+        "toggled pane starts on results"
     );
-    assert!(
-        rt.elements()
-            .iter()
-            .all(|el| el.key.as_deref() != Some("search-result-catalog-10"))
-    );
-    assert!(has_text(&rt, "2 results"));
+    assert!(has_text(&rt, "Apps"));
+    assert!(has_text(&rt, "Search"));
     let mut rt = rt;
-    press(&mut rt, "search-result-catalog-15");
-    match rx.try_recv() {
-        Ok(CatalogCommand::Launch { name, .. }) => assert_eq!(name, "Sticky Notes"),
-        other => panic!("expected a catalog launch, got {other:?}"),
+    press(&mut rt, "search-result-0");
+    match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => {
+            assert_eq!(
+                request.action,
+                openotch_platform::search::SearchAction::Open
+            );
+        }
+        other => panic!("expected a search action request, got {other:?}"),
     }
     assert!(!rt.state.flyout.is_open());
-    assert!(rx.try_recv().is_err());
+    assert!(action_rx.try_recv().is_err());
 }
 
 #[test]
-fn spotlight_empty_query_and_inline_query_copy() {
+fn start_search_uses_fixture_snapshot_empty_copy_and_unavailable_reason() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "note");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert_eq!(element(&rt, "island-panel-start").rect[2], 560.0);
+    assert_eq!(element(&rt, "search-result-0").rect[3], 44.0);
+    assert!(rt.find("search-result-0").is_some());
+    assert!(rt.find("search-actions-pane").is_some());
+    assert!(rt.find("search-footer-hints").is_some());
+    assert!(!has_text(&rt, "Shift+Enter"));
+
+    let mut empty = ios_state();
+    seed_search(&mut empty, "zzz");
+    let empty = open_start(empty, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(empty, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(has_text(&rt, "No results for \"zzz\""));
+    assert!(rt.find("search-empty").is_some());
+    assert!(keyed(&rt, "search-result-").is_empty());
+
+    let mut unavailable = ios_state();
+    unavailable.set_search_text("note");
+    unavailable.search =
+        crate::search::SearchUiState::unavailable("The search worker could not start");
+    unavailable.search.query = String::from("note");
+    let unavailable = open_start(unavailable, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(unavailable, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(has_text(
+        &rt,
+        "Search is unavailable: The search worker could not start"
+    ));
+    assert!(keyed(&rt, "search-result-").is_empty());
+    assert!(rt.find("search-action-open").is_none());
+
     let mut state = ios_state();
     state.catalog = BarCatalog::fixture();
     let state = open_spotlight(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    assert!(has_text(&rt, "Every open app"));
-    assert_eq!(element(&rt, "island-panel-search").rect[3], 398.0);
-
-    let mut state = ios_state();
-    state.catalog = BarCatalog::fixture();
-    state.set_search_text("note");
-    assert_eq!(
-        super::start::first_hit_focus(&state),
-        Some(StartFocus::Hit(AppHit::Running(1)))
-    );
-    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    assert_eq!(element(&rt, "island-panel-start").rect[2], 560.0);
-    assert_eq!(element(&rt, "start-result-1").rect[3], 48.0);
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|el| el.key.as_deref() == Some("start-result-catalog-15"))
-    );
-
-    let mut state = ios_state();
-    state.catalog = BarCatalog::fixture();
-    state.set_search_text("zzz");
-    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    assert!(has_text(&rt, "No apps match \"zzz\""));
+    assert!(has_text(&rt, "Type to search apps, settings and files"));
+    assert_eq!(element(&rt, "island-panel-search").rect[2], 420.0);
 }
 
 #[test]
@@ -486,4 +497,225 @@ fn home_renders_a_more_line_only_when_slack_remains() {
     let more = element(&rt, "start-pinned-more").rect;
     let footer = element(&rt, "start-footer").rect;
     assert!(more[1] + more[3] <= footer[1] + 0.5);
+}
+
+fn focus_field(rt: &mut Runtime<BarState>) {
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
+}
+
+fn send(rt: &mut Runtime<BarState>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rt.frame(0.0);
+}
+
+fn ctrl_mods(shift: bool) -> Mods {
+    Mods {
+        ctrl: true,
+        cmd: true,
+        shift,
+        ..Mods::default()
+    }
+}
+
+#[test]
+fn start_search_typing_sends_increasing_query_ids_with_start_scope() {
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::channel();
+    state.search_tx = Some(tx);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    send(&mut rt, Key::Text(String::from("a")), Mods::default());
+    send(&mut rt, Key::Text(String::from("b")), Mods::default());
+    let mut queries = Vec::new();
+    while let Ok(command) = rx.try_recv() {
+        if let openotch_platform::search::SearchCommand::Query(query) = command {
+            queries.push(query);
+        }
+    }
+    assert_eq!(queries.len(), 2, "each edit sends one query: {queries:?}");
+    assert_eq!(queries[0].text, "a");
+    assert_eq!(queries[1].text, "ab");
+    assert!(queries[1].request.0 > queries[0].request.0);
+    assert!(
+        queries
+            .iter()
+            .all(|query| query.scope == SearchScope::Start),
+        "Start search always uses Start scope"
+    );
+}
+
+#[test]
+fn start_search_up_down_crosses_sections_in_the_ui() {
+    let snapshot = fixture_snapshot(SearchScope::Start, "a", SEARCH_NOW);
+    assert!(snapshot.sections.len() >= 2);
+    let first_section_hits = snapshot.sections[0].hits.len();
+    let expected_second = snapshot.sections[1].hits[0].id.clone();
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    state.set_search_text("a");
+    state.search = SearchUiState::fixture("a", snapshot);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    for _ in 0..first_section_hits {
+        send(&mut rt, Key::Down, Mods::default());
+    }
+    assert_eq!(rt.state.search.selected.as_ref(), Some(&expected_second));
+}
+
+#[test]
+fn start_search_enter_ctrl_enter_and_ctrl_shift_enter_route_actions() {
+    for (mods, expected) in [
+        (
+            Mods::default(),
+            openotch_platform::search::SearchAction::Open,
+        ),
+        (
+            ctrl_mods(false),
+            openotch_platform::search::SearchAction::Reveal,
+        ),
+        (
+            ctrl_mods(true),
+            openotch_platform::search::SearchAction::RunAsAdmin,
+        ),
+    ] {
+        let mut state = ios_state();
+        state.catalog = BarCatalog::fixture();
+        let (tx, rx) = mpsc::sync_channel(2);
+        state.search_action_tx = Some(tx);
+        seed_search(&mut state, "aurora");
+        let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        focus_field(&mut rt);
+        send(&mut rt, Key::Enter, mods);
+        match rx.try_recv() {
+            Ok(SearchActionCommand::Execute(request)) => {
+                assert_eq!(request.action, expected);
+                assert_eq!(request.id.0, 1);
+            }
+            other => panic!("expected {expected:?}, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(!rt.state.flyout.is_open());
+    }
+}
+
+#[test]
+fn start_search_tab_toggles_the_action_pane_and_footer_hints_match_bindings() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "aurora");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    for label in [
+        "Enter",
+        "Open",
+        "Ctrl+Enter",
+        "Reveal",
+        "Ctrl+Shift+Enter",
+        "Admin",
+        "Tab",
+        "Actions",
+        "Esc",
+        "Close",
+    ] {
+        assert!(has_text(&rt, label), "missing footer hint {label:?}");
+    }
+    assert!(!has_text(&rt, "Shift+Enter"));
+    assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
+    send(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.search.pane, crate::search::SearchPane::Actions);
+    assert_eq!(
+        rt.state.search.action_focus,
+        Some(openotch_platform::search::SearchActionKind::Open)
+    );
+    assert!(has_text(&rt, "Run"));
+    assert!(rt.find("search-actions-pane").is_some());
+    assert_eq!(
+        element(&rt, "search-action-pin-to-start").label.as_deref(),
+        Some("Pin to Start: Windows does not let apps pin to Start")
+    );
+    assert_eq!(
+        element(&rt, "search-action-uninstall").label.as_deref(),
+        Some("Uninstall: No registered uninstaller")
+    );
+    assert!(!element(&rt, "search-action-pin-to-start").focusable);
+    assert!(!element(&rt, "search-action-uninstall").focusable);
+    send(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
+}
+
+#[test]
+fn start_search_pin_to_dock_calls_the_pins_relay_and_shows_pinned_indicator() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    state.apps = BarApps::default();
+    let (pins_tx, pins_rx) = mpsc::channel();
+    state.pins_tx = Some(pins_tx);
+    seed_search(&mut state, "aurora");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(rt.find("search-pin-indicator").is_none());
+    press(&mut rt, "search-action-pin-to-dock");
+    let pins = pins_rx
+        .try_recv()
+        .expect("pins relay receives the pin list");
+    assert_eq!(
+        pins,
+        vec![String::from(r"c:\openotch\apps\auroranotes.exe")]
+    );
+    assert!(
+        rt.state
+            .search
+            .is_pinned(&AppId::new(r"c:\openotch\apps\auroranotes.exe"))
+    );
+    assert!(has_text(&rt, "Pinned"));
+    assert!(rt.find("search-pin-indicator").is_some());
+    assert!(rt.state.flyout.is_open(), "pinning keeps the actions open");
+}
+
+#[test]
+fn start_search_settings_hit_opens_settings_with_page_in_subtitle() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    seed_search(&mut state, "hyper");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert!(has_text(&rt, "HyperSearch"));
+    assert!(has_text(&rt, "Settings - Search"));
+    focus_field(&mut rt);
+    send(&mut rt, Key::Enter, Mods::default());
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::OpenSettings));
+    assert!(shell_rx.try_recv().is_err());
+    assert!(!rt.state.flyout.is_open());
+}
+
+#[test]
+fn spotlight_narrow_panel_toggles_results_and_actions_in_place() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "aurora");
+    let state = open_spotlight(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    rt.update(|_, tx| tx.focus_when_shown("search-field", false));
+    rt.frame(0.0);
+    assert!(rt.find("search-results").is_some());
+    assert!(rt.find("search-actions-pane").is_none());
+    send(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.search.pane, crate::search::SearchPane::Actions);
+    assert!(rt.find("search-actions-pane").is_some());
+    assert!(
+        rt.find("search-results").is_none(),
+        "toggled pane replaces results"
+    );
+    assert!(rt.find("search-actions-back").is_some());
+    send(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
+    assert!(rt.find("search-results").is_some());
+    assert!(rt.find("search-actions-pane").is_none());
 }

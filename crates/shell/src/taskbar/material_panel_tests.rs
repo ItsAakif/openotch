@@ -8,6 +8,9 @@ use openotch_platform::media::MediaCommand;
 use openotch_platform::notifications::{
     NotificationAccess, NotificationCommand, NotificationSnapshot,
 };
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchScope, fixture_snapshot,
+};
 use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{PanelTokens, Theme};
 use openotch_ui::tokens;
@@ -35,6 +38,12 @@ fn material_state() -> BarState {
         centre_month: (2026, 12),
         ..BarState::default()
     }
+}
+
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = fixture_snapshot(SearchScope::Start, query, SEARCH_NOW);
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::fixture(query, snapshot);
 }
 
 fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
@@ -420,80 +429,61 @@ fn material_all_apps_has_back_sections_rows_and_new_chip() {
 }
 
 #[test]
-fn material_search_clamps_to_the_room_and_uses_the_new_copy() {
+fn material_search_uses_shared_tokens_and_new_copy() {
     let panel = PanelTokens::material();
     let mut state = material_state();
-    state.apps = BarApps::fixture_overflow();
-    state.set_search_text("");
-    assert_eq!(
-        super::search::panel_height(&state, &panel, room(468.0)),
-        468.0
-    );
-    assert_eq!(
-        super::search::panel_height(&state, &panel, room(648.0)),
-        648.0
-    );
-    assert_eq!(
-        super::search::panel_height(&state, &panel, room(672.0)),
-        672.0
-    );
-    let mut state = material_state();
     state.bar_height = 540.0;
-    state.set_search_text("zzz");
-    state.catalog = BarCatalog::fixture();
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
     let rt = runtime(state);
     let panel_rect = element(&rt, "island-panel-search").rect;
-    assert_eq!((panel_rect[2], panel_rect[3]), (360.0, 196.0));
-    assert!(has_text(&rt, "No apps match \"zzz\""));
+    assert_eq!((panel_rect[2], panel_rect[3]), (360.0, 280.0));
+    assert!(has_text(&rt, "Type to search apps, settings and files"));
     assert_eq!(element(&rt, "search-field-row").rect[3], 48.0);
     assert_eq!(element(&rt, "search-field-row").radius, 12.0);
     assert_eq!(style(&rt, "Search"), (16.0, 500.0));
 
-    let mut state = material_state();
-    state.bar_height = 540.0;
-    state.apps = BarApps::default();
-    let frame = super::islands::frame(&state);
-    state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
-    let rt = runtime(state);
-    assert!(has_text(&rt, "Every open app"));
-    let texts: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|element| element.text.as_deref() == Some("Every open app"))
-        .collect();
-    assert_eq!(
-        texts.len(),
-        2,
-        "header meta and empty body say Every open app"
-    );
-    assert_eq!(
-        color(&rt, "Every open app"),
-        tokens::MATERIAL_ON_SURFACE_VARIANT
-    );
+    let mut empty = material_state();
+    empty.bar_height = 540.0;
+    empty.catalog = BarCatalog::fixture();
+    seed_search(&mut empty, "zzz");
+    let frame = super::islands::frame(&empty);
+    empty.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+    let rt = runtime(empty);
+    assert!(has_text(&rt, "No results for \"zzz\""));
+    assert!(rt.find("search-empty").is_some());
 
-    let mut state = material_state();
-    state.bar_height = 540.0;
-    state.catalog = BarCatalog::fixture();
-    state.set_search_text("note");
-    let frame = super::islands::frame(&state);
-    state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
-    let rt = runtime(state);
+    let mut note = material_state();
+    note.bar_height = 540.0;
+    note.catalog = BarCatalog::fixture();
+    seed_search(&mut note, "note");
+    let frame = super::islands::frame(&note);
+    note.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+    let rt = runtime(note);
     let rows = keyed(&rt, "search-result-");
     assert!(!rows.is_empty());
     for row in &rows {
-        assert_eq!((row.rect[3], row.radius), (48.0, 12.0));
+        assert_eq!((row.rect[3], row.radius), (44.0, 12.0));
     }
-    assert_eq!(PanelTokens::material().recent_icon, 24.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Ctrl+Shift+Enter"))
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.text.as_deref() != Some("Shift+Enter"))
+    );
+    assert_eq!(panel.search.pane_width, 196.0);
 
     let mut query = material_state();
     query.catalog = BarCatalog::fixture();
-    query.set_search_text("calc");
-    assert_eq!(
-        super::start::panel_height(&query, &PanelTokens::material(), room(468.0)),
-        256.0,
-        "one inline Start result is chrome plus one 48 pt row, not the old 428 floor"
+    seed_search(&mut query, "calc");
+    let height = super::start::panel_height(&query, &panel, room(468.0));
+    assert!(
+        height > 0.0 && height <= 468.0,
+        "a Start search query is content-driven and clamped to the room: {height}"
     );
 }
 
@@ -1010,7 +1000,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 27);
+    assert_eq!(material_names.len(), 29);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
@@ -1018,6 +1008,8 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-start-focus",
         "taskbar-material-islands-start-account",
         "taskbar-material-islands-search-empty",
+        "taskbar-material-islands-search-actions",
+        "taskbar-material-islands-search-unavailable",
         "taskbar-material-islands-power-menu",
         "taskbar-material-islands-control-media",
         "taskbar-material-islands-control-mixed",

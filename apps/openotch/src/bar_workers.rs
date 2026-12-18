@@ -17,6 +17,7 @@ use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
 use openotch_platform::bluetooth::BluetoothService;
 use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
 use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::FocusCommand;
 use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
 #[cfg(not(test))]
@@ -30,6 +31,7 @@ use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
 #[cfg(not(test))]
 use openotch_platform::recent::RecentService;
 use openotch_platform::recent::{RecentCommand, RecentEvent};
+use openotch_platform::search::{SearchActionCommand, SearchCommand};
 #[cfg(not(test))]
 use openotch_platform::taskbar::CatalogService;
 use openotch_platform::taskbar::{
@@ -66,6 +68,9 @@ pub(crate) struct BarWorkers {
     pub(crate) tray_overflow_tx: Option<Sender<TrayOverflowCommand>>,
     pub(crate) power_tx: Option<Sender<PowerAction>>,
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
+    pub(crate) search_tx: Option<Sender<SearchCommand>>,
+    pub(crate) search_action_tx: Option<SyncSender<SearchActionCommand>>,
+    pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
 }
 
 impl BarWorkers {
@@ -74,9 +79,13 @@ impl BarWorkers {
         roster: Arc<Mutex<AppsSnapshot>>,
         pin_values: Arc<Mutex<Vec<String>>>,
         pins_tx: Sender<Vec<String>>,
+        clipboard_tx: Option<Sender<ClipboardWrite>>,
     ) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
         crate::bar_workers::spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
+        let search_host =
+            crate::search_host::start_live(Arc::clone(&surfaces), Arc::clone(&pin_values));
+        let search_feed = search_host.feed();
         let (apps_tx, apps_rx) = match taskbar::spawn() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -103,11 +112,15 @@ impl BarWorkers {
             Option<Receiver<CatalogEvent>>,
         ) = (None, None);
         if let Some(events) = catalog_rx {
+            let feed = search_feed.clone();
             spawn_tray_fanout(
                 "openotch-bar-catalog",
                 events,
                 Arc::clone(&surfaces),
-                |state: &mut bar::BarState, event: CatalogEvent| {
+                move |state: &mut bar::BarState, event: CatalogEvent| {
+                    if let CatalogEvent::Snapshot(snapshot) = &event {
+                        crate::search_host::feed_catalog(&feed, &snapshot.entries);
+                    }
                     state.apply_catalog_event(event);
                 },
             );
@@ -126,11 +139,15 @@ impl BarWorkers {
             Option<Receiver<RecentEvent>>,
         ) = (None, None);
         if let Some(events) = recent_rx {
+            let feed = search_feed.clone();
             spawn_tray_fanout(
                 "openotch-bar-recent",
                 events,
                 Arc::clone(&surfaces),
-                |state: &mut bar::BarState, event: RecentEvent| {
+                move |state: &mut bar::BarState, event: RecentEvent| {
+                    if let RecentEvent::Snapshot(snapshot) = &event {
+                        crate::search_host::feed_recent(&feed, &snapshot.entries);
+                    }
                     state.apply_recent_event(event);
                 },
             );
@@ -355,6 +372,9 @@ impl BarWorkers {
             tray_overflow_tx,
             power_tx,
             focus_tx,
+            search_tx: search_host.search_tx,
+            search_action_tx: search_host.action_tx,
+            clipboard_tx,
         }
     }
 }
@@ -436,6 +456,7 @@ pub(crate) fn spawn_pins_worker(
                     let pins = clean.clone();
                     entry.surface.update_state(Box::new(move |state| {
                         state.apps.set_pins(&pins);
+                        state.sync_search_pins(&pins);
                     }));
                 }
             }

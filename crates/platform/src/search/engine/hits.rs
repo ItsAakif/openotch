@@ -87,14 +87,14 @@ fn app_actions(launcher: &CatalogLauncher) -> Vec<ActionEntry> {
             "Pin to Start",
             None,
             false,
-            Some("Pinning to Start is not available from Openotch"),
+            Some("Windows does not let apps pin to Start"),
         ),
         action_entry(
             SearchActionKind::Uninstall,
             "Uninstall",
             None,
             false,
-            Some("No matching uninstall entry was found"),
+            Some("No registered uninstaller"),
         ),
         action_entry(
             SearchActionKind::CopyPath,

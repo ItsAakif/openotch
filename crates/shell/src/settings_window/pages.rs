@@ -3,6 +3,7 @@
 //! Ten pages ship. The registry below is the only source for the nav and the
 //! search index, so a page that is not listed here cannot appear in either.
 
+use openotch_platform::search::SettingsEntry;
 use openotch_ui::rune::{El, col, el, text};
 use openotch_ui::{components, tokens};
 
@@ -563,6 +564,52 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: ABOUT_ROWS,
     },
 ];
+
+/// Build the static search-corpus entries from the page/row registry.
+///
+/// Every row becomes one `SettingsEntry` naming its page, row, title and
+/// deduplicated keywords. Duplicate row titles across pages gain their page
+/// title as a prefix so the search corpus never carries duplicate titles.
+#[must_use]
+pub fn search_entries() -> Vec<SettingsEntry> {
+    let mut title_counts: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    for spec in PAGE_SPECS {
+        for row in spec.rows {
+            *title_counts.entry(row.title).or_insert(0) += 1;
+        }
+    }
+    let mut entries = Vec::new();
+    for spec in PAGE_SPECS {
+        for row in spec.rows {
+            let title = if title_counts.get(row.title).copied().unwrap_or(0) > 1 {
+                format!("{} {}", spec.title, row.title)
+            } else {
+                row.title.to_owned()
+            };
+            let mut keywords: Vec<String> = Vec::new();
+            for word in row.keywords.iter().chain(row.synonyms.iter()) {
+                let trimmed = word.trim();
+                if trimmed.is_empty()
+                    || keywords
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(trimmed))
+                {
+                    continue;
+                }
+                keywords.push(trimmed.to_owned());
+            }
+            entries.push(SettingsEntry {
+                page: spec.page.key().to_owned(),
+                page_title: spec.title.to_owned(),
+                row: row.key.to_owned(),
+                title,
+                keywords,
+            });
+        }
+    }
+    entries
+}
 
 /// The visible title for `page`.
 pub fn title(page: Page) -> &'static str {

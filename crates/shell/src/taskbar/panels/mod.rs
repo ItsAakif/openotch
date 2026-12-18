@@ -71,7 +71,12 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
     if kind == FlyoutKind::Start {
         state.start_page = StartPage::Home;
+        state.reset_search_for_start();
         state.load_panel_search();
+        if !state.search_text.trim().is_empty() {
+            let text = state.search_text.clone();
+            state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
+        }
     }
     if kind == FlyoutKind::QuickSettings {
         state.quick_page = super::QuickPage::Root;

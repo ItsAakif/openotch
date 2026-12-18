@@ -92,7 +92,7 @@ fn material_panel_sizes_match_the_spec() {
 
     let rt = runtime(super::material_panel(FlyoutKind::Spotlight, "zzz"));
     let panel = element(&rt, "island-panel-search");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 196.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 280.0));
 
     let state = right_panel(FlyoutKind::QuickSettings);
     let control = state.tokens().panel();

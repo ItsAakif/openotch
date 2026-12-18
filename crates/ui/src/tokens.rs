@@ -3827,6 +3827,57 @@ pub const TRAY_OVERFLOW_EMPTY_HEIGHT: f32 = 96.0;
 /// Tray-overflow monogram plate type: 22 / 600.
 pub const TRAY_OVERFLOW_MONOGRAM_TEXT: TextStyle = TextStyle::new(TRAY_OVERFLOW_GLYPH, 600.0);
 
+// ---------------------------------------------------------------------------
+// Unified search results and action pane (F8)
+// ---------------------------------------------------------------------------
+
+/// Action-pane column width from the functional-round spec: 196 pt.
+pub const SEARCH_ACTIONS_WIDTH: f32 = 196.0;
+/// One result hit row height from the spec: 44 pt.
+pub const SEARCH_RESULT_ROW: f32 = 44.0;
+/// One section header height from the spec: 28 pt.
+pub const SEARCH_SECTION_HEADER: f32 = 28.0;
+/// One action row height from the spec: 36 pt.
+pub const SEARCH_ACTION_ROW: f32 = 36.0;
+/// Footer hint strip height from the spec: 32 pt.
+pub const SEARCH_FOOTER: f32 = 32.0;
+/// Panels narrower than this switch the action pane to a toggled pane.
+pub const SEARCH_TOGGLE_WIDTH: f32 = 480.0;
+/// Hairline divider width between results and the action pane.
+pub const SEARCH_DIVIDER_WIDTH: f32 = 1.0;
+/// Gap between the results column, divider and action pane.
+pub const SEARCH_PANE_GAP: f32 = 12.0;
+/// Gap between rows and section headers in the result list.
+pub const SEARCH_ROW_GAP: f32 = 4.0;
+/// Horizontal padding inside one result row and action row.
+pub const SEARCH_ROW_PADDING: f32 = 8.0;
+/// Gap between a search hit's icon and its title column.
+pub const SEARCH_ICON_GAP: f32 = 8.0;
+/// Gap between the kind label and the metadata line in the action pane.
+pub const SEARCH_META_GAP: f32 = 2.0;
+/// Disabled action-reason type: 11 / 14 at medium weight.
+pub const SEARCH_ACTION_REASON_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0);
+/// Gap between action rows.
+pub const SEARCH_ACTION_GAP: f32 = 0.0;
+/// Vertical padding of the action pane; the header and list fill the room.
+pub const SEARCH_PANE_PADDING_Y: f32 = 0.0;
+/// Leading glyph in a result hit row: 18 pt.
+pub const SEARCH_HIT_ICON: f32 = 18.0;
+/// Selected-hit artwork in the action pane: 28 pt.
+pub const SEARCH_ACTION_ART: f32 = 28.0;
+/// Action-row glyph size: 16 pt.
+pub const SEARCH_ACTION_ICON: f32 = 16.0;
+/// Gap between footer hint groups.
+pub const SEARCH_HINT_GAP: f32 = 12.0;
+/// Gap inside one footer hint key/label pair.
+pub const SEARCH_HINT_PAIR_GAP: f32 = 4.0;
+/// Loading/empty/unavailable block minimum height: 96 pt.
+pub const SEARCH_EMPTY_HEIGHT: f32 = 96.0;
+/// Action-pane header block height (artwork plus title, kind and meta): 52 pt.
+pub const SEARCH_ACTION_HEADER: f32 = 52.0;
+/// Notice line height inside the search surface: 28 pt.
+pub const SEARCH_NOTICE_ROW: f32 = 28.0;
+
 /// Nthing state spring: 120 ms, no bounce.
 pub const NOTHING_MOTION: Spring = Spring::new(0.12, 0.0);
 

@@ -10,7 +10,7 @@ use openotch_platform::recent::{
 use openotch_platform::taskbar::{AppId, CatalogCommand, CatalogEvent, CatalogLauncher, IconImage};
 use openotch_ui::rune::Tx;
 
-use super::model::{AppHit, BarApps, BarCatalog, BarRecent, NEW_APP_WINDOW_SECS, is_new_app};
+use super::model::{BarApps, BarCatalog, BarRecent, NEW_APP_WINDOW_SECS, is_new_app};
 use super::{BarState, State, poll};
 
 fn base_state() -> BarState {
@@ -272,42 +272,34 @@ fn recent_fixture_applies_and_uploads_only_eight_icons() {
 }
 
 #[test]
-fn search_all_lists_running_matches_then_catalog_only_matches() {
+fn search_queries_use_start_scope_and_increasing_request_ids() {
     let mut state = base_state();
-    state.catalog = BarCatalog::fixture();
-    let empty: Vec<AppHit> = state
-        .apps
-        .search("")
-        .into_iter()
-        .map(AppHit::Running)
-        .collect();
-    assert_eq!(state.search_all("   "), empty);
-
-    let calc = state.search_all("calc");
-    assert_eq!(calc, vec![AppHit::Running(2)]);
+    let (tx, rx) = mpsc::channel();
+    state.search_tx = Some(tx);
     assert!(
-        state.catalog.search("calc").iter().any(|&index| state
-            .catalog
-            .entry(index)
-            .is_some_and(|entry| entry.id == state.apps.snapshot.apps[2].id)),
-        "the fixture's running Calculator matches the catalog id and is excluded"
+        state.apply_search_event(crate::search::SearchUiEvent::EditQuery(String::from(
+            "note"
+        )))
     );
-
-    let notes = state.search_all("note");
-    let running = state
-        .apps
-        .search("note")
-        .into_iter()
-        .map(AppHit::Running)
-        .collect::<Vec<_>>();
-    assert!(!running.is_empty());
-    assert_eq!(&notes[..running.len()], &running[..]);
-    let catalog_only: Vec<AppHit> = notes[running.len()..].to_vec();
-    assert_eq!(
-        catalog_only,
-        vec![AppHit::Catalog(15)],
-        "the aligned Notepad id dedupes; only Sticky Notes remains catalog-only"
+    let first = match rx.try_recv() {
+        Ok(openotch_platform::search::SearchCommand::Query(query)) => query,
+        other => panic!("expected a query, got {other:?}"),
+    };
+    assert_eq!(first.scope, openotch_platform::search::SearchScope::Start);
+    assert_eq!(first.text, "note");
+    assert_eq!(first.request.0, 1);
+    assert!(
+        state.apply_search_event(crate::search::SearchUiEvent::EditQuery(String::from(
+            "notes"
+        )))
     );
+    let second = match rx.try_recv() {
+        Ok(openotch_platform::search::SearchCommand::Query(query)) => query,
+        other => panic!("expected a second query, got {other:?}"),
+    };
+    assert_eq!(second.request.0, 2);
+    assert_eq!(second.scope, openotch_platform::search::SearchScope::Start);
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]

@@ -612,7 +612,10 @@ fn open_search(state: &mut BarState, anchor: Rect) {
     state.start_focus = None;
     state.close_power_menu();
     state.close_account_menu();
+    state.reset_search_for_start();
     state.load_panel_search();
+    let text = state.search_text.clone();
+    state.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
 }
 
 /// The host a panel anchors to for the open flyout kind.

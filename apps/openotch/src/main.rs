@@ -15,6 +15,7 @@
 mod bar_set;
 mod bar_workers;
 mod focus_bridge;
+mod search_host;
 mod shell_integration;
 
 use std::sync::mpsc::{self, Sender, SyncSender};
@@ -336,6 +337,7 @@ impl LiveTaskbarWriter {
         accent: Color,
         settings: &Settings,
         settings_writer: SettingsWriter,
+        clipboard_tx: Option<Sender<clipboard::ClipboardWrite>>,
     ) -> Self {
         let prefs = Arc::new(Mutex::new(BarPrefs {
             resolved: settings.resolved_bar_theme(),
@@ -356,7 +358,12 @@ impl LiveTaskbarWriter {
             material_secondary: settings.material_secondary,
         }));
         let pins_sink: PinsSink = Arc::new(move |pins: &[String]| settings_writer.set_pins(pins));
-        let mut bars = LiveBarSet::live(app, settings.taskbar_pins.clone(), Some(pins_sink));
+        let mut bars = LiveBarSet::live(
+            app,
+            settings.taskbar_pins.clone(),
+            Some(pins_sink),
+            clipboard_tx,
+        );
         bars.set_preferred(preferred);
         bars.set_follow_pointer(follow_pointer);
         bars.set_all_displays(settings.taskbar_all_displays, &displays, *lock(&prefs));
@@ -1386,8 +1393,9 @@ fn live_window(
         }
     };
     // The settings window's Advanced page uses the same live copy worker for
-    // its diagnostics block; headless runs keep both handles at `None`.
+    // its diagnostics block; the bar search Copy path action shares it too.
     let settings_copy_tx = clipboard_copy_tx.clone();
+    let bar_copy_tx = clipboard_copy_tx.clone();
     // Live-only running-app worker. Headless runs never start it, so snapshots
     // stay deterministic and no test enumerates the real desktop.
     let apps_service = match taskbar::spawn() {
@@ -1497,6 +1505,7 @@ fn live_window(
         accent_color,
         &settings,
         settings_writer,
+        bar_copy_tx,
     ));
     // Hot-plug and primary changes arrive on the UI thread with the updated
     // list; the writer reconciles surfaces without a per-frame query.

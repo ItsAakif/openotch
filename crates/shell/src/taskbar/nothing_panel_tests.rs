@@ -8,6 +8,9 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::notifications::{NotificationAccess, NotificationCommand};
 use openotch_platform::power::PowerAction;
 use openotch_platform::radios::RadioCommand;
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchScope, fixture_snapshot,
+};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{PanelTokens, StartPlanKind, Theme};
@@ -275,17 +278,22 @@ fn nothing_search_empty_copy_and_all_apps_header_use_nothing_tokens() {
     rt.frame(0.0);
     press(&mut rt, "bar-search");
     assert!(has_text(&rt, "SEARCH"));
-    assert!(has_text(&rt, "Every open app"));
+    assert!(has_text(&rt, "Type to search apps, settings and files"));
 
     let mut state = nothing_state(720.0, 540.0);
     state.catalog = super::model::BarCatalog::fixture();
     state.set_search_text("zzz");
+    state.search = crate::search::SearchUiState::fixture(
+        "zzz",
+        fixture_snapshot(SearchScope::Start, "zzz", SEARCH_NOW),
+    );
     let mut rt = runtime(state);
     rt.frame(0.0);
     press(&mut rt, "bar-search");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Spotlight));
     assert!(has_text(&rt, "SEARCH"));
-    assert!(has_text(&rt, "No apps match \"zzz\""));
+    assert!(has_text(&rt, "No results for \"zzz\""));
+    assert!(rt.find("search-empty").is_some());
 
     let mut state = nothing_state(720.0, 540.0);
     state.catalog = super::model::BarCatalog::fixture();

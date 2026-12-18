@@ -13,10 +13,14 @@
 
 use std::sync::mpsc::{Sender, SyncSender, TrySendError};
 
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::recent::{RecentCommand, RecentEvent};
+use openotch_platform::search::{
+    SearchActionCommand, SearchActionEvent, SearchCommand, SearchScope, SearchSnapshot,
+};
 use openotch_platform::taskbar::{AppId, AppsCommand, CatalogCommand, CatalogEvent};
 use openotch_ui::rune::{Color, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
@@ -248,6 +252,14 @@ pub struct BarState {
     /// Forwards focus lease commands to the live focus worker; `None` in
     /// tests, headless scenes and runs without a focus worker.
     pub focus_tx: Option<Sender<FocusCommand>>,
+    /// Shared Start/HyperSearch result state and action pane.
+    pub search: crate::search::SearchUiState,
+    /// Forwards queries to the unified search worker; `None` in tests/headless.
+    pub search_tx: Option<Sender<SearchCommand>>,
+    /// Forwards validated actions to the search action worker.
+    pub search_action_tx: Option<SyncSender<SearchActionCommand>>,
+    /// Forwards copied paths to the existing clipboard copy worker.
+    pub clipboard_tx: Option<Sender<ClipboardWrite>>,
     /// The stable focus-lease owner id for this overlay surface.
     pub overlay_id: OverlayFocusId,
     /// The open right-click menu's press point, if any.
@@ -361,6 +373,10 @@ impl Default for BarState {
             pins_tx: None,
             shell_tx: None,
             focus_tx: None,
+            search: crate::search::SearchUiState::default(),
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
             overlay_id: OverlayFocusId(0),
             menu: None,
             flyout: FlyoutState::None,
@@ -444,6 +460,118 @@ impl BarState {
         ThemeTokens::for_accent(self.theme, self.accent, false)
     }
 
+    /// Apply one pure search event and execute its typed effects.
+    ///
+    /// Returns whether visible state changed. Effects are sent through the
+    /// injected search, action, pins, clipboard and shell channels; a missing
+    /// channel becomes an honest notice instead of fabricated fallback hits.
+    pub fn apply_search_event(&mut self, event: crate::search::SearchUiEvent) -> bool {
+        use crate::search::SearchUiEffects;
+        let (next, effects) = crate::search::state::step(self.search.clone(), event);
+        let mut changed = next != self.search;
+        self.search = next;
+        for effect in effects {
+            match effect {
+                SearchUiEffects::SendQuery(query) => {
+                    if let Some(tx) = &self.search_tx {
+                        if tx.send(SearchCommand::Query(query)).is_err() {
+                            self.search.set_unavailable("The search worker has stopped");
+                            changed = true;
+                        }
+                    } else {
+                        self.search
+                            .set_unavailable("Search is unavailable in this run");
+                        changed = true;
+                    }
+                }
+                SearchUiEffects::ExecuteAction { request, .. } => {
+                    if let Some(tx) = &self.search_action_tx {
+                        if tx.try_send(SearchActionCommand::Execute(request)).is_err() {
+                            self.search.notice =
+                                Some(String::from("The search action worker is unavailable"));
+                            changed = true;
+                        }
+                    } else {
+                        self.search.notice =
+                            Some(String::from("Search actions are unavailable in this run"));
+                        changed = true;
+                    }
+                }
+                SearchUiEffects::PinToDock { app_id, pinned } => {
+                    if self.apps.is_pinned(&app_id) != pinned {
+                        self.toggle_pin(&app_id);
+                    }
+                    self.search.set_pinned_app(&app_id, pinned);
+                    if let Some(tx) = &self.search_tx {
+                        let ids: Vec<AppId> =
+                            self.apps.pin_ids().into_iter().map(AppId::new).collect();
+                        let _ = tx.send(SearchCommand::SetPinnedApps(ids));
+                    }
+                    changed = true;
+                }
+                SearchUiEffects::CopyPath(path) => {
+                    let notice = match &self.clipboard_tx {
+                        Some(tx) if tx.send(ClipboardWrite::Text(path)).is_ok() => {
+                            String::from("Path copied")
+                        }
+                        Some(_) => String::from("The clipboard worker has stopped"),
+                        None => String::from("Copy path is unavailable in this run"),
+                    };
+                    self.search.notice = Some(notice);
+                    changed = true;
+                }
+                SearchUiEffects::OpenSettings { .. } => {
+                    view::request_shell(self, ShellAction::OpenSettings);
+                    changed = true;
+                }
+                SearchUiEffects::Select(_) => {}
+                SearchUiEffects::CloseSurface => {
+                    if self.flyout.is_open() {
+                        self.flyout.close();
+                        changed = true;
+                    }
+                    if self.start_focus.take().is_some() {
+                        changed = true;
+                    }
+                    self.close_power_menu();
+                    self.close_account_menu();
+                }
+            }
+        }
+        changed
+    }
+
+    /// Apply one search worker snapshot through the late-snapshot guard.
+    pub fn apply_search_snapshot(&mut self, snapshot: SearchSnapshot) -> bool {
+        self.apply_search_event(crate::search::SearchUiEvent::Snapshot(snapshot))
+    }
+
+    /// Show the honest unavailable search state with no fallback hits.
+    pub fn apply_search_unavailable(&mut self, reason: impl Into<String>) -> bool {
+        self.apply_search_event(crate::search::SearchUiEvent::ServiceUnavailable(
+            reason.into(),
+        ))
+    }
+
+    /// Apply one search action worker event to the owning surface.
+    pub fn apply_search_action_event(&mut self, event: SearchActionEvent) -> bool {
+        self.apply_search_event(crate::search::state::action_event(event))
+    }
+
+    /// Reset the shared search surface for Start search (scope `Start`).
+    pub fn reset_search_for_start(&mut self) {
+        self.search.reset_for_scope(SearchScope::Start);
+    }
+
+    /// Mirror persisted pins into the search state and corpus.
+    pub fn sync_search_pins(&mut self, pins: &[String]) {
+        let ids: Vec<AppId> = pins.iter().cloned().map(AppId::new).collect();
+        self.search.set_pinned_ids(&ids);
+        if let Some(tx) = &self.search_tx {
+            let _ = tx.send(SearchCommand::SetPinnedApps(ids));
+        }
+    }
+
     /// Toggle one app's pin on the dock and persist the new list.
     ///
     /// Returns the new pinned state. The local flag always flips immediately.
@@ -462,39 +590,6 @@ impl BarState {
             self.notice = Some(String::from("Pinned apps could not be saved"));
         }
         pinned
-    }
-
-    /// Search the running roster and the installed catalog together.
-    ///
-    /// An empty query returns the running roster in dock order only. A typed
-    /// query returns matching running apps in dock order first, then catalog
-    /// entries whose name matches and whose id is not already in the running
-    /// roster, in A-Z order.
-    #[must_use]
-    pub fn search_all(&self, query: &str) -> Vec<AppHit> {
-        if query.trim().is_empty() {
-            return self
-                .apps
-                .search("")
-                .into_iter()
-                .map(AppHit::Running)
-                .collect();
-        }
-        let mut hits: Vec<AppHit> = self
-            .apps
-            .search(query)
-            .into_iter()
-            .map(AppHit::Running)
-            .collect();
-        let running_ids: Vec<&AppId> = self.apps.snapshot.apps.iter().map(|app| &app.id).collect();
-        for index in self.catalog.search(query) {
-            if let Some(entry) = self.catalog.entry(index)
-                && !running_ids.contains(&&entry.id)
-            {
-                hits.push(AppHit::Catalog(index));
-            }
-        }
-        hits
     }
 
     /// Ask the catalog worker to launch one installed app.
@@ -649,6 +744,7 @@ impl BarState {
         self.search_edit.clear();
         self.panel_search_edit.clear();
         self.start_focus = None;
+        self.search.clear_for_close();
     }
 
     /// Mirror the field's current text into the query the panels filter on.

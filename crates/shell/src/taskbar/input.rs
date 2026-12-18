@@ -8,6 +8,8 @@
 
 use openotch_ui::rune::{Key, KeyEvent, Tx};
 
+use crate::search::{SearchKey, SearchPane, map_key};
+
 use super::account_menu::{self, AccountMenuEvent, AccountMenuState};
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::power_menu::{self, PowerMenuEvent, PowerMenuState};
@@ -107,6 +109,9 @@ pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
 /// and text handling with the focused field or control.
 pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape {
+        if search_action_pane_key(state, event, tx) {
+            return true;
+        }
         if account_menu::key(state, &event.key) {
             return true;
         }
@@ -165,6 +170,46 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool 
     }
     dismiss_transient(state, DismissReason::Action);
     true
+}
+
+/// Whether the search surface is open (Start or standalone Search panel).
+fn search_surface_open(state: &BarState) -> bool {
+    matches!(
+        state.flyout.kind(),
+        Some(FlyoutKind::Start | FlyoutKind::Spotlight)
+    )
+}
+
+/// Whether a key belongs to the action pane while it owns focus.
+fn is_action_pane_key(key: &Key) -> bool {
+    matches!(key, Key::Up | Key::Down | Key::Enter | Key::Tab)
+        || matches!(key, Key::Text(text) if text == " ")
+}
+
+/// Route keys to the shared search state while the action pane owns focus.
+fn search_action_pane_key(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.search.pane != SearchPane::Actions || !search_surface_open(state) {
+        return false;
+    }
+    if !is_action_pane_key(&event.key) {
+        return false;
+    }
+    search_key(state, event, tx)
+}
+
+/// Handle one search-pane key through the shared pure state machine.
+pub(super) fn search_key(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    match map_key(event, state.search.pane) {
+        SearchKey::Event(event) => {
+            state.apply_search_event(event);
+            if let Some(key) = crate::search::selected_scroll_key(state) {
+                tx.scroll_into_view(key);
+            }
+            true
+        }
+        SearchKey::Consumed => true,
+        SearchKey::Ignore => false,
+    }
 }
 
 /// Move or confirm inside the open power menu.

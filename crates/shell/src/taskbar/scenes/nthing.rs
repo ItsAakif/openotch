@@ -28,6 +28,8 @@ pub(super) enum NthingScene {
     StartAccount,
     Search,
     SearchEmpty,
+    SearchActions,
+    SearchUnavailable,
     Control,
     ControlMedia,
     ControlMixed,
@@ -120,13 +122,25 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         }
         NthingScene::Search => {
             state.catalog = BarCatalog::fixture();
-            state.set_search_text("note");
-            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, anchor(layout.search));
+            super::seed_search(state, "note");
+            super::select_file_hit(state);
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
         }
         NthingScene::SearchEmpty => {
             state.catalog = BarCatalog::fixture();
-            state.set_search_text("zzz");
-            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, anchor(layout.search));
+            super::seed_search(state, "zzz");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::SearchActions => {
+            state.catalog = BarCatalog::fixture();
+            super::seed_search(state, "co");
+            state.search.pane = crate::search::SearchPane::Actions;
+            state.search.action_focus = Some(openotch_platform::search::SearchActionKind::Open);
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::SearchUnavailable => {
+            super::seed_search_unavailable(state, "note", "The search worker could not start");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
         }
         NthingScene::Control => {
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, anchor(layout.wifi));

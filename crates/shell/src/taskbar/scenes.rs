@@ -176,6 +176,12 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-search-empty", |state| {
                 islands_scene(state, IslandsScene::SearchEmpty, Theme::Ios)
             }),
+            ("taskbar-islands-search-actions", |state| {
+                islands_scene(state, IslandsScene::SearchActions, Theme::Ios)
+            }),
+            ("taskbar-islands-search-unavailable", |state| {
+                islands_scene(state, IslandsScene::SearchUnavailable, Theme::Ios)
+            }),
             ("taskbar-islands-power-menu", |state| {
                 islands_scene(state, IslandsScene::PowerMenu, Theme::Ios)
             }),
@@ -290,6 +296,14 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-material-islands-search-empty",
                 material::search_empty,
             ),
+            (
+                "taskbar-material-islands-search-actions",
+                material::search_actions,
+            ),
+            (
+                "taskbar-material-islands-search-unavailable",
+                material::search_unavailable,
+            ),
             ("taskbar-material-islands-power-menu", material::power_menu),
             (
                 "taskbar-material-islands-control-media",
@@ -350,6 +364,11 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-haze-islands-start-account", haze::start_account),
             ("taskbar-haze-islands-search", haze::search),
             ("taskbar-haze-islands-search-empty", haze::search_empty),
+            ("taskbar-haze-islands-search-actions", haze::search_actions),
+            (
+                "taskbar-haze-islands-search-unavailable",
+                haze::search_unavailable,
+            ),
             ("taskbar-haze-islands-power-menu", haze::power_menu),
             ("taskbar-haze-islands-menu", haze::menu),
             ("taskbar-haze-islands-preview", haze::preview),
@@ -430,6 +449,12 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-search-empty", |state| {
                 nthing_scene(state, NthingScene::SearchEmpty)
             }),
+            ("taskbar-nothing-search-actions", |state| {
+                nthing_scene(state, NthingScene::SearchActions)
+            }),
+            ("taskbar-nothing-search-unavailable", |state| {
+                nthing_scene(state, NthingScene::SearchUnavailable)
+            }),
             ("taskbar-nothing-control", |state| {
                 nthing_scene(state, NthingScene::Control)
             }),
@@ -505,6 +530,8 @@ enum IslandsScene {
     StartAccount,
     Search,
     SearchEmpty,
+    SearchActions,
+    SearchUnavailable,
     PowerMenu,
     Control,
     ControlMedia,
@@ -595,16 +622,26 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             };
         }
         IslandsScene::Search => {
-            if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
-                state.catalog = BarCatalog::fixture();
-            }
-            state.set_search_text("note");
-            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+            state.catalog = BarCatalog::fixture();
+            seed_search(state, "note");
+            select_file_hit(state);
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::SearchEmpty => {
             state.catalog = BarCatalog::fixture();
-            state.set_search_text("zzz");
-            state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+            seed_search(state, "zzz");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::SearchActions => {
+            state.catalog = BarCatalog::fixture();
+            seed_search(state, "co");
+            state.search.pane = crate::search::SearchPane::Actions;
+            state.search.action_focus = Some(openotch_platform::search::SearchActionKind::Open);
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::SearchUnavailable => {
+            seed_search_unavailable(state, "note", "The search worker could not start");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::PowerMenu => {
             state.catalog = BarCatalog::fixture();
@@ -801,7 +838,47 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.wifi_focus = None;
     state.bluetooth_focus = None;
     state.tray_overflow = TrayOverflowUi::default();
+    state.search = crate::search::SearchUiState::default();
+    state.search_tx = None;
+    state.search_action_tx = None;
+    state.clipboard_tx = None;
     state.set_search_text("");
+}
+
+/// Seed the shared search surface from the deterministic engine fixture.
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = openotch_platform::search::fixture_snapshot(
+        openotch_platform::search::SearchScope::Start,
+        query,
+        openotch_platform::search::FIXTURE_NOW_UNIX_SECS,
+    );
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::fixture(query, snapshot);
+}
+
+/// Prefer a file hit for the existing search scene's action pane.
+fn select_file_hit(state: &mut BarState) {
+    let selected = state
+        .search
+        .hits()
+        .find(|hit| {
+            matches!(
+                hit.kind,
+                openotch_platform::search::HitKind::File
+                    | openotch_platform::search::HitKind::Folder
+            )
+        })
+        .map(|hit| hit.id.clone());
+    if let Some(id) = selected {
+        state.search.selected = Some(id);
+    }
+}
+
+/// Seed an honest unavailable search state with no fallback hits.
+fn seed_search_unavailable(state: &mut BarState, query: &str, reason: &str) {
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::unavailable(reason);
+    state.search.query = query.to_owned();
 }
 
 /// A detached notification command sender for static centre scenes.
@@ -1053,6 +1130,8 @@ mod tests {
             "taskbar-material-islands-start-focus",
             "taskbar-material-islands-start-account",
             "taskbar-material-islands-search-empty",
+            "taskbar-material-islands-search-actions",
+            "taskbar-material-islands-search-unavailable",
             "taskbar-material-islands-power-menu",
             "taskbar-material-islands-control-media",
             "taskbar-material-islands-control-mixed",
@@ -1069,8 +1148,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            83,
-            "the island spec carries the 29 iOS, 27 Material and 27 Haze scenes"
+            89,
+            "the island spec carries the 33 iOS, 29 Material and 29 Haze scenes"
         );
     }
 
@@ -1182,8 +1261,20 @@ mod tests {
         let search = build("taskbar-islands-search");
         assert_eq!(search.search_text, "note");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);
+        assert!(matches!(search.flyout, FlyoutState::Start { .. }));
+        assert_eq!(search.search.hit_count(), 2);
+        assert!(search.search.selected.is_some());
         let empty = build("taskbar-islands-search-empty");
         assert_eq!(empty.search_text, "zzz");
+        assert_eq!(empty.search.hit_count(), 0);
+        let actions = build("taskbar-islands-search-actions");
+        assert!(actions.catalog.snapshot.entries.len() == 20);
+        assert_eq!(actions.search.pane, crate::search::SearchPane::Actions);
+        assert!(actions.search.hit_count() > 0);
+        assert!(actions.search.selected_hit().is_some());
+        let unavailable = build("taskbar-islands-search-unavailable");
+        assert!(unavailable.search.phase.is_unavailable());
+        assert!(unavailable.search.snapshot.is_none());
         let power = build("taskbar-islands-power-menu");
         assert!(matches!(power.flyout, FlyoutState::Start { .. }));
         assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));
@@ -1458,6 +1549,8 @@ mod tests {
                 "taskbar-nothing-start-account",
                 "taskbar-nothing-search",
                 "taskbar-nothing-search-empty",
+                "taskbar-nothing-search-actions",
+                "taskbar-nothing-search-unavailable",
                 "taskbar-nothing-control",
                 "taskbar-nothing-control-media",
                 "taskbar-nothing-control-mixed",
@@ -1558,9 +1651,16 @@ mod tests {
         let search = build("taskbar-nothing-search");
         assert_eq!(search.search_text, "note");
         assert_eq!(search.catalog.snapshot.entries.len(), 20);
-        assert!(matches!(search.flyout, FlyoutState::Spotlight { .. }));
+        assert!(matches!(search.flyout, FlyoutState::Start { .. }));
+        assert!(search.search.hit_count() > 0);
         let empty = build("taskbar-nothing-search-empty");
         assert_eq!(empty.search_text, "zzz");
+        assert_eq!(empty.search.hit_count(), 0);
+        let actions = build("taskbar-nothing-search-actions");
+        assert_eq!(actions.search.pane, crate::search::SearchPane::Actions);
+        assert!(actions.search.hit_count() > 0);
+        let unavailable = build("taskbar-nothing-search-unavailable");
+        assert!(unavailable.search.phase.is_unavailable());
         let power = build("taskbar-nothing-power-menu");
         assert!(matches!(power.flyout, FlyoutState::Start { .. }));
         assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));

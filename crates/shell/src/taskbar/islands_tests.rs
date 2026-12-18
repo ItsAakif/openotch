@@ -6,6 +6,9 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::media::MediaCommand;
 use openotch_platform::radios::RadioCommand;
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchScope, fixture_snapshot,
+};
 use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{IslandTokens, Theme};
@@ -15,13 +18,19 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::Rect;
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
-use super::{AppHit, BarState, StartFocus, StartPage, State};
+use super::{BarState, StartPage, State};
 
 mod haze;
 mod material_surfaces;
 
 /// A deterministic three-island state wide enough for the whole fixture.
 const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
+
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = fixture_snapshot(SearchScope::Start, query, SEARCH_NOW);
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::fixture(query, snapshot);
+}
 
 /// A deterministic three-island state at a two-monitor-safe width.
 fn islands() -> BarState {
@@ -65,7 +74,7 @@ fn room_for(state: &BarState, anchor: Rect) -> PanelRoom {
 fn open_flyout(mut state: BarState, kind: FlyoutKind, bar_height: f32) -> (BarState, Rect) {
     state.bar_height = bar_height;
     if kind == FlyoutKind::Spotlight {
-        state.set_search_text("note");
+        seed_search(&mut state, "note");
     }
     if kind == FlyoutKind::Overflow {
         state.apps = BarApps::fixture_overflow();
@@ -232,26 +241,25 @@ fn middle_apps_are_pinned_first_and_a_press_activates_once() {
 }
 
 #[test]
-fn the_search_panel_filters_the_roster() {
+fn the_search_panel_renders_shared_engine_sections() {
     let mut state = islands();
-    state.search_text = String::from("note");
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "note");
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
     let rt = runtime(state);
     assert_eq!(element(&rt, "island-panel-search").role, "dialog");
     assert!(
-        element(&rt, "search-result-1")
+        element(&rt, "search-result-0")
             .label
             .as_deref()
             .unwrap_or_default()
-            .contains("Notepad")
+            .contains("Aurora Notes")
     );
-    assert!(
-        rt.elements()
-            .iter()
-            .all(|element| element.key.as_deref() != Some("search-result-2")),
-        "the query hides every app whose name does not match"
-    );
+    assert!(rt.find("search-result-0").is_some());
+    assert!(element(&rt, "search-section-apps").key.is_some());
+    assert_eq!(element(&rt, "search-results").role, "listbox");
+    assert!(rt.find("search-footer-hints").is_some());
 }
 
 #[test]
@@ -954,11 +962,11 @@ fn reduced_motion_anchors_the_preview_on_the_resting_slot() {
 }
 
 #[test]
-fn start_lists_every_app_and_keeps_a_keyboard_cursor() {
+fn start_search_enter_runs_the_selected_primary_action_once() {
     let mut state = islands();
     let (tx, rx) = mpsc::sync_channel(4);
-    state.apps_tx = Some(tx);
-    state.set_search_text("note");
+    state.search_action_tx = Some(tx);
+    seed_search(&mut state, "note");
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
     let mut rt = runtime(state);
@@ -966,28 +974,25 @@ fn start_lists_every_app_and_keeps_a_keyboard_cursor() {
     rt.frame(0.0);
     assert!(element(&rt, "start-search-field").focused);
     rt.key(KeyEvent {
-        key: Key::Down,
-        mods: Mods::default(),
-    });
-    rt.frame(0.0);
-    assert_eq!(
-        rt.state.start_focus,
-        Some(StartFocus::Hit(AppHit::Running(1))),
-        "Down puts the cursor on the Notepad result"
-    );
-    rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
     });
     rt.frame(0.0);
     match rx.try_recv() {
-        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
-        other => panic!("expected the focused app to launch, got {other:?}"),
+        Ok(SearchActionCommand::Execute(request)) => {
+            assert_eq!(
+                request.action,
+                openotch_platform::search::SearchAction::Open
+            );
+            assert_eq!(request.id.0, 1);
+        }
+        other => panic!("expected one Open action request, got {other:?}"),
     }
     assert!(
         rx.try_recv().is_err(),
-        "Enter must launch once, not once from the input key and again from submit"
+        "Enter must run once, not once from the input key and again from submit"
     );
+    assert!(!rt.state.flyout.is_open());
 }
 
 #[test]
@@ -1507,7 +1512,11 @@ fn material_layout_bands_never_overlap() {
 /// A Material island state with an open Start or Search panel.
 fn material_panel(kind: FlyoutKind, query: &str) -> BarState {
     let mut state = material_islands();
-    state.set_search_text(query);
+    if query.trim().is_empty() {
+        state.set_search_text(query);
+    } else {
+        seed_search(&mut state, query);
+    }
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(kind, frame.left);
     state
@@ -1842,15 +1851,15 @@ fn material_search_panel_is_content_high_and_quotes_a_miss() {
         "the Material Search panel is 360 wide"
     );
     assert_eq!(
-        panel.rect[3], 196.0,
-        "one empty row is padding, header, field and one row"
+        panel.rect[3], 280.0,
+        "an empty result block is padding, header, field, body and footer hints"
     );
     assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
     assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
     assert!(
         rt.elements()
             .iter()
-            .any(|element| element.text.as_deref() == Some("No apps match \"zzz\"")),
+            .any(|element| element.text.as_deref() == Some("No results for \"zzz\"")),
         "the Material no-match line quotes the typed query"
     );
     let field = element(&rt, "search-field-row");
@@ -1864,15 +1873,21 @@ fn material_search_height_is_content_driven() {
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 196.0,
-        "one result is padding, header, field and one row"
+        panel.rect[3], 348.0,
+        "two sections and footer hints drive the Material Search height"
     );
     let state = material_panel(FlyoutKind::Spotlight, "");
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 446.0,
-        "an empty query lists the six open apps up to the room"
+        panel.rect[3], 280.0,
+        "an empty query waits on the unified service without fabricated rows"
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref()
+                == Some("Type to search apps, settings and files"))
     );
 }
 
@@ -1921,15 +1936,16 @@ fn material_start_fills_the_room_with_pinned_and_recent_rows() {
 }
 
 #[test]
-fn material_search_rows_are_48_with_a_24_icon() {
+fn material_search_rows_are_44_with_18_pt_icons() {
     let state = material_panel(FlyoutKind::Spotlight, "note");
     let panel = state.tokens().panel();
     let rt = runtime(state);
-    let row = element(&rt, "search-result-1");
-    assert_eq!(row.rect[3], 48.0, "a Material result row is 48 high");
+    let row = element(&rt, "search-result-0");
+    assert_eq!(row.rect[3], 44.0, "the shared result row is 44 high");
     assert_eq!(row.radius, tokens::M3E_ROW_RADIUS);
-    assert_eq!(panel.recent_icon, tokens::M3E_ICON);
-    assert_eq!(panel.recent_icon, 24.0);
+    assert_eq!(panel.search.result_row, tokens::SEARCH_RESULT_ROW);
+    assert_eq!(panel.search.hit_icon, tokens::SEARCH_HIT_ICON);
+    assert_eq!(panel.search.pane_width, tokens::SEARCH_ACTIONS_WIDTH);
 }
 
 #[test]

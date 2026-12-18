@@ -11,6 +11,7 @@ pub mod config;
 pub mod media;
 pub mod notch;
 pub mod panel;
+pub mod search;
 pub mod settings_window;
 pub mod system;
 pub mod taskbar;

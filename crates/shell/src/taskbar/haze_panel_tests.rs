@@ -6,6 +6,9 @@ use std::sync::mpsc;
 
 use openotch_platform::notifications::{NotificationAccess, NotificationCommand};
 use openotch_platform::power::PowerAction;
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchScope, fixture_snapshot,
+};
 use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{CentreLayout, PanelTokens, StartPlanKind, Theme};
 use openotch_ui::tokens;
@@ -111,6 +114,12 @@ fn open_start(state: &mut BarState) {
 fn open_spotlight(state: &mut BarState) {
     let frame = super::islands::frame(state);
     state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
+}
+
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = fixture_snapshot(SearchScope::Start, query, SEARCH_NOW);
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::fixture(query, snapshot);
 }
 
 fn open_control(state: &mut BarState) {
@@ -325,13 +334,13 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.catalog = BarCatalog::fixture();
-    state.set_search_text("note");
+    seed_search(&mut state, "note");
     open_spotlight(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     let frame = super::islands::frame(&rt.state);
     assert_eq!(panel.rect[2], 420.0);
-    assert_eq!(panel.rect[3], 214.0);
+    assert_eq!(panel.rect[3], 332.0);
     assert!((panel.rect[0] - (frame.left.x + 54.0)).abs() <= 0.6);
     assert!((panel_bottom(panel.rect) - (frame.left.y - 8.0)).abs() <= 0.6);
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
@@ -343,30 +352,30 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
     );
     assert!(
         has_text(&rt, "2 results"),
-        "the catalog Sticky Notes counts"
+        "the engine fixture counts both sections"
     );
     let rows = keyed(&rt, "search-result-");
     assert_eq!(rows.len(), 2);
     for row in &rows {
-        assert_eq!(row.rect[3], 40.0);
+        assert_eq!(row.rect[3], 44.0);
     }
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.catalog = BarCatalog::fixture();
-    state.set_search_text("zzz");
+    seed_search(&mut state, "zzz");
     open_spotlight(&mut state);
     let rt = runtime(state);
     assert!(has_text(&rt, "No results"));
-    assert!(has_text(&rt, "No apps match \"zzz\""));
-    assert_eq!(element(&rt, "island-panel-search").rect[3], 196.0);
+    assert!(has_text(&rt, "No results for \"zzz\""));
+    assert_eq!(element(&rt, "island-panel-search").rect[3], 264.0);
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.apps = BarApps::default();
     state.catalog = BarCatalog::default();
     open_spotlight(&mut state);
     let rt = runtime(state);
-    assert!(has_text(&rt, "Every open app"));
-    assert!(has_text(&rt, "No apps are open on this display"));
+    assert!(has_text(&rt, "Type to search apps, settings and files"));
+    assert_eq!(element(&rt, "island-panel-search").rect[3], 264.0);
 }
 
 #[test]
@@ -386,8 +395,8 @@ fn haze_panels_fit_the_472_652_676_rooms_and_keep_their_anchors() {
         assert!((panel_bottom(panel) - (frame.left.y - 8.0)).abs() <= 0.6);
     }
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    state.set_search_text("note");
     state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "note");
     open_spotlight(&mut state);
     let frame = super::islands::frame(&state);
     let rt = runtime(state);
@@ -769,6 +778,8 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-start-account",
         "taskbar-haze-islands-search",
         "taskbar-haze-islands-search-empty",
+        "taskbar-haze-islands-search-actions",
+        "taskbar-haze-islands-search-unavailable",
         "taskbar-haze-islands-power-menu",
         "taskbar-haze-islands-menu",
         "taskbar-haze-islands-preview",
@@ -786,7 +797,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 83);
+    assert_eq!(spec.scenes.len(), 89);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),
@@ -823,9 +834,11 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     let search = build("taskbar-haze-islands-search");
     assert_eq!(search.search_text, "note");
     assert_eq!(search.catalog.snapshot.entries.len(), 20);
-    assert!(matches!(search.flyout, FlyoutState::Spotlight { .. }));
+    assert!(matches!(search.flyout, FlyoutState::Start { .. }));
+    assert!(search.search.hit_count() > 0);
     let empty = build("taskbar-haze-islands-search-empty");
     assert_eq!(empty.search_text, "zzz");
+    assert_eq!(empty.search.hit_count(), 0);
     let power = build("taskbar-haze-islands-power-menu");
     assert!(matches!(power.flyout, FlyoutState::Start { .. }));
     assert!(matches!(power.power_menu, PowerMenuState::Open { .. }));

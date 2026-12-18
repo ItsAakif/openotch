@@ -1364,6 +1364,307 @@ impl DevicePageTokens {
     }
 }
 
+/// The measured values the unified search results and action pane render with.
+///
+/// Shared by Start search and the HyperSearch overlay so both surfaces stay
+/// token-only and identical in geometry; per-theme constructors reuse the
+/// existing palette, spacing, radius and type tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SearchTokens {
+    /// Action-pane column width in points.
+    pub pane_width: f32,
+    /// One result hit row height in points.
+    pub result_row: f32,
+    /// One section header height in points.
+    pub section_header: f32,
+    /// One action row height in points.
+    pub action_row: f32,
+    /// Footer hint strip height in points.
+    pub footer: f32,
+    /// Hairline divider width between results and actions.
+    pub divider_width: f32,
+    /// Hairline divider ink.
+    pub divider_color: Color,
+    /// Gap between the results column, divider and action pane.
+    pub pane_gap: f32,
+    /// Gap between result sections, rows and the section header.
+    pub row_gap: f32,
+    /// Gap between action rows.
+    pub action_gap: f32,
+    /// Horizontal padding inside one result or action row.
+    pub row_padding: f32,
+    /// Gap between a hit icon and its title column.
+    pub icon_gap: f32,
+    /// Gap between the kind label and metadata line.
+    pub meta_gap: f32,
+    /// Horizontal padding of the action pane column.
+    pub pane_padding: f32,
+    /// Vertical padding of the action pane column.
+    pub pane_padding_y: f32,
+    /// Result and action row corner radius.
+    pub row_radius: f32,
+    /// Leading glyph size in a result hit row.
+    pub hit_icon: f32,
+    /// Selected-hit artwork size in the action pane header.
+    pub action_art: f32,
+    /// Action-row glyph size.
+    pub action_icon: f32,
+    /// Action-pane header block height.
+    pub header_height: f32,
+    /// Notice line height inside the search surface.
+    pub notice_row: f32,
+    /// Gap between footer hint groups.
+    pub hint_gap: f32,
+    /// Gap between a footer hint key and its label.
+    pub hint_pair_gap: f32,
+    /// Minimum height of a loading, empty or unavailable block.
+    pub empty_height: f32,
+    /// Action-pane surface fill.
+    pub pane_fill: Color,
+    /// Selected result row fill.
+    pub selected_fill: Color,
+    /// Keyboard-focused result or action row fill.
+    pub focus_fill: Color,
+    /// Pointer-hover row fill.
+    pub hover_fill: Color,
+    /// Footer hint strip fill.
+    pub footer_fill: Color,
+    /// Section header type.
+    pub section_text: TextStyle,
+    /// Result hit title type.
+    pub hit_title_text: TextStyle,
+    /// Result hit metadata type.
+    pub hit_meta_text: TextStyle,
+    /// Action-pane kind label type.
+    pub kind_text: TextStyle,
+    /// Action row label type.
+    pub action_text: TextStyle,
+    /// Disabled action reason type.
+    pub action_reason_text: TextStyle,
+    /// Footer hint label type.
+    pub footer_text: TextStyle,
+    /// Footer hint key type.
+    pub footer_key_text: TextStyle,
+    /// Empty, loading and unavailable copy type.
+    pub empty_text: TextStyle,
+    /// Disabled ink opacity.
+    pub disabled_alpha: f32,
+    /// Keyboard focus ring width.
+    pub focus_ring: f32,
+    /// Theme focus ring ink; `None` keeps the live accent.
+    pub focus_ring_color: Option<Color>,
+}
+
+impl SearchTokens {
+    /// The iOS surface: glass states, bone type and a 10 pt row radius.
+    #[must_use]
+    pub const fn ios() -> Self {
+        Self {
+            pane_width: tokens::SEARCH_ACTIONS_WIDTH,
+            result_row: tokens::SEARCH_RESULT_ROW,
+            section_header: tokens::SEARCH_SECTION_HEADER,
+            action_row: tokens::SEARCH_ACTION_ROW,
+            footer: tokens::SEARCH_FOOTER,
+            divider_width: tokens::SEARCH_DIVIDER_WIDTH,
+            divider_color: tokens::HAIRLINE,
+            pane_gap: tokens::SEARCH_PANE_GAP,
+            row_gap: tokens::SEARCH_ROW_GAP,
+            action_gap: tokens::SEARCH_ACTION_GAP,
+            row_padding: tokens::SEARCH_ROW_PADDING,
+            icon_gap: tokens::SEARCH_ICON_GAP,
+            meta_gap: tokens::SEARCH_META_GAP,
+            pane_padding: tokens::BAR_PANEL_GAP,
+            pane_padding_y: tokens::SEARCH_PANE_PADDING_Y,
+            row_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            hit_icon: tokens::SEARCH_HIT_ICON,
+            action_art: tokens::SEARCH_ACTION_ART,
+            action_icon: tokens::SEARCH_ACTION_ICON,
+            header_height: tokens::SEARCH_ACTION_HEADER,
+            notice_row: tokens::SEARCH_NOTICE_ROW,
+            hint_gap: tokens::SEARCH_HINT_GAP,
+            hint_pair_gap: tokens::SEARCH_HINT_PAIR_GAP,
+            empty_height: tokens::SEARCH_EMPTY_HEIGHT,
+            pane_fill: tokens::TRANSPARENT,
+            selected_fill: tokens::GLASS_HOVER,
+            focus_fill: tokens::GLASS_HOVER,
+            hover_fill: tokens::GLASS_HOVER,
+            footer_fill: tokens::TRANSPARENT,
+            section_text: tokens::BAR_PANEL_SECTION_TEXT,
+            hit_title_text: tokens::BAR_PANEL_TITLE_TEXT,
+            hit_meta_text: tokens::BAR_PANEL_META_TEXT,
+            kind_text: tokens::BAR_PANEL_SECTION_TEXT,
+            action_text: tokens::BAR_PANEL_TITLE_TEXT,
+            action_reason_text: tokens::BAR_PANEL_META_TEXT,
+            footer_text: tokens::BAR_PANEL_META_TEXT,
+            footer_key_text: tokens::BAR_PANEL_SECTION_TEXT,
+            empty_text: tokens::BAR_PANEL_BODY_TEXT,
+            disabled_alpha: tokens::BAR_DISABLED_ALPHA,
+            focus_ring: tokens::BAR_ISLAND_RIM_WIDTH,
+            focus_ring_color: None,
+        }
+    }
+
+    /// The Material surface: tonal state layers, M3E type and 12 pt rows.
+    #[must_use]
+    pub fn material() -> Self {
+        Self {
+            pane_width: tokens::SEARCH_ACTIONS_WIDTH,
+            result_row: tokens::SEARCH_RESULT_ROW,
+            section_header: tokens::SEARCH_SECTION_HEADER,
+            action_row: tokens::SEARCH_ACTION_ROW,
+            footer: tokens::SEARCH_FOOTER,
+            divider_width: tokens::SEARCH_DIVIDER_WIDTH,
+            divider_color: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            ),
+            pane_gap: tokens::SEARCH_PANE_GAP,
+            row_gap: tokens::SEARCH_ROW_GAP,
+            action_gap: tokens::SEARCH_ACTION_GAP,
+            row_padding: tokens::SEARCH_ROW_PADDING,
+            icon_gap: tokens::SEARCH_ICON_GAP,
+            meta_gap: tokens::SEARCH_META_GAP,
+            pane_padding: tokens::M3E_PANEL_GAP,
+            pane_padding_y: tokens::SEARCH_PANE_PADDING_Y,
+            row_radius: tokens::M3E_ROW_RADIUS,
+            hit_icon: tokens::SEARCH_HIT_ICON,
+            action_art: tokens::SEARCH_ACTION_ART,
+            action_icon: tokens::SEARCH_ACTION_ICON,
+            header_height: tokens::SEARCH_ACTION_HEADER,
+            notice_row: tokens::SEARCH_NOTICE_ROW,
+            hint_gap: tokens::SEARCH_HINT_GAP,
+            hint_pair_gap: tokens::SEARCH_HINT_PAIR_GAP,
+            empty_height: tokens::SEARCH_EMPTY_HEIGHT,
+            pane_fill: tokens::TRANSPARENT,
+            selected_fill: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_FOCUS,
+            ),
+            focus_fill: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_FOCUS,
+            ),
+            hover_fill: tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            ),
+            footer_fill: tokens::TRANSPARENT,
+            section_text: tokens::M3E_LABEL_MEDIUM,
+            hit_title_text: tokens::M3E_LABEL_LARGE,
+            hit_meta_text: tokens::SEARCH_ACTION_REASON_TEXT,
+            kind_text: tokens::M3E_LABEL_MEDIUM,
+            action_text: tokens::M3E_LABEL_MEDIUM,
+            action_reason_text: tokens::SEARCH_ACTION_REASON_TEXT,
+            footer_text: tokens::M3E_LABEL_MEDIUM,
+            footer_key_text: tokens::M3E_LABEL_MEDIUM,
+            empty_text: tokens::M3E_LABEL_LARGE,
+            disabled_alpha: tokens::BAR_DISABLED_ALPHA,
+            focus_ring: tokens::M3E_FOCUS_RING,
+            focus_ring_color: Some(tokens::MATERIAL_PRIMARY),
+        }
+    }
+
+    /// The Nothing surface: hairline rows, mono captions and 12 pt squircles.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self {
+            pane_width: tokens::SEARCH_ACTIONS_WIDTH,
+            result_row: tokens::SEARCH_RESULT_ROW,
+            section_header: tokens::SEARCH_SECTION_HEADER,
+            action_row: tokens::SEARCH_ACTION_ROW,
+            footer: tokens::SEARCH_FOOTER,
+            divider_width: tokens::SEARCH_DIVIDER_WIDTH,
+            divider_color: tokens::NOTHING_HAIRLINE,
+            pane_gap: tokens::SEARCH_PANE_GAP,
+            row_gap: tokens::SEARCH_ROW_GAP,
+            action_gap: tokens::SEARCH_ACTION_GAP,
+            row_padding: tokens::SEARCH_ROW_PADDING,
+            icon_gap: tokens::SEARCH_ICON_GAP,
+            meta_gap: tokens::SEARCH_META_GAP,
+            pane_padding: tokens::NOTHING_PANEL_GAP,
+            pane_padding_y: tokens::SEARCH_PANE_PADDING_Y,
+            row_radius: tokens::NOTHING_ROW_RADIUS,
+            hit_icon: tokens::SEARCH_HIT_ICON,
+            action_art: tokens::SEARCH_ACTION_ART,
+            action_icon: tokens::SEARCH_ACTION_ICON,
+            header_height: tokens::SEARCH_ACTION_HEADER,
+            notice_row: tokens::SEARCH_NOTICE_ROW,
+            hint_gap: tokens::SEARCH_HINT_GAP,
+            hint_pair_gap: tokens::SEARCH_HINT_PAIR_GAP,
+            empty_height: tokens::SEARCH_EMPTY_HEIGHT,
+            pane_fill: tokens::TRANSPARENT,
+            selected_fill: tokens::NOTHING_HOVER,
+            focus_fill: tokens::NOTHING_HOVER,
+            hover_fill: tokens::NOTHING_HOVER,
+            footer_fill: tokens::TRANSPARENT,
+            section_text: tokens::NOTHING_LABEL_TEXT,
+            hit_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            hit_meta_text: tokens::NOTHING_LABEL_TEXT,
+            kind_text: tokens::NOTHING_LABEL_TEXT,
+            action_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            action_reason_text: tokens::NOTHING_LABEL_TEXT,
+            footer_text: tokens::NOTHING_LABEL_TEXT,
+            footer_key_text: tokens::NOTHING_LABEL_TEXT,
+            empty_text: tokens::NOTHING_BODY_TEXT,
+            disabled_alpha: tokens::BAR_DISABLED_ALPHA,
+            focus_ring: tokens::NOTHING_FOCUS_RING,
+            focus_ring_color: Some(tokens::NOTHING_TEXT),
+        }
+    }
+
+    /// The Haze surface: raised states, sheet rows and the accent focus ring.
+    #[must_use]
+    pub const fn haze(accent: Color) -> Self {
+        Self {
+            pane_width: tokens::SEARCH_ACTIONS_WIDTH,
+            result_row: tokens::SEARCH_RESULT_ROW,
+            section_header: tokens::SEARCH_SECTION_HEADER,
+            action_row: tokens::SEARCH_ACTION_ROW,
+            footer: tokens::SEARCH_FOOTER,
+            divider_width: tokens::SEARCH_DIVIDER_WIDTH,
+            divider_color: tokens::HAZE_BORDER,
+            pane_gap: tokens::SEARCH_PANE_GAP,
+            row_gap: tokens::SEARCH_ROW_GAP,
+            action_gap: tokens::SEARCH_ACTION_GAP,
+            row_padding: tokens::SEARCH_ROW_PADDING,
+            icon_gap: tokens::SEARCH_ICON_GAP,
+            meta_gap: tokens::SEARCH_META_GAP,
+            pane_padding: tokens::HAZE_PANEL_GAP,
+            pane_padding_y: tokens::SEARCH_PANE_PADDING_Y,
+            row_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            hit_icon: tokens::SEARCH_HIT_ICON,
+            action_art: tokens::SEARCH_ACTION_ART,
+            action_icon: tokens::SEARCH_ACTION_ICON,
+            header_height: tokens::SEARCH_ACTION_HEADER,
+            notice_row: tokens::SEARCH_NOTICE_ROW,
+            hint_gap: tokens::SEARCH_HINT_GAP,
+            hint_pair_gap: tokens::SEARCH_HINT_PAIR_GAP,
+            empty_height: tokens::SEARCH_EMPTY_HEIGHT,
+            pane_fill: tokens::TRANSPARENT,
+            selected_fill: tokens::HAZE_HOVER,
+            focus_fill: tokens::HAZE_HOVER,
+            hover_fill: tokens::HAZE_HOVER,
+            footer_fill: tokens::TRANSPARENT,
+            section_text: tokens::HAZE_CAPTION_TEXT,
+            hit_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            hit_meta_text: tokens::HAZE_CAPTION_TEXT,
+            kind_text: tokens::HAZE_CAPTION_TEXT,
+            action_text: tokens::HAZE_PANEL_LABEL_TEXT,
+            action_reason_text: tokens::HAZE_CAPTION_TEXT,
+            footer_text: tokens::HAZE_CAPTION_TEXT,
+            footer_key_text: tokens::HAZE_CAPTION_TEXT,
+            empty_text: tokens::HAZE_PANEL_BODY_TEXT,
+            disabled_alpha: tokens::HAZE_PANEL_DISABLED_ALPHA,
+            focus_ring: tokens::HAZE_PANEL_FOCUS_RING,
+            focus_ring_color: Some(accent),
+        }
+    }
+}
+
 /// The family a panel's surface belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelStyle {
@@ -1762,6 +2063,8 @@ pub struct PanelTokens {
     pub device: DevicePageTokens,
     /// The tray-overflow flyout values.
     pub tray_overflow: TrayOverflowTokens,
+    /// The unified search results and action-pane values.
+    pub search: SearchTokens,
 }
 
 impl PanelTokens {
@@ -2094,6 +2397,7 @@ impl PanelTokens {
             account_menu: AccountMenuTokens::ios(),
             device: DevicePageTokens::ios(),
             tray_overflow: TrayOverflowTokens::ios(),
+            search: SearchTokens::ios(),
         }
     }
 
@@ -2440,6 +2744,7 @@ impl PanelTokens {
             account_menu: AccountMenuTokens::material(),
             device: DevicePageTokens::material(),
             tray_overflow: TrayOverflowTokens::material(),
+            search: SearchTokens::material(),
         }
     }
 
@@ -2745,6 +3050,7 @@ impl PanelTokens {
             account_menu: AccountMenuTokens::nothing(),
             device: DevicePageTokens::nothing(),
             tray_overflow: TrayOverflowTokens::nothing(),
+            search: SearchTokens::nothing(),
         }
     }
 
@@ -3051,6 +3357,7 @@ impl PanelTokens {
             account_menu: AccountMenuTokens::haze(),
             device: DevicePageTokens::haze(accent),
             tray_overflow: TrayOverflowTokens::haze(),
+            search: SearchTokens::haze(accent),
         }
     }
 }
@@ -6419,6 +6726,98 @@ mod tests {
                 "{name} empty block clears the target floor"
             );
             assert_eq!(overflow.glyph, 22.0, "{name} shares the glyph token");
+        }
+    }
+
+    #[test]
+    fn search_tokens_pin_geometry_and_per_theme_defaults() {
+        use crate::tokens;
+        let ios = PanelTokens::ios().search;
+        assert_eq!(ios.pane_width, tokens::SEARCH_ACTIONS_WIDTH);
+        assert_eq!(ios.pane_width, 196.0);
+        assert_eq!(ios.result_row, tokens::SEARCH_RESULT_ROW);
+        assert_eq!(ios.result_row, 44.0);
+        assert_eq!(ios.section_header, tokens::SEARCH_SECTION_HEADER);
+        assert_eq!(ios.section_header, 28.0);
+        assert_eq!(ios.action_row, tokens::SEARCH_ACTION_ROW);
+        assert_eq!(ios.action_row, 36.0);
+        assert_eq!(ios.footer, tokens::SEARCH_FOOTER);
+        assert_eq!(ios.footer, 32.0);
+        assert_eq!(ios.divider_width, tokens::SEARCH_DIVIDER_WIDTH);
+        assert_eq!(ios.divider_color, tokens::HAIRLINE);
+        assert_eq!(ios.selected_fill, tokens::GLASS_HOVER);
+        assert_eq!(ios.focus_fill, tokens::GLASS_HOVER);
+        assert_eq!(ios.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(ios.hit_icon, tokens::SEARCH_HIT_ICON);
+        assert_eq!(ios.action_icon, tokens::SEARCH_ACTION_ICON);
+        assert_eq!(ios.section_text, tokens::BAR_PANEL_SECTION_TEXT);
+        assert_eq!(ios.action_text, tokens::BAR_PANEL_TITLE_TEXT);
+        assert_eq!(ios.focus_ring_color, None);
+
+        let material = PanelTokens::material().search;
+        assert_eq!(material.pane_width, 196.0);
+        assert_eq!(material.row_radius, tokens::M3E_ROW_RADIUS);
+        assert_eq!(
+            material.selected_fill,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_FOCUS,
+            )
+        );
+        assert_eq!(
+            material.hover_fill,
+            tokens::state_layer(
+                tokens::MATERIAL_SURFACE_CONTAINER,
+                tokens::MATERIAL_TEXT,
+                tokens::MATERIAL_STATE_HOVER,
+            )
+        );
+        assert_eq!(material.section_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(material.action_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(material.focus_ring, tokens::M3E_FOCUS_RING);
+        assert_eq!(material.focus_ring_color, Some(tokens::MATERIAL_PRIMARY));
+
+        let nothing = PanelTokens::nothing().search;
+        assert_eq!(nothing.pane_width, 196.0);
+        assert_eq!(nothing.divider_color, tokens::NOTHING_HAIRLINE);
+        assert_eq!(nothing.selected_fill, tokens::NOTHING_HOVER);
+        assert_eq!(nothing.row_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(nothing.action_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(nothing.focus_ring_color, Some(tokens::NOTHING_TEXT));
+
+        let haze = PanelTokens::haze(tokens::HAZE_ACCENT).search;
+        assert_eq!(haze.pane_width, 196.0);
+        assert_eq!(haze.divider_color, tokens::HAZE_BORDER);
+        assert_eq!(haze.selected_fill, tokens::HAZE_HOVER);
+        assert_eq!(haze.row_radius, tokens::HAZE_PANEL_ROW_RADIUS);
+        assert_eq!(haze.focus_ring, tokens::HAZE_PANEL_FOCUS_RING);
+        assert_eq!(haze.focus_ring_color, Some(tokens::HAZE_ACCENT));
+
+        for (name, search) in [
+            ("ios", ios),
+            ("material", material),
+            ("nothing", nothing),
+            ("haze", haze),
+        ] {
+            assert_eq!(search.pane_width, 196.0, "{name} action pane");
+            assert_eq!(search.result_row, 44.0, "{name} hit row");
+            assert_eq!(search.section_header, 28.0, "{name} section header");
+            assert_eq!(search.action_row, 36.0, "{name} action row");
+            assert_eq!(search.footer, 32.0, "{name} footer");
+            assert!(search.divider_width > 0.0, "{name} divider");
+            assert!(
+                search.hit_icon >= 16.0 && search.hit_icon <= 20.0,
+                "{name} hit icon"
+            );
+            assert!(
+                search.action_icon >= 16.0 && search.action_icon <= 20.0,
+                "{name} action icon"
+            );
+            assert!(
+                search.empty_height >= search.result_row,
+                "{name} empty block"
+            );
         }
     }
 }

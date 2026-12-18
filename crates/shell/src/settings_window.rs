@@ -28,6 +28,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub use self::pages::search_entries;
 pub use self::scenes::{SCENES, Scene};
 pub use self::search::{Hit, SearchIndex, search};
 pub use self::state::{

@@ -2,17 +2,27 @@
 
 use std::sync::mpsc;
 
+use openotch_platform::search::{
+    FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchCommand, SearchScope,
+    fixture_snapshot,
+};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
 use super::flyout::{FlyoutKind, FlyoutState};
-use super::model::{AppHit, BarApps, BarCatalog, BarRecent, BarTray};
+use super::model::{BarApps, BarCatalog, BarRecent, BarTray};
 use super::power_menu::PowerMenuState;
 use super::{BarState, ShellAction, StartFocus, StartFooter, StartPage, State};
 
 const TEST_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
+
+fn seed_search(state: &mut BarState, query: &str) {
+    let snapshot = fixture_snapshot(SearchScope::Start, query, SEARCH_NOW);
+    state.set_search_text(query);
+    state.search = crate::search::SearchUiState::fixture(query, snapshot);
+}
 
 fn ios_state() -> BarState {
     BarState {
@@ -128,21 +138,25 @@ fn keyboard_focus_steps_the_grid_and_lists_and_activates() {
 
     let mut state = ios_state();
     state.catalog = BarCatalog::fixture();
-    state.set_search_text("note");
+    let (tx, rx) = mpsc::sync_channel(2);
+    state.search_action_tx = Some(tx);
+    seed_search(&mut state, "note");
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     focus_field(&mut rt);
-    key(&mut rt, Key::Down);
-    assert_eq!(
-        rt.state.start_focus,
-        Some(StartFocus::Hit(AppHit::Running(1)))
-    );
-    key(&mut rt, Key::Escape);
-    assert_eq!(rt.state.search_text, "");
-    assert!(
-        !rt.state.flyout.is_open(),
-        "Escape closes Start in one press"
-    );
+    assert!(rt.state.search.selected.is_some());
+    key(&mut rt, Key::Enter);
+    match rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => {
+            assert_eq!(
+                request.action,
+                openotch_platform::search::SearchAction::Open
+            );
+        }
+        other => panic!("expected one Open action, got {other:?}"),
+    }
+    assert!(rx.try_recv().is_err());
+    assert!(!rt.state.flyout.is_open());
 }
 
 #[test]
@@ -258,7 +272,10 @@ fn all_apps_scroll_keeps_the_cursor_visible() {
 
 #[test]
 fn typing_edits_the_panel_field_and_escape_closes_in_one_press() {
-    let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut state = ios_state();
+    let (tx, rx) = mpsc::channel();
+    state.search_tx = Some(tx);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     focus_field(&mut rt);
     for ch in ["n", "o", "t", "e"] {
@@ -267,11 +284,26 @@ fn typing_edits_the_panel_field_and_escape_closes_in_one_press() {
     assert_eq!(rt.state.search_text, "note");
     assert_eq!(rt.state.panel_search_edit.text, "note");
     assert_eq!(rt.state.search_edit.text, "note");
-    assert_eq!(
-        rt.state.start_focus,
-        Some(StartFocus::Hit(AppHit::Running(1)))
-    );
-    assert!(element(&rt, "start-result-1").label.is_some());
+    let mut request = None;
+    while let Ok(command) = rx.try_recv() {
+        if let SearchCommand::Query(query) = command {
+            request = Some(query);
+        }
+    }
+    let request = request.expect("typing sends a search query");
+    assert_eq!(request.text, "note");
+    assert_eq!(request.scope, SearchScope::Start);
+    assert_eq!(request.request.0, 4, "one request id per edited text");
+    assert!(has_text(&rt, "Searching..."));
+    let mut snapshot = fixture_snapshot(SearchScope::Start, "note", SEARCH_NOW);
+    snapshot.request = request.request;
+    snapshot.revision = openotch_platform::search::Revision(1);
+    rt.update(move |state, _| {
+        state.apply_search_snapshot(snapshot);
+    });
+    rt.frame(0.0);
+    assert!(rt.state.search.selected.is_some());
+    assert!(element(&rt, "search-result-0").label.is_some());
     key(&mut rt, Key::Escape);
     assert_eq!(rt.state.search_text, "");
     assert_eq!(rt.state.panel_search_edit.text, "");

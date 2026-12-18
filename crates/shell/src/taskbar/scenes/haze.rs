@@ -66,6 +66,16 @@ pub(super) fn search_empty(state: &mut BarState) {
     islands_scene(state, IslandsScene::SearchEmpty, Theme::Haze);
 }
 
+/// Start search with apps and settings results plus the action pane.
+pub(super) fn search_actions(state: &mut BarState) {
+    islands_scene(state, IslandsScene::SearchActions, Theme::Haze);
+}
+
+/// Start search with the worker unavailable and no fallback hits.
+pub(super) fn search_unavailable(state: &mut BarState) {
+    islands_scene(state, IslandsScene::SearchUnavailable, Theme::Haze);
+}
+
 /// Start with the shared power menu open above the footer.
 pub(super) fn power_menu(state: &mut BarState) {
     islands_scene(state, IslandsScene::PowerMenu, Theme::Haze);

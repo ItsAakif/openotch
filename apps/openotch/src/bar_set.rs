@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::taskbar::{AppsCommand, AppsSnapshot};
@@ -370,6 +371,7 @@ pub(crate) struct LiveBarSet {
     roster: Arc<Mutex<AppsSnapshot>>,
     pins: Arc<Mutex<Vec<String>>>,
     ui_pins_tx: Sender<Vec<String>>,
+    clipboard_tx: Option<Sender<ClipboardWrite>>,
     all_displays: bool,
     follow_pointer: bool,
     preferred: Option<DisplayKey>,
@@ -396,6 +398,7 @@ impl LiveBarSet {
             roster: Arc::new(Mutex::new(AppsSnapshot::default())),
             pins,
             ui_pins_tx,
+            clipboard_tx: None,
             all_displays: true,
             follow_pointer: false,
             preferred: None,
@@ -416,8 +419,9 @@ impl LiveBarSet {
         app: AppHandle<NotchState>,
         initial_pins: Vec<String>,
         persist: Option<PinsSink>,
+        clipboard_tx: Option<Sender<ClipboardWrite>>,
     ) -> Self {
-        Self::new_with_pins(
+        let mut set = Self::new_with_pins(
             Box::new(move |spec, workers, prefs, roster| {
                 let app = app.clone();
                 let spec = spec.clone();
@@ -442,7 +446,9 @@ impl LiveBarSet {
             }),
             initial_pins,
             persist,
-        )
+        );
+        set.clipboard_tx = clipboard_tx;
+        set
     }
 
     /// The display the single-surface mode should use.
@@ -613,6 +619,7 @@ impl LiveBarSet {
                 Arc::clone(&self.roster),
                 Arc::clone(&self.pins),
                 self.ui_pins_tx.clone(),
+                self.clipboard_tx.clone(),
             ));
         }
     }
@@ -693,11 +700,15 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         apps_tx: workers.apps_tx.clone(),
         shell_tx: Some(workers.shell_tx.clone()),
         focus_tx: workers.focus_tx.clone(),
+        search_tx: workers.search_tx.clone(),
+        search_action_tx: workers.search_action_tx.clone(),
+        clipboard_tx: workers.clipboard_tx.clone(),
         overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
     };
     let initial_pins = lock(&workers.pin_values).clone();
     state.apps.set_pins(&initial_pins);
+    state.sync_search_pins(&initial_pins);
     state.pins_tx = workers.pins.clone();
     if spec.primary {
         state.tray = bar::BarTray {
@@ -752,10 +763,14 @@ fn apply_surface(
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
     state.focus_tx = workers.focus_tx.clone();
+    state.search_tx = workers.search_tx.clone();
+    state.search_action_tx = workers.search_action_tx.clone();
+    state.clipboard_tx = workers.clipboard_tx.clone();
     state.overlay_id = overlay_id_for(&spec.name);
     state.pins_tx = workers.pins.clone();
     let pins = lock(&workers.pin_values).clone();
     state.apps.set_pins(&pins);
+    state.sync_search_pins(&pins);
     if spec.primary {
         state.tray.audio_tx = workers.audio_tx.clone();
         state.tray.radios_tx = workers.radios_tx.clone();
@@ -1389,6 +1404,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("\\\\.\\display1"),
@@ -1480,6 +1498,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: Some(power_tx),
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -1623,6 +1644,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -1768,6 +1792,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         }
     }
 
@@ -1903,6 +1930,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2016,6 +2046,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2129,6 +2162,9 @@ mod tests {
             tray_overflow_tx: None,
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2244,6 +2280,9 @@ mod tests {
             tray_overflow_tx: Some(tray_tx),
             power_tx: None,
             focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            clipboard_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),

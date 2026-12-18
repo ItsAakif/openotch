@@ -12,6 +12,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
 use openotch_ui::{icons, tokens};
 
 use super::account_menu::{self, AccountMenuEvent};
+use super::input::search_key;
 use super::panels::PanelRoom;
 use super::view::{activate, entry, request_shell};
 use super::{AppHit, BarState, ShellAction, StartFocus, StartFooter, StartPage};
@@ -28,14 +29,15 @@ mod results;
 pub(super) use footer::user_initial;
 pub(super) use home::window_detail;
 pub(super) use plan::{StartPlan, start_plan};
-pub(super) use results::{activate_hit, first_hit_focus, hit_key, hit_row};
+pub(super) use results::{activate_hit, hit_key};
 
 /// The Start panel body.
 pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) -> El {
     let query = state.search_text.trim();
     let panel = state.tokens().panel();
+    let width = panel.start_width.min(room.width);
     let body = if !query.is_empty() {
-        results::results_page(state, bar, &panel, query)
+        crate::search::search_body(state, bar, &panel, width)
     } else if state.start_page == StartPage::All {
         all::all_apps(state, bar, &panel)
     } else {
@@ -154,13 +156,24 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: Pa
                 .on_input_change(|s: &mut BarState, _tx| {
                     let text = s.panel_search_edit.text.clone();
                     s.search_text = text.clone();
-                    s.search_edit.replace_text(text);
-                    s.start_focus = results::first_hit_focus(s);
+                    s.search_edit.replace_text(text.clone());
+                    s.start_focus = None;
+                    s.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
                 })
                 .on_input_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
-                    start_key(s, event, tx, room)
+                    if !s.search_text.trim().is_empty() {
+                        search_key(s, event, tx)
+                    } else {
+                        start_key(s, event, tx, room)
+                    }
                 })
-                .on_submit(move |s: &mut BarState, _tx| activate_focused(s, room)),
+                .on_submit(move |s: &mut BarState, _tx| {
+                    if !s.search_text.trim().is_empty() {
+                        s.apply_search_event(crate::search::SearchUiEvent::Activate);
+                    } else {
+                        activate_focused(s, room);
+                    }
+                }),
         )
 }
 
@@ -179,8 +192,7 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
     match panel.start_plan {
         StartPlanKind::FillRoom => {
             let body = if !query.is_empty() {
-                let count = state.search_all(query).len();
-                rows_height(panel, count, panel.search_row)
+                crate::search::body_height(state, panel, panel.start_width.min(room.width))
             } else {
                 all::all_apps_height(state, panel)
             };
@@ -189,8 +201,7 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
         }
         _ => {
             let rows = if !query.is_empty() {
-                let count = state.apps.search(query).len();
-                rows_height(panel, count, panel.row)
+                crate::search::body_height(state, panel, panel.start_width.min(room.width))
             } else {
                 let count = state.apps.search("").len();
                 if count == 0 {
@@ -205,15 +216,6 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
                 room.height.max(panel.start_min_height),
             )
         }
-    }
-}
-
-/// A result or roster block height for `count` rows.
-fn rows_height(panel: &PanelTokens, count: usize, row_height: f32) -> f32 {
-    if count == 0 {
-        panel.empty
-    } else {
-        count as f32 * row_height + count.saturating_sub(1) as f32 * tokens::BAR_LABEL_GAP
     }
 }
 
@@ -262,11 +264,7 @@ pub(super) fn reason_row(
 fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<StartFocus> {
     let query = state.search_text.trim();
     if !query.is_empty() {
-        return state
-            .search_all(query)
-            .into_iter()
-            .map(StartFocus::Hit)
-            .collect();
+        return Vec::new();
     }
     match state.start_page {
         StartPage::All => {
