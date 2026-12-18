@@ -191,7 +191,7 @@ const MOTION_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "open-on",
         title: "Open on",
-        description: "Hover opens the notch; click pins it",
+        description: "Hover opens the notch; click opens it",
         synonyms: &["hover", "click", "open"],
         keywords: &["trigger"],
     },

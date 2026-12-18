@@ -449,7 +449,7 @@ pub(super) fn open_on_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "open-on",
         "Open on",
-        "Hover opens the notch; click pins it",
+        "Hover opens the notch; click opens it",
         components::segmented(
             &[
                 components::Segment {

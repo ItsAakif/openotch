@@ -129,14 +129,32 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
     ))))
 }
 
+/// Key for the full-size panel hit surface that consumes blank presses.
+const PANEL_SURFACE_KEY: &str = "notch-panel-surface";
+
+/// Wrap a theme's panel body in a full-size hit surface.
+///
+/// The surface has no fill and wraps the existing full-size body, so layout,
+/// paint, child hit targets and scrolling stay the same. Its no-op press
+/// handler keeps a blank panel click from reaching the notch shape behind it.
+fn panel_surface(body: El) -> El {
+    col()
+        .key(PANEL_SURFACE_KEY)
+        .w_full()
+        .h_full()
+        .hit()
+        .on_press(|_: &mut NotchState| {})
+        .child(body)
+}
+
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
     let theme = ThemeTokens::for_theme(state.theme);
     if theme.icon_set == IconSet::Haze {
-        return haze::view(state);
+        return panel_surface(haze::view(state));
     }
     if theme.icon_set == IconSet::Nothing {
-        return nothing::view(state);
+        return panel_surface(nothing::view(state));
     }
     let body = match state.panel {
         PanelTab::Timer => match theme.icon_set {
@@ -185,17 +203,19 @@ pub(crate) fn view(state: &NotchState) -> El {
             tokens::PANEL_GAP,
         )
     };
-    col()
-        .w_full()
-        .h_full()
-        .padding(padding)
-        .pt(padding_top)
-        .gap(gap)
-        // Balance the rail: the top gutter and the gap below it are both
-        // PANEL_PADDING_TOP, so the 30 pt row is centred in the header band and
-        // the body starts on the same line as before.
-        .child(tab_rail(state).mb((padding_top - gap).max(0.0)))
-        .child(body)
+    panel_surface(
+        col()
+            .w_full()
+            .h_full()
+            .padding(padding)
+            .pt(padding_top)
+            .gap(gap)
+            // Balance the rail: the top gutter and the gap below it are both
+            // PANEL_PADDING_TOP, so the 30 pt row is centred in the header band
+            // and the body starts on the same line as before.
+            .child(tab_rail(state).mb((padding_top - gap).max(0.0)))
+            .child(body),
+    )
 }
 
 /// The glyph for the active skin: the Material outline set or the iOS set.

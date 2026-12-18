@@ -575,6 +575,50 @@ fn motion_page_has_open_trigger_and_delays() {
 }
 
 #[test]
+fn open_on_copy_says_click_opens_without_pinning() {
+    let rt = render(SettingsWindowState {
+        page: Page::Motion,
+        ..SettingsWindowState::default()
+    });
+    assert!(has_text(&rt, "Hover opens the notch; click opens it"));
+    assert!(!has_text(&rt, "Hover opens the notch; click pins it"));
+
+    let motion = super::pages::PAGE_SPECS
+        .iter()
+        .find(|spec| spec.page == Page::Motion)
+        .expect("the Motion page is registered");
+    let row = motion
+        .rows
+        .iter()
+        .find(|row| row.key == "open-on")
+        .expect("the Motion page indexes Open on");
+    assert_eq!(row.description, "Hover opens the notch; click opens it");
+
+    let index = SearchIndex::default();
+    let opens = search("click opens", &index);
+    assert!(
+        opens
+            .iter()
+            .any(|hit| hit.page == Page::Motion && hit.row == "open-on"),
+        "the Motion Open on row stays searchable: {opens:?}"
+    );
+    assert!(
+        !search("pins", &index)
+            .iter()
+            .any(|hit| hit.page == Page::Motion && hit.row == "open-on"),
+        "the old click-pins copy is no longer indexed"
+    );
+    let rt = render(SettingsWindowState {
+        search: TextEdit::new("click opens"),
+        ..SettingsWindowState::default()
+    });
+    assert!(
+        rt.find("settings-result-open-on").is_some(),
+        "the search UI shows the Open on row for click opens"
+    );
+}
+
+#[test]
 fn media_page_has_the_progress_style_and_honest_unavailable_rows() {
     let rt = render(SettingsWindowState {
         page: Page::Media,

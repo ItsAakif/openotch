@@ -3,8 +3,9 @@
 //! The Notch sits flush with the top edge and squares its top corners; the
 //! Island floats below the edge with an all-round radius. Both open into the
 //! same 680 x 360 panel. Hover opens, leaving collapses unless pinned, and a
-//! click pins the panel open. The view is pure: it reads state and returns an
-//! element tree, with no I/O and no direct platform access.
+//! click opens a collapsed notch transiently without pinning it. The view is
+//! pure: it reads state and returns an element tree, with no I/O and no direct
+//! platform access.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -310,7 +311,8 @@ pub enum Visibility {
 pub enum NotchEvent {
     /// The pointer entered (`true`) or left (`false`) the shape after Rune's hover delays.
     Hover(bool),
-    /// A click on the shape toggles the pin.
+    /// A click on the shape opens a collapsed notch without pinning it.
+    /// While the notch is already open, a press changes nothing.
     Press,
     /// The global shortcut asks for the opposite of the current open/collapsed state.
     Toggle,
@@ -332,7 +334,7 @@ pub struct NotchState {
     pub accent: Color,
     /// Collapsed or open.
     pub visibility: Visibility,
-    /// Whether a click pinned the surface open.
+    /// Whether the surface is explicitly pinned open.
     pub pinned: bool,
     /// Whether hovering or a press opens the notch.
     pub open_on: OpenTrigger,
@@ -818,12 +820,14 @@ pub struct NotchMetrics {
 /// Apply one input event to `state` and report whether the visible shape changed.
 ///
 /// Pure: it never reads the clock or performs I/O. Rune supplies the hover
-/// delays and its own virtual clock. The global shortcut sends
+/// delays and its own virtual clock. A press opens a collapsed notch
+/// transiently without pinning it. The global shortcut sends
 /// [`NotchEvent::Toggle`], which never leaves the notch hidden.
 pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
     let before = state.visibility;
     match event {
-        // Click mode previews nothing on hover; a press still opens and pins.
+        // Click mode previews nothing on hover; a press still opens the notch
+        // transiently.
         NotchEvent::Hover(true) if state.open_on == OpenTrigger::Hover => {
             state.visibility = Visibility::Open;
         }
@@ -832,12 +836,12 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
         // next leave decide, and unpinning while the pointer is inside stays open.
         NotchEvent::Hover(false) if !state.pinned => state.visibility = Visibility::Collapsed,
         NotchEvent::Hover(false) => {}
-        NotchEvent::Press => {
-            state.pinned = !state.pinned;
-            if state.pinned {
-                state.visibility = Visibility::Open;
-            }
+        // A shape press opens a collapsed notch without pinning it; while open
+        // it is a no-op. Leaving or the shortcut still collapses it as usual.
+        NotchEvent::Press if state.visibility == Visibility::Collapsed => {
+            state.visibility = Visibility::Open;
         }
+        NotchEvent::Press => {}
         // The shortcut is an explicit open/collapse, not a pin: it always
         // produces a visible change and clears a stale pin so a collapsed
         // notch cannot be held open by one.
@@ -856,7 +860,7 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
 ///
 /// A hidden overlay never receives the hover leave that would collapse the
 /// notch, so the visibility policy calls this before hiding. A pinned notch
-/// keeps its open state: the pin is an explicit user choice, and hiding the
+/// keeps its open state: the pin is an explicit state flag, and hiding the
 /// overlay (a fullscreen app or the tray) must not silently unpin it. Returns
 /// whether the visible shape changed.
 #[must_use]
@@ -2804,16 +2808,37 @@ mod tests {
     }
 
     #[test]
-    fn press_toggles_pin_and_pinning_opens() {
+    fn press_opens_a_collapsed_notch_without_pinning() {
         let mut state = NotchState::default();
         assert!(step(&mut state, NotchEvent::Press));
-        assert!(state.pinned);
+        assert!(!state.pinned, "a shape press never pins the notch");
         assert_eq!(state.visibility, Visibility::Open);
+        assert!(step(&mut state, NotchEvent::Hover(false)));
+        assert_eq!(
+            state.visibility,
+            Visibility::Collapsed,
+            "leaving after a press collapses the transient open"
+        );
+    }
 
-        // Unpinning does not close a surface the pointer is still over.
-        step(&mut state, NotchEvent::Press);
-        assert!(!state.pinned);
-        assert_eq!(state.visibility, Visibility::Open);
+    #[test]
+    fn press_while_open_is_a_noop_and_keeps_pin() {
+        let mut open = NotchState {
+            visibility: Visibility::Open,
+            ..Default::default()
+        };
+        assert!(!step(&mut open, NotchEvent::Press));
+        assert!(!open.pinned);
+        assert_eq!(open.visibility, Visibility::Open);
+
+        let mut pinned = NotchState {
+            visibility: Visibility::Open,
+            pinned: true,
+            ..Default::default()
+        };
+        assert!(!step(&mut pinned, NotchEvent::Press));
+        assert!(pinned.pinned, "a press does not clear an explicit pin");
+        assert_eq!(pinned.visibility, Visibility::Open);
     }
 
     #[test]
@@ -4537,6 +4562,87 @@ mod tests {
     }
 
     #[test]
+    fn panel_surface_is_hit_and_consumes_press() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let mut rt = Runtime::new(
+                NotchState {
+                    visibility: Visibility::Open,
+                    theme,
+                    ..NotchState::default()
+                },
+                view,
+                viewport,
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            let shape = element(&rt, "notch").expect("the notch shape lays out");
+            let (surface, opacity) = rt
+                .presented("notch-panel-surface")
+                .unwrap_or_else(|| panic!("{theme:?} panel surface lays out"));
+            assert!(opacity > 0.0, "{theme:?} panel surface must be visible");
+            assert!(
+                rt.hit_regions().len() >= 2,
+                "{theme:?} panel surface must add its own native hit region: {:?}",
+                rt.hit_regions()
+            );
+            assert!(
+                (surface[2] - shape.rect[2]).abs() < 0.5
+                    && (surface[3] - shape.rect[3]).abs() < 0.5,
+                "{theme:?} panel surface {surface:?} must fill the shape {:?}",
+                shape.rect
+            );
+            // The right-edge gutter is panel padding: a blank surface press.
+            let (x, y) = (surface[0] + surface[2] - 4.0, surface[1] + surface[3] * 0.5);
+            rt.pointer_move(x, y);
+            rt.frame(0.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            assert!(
+                !rt.state.pinned,
+                "{theme:?}: a blank panel press must not reach the shape"
+            );
+            assert_eq!(rt.state.visibility, Visibility::Open);
+        }
+    }
+
+    #[test]
+    fn blank_panel_press_then_hover_leave_collapses() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(
+            NotchState {
+                visibility: Visibility::Open,
+                ..NotchState::default()
+            },
+            view,
+            viewport,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let shape = element(&rt, "notch").expect("the notch shape lays out");
+        // The right-edge gutter is panel padding: a blank surface press.
+        let (x, y) = (
+            shape.rect[0] + shape.rect[2] - 4.0,
+            shape.rect[1] + shape.rect[3] * 0.5,
+        );
+        rt.pointer_move(x, y);
+        rt.frame(tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0 + 0.01);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(!rt.state.pinned, "a blank panel press never pins the notch");
+
+        rt.pointer_move(x, viewport.1 - 1.0);
+        rt.frame(tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0 + 0.01);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Collapsed,
+            "leaving after a blank panel press collapses the unpinned notch"
+        );
+    }
+
+    #[test]
     fn hovering_opens_then_leaving_collapses_after_the_leave_delay() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(NotchState::default(), view, viewport, Env::new(true, 1.0));
@@ -4562,14 +4668,18 @@ mod tests {
         assert!(!step(&mut state, NotchEvent::Hover(true)));
         assert_eq!(state.visibility, Visibility::Collapsed);
         assert!(step(&mut state, NotchEvent::Press));
-        assert!(state.pinned);
+        assert!(
+            !state.pinned,
+            "click mode opens transiently without pinning"
+        );
         assert_eq!(state.visibility, Visibility::Open);
 
-        // Click mode still unpins on a second press without closing while the
-        // pointer has not reported a leave.
+        // A second press while open changes nothing; leaving still collapses.
         assert!(!step(&mut state, NotchEvent::Press));
         assert!(!state.pinned);
         assert_eq!(state.visibility, Visibility::Open);
+        assert!(step(&mut state, NotchEvent::Hover(false)));
+        assert_eq!(state.visibility, Visibility::Collapsed);
     }
 
     #[test]

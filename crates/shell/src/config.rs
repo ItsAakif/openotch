@@ -31,7 +31,7 @@ pub const MAX_TASKBAR_PINS: usize = 64;
 /// Longest pinned bar app id kept in the settings file, in bytes.
 pub const MAX_TASKBAR_PIN_LEN: usize = 512;
 
-/// What opens the notch, before any click pins it.
+/// What opens the notch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OpenTrigger {
