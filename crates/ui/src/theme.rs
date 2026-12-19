@@ -667,8 +667,8 @@ impl IslandTokens {
         }
     }
 
-    /// The Material tonal island anatomy: three 56 pt plates with 16 pt
-    /// corners, a 56 pt nav slot, a filled 56 x 32 indicator and an 84 pt clock.
+    /// The Material tonal island anatomy: three 52 pt plates with 16 pt
+    /// corners, a 56 x 52 nav slot, a filled 56 x 32 indicator and an 84 pt clock.
     ///
     /// Every value is the measured Material 3 Expressive island geometry. The
     /// plate is a flat tonal container, so it carries no rim, shadow or glass.
@@ -686,7 +686,7 @@ impl IslandTokens {
             gap: tokens::BAR_PANEL_GAP,
             slot: tokens::M3E_NAV_ITEM,
             start_width: tokens::M3E_ICON_BUTTON,
-            slot_height: tokens::M3E_NAV_ITEM,
+            slot_height: tokens::M3E_ISLAND_HEIGHT,
             slot_radius: tokens::M3E_SHAPE_MD,
             indicator_width: tokens::M3E_NAV_INDICATOR_W,
             indicator_height: tokens::M3E_NAV_INDICATOR_H,
@@ -730,7 +730,7 @@ impl IslandTokens {
         }
     }
 
-    /// The Haze sheet island anatomy: 52 pt plates with 16 pt corners, 40 pt
+    /// The Haze sheet island anatomy: 48 pt plates with 16 pt corners, 40 pt
     /// r12 slots, a 14 x 2 accent underline and an 84 pt clock.
     ///
     /// Every value comes from the Haze island tokens; `accent` is the live
@@ -4051,6 +4051,8 @@ mod tests {
         assert_eq!(ios.unread_anchor, UnreadDotAnchor::TargetCorner);
 
         assert_eq!(material.height, tokens::BAR_MATERIAL_HEIGHT);
+        assert_eq!(material.height, 44.0, "Material legacy body height");
+        assert_eq!(material.button_height, 44.0);
         assert_eq!(material.tray_target, tokens::BAR_SYSTEM_TARGET);
         assert_eq!(material.tray_height, tokens::BAR_APP_BUTTON_HEIGHT);
         assert_eq!(material.tray_glyph, tokens::BAR_SYSTEM_GLYPH);
@@ -4066,6 +4068,8 @@ mod tests {
         assert_eq!(material.unread_anchor, UnreadDotAnchor::TargetCorner);
 
         assert_eq!(haze.height, tokens::BAR_HAZE_HEIGHT);
+        assert_eq!(haze.height, 44.0, "Haze shared body height");
+        assert_eq!(haze.button_height, 44.0);
         assert_eq!(haze.tray_target, tokens::BAR_SYSTEM_TARGET);
         assert_eq!(haze.tray_height, tokens::BAR_APP_BUTTON_HEIGHT);
         assert_eq!(haze.tray_glyph, tokens::BAR_SYSTEM_GLYPH);
@@ -4099,13 +4103,17 @@ mod tests {
         assert_eq!(haze.gap, tokens::BAR_HAZE_GAP);
         assert_eq!(haze.padding, tokens::BAR_HAZE_GUTTER);
 
-        // Nothing: one opaque capsule of 40 pt plates, red state marks and the
+        // Nothing: two opaque capsules of 36 pt plates, red state marks and the
         // quiet hairline tray geometry.
         assert_eq!(nothing.height, tokens::BAR_NOTHING_HEIGHT);
+        assert_eq!(nothing.height, 46.0, "Nothing capsule height");
         assert_eq!(nothing.radius, tokens::BAR_NOTHING_RADIUS);
+        assert_eq!(nothing.radius, 23.0, "Nothing capsule radius");
         assert_eq!(nothing.tile_size, tokens::NOTHING_PLATE);
+        assert_eq!(nothing.tile_size, 36.0, "Nothing plate size");
         assert_eq!(nothing.button_height, tokens::NOTHING_PLATE);
         assert_eq!(nothing.tile_radius, tokens::NOTHING_PLATE_RADIUS);
+        assert_eq!(nothing.tile_radius, 18.0, "Nothing plate radius");
         assert_eq!(nothing.icon_size, tokens::BAR_NOTHING_ICON);
         assert_eq!(nothing.gap, tokens::NOTHING_BAR_GAP);
         assert_eq!(nothing.padding, tokens::NOTHING_BAR_GUTTER);
@@ -4262,9 +4270,9 @@ mod tests {
         assert_eq!(island.plate_radius, tokens::HAZE_ISLAND_RADIUS);
         assert_eq!(island.plate_radius, 16.0);
         assert_eq!(island.plate_height, tokens::HAZE_ISLAND_HEIGHT);
-        assert_eq!(island.plate_height, 52.0);
+        assert_eq!(island.plate_height, 48.0);
         assert_eq!(island.middle_height, tokens::HAZE_ISLAND_MIDDLE_HEIGHT);
-        assert_eq!(island.middle_height, 52.0);
+        assert_eq!(island.middle_height, 48.0);
         assert_eq!(island.pad, tokens::HAZE_ISLAND_PAD);
         assert_eq!(island.pad, 8.0);
         assert_eq!(island.margin, tokens::HAZE_ISLAND_MARGIN);
@@ -4599,7 +4607,7 @@ mod tests {
         assert_eq!(panel.start_width, tokens::HAZE_PANEL_START_WIDTH);
         assert_eq!(panel.start_width, 560.0);
         assert_eq!(panel.start_max_height, tokens::HAZE_PANEL_ROOM_MAX);
-        assert_eq!(panel.start_max_height, 676.0);
+        assert_eq!(panel.start_max_height, 680.0);
         assert_eq!(panel.start_min_height, tokens::HAZE_PANEL_START_MIN_HEIGHT);
         assert_eq!(panel.start_min_height, 388.0);
         assert_eq!(panel.search_width, tokens::HAZE_PANEL_SEARCH_WIDTH);
@@ -4947,8 +4955,8 @@ mod tests {
         let close = |got: f32, want: f32, what: &str| {
             assert!((got - want).abs() <= 0.02, "{what}: got {got}, want {want}");
         };
-        assert_eq!(tokens::HAZE_PANEL_ROOM, 472.0);
-        assert_eq!(tokens::HAZE_PANEL_ROOM_MAX, 676.0);
+        assert_eq!(tokens::HAZE_PANEL_ROOM, 476.0);
+        assert_eq!(tokens::HAZE_PANEL_ROOM_MAX, 680.0);
         assert_eq!(tokens::HAZE_PANEL_QS_HEIGHT, 556.0);
         assert_eq!(tokens::HAZE_PANEL_QS_ROW_STACK, 556.0);
         assert!(
@@ -5027,15 +5035,18 @@ mod tests {
         let island = IslandTokens::material();
         assert_eq!(island.plate, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
         assert_eq!(island.plate, tokens::MATERIAL_CONTAINER_LOW);
-        assert_eq!(island.plate_height, 56.0);
-        assert_eq!(island.middle_height, 56.0);
+        assert_eq!(island.plate_height, 52.0);
+        assert_eq!(island.middle_height, 52.0);
         assert_eq!(island.plate_radius, 16.0);
         assert_eq!(island.pad, 4.0);
         assert_eq!(island.margin, 8.0);
         assert_eq!(island.space, 12.0);
         assert_eq!(island.gap, 8.0, "Start to search field");
         assert_eq!(island.slot, 56.0, "nav slot paint and hit");
-        assert_eq!(island.slot_height, 56.0);
+        assert_eq!(
+            island.slot_height, 52.0,
+            "slot height fills the 52 pt plate"
+        );
         assert_eq!(island.indicator_width, 56.0);
         assert_eq!(island.indicator_height, 32.0);
         assert_eq!(island.indicator, tokens::MATERIAL_PRIMARY_CONTAINER);
@@ -5059,7 +5070,7 @@ mod tests {
         assert_eq!(island.middle_max, 560.0);
         assert_eq!(island.app_gap, 4.0);
         assert_eq!(island.capacity, 9);
-        assert_eq!(tokens::M3E_ISLAND_RESERVE, 64.0, "56 plus the 8 margin");
+        assert_eq!(tokens::M3E_ISLAND_RESERVE, 60.0, "52 plus the 8 margin");
         assert_eq!(
             ThemeTokens::for_theme(Theme::Material).islands(),
             island,
@@ -5157,7 +5168,7 @@ mod tests {
         assert_eq!(panel.start_min_height, tokens::BAR_PANEL_START_MIN_HEIGHT);
         assert_eq!(panel.search_width, tokens::BAR_PANEL_SEARCH_WIDTH);
         assert_eq!(panel.search_height, tokens::BAR_PANEL_ROOM_MAX_IOS);
-        assert_eq!(panel.search_height, 676.0);
+        assert_eq!(panel.search_height, 680.0);
         assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
         assert_eq!(panel.control_width, tokens::BAR_PANEL_CONTROL_WIDTH);
         assert_eq!(panel.control_height, tokens::BAR_CONTROL_PANEL_HEIGHT);
@@ -5579,14 +5590,14 @@ mod tests {
         assert_eq!(panel.start_width, tokens::M3E_START_WIDTH);
         assert_eq!(panel.start_width, 560.0);
         assert_eq!(panel.start_max_height, tokens::M3E_START_MAX_HEIGHT);
-        assert_eq!(panel.start_max_height, 672.0);
+        assert_eq!(panel.start_max_height, 676.0);
         assert_eq!(panel.start_min_height, tokens::M3E_START_MIN_HEIGHT);
         assert_eq!(panel.start_min_height, 256.0);
         assert!(panel.start_min_height < panel.start_max_height);
         assert_eq!(panel.search_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.search_width, 360.0);
         assert_eq!(panel.search_height, tokens::M3E_SEARCH_MAX_HEIGHT);
-        assert_eq!(panel.search_height, 672.0);
+        assert_eq!(panel.search_height, 676.0);
         assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
         assert_eq!(panel.search_min_height, 160.0);
         assert_eq!(panel.control_width, tokens::M3E_PANEL_WIDTH);
@@ -6012,7 +6023,7 @@ mod tests {
         assert_eq!(panel.start_width, tokens::NOTHING_START_WIDTH);
         assert_eq!(panel.start_width, 560.0);
         assert_eq!(panel.start_max_height, tokens::NOTHING_START_MAX_HEIGHT);
-        assert_eq!(panel.start_max_height, 676.0);
+        assert_eq!(panel.start_max_height, 682.0);
         assert_eq!(panel.start_min_height, tokens::NOTHING_START_MIN_HEIGHT);
         assert_eq!(panel.start_min_height, 284.0);
         assert_eq!(panel.search_width, tokens::NOTHING_SEARCH_WIDTH);
@@ -6555,22 +6566,22 @@ mod tests {
         let material = PanelTokens::material();
         assert_eq!(ios.control_height, 550.0);
         assert!(
-            ios.control_height > 472.0,
-            "the parity grid and root content scroll inside the 472 pt room"
+            ios.control_height > 476.0,
+            "the parity grid and root content scroll inside the 476 pt room"
         );
         assert_eq!(material.control_height, 504.0);
         assert!(
             material.control_height > tokens::M3E_PANEL_ROOM,
-            "the parity grid and root content scroll inside the 468 pt room"
+            "the parity grid and root content scroll inside the 472 pt room"
         );
         assert_eq!(ios.start_max_height, 600.0);
         assert!(ios.start_max_height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
-        assert_eq!(material.start_max_height, 672.0);
+        assert_eq!(material.start_max_height, 676.0);
         assert!(material.start_max_height <= tokens::M3E_PANEL_ROOM_MAX);
         assert_eq!(tokens::M3E_CENTRE_FIXED_HEIGHT, 372.0);
         assert!(
             tokens::M3E_CENTRE_FIXED_HEIGHT + material.notification_row <= tokens::M3E_PANEL_ROOM,
-            "the centre fixed base plus one notification row fits 468 pt"
+            "the centre fixed base plus one notification row fits 472 pt"
         );
     }
 

@@ -82,6 +82,7 @@ pub(super) fn legacy_tray_overflow_panel(state: &BarState, bar: &BarTokens) -> O
         display: Rect::new(0.0, 0.0, width, height),
         anchor,
         inset_x: 0.0,
+        align: super::super::panels::PanelAlign::Trailing,
     };
     super::super::panels::panel(state, bar, &host)
 }

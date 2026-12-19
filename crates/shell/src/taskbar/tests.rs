@@ -447,23 +447,23 @@ fn the_reserved_height_is_the_visible_body_not_the_overlay_window() {
 #[test]
 fn the_island_reservation_is_the_plate_plus_its_margin() {
     assert!(
-        (islands_resting_height(Theme::Ios) - 66.0).abs() < 1e-3,
-        "iOS reserves the 58 pt middle plate plus the 8 pt margin"
+        (islands_resting_height(Theme::Ios) - 56.0).abs() < 1e-3,
+        "iOS reserves the 48 pt plate plus the 8 pt margin"
     );
     assert!(
-        (islands_resting_height(Theme::Material) - 64.0).abs() < 1e-3,
-        "the Material islands reserve 56 + 8"
+        (islands_resting_height(Theme::Material) - 60.0).abs() < 1e-3,
+        "the Material islands reserve 52 + 8"
     );
     assert!(
-        (resting_height(Theme::Material, DockSize::Medium) - 48.0).abs() < 1e-3,
-        "the legacy Material bar still reserves its 48 pt body"
+        (resting_height(Theme::Material, DockSize::Medium) - 44.0).abs() < 1e-3,
+        "the legacy Material bar still reserves its 44 pt body"
     );
     assert!(
-        (islands_resting_height(Theme::Haze) - 60.0).abs() < 1e-3,
-        "the Haze islands reserve 52 + 8"
+        (islands_resting_height(Theme::Haze) - 56.0).abs() < 1e-3,
+        "the Haze islands reserve 48 + 8"
     );
     assert!(
-        (resting_height(Theme::Haze, DockSize::Medium) - 60.0).abs() < 1e-3,
+        (resting_height(Theme::Haze, DockSize::Medium) - 56.0).abs() < 1e-3,
         "Haze always reserves the island strip, never the legacy band"
     );
 }

@@ -491,3 +491,29 @@ fn tray_overflow_panel_stays_inside_the_display_for_edge_anchors() {
         assert!(panel.rect[1] + panel.rect[3] <= 540.0 + 0.6);
     }
 }
+
+#[test]
+fn legacy_tray_overflow_panels_right_align_to_the_safe_edge() {
+    let safe_right = 960.0 - tokens::BAR_ISLAND_MARGIN;
+    for mut state in [material_state(), ios_tray_state()] {
+        let theme = state.theme;
+        open_tray_overflow(&mut state);
+        let anchor = state.flyout.anchor().expect("anchor");
+        let rt = runtime(state);
+        let panel = element(&rt, "island-panel-tray-overflow").rect;
+        assert!(
+            (panel[0] + panel[2] - safe_right).abs() <= 0.6,
+            "{theme:?} right edge {} lands on the safe edge {safe_right}",
+            panel[0] + panel[2]
+        );
+        assert!(
+            panel[0] >= tokens::BAR_ISLAND_MARGIN - 0.6,
+            "{theme:?} clamps inside the safe edge"
+        );
+        let centred = anchor.center_x() - panel[2] / 2.0;
+        assert!(
+            (panel[0] - centred).abs() > 1.0,
+            "{theme:?} must not centre on the chevron"
+        );
+    }
+}

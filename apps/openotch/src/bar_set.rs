@@ -124,7 +124,7 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
 /// Whether a surface draws the three islands for this theme and flag.
 ///
 /// Haze always draws the three islands, regardless of the stored flag; iOS and
-/// Material honor it, and Nthing keeps its single capsule.
+/// Material honor it, and Nthing keeps its split app and tray capsules.
 fn islands_enabled(theme: Theme, islands: bool) -> bool {
     theme == Theme::Haze || (islands && theme.uses_islands())
 }
@@ -137,7 +137,7 @@ fn edge_inset(theme: Theme, islands: bool) -> f32 {
         Theme::Ios if islands => tokens::BAR_ISLAND_MARGIN,
         Theme::Ios => 0.0,
         // The Material islands use the same 8 pt plate margin; the legacy
-        // 48 pt bar keeps its own bottom margin when islands are off.
+        // 44 pt bar keeps its own bottom margin when islands are off.
         Theme::Material if islands => tokens::BAR_ISLAND_MARGIN,
         Theme::Material => tokens::BAR_BOTTOM_MARGIN,
         // Haze always uses the three-island margin.
@@ -1332,7 +1332,7 @@ mod tests {
         assert_eq!(
             window_height(Theme::Material, false, 1080.0),
             tokens::BAR_WINDOW_HEIGHT,
-            "islands off keeps the legacy 48 pt body for Material"
+            "islands off keeps the legacy 44 pt body for Material"
         );
         for islands in [false, true] {
             assert_eq!(
@@ -1389,6 +1389,32 @@ mod tests {
             window_height(Theme::Ios, false, 1080.0),
             tokens::BAR_DOCK_WINDOW_HEIGHT
         );
+    }
+
+    #[test]
+    fn appbar_reservations_follow_the_approved_heights() {
+        assert_eq!(
+            bar::resting_height(Theme::Nthing, DockSize::Medium),
+            tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN,
+        );
+        assert_eq!(bar::resting_height(Theme::Nthing, DockSize::Medium), 54.0);
+        assert_eq!(
+            bar::resting_height(Theme::Material, DockSize::Medium),
+            tokens::BAR_HEIGHT,
+        );
+        assert_eq!(bar::resting_height(Theme::Material, DockSize::Medium), 44.0);
+        assert_eq!(
+            bar::islands_resting_height(Theme::Ios),
+            tokens::BAR_ISLAND_HEIGHT + tokens::BAR_ISLAND_MARGIN,
+        );
+        assert_eq!(bar::islands_resting_height(Theme::Ios), 56.0);
+        assert_eq!(
+            bar::islands_resting_height(Theme::Material),
+            tokens::M3E_ISLAND_HEIGHT + tokens::BAR_ISLAND_MARGIN,
+        );
+        assert_eq!(bar::islands_resting_height(Theme::Material), 60.0);
+        assert_eq!(bar::islands_resting_height(Theme::Haze), 56.0);
+        assert_eq!(bar::resting_height(Theme::Haze, DockSize::Medium), 56.0);
     }
 
     #[test]

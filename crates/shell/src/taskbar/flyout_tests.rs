@@ -137,6 +137,115 @@ fn a_flyout_never_escapes_the_display() {
 }
 
 #[test]
+fn trailing_flyouts_align_to_the_right_edge_not_the_anchor_centre() {
+    let display = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    let size = Size {
+        width: 380.0,
+        height: 460.0,
+    };
+    let gap = 8.0;
+    for anchor in [
+        Rect::new(8.0, 650.0, 36.0, 46.0),
+        Rect::new(600.0, 650.0, 36.0, 46.0),
+        Rect::new(1236.0, 650.0, 36.0, 46.0),
+        Rect::new(-80.0, 650.0, 36.0, 46.0),
+    ] {
+        let placed = FlyoutState::anchor_for_trailing(display, size, anchor, gap);
+        assert_eq!(
+            placed.x,
+            display.right() - size.width,
+            "right edge lands on the display for {anchor:?}"
+        );
+        assert_eq!(placed.x + placed.width, display.right());
+        assert_eq!(placed.y, anchor.y - gap - size.height);
+        assert_eq!((placed.width, placed.height), (size.width, size.height));
+        let anchor_centred_x = anchor.center_x() - size.width / 2.0;
+        let max_x = display.right() - size.width;
+        if (display.x..=max_x).contains(&anchor_centred_x) {
+            let centred = FlyoutState::anchor_for(display, size, anchor, gap);
+            assert_ne!(
+                placed.x, centred.x,
+                "trailing placement is not the anchor-centred x"
+            );
+            assert!(
+                (placed.x - anchor_centred_x).abs() > 1.0,
+                "a target-centred x would have been {anchor_centred_x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn trailing_flyouts_clamp_into_narrow_and_invalid_displays() {
+    let display = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    let size = Size {
+        width: 380.0,
+        height: 460.0,
+    };
+    // Anchors below or above the display clamp the y into range.
+    let below =
+        FlyoutState::anchor_for_trailing(display, size, Rect::new(900.0, 800.0, 36.0, 46.0), 8.0);
+    assert_eq!(below.y, display.bottom() - size.height);
+    assert_eq!(below.y + below.height, display.bottom());
+    let above =
+        FlyoutState::anchor_for_trailing(display, size, Rect::new(900.0, 20.0, 36.0, 46.0), 8.0);
+    assert_eq!(above.y, display.y);
+    // Negative or non-finite gap is zero; non-finite or zero size is zero.
+    let zero_gap = FlyoutState::anchor_for_trailing(
+        display,
+        size,
+        Rect::new(900.0, 600.0, 36.0, 46.0),
+        f32::NAN,
+    );
+    assert_eq!(zero_gap.y, 600.0 - size.height);
+    let zero_size = FlyoutState::anchor_for_trailing(
+        display,
+        Size {
+            width: f32::NAN,
+            height: -4.0,
+        },
+        Rect::new(900.0, 600.0, 36.0, 46.0),
+        8.0,
+    );
+    assert_eq!((zero_size.width, zero_size.height), (0.0, 0.0));
+    assert_eq!(zero_size.x, display.right());
+    assert_eq!(zero_size.y, 592.0);
+    // An oversized panel clamps to the display and pins at its top-left.
+    let tiny = FlyoutState::anchor_for_trailing(
+        Rect::new(16.0, 4.0, 100.0, 80.0),
+        size,
+        Rect::new(60.0, 70.0, 10.0, 6.0),
+        8.0,
+    );
+    assert_eq!((tiny.x, tiny.y), (16.0, 4.0));
+    assert_eq!((tiny.width, tiny.height), (100.0, 80.0));
+    // A narrow display clamps the width and keeps the right edge on-screen.
+    let narrow = FlyoutState::anchor_for_trailing(
+        Rect::new(0.0, 0.0, 320.0, 240.0),
+        size,
+        Rect::new(300.0, 200.0, 36.0, 46.0),
+        8.0,
+    );
+    assert_eq!((narrow.x, narrow.width), (0.0, 320.0));
+    assert_eq!((narrow.y, narrow.height), (0.0, 240.0));
+    // Invalid display or anchor falls back to the empty rectangle.
+    let invalid = FlyoutState::anchor_for_trailing(
+        Rect::new(f32::NAN, 0.0, 1280.0, 720.0),
+        size,
+        Rect::new(900.0, 650.0, 36.0, 46.0),
+        8.0,
+    );
+    assert_eq!(invalid, Rect::default());
+    let bad_anchor = FlyoutState::anchor_for_trailing(
+        display,
+        size,
+        Rect::new(900.0, f32::INFINITY, 36.0, 46.0),
+        8.0,
+    );
+    assert_eq!(bad_anchor, Rect::default());
+}
+
+#[test]
 fn tray_overflow_is_its_own_flyout_and_closes_like_one() {
     let (state, effects) = step(
         &FlyoutState::None,

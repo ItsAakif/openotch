@@ -179,19 +179,19 @@ fn scene_builder(name: &'static str) -> fn(&mut BarState) {
 
 #[test]
 fn material_start_planner_fills_the_three_rooms() {
-    let small = plan(20, 6, 468.0);
+    let small = plan(20, 6, 472.0);
     assert_eq!((small.pinned_shown, small.recent_shown), (6, 4));
     assert_eq!(small.height, 456.0);
     assert!(!small.pinned_more_line && !small.recent_more_line);
 
-    let tall = plan(20, 6, 648.0);
+    let tall = plan(20, 6, 652.0);
     assert_eq!((tall.pinned_shown, tall.recent_shown), (12, 6));
     assert_eq!(tall.pinned_more, 8);
     assert_eq!(tall.recent_more, 0);
     assert!(tall.pinned_more_line, "the 8 more line fits 60 pt slack");
     assert_eq!(tall.height, 620.0);
 
-    let full = plan(20, 6, 672.0);
+    let full = plan(20, 6, 676.0);
     assert_eq!((full.pinned_shown, full.recent_shown), (18, 6));
     assert_eq!(full.pinned_more, 2);
     assert!(!full.pinned_more_line, "464 pt body leaves no 32 pt slack");
@@ -201,9 +201,9 @@ fn material_start_planner_fills_the_three_rooms() {
 #[test]
 fn material_start_planner_outcomes_render_in_the_tree() {
     for (overlay_h, room_height, expected_cells, expected_recent, expected_height) in [
-        (540.0, 468.0, 6usize, 4usize, 456.0),
-        (720.0, 648.0, 12, 6, 620.0),
-        (744.0, 672.0, 18, 6, 672.0),
+        (540.0, 472.0, 6usize, 4usize, 456.0),
+        (720.0, 652.0, 12, 6, 620.0),
+        (744.0, 676.0, 18, 6, 672.0),
     ] {
         let mut state = material_state();
         state.bar_height = overlay_h;
@@ -230,7 +230,7 @@ fn material_start_planner_outcomes_render_in_the_tree() {
         assert!(panel[1] >= 0.0, "room {room_height}");
         assert_eq!(
             keyed(&rt, "start-pinned-more").len(),
-            usize::from(room_height == 648.0)
+            usize::from(room_height == 652.0)
         );
     }
 }
@@ -483,15 +483,15 @@ fn material_search_uses_shared_tokens_and_new_copy() {
     let mut query = material_state();
     query.catalog = BarCatalog::fixture();
     seed_search(&mut query, "calc");
-    let height = super::start::panel_height(&query, &panel, room(468.0));
+    let height = super::start::panel_height(&query, &panel, room(472.0));
     assert!(
-        height > 0.0 && height <= 468.0,
+        height > 0.0 && height <= 472.0,
         "a Start search query is content-driven and clamped to the room: {height}"
     );
 }
 
 #[test]
-fn material_quick_settings_is_468_clamped_with_parity_grid_media_sliders_and_battery() {
+fn material_quick_settings_is_472_clamped_with_parity_grid_media_sliders_and_battery() {
     let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
@@ -500,12 +500,12 @@ fn material_quick_settings_is_468_clamped_with_parity_grid_media_sliders_and_bat
     state.tray.radios_tx = Some(radio_tx);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 468.0));
+    assert_eq!((panel[2], panel[3]), (360.0, 472.0));
     assert_eq!(
         panel[1] + panel[3],
         tokens::BAR_ISLAND_WINDOW_HEIGHT
             - tokens::BAR_ISLAND_MARGIN
-            - 56.0
+            - tokens::M3E_ISLAND_HEIGHT
             - tokens::BAR_PANEL_ANCHOR_GAP
     );
     assert!(element(&rt, "control-body").scroll_axes[1]);
@@ -778,7 +778,7 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
         "the unreadable battery names itself instead of borrowing Unavailable"
     );
     assert!(radio_rx.try_recv().is_err());
-    assert_eq!(element(&rt, "island-panel-control").rect[3], 468.0);
+    assert_eq!(element(&rt, "island-panel-control").rect[3], 472.0);
 }
 
 #[test]
@@ -1153,7 +1153,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
 }
 
 #[test]
-fn material_150_percent_scenes_fit_the_648_room() {
+fn material_150_percent_scenes_fit_the_652_room() {
     let mut start = material_state();
     start.bar_width = 1280.0;
     start.bar_height = 720.0;
@@ -1177,7 +1177,7 @@ fn material_150_percent_scenes_fit_the_648_room() {
     scene_builder("taskbar-material-islands-notifications-many")(&mut many);
     let rt = runtime_sized(many, 1280.0, 720.0);
     let panel = element(&rt, "island-panel-notifications").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 648.0));
+    assert_eq!((panel[2], panel[3]), (360.0, 652.0));
     let scroll = element(&rt, "centre-scroll").rect;
     let rows: Vec<_> = keyed(&rt, "notification-")
         .into_iter()
@@ -1190,7 +1190,7 @@ fn material_150_percent_scenes_fit_the_648_room() {
                 && row.rect[1] + row.rect[3] <= scroll[1] + scroll[3] + 0.5
         })
         .count();
-    assert_eq!(full, 3, "648 room shows three full rows");
+    assert_eq!(full, 4, "652 room shows four full rows");
 }
 
 #[test]

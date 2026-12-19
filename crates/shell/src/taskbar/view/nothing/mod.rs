@@ -1,8 +1,10 @@
-//! The Nothing bar: one opaque content-width capsule of dark plates.
+//! The Nothing bar: a centred app capsule and a right-edge tray capsule.
 //!
-//! A single capsule (52 DIP high, 26 DIP corners, `NOTHING_BODY` fill and a
-//! 1 DIP hairline) carries a 40 x 40 plate for Start, Search, each app and the
-//! overflow slot, then the tray inside the same capsule. App artwork is the
+//! Two opaque content-width capsules (46 DIP high, 23 DIP corners,
+//! `NOTHING_BODY` fill and a 1 DIP hairline) sit side by side. The app capsule
+//! carries a 36 x 36 plate for Start, Search, each app and the overflow slot;
+//! the tray capsule carries the chevron, status targets, clock and
+//! show-desktop sliver, right-aligned to the display edge. App artwork is the
 //! real extracted icon, never tinted or monogrammed; a missing icon falls back
 //! to the 20 DIP folder glyph in secondary ink. State is the single Nothing
 //! red: a 4 DIP dot while running and a 12 x 4 capsule while foreground.
@@ -10,7 +12,7 @@
 //! Every geometry decision is pure: [`anchors`] computes the exact display
 //! rectangles the view paints, and [`layers`] mounts the shared panel host,
 //! power menu, jump menu and window preview as display-coordinate siblings of
-//! the capsule.
+//! the capsules.
 
 use openotch_platform::taskbar::AppEntry;
 use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
@@ -18,13 +20,13 @@ use openotch_ui::theme::BarTokens;
 use openotch_ui::{icons_nothing, tokens};
 
 use crate::config::{SearchAffordance, TaskbarLayout};
-use crate::taskbar::flyout::{FlyoutKind, FlyoutState};
+use crate::taskbar::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
 use crate::taskbar::geometry::Rect;
 use crate::taskbar::panels::open_panel;
 use crate::taskbar::{BarState, MenuState};
 use openotch_platform::search::SearchEngine;
 
-use super::{app_button, app_plan, app_target, entry, roster_empty, roster_note};
+use super::{app_button, app_target, entry, roster_empty, roster_note};
 
 mod layers;
 mod tray;
@@ -34,13 +36,15 @@ pub(crate) use layers::{app_plate_centre, layers};
 /// The display-local rectangles of the Nothing bar's targets.
 ///
 /// Coordinates are display-local points, the same space the overlay paints in:
-/// the capsule sits `edge_inset` above the bottom edge and `anchor.y` is the
+/// the capsules sit `edge_inset` above the bottom edge and `anchor.y` is the
 /// panel host's anchor line. Tray-only fields are zero rectangles when the
 /// display does not own the tray.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Anchors {
-    /// The whole single capsule.
+    /// The app capsule: Start, Search, apps and overflow.
     pub capsule: Rect,
+    /// The right-aligned tray, clock and show-desktop capsule.
+    pub tray_capsule: Rect,
     /// The Start plate.
     pub start: Rect,
     /// The Search plate (or the wider search field when enabled).
@@ -70,10 +74,14 @@ pub struct Anchors {
     pub power: Option<Rect>,
 }
 
+/// Float slack so an exact app-capacity division never floors one slot short.
+const CAPACITY_EPSILON: f32 = 0.0001;
+
 /// The pure capsule plan shared by the view and [`anchors`].
 struct Plan {
     anchors: Anchors,
     visible: Vec<usize>,
+    note: bool,
 }
 
 /// The display-local rectangles of the Nothing bar's targets.
@@ -86,90 +94,138 @@ pub(crate) fn anchors(state: &BarState, bar: &BarTokens) -> Anchors {
 
 /// A panel anchor rectangle at the capsule top edge.
 ///
-/// A plate is centred inside the 52 DIP capsule, so its own top edge sits six
+/// A plate is centred inside the 46 DIP capsule, so its own top edge sits five
 /// points lower. Panels always anchor to the capsule top so their room is
-/// 472/652/676 at the adaptive overlay heights instead of shrinking by six.
+/// 478/658/682 at the adaptive overlay heights instead of shrinking by five.
 pub(super) fn panel_anchor(rect: Rect, capsule_y: f32) -> Rect {
     Rect::new(rect.x, capsule_y, rect.width, rect.height)
 }
 
-/// Compute the capsule, plates, tray and state anchors for one bar state.
+/// Compute the two capsules, plates, tray and state anchors for one bar state.
+///
+/// The app capsule is centred on `Centered` or leading on `Split`, then
+/// clamped left of the tray capsule. When the roster cannot fit the space
+/// beside the tray capsule the visible app capacity shrinks to an overflow
+/// plate; if even that cannot fit the capsule falls back to Start+Search and
+/// finally Start alone so no control leaves the display or overlaps the tray.
 fn plan(state: &BarState, bar: &BarTokens) -> Plan {
-    let (visible, overflow) = app_plan(state);
-    let display_width = state.bar_width;
+    let display_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        bar.width
+    };
     let plate = bar.tile_size;
     let plate_h = bar.button_height;
-    let search_visible = state.search_affordance != SearchAffordance::Hide;
+    let pad = bar.padding;
+    let gap = bar.gap;
+    let capsule_y = (state.bar_height - state.edge_inset - bar.height).max(0.0);
+    let tray_content = if state.is_primary {
+        super::tray_width(bar)
+    } else {
+        0.0
+    };
+    let tray_capsule_w = if state.is_primary {
+        tray_content + pad * 2.0
+    } else {
+        0.0
+    };
+    let tray_capsule = if state.is_primary {
+        Rect::new(
+            (display_width - tokens::NOTHING_BAR_EDGE_MARGIN - tray_capsule_w).max(0.0),
+            capsule_y,
+            tray_capsule_w,
+            bar.height,
+        )
+    } else {
+        Rect::default()
+    };
+    let cluster_limit = if tray_capsule.width > 0.0 {
+        (tray_capsule.x - tokens::NOTHING_BAR_CLUSTER_GAP).max(0.0)
+    } else {
+        display_width
+    };
+    let available_content = (cluster_limit - pad * 2.0).max(0.0);
+    let requested_search = state.search_affordance != SearchAffordance::Hide;
     let search_w = match state.search_affordance {
         SearchAffordance::Field => tokens::NOTHING_BAR_MENU_WIDTH,
         SearchAffordance::Icon => plate,
         SearchAffordance::Hide => 0.0,
     };
-    let controls_width = plate
-        + if search_visible {
-            bar.gap + search_w
+    let with_search = plate
+        + if requested_search {
+            gap + search_w
         } else {
             0.0
         };
-    let empty = roster_empty(state);
-    let tray_width = if state.is_primary {
-        super::tray_width(bar)
+    let search_visible = requested_search && with_search <= available_content;
+    let controls_width = if search_visible { with_search } else { plate };
+    let mut visible = Vec::new();
+    let mut overflow = false;
+    let mut note = false;
+    let mut main_width = controls_width;
+    if roster_empty(state) {
+        note = controls_width + gap + tokens::NOTHING_NOTE_WIDTH <= available_content;
+        if note {
+            main_width += gap + tokens::NOTHING_NOTE_WIDTH;
+        }
     } else {
-        0.0
-    };
-    let main_width = controls_width
-        + if empty {
-            bar.gap + tokens::NOTHING_NOTE_WIDTH
+        let order = super::ordered(state);
+        let count = order.len();
+        let pitch = plate + gap;
+        let capacity = if available_content >= controls_width && pitch > 0.0 {
+            (((available_content - controls_width) / pitch + CAPACITY_EPSILON)
+                .floor()
+                .max(0.0) as usize)
+                .min(tokens::BAR_APP_CAPACITY_MAX)
         } else {
-            let plates = visible.len() + usize::from(!overflow.is_empty());
-            if plates == 0 {
-                0.0
-            } else {
-                bar.gap + plates as f32 * plate + plates.saturating_sub(1) as f32 * bar.gap
-            }
+            0
         };
-    let content_width = main_width
-        + if state.is_primary {
-            bar.tray_section_gap + tray_width
-        } else {
-            0.0
-        };
-    let capsule_width = content_width + bar.padding * 2.0;
+        if count > 0 && capacity >= count {
+            visible = order;
+            main_width = controls_width + count as f32 * pitch;
+        } else if count > 0 && capacity > 0 {
+            visible = order.into_iter().take(capacity - 1).collect();
+            overflow = true;
+            main_width = controls_width + capacity as f32 * pitch;
+        }
+    }
+    let capsule_width = main_width + pad * 2.0;
+    let centered_x = ((display_width - capsule_width) / 2.0).max(0.0);
+    let max_x = (cluster_limit - capsule_width).max(0.0);
     let capsule_x = match state.layout {
-        TaskbarLayout::Centered => ((display_width - capsule_width) / 2.0).max(0.0),
+        TaskbarLayout::Centered => centered_x.min(max_x),
         TaskbarLayout::Split => 0.0,
     };
-    let capsule_y = (state.bar_height - state.edge_inset - bar.height).max(0.0);
     let capsule = Rect::new(capsule_x, capsule_y, capsule_width, bar.height);
-    let inner_x = capsule_x + bar.padding;
+    let inner_x = capsule_x + pad;
     let plate_y = capsule_y + (bar.height - plate_h) / 2.0;
 
     let start = Rect::new(inner_x, plate_y, plate, plate_h);
     let search = if search_visible {
-        let search_x = inner_x + plate + bar.gap;
+        let search_x = inner_x + plate + gap;
         Rect::new(search_x, plate_y, search_w, plate_h)
     } else {
         Rect::default()
     };
-    let overflow_rect = if overflow.is_empty() {
-        None
-    } else {
-        let overflow_x =
-            inner_x + controls_width + visible.len() as f32 * (bar.gap + plate) + bar.gap;
+    let overflow_rect = if overflow {
+        let overflow_x = inner_x + controls_width + visible.len() as f32 * (plate + gap) + gap;
         Some(Rect::new(overflow_x, plate_y, plate, plate_h))
+    } else {
+        None
     };
 
     let mut anchors = Anchors {
         capsule,
+        tray_capsule,
         start,
         search,
         overflow: overflow_rect,
         ..Anchors::default()
     };
-    if state.is_primary {
-        let tray_x = inner_x + main_width + bar.tray_section_gap;
+    if tray_capsule.width > 0.0 {
+        let tray_x = tray_capsule.x + pad;
         let tray_y = capsule_y + (bar.height - bar.tray_height) / 2.0;
-        anchors.tray = Rect::new(tray_x, tray_y, tray_width, bar.tray_height);
+        anchors.tray = Rect::new(tray_x, tray_y, tray_content, bar.tray_height);
         let mut target_x = tray_x;
         for slot in [
             &mut anchors.chevron,
@@ -186,7 +242,30 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
         let sliver_x = clock_x + bar.clock_width + bar.tray_section_gap;
         anchors.show_desktop = Rect::new(sliver_x, tray_y, bar.show_desktop_width, bar.tray_height);
     }
-    Plan { anchors, visible }
+    Plan {
+        anchors,
+        visible,
+        note,
+    }
+}
+
+/// The visible and hidden app indices under the split-capsule plan.
+///
+/// The hidden list is the ordered roster behind the overflow plate, so the
+/// overflow panel and plate centres follow the capsule capacity instead of the
+/// legacy whole-bar capacity.
+pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
+    let bar = state.tokens().bar();
+    let plan = plan(state, &bar);
+    let hidden = if plan.anchors.overflow.is_some() {
+        super::ordered(state)
+            .into_iter()
+            .skip(plan.visible.len())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (plan.visible, hidden)
 }
 
 /// The 3 x 3 Nothing Start mark: nine 3 DIP dots on a 7 DIP pitch.
@@ -406,46 +485,77 @@ fn overflow_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         )
 }
 
-/// The Nothing body: one content-width capsule with plates and the tray inside.
-pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
-    let plan = plan(state, bar);
-    let layout = plan.anchors;
-    let mut capsule = row()
-        .h(bar.height)
+/// One opaque Nothing hairline capsule at its display-local plan rectangle.
+///
+/// The capsule is its own hit target: pressing its background dismisses an
+/// open panel and a secondary press opens the bar context menu, matching the
+/// single-capsule behaviour before the split.
+fn capsule_shell(bar: &BarTokens, rect: Rect, key: &'static str) -> El {
+    row()
+        .absolute(rect.x, 0.0)
+        .w(rect.width)
+        .h(rect.height)
+        .key(key)
         .radius(bar.radius)
         .fill(bar.body)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, bar.rim)
         .clip_rounded(bar.radius)
         .px(bar.padding)
-        .items_center();
-    if state.layout == TaskbarLayout::Split {
-        capsule = capsule.self_start();
-    }
-    capsule = capsule.child(start_target(
+        .items_center()
+        .hit()
+        .on_press(|s: &mut BarState| {
+            s.menu = None;
+            let (next, _) = flyout_step(&s.flyout, FlyoutEvent::PressBar);
+            s.flyout = next;
+            s.tray_overflow.clear_transient();
+            s.close_power_menu();
+            s.close_account_menu();
+        })
+        .on_secondary_press(|s: &mut BarState, press, _tx| {
+            s.menu = Some(MenuState {
+                x: press.x,
+                y: press.y,
+                app: None,
+            });
+            s.hovered = None;
+            s.flyout.close();
+            s.tray_overflow.clear_transient();
+            s.close_account_menu();
+            s.arm_focus();
+        })
+}
+
+/// The Nothing body: the app capsule and the right-edge tray capsule at their
+/// pure display rectangles inside a full-width `bar.height` band.
+pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
+    let plan = plan(state, bar);
+    let layout = plan.anchors;
+    let mut app = capsule_shell(bar, layout.capsule, "bar-body");
+    app = app.child(start_target(
         bar,
         panel_anchor(layout.start, layout.capsule.y),
     ));
-    if state.search_affordance != SearchAffordance::Hide {
-        capsule = capsule.child(spacer(bar.gap)).child(search_target(
+    if layout.search.width > 0.0 {
+        app = app.child(spacer(bar.gap)).child(search_target(
             state,
             bar,
             panel_anchor(layout.search, layout.capsule.y),
         ));
     }
-    if roster_empty(state) {
-        capsule = capsule.child(spacer(bar.gap)).child(
+    if plan.note {
+        app = app.child(spacer(bar.gap)).child(
             text(roster_note(state))
                 .font(bar.label_text)
                 .color(bar.text_secondary)
                 .w(tokens::NOTHING_NOTE_WIDTH)
                 .truncate(),
         );
-    } else {
+    } else if !roster_empty(state) {
         for index in plan.visible {
-            if let Some(app) = entry(state, index) {
-                let target = app_target(state, app, bar);
-                let app_id = app.id.clone();
-                let button = app_button(state, index, app, bar, target).on_secondary_press(
+            if let Some(app_entry) = entry(state, index) {
+                let target = app_target(state, app_entry, bar);
+                let app_id = app_entry.id.clone();
+                let button = app_button(state, index, app_entry, bar, target).on_secondary_press(
                     move |s: &mut BarState, press, _tx| {
                         s.menu = Some(MenuState {
                             x: press.x,
@@ -459,21 +569,23 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
                         s.arm_focus();
                     },
                 );
-                capsule = capsule.child(spacer(bar.gap)).child(button);
+                app = app.child(spacer(bar.gap)).child(button);
             }
         }
         if let Some(overflow) = layout.overflow {
-            capsule = capsule.child(spacer(bar.gap)).child(overflow_target(
+            app = app.child(spacer(bar.gap)).child(overflow_target(
                 state,
                 bar,
                 panel_anchor(overflow, layout.capsule.y),
             ));
         }
     }
-    if state.is_primary {
-        capsule = capsule
-            .child(spacer(bar.tray_section_gap))
+    let mut root = el().w_full().h(bar.height).key("bar-nothing-root");
+    root = root.child(app);
+    if layout.tray_capsule.width > 0.0 {
+        let tray_capsule = capsule_shell(bar, layout.tray_capsule, "bar-tray-capsule")
             .child(tray::tray_row(state, bar, &layout));
+        root = root.child(tray_capsule);
     }
-    capsule
+    root
 }

@@ -68,8 +68,8 @@ pub(super) fn plate(
 
 /// One nav slot with the Material state indicator.
 ///
-/// The paint and hit box is the full 56 pt slot; the indicator is a 56 x 32
-/// pill centred in it. An idle slot is transparent, a running app carries the
+/// The paint and hit box is 56 pt wide and fills the 52 pt plate; the
+/// indicator is a 56 x 32 pill centred in it. An idle slot is transparent, a running app carries the
 /// 4 pt on-surface-variant dot, and the foreground app carries the filled
 /// primary-container pill with a 24 pt on-primary-container icon and a 4 pt
 /// primary dot. Nothing magnifies: the strip passes `peak = tile`.
@@ -87,7 +87,7 @@ pub(super) fn slot(
     app: &AppEntry,
     width: f32,
 ) -> El {
-    let height = island.slot_height.max(width);
+    let height = island.slot_height;
     let foreground = app.foreground;
     let running = app.running || app.foreground;
     let hovered = state.hovered == Some(index);

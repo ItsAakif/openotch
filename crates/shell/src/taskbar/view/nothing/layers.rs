@@ -1,9 +1,12 @@
-//! The shared panel layers above the Nothing capsule.
+//! The shared panel layers above the Nothing capsules.
 //!
-//! Every layer is a display-coordinate sibling of the capsule: the shared
+//! Every layer is a display-coordinate sibling of the capsules: the shared
 //! panel host paints open flyouts, the shared power menu floats above Start's
 //! footer, and the jump menu and window preview anchor to the app plates.
-//! Nothing here matches a theme or paints a second panel skin.
+//! Trailing popups (Quick Settings, notifications, calendar and tray overflow)
+//! align to the display's right edge above the tray capsule; Start stays left
+//! and Overflow centered. Nothing here matches a theme or paints a second
+//! panel skin.
 
 use openotch_ui::rune::El;
 use openotch_ui::theme::BarTokens;
@@ -11,7 +14,7 @@ use openotch_ui::theme::BarTokens;
 use crate::taskbar::BarState;
 use crate::taskbar::flyout::FlyoutKind;
 use crate::taskbar::geometry::Rect;
-use crate::taskbar::panels::{self, PanelHost};
+use crate::taskbar::panels::{self, PanelAlign, PanelHost};
 use crate::taskbar::power_menu;
 
 use super::super::app_plan;
@@ -32,33 +35,40 @@ fn display_rect(state: &BarState) -> Rect {
     Rect::new(0.0, 0.0, width, height)
 }
 
-/// The panel host for the open flyout, anchored at the capsule top edge.
+/// The panel host for the open flyout, anchored at a capsule top edge.
 ///
-/// Start and Spotlight use the capsule top above their own plates (480 at the
-/// 540 pt floor) so their room is the full 472/652/676 rather than six points
-/// less from the centred 40 pt plate. Status, bell, clock and overflow keep the
-/// target's x, while the y always sits on the capsule top.
+/// Start and Spotlight use the app capsule top (486 at the 540 pt floor) so
+/// their room is the full 478/658/682 rather than five points less from the
+/// centred 36 pt plate. Overflow centres on its overflow plate in the app
+/// capsule; Quick Settings, notifications, calendar and tray overflow anchor
+/// to the tray capsule and mark the host trailing so they align to the display
+/// right edge.
 pub(crate) fn panel_host(state: &BarState, bar: &BarTokens) -> Option<PanelHost> {
     let kind = state.flyout.kind()?;
     let display = display_rect(state);
     let layout = anchors(state, bar);
-    let stored = state.flyout.anchor().unwrap_or(layout.capsule);
-    let anchor = match kind {
-        FlyoutKind::Start => panel_anchor(layout.start, layout.capsule.y),
-        FlyoutKind::Spotlight => panel_anchor(layout.search, layout.capsule.y),
-        FlyoutKind::Overflow => {
-            panel_anchor(layout.overflow.unwrap_or(layout.capsule), layout.capsule.y)
-        }
-        FlyoutKind::TrayOverflow => panel_anchor(layout.chevron, layout.capsule.y),
-        FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => {
-            panel_anchor(stored, layout.capsule.y)
-        }
-        FlyoutKind::Clipboard => panel_anchor(layout.capsule, layout.capsule.y),
+    let capsule_y = layout.capsule.y;
+    let (anchor, align) = match kind {
+        FlyoutKind::Start => (panel_anchor(layout.start, capsule_y), PanelAlign::Center),
+        FlyoutKind::Spotlight => (panel_anchor(layout.search, capsule_y), PanelAlign::Center),
+        FlyoutKind::Overflow => (
+            panel_anchor(layout.overflow.unwrap_or(layout.capsule), capsule_y),
+            PanelAlign::Center,
+        ),
+        FlyoutKind::QuickSettings
+        | FlyoutKind::Notifications
+        | FlyoutKind::Calendar
+        | FlyoutKind::TrayOverflow => (
+            panel_anchor(layout.tray_capsule, capsule_y),
+            PanelAlign::Trailing,
+        ),
+        FlyoutKind::Clipboard => (panel_anchor(layout.capsule, capsule_y), PanelAlign::Center),
     };
     Some(PanelHost {
         display,
         anchor,
         inset_x: 0.0,
+        align,
     })
 }
 
@@ -68,8 +78,14 @@ pub(crate) fn app_plate_centre(state: &BarState, bar: &BarTokens, index: usize) 
     let (visible, _) = app_plan(state);
     let slot = visible.iter().position(|&candidate| candidate == index)?;
     let layout = anchors(state, bar);
+    let search_advance = if layout.search.width > 0.0 {
+        bar.gap + layout.search.width
+    } else {
+        0.0
+    };
     Some(
-        layout.search.right()
+        layout.start.right()
+            + search_advance
             + bar.gap
             + slot as f32 * (bar.gap + bar.tile_size)
             + bar.tile_size / 2.0,

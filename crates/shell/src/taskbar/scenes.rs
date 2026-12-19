@@ -1446,9 +1446,9 @@ mod tests {
             assert_eq!(state.accent, tokens::HAZE_ACCENT);
             assert!(!state.taskbar_tray);
             let frame = super::super::islands::frame(&state);
-            assert_eq!(frame.left.height, 52.0);
-            assert_eq!(frame.middle.height, 52.0);
-            assert_eq!(frame.right.height, 52.0);
+            assert_eq!(frame.left.height, 48.0);
+            assert_eq!(frame.middle.height, 48.0);
+            assert_eq!(frame.right.height, 48.0);
             assert!((frame.left.bottom() - (tokens::BAR_ISLAND_WINDOW_HEIGHT - 8.0)).abs() <= 0.5);
         }
         let secondary = scenes
@@ -1890,7 +1890,7 @@ mod tests {
     #[test]
     fn the_150_percent_material_scene_uses_the_island_spec() {
         // A 150% headless render is the 1280 x 720 logical display; the island
-        // geometry is in points, so the plates stay 56 high with an 8 pt margin.
+        // geometry is in points, so the plates stay 52 high with an 8 pt margin.
         let mut state = BarState {
             bar_width: 1280.0,
             bar_height: 720.0,
@@ -1900,7 +1900,7 @@ mod tests {
         assert_eq!(state.theme, Theme::Material);
         assert!(state.islands);
         let frame = super::super::islands::frame(&state);
-        assert_eq!(frame.left.height, 56.0);
+        assert_eq!(frame.left.height, 52.0);
         assert!((frame.left.bottom() - 712.0).abs() <= 0.5);
         let mut rt = Runtime::new(state, view, (1280.0, 720.0), Env::new(true, 1.5));
         rt.frame(0.0);
@@ -1909,7 +1909,7 @@ mod tests {
             .into_iter()
             .find(|element| element.key.as_deref() == Some("island-left"))
             .expect("the Material scene draws the left plate");
-        assert_eq!(left.rect[3], 56.0, "the 150% render keeps 56 point plates");
+        assert_eq!(left.rect[3], 52.0, "the 150% render keeps 52 point plates");
     }
 
     #[test]
@@ -2141,13 +2141,13 @@ mod tests {
         assert!(matches!(overflow.flyout, FlyoutState::Overflow { .. }));
         assert!(matches!(
             overflow.flyout.anchor(),
-            Some(rect) if (rect.y - 480.0).abs() < 0.5
+            Some(rect) if (rect.y - 486.0).abs() < 0.5
         ));
         let menu = build("taskbar-nothing-menu");
         assert!(
             menu.menu
                 .as_ref()
-                .is_some_and(|menu| menu.app.is_some() && menu.y == 480.0)
+                .is_some_and(|menu| menu.app.is_some() && menu.y == 486.0)
         );
         let preview = build("taskbar-nothing-preview");
         assert!(preview.hovered.is_some());
@@ -2237,7 +2237,7 @@ mod tests {
         assert_eq!(state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
         assert!(matches!(
             state.flyout.anchor(),
-            Some(rect) if (rect.y - 480.0).abs() < 0.5
+            Some(rect) if (rect.y - 486.0).abs() < 0.5
         ));
     }
 

@@ -30,8 +30,8 @@ use super::geometry::{
     dock_overflow_margin, dock_peak_width, dock_span, island_layout,
 };
 use super::model::{DockDrag, MenuState};
-use super::panels::PanelHost;
 pub(super) use super::panels::open_panel;
+use super::panels::{PanelAlign, PanelHost};
 use super::panels::{context_menu, jump_menu, preview};
 use super::state::Event;
 use super::state::step as visibility_step;
@@ -701,10 +701,21 @@ fn panel_host(
     } else {
         0.0
     };
+    let align = match kind {
+        FlyoutKind::QuickSettings
+        | FlyoutKind::Notifications
+        | FlyoutKind::Calendar
+        | FlyoutKind::TrayOverflow => PanelAlign::Trailing,
+        FlyoutKind::Start
+        | FlyoutKind::Spotlight
+        | FlyoutKind::Overflow
+        | FlyoutKind::Clipboard => PanelAlign::Center,
+    };
     Some(PanelHost {
         display,
         anchor,
         inset_x,
+        align,
     })
 }
 
@@ -1236,7 +1247,7 @@ fn app_strip(
 /// The overflow tile that opens the rest of a long roster.
 ///
 /// iOS scales its three measured dots with the magnified slot; Material draws
-/// the 24 pt MORE mark in a static 56 pt slot with no running dot.
+/// the 24 pt MORE mark in a static 56 x 52 pt slot with no running dot.
 fn overflow_tile(
     state: &BarState,
     bar: &BarTokens,
@@ -1270,7 +1281,7 @@ fn overflow_tile(
         IslandSlot::Sheet => (haze::overflow(bar), island.slot_radius, island.state_hover),
     };
     el().w(width)
-        .h(width)
+        .h(island.slot_height)
         .key("island-overflow")
         .radius(radius)
         .center()

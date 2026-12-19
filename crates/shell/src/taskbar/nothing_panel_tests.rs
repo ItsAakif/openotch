@@ -118,31 +118,31 @@ fn nothing_panel_host_anchors_at_the_capsule_top_for_every_room() {
     let mut rt = runtime(nothing_state(720.0, 540.0));
     rt.frame(0.0);
     let layout = anchors(&rt.state, &rt.state.tokens().bar());
-    assert_eq!(layout.capsule.y, 480.0);
+    assert_eq!(layout.capsule.y, 486.0);
     press(&mut rt, "bar-start");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Start));
-    assert_eq!(rt.state.flyout.anchor().map(|rect| rect.y), Some(480.0));
+    assert_eq!(rt.state.flyout.anchor().map(|rect| rect.y), Some(486.0));
     let start = element(&rt, "island-panel-start");
     assert_eq!(start.rect[2], 560.0);
-    assert!((panel_bottom(start.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(start.rect) - 478.0).abs() <= 0.6);
     assert!((start.rect[0] - layout.start.x).abs() <= 0.6);
 
-    // 150%: the adaptive overlay is 720 tall, the capsule sits at 660 and the
-    // room above it is 652.
+    // 150%: the adaptive overlay is 720 tall, the capsule sits at 666 and the
+    // room above it is 658.
     let mut tall = runtime(nothing_state(1280.0, 720.0));
     tall.frame(0.0);
     press(&mut tall, "bar-start");
     let panel = element(&tall, "island-panel-start");
     assert_eq!(panel.rect[2], 560.0);
-    assert!((panel_bottom(panel.rect) - 652.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 658.0).abs() <= 0.6);
     assert!(panel.rect[1] >= 0.0);
 
-    // The 744 pt adaptive ceiling leaves a 676 pt room.
+    // The 744 pt adaptive ceiling leaves a 682 pt room.
     let mut max = runtime(nothing_state(1280.0, 744.0));
     max.frame(0.0);
     press(&mut max, "bar-start");
     let panel = element(&max, "island-panel-start");
-    assert!((panel_bottom(panel.rect) - 676.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 682.0).abs() <= 0.6);
     assert!(panel.rect[1] >= 0.0);
 
     // The fixture Spotlight panel anchors at the Search plate's x and the
@@ -161,11 +161,105 @@ fn nothing_panel_host_anchors_at_the_capsule_top_for_every_room() {
     let mut search = runtime(search_state);
     search.frame(0.0);
     assert_eq!(search.state.flyout.kind(), Some(FlyoutKind::Spotlight));
-    assert_eq!(search.state.flyout.anchor().map(|rect| rect.y), Some(480.0));
+    assert_eq!(search.state.flyout.anchor().map(|rect| rect.y), Some(486.0));
     let panel = element(&search, "island-panel-search");
     assert_eq!(panel.rect[2], 420.0);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 478.0).abs() <= 0.6);
     assert!((panel.rect[0] - layout.search.x).abs() <= 0.6);
+}
+
+#[test]
+fn nothing_trailing_popups_right_anchor_while_start_and_overflow_stay_put() {
+    let display = 720.0_f32;
+    let safe_right = display - tokens::BAR_ISLAND_MARGIN;
+    for (key, kind, panel_key) in [
+        (
+            "bar-wifi",
+            FlyoutKind::QuickSettings,
+            "island-panel-control",
+        ),
+        (
+            "bar-volume",
+            FlyoutKind::QuickSettings,
+            "island-panel-control",
+        ),
+        (
+            "bar-battery",
+            FlyoutKind::QuickSettings,
+            "island-panel-control",
+        ),
+        (
+            "bar-notifications",
+            FlyoutKind::Notifications,
+            "island-panel-notifications",
+        ),
+        (
+            "bar-clock-target",
+            FlyoutKind::Calendar,
+            "island-panel-calendar",
+        ),
+        (
+            "bar-hidden-icons",
+            FlyoutKind::TrayOverflow,
+            "island-panel-tray-overflow",
+        ),
+    ] {
+        let mut rt = runtime(nothing_state(display, 540.0));
+        rt.frame(0.0);
+        press(&mut rt, key);
+        assert_eq!(rt.state.flyout.kind(), Some(kind), "{key}");
+        let panel = element(&rt, panel_key).rect;
+        assert!(
+            (panel[0] + panel[2] - safe_right).abs() <= 0.6,
+            "{key}: panel right edge {} must land on safe right edge {safe_right}",
+            panel[0] + panel[2]
+        );
+        assert!(
+            panel[0] >= tokens::BAR_ISLAND_MARGIN - 0.6,
+            "{key}: left clamp"
+        );
+        assert!(
+            panel[1] >= 0.0 && panel[1] + panel[3] <= 478.0 + 0.6,
+            "{key}: panel stays above the capsule top inside the display: {panel:?}"
+        );
+        let anchor = rt.state.flyout.anchor().expect("anchor");
+        let centred_x = anchor.center_x() - panel[2] / 2.0;
+        assert!(
+            (panel[0] - centred_x).abs() > 1.0,
+            "{key}: a trailing panel must never centre on its target x"
+        );
+    }
+
+    // Start keeps its left anchor on the Start plate.
+    let mut start_rt = runtime(nothing_state(display, 540.0));
+    start_rt.frame(0.0);
+    let layout = anchors(&start_rt.state, &start_rt.state.tokens().bar());
+    press(&mut start_rt, "bar-start");
+    let start = element(&start_rt, "island-panel-start").rect;
+    assert!(
+        (start[0] - layout.start.x).abs() <= 0.6,
+        "Start stays left-anchored on its plate: {start:?} vs {:?}",
+        layout.start
+    );
+
+    // Overflow still centres on its overflow plate, not the right edge.
+    let mut overflow_state = nothing_state(display, 540.0);
+    overflow_state.apps = BarApps::fixture_overflow();
+    let overflow_layout = anchors(&overflow_state, &overflow_state.tokens().bar());
+    let overflow_anchor = overflow_layout.overflow.expect("overflow plate");
+    let mut overflow_rt = runtime(overflow_state);
+    overflow_rt.frame(0.0);
+    press(&mut overflow_rt, "bar-overflow");
+    let overflow_panel = element(&overflow_rt, "island-panel-overflow").rect;
+    let centre = overflow_panel[0] + overflow_panel[2] / 2.0;
+    assert!(
+        (centre - (overflow_anchor.x + overflow_anchor.width / 2.0)).abs() <= 0.6,
+        "Overflow stays centred on its anchor: {overflow_panel:?} vs {overflow_anchor:?}"
+    );
+    assert!(
+        (overflow_panel[0] + overflow_panel[2] - safe_right).abs() > 1.0,
+        "Overflow never right-aligns"
+    );
 }
 
 #[test]
@@ -187,7 +281,7 @@ fn nothing_targets_open_shared_flyouts_and_keep_native_chords() {
         assert_eq!(rt.state.flyout.kind(), Some(kind), "{key}");
         assert_eq!(
             rt.state.flyout.anchor().map(|rect| rect.y),
-            Some(480.0),
+            Some(486.0),
             "{key} anchors at the capsule top"
         );
         assert!(rx.try_recv().is_err(), "{key} sends no Win chord");
@@ -430,7 +524,7 @@ fn nothing_power_menu_layer_arms_confirms_and_escape_closes_only_the_menu() {
     let menu = element(&rt, "island-power-menu").rect;
     let start = element(&rt, "island-panel-start").rect;
     assert!(menu[0] >= tokens::BAR_ISLAND_MARGIN);
-    assert!(panel_bottom(start) <= 472.0 + 0.6);
+    assert!(panel_bottom(start) <= 478.0 + 0.6);
     assert!((panel_bottom(menu) - (panel_bottom(start) - 40.0)).abs() > 0.0);
     press(&mut rt, "power-restart");
     assert!(rx.try_recv().is_err(), "first press only arms");
@@ -469,7 +563,7 @@ fn nothing_power_menu_layer_arms_confirms_and_escape_closes_only_the_menu() {
 }
 
 #[test]
-fn nothing_control_opens_380_by_472_parity_grid_with_media_sliders_and_status() {
+fn nothing_control_opens_380_by_478_parity_grid_with_media_sliders_and_status() {
     let (radio_tx, radio_rx) = mpsc::channel();
     let (audio_tx, audio_rx) = mpsc::channel();
     let (bright_tx, _bright_rx) = mpsc::channel();
@@ -484,8 +578,8 @@ fn nothing_control_opens_380_by_472_parity_grid_with_media_sliders_and_status() 
     press(&mut rt, "bar-wifi");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::QuickSettings));
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 472.0));
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 478.0));
+    assert!((panel_bottom(panel.rect) - 478.0).abs() <= 0.6);
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
@@ -555,8 +649,8 @@ fn nothing_centre_combines_calendar_and_notifications_and_forwards_clear_all() {
     );
     let panel = element(&rt, "island-panel-notifications");
     assert_eq!(panel.rect[2], 380.0);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
-    assert_eq!(panel.rect[3], 464.0, "2 rows + clear footer fit 472");
+    assert!((panel_bottom(panel.rect) - 478.0).abs() <= 0.6);
+    assert_eq!(panel.rect[3], 464.0, "2 rows + clear footer fit 478");
     let calendar = element(&rt, "centre-calendar");
     assert_eq!(calendar.rect[3], 240.0);
     assert_eq!(element(&rt, "centre-calendar-header").rect[3], 24.0);
@@ -616,7 +710,7 @@ fn nothing_centre_combines_calendar_and_notifications_and_forwards_clear_all() {
 
 #[test]
 fn nothing_centre_many_empty_and_denied_states_are_honest_and_clear_is_gated() {
-    // Tip: the many fixture clamps to the 472 room and scrolls.
+    // Tip: the many fixture clamps to the 478 room and scrolls.
     let mut state = nothing_state(720.0, 540.0);
     state.tray.notifications = BarTray::fixture_notifications_many();
     state.tray.notifications_tx = Some(mpsc::channel().0);
@@ -624,9 +718,9 @@ fn nothing_centre_many_empty_and_denied_states_are_honest_and_clear_is_gated() {
     rt.frame(0.0);
     press(&mut rt, "bar-notifications");
     let panel = element(&rt, "island-panel-notifications");
-    assert_eq!(panel.rect[3], 472.0);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
-    assert_eq!(element(&rt, "centre-body").rect[3], 472.0 - 32.0);
+    assert_eq!(panel.rect[3], 478.0);
+    assert!((panel_bottom(panel.rect) - 478.0).abs() <= 0.6);
+    assert_eq!(element(&rt, "centre-body").rect[3], 478.0 - 32.0);
     assert!(rt.find("centre-scroll").is_some());
 
     // Empty: no Clear all footer, honest empty line.
@@ -684,7 +778,7 @@ fn nothing_overflow_uses_the_shared_panel_and_lists_the_hidden_apps() {
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Overflow));
     let panel = element(&rt, "island-panel-overflow");
     assert_eq!(panel.rect[2], 360.0);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 478.0).abs() <= 0.6);
     assert!(
         rt.find("bar-overflow-panel").is_none(),
         "legacy flyout gone"
@@ -707,7 +801,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     let x = app_plate_centre(&state, &bar, 0).expect("first app is visible");
     state.menu = Some(MenuState {
         x,
-        y: 480.0,
+        y: 486.0,
         app: Some(id.clone()),
     });
     let (app_tx, app_rx) = mpsc::sync_channel(4);
@@ -716,7 +810,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     let menu = element(&rt, "island-jump-menu");
     assert_eq!(menu.rect[2], 220.0);
     assert_eq!(menu.radius, 22.0);
-    assert!((panel_bottom(menu.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(menu.rect) - 478.0).abs() <= 0.6);
     assert!((menu.rect[0] + menu.rect[2] / 2.0 - x).abs() <= 0.6);
     for key in ["jump-open", "jump-pin", "jump-close"] {
         assert!(rt.find(key).is_some(), "{key}");
@@ -732,7 +826,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     let id = state.apps.snapshot.apps[0].id.clone();
     state.menu = Some(MenuState {
         x: app_plate_centre(&state, &bar, 0).expect("first app is visible"),
-        y: 480.0,
+        y: 486.0,
         app: Some(id),
     });
     state.apps_tx = Some(app_tx);
@@ -776,7 +870,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     rt.frame(0.0);
     let preview = element(&rt, "island-preview");
     assert_eq!(preview.rect[2], 260.0);
-    assert!((panel_bottom(preview.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(preview.rect) - 478.0).abs() <= 0.6);
     assert!(
         rt.elements().iter().any(|element| {
             element.radius == 22.0

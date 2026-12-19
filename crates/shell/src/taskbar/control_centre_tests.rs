@@ -23,7 +23,7 @@ use super::{BarState, QuickFeature, QuickPage, RadioKind, ShellAction};
 fn ios_room() -> PanelRoom {
     PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
-        height: 472.0,
+        height: 476.0,
     }
 }
 
@@ -236,7 +236,7 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
     assert_eq!(ios.control_height, 550.0);
     assert_eq!(
         super::control_centre::panel_height(&state, &ios, ios_room()),
-        472.0,
+        476.0,
         "the root clamps to the iOS room"
     );
     let material = PanelTokens::material();
@@ -250,10 +250,10 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
             &material,
             PanelRoom {
                 width: 360.0,
-                height: 468.0
+                height: 472.0
             }
         ),
-        468.0
+        472.0
     );
     let nothing = PanelTokens::nothing();
     assert_eq!(
@@ -270,7 +270,7 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
     short.quick_page = QuickPage::Wifi;
     short.tray.wifi = super::model::BarTray::fixture_wifi_empty();
     let wifi_empty = super::control_centre::panel_height(&short, &ios, ios_room());
-    assert!(wifi_empty < 472.0 && wifi_empty > 300.0, "{wifi_empty}");
+    assert!(wifi_empty < 476.0 && wifi_empty > 300.0, "{wifi_empty}");
     short.tray.wifi = super::model::BarTray::fixture_wifi();
     let wifi_six = super::control_centre::panel_height(&short, &ios, ios_room());
     assert_eq!(
@@ -299,7 +299,7 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
 fn root_control_is_380_wide_clamped_with_scrollable_content_below_tiles() {
     let rt = open_control(islands());
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (380.0, 472.0));
+    assert_eq!((panel[2], panel[3]), (380.0, 476.0));
     let body = element(&rt, "control-body");
     assert!(body.scroll_axes[1], "the root scrolls inside the room");
     assert!(rt.find("control-root-content").is_some());
@@ -563,7 +563,7 @@ fn detail_rows_are_30_dip_five_visible_and_scroll_to_focus() {
     state.tray.wifi_tx = Some(wifi_tx);
     let mut rt = open_control(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert!(panel[3] <= 472.0, "long list clamps to the room: {panel:?}");
+    assert!(panel[3] <= 476.0, "long list clamps to the room: {panel:?}");
     let list = element(&rt, "wifi-list");
     let quick = PanelTokens::ios().quick;
     let list_gap = PanelTokens::ios().device.list_gap;
@@ -1441,7 +1441,7 @@ fn bluetooth_rows_report_battery_only_when_present_and_long_lists_scroll() {
     state.tray.bluetooth_tx = Some(bluetooth_tx);
     let rt = open_control(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert!(panel[3] <= 472.0);
+    assert!(panel[3] <= 476.0);
     let list = element(&rt, "bluetooth-list");
     let ios = PanelTokens::ios();
     let expected = 5.0 * ios.quick.detail_row + 4.0 * ios.device.list_gap;

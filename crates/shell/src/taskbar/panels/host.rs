@@ -12,7 +12,17 @@ use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{Rect, Size};
 use super::overflow;
 
-/// The display, anchor and horizontal inset a panel host paints into.
+/// How a host places the trailing tray, clock and status panels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanelAlign {
+    /// Centre the flyout over its anchor target.
+    Center,
+    /// Align the flyout's right edge to the safe display's trailing edge.
+    Trailing,
+}
+
+/// The display, anchor, horizontal inset and trailing alignment a panel host
+/// paints into.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PanelHost {
     /// The full display rectangle in points.
@@ -21,6 +31,8 @@ pub(crate) struct PanelHost {
     pub anchor: Rect,
     /// Horizontal offset added to the anchor x for Start and Spotlight.
     pub inset_x: f32,
+    /// Trailing popups align to the display edge instead of centring.
+    pub align: PanelAlign,
 }
 
 /// The room a flyout panel may occupy above its anchor.
@@ -63,6 +75,13 @@ pub(crate) fn anchor_for_kind(
     host: &PanelHost,
 ) -> Rect {
     let anchor = host.anchor;
+    let trailing_kind = matches!(
+        kind,
+        FlyoutKind::QuickSettings
+            | FlyoutKind::Notifications
+            | FlyoutKind::Calendar
+            | FlyoutKind::TrayOverflow
+    );
     match kind {
         FlyoutKind::Start | FlyoutKind::Spotlight => {
             let x = (anchor.x + host.inset_x).clamp(
@@ -74,6 +93,14 @@ pub(crate) fn anchor_for_kind(
                 anchor.y - tokens::BAR_PANEL_ANCHOR_GAP - size.height,
                 size.width,
                 size.height,
+            )
+        }
+        _ if trailing_kind && host.align == PanelAlign::Trailing => {
+            FlyoutState::anchor_for_trailing(
+                safe_display,
+                size,
+                anchor,
+                tokens::BAR_PANEL_ANCHOR_GAP,
             )
         }
         _ => FlyoutState::anchor_for(safe_display, size, anchor, tokens::BAR_PANEL_ANCHOR_GAP),

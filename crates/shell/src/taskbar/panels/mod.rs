@@ -20,7 +20,8 @@ mod shell;
 mod tray_overflow;
 
 pub(crate) use host::{
-    PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size, start_panel_rect,
+    PanelAlign, PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size,
+    start_panel_rect,
 };
 pub(crate) use overflow::notice_banner;
 #[cfg(test)]

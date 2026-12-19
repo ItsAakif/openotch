@@ -1570,10 +1570,10 @@ pub const HAZE_TILE_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 650.0).mono();
 
 /// Haze island plate corner radius: 16 pt.
 pub const HAZE_ISLAND_RADIUS: f32 = 16.0;
-/// Haze side plate height: 52 pt (the same as the middle plate).
-pub const HAZE_ISLAND_HEIGHT: f32 = 52.0;
-/// Haze middle app plate height: 52 pt.
-pub const HAZE_ISLAND_MIDDLE_HEIGHT: f32 = 52.0;
+/// Haze side plate height: 48 pt (the same as the middle plate).
+pub const HAZE_ISLAND_HEIGHT: f32 = 48.0;
+/// Haze middle app plate height: 48 pt.
+pub const HAZE_ISLAND_MIDDLE_HEIGHT: f32 = 48.0;
 /// Inner padding of a Haze island plate: 8 pt.
 pub const HAZE_ISLAND_PAD: f32 = 8.0;
 /// Gap between the physical bottom edge and every Haze plate: 8 pt.
@@ -1736,7 +1736,7 @@ pub const HAZE_PANEL_RECENT_ICON: f32 = 28.0;
 /// Most recommended rows Haze Start plans to keep: 3.
 pub const HAZE_PANEL_RECENT_ROWS_MAX: usize = 3;
 /// Height of a Haze "N more" line: 20 pt, so the pinned and recent
-/// caps can report hidden apps inside the 472 pt Start room.
+/// caps can report hidden apps inside the 476 pt Start room.
 pub const HAZE_PANEL_MORE_HEIGHT: f32 = 20.0;
 /// Height of the Haze Start footer: 48 pt.
 pub const HAZE_PANEL_FOOTER: f32 = 48.0;
@@ -1891,10 +1891,10 @@ pub const HAZE_PANEL_CAL_MONTH_TEXT: TextStyle = TextStyle::new(15.0, 650.0);
 /// Haze calendar weekday and day numeral: 12 pt / 500.
 pub const HAZE_PANEL_CAL_CELL_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
 
-/// Clear height of the Haze island overlay at the 540 pt floor: 472 pt.
+/// Clear height of the Haze island overlay at the 540 pt floor: 476 pt.
 pub const HAZE_PANEL_ROOM: f32 =
     BAR_ISLAND_WINDOW_HEIGHT - HAZE_ISLAND_MARGIN * 2.0 - HAZE_ISLAND_HEIGHT;
-/// Clear height of the Haze island overlay at the 744 pt maximum: 676 pt.
+/// Clear height of the Haze island overlay at the 744 pt maximum: 680 pt.
 pub const HAZE_PANEL_ROOM_MAX: f32 =
     BAR_ISLAND_WINDOW_HEIGHT_MAX - HAZE_ISLAND_MARGIN * 2.0 - HAZE_ISLAND_HEIGHT;
 /// Height of the Haze Start panel at its floor: chrome plus one pinned and one recent row.
@@ -2098,10 +2098,10 @@ pub const NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(10.0, 500.0).mono();
 /// Nothing caption and status: 9 pt Geist Mono at 500 weight.
 pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
-/// The 40 DIP Nothing plate shared by Start, Search, apps and the overflow slot.
-pub const NOTHING_PLATE: f32 = 40.0;
-/// Corner radius of one 40 DIP Nothing plate: fully round at 20 DIP.
-pub const NOTHING_PLATE_RADIUS: f32 = 20.0;
+/// The 36 DIP Nothing plate shared by Start, Search, apps and the overflow slot.
+pub const NOTHING_PLATE: f32 = 36.0;
+/// Corner radius of one 36 DIP Nothing plate: fully round at 18 DIP.
+pub const NOTHING_PLATE_RADIUS: f32 = 18.0;
 /// Corner radius of every Nothing panel, menu and preview card: 22 DIP.
 pub const NOTHING_PANEL_RADIUS: f32 = 22.0;
 /// Corner radius of a Nothing list row: 12 DIP.
@@ -2170,8 +2170,12 @@ pub const NOTHING_ADJACENT_INK: Color = Color {
 
 /// Gap between Nothing plate targets: 6 DIP pitch step.
 pub const NOTHING_BAR_GAP: f32 = 6.0;
-/// Inner gutter of the Nothing single capsule: 6 DIP.
+/// Inner gutter of the Nothing capsules: 6 DIP.
 pub const NOTHING_BAR_GUTTER: f32 = 6.0;
+/// Distance from the display trailing edge to the Nothing tray capsule: 8 DIP.
+pub const NOTHING_BAR_EDGE_MARGIN: f32 = 8.0;
+/// Gap between the Nothing app capsule and the tray capsule: 8 DIP.
+pub const NOTHING_BAR_CLUSTER_GAP: f32 = 8.0;
 /// Fallback folder glyph inside a Nothing app plate: 20 DIP.
 pub const NOTHING_APP_FALLBACK: f32 = 20.0;
 /// Width of one Nothing tray hit target: 36 DIP.
@@ -2376,9 +2380,9 @@ pub const NOTHING_PREVIEW_WIDTH: f32 = 260.0;
 /// Height of one Nothing preview window row: 40 DIP.
 pub const NOTHING_PREVIEW_ROW: f32 = 40.0;
 
-// Panel rooms. The Nothing capsule is 52 high with an 8 pt bottom margin, so
-// the 540 pt minimum overlay leaves 472 pt above it and the 744 pt adaptive
-// maximum leaves 676 pt.
+// Panel rooms. The Nothing capsule is 46 high with an 8 pt bottom margin, so
+// the 540 pt minimum overlay leaves 478 pt above it and the 744 pt adaptive
+// maximum leaves 682 pt.
 
 /// Clear panel room above the Nothing capsule at the 540 pt overlay floor.
 pub const NOTHING_PANEL_ROOM: f32 =
@@ -2390,7 +2394,7 @@ pub const NOTHING_PANEL_ROOM_MAX: f32 =
 pub const NOTHING_OVERFLOW_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
 /// Largest height the Nothing notification centre may paint.
 pub const NOTHING_NOTIF_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
-/// Tallest height the Nothing Start panel may grow to: the 676 pt maximum room.
+/// Tallest height the Nothing Start panel may grow to: the 682 pt maximum room.
 pub const NOTHING_START_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
 
 // ---------------------------------------------------------------------------
@@ -2405,8 +2409,8 @@ pub const NOTHING_START_MAX_HEIGHT: f32 = NOTHING_PANEL_ROOM_MAX;
 
 /// Widest floating body; Material fills it, the other themes centre inside it.
 pub const BAR_WIDTH: f32 = 720.0;
-/// The Windows-fidelity body height shared by Material and Haze: 48 DIP.
-pub const BAR_HEIGHT: f32 = 48.0;
+/// The Windows-fidelity body height shared by Material and Haze: 44 DIP.
+pub const BAR_HEIGHT: f32 = 44.0;
 /// The dock body height: the measured floor plus the 1.6x peak artwork and the
 /// hover label above it. The largest tile needs 104.4 pt; 110 leaves a small
 /// top margin. This is the whole live overlay height for the dock, so the
@@ -2601,7 +2605,7 @@ pub const BAR_DOCK_SHADOW: Shadow = Shadow {
     },
 };
 
-/// Material body height: the shared 48 pt Windows body.
+/// Material body height: the shared 44 pt Windows body.
 pub const BAR_MATERIAL_HEIGHT: f32 = BAR_HEIGHT;
 /// Material cluster radius: a 24 pt expressive pill.
 pub const BAR_MATERIAL_RADIUS: f32 = 24.0;
@@ -2622,7 +2626,7 @@ pub const BAR_MATERIAL_SELECTED_CIRCLE: f32 = 44.0;
 /// Material state-layer wash alpha used by hover/press.
 pub const BAR_MATERIAL_STATE_WASH: f32 = 0.10;
 
-/// Haze body height: the shared 48 pt Windows body.
+/// Haze body height: the shared 44 pt Windows body.
 pub const BAR_HAZE_HEIGHT: f32 = BAR_HEIGHT;
 /// Haze body radius: a 10 pt boxy pill.
 pub const BAR_HAZE_RADIUS: f32 = 10.0;
@@ -2637,13 +2641,13 @@ pub const BAR_HAZE_GAP: f32 = 4.0;
 /// Haze leading/trailing gutter.
 pub const BAR_HAZE_GUTTER: f32 = 6.0;
 
-/// Nthing body height: the 52 pt chip band.
-pub const BAR_NOTHING_HEIGHT: f32 = 52.0;
+/// Nthing body height: the 46 pt chip band.
+pub const BAR_NOTHING_HEIGHT: f32 = 46.0;
 /// Nthing continuous capsule radius.
-pub const BAR_NOTHING_RADIUS: f32 = 26.0;
-/// Nthing plate edge: the 40 pt square shared by every bar target.
+pub const BAR_NOTHING_RADIUS: f32 = 23.0;
+/// Nthing plate edge: the 36 pt square shared by every bar target.
 pub const BAR_NOTHING_CHIP: f32 = NOTHING_PLATE;
-/// Nthing plate radius: fully round at 20 pt.
+/// Nthing plate radius: fully round at 18 pt.
 pub const BAR_NOTHING_CHIP_RADIUS: f32 = NOTHING_PLATE_RADIUS;
 /// Nthing program artwork size: 26 pt.
 pub const BAR_NOTHING_ICON: f32 = 26.0;
@@ -2661,7 +2665,7 @@ pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
 
 /// One Windows app or Start/Search button: 44 DIP wide.
 pub const BAR_APP_BUTTON_WIDTH: f32 = 44.0;
-/// One Windows app or Start/Search button: 48 DIP tall (the body height).
+/// One Windows app or Start/Search button: 44 DIP tall (the body height).
 pub const BAR_APP_BUTTON_HEIGHT: f32 = BAR_HEIGHT;
 /// Program icon inside one app button: 24 DIP.
 pub const BAR_APP_ICON: f32 = 24.0;
@@ -2751,19 +2755,19 @@ pub const BAR_ISLAND_WINDOW_HEIGHT: f32 = 540.0;
 /// and 200% keeps the 540 pt floor. The clamp lives in
 /// `taskbar::geometry::island_window_height`.
 pub const BAR_ISLAND_WINDOW_HEIGHT_MAX: f32 = 744.0;
-/// Largest iOS panel room at the adaptive overlay maximum: 676 pt.
+/// Largest iOS panel room at the adaptive overlay maximum: 680 pt.
 ///
 /// Computed from [`BAR_ISLAND_WINDOW_HEIGHT_MAX`] by removing both
 /// [`BAR_ISLAND_MARGIN`] gaps and the [`BAR_ISLAND_HEIGHT`] plate:
-/// 744 - 8 - 52 - 8 = 676.
+/// 744 - 8 - 48 - 8 = 680.
 pub const BAR_PANEL_ROOM_MAX_IOS: f32 =
     BAR_ISLAND_WINDOW_HEIGHT_MAX - BAR_ISLAND_MARGIN - BAR_ISLAND_HEIGHT - BAR_ISLAND_MARGIN;
 /// The gap between the islands and the physical bottom edge.
 pub const BAR_ISLAND_MARGIN: f32 = 8.0;
 /// Height of the left and right islands.
-pub const BAR_ISLAND_HEIGHT: f32 = 52.0;
+pub const BAR_ISLAND_HEIGHT: f32 = 48.0;
 /// Height of the middle app island.
-pub const BAR_ISLAND_MIDDLE_HEIGHT: f32 = 58.0;
+pub const BAR_ISLAND_MIDDLE_HEIGHT: f32 = 48.0;
 /// Corner radius of every island plate.
 pub const BAR_ISLAND_RADIUS: f32 = 18.0;
 /// Inner padding of an island plate.
@@ -2796,12 +2800,12 @@ pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
 pub const BAR_ISLAND_MIDDLE_MAX: f32 = 560.0;
 /// Gap between middle app tiles.
 pub const BAR_ISLAND_APP_GAP: f32 = 4.0;
-/// Peak magnification of a middle app tile.
-pub const BAR_ISLAND_PEAK_FACTOR: f32 = 1.5;
+/// Peak magnification of a middle app tile: 1.2x fits the 48 pt plate.
+pub const BAR_ISLAND_PEAK_FACTOR: f32 = 1.2;
 /// Warped-ruler half width as a multiple of the resting middle tile.
 pub const BAR_ISLAND_INFLUENCE_FACTOR: f32 = 2.0;
-/// Height of the middle island's single magnifying strip.
-pub const BAR_ISLAND_STRIP_HEIGHT: f32 = 58.0;
+/// Height of the middle island's single magnifying strip: the 48 pt plate.
+pub const BAR_ISLAND_STRIP_HEIGHT: f32 = 48.0;
 /// Hairline width between the status run and the clock.
 pub const BAR_ISLAND_SEPARATOR_WIDTH: f32 = 1.0;
 /// Hairline height between the status run and the clock.
@@ -3396,7 +3400,7 @@ pub const BAR_NOTHING_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 
 /// M3 medium shape, 12 pt: list rows, fields and control tiles.
 pub const M3E_SHAPE_MD: f32 = 12.0;
-/// M3 large shape, 16 pt: the 56 pt island plates.
+/// M3 large shape, 16 pt: the 52 pt island plates.
 pub const M3E_SHAPE_LG: f32 = 16.0;
 /// M3 extra-large shape, 28 pt: every floating panel.
 pub const M3E_SHAPE_XL: f32 = 28.0;
@@ -3405,7 +3409,7 @@ pub const M3E_SHAPE_XL: f32 = 28.0;
 // the margin minus the plate height.
 
 /// Height of all three island plates.
-pub const M3E_ISLAND_HEIGHT: f32 = 56.0;
+pub const M3E_ISLAND_HEIGHT: f32 = 52.0;
 /// Inner padding of every island plate.
 pub const M3E_ISLAND_PAD: f32 = 4.0;
 /// Gap between two plates, and between the status row and the clock.
@@ -3449,11 +3453,11 @@ pub const M3E_FIELD_HEIGHT: f32 = 48.0;
 pub const M3E_SEARCH_WIDTH: f32 = 236.0;
 /// Horizontal padding of the app plate around the nav slots.
 pub const M3E_NAV_PAD: f32 = 8.0;
-/// One nav slot: the paint and hit box of an app.
+/// One nav slot width: the paint and hit box of an app.
 pub const M3E_NAV_ITEM: f32 = 56.0;
 /// Width of the active nav indicator.
 pub const M3E_NAV_INDICATOR_W: f32 = 56.0;
-/// Height of the active nav indicator: 32, so a 16 pt radius is a full pill.
+/// Height of the active nav indicator: 32 inside the 52 pt plate.
 pub const M3E_NAV_INDICATOR_H: f32 = 32.0;
 /// Gap between nav slots.
 pub const M3E_NAV_GAP: f32 = 4.0;
@@ -3471,7 +3475,7 @@ pub const M3E_APP_CAPACITY: usize = 9;
 pub const M3E_TRAY_TARGET: f32 = 40.0;
 /// The clock block width.
 pub const M3E_CLOCK_WIDTH: f32 = 84.0;
-/// The strip reserved under the primary display for the islands: 56 + 8.
+/// The strip reserved under the primary display for the islands: 52 + 8.
 pub const M3E_ISLAND_RESERVE: f32 = M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN;
 
 // Panel and component geometry. Panels are 360 wide, padded 16 and separated
@@ -3573,13 +3577,13 @@ pub const M3E_MENU_RADIUS: f32 = 4.0;
 pub const M3E_FOCUS_RING: f32 = 3.0;
 /// The tallest panel a Material island can open above its plate at the 540 pt
 /// minimum overlay: the overlay window minus the reserved island strip and the
-/// anchor margin (468).
+/// anchor margin (472).
 pub const M3E_PANEL_ROOM: f32 = BAR_ISLAND_WINDOW_HEIGHT - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
-/// The tallest Material panel room at the adaptive overlay maximum: 672 pt.
+/// The tallest Material panel room at the adaptive overlay maximum: 676 pt.
 ///
 /// Computed as [`BAR_ISLAND_WINDOW_HEIGHT_MAX`] minus
 /// [`M3E_ISLAND_RESERVE`] and [`BAR_ISLAND_MARGIN`]:
-/// 744 - 64 - 8 = 672.
+/// 744 - 60 - 8 = 676.
 pub const M3E_PANEL_ROOM_MAX: f32 =
     BAR_ISLAND_WINDOW_HEIGHT_MAX - M3E_ISLAND_RESERVE - BAR_ISLAND_MARGIN;
 
@@ -4459,13 +4463,13 @@ mod tests {
         close(M3E_FOOTER_TARGET, 40.0, "Material footer target");
         close(M3E_BACK_TARGET, 40.0, "Material Back target");
         close(M3E_AVATAR, 28.0, "Material avatar");
-        close(M3E_SEARCH_MAX_HEIGHT, 672.0, "Material search maximum");
+        close(M3E_SEARCH_MAX_HEIGHT, 676.0, "Material search maximum");
         close(M3E_START_MIN_HEIGHT, 256.0, "Material Start floor");
         close(M3E_CHIP_HEIGHT, 24.0, "Material chip height");
         close(M3E_CHIP_RADIUS, 8.0, "Material chip radius");
         close(M3E_CHIP_PAD, 8.0, "Material chip pad");
         assert_eq!(M3E_START_MAX_HEIGHT, M3E_PANEL_ROOM_MAX);
-        assert_eq!(M3E_START_MAX_HEIGHT, 672.0);
+        assert_eq!(M3E_START_MAX_HEIGHT, 676.0);
         assert_eq!(M3E_QS_COLUMNS, QUICK_TILE_COLUMNS);
         assert_eq!(M3E_QS_COLUMNS, 2);
         close(M3E_CONTROL_TILE_H, 64.0, "Material quick tile height");
@@ -4494,10 +4498,10 @@ mod tests {
 
     #[test]
     fn full_panel_heights_fit_the_minimum_rooms() {
-        assert_eq!(BAR_PANEL_ROOM_MAX_IOS, 676.0);
-        assert_eq!(M3E_PANEL_ROOM_MAX, 672.0);
-        close(M3E_PANEL_ROOM, 468.0, "Material minimum room");
-        close(IOS_ISLAND_ROOM, 472.0, "iOS minimum room");
+        assert_eq!(BAR_PANEL_ROOM_MAX_IOS, 680.0);
+        assert_eq!(M3E_PANEL_ROOM_MAX, 676.0);
+        close(M3E_PANEL_ROOM, 472.0, "Material minimum room");
+        close(IOS_ISLAND_ROOM, 476.0, "iOS minimum room");
 
         close(BAR_CONTROL_PANEL_HEIGHT, 550.0, "iOS quick settings");
         const {
@@ -4583,8 +4587,13 @@ mod tests {
     #[test]
     fn the_island_reserve_is_the_plate_plus_its_margin() {
         assert_eq!(M3E_ISLAND_RESERVE, M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN);
-        assert_eq!(M3E_ISLAND_RESERVE, 64.0);
-        assert_eq!(M3E_ISLAND_HEIGHT, 56.0);
+        assert_eq!(M3E_ISLAND_RESERVE, 60.0);
+        assert_eq!(M3E_ISLAND_HEIGHT, 52.0);
+        assert_eq!(BAR_ISLAND_HEIGHT, 48.0);
+        assert_eq!(BAR_ISLAND_MIDDLE_HEIGHT, 48.0);
+        assert_eq!(BAR_ISLAND_STRIP_HEIGHT, 48.0);
+        assert_eq!(BAR_ISLAND_PEAK_FACTOR, 1.2);
+        assert_eq!(BAR_HEIGHT, 44.0);
         assert_eq!(
             M3E_NAV_ITEM, M3E_NAV_INDICATOR_W,
             "the indicator spans the slot width"
@@ -4600,7 +4609,7 @@ mod tests {
         );
         assert_eq!(
             M3E_NAV_INDICATOR_H, 32.0,
-            "the indicator is 32 high in a 56 slot"
+            "the indicator is 32 high in a 52 pt plate"
         );
     }
 
@@ -4622,8 +4631,8 @@ mod tests {
 
     #[test]
     fn nothing_tokens_match_the_design() {
-        assert_eq!(NOTHING_PLATE, 40.0);
-        assert_eq!(NOTHING_PLATE_RADIUS, 20.0);
+        assert_eq!(NOTHING_PLATE, 36.0);
+        assert_eq!(NOTHING_PLATE_RADIUS, 18.0);
         assert_eq!(NOTHING_PANEL_RADIUS, 22.0);
         assert_eq!(NOTHING_ROW_RADIUS, 12.0);
         assert_eq!(NOTHING_PANEL_PADDING, 16.0);
@@ -4636,11 +4645,13 @@ mod tests {
         assert_eq!(NOTHING_STATE_INSET, 3.0);
         assert_eq!(NOTHING_FOCUS_RING, 1.5);
         assert_eq!(NOTHING_PRESS.a, 0.09);
-        assert_eq!(BAR_NOTHING_HEIGHT, 52.0);
-        assert_eq!(BAR_NOTHING_RADIUS, 26.0);
+        assert_eq!(BAR_NOTHING_HEIGHT, 46.0);
+        assert_eq!(BAR_NOTHING_RADIUS, 23.0);
         assert_eq!(BAR_NOTHING_CHIP, NOTHING_PLATE);
         assert_eq!(BAR_NOTHING_CHIP_RADIUS, NOTHING_PLATE_RADIUS);
         assert_eq!(NOTHING_TRAY_TARGET, 36.0);
+        assert_eq!(NOTHING_BAR_EDGE_MARGIN, 8.0);
+        assert_eq!(NOTHING_BAR_CLUSTER_GAP, 8.0);
         assert_eq!(NOTHING_TRAY_GLYPH, 20.0);
         assert_eq!(NOTHING_TRAY_GAP, 2.0);
         assert_eq!(NOTHING_TRAY_SECTION_GAP, 8.0);
@@ -4746,15 +4757,15 @@ mod tests {
         const {
             assert!(NOTHING_CENTRE_FIXED_HEIGHT + NOTHING_NOTIF_ROW <= NOTHING_PANEL_ROOM);
         }
-        assert_eq!(NOTHING_PANEL_ROOM, 472.0);
-        assert_eq!(NOTHING_PANEL_ROOM_MAX, 676.0);
+        assert_eq!(NOTHING_PANEL_ROOM, 478.0);
+        assert_eq!(NOTHING_PANEL_ROOM_MAX, 682.0);
         const {
             assert!(
                 NOTHING_QS_H > NOTHING_PANEL_ROOM,
-                "the parity grid and root content scroll inside the 472 DIP room"
+                "the parity grid and root content scroll inside the 478 DIP room"
             );
         }
-        assert_eq!(NOTHING_START_MAX_HEIGHT, 676.0);
+        assert_eq!(NOTHING_START_MAX_HEIGHT, 682.0);
         assert_eq!(NOTHING_START_MIN_HEIGHT, 284.0);
         const {
             assert!(NOTHING_START_MIN_HEIGHT <= NOTHING_PANEL_ROOM);
@@ -4786,8 +4797,8 @@ mod tests {
     #[test]
     fn haze_tokens_match_the_three_island_and_sheet_design() {
         assert_eq!(HAZE_ISLAND_RADIUS, 16.0);
-        assert_eq!(HAZE_ISLAND_HEIGHT, 52.0);
-        assert_eq!(HAZE_ISLAND_MIDDLE_HEIGHT, 52.0);
+        assert_eq!(HAZE_ISLAND_HEIGHT, 48.0);
+        assert_eq!(HAZE_ISLAND_MIDDLE_HEIGHT, 48.0);
         assert_eq!(HAZE_ISLAND_PAD, 8.0);
         assert_eq!(HAZE_ISLAND_MARGIN, 8.0);
         assert_eq!(HAZE_ISLAND_SPACE, 8.0);
@@ -4904,8 +4915,8 @@ mod tests {
         assert_eq!(HAZE_PANEL_QS_STATUS_VALUE_TEXT.size, 13.0);
         assert_eq!(HAZE_PANEL_QS_HEIGHT, 556.0);
         assert_eq!(HAZE_PANEL_QS_ROW_STACK, HAZE_PANEL_QS_HEIGHT);
-        assert_eq!(HAZE_PANEL_ROOM, 472.0);
-        assert_eq!(HAZE_PANEL_ROOM_MAX, 676.0);
+        assert_eq!(HAZE_PANEL_ROOM, 476.0);
+        assert_eq!(HAZE_PANEL_ROOM_MAX, 680.0);
         const {
             assert!(
                 HAZE_PANEL_QS_HEIGHT > HAZE_PANEL_ROOM,

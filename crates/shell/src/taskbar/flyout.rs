@@ -197,6 +197,43 @@ impl FlyoutState {
             height,
         )
     }
+
+    /// Place a flyout of `size` above `anchor`, aligned to the display's
+    /// trailing edge and clamped inside `display`.
+    ///
+    /// The right edge lands on `display.right()`; the trailing tray, clock
+    /// and status popups use this instead of centring over a target. Every
+    /// edge and invalid size is sanitised, so a popup on a narrow monitor or
+    /// an off-screen anchor still stays inside the monitor.
+    #[must_use]
+    pub fn anchor_for_trailing(display: Rect, size: Size, anchor: Rect, gap: f32) -> Rect {
+        if !display.is_finite() || !anchor.is_finite() {
+            return Rect::default();
+        }
+        let width = if size.width.is_finite() && size.width > 0.0 {
+            size.width.min(display.width.max(0.0))
+        } else {
+            0.0
+        };
+        let height = if size.height.is_finite() && size.height > 0.0 {
+            size.height.min(display.height.max(0.0))
+        } else {
+            0.0
+        };
+        let gap = if gap.is_finite() && gap > 0.0 {
+            gap
+        } else {
+            0.0
+        };
+        let x = (display.right() - width).clamp(display.x, display.right().max(display.x));
+        let max_y = (display.bottom() - height).max(display.y);
+        Rect::new(
+            x,
+            (anchor.y - gap - height).clamp(display.y, max_y),
+            width,
+            height,
+        )
+    }
 }
 
 /// What happened to the flyout.

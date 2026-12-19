@@ -816,7 +816,7 @@ fn bluetooth_rows_report_battery_only_when_present_and_long_lists_scroll() {
     state.tray.bluetooth_tx = Some(bluetooth_tx);
     let rt = open_control(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert!(panel[3] <= 472.0);
+    assert!(panel[3] <= 476.0);
     let list = element(&rt, "bluetooth-list");
     let ios = PanelTokens::ios();
     let expected = 5.0 * ios.quick.detail_row + 4.0 * ios.device.list_gap;

@@ -318,8 +318,8 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
     let panel = element(&rt, "island-panel-start");
     assert_eq!(
         (panel.rect[2], panel.rect[3]),
-        (560.0, 472.0),
-        "the full 20-entry catalog clamps and scrolls inside the 472 room"
+        (560.0, 476.0),
+        "the full 20-entry catalog clamps and scrolls inside the 476 room"
     );
     let title = text_element(&rt, "All apps");
     let style = title.text_style.expect("All apps title style");
@@ -381,8 +381,8 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
 }
 
 #[test]
-fn haze_panels_fit_the_472_652_676_rooms_and_keep_their_anchors() {
-    for (overlay_h, room_h) in [(540.0, 472.0), (720.0, 652.0), (744.0, 676.0)] {
+fn haze_panels_fit_the_476_656_680_rooms_and_keep_their_anchors() {
+    for (overlay_h, room_h) in [(540.0, 476.0), (720.0, 656.0), (744.0, 680.0)] {
         let mut state = haze_state(HAZE_WIDTH, overlay_h);
         state.apps = BarApps::fixture_pinned_many();
         state.catalog = BarCatalog::fixture();
@@ -496,16 +496,16 @@ fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() 
 }
 
 #[test]
-fn haze_control_clamps_to_472_with_parity_grid_step_sliders_and_status() {
+fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
     open_control(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 472.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 476.0).abs() <= 0.6);
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
@@ -627,7 +627,7 @@ fn haze_centre_combines_calendar_244_and_notifications_with_clear_all() {
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 464.0));
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
     assert_eq!(panel.radius, 16.0);
-    assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!((panel_bottom(panel.rect) - 476.0).abs() <= 0.6);
     let calendar = element(&rt, "centre-calendar");
     assert_eq!(calendar.rect[3], 244.0);
     assert_eq!(element(&rt, "centre-calendar-header").rect[3], 24.0);
@@ -708,8 +708,8 @@ fn haze_centre_many_empty_denied_and_no_tx_states_are_honest() {
     let mut rt = runtime(state);
     press(&mut rt, "island-bell");
     let panel = element(&rt, "island-panel-notifications");
-    assert_eq!(panel.rect[3], 472.0);
-    assert_eq!(element(&rt, "centre-body").rect[3], 440.0);
+    assert_eq!(panel.rect[3], 476.0);
+    assert_eq!(element(&rt, "centre-body").rect[3], 444.0);
     assert!(rt.find("centre-scroll").is_some());
     assert!(has_text(&rt, "Clear all"));
 
@@ -718,7 +718,7 @@ fn haze_centre_many_empty_denied_and_no_tx_states_are_honest() {
     state.tray.notifications_tx = Some(mpsc::channel().0);
     let mut rt = runtime(state);
     press(&mut rt, "island-bell");
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 652.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 656.0);
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.notifications = BarTray::fixture_notifications_empty();

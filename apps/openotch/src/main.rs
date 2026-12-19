@@ -563,6 +563,9 @@ impl LiveTaskbarWriter {
     }
 
     /// The visible height the current bar reserves from the work area.
+    ///
+    /// Derived from the theme tokens: Nothing 54 (46 + 8), legacy Material 44,
+    /// iOS and Haze islands 56 (48 + 8) and Material islands 60 (52 + 8).
     fn reservation_thickness(&self) -> f32 {
         let prefs = *self.prefs();
         // Haze always draws the three islands, so it reserves the island strip

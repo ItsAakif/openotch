@@ -94,7 +94,6 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
     };
     let mut body = body
-        .key("bar-body")
         .offset(0.0, slide)
         .offset_motion(motion::SMOOTH)
         .hover_delays(Duration::ZERO, leave_delay)
@@ -108,31 +107,38 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                     tx.animated();
                 }
             }
-        })
-        .on_press(|s: &mut BarState| {
-            s.menu = None;
-            let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
-            s.flyout = next;
-            s.tray_overflow.clear_transient();
-            s.close_power_menu();
-            s.close_account_menu();
-        })
-        .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
-            s.menu = Some(super::MenuState {
-                x: press.x,
-                y: press.y,
-                app: None,
-            });
-            s.hovered = None;
-            s.flyout.close();
-            s.tray_overflow.clear_transient();
-            s.close_account_menu();
-            s.arm_focus();
         });
+    // Nothing paints two absolute capsules (its app capsule owns the
+    // `bar-body` key and each capsule its own press and context target), so
+    // the full-width layout band carries no key, hit or press handlers.
+    if state.theme != Theme::Nthing {
+        body = body
+            .key("bar-body")
+            .on_press(|s: &mut BarState| {
+                s.menu = None;
+                let (next, _) = step(&s.flyout, FlyoutEvent::PressBar);
+                s.flyout = next;
+                s.tray_overflow.clear_transient();
+                s.close_power_menu();
+                s.close_account_menu();
+            })
+            .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
+                s.menu = Some(super::MenuState {
+                    x: press.x,
+                    y: press.y,
+                    app: None,
+                });
+                s.hovered = None;
+                s.flyout.close();
+                s.tray_overflow.clear_transient();
+                s.close_account_menu();
+                s.arm_focus();
+            });
+    }
     // The dock owns one app strip hit region; its paint-only icons never take a
     // native input region of their own. Other themes keep the whole body target
     // because their targets are individually hit.
-    if state.theme != Theme::Ios {
+    if state.theme != Theme::Ios && state.theme != Theme::Nthing {
         body = body.hit();
     }
     if let Some(notice) = &state.notice {
@@ -369,8 +375,8 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
 /// The visible height the three islands claim above the physical bottom edge.
 ///
 /// The tallest island plus its bottom margin; a static dock reserves exactly
-/// this strip and an auto-hidden one reserves nothing. iOS reserves 66 pt, the
-/// Material plates 64 (56 + 8) and the Haze plates 60 (52 + 8).
+/// this strip and an auto-hidden one reserves nothing. iOS reserves 56 pt, the
+/// Material plates 60 (52 + 8) and the Haze plates 56 (48 + 8).
 #[must_use]
 pub fn islands_resting_height(theme: Theme) -> f32 {
     let island = ThemeTokens::for_theme(theme).islands();
@@ -1082,6 +1088,9 @@ pub(super) fn app_capacity(state: &BarState) -> usize {
 /// number of apps instead of scrolling sideways.
 #[must_use]
 pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
+    if state.theme == Theme::Nthing {
+        return nothing::app_plan(state);
+    }
     let mut order = ordered(state);
     let capacity = app_capacity(state);
     if order.len() <= capacity {
@@ -1125,7 +1134,7 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
 ///
 /// iOS paints a paint-only 40 pt dock tile with a mono running dot and no
 /// Windows foreground pill. Material paints the selected 44 pt primary circle
-/// inside a dark tile. Nothing paints a 40 pt r20 plate with untinted artwork,
+/// inside a dark tile. Nothing paints a 36 pt r18 plate with untinted artwork,
 /// a white-5% hover, white-9% press and a red state mark (4 pt dot while
 /// running, 12 x 4 capsule while foreground). Haze draws its own island
 /// slots instead of this legacy target.

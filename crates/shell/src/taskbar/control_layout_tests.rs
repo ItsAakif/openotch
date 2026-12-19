@@ -97,7 +97,7 @@ fn ios_control_root_clamps_to_the_room_with_scrollable_sections() {
     let rt = open_control(state);
     let ios = PanelTokens::ios();
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (380.0, 472.0));
+    assert_eq!((panel[2], panel[3]), (380.0, 476.0));
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let inset = ios.rim + ios.padding;
     let content_width = panel[2] - inset * 2.0;
@@ -161,7 +161,7 @@ fn material_uses_the_two_column_grid_and_keeps_drag_sliders_and_combined_row() {
     state.tray.radios_tx = Some(radio_tx);
     let mut rt = open_control(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 468.0));
+    assert_eq!((panel[2], panel[3]), (360.0, 472.0));
     assert!(element(&rt, "control-body").scroll_axes[1]);
 
     let wifi = element(&rt, "control-wifi");
@@ -512,7 +512,7 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     rt.frame(1.0);
 
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 472.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
     assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));

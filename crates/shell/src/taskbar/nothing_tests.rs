@@ -11,7 +11,7 @@ use crate::config::{SearchAffordance, TaskbarLayout};
 use super::flyout::FlyoutState;
 use super::model::{BarApps, BarTray};
 use super::view;
-use super::view::nothing::{anchors, nothing_date};
+use super::view::nothing::{anchors, app_plate_centre, nothing_date};
 use super::{BarMode, BarState, ShellAction, State};
 
 fn nothing_state(width: f32, height: f32) -> BarState {
@@ -102,27 +102,59 @@ fn nothing_date_formats_the_short_upper_mono_date() {
 }
 
 #[test]
-fn nothing_bar_is_one_opaque_hairline_capsule_with_dark_plates() {
+fn nothing_paints_two_opaque_hairline_capsules_with_dark_plates() {
     let state = nothing_state(960.0, 540.0);
     let layout = anchors(&state, &state.tokens().bar());
     let mut rt = runtime(state);
     rt.frame(0.0);
 
-    let capsule = element(&rt, "bar-body");
-    assert_eq!(capsule.fill, tokens::NOTHING_BODY);
-    assert_eq!(capsule.fill.a, 1.0, "the capsule is opaque");
-    assert_eq!(capsule.border_color, Some(tokens::NOTHING_HAIRLINE));
-    assert!((capsule.radius - tokens::BAR_NOTHING_RADIUS).abs() < 0.01);
-    assert!((capsule.rect[0] - layout.capsule.x).abs() < 0.6);
-    assert!((capsule.rect[1] - layout.capsule.y).abs() < 0.6);
-    assert!((capsule.rect[2] - layout.capsule.width).abs() < 0.6);
-    assert!((capsule.rect[3] - tokens::BAR_NOTHING_HEIGHT).abs() < 0.6);
+    for (key, rect) in [
+        ("bar-body", layout.capsule),
+        ("bar-tray-capsule", layout.tray_capsule),
+    ] {
+        let capsule = element(&rt, key);
+        assert_eq!(capsule.fill, tokens::NOTHING_BODY, "{key} fill");
+        assert_eq!(capsule.fill.a, 1.0, "{key} is opaque");
+        assert_eq!(
+            capsule.border_color,
+            Some(tokens::NOTHING_HAIRLINE),
+            "{key} hairline"
+        );
+        assert!(
+            (capsule.radius - tokens::BAR_NOTHING_RADIUS).abs() < 0.01,
+            "{key} radius"
+        );
+        assert!((capsule.rect[0] - rect.x).abs() < 0.6, "{key} x");
+        assert!((capsule.rect[1] - rect.y).abs() < 0.6, "{key} y");
+        assert!((capsule.rect[2] - rect.width).abs() < 0.6, "{key} width");
+        assert!(
+            (capsule.rect[3] - tokens::BAR_NOTHING_HEIGHT).abs() < 0.6,
+            "{key} height"
+        );
+    }
+    let app = element(&rt, "bar-body");
+    let tray = element(&rt, "bar-tray-capsule");
     assert!(
-        (capsule.rect[2] - 676.0).abs() < 0.6,
-        "the six-app capsule is 676 pt wide, got {:?}",
-        capsule.rect
+        (app.rect[2] - 342.0).abs() < 0.6,
+        "the six-app capsule is 342 pt wide, got {:?}",
+        app.rect
     );
-    assert!((capsule.rect[1] - 480.0).abs() < 0.6, "8 pt bottom margin");
+    assert!(
+        (app.rect[1] - 486.0).abs() < 0.6,
+        "8 pt bottom margin below the 46 pt capsule"
+    );
+    assert!(
+        (tray.rect[2] - 306.0).abs() < 0.6,
+        "the tray capsule is 294 pt of content plus 2 x 6 pt padding"
+    );
+    assert!(
+        (tray.rect[0] + tray.rect[2] - (960.0 - tokens::NOTHING_BAR_EDGE_MARGIN)).abs() < 0.6,
+        "the tray capsule ends 8 pt from the trailing edge"
+    );
+    assert!(
+        (tray.rect[0] - app.rect[0] - app.rect[2] - tokens::NOTHING_BAR_CLUSTER_GAP).abs() < 0.6,
+        "capsules keep the 8 pt cluster gap"
+    );
 
     for key in [
         "bar-start",
@@ -135,7 +167,7 @@ fn nothing_bar_is_one_opaque_hairline_capsule_with_dark_plates() {
         assert!(
             (plate.rect[2] - tokens::NOTHING_PLATE).abs() < 0.6
                 && (plate.rect[3] - tokens::NOTHING_PLATE).abs() < 0.6,
-            "{key} keeps its 40 x 40 plate: {:?}",
+            "{key} keeps its 36 x 36 plate: {:?}",
             plate.rect
         );
         assert_eq!(plate.fill, tokens::NOTHING_RAISED, "{key} plate fill");
@@ -143,6 +175,11 @@ fn nothing_bar_is_one_opaque_hairline_capsule_with_dark_plates() {
         assert!(
             (plate.radius - tokens::NOTHING_PLATE_RADIUS).abs() < 0.01,
             "{key} radius"
+        );
+        assert!(
+            plate.rect[0] >= app.rect[0]
+                && plate.rect[0] + plate.rect[2] <= app.rect[0] + app.rect[2],
+            "{key} stays inside the app capsule"
         );
     }
     let start = element(&rt, "bar-start");
@@ -257,7 +294,7 @@ fn nothing_artwork_is_26_and_the_fallback_is_the_20_folder_not_a_monogram() {
 }
 
 #[test]
-fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
+fn nothing_tray_is_36_by_46_with_20_glyphs_and_a_84_clock() {
     let state = nothing_state(960.0, 540.0);
     let layout = anchors(&state, &state.tokens().bar());
     let mut rt = runtime(state);
@@ -272,8 +309,8 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
     ] {
         let target = element(&rt, key);
         assert!(
-            (target.rect[2] - 36.0).abs() < 0.6 && (target.rect[3] - 52.0).abs() < 0.6,
-            "{key} keeps its 36 x 52 hit target: {:?}",
+            (target.rect[2] - 36.0).abs() < 0.6 && (target.rect[3] - 46.0).abs() < 0.6,
+            "{key} keeps its 36 x 46 hit target: {:?}",
             target.rect
         );
         let glyph = children_of(&rt, key)
@@ -291,8 +328,8 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
     assert!(
         (clock.rect[0] - layout.clock.x).abs() < 0.6
             && (clock.rect[2] - 84.0).abs() < 0.6
-            && (clock.rect[3] - 52.0).abs() < 0.6,
-        "the clock column is 84 x 52: {:?} vs {:?}",
+            && (clock.rect[3] - 46.0).abs() < 0.6,
+        "the clock column is 84 x 46: {:?} vs {:?}",
         clock.rect,
         layout.clock
     );
@@ -334,8 +371,8 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
 
     let sliver = element(&rt, "bar-show-desktop");
     assert!(
-        (sliver.rect[2] - 6.0).abs() < 0.6 && (sliver.rect[3] - 52.0).abs() < 0.6,
-        "the show-desktop sliver is 6 x 52"
+        (sliver.rect[2] - 6.0).abs() < 0.6 && (sliver.rect[3] - 46.0).abs() < 0.6,
+        "the show-desktop sliver is 6 x 46"
     );
 
     // Tray anchors sit inside the capsule with 2 pt target gaps and 8 pt group gaps.
@@ -352,7 +389,30 @@ fn nothing_tray_is_36_by_52_with_20_glyphs_and_a_84_clock() {
     }
     assert!((layout.clock.x - layout.bell.right() - 8.0).abs() < 0.01);
     assert!((layout.show_desktop.x - layout.clock.right() - 8.0).abs() < 0.01);
-    assert!((layout.capsule.right() - layout.show_desktop.right() - 6.0).abs() < 0.01);
+    assert!((layout.tray_capsule.right() - layout.show_desktop.right() - 6.0).abs() < 0.01);
+    assert!(
+        (layout.tray.x - layout.tray_capsule.x - 6.0).abs() < 0.01,
+        "the tray run sits inside the 6 pt capsule gutter"
+    );
+    assert!(
+        (layout.tray_capsule.right() - (960.0 - tokens::NOTHING_BAR_EDGE_MARGIN)).abs() < 0.01,
+        "the tray capsule hugs the trailing edge margin"
+    );
+    for rect in [
+        layout.chevron,
+        layout.wifi,
+        layout.volume,
+        layout.battery,
+        layout.bell,
+        layout.clock,
+        layout.show_desktop,
+    ] {
+        assert!(
+            rect.x >= layout.tray_capsule.x && rect.right() <= layout.tray_capsule.right(),
+            "every tray target stays inside the tray capsule: {rect:?} vs {:?}",
+            layout.tray_capsule
+        );
+    }
 }
 
 fn ink_of(element: &ElementInfo) -> openotch_ui::rune::Color {
@@ -554,12 +614,12 @@ fn nothing_controls_open_shared_panels_and_only_chords_stay_native() {
 
 #[test]
 fn nothing_overflows_to_the_shared_panel_from_the_anchored_plate() {
-    let mut state = nothing_state(900.0, 540.0);
+    let mut state = nothing_state(720.0, 540.0);
     state.apps = BarApps::fixture_overflow();
     let layout = anchors(&state, &state.tokens().bar());
-    let overflow = layout.overflow.expect("twelve apps overflow 900 pt");
-    assert!((overflow.width - 40.0).abs() < 0.01);
-    assert!(layout.capsule.right() <= 900.0);
+    let overflow = layout.overflow.expect("twelve apps overflow 720 pt");
+    assert!((overflow.width - 36.0).abs() < 0.01);
+    assert!(layout.capsule.right() <= 720.0);
     let (_, hidden) = view::app_plan(&state);
     assert!(!hidden.is_empty());
 
@@ -583,6 +643,55 @@ fn nothing_overflows_to_the_shared_panel_from_the_anchored_plate() {
 }
 
 #[test]
+fn nothing_overflow_roster_and_centres_follow_the_split_capsule_capacity() {
+    // At 900 pt the tray capsule leaves room for ten apps plus the overflow
+    // plate, while the legacy whole-bar capacity still fits all twelve.
+    let mut state = nothing_state(900.0, 540.0);
+    state.apps = BarApps::fixture_overflow();
+    let bar = state.tokens().bar();
+    let layout = anchors(&state, &bar);
+    assert!(layout.overflow.is_some(), "twelve apps overflow 900 pt");
+    let order = state.apps.ordered();
+    let visible: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&index| app_plate_centre(&state, &bar, index).is_some())
+        .collect();
+    assert_eq!(
+        visible.len(),
+        10,
+        "ten app plates fit beside the tray capsule"
+    );
+    assert_eq!(
+        visible,
+        order[..10],
+        "visible plates are the ordered prefix"
+    );
+    let (_, hidden) = view::app_plan(&state);
+    assert_eq!(
+        hidden,
+        order[10..],
+        "the overflow roster is every app the split capsule hides"
+    );
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let plate = element(&rt, "bar-overflow");
+    let overflow = layout.overflow.expect("overflow plate");
+    assert!((plate.rect[0] - overflow.x).abs() < 0.6);
+    press(&mut rt, "bar-overflow");
+    for index in &hidden {
+        assert!(
+            rt.find(&format!("overflow-app-{index}")).is_some(),
+            "the overflow panel lists hidden app {index}"
+        );
+    }
+    assert!(
+        rt.find(&format!("overflow-app-{}", order[10])).is_some(),
+        "the first hidden app is reachable"
+    );
+}
+
+#[test]
 fn nothing_never_magnifies_on_hover() {
     let mut rt = runtime(nothing_state(960.0, 540.0));
     rt.frame(0.0);
@@ -600,72 +709,124 @@ fn nothing_never_magnifies_on_hover() {
 #[test]
 fn nothing_anchors_track_widths_layouts_and_the_painted_tree() {
     let bar = nothing_state(960.0, 540.0).tokens().bar();
-    let base_capsule = 676.0;
-    for width in [1920.0, 960.0, 1280.0] {
+    let app_capsule = 342.0;
+    let tray_capsule = 306.0;
+    for (width, expected_x) in [
+        (1920.0, 789.0),
+        (1280.0, 469.0),
+        (960.0, 296.0),
+        (720.0, 56.0),
+    ] {
         let state = nothing_state(width, 540.0);
         let layout = anchors(&state, &bar);
-        let expected_x = (width - base_capsule) / 2.0;
+        let tray_x = width - tokens::NOTHING_BAR_EDGE_MARGIN - tray_capsule;
         assert!(
             (layout.capsule.x - expected_x).abs() < 0.01,
-            "{width}: capsule x"
+            "{width}: capsule x {} vs {expected_x}",
+            layout.capsule.x
         );
-        assert!((layout.capsule.width - base_capsule).abs() < 0.01);
-        assert!((layout.capsule.y - 480.0).abs() < 0.01);
+        assert!((layout.capsule.width - app_capsule).abs() < 0.01);
+        assert!((layout.capsule.y - 486.0).abs() < 0.01);
         assert!((layout.start.x - (expected_x + 6.0)).abs() < 0.01);
-        assert!((layout.start.y - 486.0).abs() < 0.01);
+        assert!((layout.start.y - 491.0).abs() < 0.01);
         assert!(
             (layout.start.y + layout.start.height
-                - (layout.capsule.y + (52.0 - 40.0) / 2.0 + 40.0))
+                - (layout.capsule.y + (46.0 - 36.0) / 2.0 + 36.0))
                 .abs()
                 < 0.01
         );
         assert!((layout.search.x - (layout.start.right() + 6.0)).abs() < 0.01);
-        assert!((layout.tray.x - (expected_x + 376.0)).abs() < 0.01);
+        assert!((layout.tray_capsule.x - tray_x).abs() < 0.01);
+        assert!((layout.tray_capsule.width - tray_capsule).abs() < 0.01);
+        assert!((layout.tray_capsule.y - 486.0).abs() < 0.01);
+        assert!((layout.tray.x - (tray_x + 6.0)).abs() < 0.01);
         assert!((layout.show_desktop.x - layout.clock.right() - 8.0).abs() < 0.01);
         assert!(layout.start.x >= layout.capsule.x);
-        assert!(layout.show_desktop.right() <= layout.capsule.right());
+        assert!(
+            layout.capsule.right() + tokens::NOTHING_BAR_CLUSTER_GAP
+                <= layout.tray_capsule.x + 0.01,
+            "{width}: capsules never overlap"
+        );
+        assert!(
+            (layout.tray_capsule.right() - (width - tokens::NOTHING_BAR_EDGE_MARGIN)).abs() < 0.01
+        );
+        assert!(layout.tray_capsule.right() <= width);
+        assert!(layout.show_desktop.right() <= layout.tray_capsule.right());
         assert!(layout.power.is_none());
     }
+    // At 1280 the full app capsule is genuinely centred on the display.
+    let centred = anchors(&nothing_state(1280.0, 540.0), &bar);
+    assert!((centred.capsule.x - (1280.0 - centred.capsule.width) / 2.0).abs() < 0.01);
 
-    // Split pins the capsule to the leading edge, so Start leads at x = 6.
+    // Split pins the app capsule to the leading edge, so Start leads at x = 6.
     let mut split = nothing_state(960.0, 540.0);
     split.layout = TaskbarLayout::Split;
     let layout = anchors(&split, &bar);
     assert_eq!(layout.capsule.x, 0.0);
     assert_eq!(layout.start.x, 6.0);
-    assert_eq!(layout.search.x, 52.0);
-    assert_eq!(layout.tray.x, 376.0);
+    assert_eq!(layout.search.x, 48.0);
+    assert_eq!(layout.tray_capsule.x, 646.0);
+    assert_eq!(layout.tray.x, 652.0);
+    assert!(layout.capsule.right() + tokens::NOTHING_BAR_CLUSTER_GAP <= layout.tray_capsule.x);
 
-    // Adaptive height moves the capsule with the bottom margin.
+    // Adaptive height moves both capsules with the bottom margin.
     let tall = nothing_state(1280.0, 720.0);
     let layout = anchors(&tall, &bar);
-    assert_eq!(layout.capsule.y, 720.0 - 8.0 - 52.0);
-    assert_eq!(layout.capsule.x, (1280.0 - base_capsule) / 2.0);
+    assert_eq!(layout.capsule.y, 720.0 - 8.0 - 46.0);
+    assert_eq!(layout.tray_capsule.y, 720.0 - 8.0 - 46.0);
+    assert_eq!(layout.capsule.x, (1280.0 - app_capsule) / 2.0);
 
-    // The search field widens the Search target and the capsule.
+    // The search field widens Search and the app capsule, still clamped left.
     let mut field = nothing_state(960.0, 540.0);
     field.search_affordance = SearchAffordance::Field;
     let layout = anchors(&field, &bar);
     assert_eq!(layout.search.width, tokens::NOTHING_BAR_MENU_WIDTH);
     assert_eq!(layout.search.width, 188.0);
-    assert_eq!(layout.capsule.width, base_capsule + 148.0);
-    assert_eq!(layout.capsule.x, (960.0 - layout.capsule.width) / 2.0);
+    assert_eq!(layout.capsule.width, app_capsule + 152.0);
+    assert_eq!(layout.capsule.x, 144.0);
+    assert!(layout.capsule.right() + tokens::NOTHING_BAR_CLUSTER_GAP <= layout.tray_capsule.x);
 
-    // A secondary display owns no tray, so the capsule shrinks to its plates.
+    // Hide drops Search and keeps the centred app capsule on the display.
+    let mut hidden = nothing_state(960.0, 540.0);
+    hidden.search_affordance = SearchAffordance::Hide;
+    let layout = anchors(&hidden, &bar);
+    assert_eq!(layout.search, crate::taskbar::geometry::Rect::default());
+    assert_eq!(layout.capsule.width, 300.0);
+    assert_eq!(layout.capsule.x, 330.0);
+    assert_eq!(layout.capsule.x, (960.0 - 300.0) / 2.0);
+
+    // A secondary display owns no tray capsule and keeps the app capsule centred.
     let mut secondary = nothing_state(960.0, 540.0);
     secondary.is_primary = false;
     let layout = anchors(&secondary, &bar);
+    assert_eq!(
+        layout.tray_capsule,
+        crate::taskbar::geometry::Rect::default()
+    );
     assert_eq!(layout.tray, crate::taskbar::geometry::Rect::default());
     assert_eq!(layout.bell, crate::taskbar::geometry::Rect::default());
-    assert_eq!(layout.capsule.width, 374.0);
-    assert_eq!(layout.capsule.x, (960.0 - 374.0) / 2.0);
+    assert_eq!(layout.chevron, crate::taskbar::geometry::Rect::default());
+    assert_eq!(layout.clock, crate::taskbar::geometry::Rect::default());
+    assert_eq!(
+        layout.show_desktop,
+        crate::taskbar::geometry::Rect::default()
+    );
+    assert_eq!(layout.capsule.width, app_capsule);
+    assert_eq!(layout.capsule.x, (960.0 - app_capsule) / 2.0);
 
-    // Overflow anchors sit between the last visible app and the tray.
+    // Overflow reduces the app capacity and sits between the last visible app
+    // and the tray capsule without touching it.
     let mut crowded = nothing_state(900.0, 540.0);
     crowded.apps = BarApps::fixture_overflow();
     let layout = anchors(&crowded, &bar);
     let overflow = layout.overflow.expect("overflow plate");
-    assert!(overflow.right() + 8.0 <= layout.tray.x + 0.01);
+    assert_eq!(layout.capsule.width, 552.0);
+    assert_eq!(layout.capsule.x, 26.0);
+    assert!((overflow.width - 36.0).abs() < 0.01);
+    assert!(
+        overflow.right() + 6.0 == layout.capsule.right()
+            && layout.capsule.right() + tokens::NOTHING_BAR_CLUSTER_GAP <= layout.tray_capsule.x
+    );
     assert!(layout.capsule.right() <= 900.0);
 
     // Wide displays fit the whole twelve-app fixture without an overflow plate.
@@ -673,6 +834,8 @@ fn nothing_anchors_track_widths_layouts_and_the_painted_tree() {
     wide.apps = BarApps::fixture_overflow();
     let layout = anchors(&wide, &bar);
     assert!(layout.overflow.is_none());
+    assert_eq!(layout.capsule.width, 594.0);
+    assert_eq!(layout.capsule.x, (1920.0 - 594.0) / 2.0);
     assert!(layout.capsule.right() <= 1920.0);
 }
 
@@ -716,4 +879,136 @@ fn nothing_split_layout_leads_with_the_controls() {
         "Start leads after gutter"
     );
     assert!(search.rect[0] > start.rect[0]);
+    let tray = element(&rt, "bar-tray-capsule");
+    assert!(
+        (tray.rect[0] - (960.0 - tokens::NOTHING_BAR_EDGE_MARGIN - 306.0)).abs() < 0.6,
+        "Split keeps the tray capsule at the trailing edge"
+    );
+}
+
+#[test]
+fn nothing_narrow_displays_reduce_apps_and_never_overlap() {
+    let bar = nothing_state(720.0, 540.0).tokens().bar();
+    for width in [720.0_f32, 600.0, 480.0, 420.0, 390.0, 370.0] {
+        let mut state = nothing_state(width, 540.0);
+        state.apps = BarApps::fixture_overflow();
+        let layout = anchors(&state, &bar);
+        let tray_x = width - tokens::NOTHING_BAR_EDGE_MARGIN - layout.tray_capsule.width;
+        assert!(
+            (layout.tray_capsule.x - tray_x).abs() < 0.01,
+            "{width}: tray capsule x"
+        );
+        assert!(
+            layout.capsule.right() + tokens::NOTHING_BAR_CLUSTER_GAP
+                <= layout.tray_capsule.x + 0.01,
+            "{width}: capsules overlap: {:?} vs {:?}",
+            layout.capsule,
+            layout.tray_capsule
+        );
+        assert!(layout.capsule.x >= 0.0 && layout.capsule.right() <= width);
+        assert!(layout.start.width >= 32.0 && layout.start.height >= 32.0);
+        assert!(
+            layout.start.x >= layout.capsule.x && layout.start.right() <= layout.capsule.right()
+        );
+        if layout.search.width > 0.0 {
+            assert!(
+                layout.search.x >= layout.capsule.x
+                    && layout.search.right() <= layout.capsule.right(),
+                "{width}: search stays inside the app capsule"
+            );
+            assert!(layout.search.width >= 32.0 && layout.search.height >= 32.0);
+        }
+        if let Some(overflow) = layout.overflow {
+            assert!(
+                overflow.right() <= layout.capsule.right()
+                    && overflow.width >= 32.0
+                    && overflow.height >= 32.0,
+                "{width}: overflow stays inside the app capsule"
+            );
+        }
+        for rect in [
+            layout.chevron,
+            layout.wifi,
+            layout.volume,
+            layout.battery,
+            layout.bell,
+            layout.clock,
+            layout.show_desktop,
+        ] {
+            assert!(
+                rect.x >= layout.tray_capsule.x && rect.right() <= layout.tray_capsule.right(),
+                "{width}: tray target leaves the tray capsule"
+            );
+        }
+    }
+    // 420 pt fits Start+Search with no app slot; 390 pt drops Search; 370 pt
+    // is the exact Start-only + gap + tray minimum.
+    let no_apps = anchors(
+        &{
+            let mut s = nothing_state(420.0, 540.0);
+            s.apps = BarApps::fixture_overflow();
+            s
+        },
+        &bar,
+    );
+    assert!(no_apps.overflow.is_none());
+    assert_eq!(no_apps.capsule.width, 90.0);
+    let start_only = anchors(
+        &{
+            let mut s = nothing_state(390.0, 540.0);
+            s.apps = BarApps::fixture_overflow();
+            s
+        },
+        &bar,
+    );
+    assert_eq!(start_only.search, crate::taskbar::geometry::Rect::default());
+    assert!(start_only.overflow.is_none());
+    assert_eq!(start_only.capsule.width, 48.0);
+}
+
+#[test]
+fn nothing_secondary_narrow_displays_stay_inside_without_a_tray() {
+    let bar = nothing_state(960.0, 540.0).tokens().bar();
+    for (width, icon_expected) in [(360.0, true), (200.0, true), (120.0, true), (80.0, false)] {
+        let mut state = nothing_state(width, 540.0);
+        state.is_primary = false;
+        state.apps = BarApps::fixture_overflow();
+        let layout = anchors(&state, &bar);
+        assert_eq!(
+            layout.tray_capsule,
+            crate::taskbar::geometry::Rect::default()
+        );
+        assert!(layout.capsule.x >= 0.0 && layout.capsule.right() <= width);
+        assert_eq!(layout.search.width > 0.0, icon_expected, "{width}");
+        if let Some(overflow) = layout.overflow {
+            assert!(overflow.right() <= layout.capsule.right());
+        }
+        assert!(layout.capsule.width >= 48.0);
+    }
+}
+
+#[test]
+fn nothing_app_plate_centre_tracks_visible_slots_for_every_affordance() {
+    for affordance in [
+        SearchAffordance::Icon,
+        SearchAffordance::Field,
+        SearchAffordance::Hide,
+    ] {
+        let mut state = nothing_state(1280.0, 540.0);
+        state.search_affordance = affordance;
+        let bar = state.tokens().bar();
+        let indices: Vec<usize> = state.apps.ordered();
+        let index = indices[1];
+        let centre = app_plate_centre(&state, &bar, index).expect("slot is on the bar");
+        let key = format!("bar-app-{index}");
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        // The painted plate must sit centred on the computed x.
+        let plate = element(&rt, &key);
+        assert!(
+            (centre - (plate.rect[0] + plate.rect[2] / 2.0)).abs() < 0.6,
+            "{affordance:?}: app_plate_centre {centre} vs painted {:?}",
+            plate.rect
+        );
+    }
 }

@@ -102,8 +102,8 @@ fn material_panel_sizes_match_the_spec() {
     };
     assert_eq!(
         super::super::control_centre::panel_height(&state, &control, material_room),
-        468.0,
-        "the parity Material grid and root content clamp to the 468 room"
+        472.0,
+        "the parity Material grid and root content clamp to the 472 room"
     );
     let ios_room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
@@ -118,12 +118,12 @@ fn material_panel_sizes_match_the_spec() {
             &openotch_ui::theme::PanelTokens::ios(),
             ios_room
         ),
-        472.0,
-        "the parity iOS grid and root content clamp to the 472 room"
+        476.0,
+        "the parity iOS grid and root content clamp to the 476 room"
     );
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 468.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 472.0));
     assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
     assert!(
         panel.border_color.is_none(),
@@ -496,8 +496,8 @@ fn material_notifications_are_tokenized_64_pt_rows() {
     let rt = runtime(state);
     assert_eq!(
         element(&rt, "island-panel-notifications").rect[3],
-        468.0,
-        "the combined centre clamps to the 468 pt room"
+        472.0,
+        "the combined centre clamps to the 472 pt room"
     );
     let clear = element(&rt, "notifications-clear");
     assert_eq!(

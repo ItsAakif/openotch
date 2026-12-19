@@ -17,7 +17,9 @@ use openotch_ui::tokens;
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::Rect;
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
-use super::panels::{PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size};
+use super::panels::{
+    PanelAlign, PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size,
+};
 use super::{BarState, StartPage, State};
 
 mod haze;
@@ -168,7 +170,10 @@ fn three_islands_are_separate_plates_with_clear_edges() {
         (middle[0] + middle[2] / 2.0 - TEST_WIDTH / 2.0).abs() <= 1.0,
         "the app island is centred on the display"
     );
-    assert!(middle[1] < left[1], "the taller app island rises higher");
+    assert!(
+        (middle[1] - left[1]).abs() <= 0.5,
+        "the app island shares the side baseline"
+    );
     assert!(
         (left[1] + left[3] - (tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN)).abs()
             <= 0.5
@@ -740,7 +745,7 @@ fn the_middle_slot_helper_names_a_slot_and_leaves_far_tiles_at_rest() {
     let peak_art = metrics.artwork * peak / metrics.tile;
     let rest_art = metrics.artwork * rest / metrics.tile;
     assert!(
-        peak_art > rest_art * 1.4,
+        peak_art > rest_art * 1.15,
         "the peak artwork is {peak_art} against {rest_art} at rest"
     );
     assert!(
@@ -847,8 +852,9 @@ fn ios_island_artwork_is_centred_and_the_running_dot_clears_it() {
         let label = element(&rt, "island-magnify-label").rect;
         let scale = tile[2] / tokens::BAR_ISLAND_TILE;
         assert!(
-            scale > 1.4 && scale < 1.5,
-            "slot {slot} peaks near 1.5x, got {scale}"
+            scale > tokens::BAR_ISLAND_PEAK_FACTOR - 0.1
+                && scale <= tokens::BAR_ISLAND_PEAK_FACTOR + 0.01,
+            "slot {slot} peaks near 1.2x, got {scale}"
         );
         assert!(
             (tile[2] - tile[3]).abs() <= 0.5,
@@ -891,8 +897,8 @@ fn ios_island_artwork_is_centred_and_the_running_dot_clears_it() {
         );
     }
 
-    // The strip row is shared with Material, whose 56 pt slot fills its 56 pt
-    // plate. Centring the row must leave every Material slot rect unchanged and
+    // The strip row is shared with Material, whose 56 x 52 slot fills its
+    // 52 pt plate. Centring the row must leave every Material slot rect unchanged and
     // must not introduce the iOS-only artwork or dot keys.
     let material = runtime(material_islands());
     let material_middle = element(&material, "island-middle").rect;
@@ -905,8 +911,8 @@ fn ios_island_artwork_is_centred_and_the_running_dot_clears_it() {
     for slot in 0..material.state.apps.ordered().len() {
         let tile = element(&material, &format!("island-app-{slot}")).rect;
         assert!(
-            (tile[3] - tokens::M3E_NAV_ITEM).abs() <= 0.5,
-            "Material slot {slot} keeps its 56 pt height: {tile:?}"
+            (tile[3] - tokens::M3E_ISLAND_HEIGHT).abs() <= 0.5,
+            "Material slot {slot} fills the 52 pt plate: {tile:?}"
         );
         assert!(
             (tile[1] + tile[3] / 2.0 - material_centre).abs() <= 0.5,
@@ -952,8 +958,9 @@ fn the_preview_scene_puts_the_peak_under_the_pointer_and_names_its_app() {
         .map(|element| element.rect[2])
         .fold(0.0_f32, f32::max);
     assert!(
-        peak > tokens::BAR_ISLAND_TILE * 1.4 && peak < tokens::BAR_ISLAND_TILE * 1.5,
-        "the peak tile is 1.45x, got {peak}"
+        peak > tokens::BAR_ISLAND_TILE * (tokens::BAR_ISLAND_PEAK_FACTOR - 0.1)
+            && peak <= tokens::BAR_ISLAND_TILE * tokens::BAR_ISLAND_PEAK_FACTOR + 0.01,
+        "the peak tile stays under the 1.2x plate fit, got {peak}"
     );
 }
 
@@ -1198,9 +1205,9 @@ fn material_is_three_56_plates_on_one_baseline() {
     let left = element(&rt, "island-left").rect;
     let middle = element(&rt, "island-middle").rect;
     let right = element(&rt, "island-right").rect;
-    assert_eq!(left[3], 56.0, "the left plate is 56 high: {left:?}");
-    assert_eq!(middle[3], 56.0, "the middle plate is 56 high: {middle:?}");
-    assert_eq!(right[3], 56.0, "the right plate is 56 high: {right:?}");
+    assert_eq!(left[3], 52.0, "the left plate is 52 high: {left:?}");
+    assert_eq!(middle[3], 52.0, "the middle plate is 52 high: {middle:?}");
+    assert_eq!(right[3], 52.0, "the right plate is 52 high: {right:?}");
     assert_eq!(left[1], middle[1], "left and middle share a baseline");
     assert_eq!(middle[1], right[1], "middle and right share a baseline");
     let bottom = tokens::BAR_ISLAND_WINDOW_HEIGHT - tokens::BAR_ISLAND_MARGIN;
@@ -1322,8 +1329,8 @@ fn material_has_no_magnification() {
             tile.rect
         );
         assert!(
-            (tile.rect[3] - 56.0).abs() <= 0.5,
-            "every Material slot is its resting 56 high: {:?}",
+            (tile.rect[3] - 52.0).abs() <= 0.5,
+            "every Material slot fills its 52 pt plate: {:?}",
             tile.rect
         );
     }
@@ -1562,7 +1569,7 @@ fn material_overflow_uses_the_more_glyph() {
     state.apps = BarApps::fixture_overflow();
     let rt = runtime(state);
     let overflow = element(&rt, "island-overflow").rect;
-    assert_eq!((overflow[2], overflow[3]), (56.0, 56.0));
+    assert_eq!((overflow[2], overflow[3]), (56.0, 52.0));
     assert!(
         !rt.elements()
             .iter()
@@ -1745,9 +1752,9 @@ fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
 #[test]
 fn runtime_rooms_follow_the_adaptive_overlay_height() {
     for (overlay_h, material_room, ios_room) in [
-        (540.0, 468.0, 472.0),
-        (720.0, 648.0, 652.0),
-        (744.0, 672.0, 676.0),
+        (540.0, 472.0, 476.0),
+        (720.0, 652.0, 656.0),
+        (744.0, 676.0, 680.0),
     ] {
         let mut material = material_islands();
         material.bar_height = overlay_h;
@@ -1768,8 +1775,8 @@ fn runtime_rooms_follow_the_adaptive_overlay_height() {
         assert_eq!(room.height, ios_room, "iOS room at {overlay_h}");
         assert!(room.height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
     }
-    assert_eq!(tokens::M3E_PANEL_ROOM_MAX, 672.0);
-    assert_eq!(tokens::BAR_PANEL_ROOM_MAX_IOS, 676.0);
+    assert_eq!(tokens::M3E_PANEL_ROOM_MAX, 676.0);
+    assert_eq!(tokens::BAR_PANEL_ROOM_MAX_IOS, 680.0);
 }
 
 #[test]
@@ -1784,6 +1791,7 @@ fn host_places_start_at_inset_x() {
         display,
         anchor: Rect::new(8.0, 472.0, 300.0, 52.0),
         inset_x: 54.0,
+        align: PanelAlign::Center,
     };
     let placed = anchor_for_kind(FlyoutKind::Start, safe, size, &host);
     assert_eq!(placed.x, 62.0, "Start places at anchor.x + inset_x");
@@ -1813,15 +1821,190 @@ fn host_places_start_at_inset_x() {
 }
 
 #[test]
-fn nthing_sized_host_room_472_to_676() {
+fn trailing_host_kinds_align_right_and_clamp_inside_the_safe_display() {
+    let display = Rect::new(0.0, 0.0, 1280.0, 540.0);
+    let safe = panel_display(display);
+    let size = super::geometry::Size {
+        width: 380.0,
+        height: 460.0,
+    };
+    let gap = tokens::BAR_PANEL_ANCHOR_GAP;
+    for kind in [
+        FlyoutKind::QuickSettings,
+        FlyoutKind::Notifications,
+        FlyoutKind::Calendar,
+        FlyoutKind::TrayOverflow,
+    ] {
+        for anchor_x in [8.0, 600.0, 1210.0] {
+            let host = PanelHost {
+                display,
+                anchor: Rect::new(anchor_x, 480.0, 40.0, 44.0),
+                inset_x: 0.0,
+                align: PanelAlign::Trailing,
+            };
+            let placed = anchor_for_kind(kind, safe, size, &host);
+            assert_eq!(
+                placed.x + placed.width,
+                safe.right(),
+                "{kind:?} at {anchor_x}: right edge lands on the safe edge"
+            );
+            assert_eq!(placed.x, safe.right() - size.width);
+            assert_eq!(placed.y, 480.0 - gap - size.height);
+            let target_centred = host.anchor.center_x() - size.width / 2.0;
+            let max_x = safe.right() - size.width;
+            if (safe.x..=max_x).contains(&target_centred) {
+                let centred = FlyoutState::anchor_for(safe, size, host.anchor, gap);
+                assert_ne!(
+                    placed.x, centred.x,
+                    "{kind:?} must not centre on its target"
+                );
+                assert!((placed.x - target_centred).abs() > 1.0);
+            }
+        }
+        // Clamp on a narrow, short display.
+        let narrow = Rect::new(0.0, 0.0, 320.0, 240.0);
+        let narrow_safe = panel_display(narrow);
+        let host = PanelHost {
+            display: narrow,
+            anchor: Rect::new(300.0, 200.0, 40.0, 44.0),
+            inset_x: 0.0,
+            align: PanelAlign::Trailing,
+        };
+        let placed = anchor_for_kind(kind, narrow_safe, size, &host);
+        assert_eq!(placed.x, narrow_safe.x, "{kind:?} clamps left");
+        assert_eq!(placed.width, narrow_safe.width, "{kind:?} clamps width");
+        assert_eq!(placed.y, narrow_safe.y, "{kind:?} clamps top");
+        assert_eq!(placed.height, narrow_safe.height, "{kind:?} clamps height");
+    }
+}
+
+#[test]
+fn center_host_keeps_trailing_kinds_centred_and_start_overflow_ignore_align() {
+    let display = Rect::new(0.0, 0.0, 1280.0, 540.0);
+    let safe = panel_display(display);
+    let size = super::geometry::Size {
+        width: 380.0,
+        height: 300.0,
+    };
+    let gap = tokens::BAR_PANEL_ANCHOR_GAP;
+    let anchor = Rect::new(600.0, 480.0, 40.0, 44.0);
+    let center_host = PanelHost {
+        display,
+        anchor,
+        inset_x: 0.0,
+        align: PanelAlign::Center,
+    };
+    let trailing_host = PanelHost {
+        align: PanelAlign::Trailing,
+        ..center_host
+    };
+    // A trailing host leaves Start, Spotlight and Overflow placement unchanged.
+    let start_size = super::geometry::Size {
+        width: 560.0,
+        height: 400.0,
+    };
+    let start_anchor = Rect::new(600.0, 480.0, 40.0, 44.0);
+    let mut trailing = trailing_host;
+    trailing.anchor = start_anchor;
+    for kind in [FlyoutKind::Start, FlyoutKind::Spotlight] {
+        let placed = anchor_for_kind(kind, safe, start_size, &trailing);
+        assert_eq!(placed.x, start_anchor.x, "{kind:?} stays left anchored");
+        assert_eq!(
+            placed.y,
+            start_anchor.y - gap - start_size.height,
+            "{kind:?} keeps its vertical anchor"
+        );
+    }
+    let overflow = anchor_for_kind(FlyoutKind::Overflow, safe, size, &trailing);
+    assert_eq!(
+        overflow.x,
+        FlyoutState::anchor_for(safe, size, start_anchor, gap).x,
+        "Overflow stays centred on its anchor even on a trailing host"
+    );
+    assert_eq!(
+        overflow.x,
+        (start_anchor.center_x() - size.width / 2.0).clamp(safe.x, safe.right() - size.width)
+    );
+    // On a centered host the trailing kinds stay target-centred.
+    for kind in [
+        FlyoutKind::QuickSettings,
+        FlyoutKind::Notifications,
+        FlyoutKind::Calendar,
+        FlyoutKind::TrayOverflow,
+    ] {
+        let placed = anchor_for_kind(kind, safe, size, &center_host);
+        let expected = FlyoutState::anchor_for(safe, size, anchor, gap);
+        assert_eq!(placed, expected, "{kind:?} centres on a centered host");
+        assert_ne!(placed.x + placed.width, safe.right());
+    }
+}
+
+#[test]
+fn island_trailing_panels_right_align_and_start_overflow_stay_put() {
+    let safe_right = TEST_WIDTH - tokens::BAR_ISLAND_MARGIN;
+    for (kind, key) in [
+        (FlyoutKind::QuickSettings, "island-panel-control"),
+        (FlyoutKind::Notifications, "island-panel-notifications"),
+        (FlyoutKind::Calendar, "island-panel-calendar"),
+        (FlyoutKind::TrayOverflow, "island-panel-tray-overflow"),
+    ] {
+        let (state, anchor) = open_flyout(islands(), kind, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        let rt = runtime(state);
+        let panel = element(&rt, key).rect;
+        assert!(
+            (panel[0] + panel[2] - safe_right).abs() <= 0.6,
+            "{kind:?} right edge {} lands on the safe edge {safe_right}",
+            panel[0] + panel[2]
+        );
+        assert!(
+            panel[0] >= tokens::BAR_ISLAND_MARGIN - 0.6,
+            "{kind:?} clamps inside the safe edge"
+        );
+        let centred = anchor.center_x() - panel[2] / 2.0;
+        let max_x = safe_right - panel[2];
+        if (tokens::BAR_ISLAND_MARGIN..=max_x).contains(&centred) {
+            assert!(
+                (panel[0] - centred).abs() > 1.0,
+                "{kind:?} must not centre on its anchor"
+            );
+        }
+    }
+    // Start stays left-anchored on the left island.
+    let (state, anchor) = open_flyout(
+        islands(),
+        FlyoutKind::Start,
+        tokens::BAR_ISLAND_WINDOW_HEIGHT,
+    );
+    let rt = runtime(state);
+    let start = element(&rt, "island-panel-start").rect;
+    assert!(
+        (start[0] - anchor.x).abs() <= 0.6,
+        "Start stays on the left island: {start:?} vs {anchor:?}"
+    );
+    // Overflow stays centred on the middle island.
+    let (state, anchor) = open_flyout(
+        islands(),
+        FlyoutKind::Overflow,
+        tokens::BAR_ISLAND_WINDOW_HEIGHT,
+    );
+    let rt = runtime(state);
+    let overflow = element(&rt, "island-panel-overflow").rect;
+    assert!(
+        ((overflow[0] + overflow[2] / 2.0) - anchor.center_x()).abs() <= 0.6,
+        "Overflow centres on the middle island: {overflow:?} vs {anchor:?}"
+    );
+}
+
+#[test]
+fn nthing_sized_host_room_476_to_680() {
     use openotch_ui::theme::{PanelStyle, PanelTokens, RimStyle};
     let mut panel = PanelTokens::ios();
     panel.style = PanelStyle::Hairline;
     panel.rim_style = RimStyle::Solid;
     for (overlay_h, expected_room, expected_height) in [
-        (540.0, 472.0, 460.0),
-        (720.0, 652.0, 652.0),
-        (744.0, 676.0, 652.0),
+        (540.0, 476.0, 460.0),
+        (720.0, 656.0, 652.0),
+        (744.0, 680.0, 652.0),
     ] {
         let state = ios_many_pinned_start_state(overlay_h);
         let display = Rect::new(0.0, 0.0, state.bar_width, overlay_h);
@@ -1834,6 +2017,7 @@ fn nthing_sized_host_room_472_to_676() {
                 tokens::BAR_ISLAND_HEIGHT,
             ),
             inset_x: 0.0,
+            align: PanelAlign::Center,
         };
         let safe = panel_display(display);
         let room = panel_room(host.anchor, safe);
@@ -1851,7 +2035,7 @@ fn nthing_sized_host_room_472_to_676() {
 
 #[test]
 fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
-    // Material at 2x: the fixture is its exact 456 pt part sum inside the 468 room.
+    // Material at 2x: the fixture is its exact 456 pt part sum inside the 472 room.
     let state = material_panel(FlyoutKind::Start, "");
     let frame = super::islands::frame(&state);
     let rt = runtime(state);
@@ -1867,7 +2051,7 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
     // Material at 1.5x: a two-pinned four-recent roster keeps its content height.
     let (state, anchor) = open_flyout(material_islands(), FlyoutKind::Start, 720.0);
     let room = room_for(&state, anchor);
-    assert_eq!(room.height, 648.0);
+    assert_eq!(room.height, 652.0);
     let rt = runtime_sized(state, TEST_WIDTH, 720.0);
     let panel = element(&rt, "island-panel-start").rect;
     assert_eq!(panel[3], 456.0);
@@ -1877,7 +2061,7 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
 
     // iOS: the planner fills what fits and clamps to the room at 2x and 1.5x.
     for (overlay_h, expected_room, expected_height) in
-        [(540.0, 472.0, 460.0), (720.0, 652.0, 652.0)]
+        [(540.0, 476.0, 460.0), (720.0, 656.0, 652.0)]
     {
         let state = ios_many_pinned_start_state(overlay_h);
         let frame = super::islands::frame(&state);
@@ -1908,7 +2092,7 @@ fn every_panel_fits_its_runtime_room_at_2x_and_150_percent() {
         (FlyoutKind::Calendar, "island-panel-calendar"),
         (FlyoutKind::Overflow, "island-panel-overflow"),
     ];
-    for (overlay_h, material_room, ios_room) in [(540.0, 468.0, 472.0), (720.0, 648.0, 652.0)] {
+    for (overlay_h, material_room, ios_room) in [(540.0, 472.0, 476.0), (720.0, 652.0, 656.0)] {
         // The minimum content of every panel fits both the 2x and 1.5x rooms.
         assert!(tokens::M3E_START_PANEL_HEIGHT <= material_room);
         assert!(tokens::BAR_PANEL_START_MIN_HEIGHT <= ios_room);

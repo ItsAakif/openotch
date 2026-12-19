@@ -25,13 +25,13 @@ fn haze_runtime(state: BarState, width: f32) -> Runtime<BarState> {
 }
 
 #[test]
-fn haze_is_three_52_plates_on_one_baseline_with_8_pt_margins() {
+fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
     let rt = runtime(haze_islands());
     let left = element(&rt, "island-left");
     let middle = element(&rt, "island-middle");
     let right = element(&rt, "island-right");
     for (name, plate) in [("left", &left), ("middle", &middle), ("right", &right)] {
-        assert_eq!(plate.rect[3], 52.0, "{name} plate is 52 high");
+        assert_eq!(plate.rect[3], 48.0, "{name} plate is 48 high");
         assert_eq!(plate.radius, 16.0, "{name} plate radius is 16");
         assert_eq!(
             plate.fill,
@@ -118,8 +118,8 @@ fn haze_full_and_narrow_thresholds_are_760_and_460() {
 }
 
 #[test]
-fn haze_panel_rooms_and_start_fit_472_652_676() {
-    for (overlay_h, room_h) in [(540.0, 472.0), (720.0, 652.0), (744.0, 676.0)] {
+fn haze_panel_rooms_and_start_fit_476_656_680() {
+    for (overlay_h, room_h) in [(540.0, 476.0), (720.0, 656.0), (744.0, 680.0)] {
         let mut state = haze_islands();
         state.bar_height = overlay_h;
         let frame = super::super::islands::frame(&state);
@@ -127,7 +127,7 @@ fn haze_panel_rooms_and_start_fit_472_652_676() {
         assert_eq!(room.height, room_h, "Haze room at {overlay_h}");
         let panel_tokens = state.tokens().panel();
         assert_eq!(panel_tokens.control_height, 556.0);
-        assert_eq!(panel_tokens.start_max_height, 676.0);
+        assert_eq!(panel_tokens.start_max_height, 680.0);
         assert!(panel_tokens.start_min_height <= room_h);
         state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         let rt = runtime_sized(state, TEST_WIDTH, overlay_h);
@@ -369,7 +369,7 @@ fn haze_is_forced_through_the_islands_even_when_the_flag_is_off() {
     assert!(rt.find("island-middle").is_some());
     assert!(rt.find("island-right").is_some());
     assert!(rt.find("bar-body").is_none());
-    assert_eq!(element(&rt, "island-left").rect[3], 52.0);
+    assert_eq!(element(&rt, "island-left").rect[3], 48.0);
 }
 
 #[test]
