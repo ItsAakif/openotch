@@ -412,7 +412,7 @@ pub(crate) fn preview_overlay_view(
             el().absolute(overflow_rect.left_dip, overflow_rect.top_dip)
                 .w(width)
                 .h(height)
-                .items_center()
+                .center()
                 .child(
                     text(overflow_copy(layout.overflow))
                         .key("preview-overlay-overflow")

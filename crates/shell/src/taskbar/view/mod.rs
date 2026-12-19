@@ -199,12 +199,43 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     {
         root = root.child(menu);
     }
+    if state.theme != Theme::Nthing
+        && let Some(target) = legacy_preview_rect(state, &bar)
+        && let Some(preview) =
+            super::panels::preview(state, &bar, &panel, target.x + target.width * 0.5, target.y)
+    {
+        root = root.child(preview);
+    }
     if state.theme == Theme::Nthing {
         for layer in nothing::layers(state, &bar) {
             root = root.child(layer);
         }
     }
     root
+}
+
+/// The display-local hovered target that anchors a legacy bar preview.
+///
+/// Material uses its visible app slot; the iOS dock uses the hovered tile's
+/// painted strip rectangle. Haze and Nothing anchor through their own layers.
+pub(crate) fn legacy_preview_rect(state: &BarState, bar: &BarTokens) -> Option<Rect> {
+    match state.theme {
+        Theme::Ios => dock::preview_target_rect(state, bar),
+        Theme::Material => {
+            let index = state.hovered?;
+            let slot = app_slot_rect(state, bar, index)?;
+            // `app_slot_rect` is bar-local; lift it onto the bottom-anchored
+            // body in display coordinates.
+            let body_top = (state.bar_height - state.edge_inset - bar.height).max(0.0);
+            Some(Rect::new(
+                slot.x,
+                body_top + slot.y,
+                slot.width,
+                slot.height,
+            ))
+        }
+        Theme::Haze | Theme::Nthing => None,
+    }
 }
 
 /// The measured dock metrics, exposed to the deterministic hover scenes.

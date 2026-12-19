@@ -723,8 +723,10 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-large",
             "taskbar-ios-tray",
             "taskbar-ios-tray-overflow",
+            "taskbar-ios-preview",
             "taskbar-material",
             "taskbar-material-search-hidden",
+            "taskbar-material-preview",
             "taskbar-material-tray-overflow",
             "taskbar-material-tray-overflow-unavailable",
             "taskbar-overflow"

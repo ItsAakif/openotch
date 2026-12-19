@@ -288,9 +288,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             }
         }
         NthingScene::Preview => {
-            let visible = state.apps.ordered();
-            let slot = 1.min(visible.len().saturating_sub(1));
-            state.hovered = visible.get(slot).copied();
+            super::window_preview::nothing_preview(state);
         }
         NthingScene::PowerMenu => {
             state.catalog = BarCatalog::fixture();

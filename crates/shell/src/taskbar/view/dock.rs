@@ -165,7 +165,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
         0.0
     };
     let dock_x = ((bar_width - (dock_width + tray_extra)) * 0.5).max(0.0);
-    let preview_strip_y = strip_y;
+    let preview_anchor_y = hover_label_top(&metrics);
     let preview_peak = metrics.peak;
     let hit_strip = el()
         .absolute(0.0, strip_y)
@@ -189,7 +189,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
                 let rect = dock_target_rect(
                     dock_x,
                     body_top,
-                    preview_strip_y,
+                    preview_anchor_y,
                     base + side_pad,
                     slot,
                     preview_peak,
@@ -262,24 +262,77 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     group
 }
 
+/// The hovered dock tile rect that anchors the legacy preview above it.
+///
+/// Uses the hovered tile's painted pointer centre, the resting dock width
+/// and the hover-label top so the preview stacks above the hovered app label
+/// in both the proxy and the live overlay presentation.
+pub(super) fn preview_target_rect(state: &BarState, bar: &BarTokens) -> Option<Rect> {
+    let index = state.hovered?;
+    let pointer = state.pointer_x?;
+    let order = ordered(state);
+    if !order.contains(&index) {
+        return None;
+    }
+    let metrics = metrics(state);
+    let separator_at = order
+        .iter()
+        .position(|&candidate| entry(state, candidate).is_some_and(|entry| !entry.pinned))
+        .filter(|&position| position > 0);
+    let mut rest = 0.0;
+    for (position, _) in order.iter().enumerate() {
+        if separator_at == Some(position) {
+            rest += metrics.separator_slot();
+        }
+        rest += metrics.tile;
+        if position + 1 < order.len() {
+            rest += metrics.gap;
+        }
+    }
+    let rest_floor = if order.is_empty() {
+        tokens::BAR_DOCK_EMPTY_WIDTH
+    } else {
+        rest
+    } + metrics.side_pad * 2.0;
+    let dock_width = rest_floor + dock_overflow_margin(&metrics) * 2.0;
+    let tray_extra = if state.taskbar_tray && state.is_primary {
+        tokens::BAR_DOCK_TRAY_GAP + super::tray_width(bar)
+    } else {
+        0.0
+    };
+    let bar_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        bar.width
+    };
+    let dock_x = ((bar_width - (dock_width + tray_extra)) * 0.5).max(0.0);
+    let body_top = (state.bar_height - state.edge_inset - tokens::BAR_MAX_HEIGHT).max(0.0);
+    Some(Rect::new(
+        dock_x + pointer - metrics.tile * 0.5,
+        body_top + hover_label_top(&metrics),
+        metrics.tile,
+        metrics.peak,
+    ))
+}
+
 /// Resolve one dock hit slot into its display-local app target rectangle.
 ///
 /// `slot.left` and `slot.right` are content-space strip coordinates including
 /// the magnification warp; `content_offset` adds the magnified margin and side
-/// padding. The target's top is the dock hit strip's top, so the preview
-/// anchors above the hovered app artwork.
+/// padding. The target's top is the dock hover-label anchor, so the preview
+/// stacks above the hovered app label.
 #[must_use]
 pub(crate) fn dock_target_rect(
     dock_x: f32,
     body_top: f32,
-    strip_y: f32,
+    anchor_y: f32,
     content_offset: f32,
     slot: &DockSlot<AppId>,
     peak: f32,
 ) -> Rect {
     Rect::new(
         dock_x + content_offset + slot.left,
-        body_top + strip_y,
+        body_top + anchor_y,
         (slot.right - slot.left).max(0.0),
         peak,
     )
@@ -446,16 +499,23 @@ fn app_tile(
     tile
 }
 
-/// The app name plate above the peak artwork.
-fn hover_label(bar: &BarTokens, metrics: &DockMetrics, app: &AppEntry, x: f32) -> El {
+/// The hover label's top inside the dock, in dock-local points.
+///
+/// Shared by the painted label and the preview anchor so the popup stacks
+/// above the label instead of drawing its caret over the text.
+fn hover_label_top(metrics: &DockMetrics) -> f32 {
     let peak_artwork = metrics.artwork * metrics.peak / metrics.tile.max(1.0);
-    let y = tokens::BAR_MAX_HEIGHT
+    tokens::BAR_MAX_HEIGHT
         - metrics.pad
         - peak_artwork
         - tokens::BAR_DOCK_LABEL_GAP
-        - tokens::BAR_DOCK_LABEL_HEIGHT;
+        - tokens::BAR_DOCK_LABEL_HEIGHT
+}
+
+/// The app name plate above the peak artwork.
+fn hover_label(bar: &BarTokens, metrics: &DockMetrics, app: &AppEntry, x: f32) -> El {
     row()
-        .absolute(x, y)
+        .absolute(x, hover_label_top(metrics))
         .w(tokens::BAR_DOCK_LABEL_WIDTH)
         .h(tokens::BAR_DOCK_LABEL_HEIGHT)
         .radius(tokens::BAR_DOCK_LABEL_RADIUS)

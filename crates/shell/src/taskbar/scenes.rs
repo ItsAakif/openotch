@@ -30,6 +30,7 @@ mod haze;
 mod material;
 mod nthing;
 mod tray_overflow;
+mod window_preview;
 
 use nthing::{NthingScene, nthing_scene};
 
@@ -79,11 +80,13 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-ios-tray-overflow", |state| {
                 dock_scene(state, DockScene::TrayOverflow)
             }),
+            ("taskbar-ios-preview", ios_preview_scene),
             ("taskbar-material", |state| scene(state, Theme::Material)),
             ("taskbar-material-search-hidden", |state| {
                 scene(state, Theme::Material);
                 state.search_affordance = SearchAffordance::Hide;
             }),
+            ("taskbar-material-preview", material_preview_scene),
             (
                 "taskbar-material-tray-overflow",
                 tray_overflow::material_tray_overflow,
@@ -269,6 +272,11 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-preview", |state| {
                 islands_scene(state, IslandsScene::Preview, Theme::Ios)
             }),
+            ("taskbar-islands-preview-many", islands_preview_many_scene),
+            (
+                "taskbar-islands-preview-unavailable",
+                islands_preview_unavailable_scene,
+            ),
             ("taskbar-islands-menu", |state| {
                 islands_scene(state, IslandsScene::Menu, Theme::Ios)
             }),
@@ -921,17 +929,9 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.flyout = FlyoutState::open(FlyoutKind::Calendar, frame.right);
         }
         IslandsScene::Preview => {
-            // Hover and point at the same slot: the second app's window is
-            // minimized, so the preview proves the suffix and the magnify label
-            // names the app under the peak.
-            let visible = state.apps.ordered();
-            let slot = 1.min(visible.len().saturating_sub(1));
-            state.hovered = visible.get(slot).copied();
-            state.pointer_x = Some(super::islands::middle_slot_pointer(
-                state,
-                slot,
-                visible.len(),
-            ));
+            // Hover and point at the same slot with deterministic parity cards:
+            // the peak, magnify label and preview anchor all name one app.
+            window_preview::islands_preview(state, theme);
         }
         IslandsScene::Menu => {
             // Anchor the menu on the slot of the app it belongs to, not on the
@@ -1257,6 +1257,30 @@ fn dock_scene(state: &mut BarState, kind: DockScene) {
     }
 }
 
+/// Legacy Material bar with three parity preview cards and a minimized slot.
+fn material_preview_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    window_preview::material_legacy(state);
+}
+
+/// Legacy iOS dock with the parity preview above the hovered Media Player tile.
+fn ios_preview_scene(state: &mut BarState) {
+    dock_scene(state, DockScene::Rest);
+    window_preview::ios_legacy(state);
+}
+
+/// The 6x3 island preview grid with an eighteen-card cap and overflow copy.
+fn islands_preview_many_scene(state: &mut BarState) {
+    islands_scene(state, IslandsScene::Rest, Theme::Ios);
+    window_preview::islands_many(state);
+}
+
+/// The unavailable error copy inside the island preview popup.
+fn islands_preview_unavailable_scene(state: &mut BarState) {
+    islands_scene(state, IslandsScene::Rest, Theme::Ios);
+    window_preview::islands_unavailable(state);
+}
+
 /// The bottom margin a theme leaves below its body.
 fn theme_bottom_margin(theme: Theme) -> f32 {
     match theme {
@@ -1418,8 +1442,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            104,
-            "the island spec adds search/uninstall states, optimistic radio and Wi-Fi/Bluetooth parity states"
+            106,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity and preview fixtures"
         );
     }
 

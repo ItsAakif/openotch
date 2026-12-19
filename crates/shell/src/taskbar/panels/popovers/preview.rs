@@ -108,6 +108,16 @@ pub(crate) fn preview(
         let hole = card_layout.hole;
         let hole_width = (hole.right_dip - hole.left_dip).max(0.0);
         let hole_height = (hole.bottom_dip - hole.top_dip).max(0.0);
+        // Layout rectangles are popup-local; card children are card-local and
+        // clip to the card frame, so every child subtracts the card origin.
+        let icon_x = icon_rect.left_dip - card_rect.left_dip;
+        let icon_y = icon_rect.top_dip - card_rect.top_dip;
+        let title_x = title_rect.left_dip - card_rect.left_dip;
+        let title_y = title_rect.top_dip - card_rect.top_dip;
+        let close_x = close_rect.left_dip - card_rect.left_dip;
+        let close_y = close_rect.top_dip - card_rect.top_dip;
+        let hole_x = hole.left_dip - card_rect.left_dip;
+        let hole_y = hole.top_dip - card_rect.top_dip;
         let mut card = el()
             .absolute(card_rect.left_dip, card_rect.top_dip)
             .w(width)
@@ -128,7 +138,7 @@ pub(crate) fn preview(
             })
             .child(
                 row()
-                    .absolute(icon_rect.left_dip, icon_rect.top_dip)
+                    .absolute(icon_x, icon_y)
                     .w(layout.icon)
                     .h(layout.icon)
                     .center()
@@ -142,7 +152,7 @@ pub(crate) fn preview(
             )
             .child(
                 row()
-                    .absolute(title_rect.left_dip, title_rect.top_dip)
+                    .absolute(title_x, title_y)
                     .w(title_width)
                     .h(title_height)
                     .items_center()
@@ -155,7 +165,7 @@ pub(crate) fn preview(
                     ),
             )
             .child(
-                el().absolute(close_rect.left_dip, close_rect.top_dip)
+                el().absolute(close_x, close_y)
                     .size(close_size, close_size)
                     .key(format!("preview-close-{}", window.hwnd))
                     .radius(preview_tokens.radius)
@@ -179,15 +189,15 @@ pub(crate) fn preview(
                     ),
             )
             .child(
-                el().absolute(hole.left_dip, hole.top_dip)
+                el().absolute(hole_x, hole_y)
                     .w(hole_width)
                     .h(hole_height)
                     .key(format!("preview-hole-{card_index}")),
             );
         if slot == preview::PreviewSlotKind::Minimized {
             let fallback = tokens::PREVIEW_FALLBACK_ICON * scale;
-            let x = hole.left_dip + (hole_width - fallback).max(0.0) * 0.5;
-            let y = hole.top_dip + (hole_height - fallback).max(0.0) * 0.5;
+            let x = hole_x + (hole_width - fallback).max(0.0) * 0.5;
+            let y = hole_y + (hole_height - fallback).max(0.0) * 0.5;
             card = card.child(row().absolute(x, y).w(fallback).h(fallback).center().child(
                 program_icon_by_id(state, &app.id, app.foreground, bar, fallback),
             ));
@@ -203,7 +213,7 @@ pub(crate) fn preview(
                 .absolute(overflow_rect.left_dip, overflow_rect.top_dip)
                 .w(width)
                 .h(height)
-                .items_center()
+                .center()
                 .child(
                     text(preview::overflow_copy(layout.overflow))
                         .key("island-preview-overflow")
@@ -218,8 +228,17 @@ pub(crate) fn preview(
         .absolute(layout.popup.left_dip, layout.popup.top_dip)
         .w(popup_width)
         .h(popup_height)
-        .key("island-preview")
-        .child(body);
+        .key("island-preview");
+    if layout.empty {
+        // A status popup has no card to carry the surface, so it paints the
+        // same filled, rimmed plate the live overlay's status branch draws.
+        popup = popup
+            .radius(preview_tokens.radius)
+            .fill(fill)
+            .border(tokens::CARD_BORDER_WIDTH, preview_tokens.rim)
+            .clip_rounded(preview_tokens.radius);
+    }
+    popup = popup.child(body);
     if preview_tokens.animated {
         let exit = if preview_tokens.exit_instant {
             Anim::INSTANT

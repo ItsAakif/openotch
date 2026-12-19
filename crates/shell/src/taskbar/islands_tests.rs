@@ -1135,6 +1135,8 @@ fn every_island_scene_is_named_and_reusable() {
         "taskbar-islands-notifications-denied",
         "taskbar-islands-calendar",
         "taskbar-islands-preview",
+        "taskbar-islands-preview-many",
+        "taskbar-islands-preview-unavailable",
         "taskbar-islands-menu",
         "taskbar-islands-secondary",
         "taskbar-islands-peek",
