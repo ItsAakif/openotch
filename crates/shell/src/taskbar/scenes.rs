@@ -601,12 +601,14 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.catalog = BarCatalog::fixture();
             }
+            seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::StartPinnedMany => {
             state.apps = BarApps::fixture_pinned_many();
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            state.sync_start_pins(&BarApps::fixture_start_pins());
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::StartAll => {
@@ -640,16 +642,19 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         IslandsScene::StartRecommendedMany => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         }
         IslandsScene::StartFocus => {
             state.catalog = BarCatalog::fixture();
+            seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
             state.start_focus = Some(StartFocus::Pinned(1));
         }
         IslandsScene::StartAccount => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
             state.account_menu = AccountMenuState::Open {
                 focus: Some(AccountAction::ChangeAccountSettings),
@@ -680,6 +685,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         IslandsScene::PowerMenu => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
             state.power_menu = PowerMenuState::Open {
                 armed: None,
@@ -878,11 +884,18 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.bluetooth_focus = None;
     state.tray_overflow = TrayOverflowUi::default();
     state.search = crate::search::SearchUiState::default();
+    state.start_pins.clear();
+    state.start_pins_tx = None;
     state.search_tx = None;
     state.search_action_tx = None;
     state.clipboard_tx = None;
     state.set_search_text("");
     state.sync_app_icons();
+}
+
+/// Pin the base fixture's two apps explicitly through the persisted list.
+fn seed_fixture_start_pins(state: &mut BarState) {
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
 }
 
 /// Seed the shared search surface from the deterministic engine fixture.
@@ -1320,9 +1333,28 @@ mod tests {
         };
         let pinned = build("taskbar-islands-start-pinned-many");
         assert_eq!(pinned.apps.pinned_indices().len(), 20);
+        assert_eq!(pinned.start_pins.len(), 20);
+        assert_eq!(pinned.search.start_pinned.len(), 20);
+        let resolved = super::super::start::resolve_start_pins(&pinned);
+        assert_eq!(
+            resolved.len(),
+            20,
+            "all Start pins resolve from the catalog"
+        );
+        assert!(
+            resolved
+                .iter()
+                .all(|pin| pin.source == super::super::start::StartPinSource::Catalog),
+            "the pinned-many scene is catalog-backed"
+        );
         assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
         assert_eq!(pinned.recent.snapshot.entries.len(), 6);
         assert!(matches!(pinned.flyout, FlyoutState::Start { .. }));
+        let start = build("taskbar-islands-start");
+        assert_eq!(start.start_pins.len(), 2);
+        let resolved = super::super::start::resolve_start_pins(&start);
+        let names: Vec<&str> = resolved.iter().map(|pin| pin.name.as_str()).collect();
+        assert_eq!(names, vec!["Notepad", "Media Player"]);
         let all = build("taskbar-islands-start-all");
         assert_eq!(all.start_page, StartPage::All);
         assert!(
@@ -1336,6 +1368,11 @@ mod tests {
         assert_eq!(recommended.recent.snapshot.entries.len(), 6);
         let focus = build("taskbar-islands-start-focus");
         assert_eq!(focus.start_focus, Some(StartFocus::Pinned(1)));
+        assert_eq!(
+            super::super::start::resolve_start_pins(&focus).len(),
+            2,
+            "the focused pin index resolves inside the pinned grid"
+        );
         let account = build("taskbar-islands-start-account");
         assert!(matches!(account.flyout, FlyoutState::Start { .. }));
         assert!(matches!(
@@ -1738,6 +1775,9 @@ mod tests {
         assert!(matches!(start.flyout, FlyoutState::Start { .. }));
         let pinned = build("taskbar-nothing-start-pinned-many");
         assert_eq!(pinned.apps.pinned_indices().len(), 20);
+        assert_eq!(pinned.start_pins.len(), 20);
+        assert_eq!(pinned.search.start_pinned.len(), 20);
+        assert_eq!(super::super::start::resolve_start_pins(&pinned).len(), 20);
         assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
         assert_eq!(pinned.recent.snapshot.entries.len(), 6);
         assert!(matches!(pinned.flyout, FlyoutState::Start { .. }));

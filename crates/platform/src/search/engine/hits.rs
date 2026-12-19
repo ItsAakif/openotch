@@ -76,18 +76,18 @@ fn app_actions(launcher: &CatalogLauncher) -> Vec<ActionEntry> {
         ),
         action_entry(
             SearchActionKind::Reveal,
-            "Reveal in Explorer",
+            "Open file location",
             Some("Ctrl+Enter"),
             has_path,
-            (!has_path).then_some("This app has no file location to reveal"),
+            (!has_path).then_some("This app has no file location available"),
         ),
         action_entry(SearchActionKind::PinToDock, "Pin to Dock", None, true, None),
         action_entry(
             SearchActionKind::PinToStart,
             "Pin to Start",
             None,
-            false,
-            Some("Windows does not let apps pin to Start"),
+            true,
+            None,
         ),
         action_entry(
             SearchActionKind::Uninstall,

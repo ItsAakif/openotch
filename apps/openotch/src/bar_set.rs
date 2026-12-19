@@ -37,6 +37,7 @@ use openotch_ui::{srgb8, tokens};
 
 use crate::bar_workers::{
     BarWorkers, SearchFeedWorkers, spawn_pins_relay, spawn_pins_worker, spawn_search_feeds,
+    spawn_start_pins_worker,
 };
 use crate::search_host::SearchHost;
 #[cfg(test)]
@@ -311,8 +312,11 @@ fn overlay_id_for(name: &str) -> OverlayFocusId {
     OverlayFocusId(hash | (1 << 63))
 }
 
-/// Persists one sanitized pin list through the settings writer.
+/// Persists one sanitized dock pin list through the settings writer.
 pub(crate) type PinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
+
+/// Persists one sanitized Openotch Start pin list through the settings writer.
+pub(crate) type StartPinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
 
 /// One open overlay and its display identity.
 pub(crate) struct SurfaceEntry {
@@ -402,7 +406,9 @@ pub(crate) struct LiveBarSet {
     workers: Option<BarWorkers>,
     roster: Arc<Mutex<AppsSnapshot>>,
     pins: Arc<Mutex<Vec<String>>>,
+    start_pins: Arc<Mutex<Vec<String>>>,
     ui_pins_tx: Sender<Vec<String>>,
+    ui_start_pins_tx: Sender<Vec<String>>,
     clipboard_tx: Option<Sender<ClipboardWrite>>,
     search_host: SearchHost,
     search_feeds: Option<SearchFeedWorkers>,
@@ -413,25 +419,39 @@ pub(crate) struct LiveBarSet {
 }
 
 impl LiveBarSet {
-    /// Build a set with persisted pins and an optional settings sink.
+    /// Build a set with persisted dock and Start pins and optional sinks.
     fn new_with_pins(
         factory: Box<SurfaceFactory>,
         initial_pins: Vec<String>,
+        initial_start_pins: Vec<String>,
         persist: Option<PinsSink>,
+        persist_start: Option<StartPinsSink>,
     ) -> Self {
         let surfaces = Arc::new(Mutex::new(Vec::new()));
         let pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_pins)));
+        let start_pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_start_pins)));
         let (worker_tx, worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
         let (ui_pins_tx, ui_pins_rx) = mpsc::channel::<Vec<String>>();
         spawn_pins_worker(worker_rx, Arc::clone(&surfaces), Arc::clone(&pins), persist);
         spawn_pins_relay(ui_pins_rx, worker_tx);
+        let (start_worker_tx, start_worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
+        let (ui_start_pins_tx, ui_start_pins_rx) = mpsc::channel::<Vec<String>>();
+        spawn_start_pins_worker(
+            start_worker_rx,
+            Arc::clone(&surfaces),
+            Arc::clone(&start_pins),
+            persist_start,
+        );
+        spawn_pins_relay(ui_start_pins_rx, start_worker_tx);
         Self {
             surfaces,
             factory,
             workers: None,
             roster: Arc::new(Mutex::new(AppsSnapshot::default())),
             pins,
+            start_pins,
             ui_pins_tx,
+            ui_start_pins_tx,
             clipboard_tx: None,
             search_host: SearchHost::default(),
             search_feeds: None,
@@ -447,14 +467,24 @@ impl LiveBarSet {
         Arc::clone(&self.surfaces)
     }
 
-    /// The shared persisted pin values.
+    /// The shared persisted dock pin values.
     pub(crate) fn pins_handle(&self) -> Arc<Mutex<Vec<String>>> {
         Arc::clone(&self.pins)
     }
 
-    /// The UI-thread pin relay sender used by HyperSearch pin actions.
+    /// The UI-thread dock pin relay sender used by HyperSearch pin actions.
     pub(crate) fn pin_sender(&self) -> Sender<Vec<String>> {
         self.ui_pins_tx.clone()
+    }
+
+    /// The shared persisted Start pin values.
+    pub(crate) fn start_pins_handle(&self) -> Arc<Mutex<Vec<String>>> {
+        Arc::clone(&self.start_pins)
+    }
+
+    /// The UI-thread Start pin relay sender used by HyperSearch pin actions.
+    pub(crate) fn start_pin_sender(&self) -> Sender<Vec<String>> {
+        self.ui_start_pins_tx.clone()
     }
 
     /// Install the search host channels before or after surfaces exist.
@@ -494,6 +524,12 @@ impl LiveBarSet {
         self.ui_pins_tx.send(pins.to_vec()).is_ok()
     }
 
+    /// Forward one Start pin list through the shared Start relay.
+    #[cfg(test)]
+    pub(crate) fn set_start_pins(&self, pins: &[String]) -> bool {
+        self.ui_start_pins_tx.send(pins.to_vec()).is_ok()
+    }
+
     /// Update the shared search affordance and every open bar surface.
     pub(crate) fn set_search_affordance(&self, affordance: SearchAffordance) {
         self.search_host.search_affordance.store(affordance);
@@ -504,7 +540,9 @@ impl LiveBarSet {
     pub(crate) fn live(
         app: AppHandle<NotchState>,
         initial_pins: Vec<String>,
+        initial_start_pins: Vec<String>,
         persist: Option<PinsSink>,
+        persist_start: Option<StartPinsSink>,
         clipboard_tx: Option<Sender<ClipboardWrite>>,
     ) -> Self {
         let mut set = Self::new_with_pins(
@@ -531,7 +569,9 @@ impl LiveBarSet {
                 Some(Box::new(OverlaySurface(overlay)))
             }),
             initial_pins,
+            initial_start_pins,
             persist,
+            persist_start,
         );
         set.clipboard_tx = clipboard_tx;
         set
@@ -706,6 +746,8 @@ impl LiveBarSet {
                 Arc::clone(&self.roster),
                 Arc::clone(&self.pins),
                 self.ui_pins_tx.clone(),
+                Arc::clone(&self.start_pins),
+                self.ui_start_pins_tx.clone(),
                 self.clipboard_tx.clone(),
                 self.search_host.clone(),
             ));
@@ -805,6 +847,9 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
     state.apps.set_pins(&initial_pins);
     state.sync_search_pins(&initial_pins);
     state.pins_tx = workers.pins.clone();
+    let initial_start_pins = lock(&workers.start_pin_values).clone();
+    state.sync_start_pins(&initial_start_pins);
+    state.start_pins_tx = workers.start_pins_tx.clone();
     if spec.primary {
         state.tray = bar::BarTray {
             audio_tx: workers.audio_tx.clone(),
@@ -869,6 +914,9 @@ fn apply_surface(
     let pins = lock(&workers.pin_values).clone();
     state.apps.set_pins(&pins);
     state.sync_search_pins(&pins);
+    state.start_pins_tx = workers.start_pins_tx.clone();
+    let start_pins = lock(&workers.start_pin_values).clone();
+    state.sync_start_pins(&start_pins);
     if spec.primary {
         state.tray.audio_tx = workers.audio_tx.clone();
         state.tray.radios_tx = workers.radios_tx.clone();
@@ -928,6 +976,8 @@ mod tests {
         mode: BarMode,
         tray: bool,
         pins: Vec<String>,
+        start_pins: Vec<String>,
+        start_search_pinned: Vec<String>,
         catalog: bool,
         recent: bool,
         placement: Option<geometry::Rect>,
@@ -943,6 +993,13 @@ mod tests {
         fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
             let mut state = bar::BarState::default();
             apply(&mut state);
+            let start_pins = state.start_pin_ids();
+            let start_search_pinned: Vec<String> = state
+                .search
+                .start_pinned
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect();
             let mut record = lock(&self.record);
             record.display = state.display;
             record.primary = state.is_primary;
@@ -954,6 +1011,8 @@ mod tests {
             record.mode = state.mode;
             record.tray = state.tray.audio_tx.is_some();
             record.pins = state.apps.pin_ids();
+            record.start_pins = start_pins;
+            record.start_search_pinned = start_search_pinned;
             record.catalog = state.catalog_tx.is_some();
             record.recent = state.recent_tx.is_some();
         }
@@ -993,6 +1052,16 @@ mod tests {
             initial_pins: Vec<String>,
             persist: Option<PinsSink>,
         ) -> LiveBarSet {
+            self.make_with_pin_lists(initial_pins, Vec::new(), persist, None)
+        }
+
+        fn make_with_pin_lists(
+            self: &Arc<Self>,
+            initial_pins: Vec<String>,
+            initial_start_pins: Vec<String>,
+            persist: Option<PinsSink>,
+            persist_start: Option<StartPinsSink>,
+        ) -> LiveBarSet {
             let factory = Arc::clone(self);
             LiveBarSet::new_with_pins(
                 Box::new(move |_spec, _workers, _prefs, _roster| {
@@ -1006,7 +1075,9 @@ mod tests {
                     Some(Box::new(FakeSurfaceHandle(surface)))
                 }),
                 initial_pins,
+                initial_start_pins,
                 persist,
+                persist_start,
             )
         }
     }
@@ -1492,6 +1563,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -1591,6 +1664,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -1728,12 +1803,103 @@ mod tests {
         wait_for_fake_pins(&factory, &[]);
     }
 
+    fn wait_for_fake_start_pins(factory: &FakeFactory, expected: &[String]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let matched = {
+                let surfaces = lock(&factory.surfaces);
+                surfaces.iter().all(|surface| {
+                    let record = lock(&surface.record);
+                    record.start_pins == expected && record.start_search_pinned == expected
+                })
+            };
+            if matched {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Start pins did not reach the fake surface"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn start_pins_worker_updates_surfaces_and_persists_sanitized_ids_without_dock_crosstalk() {
+        let factory = FakeFactory::new();
+        let (sink_tx, sink_rx) = mpsc::channel::<Vec<String>>();
+        let persist_start: StartPinsSink = Arc::new(move |pins: &[String]| {
+            let _ = sink_tx.send(pins.to_vec());
+        });
+        let (dock_tx, dock_rx) = mpsc::channel::<Vec<String>>();
+        let persist_dock: PinsSink = Arc::new(move |pins: &[String]| {
+            let _ = dock_tx.send(pins.to_vec());
+        });
+        let mut set = factory.make_with_pin_lists(
+            vec![String::from("notepad")],
+            vec![String::from("calc")],
+            Some(persist_dock),
+            Some(persist_start),
+        );
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        set.show(&displays, prefs());
+        wait_for_fake_pins(&factory, &[String::from("notepad")]);
+        wait_for_fake_start_pins(&factory, &[String::from("calc")]);
+        {
+            let surfaces = lock(&factory.surfaces);
+            let record = lock(&surfaces[0].record);
+            assert_eq!(record.pins, vec![String::from("notepad")]);
+        }
+
+        assert!(set.set_start_pins(&[
+            String::from("  calculator "),
+            String::new(),
+            String::from("calculator"),
+            String::from("bad\nid"),
+            String::from("unknown-app"),
+        ]));
+        let persisted = sink_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("sanitized Start pins reach the Start settings sink");
+        assert_eq!(
+            persisted,
+            vec![String::from("calculator"), String::from("unknown-app")]
+        );
+        wait_for_fake_start_pins(
+            &factory,
+            &[String::from("calculator"), String::from("unknown-app")],
+        );
+        assert_eq!(
+            lock(&set.pins_handle()).as_slice(),
+            &[String::from("notepad")],
+            "Start pin writes never touch the dock pin list"
+        );
+        assert!(
+            dock_rx.try_recv().is_err(),
+            "Start pin writes never persist dock pins"
+        );
+
+        assert!(set.set_start_pins(&[]));
+        let cleared = sink_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("cleared Start pins reach the Start settings sink");
+        assert!(cleared.is_empty());
+        wait_for_fake_start_pins(&factory, &[]);
+        assert_eq!(
+            lock(&set.pins_handle()).as_slice(),
+            &[String::from("notepad")]
+        );
+        assert!(dock_rx.try_recv().is_err());
+        assert!(lock(&set.start_pins_handle()).is_empty());
+    }
+
     #[test]
     fn catalog_and_recent_follow_the_primary_while_pins_follow_every_surface() {
         let (apps_tx, _apps_rx) = mpsc::sync_channel(1);
         let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
         let (recent_tx, recent_rx) = mpsc::sync_channel(2);
         let (pins_tx, pins_rx) = mpsc::channel();
+        let (start_pins_tx, start_pins_rx) = mpsc::channel();
         let (shell_tx, _shell_rx) = mpsc::channel();
         let workers = BarWorkers {
             apps_tx: Some(apps_tx),
@@ -1742,6 +1908,8 @@ mod tests {
             recent_tx: Some(recent_tx),
             pins: Some(pins_tx),
             pin_values: Arc::new(Mutex::new(vec![String::from("notepad")])),
+            start_pins_tx: Some(start_pins_tx),
+            start_pin_values: Arc::new(Mutex::new(vec![String::from("calculator")])),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -1782,12 +1950,27 @@ mod tests {
         assert!(primary_state.catalog_tx.is_some());
         assert!(primary_state.recent_tx.is_some());
         assert!(primary_state.pins_tx.is_some());
+        assert!(primary_state.start_pins_tx.is_some());
         assert!(secondary_state.catalog_tx.is_none());
         assert!(secondary_state.recent_tx.is_none());
         assert!(
             secondary_state.pins_tx.is_some(),
             "a pin toggle on any live surface must persist"
         );
+        assert!(
+            secondary_state.start_pins_tx.is_some(),
+            "a Start pin toggle on any live surface must persist"
+        );
+        let calculator = openotch_platform::taskbar::AppId::new("calculator");
+        assert!(primary_state.start_pins.iter().any(|id| id == &calculator));
+        assert!(
+            secondary_state
+                .start_pins
+                .iter()
+                .any(|id| id == &calculator)
+        );
+        assert!(primary_state.search.is_start_pinned(&calculator));
+        assert!(secondary_state.search.is_start_pinned(&calculator));
         assert!(primary_state.apps.is_pinned(&notepad));
         assert!(secondary_state.apps.is_pinned(&notepad));
         assert!(
@@ -1818,22 +2001,46 @@ mod tests {
             .expect("pins queued");
         assert_eq!(pins_rx.try_recv(), Ok(vec![String::from("notepad")]));
 
-        let calculator = openotch_platform::taskbar::AppId::new("calculator");
         assert!(secondary_state.toggle_pin(&calculator));
         assert_eq!(
             pins_rx.try_recv(),
             Ok(vec![String::from("notepad"), String::from("calculator")]),
             "a pin toggle on a secondary surface reaches the shared pin channel"
         );
+        secondary_state
+            .start_pins_tx
+            .as_ref()
+            .expect("secondary Start pins sender")
+            .send(vec![String::from("calculator")])
+            .expect("Start pins queued");
+        assert_eq!(
+            start_pins_rx.try_recv(),
+            Ok(vec![String::from("calculator")])
+        );
 
         apply_surface(&mut secondary_state, prefs(), &primary, &workers);
         assert!(secondary_state.catalog_tx.is_some());
         assert!(secondary_state.recent_tx.is_some());
         assert!(secondary_state.pins_tx.is_some());
+        assert!(secondary_state.start_pins_tx.is_some());
+        assert!(
+            secondary_state
+                .start_pins
+                .iter()
+                .any(|id| id == &calculator)
+        );
         apply_surface(&mut secondary_state, prefs(), &secondary, &workers);
         assert!(secondary_state.catalog_tx.is_none());
         assert!(secondary_state.recent_tx.is_none());
         assert!(secondary_state.pins_tx.is_some());
+        assert!(secondary_state.start_pins_tx.is_some());
+        assert!(
+            secondary_state
+                .start_pins
+                .iter()
+                .any(|id| id == &calculator),
+            "Start pins survive a demotion re-skin"
+        );
         assert!(secondary_state.catalog.error.is_none());
         assert!(secondary_state.recent.error.is_none());
         assert!(!secondary_state.catalog.requested);
@@ -1908,6 +2115,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -2051,6 +2260,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -2172,6 +2383,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -2293,6 +2506,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,
@@ -2416,6 +2631,8 @@ mod tests {
             recent_tx: None,
             pins: None,
             pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
             shell_tx,
             audio_tx: None,
             radios_tx: None,

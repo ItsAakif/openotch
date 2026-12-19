@@ -80,12 +80,14 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         NthingScene::Rest => {}
         NthingScene::Start => {
             state.catalog = BarCatalog::fixture();
+            super::seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
         }
         NthingScene::StartPinnedMany => {
             state.apps = BarApps::fixture_pinned_many();
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            state.sync_start_pins(&BarApps::fixture_start_pins());
             let layout = super::super::view::nothing::anchors(state, &bar);
             state.flyout = FlyoutState::open(
                 FlyoutKind::Start,
@@ -126,16 +128,19 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         NthingScene::StartRecommendedMany => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            super::seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
         }
         NthingScene::StartFocus => {
             state.catalog = BarCatalog::fixture();
+            super::seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
             state.start_focus = Some(StartFocus::Pinned(1));
         }
         NthingScene::StartAccount => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            super::seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
             state.account_menu = AccountMenuState::Open {
                 focus: Some(AccountAction::ChangeAccountSettings),
@@ -281,6 +286,7 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
         NthingScene::PowerMenu => {
             state.catalog = BarCatalog::fixture();
             state.recent = BarRecent::fixture();
+            super::seed_fixture_start_pins(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
             state.power_menu = PowerMenuState::Open {
                 armed: None,

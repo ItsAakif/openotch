@@ -8,6 +8,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::super::view::{activate, program_icon_by_id, program_icon_sized};
 use super::super::{AppHit, BarState};
+use super::plan::{StartPin, StartPinSource};
 
 /// The stable element key for one app-grid row.
 pub(crate) fn hit_key(prefix: &str, hit: AppHit) -> String {
@@ -42,6 +43,33 @@ pub(crate) fn activate_hit(state: &mut BarState, hit: AppHit) {
                 state.close_account_menu();
                 state.start_focus = None;
             }
+        }
+    }
+}
+
+/// Launch one resolved Start pin: catalog entries close the panel, running
+/// roster entries activate their first window.
+pub(super) fn activate_pin(state: &mut BarState, pin: &StartPin) {
+    match pin.source {
+        StartPinSource::Catalog => {
+            if state.launch_catalog(&pin.id) {
+                state.flyout.close();
+                state.close_power_menu();
+                state.close_account_menu();
+                state.start_focus = None;
+            }
+        }
+        StartPinSource::Running(index) => {
+            let Some((id, hwnd)) = state.apps.snapshot.apps.get(index).map(|app| {
+                (
+                    app.id.clone(),
+                    app.windows.first().map_or(0, |window| window.hwnd),
+                )
+            }) else {
+                return;
+            };
+            activate(state, id, hwnd);
+            state.start_focus = None;
         }
     }
 }

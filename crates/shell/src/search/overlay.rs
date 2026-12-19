@@ -243,6 +243,8 @@ pub enum HyperSearchEvent {
     Search(SearchUiEvent),
     /// Replace the mirrored pinned app ids (persisted dock pins).
     SetPinned(Vec<AppId>),
+    /// Replace the mirrored Start-pinned app ids (persisted Openotch Start pins).
+    SetStartPinned(Vec<AppId>),
     /// Update the configured file-result limit for later queries.
     SetFileLimit(u8),
 }
@@ -535,6 +537,38 @@ pub fn step(
                     session,
                 } => {
                     search.set_pinned_ids(&ids);
+                    HyperSearchState::Open {
+                        search,
+                        pane,
+                        session,
+                    }
+                }
+                other => other,
+            };
+            (next, Vec::new())
+        }
+        HyperSearchEvent::SetStartPinned(ids) => {
+            let next = match state {
+                HyperSearchState::Opening {
+                    focus,
+                    origin,
+                    session,
+                    mut search,
+                } => {
+                    search.set_start_pinned_ids(&ids);
+                    HyperSearchState::Opening {
+                        focus,
+                        origin,
+                        session,
+                        search,
+                    }
+                }
+                HyperSearchState::Open {
+                    mut search,
+                    pane,
+                    session,
+                } => {
+                    search.set_start_pinned_ids(&ids);
                     HyperSearchState::Open {
                         search,
                         pane,

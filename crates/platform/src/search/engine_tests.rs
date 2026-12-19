@@ -574,6 +574,16 @@ fn empty_query_returns_recent_or_an_honest_empty_reason() {
     let recent = &snapshot.sections[0].hits;
     assert_eq!(recent[0].kind, HitKind::RecentApp);
     assert_eq!(recent[0].title, "Aurora Notes");
+    assert!(
+        recent[0]
+            .actions
+            .iter()
+            .any(|entry| entry.action == SearchActionKind::PinToStart && entry.enabled)
+    );
+    assert_eq!(
+        find_action(&recent[0].actions, SearchActionKind::Reveal).label,
+        "Open file location"
+    );
     assert_eq!(recent[1].kind, HitKind::RecentFile);
     assert_eq!(recent[1].title, "Report.txt");
     assert_eq!(recent[2].title, "Older.txt");
@@ -682,11 +692,15 @@ fn actions_are_computed_per_hit_kind_and_capability() {
     let exe_actions = &exe_app.actions;
     assert!(find_action(exe_actions, SearchActionKind::Open).enabled);
     assert!(find_action(exe_actions, SearchActionKind::RunAsAdmin).enabled);
-    assert!(find_action(exe_actions, SearchActionKind::Reveal).enabled);
+    let reveal = find_action(exe_actions, SearchActionKind::Reveal);
+    assert!(reveal.enabled);
+    assert_eq!(reveal.label, "Open file location");
+    assert_eq!(reveal.hint, Some("Ctrl+Enter"));
     assert!(find_action(exe_actions, SearchActionKind::PinToDock).enabled);
     let pin_start = find_action(exe_actions, SearchActionKind::PinToStart);
-    assert!(!pin_start.enabled);
-    assert!(pin_start.reason.is_some());
+    assert!(pin_start.enabled);
+    assert_eq!(pin_start.label, "Pin to Start");
+    assert!(pin_start.reason.is_none());
     let uninstall = find_action(exe_actions, SearchActionKind::Uninstall);
     assert!(!uninstall.enabled);
     assert!(uninstall.reason.is_some());
@@ -697,7 +711,16 @@ fn actions_are_computed_per_hit_kind_and_capability() {
         .find(|hit| hit.title == "Probe Packaged")
         .expect("packaged app");
     assert!(!find_action(&packaged.actions, SearchActionKind::RunAsAdmin).enabled);
-    assert!(!find_action(&packaged.actions, SearchActionKind::Reveal).enabled);
+    let packaged_reveal = find_action(&packaged.actions, SearchActionKind::Reveal);
+    assert!(!packaged_reveal.enabled);
+    assert_eq!(packaged_reveal.label, "Open file location");
+    assert_eq!(
+        packaged_reveal.reason.as_deref(),
+        Some("This app has no file location available")
+    );
+    let packaged_pin = find_action(&packaged.actions, SearchActionKind::PinToStart);
+    assert!(packaged_pin.enabled);
+    assert!(packaged_pin.reason.is_none());
     assert!(!find_action(&packaged.actions, SearchActionKind::CopyPath).enabled);
 
     let files = &section(&snapshot, SectionKind::Files).expect("files").hits;
@@ -719,8 +742,13 @@ fn actions_are_computed_per_hit_kind_and_capability() {
         .expect("docs");
     assert_eq!(docs.kind, HitKind::Folder);
     assert!(find_action(&docs.actions, SearchActionKind::Open).enabled);
-    assert!(find_action(&docs.actions, SearchActionKind::Reveal).enabled);
+    let docs_reveal = find_action(&docs.actions, SearchActionKind::Reveal);
+    assert!(docs_reveal.enabled);
+    assert_eq!(docs_reveal.label, "Reveal in Explorer");
+    assert_eq!(docs_reveal.hint, Some("Ctrl+Enter"));
     assert!(find_action(&docs.actions, SearchActionKind::CopyPath).enabled);
+    let setup_reveal = find_action(&setup.actions, SearchActionKind::Reveal);
+    assert_eq!(setup_reveal.label, "Reveal in Explorer");
     assert!(
         docs.actions
             .iter()

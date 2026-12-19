@@ -171,7 +171,7 @@ pub enum StartPage {
 /// The keyboard cursor in Start or Search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartFocus {
-    /// A pinned app cell, by running-roster snapshot index.
+    /// A pinned app cell, by resolved Start pin index.
     Pinned(usize),
     /// A recent-file row, by recent-snapshot index.
     RecentFile(usize),
@@ -263,6 +263,11 @@ pub struct BarState {
     pub recent_tx: Option<SyncSender<RecentCommand>>,
     /// Persists the dock's pin list through the shared pin worker.
     pub pins_tx: Option<Sender<Vec<String>>>,
+    /// Openotch's persisted Start pin ids, in pin order; unknown ids stay here
+    /// and are hidden by the Start resolver.
+    pub start_pins: Vec<AppId>,
+    /// Persists the Start pin list through the shared Start pin worker.
+    pub start_pins_tx: Option<Sender<Vec<String>>>,
     /// Forwards Start/Search/Task View and the context-menu actions to the
     /// native shell worker.
     pub shell_tx: Option<Sender<ShellAction>>,
@@ -395,6 +400,8 @@ impl Default for BarState {
             catalog_tx: None,
             recent_tx: None,
             pins_tx: None,
+            start_pins: Vec::new(),
+            start_pins_tx: None,
             shell_tx: None,
             focus_tx: None,
             search: crate::search::SearchUiState::default(),
@@ -546,6 +553,25 @@ impl BarState {
                     }
                     changed = true;
                 }
+                SearchUiEffects::PinToStart { app_id, pinned } => {
+                    if pinned {
+                        if !self.start_pins.iter().any(|id| id == &app_id) {
+                            self.start_pins.push(app_id.clone());
+                        }
+                    } else {
+                        self.start_pins.retain(|id| id != &app_id);
+                    }
+                    self.search.set_start_pinned_app(&app_id, pinned);
+                    let notice = match &self.start_pins_tx {
+                        Some(tx) if tx.send(self.start_pin_ids()).is_ok() => None,
+                        Some(_) => Some("Start pins could not be saved"),
+                        None => Some("Start pins cannot be saved in this run"),
+                    };
+                    if let Some(notice) = notice {
+                        self.search.notice = Some(String::from(notice));
+                    }
+                    changed = true;
+                }
                 SearchUiEffects::CopyPath(path) => {
                     let notice = match &self.clipboard_tx {
                         Some(tx) if tx.send(ClipboardWrite::Text(path)).is_ok() => {
@@ -620,6 +646,26 @@ impl BarState {
         if let Some(tx) = &self.search_tx {
             let _ = tx.send(SearchCommand::SetPinnedApps(ids));
         }
+    }
+
+    /// Replace the persisted Start pin list and mirror it into search state.
+    ///
+    /// The list is sanitized like dock pins (trim, non-empty, dedupe, bounded);
+    /// unknown ids stay persisted in pin order and are hidden by Start's
+    /// resolver when no catalog or roster entry matches them.
+    pub fn sync_start_pins(&mut self, pins: &[String]) {
+        let clean = crate::config::sanitize_taskbar_pins(pins);
+        self.start_pins = clean.iter().cloned().map(AppId::new).collect();
+        self.search.set_start_pinned_ids(&self.start_pins);
+    }
+
+    /// The persisted Start pin ids, in pin order, for relay delivery.
+    #[must_use]
+    pub fn start_pin_ids(&self) -> Vec<String> {
+        self.start_pins
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect()
     }
 
     /// Close bar transients and route one bar search entry press.

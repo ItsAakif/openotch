@@ -123,6 +123,35 @@ fn pinned_many_fixture_is_twenty_a_to_z_pinned_apps_aligned_with_the_catalog() {
 }
 
 #[test]
+fn fixture_start_pin_lists_are_catalog_ids_and_sanitize_deterministically() {
+    let catalog = BarApps::fixture_catalog();
+    let pins = BarApps::fixture_start_pins();
+    let expected: Vec<String> = catalog
+        .entries
+        .iter()
+        .map(|entry| entry.id.as_str().to_owned())
+        .collect();
+    assert_eq!(pins, expected);
+    let mut state = base_state();
+    state.sync_start_pins(&pins);
+    assert_eq!(state.start_pins.len(), 20);
+    assert_eq!(state.search.start_pinned.len(), 20);
+    assert_eq!(state.start_pin_ids(), pins);
+
+    let base = BarApps::fixture_base_start_pins();
+    assert_eq!(base.len(), 2);
+    let apps = BarApps::fixture();
+    assert!(
+        base.iter()
+            .all(|id| apps.snapshot.apps.iter().any(|app| app.id.as_str() == id))
+    );
+    assert!(
+        base.iter()
+            .all(|id| catalog.entries.iter().any(|entry| entry.id.as_str() == id))
+    );
+}
+
+#[test]
 fn is_new_app_uses_a_strict_seven_day_window_and_ignores_zero() {
     assert!(!is_new_app(0, FIXTURE_NOW_UNIX_SECS));
     assert!(!is_new_app(0, 0));

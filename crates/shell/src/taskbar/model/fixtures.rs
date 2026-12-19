@@ -242,6 +242,28 @@ impl BarApps {
         }
     }
 
+    /// The two roster apps pinned by the base [`Self::fixture`]:
+    /// Notepad and Media Player, expressed as their catalog ids.
+    #[must_use]
+    pub fn fixture_base_start_pins() -> Vec<String> {
+        vec![
+            String::from(r"c:\windows\system32\notepad.exe"),
+            String::from(r"c:\openotch\apps\media player.exe"),
+        ]
+    }
+
+    /// The persisted Start pin list backing [`Self::fixture_pinned_many`]:
+    /// every catalog id in A-Z order. Scenes assign it explicitly so pinned
+    /// cells resolve from the catalog.
+    #[must_use]
+    pub fn fixture_start_pins() -> Vec<String> {
+        Self::fixture_catalog()
+            .entries
+            .into_iter()
+            .map(|entry| entry.id.as_str().to_owned())
+            .collect()
+    }
+
     /// The deterministic twenty-app pinned fixture: the installed A-Z names.
     ///
     /// Every entry reuses a catalog id, name and artwork so the pinned grid,

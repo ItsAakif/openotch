@@ -18,7 +18,7 @@ const WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
 const HEIGHT: f32 = tokens::BAR_ISLAND_WINDOW_HEIGHT;
 
 fn ios_state() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Ios,
         accent: tokens::ACCENT_CYAN,
         visibility: State::Shown,
@@ -29,7 +29,9 @@ fn ios_state() -> BarState {
         bar_width: WIDTH,
         bar_height: HEIGHT,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn key_event(key: Key) -> KeyEvent {

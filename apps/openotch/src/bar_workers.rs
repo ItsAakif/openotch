@@ -47,7 +47,7 @@ use openotch_shell::config::sanitize_taskbar_pins;
 use openotch_shell::search::{QueryIds, SearchOverlayCommand};
 use openotch_shell::taskbar as bar;
 
-use crate::bar_set::{PinsSink, SurfaceEntry, lock, request_settings_poll};
+use crate::bar_set::{PinsSink, StartPinsSink, SurfaceEntry, lock, request_settings_poll};
 use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine, SearchHost};
 
 /// The command channels one surface shares with its siblings.
@@ -59,6 +59,8 @@ pub(crate) struct BarWorkers {
     pub(crate) recent_tx: Option<SyncSender<RecentCommand>>,
     pub(crate) pins: Option<Sender<Vec<String>>>,
     pub(crate) pin_values: Arc<Mutex<Vec<String>>>,
+    pub(crate) start_pins_tx: Option<Sender<Vec<String>>>,
+    pub(crate) start_pin_values: Arc<Mutex<Vec<String>>>,
     pub(crate) shell_tx: Sender<bar::ShellAction>,
     pub(crate) audio_tx: Option<Sender<AudioCommand>>,
     pub(crate) radios_tx: Option<Sender<RadioCommand>>,
@@ -93,11 +95,14 @@ impl BarWorkers {
         self.icon_book = Arc::clone(&host.icon_book);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
         roster: Arc<Mutex<AppsSnapshot>>,
         pin_values: Arc<Mutex<Vec<String>>>,
         pins_tx: Sender<Vec<String>>,
+        start_pin_values: Arc<Mutex<Vec<String>>>,
+        start_pins_tx: Sender<Vec<String>>,
         clipboard_tx: Option<Sender<ClipboardWrite>>,
         search_host: SearchHost,
     ) -> Self {
@@ -381,6 +386,8 @@ impl BarWorkers {
             recent_tx,
             pins: Some(pins_tx),
             pin_values,
+            start_pins_tx: Some(start_pins_tx),
+            start_pin_values,
             shell_tx,
             audio_tx,
             radios_tx,
@@ -556,6 +563,38 @@ pub(crate) fn spawn_pins_worker(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: bar pin worker unavailable: {error}");
+    }
+}
+
+/// Apply Start pin-list updates from every surface and persist the sanitized list.
+///
+/// Parallel to the dock pin worker but with its own shared list, settings
+/// variant and surface field, so the two persisted lists never cross-talk.
+pub(crate) fn spawn_start_pins_worker(
+    updates: Receiver<Vec<String>>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    start_pins: Arc<Mutex<Vec<String>>>,
+    persist: Option<StartPinsSink>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-start-pins"))
+        .spawn(move || {
+            for update in updates {
+                let clean = sanitize_taskbar_pins(&update);
+                *lock(&start_pins) = clean.clone();
+                if let Some(persist) = &persist {
+                    persist(&clean);
+                }
+                for entry in lock(&surfaces).iter() {
+                    let pins = clean.clone();
+                    entry.surface.update_state(Box::new(move |state| {
+                        state.sync_start_pins(&pins);
+                    }));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar Start pin worker unavailable: {error}");
     }
 }
 

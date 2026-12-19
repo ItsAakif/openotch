@@ -161,11 +161,11 @@ pub enum SearchActionKind {
     Open,
     /// Launch with administrator rights.
     RunAsAdmin,
-    /// Reveal the target in Explorer.
+    /// Reveal the target's file location in Explorer.
     Reveal,
     /// Pin an app to the Openotch dock.
     PinToDock,
-    /// Pin to Windows Start (unavailable in this round).
+    /// Pin an app to Openotch's Start pinned list.
     PinToStart,
     /// Uninstall an app.
     Uninstall,

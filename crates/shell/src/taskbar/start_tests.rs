@@ -26,7 +26,7 @@ fn seed_search(state: &mut BarState, query: &str) {
 }
 
 fn ios_state() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Ios,
         accent: tokens::ACCENT_CYAN,
         visibility: State::Shown,
@@ -36,7 +36,9 @@ fn ios_state() -> BarState {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
@@ -156,6 +158,7 @@ fn ios_start_is_560_wide_with_six_equal_82_67_cells_88_high() {
     state.apps = BarApps::fixture_pinned_many();
     state.catalog = BarCatalog::fixture();
     state.recent = BarRecent::fixture();
+    state.sync_start_pins(&BarApps::fixture_start_pins());
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let panel = element(&rt, "island-panel-start").rect;
@@ -196,6 +199,7 @@ fn ios_start_is_560_wide_with_six_equal_82_67_cells_88_high() {
         state.apps = BarApps::fixture_pinned_many();
         state.catalog = BarCatalog::fixture();
         state.recent = BarRecent::fixture();
+        state.sync_start_pins(&BarApps::fixture_start_pins());
         open_start(state, 720.0)
     };
     let rt = runtime_sized(state, TEST_WIDTH, 720.0);
@@ -278,7 +282,10 @@ fn recommended_fallback_relative_clock_unavailable_and_empty_states() {
     empty.apps = BarApps::default();
     let empty = open_start(empty, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(empty, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    assert!(has_text(&rt, "No pinned apps yet"));
+    assert!(has_text(
+        &rt,
+        "No pinned apps yet. Search for an app and choose Pin to Start."
+    ));
     assert!(has_text(&rt, "No recent files"));
 }
 
@@ -484,9 +491,16 @@ fn home_renders_a_more_line_only_when_slack_remains() {
     let mut recent_snapshot = recent.snapshot.clone();
     recent_snapshot.entries.truncate(4);
     recent.apply(recent_snapshot);
+    let pin_ids: Vec<String> = apps
+        .snapshot
+        .apps
+        .iter()
+        .map(|app| app.id.as_str().to_owned())
+        .collect();
     let mut state = ios_state();
     state.apps = apps;
     state.recent = recent;
+    state.sync_start_pins(&pin_ids);
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let panel = element(&rt, "island-panel-start").rect;
@@ -635,17 +649,239 @@ fn start_search_tab_toggles_the_action_pane_and_footer_hints_match_bindings() {
     assert!(has_text(&rt, "Run"));
     assert!(rt.find("search-actions-pane").is_some());
     assert_eq!(
+        element(&rt, "search-action-reveal").label.as_deref(),
+        Some("Open file location")
+    );
+    assert!(element(&rt, "search-action-reveal").focusable);
+    assert_eq!(
         element(&rt, "search-action-pin-to-start").label.as_deref(),
-        Some("Pin to Start: Windows does not let apps pin to Start")
+        Some("Pin to Start")
     );
     assert_eq!(
         element(&rt, "search-action-uninstall").label.as_deref(),
         Some("Uninstall: No registered uninstaller")
     );
-    assert!(!element(&rt, "search-action-pin-to-start").focusable);
+    assert!(element(&rt, "search-action-pin-to-start").focusable);
     assert!(!element(&rt, "search-action-uninstall").focusable);
     send(&mut rt, Key::Tab, Mods::default());
     assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
+}
+
+#[test]
+fn start_pins_resolve_catalog_first_roster_fallback_and_hide_unknowns() {
+    let mut state = ios_state();
+    let notepad = AppId::new(r"c:\windows\system32\notepad.exe");
+    let media = AppId::new(r"c:\openotch\apps\media player.exe");
+    let unknown = AppId::new("missing-app");
+    let catalog_entry = BarApps::fixture_catalog()
+        .entries
+        .into_iter()
+        .find(|entry| entry.id == notepad)
+        .expect("Notepad catalog entry");
+    state.catalog = BarCatalog::default();
+    state
+        .catalog
+        .apply(openotch_platform::taskbar::CatalogSnapshot {
+            entries: vec![catalog_entry],
+            unavailable: None,
+        });
+    // Duplicates and an unknown id stay persisted but never draw a cell.
+    state.sync_start_pins(&[
+        unknown.as_str().to_owned(),
+        media.as_str().to_owned(),
+        notepad.as_str().to_owned(),
+        media.as_str().to_owned(),
+    ]);
+    let resolved = super::start::resolve_start_pins(&state);
+    let ids: Vec<&str> = resolved.iter().map(|pin| pin.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![media.as_str(), notepad.as_str()],
+        "order preserved"
+    );
+    let media_index = state
+        .apps
+        .snapshot
+        .apps
+        .iter()
+        .position(|app| app.id == media)
+        .expect("Media Player in roster");
+    assert_eq!(
+        resolved[0].source,
+        super::start::StartPinSource::Running(media_index),
+        "a roster-only pin activates its running window"
+    );
+    assert_eq!(
+        resolved[1].source,
+        super::start::StartPinSource::Catalog,
+        "catalog wins when both lists hold the id"
+    );
+    assert_eq!(resolved[1].name, "Notepad");
+
+    state.sync_start_pins(&[String::from("bad\nid"), unknown.as_str().to_owned()]);
+    assert!(super::start::resolve_start_pins(&state).is_empty());
+    assert_eq!(state.start_pins.len(), 1, "unknown ids stay persisted");
+}
+
+#[test]
+fn pinned_cells_launch_catalog_and_activate_roster_with_fake_channels() {
+    let notepad = AppId::new(r"c:\windows\system32\notepad.exe");
+    let media = AppId::new(r"c:\openotch\apps\media player.exe");
+    let build = || {
+        let mut state = ios_state();
+        let entries = BarApps::fixture_catalog()
+            .entries
+            .into_iter()
+            .filter(|entry| entry.id == notepad)
+            .collect();
+        state.catalog = BarCatalog::default();
+        state
+            .catalog
+            .apply(openotch_platform::taskbar::CatalogSnapshot {
+                entries,
+                unavailable: None,
+            });
+        state.apps = BarApps::fixture();
+        state.sync_start_pins(&[media.as_str().to_owned(), notepad.as_str().to_owned()]);
+        state
+    };
+
+    let mut state = build();
+    let (apps_tx, apps_rx) = mpsc::sync_channel(2);
+    state.apps_tx = Some(apps_tx);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    assert_eq!(keyed(&rt, "start-app-").len(), 2);
+    assert!(has_text(&rt, "Notepad") && has_text(&rt, "Media Player"));
+    press(&mut rt, "start-app-0");
+    match apps_rx.try_recv() {
+        Ok(openotch_platform::taskbar::AppsCommand::Activate { app, hwnd }) => {
+            assert_eq!(app, media);
+            assert_eq!(hwnd, 105, "the running Media Player window activates");
+        }
+        other => panic!("expected roster activation, got {other:?}"),
+    }
+    assert!(!rt.state.flyout.is_open(), "activating closes Start");
+
+    let mut state = build();
+    let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
+    state.catalog_tx = Some(catalog_tx);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    press(&mut rt, "start-app-1");
+    match catalog_rx.try_recv() {
+        Ok(openotch_platform::taskbar::CatalogCommand::Launch { name, launcher }) => {
+            assert_eq!(name, "Notepad");
+            assert_eq!(
+                launcher,
+                CatalogLauncher::Exe(std::path::PathBuf::from(r"C:\Windows\System32\Notepad.exe"))
+            );
+        }
+        other => panic!("expected catalog launch, got {other:?}"),
+    }
+    assert!(!rt.state.flyout.is_open(), "catalog launch closes Start");
+
+    // Enter on a focused pinned cell takes the same launch path.
+    let mut state = build();
+    let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
+    state.catalog_tx = Some(catalog_tx);
+    state.start_focus = Some(super::StartFocus::Pinned(1));
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    send(&mut rt, Key::Enter, Mods::default());
+    assert!(matches!(
+        catalog_rx.try_recv(),
+        Ok(openotch_platform::taskbar::CatalogCommand::Launch { .. })
+    ));
+    assert!(!rt.state.flyout.is_open());
+}
+
+#[test]
+fn start_search_pin_to_start_toggles_relay_and_reports_missing_or_stopped_channels() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    let (start_tx, start_rx) = mpsc::channel();
+    state.start_pins_tx = Some(start_tx);
+    state.sync_start_pins(&[]);
+    seed_search(&mut state, "aurora");
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    send(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(
+        element(&rt, "search-action-pin-to-start").label.as_deref(),
+        Some("Pin to Start")
+    );
+    assert!(element(&rt, "search-action-pin-to-start").focusable);
+    press(&mut rt, "search-action-pin-to-start");
+    let ids = start_rx
+        .try_recv()
+        .expect("Start pin relay receives the full list");
+    assert_eq!(ids, vec![String::from(r"c:\openotch\apps\auroranotes.exe")]);
+    assert!(
+        rt.state
+            .search
+            .is_start_pinned(&AppId::new(r"c:\openotch\apps\auroranotes.exe"))
+    );
+    assert!(rt.state.flyout.is_open(), "pinning keeps Start search open");
+    press(&mut rt, "search-action-pin-to-start");
+    assert_eq!(start_rx.try_recv(), Ok(Vec::<String>::new()));
+    assert!(rt.state.search.start_pinned.is_empty());
+    drop(start_rx);
+    press(&mut rt, "search-action-pin-to-start");
+    assert_eq!(
+        rt.state.search.notice.as_deref(),
+        Some("Start pins could not be saved")
+    );
+
+    let mut missing = ios_state();
+    missing.catalog = BarCatalog::fixture();
+    missing.sync_start_pins(&[]);
+    seed_search(&mut missing, "aurora");
+    let missing = open_start(missing, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let mut rt = runtime_sized(missing, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    focus_field(&mut rt);
+    send(&mut rt, Key::Tab, Mods::default());
+    press(&mut rt, "search-action-pin-to-start");
+    assert_eq!(
+        rt.state.search.notice.as_deref(),
+        Some("Start pins cannot be saved in this run")
+    );
+}
+
+#[test]
+fn empty_pinned_copy_wraps_inside_the_panel_and_unknown_ids_stay_hidden() {
+    let mut state = ios_state();
+    state.catalog = BarCatalog::default();
+    state.apps = BarApps::default();
+    state.sync_start_pins(&[String::from("unknown-app")]);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let note = rt
+        .elements()
+        .into_iter()
+        .find(|element| {
+            element.text.as_deref()
+                == Some("No pinned apps yet. Search for an app and choose Pin to Start.")
+        })
+        .expect("the empty pinned copy renders");
+    assert!(!note.text_cut, "the empty pinned copy is not clipped");
+    let panel = element(&rt, "island-panel-start").rect;
+    assert!(
+        note.rect[0] >= panel[0] - 0.5 && note.rect[0] + note.rect[2] <= panel[0] + panel[2] + 0.5,
+        "the empty copy stays inside the panel: {:?} vs {panel:?}",
+        note.rect
+    );
+    assert!(
+        keyed(&rt, "start-app-").is_empty(),
+        "unknown persisted ids never draw a pinned cell"
+    );
+    assert_eq!(
+        rt.state.start_pins.len(),
+        1,
+        "the unknown id stays persisted"
+    );
 }
 
 #[test]

@@ -31,7 +31,7 @@ use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout, sanitize_taskbar
 use openotch_shell::settings_window::{SearchSettingsApplier, TaskbarWriter};
 use openotch_shell::taskbar as bar;
 
-use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink, SurfaceEntry};
+use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink, StartPinsSink, SurfaceEntry};
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
     Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility, app_spec,
@@ -367,11 +367,16 @@ impl LiveTaskbarWriter {
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
         }));
+        let start_writer = settings_writer.clone();
         let pins_sink: PinsSink = Arc::new(move |pins: &[String]| settings_writer.set_pins(pins));
+        let start_pins_sink: StartPinsSink =
+            Arc::new(move |pins: &[String]| start_writer.set_start_pins(pins));
         let mut bars = LiveBarSet::live(
             app,
             settings.taskbar_pins.clone(),
+            settings.start_pins.clone(),
             Some(pins_sink),
+            Some(start_pins_sink),
             clipboard_tx,
         );
         bars.set_preferred(preferred);
@@ -398,6 +403,14 @@ impl LiveTaskbarWriter {
 
     fn search_pin_sender(&self) -> Sender<Vec<String>> {
         self.bars().pin_sender()
+    }
+
+    fn search_start_pins(&self) -> Arc<Mutex<Vec<String>>> {
+        self.bars().start_pins_handle()
+    }
+
+    fn search_start_pin_sender(&self) -> Sender<Vec<String>> {
+        self.bars().start_pin_sender()
     }
 
     fn set_search_host(&self, host: search_host::SearchHost) {
@@ -850,18 +863,20 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// One write for the single settings writer thread.
 #[derive(Debug)]
 enum SettingsWrite {
-    /// Persist a full settings snapshot; the writer forces the latest pins and
-    /// preserved Start-pin and preview fields.
+    /// Persist a full settings snapshot; the writer forces the latest dock
+    /// pins, latest Start pins and preserved preview fields.
     Save(Settings),
-    /// Replace the persisted pin list and save the full latest settings.
+    /// Replace the persisted dock pin list and save the full latest settings.
     Pins(Vec<String>),
+    /// Replace the persisted Start pin list and save the full latest settings.
+    StartPins(Vec<String>),
 }
 
 /// Pure merge state for the settings writer, testable without disk I/O.
 #[derive(Debug)]
 struct SettingsWriterCore {
     latest: Settings,
-    /// Latest Start pins, preserved until the R5 Start-pin writer lands.
+    /// Latest Start pins, forced on saves and updated by StartPins writes.
     start_pins: Vec<String>,
     /// Latest preview settings, preserved until the R12 preview rows land.
     preview_enabled: bool,
@@ -894,12 +909,14 @@ impl SettingsWriterCore {
     /// Apply one write and return the full settings snapshot to persist.
     ///
     /// A stale settings-window save can never clobber pins or the preserved
-    /// Start-pin and preview fields: [`Save`] always takes the writer's latest
-    /// values for them. [`Pins`] sanitizes the new list and saves the whole
-    /// latest settings snapshot atomically.
+    /// preview fields: [`Save`] always takes the writer's latest values for
+    /// them. [`Pins`] and [`StartPins`] sanitize their own list and save the
+    /// whole latest settings snapshot atomically without touching the other
+    /// pin list.
     ///
     /// [`Save`]: SettingsWrite::Save
     /// [`Pins`]: SettingsWrite::Pins
+    /// [`StartPins`]: SettingsWrite::StartPins
     fn apply(&mut self, write: SettingsWrite) -> Settings {
         match write {
             SettingsWrite::Save(mut settings) => {
@@ -913,6 +930,11 @@ impl SettingsWriterCore {
             }
             SettingsWrite::Pins(pins) => {
                 self.latest.taskbar_pins = sanitize_taskbar_pins(&pins);
+                self.latest.clone()
+            }
+            SettingsWrite::StartPins(pins) => {
+                self.start_pins = sanitize_taskbar_pins(&pins);
+                self.latest.start_pins = self.start_pins.clone();
                 self.latest.clone()
             }
         }
@@ -945,6 +967,17 @@ impl SettingsWriter {
         // briefly full writer queue can wait; only a stopped writer fails.
         if let Err(error) = self.pins_tx.send(SettingsWrite::Pins(pins.to_vec())) {
             eprintln!("openotch: could not save pinned apps: {error}");
+        }
+    }
+
+    /// Replace the persisted Start pin list through the single writer thread.
+    ///
+    /// A briefly full queue waits on this background caller; a stopped writer
+    /// is reported on stderr and the in-memory Start pins still stand.
+    pub(crate) fn set_start_pins(&self, pins: &[String]) {
+        // Called from the background Start-pins worker, never the UI thread.
+        if let Err(error) = self.pins_tx.send(SettingsWrite::StartPins(pins.to_vec())) {
+            eprintln!("openotch: could not save Start pins: {error}");
         }
     }
 }
@@ -1621,6 +1654,8 @@ fn live_window(
         surfaces: taskbar.search_surfaces(),
         pins: taskbar.search_pins(),
         pin_tx: taskbar.search_pin_sender(),
+        start_pins: taskbar.search_start_pins(),
+        start_pin_tx: taskbar.search_start_pin_sender(),
         clipboard_tx: bar_copy_tx,
         theme: settings.resolved_bar_theme(),
         accent: accent_color,
@@ -1840,6 +1875,54 @@ mod settings_writer_tests {
         assert_eq!(pinned.start_pins, vec![String::from("calc")]);
         assert_eq!(pinned.taskbar_pins, vec![String::from("calc")]);
         assert_eq!(pinned.preview_size_percent, 150);
+    }
+
+    #[test]
+    fn start_pin_writes_persist_sanitized_lists_and_survive_saves_without_dock_crosstalk() {
+        let mut core = SettingsWriterCore::new(Settings {
+            taskbar_pins: vec![String::from("notepad")],
+            ..Settings::default()
+        });
+        let pinned = core.apply(SettingsWrite::StartPins(vec![
+            String::from("  calc  "),
+            String::new(),
+            String::from("calc"),
+            String::from("bad\nid"),
+        ]));
+        assert_eq!(pinned.start_pins, vec![String::from("calc")]);
+        assert_eq!(
+            pinned.taskbar_pins,
+            vec![String::from("notepad")],
+            "a Start pin write never touches dock pins"
+        );
+        assert_eq!(core.latest.start_pins, vec![String::from("calc")]);
+
+        let stale = core.apply(SettingsWrite::Save(Settings {
+            taskbar_pins: vec![String::from("clobbered")],
+            start_pins: vec![String::from("clobbered")],
+            ..Settings::default()
+        }));
+        assert_eq!(
+            stale.start_pins,
+            vec![String::from("calc")],
+            "a stale save forces the latest Start pins"
+        );
+        assert_eq!(
+            stale.taskbar_pins,
+            vec![String::from("notepad")],
+            "a stale save forces the latest dock pins"
+        );
+
+        let dock = core.apply(SettingsWrite::Pins(vec![String::from("terminal")]));
+        assert_eq!(dock.taskbar_pins, vec![String::from("terminal")]);
+        assert_eq!(
+            dock.start_pins,
+            vec![String::from("calc")],
+            "a dock pin write never touches Start pins"
+        );
+        let cleared = core.apply(SettingsWrite::StartPins(Vec::new()));
+        assert!(cleared.start_pins.is_empty());
+        assert_eq!(cleared.taskbar_pins, vec![String::from("terminal")]);
     }
 
     #[test]

@@ -317,6 +317,34 @@ fn file_limit_updates_are_clamped() {
 }
 
 #[test]
+fn start_pin_events_mirror_the_delivered_list_and_ignore_duplicates() {
+    let open = opened_focused();
+    let app_a = openotch_platform::search::AppId::new("app-a");
+    let app_b = openotch_platform::search::AppId::new("app-b");
+    let (next, effects) = step(
+        open,
+        HyperSearchEvent::SetStartPinned(vec![app_a.clone(), app_a.clone(), app_b.clone()]),
+    );
+    assert!(effects.is_empty());
+    assert_eq!(
+        next.search().map(|ui| ui.start_pinned.clone()),
+        Some(vec![app_a.clone(), app_b.clone()])
+    );
+    let (same, effects) = step(
+        next.clone(),
+        HyperSearchEvent::SetStartPinned(vec![app_a.clone(), app_b.clone()]),
+    );
+    assert_eq!(same, next, "a repeated delivery is a no-op");
+    assert!(effects.is_empty());
+    let (cleared, _) = step(next, HyperSearchEvent::SetStartPinned(Vec::new()));
+    assert!(
+        cleared
+            .search()
+            .is_some_and(|ui| ui.start_pinned.is_empty())
+    );
+}
+
+#[test]
 fn surface_query_ids_are_shared_and_stale_snapshots_are_ignored() {
     let (search_tx, search_rx) = mpsc::channel::<SearchCommand>();
     let ids = QueryIds::new();
@@ -442,6 +470,57 @@ fn surface_action_pin_copy_and_settings_use_fake_channels() {
         }
         Err(error) => panic!("pin relay got nothing: {error}"),
     }
+
+    let (start_tx, start_rx) = mpsc::channel();
+    let mut start_ui = global_fixture("aurora");
+    start_ui.set_start_pinned_ids(&[AppId::new("other")]);
+    let mut start_surface = surface_with(
+        HyperSearchState::open_fixture(start_ui, SearchPane::Results),
+        HyperSearchChannels {
+            start_pins_tx: Some(start_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    start_surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart));
+    match start_rx.try_recv() {
+        Ok(ids) => {
+            assert!(ids.iter().any(|id| id == "other"), "{ids:?}");
+            assert!(
+                ids.iter().any(|id| id.ends_with("auroranotes.exe")),
+                "the app is pinned onto the Start list: {ids:?}"
+            );
+        }
+        Err(error) => panic!("Start pin relay got nothing: {error}"),
+    }
+    assert!(
+        start_surface
+            .search_ui()
+            .start_pinned
+            .iter()
+            .any(|id| id.as_str().ends_with("auroranotes.exe"))
+    );
+    start_surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart));
+    match start_rx.try_recv() {
+        Ok(ids) => assert_eq!(ids, vec![String::from("other")]),
+        Err(error) => panic!("second Start pin press sent nothing: {error}"),
+    }
+    assert!(
+        !start_surface
+            .search_ui()
+            .start_pinned
+            .iter()
+            .any(|id| id.as_str().ends_with("auroranotes.exe"))
+    );
+
+    let mut missing_start = surface_with(
+        HyperSearchState::open_fixture(global_fixture("aurora"), SearchPane::Results),
+        HyperSearchChannels::default(),
+    );
+    missing_start.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart));
+    assert_eq!(
+        missing_start.search_ui().notice.as_deref(),
+        Some("Start pins cannot be saved in this run")
+    );
 
     let (shell_tx, shell_rx) = mpsc::channel();
     let (host_tx, host_rx) = mpsc::channel();

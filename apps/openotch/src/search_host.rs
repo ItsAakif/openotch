@@ -403,10 +403,14 @@ pub(crate) struct LiveSearchStart<'a> {
     pub(crate) settings: &'a Settings,
     /// The live bar surface registry shared with the focus bridge.
     pub(crate) surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-    /// Shared persisted pin values.
+    /// Shared persisted dock pin values.
     pub(crate) pins: Arc<Mutex<Vec<String>>>,
-    /// UI-thread pin relay sender used by overlay Pin to dock.
+    /// UI-thread dock pin relay sender used by overlay Pin to dock.
     pub(crate) pin_tx: Sender<Vec<String>>,
+    /// Shared persisted Openotch Start pin values.
+    pub(crate) start_pins: Arc<Mutex<Vec<String>>>,
+    /// UI-thread Start pin relay sender used by overlay Pin to Start.
+    pub(crate) start_pin_tx: Sender<Vec<String>>,
     /// Shared clipboard copy worker channel.
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
     /// Resolved bar theme for overlay rendering.
@@ -608,6 +612,7 @@ struct LiveSearch {
     app: AppHandle<NotchState>,
     shared: Arc<Mutex<LiveHostState>>,
     pins: Arc<Mutex<Vec<String>>>,
+    start_pins: Arc<Mutex<Vec<String>>>,
     focus_tx: Option<Sender<FocusCommand>>,
     channels: HyperSearchChannels,
     theme: Theme,
@@ -857,9 +862,15 @@ impl LiveSearch {
             return;
         };
         let pinned: Vec<AppId> = lock(&self.pins).iter().cloned().map(AppId::new).collect();
+        let start_pinned: Vec<AppId> = lock(&self.start_pins)
+            .iter()
+            .cloned()
+            .map(AppId::new)
+            .collect();
         handle.update(move |surface, tx| {
             let _ = surface.apply_event(event, tx);
             let _ = surface.apply_event(HyperSearchEvent::SetPinned(pinned), tx);
+            let _ = surface.apply_event(HyperSearchEvent::SetStartPinned(start_pinned), tx);
         });
     }
 
@@ -1059,6 +1070,8 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         surfaces,
         pins,
         pin_tx,
+        start_pins,
+        start_pin_tx,
         clipboard_tx,
         theme,
         accent,
@@ -1144,6 +1157,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         search_action_tx: action_tx.clone(),
         clipboard_tx,
         pins_tx: Some(pin_tx),
+        start_pins_tx: Some(start_pin_tx),
         shell_tx: Some(shell_tx),
         focus_tx: focus_tx.clone(),
         host_tx: Some(host_signal_tx),
@@ -1154,6 +1168,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         app,
         shared: Arc::clone(&shared),
         pins: Arc::clone(&pins),
+        start_pins: Arc::clone(&start_pins),
         focus_tx: focus_tx.clone(),
         channels,
         theme,
@@ -1277,6 +1292,8 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         surfaces,
         pins,
         pin_tx,
+        start_pins,
+        start_pin_tx,
         clipboard_tx,
         theme,
         accent,
@@ -1290,6 +1307,8 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         surfaces,
         pins,
         pin_tx,
+        start_pins,
+        start_pin_tx,
         clipboard_tx,
         theme,
         accent,
@@ -1701,6 +1720,69 @@ mod tests {
                 .pinned
                 .iter()
                 .any(|id| id.as_str().ends_with("auroranotes.exe"))
+        );
+
+        let mut started = ready_state("aurora");
+        let (start_tx, start_rx) = mpsc::channel();
+        started.start_pins_tx = Some(start_tx);
+        assert!(
+            started.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart))
+        );
+        let ids = start_rx
+            .try_recv()
+            .expect("Start pin list reaches the Start relay");
+        assert!(
+            ids.iter().any(|id| id.ends_with("auroranotes.exe")),
+            "{ids:?}"
+        );
+        assert!(
+            started
+                .search
+                .start_pinned
+                .iter()
+                .any(|id| id.as_str().ends_with("auroranotes.exe")),
+            "the search state mirrors the persisted Start pins"
+        );
+        assert!(
+            pinned
+                .search
+                .pinned
+                .iter()
+                .any(|id| id.as_str().ends_with("auroranotes.exe"))
+                && !pinned
+                    .search
+                    .start_pinned
+                    .iter()
+                    .any(|id| id.as_str().ends_with("auroranotes.exe")),
+            "dock and Start pins stay separate lists"
+        );
+        assert!(
+            started.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart))
+        );
+        assert_eq!(
+            start_rx.try_recv(),
+            Ok(Vec::<String>::new()),
+            "pressing Pin to Start again unpins it from the delivered list"
+        );
+        assert!(started.search.start_pinned.is_empty());
+        drop(start_rx);
+        assert!(
+            started.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart))
+        );
+        assert_eq!(
+            started.search.notice.as_deref(),
+            Some("Start pins could not be saved"),
+            "a stopped Start pin worker reports an honest notice"
+        );
+
+        let mut missing = ready_state("aurora");
+        assert!(
+            missing.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::PinToStart))
+        );
+        assert_eq!(
+            missing.search.notice.as_deref(),
+            Some("Start pins cannot be saved in this run"),
+            "a missing Start pin relay reports an honest notice"
         );
 
         let mut settings = ready_state("hyper");

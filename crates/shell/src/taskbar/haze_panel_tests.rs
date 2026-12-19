@@ -23,7 +23,7 @@ use super::{BarMode, BarState, ShellAction, StartPage, State, view};
 const HAZE_WIDTH: f32 = tokens::BAR_WIDTH * 2.0;
 
 fn haze_state(width: f32, height: f32) -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Haze,
         mode: BarMode::Takeover,
         accent: tokens::HAZE_ACCENT,
@@ -41,7 +41,9 @@ fn haze_state(width: f32, height: f32) -> BarState {
         centre_month: (2026, 12),
         clock_hhmm: u16::MAX,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn runtime(state: BarState) -> Runtime<BarState> {
@@ -385,6 +387,7 @@ fn haze_panels_fit_the_472_652_676_rooms_and_keep_their_anchors() {
         state.apps = BarApps::fixture_pinned_many();
         state.catalog = BarCatalog::fixture();
         state.recent = BarRecent::fixture();
+        state.sync_start_pins(&BarApps::fixture_start_pins());
         open_start(&mut state);
         let frame = super::islands::frame(&state);
         let rt = runtime(state);
@@ -814,6 +817,8 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     assert!(matches!(start.flyout, FlyoutState::Start { .. }));
     let pinned = build("taskbar-haze-islands-start-pinned-many");
     assert_eq!(pinned.apps.pinned_indices().len(), 20);
+    assert_eq!(pinned.start_pins.len(), 20);
+    assert_eq!(pinned.search.start_pinned.len(), 20);
     assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
     assert_eq!(pinned.recent.snapshot.entries.len(), 6);
     assert!(matches!(pinned.flyout, FlyoutState::Start { .. }));

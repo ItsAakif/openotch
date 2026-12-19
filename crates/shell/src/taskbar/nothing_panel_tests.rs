@@ -28,7 +28,7 @@ use super::view::nothing::{anchors, app_plate_centre};
 use super::{BarMode, BarState, State, view};
 
 fn nothing_state(width: f32, height: f32) -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Nthing,
         mode: BarMode::Takeover,
         accent: tokens::NOTHING_ACCENT,
@@ -45,7 +45,9 @@ fn nothing_state(width: f32, height: f32) -> BarState {
         date_label: String::from("Sunday, December 6"),
         clock_hhmm: u16::MAX,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn runtime(state: BarState) -> Runtime<BarState> {

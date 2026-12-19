@@ -2,14 +2,12 @@
 //!
 //! The engine emits static capability rows; this module normalizes their
 //! display order and the exact user-facing reasons from spec D2 while keeping
-//! the pure action rows usable by Start and the later HyperSearch overlay.
+//! the pure action rows usable by Start and HyperSearch.
 
 use openotch_platform::search::{
     ActionEntry, ActionTarget, CatalogLauncher, HitKind, SearchActionKind, SearchHit,
 };
 
-/// Exact D2 reason for the always-disabled Pin to Start row.
-pub const PIN_TO_START_REASON: &str = "Windows does not let apps pin to Start";
 /// Exact D2 reason when no conservative uninstall match exists.
 pub const UNINSTALL_DISABLED_REASON: &str = "No registered uninstaller";
 /// Reason used when an action row has no capability reason at all.
@@ -87,19 +85,12 @@ fn is_app_kind(kind: HitKind) -> bool {
 }
 
 fn normalize_entry(mut entry: ActionEntry) -> ActionEntry {
-    match entry.action {
-        SearchActionKind::PinToStart => {
-            entry.enabled = false;
-            entry.reason = Some(PIN_TO_START_REASON.to_owned());
+    if entry.action == SearchActionKind::Uninstall {
+        if entry.enabled {
+            entry.reason = None;
+        } else {
+            entry.reason = Some(UNINSTALL_DISABLED_REASON.to_owned());
         }
-        SearchActionKind::Uninstall => {
-            if entry.enabled {
-                entry.reason = None;
-            } else {
-                entry.reason = Some(UNINSTALL_DISABLED_REASON.to_owned());
-            }
-        }
-        _ => {}
     }
     if !entry.enabled && entry.reason.is_none() {
         entry.reason = Some(GENERIC_UNAVAILABLE_REASON.to_owned());
@@ -111,25 +102,23 @@ fn normalize_entry(mut entry: ActionEntry) -> ActionEntry {
 }
 
 fn synthesized(action: SearchActionKind) -> ActionEntry {
+    let pin_start = action == SearchActionKind::PinToStart;
     ActionEntry {
         action,
         label: default_label(action),
         hint: default_hint(action),
-        enabled: false,
-        reason: Some(if action == SearchActionKind::PinToStart {
-            PIN_TO_START_REASON.to_owned()
-        } else {
-            UNINSTALL_DISABLED_REASON.to_owned()
-        }),
+        enabled: pin_start,
+        reason: (!pin_start).then(|| UNINSTALL_DISABLED_REASON.to_owned()),
     }
 }
 
 /// The normalized action rows for one hit in spec order.
 ///
-/// Pin to Start is always disabled with the Windows reason; Uninstall is
-/// disabled with "No registered uninstaller" unless the hit already carries an
-/// enabled matched capability (then two-step confirmation applies). Every app
-/// hit keeps both rows even if a caller supplied a partial action list.
+/// Pin to Start stays enabled for app hits and toggles Openotch's own Start
+/// list; Uninstall is disabled with "No registered uninstaller" unless the hit
+/// already carries an enabled matched capability (then two-step confirmation
+/// applies). Every app hit keeps both rows even if a caller supplied a partial
+/// action list.
 #[must_use]
 pub fn normalized_actions(hit: &SearchHit) -> Vec<ActionEntry> {
     let show_copy_path = matches!(
@@ -202,7 +191,7 @@ pub fn action_reason(hit: &SearchHit, action: SearchActionKind) -> String {
         }
         SearchActionKind::CopyPath => String::from("This item has no file path to copy"),
         SearchActionKind::PinToDock => String::from("This item cannot be pinned to the dock"),
-        SearchActionKind::PinToStart => String::from(PIN_TO_START_REASON),
+        SearchActionKind::PinToStart => String::from("This item cannot be pinned to Start"),
         SearchActionKind::Uninstall => String::from(UNINSTALL_DISABLED_REASON),
         SearchActionKind::Open => String::from("This result cannot be opened"),
     }

@@ -225,7 +225,7 @@ fn reveal_accepts_only_existing_path_targets() {
         (file_target(FILE_PATH), PathBuf::from(FILE_PATH)),
         (folder_target(FOLDER_PATH), PathBuf::from(FOLDER_PATH)),
         (exe_target(EXE_PATH), PathBuf::from(EXE_PATH)),
-        (shortcut_target(SHORTCUT_PATH), PathBuf::from(SHORTCUT_PATH)),
+        (shortcut_target(SHORTCUT_PATH), PathBuf::from(EXE_PATH)),
     ];
     for (target, expected) in cases {
         assert_eq!(
@@ -233,12 +233,42 @@ fn reveal_accepts_only_existing_path_targets() {
             PlannedAction::Reveal { path: expected }
         );
     }
+    let unresolved_lnk = r"C:\Openotch\Shortcuts\Unresolved.lnk";
+    state.add_existing(unresolved_lnk);
+    let unresolved = unavailable_reason(plan_action(
+        &shortcut_target(unresolved_lnk),
+        SearchAction::Reveal,
+        &backend,
+    ));
+    assert_eq!(
+        unresolved, "The app's file location could not be resolved",
+        "an unresolved shortcut never reveals the .lnk itself"
+    );
+    let missing_target_lnk = r"C:\Openotch\Shortcuts\Missing Target.lnk";
+    state.add_shortcut(missing_target_lnk, r"C:\Openotch\Apps\Gone.exe");
+    let missing_target = unavailable_reason(plan_action(
+        &shortcut_target(missing_target_lnk),
+        SearchAction::Reveal,
+        &backend,
+    ));
+    assert!(
+        missing_target.contains("does not exist"),
+        "{missing_target}"
+    );
+    let escape_lnk = r"C:\Openotch\Shortcuts\Escape.lnk";
+    state.add_shortcut(escape_lnk, r"C:\Openotch\..\Windows\System32\cmd.exe");
+    let escape = unavailable_reason(plan_action(
+        &shortcut_target(escape_lnk),
+        SearchAction::Reveal,
+        &backend,
+    ));
+    assert!(escape.contains("parent-directory"), "{escape}");
     let packaged = unavailable_reason(plan_action(
         &aumid_target("Openotch.Synthetic.CobaltMail!App"),
         SearchAction::Reveal,
         &backend,
     ));
-    assert!(packaged.contains("no file location"), "{packaged}");
+    assert_eq!(packaged, "This app has no file location available");
     for target in [
         bookmark_target("https://example.test/"),
         web_target("aurora"),
@@ -271,11 +301,26 @@ fn reveal_accepts_only_existing_path_targets() {
         recv_event(&rx),
         finished(1, SearchAction::Reveal, ActionResult::Done)
     );
+    tx.send(SearchActionCommand::Execute(request(
+        2,
+        shortcut_target(SHORTCUT_PATH),
+        SearchAction::Reveal,
+    )))
+    .expect("send shortcut reveal");
+    assert_eq!(
+        recv_event(&rx),
+        finished(2, SearchAction::Reveal, ActionResult::Done)
+    );
     assert_eq!(
         state.executed(),
-        vec![PlannedAction::Reveal {
-            path: PathBuf::from(FILE_PATH),
-        }]
+        vec![
+            PlannedAction::Reveal {
+                path: PathBuf::from(FILE_PATH),
+            },
+            PlannedAction::Reveal {
+                path: PathBuf::from(EXE_PATH),
+            },
+        ]
     );
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
@@ -393,10 +438,7 @@ fn pin_to_start_copy_path_and_non_service_targets_are_unavailable() {
         SearchAction::PinToStart,
         &backend,
     ));
-    assert!(
-        pin_reason.contains("Windows does not let apps pin to Start"),
-        "{pin_reason}"
-    );
+    assert_eq!(pin_reason, "Pin to Start is handled by the shell");
     let pin_capability =
         action_capability(&exe_target(EXE_PATH), SearchAction::PinToStart, &backend);
     assert!(!pin_capability.enabled);

@@ -69,6 +69,8 @@ pub struct HyperSearchChannels {
     pub clipboard_tx: Option<Sender<ClipboardWrite>>,
     /// Dock pin relay channel.
     pub pins_tx: Option<Sender<Vec<String>>>,
+    /// Openotch Start pin relay channel.
+    pub start_pins_tx: Option<Sender<Vec<String>>>,
     /// Native shell action channel (settings opener).
     pub shell_tx: Option<Sender<ShellAction>>,
     /// Shared focus broker command channel.
@@ -364,6 +366,30 @@ impl HyperSearchSurface {
                 }
                 if !saved {
                     return self.set_notice("Pinned apps could not be saved");
+                }
+                false
+            }
+            SearchUiEffects::PinToStart { app_id, pinned } => {
+                let Some(tx) = self.channels.start_pins_tx.clone() else {
+                    return self.set_notice("Start pins cannot be saved in this run");
+                };
+                let mut ids: Vec<String> = match self.machine.search() {
+                    Some(ui) => ui
+                        .start_pinned
+                        .iter()
+                        .map(|id| id.as_str().to_owned())
+                        .collect(),
+                    None => Vec::new(),
+                };
+                if pinned {
+                    if !ids.iter().any(|id| id == app_id.as_str()) {
+                        ids.push(app_id.as_str().to_owned());
+                    }
+                } else {
+                    ids.retain(|id| id != app_id.as_str());
+                }
+                if tx.send(ids).is_err() {
+                    return self.set_notice("Start pins could not be saved");
                 }
                 false
             }

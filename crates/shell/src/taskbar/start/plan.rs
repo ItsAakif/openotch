@@ -5,10 +5,66 @@
 //! appears only while slack remains. The CapToRoom planner keeps its capped
 //! two-block arithmetic unchanged.
 
+use openotch_platform::taskbar::AppId;
 use openotch_ui::theme::{PanelTokens, StartPlanKind};
 
 use super::super::BarState;
 use super::super::panels::PanelRoom;
+
+/// Which source launches and draws one resolved Start pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StartPinSource {
+    /// A catalog entry, launched through the catalog worker.
+    Catalog,
+    /// A running-roster entry, activated by snapshot index.
+    Running(usize),
+}
+
+/// One persisted Start pin resolved against the catalog and running roster.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StartPin {
+    /// Stable app identity as persisted.
+    pub id: AppId,
+    /// Catalog-preferred display name.
+    pub name: String,
+    /// Which source launches this pin.
+    pub source: StartPinSource,
+}
+
+/// Resolve `state.start_pins` in pin order, hiding ids absent from both lists.
+///
+/// Catalog entries win over the running roster for the same id because the
+/// catalog owns the installed launcher; otherwise a running roster entry
+/// activates its first window. Duplicates and unknown ids never draw a cell.
+pub(crate) fn resolve_start_pins(state: &BarState) -> Vec<StartPin> {
+    let mut pins: Vec<StartPin> = Vec::with_capacity(state.start_pins.len());
+    for id in &state.start_pins {
+        if pins.iter().any(|pin| &pin.id == id) {
+            continue;
+        }
+        if let Some(entry) = state.catalog.entry_by_id(id) {
+            pins.push(StartPin {
+                id: id.clone(),
+                name: entry.name.clone(),
+                source: StartPinSource::Catalog,
+            });
+        } else if let Some(index) = state
+            .apps
+            .snapshot
+            .apps
+            .iter()
+            .position(|app| &app.id == id)
+        {
+            let app = &state.apps.snapshot.apps[index];
+            pins.push(StartPin {
+                id: id.clone(),
+                name: app.name.clone(),
+                source: StartPinSource::Running(index),
+            });
+        }
+    }
+    pins
+}
 
 /// Where Recommended's rows come from.
 #[derive(Clone, Debug, PartialEq, Eq)]

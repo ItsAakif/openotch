@@ -96,8 +96,10 @@ pub struct SearchUiState {
     pub file_limit: u8,
     /// Next monotonic action id.
     pub next_action_id: u64,
-    /// Pinned app ids mirrored for the pinned indicator.
+    /// Dock-pinned app ids mirrored for the pinned indicator.
     pub pinned: Vec<AppId>,
+    /// Openotch Start-pinned app ids mirrored from the persisted list.
+    pub start_pinned: Vec<AppId>,
 }
 
 impl Default for SearchUiState {
@@ -117,6 +119,7 @@ impl Default for SearchUiState {
             file_limit: DEFAULT_FILE_LIMIT,
             next_action_id: 0,
             pinned: Vec::new(),
+            start_pinned: Vec::new(),
         }
     }
 }
@@ -150,6 +153,8 @@ pub enum SearchUiEvent {
     Snapshot(SearchSnapshot),
     /// The search service failed or is not attached.
     ServiceUnavailable(String),
+    /// Replace the mirrored Start-pinned app ids with the delivered list.
+    SetStartPinned(Vec<AppId>),
     /// An action worker result arrived.
     ActionFinished {
         /// Echoed action id.
@@ -173,8 +178,15 @@ pub enum SearchUiEffects {
         /// Validated action request carrying a monotonic action id.
         request: SearchActionRequest,
     },
-    /// Toggle an app pin through the existing pins relay.
+    /// Toggle an app pin through the existing dock pins relay.
     PinToDock {
+        /// App identity to pin or unpin.
+        app_id: AppId,
+        /// Desired pinned state after the toggle.
+        pinned: bool,
+    },
+    /// Toggle an app in the persisted Openotch Start pin list.
+    PinToStart {
         /// App identity to pin or unpin.
         app_id: AppId,
         /// Desired pinned state after the toggle.
@@ -307,6 +319,41 @@ impl SearchUiState {
         }
     }
 
+    /// Whether `app_id` is currently pinned to Openotch Start.
+    #[must_use]
+    pub fn is_start_pinned(&self, app_id: &AppId) -> bool {
+        self.start_pinned.iter().any(|pinned| pinned == app_id)
+    }
+
+    /// Replace the mirrored Start-pinned app ids from the persisted list.
+    ///
+    /// Returns whether the mirrored list changed; duplicates are dropped while
+    /// order is preserved, so a repeated delivery is a no-op.
+    pub fn set_start_pinned_ids(&mut self, ids: &[AppId]) -> bool {
+        let mut next: Vec<AppId> = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !next.iter().any(|existing| existing == id) {
+                next.push(id.clone());
+            }
+        }
+        if next == self.start_pinned {
+            return false;
+        }
+        self.start_pinned = next;
+        true
+    }
+
+    /// Mirror one Start pin state change.
+    pub fn set_start_pinned_app(&mut self, id: &AppId, pinned: bool) {
+        if pinned {
+            if !self.is_start_pinned(id) {
+                self.start_pinned.push(id.clone());
+            }
+        } else {
+            self.start_pinned.retain(|existing| existing != id);
+        }
+    }
+
     /// Apply one mode/scope reset before a surface opens.
     pub fn reset_for_scope(&mut self, scope: SearchScope) {
         if self.scope != scope {
@@ -367,8 +414,9 @@ fn worker_action(kind: SearchActionKind, target: &ActionTarget) -> Option<Search
         SearchActionKind::RunAsAdmin => Some(SearchAction::RunAsAdmin),
         SearchActionKind::Reveal => Some(SearchAction::Reveal),
         SearchActionKind::Uninstall => Some(SearchAction::Uninstall),
-        SearchActionKind::PinToStart => Some(SearchAction::PinToStart),
-        SearchActionKind::PinToDock | SearchActionKind::CopyPath => None,
+        SearchActionKind::PinToStart | SearchActionKind::PinToDock | SearchActionKind::CopyPath => {
+            None
+        }
     }
 }
 
@@ -653,6 +701,11 @@ pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<S
                 next.notice = Some(actions::action_reason(&hit, SearchActionKind::RunAsAdmin));
             }
         }
+        SearchUiEvent::SetStartPinned(ids) => {
+            if !next.set_start_pinned_ids(&ids) {
+                return (state, effects);
+            }
+        }
         SearchUiEvent::ActionFinished { id, action, result } => {
             let matches = next
                 .pending_action
@@ -706,7 +759,16 @@ fn run_action(
             }
         }
         SearchActionKind::PinToStart => {
-            state.notice = Some(actions::action_reason(hit, action));
+            let ActionTarget::App { id, .. } = &hit.target else {
+                state.notice = Some(actions::action_reason(hit, action));
+                return;
+            };
+            let pinned = !state.is_start_pinned(id);
+            state.set_start_pinned_app(id, pinned);
+            effects.push(SearchUiEffects::PinToStart {
+                app_id: id.clone(),
+                pinned,
+            });
         }
         SearchActionKind::Uninstall if actions::action_two_step(hit, action) => {
             let armed = state.pending_action.as_ref().is_some_and(|pending| {

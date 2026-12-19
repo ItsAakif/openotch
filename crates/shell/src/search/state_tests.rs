@@ -7,7 +7,7 @@ use openotch_platform::search::{
     SearchSnapshot, SectionKind, fixture_snapshot,
 };
 
-use super::actions::{self, PIN_TO_START_REASON, UNINSTALL_DISABLED_REASON};
+use super::actions::{self, UNINSTALL_DISABLED_REASON};
 use super::key::{SearchKey, map_key};
 use super::state::{
     SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState, action_event, step,
@@ -158,7 +158,7 @@ fn selection_crosses_sections_and_is_retained_by_hit_id() {
 }
 
 #[test]
-fn disabled_action_rows_are_skipped_and_cannot_activate() {
+fn disabled_action_rows_are_skipped_and_pin_to_start_is_enabled() {
     let state = ready("aurora");
     let hit = first_hit(&state).clone();
     assert_eq!(hit.kind, HitKind::App);
@@ -167,18 +167,24 @@ fn disabled_action_rows_are_skipped_and_cannot_activate() {
         .iter()
         .find(|entry| entry.action == SearchActionKind::PinToStart)
         .expect("Pin to Start row");
-    assert!(!pin_start.enabled);
-    assert_eq!(pin_start.reason.as_deref(), Some(PIN_TO_START_REASON));
+    assert!(
+        pin_start.enabled,
+        "Pin to Start toggles Openotch's Start list"
+    );
+    assert_eq!(pin_start.label, "Pin to Start");
+    assert!(pin_start.reason.is_none());
+    let reveal = normalized
+        .iter()
+        .find(|entry| entry.action == SearchActionKind::Reveal)
+        .expect("Open file location row");
+    assert!(reveal.enabled);
+    assert_eq!(reveal.label, "Open file location");
     let uninstall = normalized
         .iter()
         .find(|entry| entry.action == SearchActionKind::Uninstall)
         .expect("Uninstall row");
     assert!(!uninstall.enabled);
     assert_eq!(uninstall.reason.as_deref(), Some(UNINSTALL_DISABLED_REASON));
-    assert_eq!(
-        PIN_TO_START_REASON,
-        "Windows does not let apps pin to Start"
-    );
     assert_eq!(UNINSTALL_DISABLED_REASON, "No registered uninstaller");
 
     let (state, _) = step(state, SearchUiEvent::TogglePane);
@@ -204,25 +210,90 @@ fn disabled_action_rows_are_skipped_and_cannot_activate() {
             SearchActionKind::RunAsAdmin,
             SearchActionKind::Reveal,
             SearchActionKind::PinToDock,
+            SearchActionKind::PinToStart,
         ],
-        "navigation skips disabled Uninstall and Pin to Start rows"
+        "navigation skips the disabled Uninstall row and reaches Pin to Start"
     );
     assert!(!visited.contains(&SearchActionKind::Uninstall));
-    assert!(!visited.contains(&SearchActionKind::PinToStart));
 
-    for forbidden in [SearchActionKind::Uninstall, SearchActionKind::PinToStart] {
-        let blocked = SearchUiState {
-            pane: SearchPane::Actions,
-            action_focus: Some(forbidden),
-            ..state.clone()
-        };
-        let (same, effects) = step(blocked.clone(), SearchUiEvent::Activate);
-        assert_eq!(same, blocked, "Enter on a disabled row is impossible");
-        assert!(effects.is_empty(), "{forbidden:?} emits no action");
-        let (same, effects) = step(blocked.clone(), SearchUiEvent::SelectAction(forbidden));
-        assert_eq!(same, blocked, "clicking a disabled row is impossible");
-        assert!(effects.is_empty());
-    }
+    let blocked = SearchUiState {
+        pane: SearchPane::Actions,
+        action_focus: Some(SearchActionKind::Uninstall),
+        ..state.clone()
+    };
+    let (same, effects) = step(blocked.clone(), SearchUiEvent::Activate);
+    assert_eq!(same, blocked, "Enter on a disabled row is impossible");
+    assert!(
+        effects.is_empty(),
+        "Uninstall emits no action while disabled"
+    );
+    let (same, effects) = step(
+        blocked.clone(),
+        SearchUiEvent::SelectAction(SearchActionKind::Uninstall),
+    );
+    assert_eq!(same, blocked, "clicking a disabled row is impossible");
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn pin_to_start_toggles_from_the_delivered_list_and_ignores_non_app_hits() {
+    let state = ready("aurora");
+    let hit = first_hit(&state).clone();
+    let app_id = match &hit.target {
+        ActionTarget::App { id, .. } => id.clone(),
+        other => panic!("expected app target, got {other:?}"),
+    };
+    assert!(!state.is_start_pinned(&app_id));
+    let (pinned, effects) = step(
+        state.clone(),
+        SearchUiEvent::SelectAction(SearchActionKind::PinToStart),
+    );
+    assert!(pinned.is_start_pinned(&app_id));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        SearchUiEffects::PinToStart { app_id: id, pinned: true } if id == &app_id
+    )));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, SearchUiEffects::CloseSurface)),
+        "pinning keeps the panel open"
+    );
+
+    let other = AppId::new("delivered-app");
+    let (delivered, effects) = step(
+        pinned.clone(),
+        SearchUiEvent::SetStartPinned(vec![other.clone(), app_id.clone(), other.clone()]),
+    );
+    assert!(effects.is_empty());
+    assert_eq!(delivered.start_pinned, vec![other.clone(), app_id.clone()]);
+    let (unchanged, _) = step(
+        delivered.clone(),
+        SearchUiEvent::SetStartPinned(vec![other.clone(), app_id.clone()]),
+    );
+    assert_eq!(unchanged, delivered, "a repeated delivery is a no-op");
+    let (cleared, _) = step(delivered, SearchUiEvent::SetStartPinned(Vec::new()));
+    assert!(cleared.start_pinned.is_empty());
+
+    let (unpinned, effects) = step(
+        pinned,
+        SearchUiEvent::SelectAction(SearchActionKind::PinToStart),
+    );
+    assert!(!unpinned.is_start_pinned(&app_id));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        SearchUiEffects::PinToStart { app_id: id, pinned: false } if id == &app_id
+    )));
+
+    let file_state = ready("plan");
+    let file_hit = first_hit(&file_state).clone();
+    assert!(matches!(file_hit.target, ActionTarget::File { .. }));
+    let (same, effects) = step(
+        file_state.clone(),
+        SearchUiEvent::SelectAction(SearchActionKind::PinToStart),
+    );
+    assert_eq!(same, file_state, "non-app hits emit no Start pin effect");
+    assert!(effects.is_empty());
 }
 
 #[test]

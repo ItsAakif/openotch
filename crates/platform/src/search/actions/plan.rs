@@ -44,7 +44,7 @@ pub fn plan_action(
     backend: &dyn ActionBackend,
 ) -> Result<PlannedAction, ActionResult> {
     match action {
-        SearchAction::PinToStart => Err(unavailable("Windows does not let apps pin to Start")),
+        SearchAction::PinToStart => Err(unavailable("Pin to Start is handled by the shell")),
         SearchAction::CopyPath => Err(unavailable("Copy path is handled by the clipboard worker")),
         SearchAction::Open => plan_open(target, backend),
         SearchAction::Reveal => plan_reveal(target, backend),
@@ -119,16 +119,27 @@ fn plan_reveal(
             Ok(PlannedAction::Reveal { path })
         }
         ActionTarget::App {
-            launcher: CatalogLauncher::Exe(path) | CatalogLauncher::Shortcut(path),
+            launcher: CatalogLauncher::Exe(path),
             ..
         } => {
             let path = validate_existing_path(&path.to_string_lossy(), backend)?;
             Ok(PlannedAction::Reveal { path })
         }
         ActionTarget::App {
+            launcher: CatalogLauncher::Shortcut(path),
+            ..
+        } => {
+            let shortcut = validate_existing_path(&path.to_string_lossy(), backend)?;
+            let Some(resolved) = backend.resolve_shortcut_target(&shortcut) else {
+                return Err(unavailable("The app's file location could not be resolved"));
+            };
+            let path = validate_existing_path(&resolved.to_string_lossy(), backend)?;
+            Ok(PlannedAction::Reveal { path })
+        }
+        ActionTarget::App {
             launcher: CatalogLauncher::Aumid(_),
             ..
-        } => Err(unavailable("This app has no file location to reveal")),
+        } => Err(unavailable("This app has no file location available")),
         _ => Err(unavailable(
             "Reveal is only available for files, folders and desktop apps",
         )),

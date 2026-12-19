@@ -34,7 +34,7 @@ fn seed_search(state: &mut BarState, query: &str) {
 
 /// A deterministic three-island state at a two-monitor-safe width.
 fn islands() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Ios,
         accent: tokens::ACCENT_CYAN,
         visibility: State::Shown,
@@ -44,7 +44,9 @@ fn islands() -> BarState {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 /// A runtime sized for the island overlay and its panels.
@@ -117,6 +119,15 @@ fn ios_many_pinned_start_state(overlay_h: f32) -> BarState {
             state.apps.toggle_pin(&id);
         }
     }
+    let pinned_ids: Vec<String> = state
+        .apps
+        .snapshot
+        .apps
+        .iter()
+        .filter(|app| app.pinned)
+        .map(|app| app.id.as_str().to_owned())
+        .collect();
+    state.sync_start_pins(&pinned_ids);
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
     state
@@ -288,14 +299,14 @@ fn the_start_panel_is_an_app_grid_with_a_search_field() {
             "the Home page draws {key}"
         );
     }
-    // The two pinned fixture apps fill the pinned grid; the four running apps
+    // The two resolved Start pins fill the pinned grid; the four running apps
     // fill the two-column recommended list.
-    for index in [1, 3] {
+    for index in [0, 1] {
         assert!(
             rt.elements()
                 .iter()
                 .any(|element| element.key.as_deref() == Some(&format!("start-app-{index}"))),
-            "the pinned grid draws app {index}"
+            "the pinned grid draws pin {index}"
         );
     }
     for index in [0, 2, 4, 5] {
@@ -1147,7 +1158,7 @@ fn every_island_scene_is_named_and_reusable() {
 
 /// A deterministic Material three-island state wide enough for the fixture.
 fn material_islands() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Material,
         accent: tokens::MATERIAL_SECONDARY,
         visibility: State::Shown,
@@ -1157,7 +1168,9 @@ fn material_islands() -> BarState {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 /// Every element whose key starts with `prefix`.
@@ -2037,7 +2050,9 @@ fn material_start_fills_the_room_with_pinned_and_recent_rows() {
     state.apps = BarApps::fixture_pinned_many();
     state.catalog = BarCatalog::fixture();
     state.recent = BarRecent::fixture();
+    state.sync_start_pins(&BarApps::fixture_start_pins());
     assert_eq!(state.apps.pinned_indices().len(), 20);
+    assert_eq!(state.start_pins.len(), 20);
     assert_eq!(state.recent.snapshot.entries.len(), 6);
     let rt = runtime(state);
     assert_eq!(

@@ -25,7 +25,7 @@ fn seed_search(state: &mut BarState, query: &str) {
 }
 
 fn ios_state() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Ios,
         accent: tokens::ACCENT_CYAN,
         visibility: State::Shown,
@@ -35,7 +35,9 @@ fn ios_state() -> BarState {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn runtime_sized(state: BarState, width: f32, height: f32) -> Runtime<BarState> {
@@ -107,6 +109,7 @@ fn keyboard_focus_steps_the_grid_and_lists_and_activates() {
     state.apps = BarApps::fixture_pinned_many();
     state.catalog = BarCatalog::fixture();
     state.recent = BarRecent::fixture();
+    state.sync_start_pins(&BarApps::fixture_start_pins());
     state.start_focus = Some(StartFocus::Pinned(0));
     let state = open_start(state, 720.0);
     let mut rt = runtime_sized(state, TEST_WIDTH, 720.0);
@@ -131,7 +134,10 @@ fn keyboard_focus_steps_the_grid_and_lists_and_activates() {
     focus_field(&mut rt);
     key(&mut rt, Key::Enter);
     match rx.try_recv() {
-        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 101),
+        Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(
+            hwnd, 105,
+            "Pinned(1) activates the second resolved pin (Media Player)"
+        ),
         other => panic!("expected the pinned app to launch, got {other:?}"),
     }
     assert!(rx.try_recv().is_err());

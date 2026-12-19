@@ -25,7 +25,7 @@ const ROOM_OFFSET: f32 =
     tokens::BAR_ISLAND_MARGIN + tokens::M3E_ISLAND_HEIGHT + tokens::BAR_PANEL_ANCHOR_GAP;
 
 fn material_state() -> BarState {
-    BarState {
+    let mut state = BarState {
         theme: Theme::Material,
         accent: tokens::MATERIAL_SECONDARY,
         visibility: State::Shown,
@@ -37,7 +37,9 @@ fn material_state() -> BarState {
         today_ymd: (2026, 12, 6),
         centre_month: (2026, 12),
         ..BarState::default()
-    }
+    };
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
 }
 
 fn seed_search(state: &mut BarState, query: &str) {
@@ -208,6 +210,7 @@ fn material_start_planner_outcomes_render_in_the_tree() {
         state.apps = BarApps::fixture_pinned_many();
         state.catalog = BarCatalog::fixture();
         state.recent = BarRecent::fixture();
+        state.sync_start_pins(&BarApps::fixture_start_pins());
         let frame = super::islands::frame(&state);
         state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
         let rt = runtime_sized(state, TEST_WIDTH, overlay_h);
@@ -1034,6 +1037,8 @@ fn material_panel_scenes_register_and_gate_fixtures() {
     assert!(matches!(start.flyout, FlyoutState::Start { .. }));
     let pinned = build("taskbar-material-islands-start-pinned-many");
     assert_eq!(pinned.apps.pinned_indices().len(), 20);
+    assert_eq!(pinned.start_pins.len(), 20);
+    assert_eq!(pinned.search.start_pinned.len(), 20);
     assert_eq!(pinned.catalog.snapshot.entries.len(), 20);
     assert_eq!(pinned.recent.snapshot.entries.len(), 6);
     let all = build("taskbar-material-islands-start-all");

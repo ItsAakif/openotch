@@ -28,7 +28,10 @@ mod results;
 #[allow(unused_imports, reason = "re-exported for Start footer tests")]
 pub(super) use footer::user_initial;
 pub(super) use home::window_detail;
-pub(super) use plan::{StartPlan, start_plan};
+#[cfg(test)]
+pub(super) use plan::StartPinSource;
+pub(super) use plan::{StartPlan, resolve_start_pins, start_plan};
+use results::activate_pin;
 pub(super) use results::{activate_hit, hit_key};
 
 /// The Start panel body.
@@ -182,7 +185,7 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
     let query = state.search_text.trim();
     if query.is_empty() && state.start_page == StartPage::Home {
         return start_plan(
-            state.apps.pinned_indices().len(),
+            resolve_start_pins(state).len(),
             plan::recent_count(state),
             panel,
             room,
@@ -283,11 +286,9 @@ fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<St
             items
         }
         StartPage::Home => {
-            let pinned = state.apps.pinned_indices();
+            let pinned = resolve_start_pins(state);
             let plan: StartPlan = start_plan(pinned.len(), plan::recent_count(state), panel, room);
-            let mut items: Vec<StartFocus> = pinned
-                .into_iter()
-                .take(plan.pinned_shown)
+            let mut items: Vec<StartFocus> = (0..pinned.len().min(plan.pinned_shown))
                 .map(StartFocus::Pinned)
                 .collect();
             match plan::recent_feed(state) {
@@ -425,7 +426,14 @@ fn activate_focused(state: &mut BarState, room: PanelRoom) {
         .filter(|focus| items.contains(focus))
         .unwrap_or(first);
     match focus {
-        StartFocus::Pinned(index) | StartFocus::RecentApp(index) => {
+        StartFocus::Pinned(index) => {
+            let pins = resolve_start_pins(state);
+            let Some(pin) = pins.get(index) else {
+                return;
+            };
+            activate_pin(state, pin);
+        }
+        StartFocus::RecentApp(index) => {
             let Some((id, hwnd)) = entry(state, index).map(|app| {
                 (
                     app.id.clone(),

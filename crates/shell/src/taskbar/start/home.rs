@@ -8,14 +8,17 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
 use super::super::panels::{PanelRoom, focus_ink};
-use super::super::view::{activate, app_label, entry, program_icon_sized};
+use super::super::view::{activate, app_label, entry, program_icon_by_id, program_icon_sized};
 use super::super::{BarState, StartFocus, relative_time};
-use super::plan::{RecentFeed, recent_feed, start_plan};
+use super::plan::{
+    RecentFeed, StartPin, StartPinSource, recent_feed, resolve_start_pins, start_plan,
+};
+use super::results::activate_pin;
 use super::{more_row, reason_row};
 
 /// The Home body: pinned grid followed by Recommended.
 pub(super) fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: PanelRoom) -> El {
-    let pinned = state.apps.pinned_indices();
+    let pinned = resolve_start_pins(state);
     let feed = recent_feed(state);
     let recent_len = match &feed {
         RecentFeed::Files(count) => *count,
@@ -33,7 +36,11 @@ pub(super) fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room:
     body = body
         .child(pinned_section_header(bar, panel))
         .child(if pinned.is_empty() {
-            empty_note(bar, panel, "No pinned apps yet")
+            empty_note(
+                bar,
+                panel,
+                "No pinned apps yet. Search for an app and choose Pin to Start.",
+            )
         } else {
             pinned_grid(state, bar, panel, pinned_shown)
         });
@@ -134,15 +141,14 @@ fn all_apps_action(bar: &BarTokens, panel: &PanelTokens) -> El {
 }
 
 /// The pinned grid with the row's full column count and filler cells.
-fn pinned_grid(state: &BarState, bar: &BarTokens, panel: &PanelTokens, indices: &[usize]) -> El {
+fn pinned_grid(state: &BarState, bar: &BarTokens, panel: &PanelTokens, pins: &[StartPin]) -> El {
     let cols = panel.grid_columns.max(1);
     let mut rows = col().w_full().gap(panel.grid_gap);
-    for chunk in indices.chunks(cols) {
+    for (chunk_index, chunk) in pins.chunks(cols).enumerate() {
         let mut line = row().w_full().justify_center().gap(panel.grid_gap);
-        for &index in chunk {
-            if let Some(app) = entry(state, index) {
-                line = line.child(start_cell(state, bar, panel, index, app));
-            }
+        for (offset, pin) in chunk.iter().enumerate() {
+            let index = chunk_index * cols + offset;
+            line = line.child(start_cell(state, bar, panel, index, pin));
         }
         if chunk.len() < cols {
             line = line.child(el().grow((cols - chunk.len()) as f32));
@@ -152,17 +158,40 @@ fn pinned_grid(state: &BarState, bar: &BarTokens, panel: &PanelTokens, indices: 
     rows
 }
 
+/// The a11y status line for a resolved Start pin.
+fn pin_label(state: &BarState, pin: &StartPin) -> String {
+    match pin.source {
+        StartPinSource::Running(index) => state
+            .apps
+            .snapshot
+            .apps
+            .get(index)
+            .map_or_else(|| format!("{}: Pinned", pin.name), app_label),
+        StartPinSource::Catalog => format!("{}: Pinned", pin.name),
+    }
+}
+
 /// One pinned app cell: the theme's mark over a single-line name.
 fn start_cell(
     state: &BarState,
     bar: &BarTokens,
     panel: &PanelTokens,
     index: usize,
-    app: &AppEntry,
+    pin: &StartPin,
 ) -> El {
-    let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
-    let id = app.id.clone();
     let focused = state.start_focus == Some(StartFocus::Pinned(index));
+    let foreground = match pin.source {
+        StartPinSource::Running(roster_index) => state
+            .apps
+            .snapshot
+            .apps
+            .get(roster_index)
+            .is_some_and(|app| app.foreground),
+        StartPinSource::Catalog => false,
+    };
+    let label = pin_label(state, pin);
+    let press_pin = pin.clone();
+    let name = pin.name.clone();
     let mut cell = col()
         .w(panel.grid_cell_width)
         .h(panel.grid_cell)
@@ -177,17 +206,23 @@ fn start_cell(
         })
         .hit()
         .role("button")
-        .label(app_label(app))
-        .help(app_label(app))
+        .label(label.clone())
+        .help(label)
         .focusable(true)
         .hover(panel.state_hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| activate(s, id.clone(), hwnd))
-        .child(program_icon_sized(state, app, bar, panel.grid_icon))
+        .on_press(move |s: &mut BarState| activate_pin(s, &press_pin))
+        .child(program_icon_by_id(
+            state,
+            &pin.id,
+            foreground,
+            bar,
+            panel.grid_icon,
+        ))
         .child({
-            let label = text(app.name.clone())
+            let label = text(name)
                 .font(panel.grid_text)
                 .color(bar.text_secondary)
                 .truncate();
@@ -368,12 +403,14 @@ fn recent_row(
     cell
 }
 
-/// A centred empty line inside the Start body.
+/// A centred empty line inside the Start body; long copy wraps and centres.
 fn empty_note(bar: &BarTokens, panel: &PanelTokens, note: impl Into<String>) -> El {
     el().w_full().grow(1.0).min_h(panel.empty).center().child(
         text(note.into())
             .font(panel.empty_text)
-            .color(bar.text_secondary),
+            .color(bar.text_secondary)
+            .align(Align::Center)
+            .wrap(),
     )
 }
 

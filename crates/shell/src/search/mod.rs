@@ -13,7 +13,7 @@ pub mod state;
 mod surface;
 mod view;
 
-pub use actions::{GENERIC_UNAVAILABLE_REASON, PIN_TO_START_REASON, UNINSTALL_DISABLED_REASON};
+pub use actions::{GENERIC_UNAVAILABLE_REASON, UNINSTALL_DISABLED_REASON};
 pub use key::{SearchKey, map_key};
 pub use overlay::{
     FOCUS_GRACE_MS, HYPERSEARCH_SCENES, HyperSearchChannels, HyperSearchEffects, HyperSearchEvent,
