@@ -1,7 +1,7 @@
 //! Pure search state, selection, action and late-snapshot tests.
 
 use openotch_platform::search::{
-    ActionEntry, ActionId, ActionResult, ActionTarget, AppId, CatalogLauncher,
+    ActionEntry, ActionId, ActionProgress, ActionResult, ActionTarget, AppId, CatalogLauncher,
     FIXTURE_NOW_UNIX_SECS, HitId, HitKind, IconRef, QueryId, Revision, SearchAction,
     SearchActionEvent, SearchActionKind, SearchGlyph, SearchHit, SearchScope, SearchSection,
     SearchSnapshot, SectionKind, UninstallVia, fixture_snapshot,
@@ -653,6 +653,131 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
         Some("Opened Apps settings. Finish uninstalling Uninstallable there.")
     );
     assert!(settings.snapshot.is_some());
+}
+
+#[test]
+fn action_progress_updates_only_the_matching_in_flight_uninstall() {
+    let (sent, _) = step(open_confirm(), SearchUiEvent::ConfirmYes);
+    assert_eq!(
+        sent.pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        None,
+        "a new pending uninstall has no percentage yet"
+    );
+    let progress = |id: u64, action: SearchAction, percent: Option<u8>| {
+        action_event(SearchActionEvent::Progress {
+            id: ActionId(id),
+            action,
+            progress: ActionProgress::Uninstall { percent },
+        })
+    };
+    let (updated, effects) = step(sent.clone(), progress(1, SearchAction::Uninstall, Some(42)));
+    assert!(effects.is_empty(), "progress has no side effects");
+    assert_eq!(
+        updated
+            .pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        Some(42)
+    );
+    let (clamped, _) = step(
+        updated.clone(),
+        progress(1, SearchAction::Uninstall, Some(250)),
+    );
+    assert_eq!(
+        clamped
+            .pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        Some(100),
+        "percent is bounded to 100"
+    );
+    let (same, same_effects) = step(
+        clamped.clone(),
+        progress(1, SearchAction::Uninstall, Some(100)),
+    );
+    assert_eq!(same, clamped, "a duplicate percent changes nothing");
+    assert!(same_effects.is_empty());
+    let (stale, stale_effects) = step(
+        clamped.clone(),
+        progress(2, SearchAction::Uninstall, Some(10)),
+    );
+    assert_eq!(stale, clamped, "a stale action id is ignored");
+    assert!(stale_effects.is_empty());
+    let (wrong_action, wrong_effects) =
+        step(clamped.clone(), progress(1, SearchAction::Open, Some(10)));
+    assert_eq!(
+        wrong_action, clamped,
+        "a progress echo for another action kind is ignored"
+    );
+    assert!(wrong_effects.is_empty());
+    let idle = ready("aurora");
+    let (ignored, ignored_effects) =
+        step(idle.clone(), progress(1, SearchAction::Uninstall, Some(10)));
+    assert_eq!(
+        ignored, idle,
+        "progress without a pending action is ignored"
+    );
+    assert!(ignored_effects.is_empty());
+}
+
+#[test]
+fn msix_finished_notice_is_honest_and_requests_one_refresh() {
+    let (sent, _) = step(open_confirm(), SearchUiEvent::ConfirmYes);
+    let finish = |result: ActionResult| {
+        action_event(SearchActionEvent::Finished {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            result,
+        })
+    };
+    let (done, effects) = step(
+        sent.clone(),
+        finish(ActionResult::DoneUninstall(UninstallVia::Msix)),
+    );
+    assert!(done.pending_action.is_none());
+    assert_eq!(
+        done.notice.as_deref(),
+        Some("Windows finished removing Uninstallable.")
+    );
+    assert!(
+        done.snapshot.is_some() && done.selected.is_some(),
+        "the surface stays open with its selection and snapshot"
+    );
+    assert_eq!(
+        effects
+            .iter()
+            .filter(|effect| matches!(effect, SearchUiEffects::RefreshAfterUninstall))
+            .count(),
+        1,
+        "one catalog/search refresh is requested"
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, SearchUiEffects::CloseSurface)),
+        "the surface never closes on finish"
+    );
+    let (repeated, repeated_effects) = step(
+        done.clone(),
+        finish(ActionResult::DoneUninstall(UninstallVia::Msix)),
+    );
+    assert_eq!(repeated, done);
+    assert!(
+        repeated_effects.is_empty(),
+        "a repeated finished id never refreshes again"
+    );
+    let (stale_progress, stale_effects) = step(
+        done.clone(),
+        action_event(SearchActionEvent::Progress {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(80) },
+        }),
+    );
+    assert_eq!(stale_progress, done, "progress after completion is ignored");
+    assert!(stale_effects.is_empty());
 }
 
 #[test]

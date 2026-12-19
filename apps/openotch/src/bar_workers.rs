@@ -93,6 +93,9 @@ impl BarWorkers {
         self.search_affordance = Arc::clone(&host.search_affordance);
         self.focus_tx = host.focus_tx.clone();
         self.icon_book = Arc::clone(&host.icon_book);
+        if self.catalog_tx.is_some() {
+            host.catalog_refresh.install(self.catalog_tx.clone());
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -139,6 +142,7 @@ impl BarWorkers {
             Option<SyncSender<CatalogCommand>>,
             Option<Receiver<CatalogEvent>>,
         ) = (None, None);
+        search_host.catalog_refresh.install(catalog_tx.clone());
         if let Some(events) = catalog_rx {
             let feed = search_feed.clone();
             spawn_tray_fanout(
@@ -437,6 +441,7 @@ pub(crate) fn spawn_search_feeds(host: &SearchHost) -> SearchFeedWorkers {
     if let Some(tx) = &catalog_tx {
         let _ = tx.try_send(CatalogCommand::Refresh);
     }
+    host.catalog_refresh.install(catalog_tx.clone());
     let catalog_feed = feed.clone();
     if let Some(events) = catalog_rx {
         crate::search_host::spawn_event_pump("openotch-search-catalog", events, move |event| {
@@ -878,6 +883,56 @@ mod tests {
                 None => Ok(()),
             }
         }
+    }
+
+    #[test]
+    fn install_search_host_publishes_catalog_refresh_on_a_fake_channel() {
+        let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let mut workers = BarWorkers {
+            apps_tx: None,
+            catalog_tx: Some(catalog_tx),
+            icon_book: Default::default(),
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            network_tx: None,
+            wifi_tx: None,
+            bluetooth_tx: None,
+            tray_overflow_tx: None,
+            power_tx: None,
+            focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            search_engine: Arc::new(AtomicSearchEngine::new(
+                openotch_platform::search::SearchEngine::Windows,
+            )),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(
+                openotch_shell::config::SearchAffordance::Field,
+            )),
+            clipboard_tx: None,
+        };
+        let host = SearchHost::default();
+        workers.install_search_host(&host);
+        assert!(host.catalog_refresh.refresh());
+        assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+        assert!(catalog_rx.try_recv().is_err());
+        workers.catalog_tx = None;
+        workers.install_search_host(&host);
+        assert!(
+            host.catalog_refresh.refresh(),
+            "a host without a catalog worker keeps the previous sender"
+        );
     }
 
     #[test]

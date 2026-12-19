@@ -5,9 +5,9 @@ use std::sync::mpsc;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::search::{
-    ActionResult, AppId, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction,
-    SearchActionCommand, SearchActionKind, SearchCommand, SearchScope, SearchSnapshot,
-    UninstallVia, fixture_snapshot,
+    ActionId, ActionProgress, ActionResult, ActionTarget, AppId, CatalogLauncher,
+    FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction, SearchActionCommand, SearchActionEvent,
+    SearchActionKind, SearchCommand, SearchScope, SearchSnapshot, UninstallVia, fixture_snapshot,
 };
 use openotch_ui::rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 use openotch_ui::tokens;
@@ -1202,11 +1202,205 @@ fn confirm_failure_keeps_hypersearch_open_with_reason() {
 }
 
 #[test]
+fn msix_confirm_copy_progress_and_finish_keep_hypersearch_open() {
+    let ui = global_fixture("cobalt");
+    let hit = ui.selected_hit().expect("cobalt app hit").clone();
+    let (name, aumid) = match &hit.target {
+        ActionTarget::App {
+            name,
+            launcher: CatalogLauncher::Aumid(aumid),
+            ..
+        } => (name.clone(), aumid.clone()),
+        other => panic!("expected packaged app hit, got {other:?}"),
+    };
+    assert_eq!(name, "Cobalt Mail");
+    assert_eq!(aumid, "Openotch.Synthetic.CobaltMail!App");
+    let (action_tx, action_rx) = mpsc::sync_channel(4);
+    let (search_tx, search_rx) = mpsc::channel();
+    let (host_tx, host_rx) = mpsc::channel();
+    let surface = surface_with(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        HyperSearchChannels {
+            search_action_tx: Some(action_tx),
+            search_tx: Some(search_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|s, _| {
+        s.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    });
+    rt.frame(0.0);
+    let msix_body = "Windows will close Cobalt Mail and remove it for your account, or open Apps settings for you to finish.";
+    assert!(
+        has_text(&rt, msix_body),
+        "the MSIX confirm copy names the close/remove behavior"
+    );
+    assert!(has_text(&rt, "Uninstall Cobalt Mail?"));
+    assert!(rt.state.search_ui().confirm_uninstall.is_some());
+    assert!(rt.elements().iter().any(|element| {
+        element.key.as_deref() == Some("uninstall-confirm-no") && element.focused
+    }));
+
+    rt.update(|s, _| {
+        s.apply_surface_event(SearchUiEvent::ConfirmYes);
+    });
+    let request = match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => request,
+        other => panic!("expected Execute, got {other:?}"),
+    };
+    assert_eq!(request.action, SearchAction::Uninstall);
+    assert_eq!(
+        rt.state
+            .search_ui()
+            .pending_action
+            .as_ref()
+            .map(|pending| pending.progress),
+        Some(None),
+        "no percentage arrives before progress is reported"
+    );
+    rt.update(|s, _| {
+        s.apply_surface_event(action_event(SearchActionEvent::Progress {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(42) },
+        }));
+    });
+    rt.frame(0.0);
+    let pending_row = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("search-action-uninstall"))
+        .expect("pending Uninstall row");
+    assert_eq!(
+        pending_row.label.as_deref(),
+        Some("Removing Cobalt Mail... 42%"),
+        "the pending row announces the name and percent"
+    );
+    assert!(
+        has_text(&rt, "Removing Cobalt Mail...") && has_text(&rt, "42%"),
+        "in-flight progress shows text and percent without truncating it"
+    );
+    assert!(
+        rt.find("uninstall-confirm-popup").is_none(),
+        "no dialog or cancel control remains after Yes"
+    );
+    assert!(rt.elements().iter().all(|element| {
+        !element
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("uninstall-confirm-"))
+    }));
+    assert!(rt.elements().iter().all(|element| {
+        !element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.to_ascii_lowercase().contains("cancel"))
+    }));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.role != "progressbar"),
+        "progress is text only in this slice"
+    );
+    rt.update(|s, _| {
+        s.apply_surface_event(action_event(SearchActionEvent::Progress {
+            id: ActionId(99),
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(5) },
+        }));
+    });
+    assert_eq!(
+        rt.state
+            .search_ui()
+            .pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        Some(42),
+        "stale progress is ignored"
+    );
+    rt.update(|s, _| {
+        s.apply_surface_event(action_event(SearchActionEvent::Finished {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            result: ActionResult::DoneUninstall(UninstallVia::Msix),
+        }));
+    });
+    rt.frame(0.0);
+    assert!(rt.state.search_ui().pending_action.is_none());
+    assert!(
+        rt.state.machine.is_visible(),
+        "the overlay stays open with the honest notice"
+    );
+    assert!(has_text(&rt, "Windows finished removing Cobalt Mail."));
+    assert!(rt.find("search-action-uninstall").is_none() || has_text(&rt, "Uninstall"));
+    assert_eq!(
+        search_rx.try_recv(),
+        Ok(SearchCommand::RefreshAux),
+        "the overlay requests one search refresh"
+    );
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::RefreshAfterUninstall),
+        "the host receives one catalog refresh request"
+    );
+    assert!(search_rx.try_recv().is_err());
+    assert!(host_rx.try_recv().is_err());
+    assert!(action_rx.try_recv().is_err(), "nothing else is sent");
+}
+
+#[test]
+fn msix_progress_scene_shows_removing_text_without_cancel() {
+    let (_, build) = HYPERSEARCH_SCENES
+        .iter()
+        .find(|(name, _)| *name == "hypersearch-msix-progress")
+        .expect("progress scene");
+    let mut surface = HyperSearchSurface::default();
+    build(&mut surface);
+    assert!(surface.machine.is_visible());
+    assert_eq!(
+        surface
+            .search_ui()
+            .pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        Some(42)
+    );
+    assert!(surface.search_ui().confirm_uninstall.is_none());
+    let rt = runtime(surface);
+    let pending_row = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("search-action-uninstall"))
+        .expect("pending Uninstall row");
+    assert_eq!(
+        pending_row.label.as_deref(),
+        Some("Removing Cobalt Mail... 42%")
+    );
+    assert!(has_text(&rt, "Removing Cobalt Mail...") && has_text(&rt, "42%"));
+    assert!(rt.find("uninstall-confirm-popup").is_none());
+    assert!(rt.elements().iter().all(|element| {
+        !element
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("uninstall-confirm-"))
+    }));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| element.role != "progressbar")
+    );
+}
+
+#[test]
 fn confirm_scenes_register_for_each_theme_and_render_modal_no_default() {
     let names: Vec<&str> = HYPERSEARCH_SCENES.iter().map(|(name, _)| *name).collect();
     for expected in [
         "hypersearch-app-actions",
         "hypersearch-confirm",
+        "hypersearch-msix-confirm",
+        "hypersearch-msix-progress",
         "hypersearch-material-confirm",
         "hypersearch-haze-confirm",
         "hypersearch-nothing-confirm",
@@ -1238,6 +1432,28 @@ fn confirm_scenes_register_for_each_theme_and_render_modal_no_default() {
                 .is_some_and(|label| label.starts_with("Uninstall ") && label.ends_with('?')),
             "{name} title"
         );
+        let body = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("uninstall-confirm-body"))
+            .unwrap_or_else(|| panic!("{name} body"));
+        if name.contains("msix") {
+            assert_eq!(
+                body.text.as_deref(),
+                Some(
+                    "Windows will close Cobalt Mail and remove it for your account, or open Apps settings for you to finish."
+                ),
+                "{name} states the app closes and is removed for this account"
+            );
+        } else {
+            assert_eq!(
+                body.text.as_deref(),
+                Some(
+                    "This opens the app's uninstaller or Apps settings. Windows may ask for permission."
+                ),
+                "{name} keeps the classic uninstall confirmation copy"
+            );
+        }
         let no = rt
             .elements()
             .into_iter()

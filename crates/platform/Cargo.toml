@@ -88,12 +88,17 @@ windows = { version = "0.62", features = [
     # resolves known user folders (UI_Shell/Com). No new crate is added.
     # Wi-Fi and Bluetooth radio enumeration and on/off control for the Controls tab.
     "ApplicationModel",
+    # Store/MSIX direct uninstall: AppListEntry AUMID matching on current-user packages.
+    "ApplicationModel_Core",
     "Devices_Bluetooth",
     "Devices_Enumeration",
     "Devices_Radios",
     "Foundation",
     "Win32_Devices_FunctionDiscovery",
     "Graphics_Imaging",
+    # Store/MSIX direct uninstall: current-user PackageManager lookup and
+    # RemovePackageWithOptionsAsync progress.
+    "Management_Deployment",
     "Media_Control",
     "Storage_Streams",
     "UI_Notifications",

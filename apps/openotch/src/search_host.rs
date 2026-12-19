@@ -24,7 +24,7 @@ use openotch_platform::search::{
     AppId, DEFAULT_FILE_LIMIT, IndexStatus, RecentFile, SearchActionCommand, SearchActionEvent,
     SearchApp, SearchCommand, SearchEngine, SearchEvent, SearchSettings,
 };
-use openotch_platform::taskbar::CatalogEntry;
+use openotch_platform::taskbar::{CatalogCommand, CatalogEntry};
 use openotch_shell::config::{SearchAffordance, Settings};
 use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
 use openotch_shell::settings_window::SearchSettingsApplier;
@@ -159,6 +159,23 @@ impl AtomicSearchAffordance {
     }
 }
 
+/// Shared slot holding the live catalog command sender, when one exists.
+#[derive(Clone, Default)]
+pub(crate) struct CatalogRefresh(Arc<Mutex<Option<SyncSender<CatalogCommand>>>>);
+
+impl CatalogRefresh {
+    /// Replace the known catalog sender with the live worker channel.
+    pub(crate) fn install(&self, tx: Option<SyncSender<CatalogCommand>>) {
+        *lock(&self.0) = tx;
+    }
+
+    /// Ask the catalog worker for one refresh without blocking the caller.
+    pub(crate) fn refresh(&self) -> bool {
+        let tx = lock(&self.0).clone();
+        tx.is_some_and(|tx| tx.try_send(CatalogCommand::Refresh).is_ok())
+    }
+}
+
 /// The channels one live bar set shares with the search host.
 #[derive(Clone)]
 pub(crate) struct SearchHost {
@@ -180,6 +197,8 @@ pub(crate) struct SearchHost {
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
     /// Shared raw roster and catalog icon book used by bars and overlays.
     pub(crate) icon_book: SharedAppIconBook,
+    /// Shared catalog sender for one-shot post-uninstall refreshes.
+    pub(crate) catalog_refresh: CatalogRefresh,
 }
 
 impl Default for SearchHost {
@@ -194,6 +213,7 @@ impl Default for SearchHost {
             search_file_limit: Arc::new(AtomicU8::new(DEFAULT_FILE_LIMIT)),
             focus_tx: None,
             icon_book: SharedAppIconBook::default(),
+            catalog_refresh: CatalogRefresh::default(),
         }
     }
 }
@@ -631,6 +651,7 @@ struct LiveSearch {
     start_pins: Arc<Mutex<Vec<String>>>,
     focus_tx: Option<Sender<FocusCommand>>,
     channels: HyperSearchChannels,
+    catalog_refresh: CatalogRefresh,
     theme: Theme,
     accent: Color,
     exclude_from_capture: bool,
@@ -945,6 +966,12 @@ impl LiveSearch {
                 }
                 lock(&self.shared).router.hidden(owner);
             }
+            HyperSearchHostSignal::RefreshAfterUninstall => {
+                // One read-only catalog refresh feeds the shared search corpus
+                // with the post-removal app list; the overlay already asked
+                // SearchService for its auxiliary refresh.
+                let _ = self.catalog_refresh.refresh();
+            }
         }
     }
 
@@ -1181,6 +1208,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         query_ids: Some(query_ids.clone()),
         icon_book: Some(Arc::clone(&icon_book)),
     };
+    let catalog_refresh = CatalogRefresh::default();
     let live_search = Arc::new(LiveSearch {
         app,
         shared: Arc::clone(&shared),
@@ -1188,6 +1216,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         start_pins: Arc::clone(&start_pins),
         focus_tx: focus_tx.clone(),
         channels,
+        catalog_refresh: catalog_refresh.clone(),
         theme,
         accent,
         exclude_from_capture: settings.exclude_from_capture,
@@ -1291,6 +1320,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         search_file_limit,
         focus_tx,
         icon_book,
+        catalog_refresh,
     };
     SearchRuntime {
         host,
@@ -2216,5 +2246,155 @@ mod tests {
         );
         send_initial_uninstall_mode(None, &direct);
         assert!(rx.try_recv().is_err(), "a missing worker is a no-op");
+    }
+
+    #[test]
+    fn catalog_refresh_handle_queues_one_refresh_through_a_fake_channel() {
+        let refresh = CatalogRefresh::default();
+        assert!(!refresh.refresh(), "no catalog sender is installed yet");
+        let (tx, rx) = mpsc::sync_channel(2);
+        refresh.install(Some(tx));
+        assert!(refresh.refresh());
+        assert_eq!(rx.try_recv(), Ok(CatalogCommand::Refresh));
+        assert!(rx.try_recv().is_err(), "one call queues one refresh");
+        refresh.install(None);
+        assert!(!refresh.refresh());
+    }
+
+    #[test]
+    fn fake_action_event_pump_fans_progress_to_bar_and_overlay_without_workers() {
+        use openotch_platform::search::{ActionProgress, SearchAction, UninstallVia};
+        use openotch_shell::search::{
+            HyperSearchChannels, HyperSearchState, HyperSearchSurface, SearchPane, SearchSurface,
+        };
+
+        let packaged_id = |ui: &SearchUiState| {
+            ui.hits()
+                .find(|hit| {
+                    matches!(
+                        &hit.target,
+                        ActionTarget::App {
+                            launcher: CatalogLauncher::Aumid(_),
+                            ..
+                        }
+                    )
+                })
+                .map(|hit| hit.id.clone())
+                .expect("packaged app hit in the fixture")
+        };
+
+        let mut bar = ready_state("cobalt");
+        let bar_hit = packaged_id(&bar.search);
+        bar.search.selected = Some(bar_hit);
+        let (bar_action_tx, bar_action_rx) = mpsc::sync_channel(2);
+        bar.search_action_tx = Some(bar_action_tx);
+        assert!(bar.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall)));
+        assert!(bar.apply_search_event(SearchUiEvent::ConfirmYes));
+        assert!(matches!(
+            bar_action_rx.try_recv(),
+            Ok(SearchActionCommand::Execute(_))
+        ));
+
+        let snapshot = fixture_snapshot(SearchScope::Global, "cobalt", FIXTURE_NOW_UNIX_SECS);
+        let mut ui = SearchUiState::fixture("cobalt", snapshot);
+        ui.scope = SearchScope::Global;
+        let overlay_hit = packaged_id(&ui);
+        ui.selected = Some(overlay_hit);
+        let (overlay_action_tx, overlay_action_rx) = mpsc::sync_channel(2);
+        let mut overlay = HyperSearchSurface::fixture(
+            HyperSearchState::open_fixture(ui, SearchPane::Results),
+            Theme::Ios,
+            openotch_ui::tokens::ACCENT_CYAN,
+        );
+        overlay.channels = HyperSearchChannels {
+            search_action_tx: Some(overlay_action_tx),
+            ..HyperSearchChannels::default()
+        };
+        overlay.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+        overlay.apply_surface_event(SearchUiEvent::ConfirmYes);
+        assert!(matches!(
+            overlay_action_rx.try_recv(),
+            Ok(SearchActionCommand::Execute(_))
+        ));
+
+        let bar_state = Arc::new(Mutex::new(bar));
+        let overlay_state = Arc::new(Mutex::new(overlay));
+        let (events_tx, events_rx) = mpsc::channel::<SearchActionEvent>();
+        let (ack_tx, ack_rx) = mpsc::channel::<SearchActionEvent>();
+        let bar_sink = Arc::clone(&bar_state);
+        let overlay_sink = Arc::clone(&overlay_state);
+        assert!(spawn_event_pump(
+            "test-fake-action-fanout",
+            events_rx,
+            move |event| {
+                let ui_event = openotch_shell::search::action_event(event.clone());
+                let _ = lock(&bar_sink).apply_search_action_event(event.clone());
+                lock(&overlay_sink).apply_surface_event(ui_event);
+                let _ = ack_tx.send(event);
+            }
+        ));
+        events_tx
+            .send(SearchActionEvent::Progress {
+                id: ActionId(1),
+                action: SearchAction::Uninstall,
+                progress: ActionProgress::Uninstall { percent: Some(42) },
+            })
+            .expect("send fake progress");
+        assert!(matches!(
+            ack_rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(SearchActionEvent::Progress { .. })
+        ));
+        {
+            let bar = lock(&bar_state);
+            assert_eq!(
+                bar.search
+                    .pending_action
+                    .as_ref()
+                    .and_then(|pending| pending.progress),
+                Some(42),
+                "Start search receives the progress event"
+            );
+        }
+        {
+            let overlay = lock(&overlay_state);
+            assert_eq!(
+                overlay
+                    .search_ui()
+                    .pending_action
+                    .as_ref()
+                    .and_then(|pending| pending.progress),
+                Some(42),
+                "the HyperSearch overlay receives the progress event"
+            );
+        }
+        events_tx
+            .send(SearchActionEvent::Finished {
+                id: ActionId(1),
+                action: SearchAction::Uninstall,
+                result: ActionResult::DoneUninstall(UninstallVia::Msix),
+            })
+            .expect("send fake finish");
+        assert!(matches!(
+            ack_rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(SearchActionEvent::Finished { .. })
+        ));
+        drop(events_tx);
+        {
+            let bar = lock(&bar_state);
+            assert!(bar.search.pending_action.is_none());
+            assert_eq!(
+                bar.search.notice.as_deref(),
+                Some("Windows finished removing Cobalt Mail.")
+            );
+        }
+        {
+            let overlay = lock(&overlay_state);
+            assert!(overlay.search_ui().pending_action.is_none());
+            assert_eq!(
+                overlay.search_ui().notice.as_deref(),
+                Some("Windows finished removing Cobalt Mail.")
+            );
+            assert!(overlay.machine.is_visible());
+        }
     }
 }

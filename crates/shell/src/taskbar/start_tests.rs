@@ -960,6 +960,83 @@ fn spotlight_narrow_panel_toggles_results_and_actions_in_place() {
 }
 
 #[test]
+fn start_msix_finish_sends_one_catalog_and_search_refresh() {
+    use crate::search::SearchUiEvent;
+    use openotch_platform::search::{
+        ActionId, ActionProgress, ActionResult, SearchAction, SearchActionEvent, SearchActionKind,
+        SearchCommand, UninstallVia,
+    };
+    use openotch_platform::taskbar::CatalogCommand;
+
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "cobalt");
+    let selected = state
+        .search
+        .hits()
+        .find(|hit| {
+            matches!(
+                &hit.target,
+                openotch_platform::search::ActionTarget::App {
+                    launcher: openotch_platform::search::CatalogLauncher::Aumid(_),
+                    ..
+                }
+            )
+        })
+        .map(|hit| hit.id.clone());
+    state.search.selected = selected;
+    let (action_tx, action_rx) = mpsc::sync_channel(4);
+    let (catalog_tx, catalog_rx) = mpsc::sync_channel(4);
+    let (search_tx, search_rx) = mpsc::channel();
+    state.search_action_tx = Some(action_tx);
+    state.catalog_tx = Some(catalog_tx);
+    state.search_tx = Some(search_tx);
+    state.catalog.requested = false;
+    assert!(state.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall)));
+    assert!(state.apply_search_event(SearchUiEvent::ConfirmYes));
+    let request = match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => request,
+        other => panic!("expected Execute, got {other:?}"),
+    };
+    assert!(
+        state.apply_search_event(crate::search::action_event(SearchActionEvent::Progress {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(42) },
+        }))
+    );
+    assert_eq!(
+        state
+            .search
+            .pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress),
+        Some(42)
+    );
+    assert!(
+        state.apply_search_event(crate::search::action_event(SearchActionEvent::Finished {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            result: ActionResult::DoneUninstall(UninstallVia::Msix),
+        }))
+    );
+    assert_eq!(
+        state.search.notice.as_deref(),
+        Some("Windows finished removing Cobalt Mail.")
+    );
+    assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+    assert_eq!(search_rx.try_recv(), Ok(SearchCommand::RefreshAux));
+    assert!(
+        state.catalog.requested,
+        "the one-shot refresh marks the catalog"
+    );
+    assert!(catalog_rx.try_recv().is_err());
+    assert!(search_rx.try_recv().is_err());
+    assert!(action_rx.try_recv().is_err());
+    assert_eq!(ActionId(1), request.id);
+}
+
+#[test]
 fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_notice() {
     use crate::search::SearchUiEvent;
     use openotch_platform::search::{
@@ -1024,9 +1101,10 @@ fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_n
         other => panic!("expected Execute uninstall, got {other:?}"),
     }
     assert!(rt.state.search.pending_action.is_some());
+    let pending_label = format!("Removing {name}...");
     assert_eq!(
         element(&rt, "search-action-uninstall").label.as_deref(),
-        Some("Opening...")
+        Some(pending_label.as_str())
     );
     assert!(rt.state.flyout.is_open(), "the surface stays open");
 

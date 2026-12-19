@@ -5,7 +5,7 @@
 //! surface behind stays inert and fields stop receiving keys until the dialog
 //! closes. No is the safe default and Yes is the emphasised action.
 
-use openotch_platform::search::{ActionTarget, SearchHit, UninstallVia};
+use openotch_platform::search::{ActionTarget, CatalogLauncher, SearchHit, UninstallVia};
 use openotch_ui::rune::{El, Key, KeyEvent, Tx, col, el, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
@@ -40,9 +40,31 @@ pub(crate) fn uninstall_done_notice(via: UninstallVia, name: &str) -> String {
         UninstallVia::Direct | UninstallVia::Msi => {
             format!("Opened the uninstaller for {name}. Finish in its window.")
         }
+        UninstallVia::Msix => format!("Windows finished removing {name}."),
         UninstallVia::AppsSettings => {
             format!("Opened Apps settings. Finish uninstalling {name} there.")
         }
+    }
+}
+
+/// The honest confirmation body for the target: packaged catalog AUMIDs in
+/// Direct mode state that Windows closes the app and removes it for this
+/// account, with Apps settings as the fallback; other targets keep the
+/// mode-agnostic uninstaller or Apps settings copy.
+#[must_use]
+pub(crate) fn confirm_body(hit: Option<&SearchHit>, name: &str) -> String {
+    if matches!(
+        hit.map(|hit| &hit.target),
+        Some(ActionTarget::App {
+            launcher: CatalogLauncher::Aumid(_),
+            ..
+        })
+    ) {
+        format!(
+            "Windows will close {name} and remove it for your account, or open Apps settings for you to finish."
+        )
+    } else {
+        String::from(CONFIRM_BODY)
     }
 }
 
@@ -99,13 +121,15 @@ pub(crate) fn confirm_key_preview<S: SearchSurface>(
 
 /// Build the modal confirmation layer placed above search content.
 pub(crate) fn confirm_overlay<S: SearchSurface>(
-    _state: &S,
+    state: &S,
     bar: &BarTokens,
     panel: &PanelTokens,
     confirm: &ConfirmUninstall,
 ) -> El {
     let search = panel.search;
     let title = format!("Uninstall {}?", confirm.name);
+    let hit = state.search_ui().hit(&confirm.hit_id);
+    let body_text = confirm_body(hit, &confirm.name);
     let fill = if bar.body.a >= 0.5 {
         bar.body
     } else {
@@ -191,7 +215,7 @@ pub(crate) fn confirm_overlay<S: SearchSurface>(
                 .wrap(),
         )
         .child(
-            text(String::from(CONFIRM_BODY))
+            text(body_text)
                 .key(CONFIRM_BODY_KEY)
                 .font(search.hit_meta_text)
                 .color(bar.text_secondary)

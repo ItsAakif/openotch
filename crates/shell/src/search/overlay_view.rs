@@ -2,7 +2,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::search::{DEFAULT_FILE_LIMIT, HitKind, SearchActionKind, SearchScope};
+use openotch_platform::search::{
+    ActionId, ActionTarget, CatalogLauncher, DEFAULT_FILE_LIMIT, HitKind, SearchActionKind,
+    SearchScope,
+};
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, col, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, PanelTokens, ThemeTokens};
 use openotch_ui::{fonts, icons, tokens};
@@ -14,7 +17,7 @@ use super::{
 };
 use crate::Theme;
 use crate::search::actions;
-use crate::search::state::{SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
+use crate::search::state::{PendingAction, SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
 use crate::search::surface::SearchSurface;
 use crate::search::view;
 use crate::taskbar::{AppIconBook, SharedAppIconBook};
@@ -262,6 +265,56 @@ fn scene_confirm_surface(theme: Theme) -> HyperSearchSurface {
     surface
 }
 
+/// Select the first packaged app hit in the deterministic fixture.
+fn select_packaged_app(ui: &mut SearchUiState) -> bool {
+    let selected = ui
+        .hits()
+        .find(|hit| {
+            matches!(
+                &hit.target,
+                ActionTarget::App {
+                    launcher: CatalogLauncher::Aumid(_),
+                    ..
+                }
+            )
+        })
+        .map(|hit| hit.id.clone());
+    if let Some(id) = selected {
+        ui.selected = Some(id);
+        true
+    } else {
+        false
+    }
+}
+
+fn scene_msix_confirm_surface(theme: Theme) -> HyperSearchSurface {
+    let mut ui = scene_search("cobalt");
+    let _ = select_packaged_app(&mut ui);
+    let mut surface = scene_surface(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        theme,
+    );
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    surface
+}
+
+fn scene_msix_progress_surface(theme: Theme) -> HyperSearchSurface {
+    let mut ui = scene_search("cobalt");
+    let _ = select_packaged_app(&mut ui);
+    if let Some(hit) = ui.selected_hit().cloned() {
+        ui.pending_action = Some(PendingAction {
+            hit_id: hit.id,
+            action: SearchActionKind::Uninstall,
+            id: ActionId(1),
+            progress: Some(42),
+        });
+    }
+    scene_surface(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        theme,
+    )
+}
+
 fn scene_unfocused(state: &mut HyperSearchSurface) {
     let ui = scene_search("");
     *state = scene_surface(
@@ -353,6 +406,12 @@ pub const HYPERSEARCH_SCENES: &[HyperSearchScene] = &[
     }),
     ("hypersearch-nothing-confirm", |state| {
         *state = scene_confirm_surface(Theme::Nthing);
+    }),
+    ("hypersearch-msix-confirm", |state| {
+        *state = scene_msix_confirm_surface(Theme::Ios);
+    }),
+    ("hypersearch-msix-progress", |state| {
+        *state = scene_msix_progress_surface(Theme::Ios);
     }),
     ("hypersearch-unfocused", scene_unfocused),
     ("hypersearch-loading", scene_loading),

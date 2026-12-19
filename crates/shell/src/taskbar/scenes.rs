@@ -186,6 +186,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-search-confirm", |state| {
                 islands_scene(state, IslandsScene::SearchConfirm, Theme::Ios)
             }),
+            ("taskbar-islands-search-msix-confirm", |state| {
+                islands_scene(state, IslandsScene::SearchMsixConfirm, Theme::Ios)
+            }),
             ("taskbar-islands-search-unavailable", |state| {
                 islands_scene(state, IslandsScene::SearchUnavailable, Theme::Ios)
             }),
@@ -562,6 +565,7 @@ enum IslandsScene {
     SearchEmpty,
     SearchActions,
     SearchConfirm,
+    SearchMsixConfirm,
     SearchUnavailable,
     SearchIcon,
     SearchHidden,
@@ -693,6 +697,15 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         IslandsScene::SearchConfirm => {
             state.catalog = BarCatalog::fixture();
             seed_search(state, "aurora");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+            state.apply_search_event(crate::search::SearchUiEvent::SelectAction(
+                openotch_platform::search::SearchActionKind::Uninstall,
+            ));
+        }
+        IslandsScene::SearchMsixConfirm => {
+            state.catalog = BarCatalog::fixture();
+            seed_search(state, "cobalt");
+            select_packaged_app_hit(state);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
             state.apply_search_event(crate::search::SearchUiEvent::SelectAction(
                 openotch_platform::search::SearchActionKind::Uninstall,
@@ -1005,6 +1018,26 @@ fn select_file_hit(state: &mut BarState) {
     }
 }
 
+/// Prefer the packaged catalog app hit for the MSIX confirmation scene.
+fn select_packaged_app_hit(state: &mut BarState) {
+    let selected = state
+        .search
+        .hits()
+        .find(|hit| {
+            matches!(
+                &hit.target,
+                openotch_platform::search::ActionTarget::App {
+                    launcher: openotch_platform::search::CatalogLauncher::Aumid(_),
+                    ..
+                }
+            )
+        })
+        .map(|hit| hit.id.clone());
+    if let Some(id) = selected {
+        state.search.selected = Some(id);
+    }
+}
+
 /// Seed an honest unavailable search state with no fallback hits.
 fn seed_search_unavailable(state: &mut BarState, query: &str, reason: &str) {
     state.set_search_text(query);
@@ -1281,8 +1314,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            95,
-            "the island spec adds the search icon/hidden and uninstall confirm scenes"
+            96,
+            "the island spec adds the search icon/hidden, uninstall and MSIX confirm scenes"
         );
     }
 
@@ -1454,6 +1487,20 @@ mod tests {
             "the confirm scene opens the dialog with No focused"
         );
         assert!(confirm.search.selected_hit().is_some());
+        let msix = build("taskbar-islands-search-msix-confirm");
+        assert_eq!(
+            msix.search.confirm_uninstall.as_ref().map(|c| c.focus),
+            Some(crate::search::ConfirmButton::No),
+            "the MSIX confirm scene opens the dialog with No focused"
+        );
+        assert_eq!(
+            msix.search
+                .confirm_uninstall
+                .as_ref()
+                .map(|c| c.name.as_str()),
+            Some("Cobalt Mail")
+        );
+        assert!(msix.search.pending_action.is_none());
         let unavailable = build("taskbar-islands-search-unavailable");
         assert!(unavailable.search.phase.is_unavailable());
         assert!(unavailable.search.snapshot.is_none());

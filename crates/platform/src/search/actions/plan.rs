@@ -15,16 +15,24 @@ use super::super::types::{
 };
 use super::uninstall::entry_is_hidden;
 use super::{
-    ActionBackend, ActionCapability, ActionResult, PlannedAction, SearchAction, UninstallEntry,
-    UninstallPlan,
+    ActionBackend, ActionCapability, ActionResult, MsixTarget, PackageLookup, PlannedAction,
+    SearchAction, UninstallEntry, UninstallPlan,
 };
 
 /// Fixed Google search template used by the Web row in the MVP.
 pub const GOOGLE_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q=";
 /// Settings page opened for the honest uninstall fallback and Windows Settings mode.
 pub const UNINSTALL_SETTINGS_URI: &str = "ms-settings:appsfeatures";
+/// Settings URI prefix for one packaged app when its family name is known.
+pub const UNINSTALL_APPS_FEATURES_APP_PREFIX: &str = "ms-settings:appsfeatures-app?";
 /// Longest failure or unavailable reason kept, in characters.
 const MAX_REASON_CHARS: usize = 300;
+/// Longest package full name accepted from the package backend, in characters.
+const MAX_PACKAGE_FULL_NAME_CHARS: usize = 512;
+/// Longest package family name accepted, in characters.
+const MAX_PACKAGE_FAMILY_CHARS: usize = 256;
+/// Longest package display name kept, in characters.
+const MAX_PACKAGE_DISPLAY_NAME_CHARS: usize = 512;
 /// Longest AUMID considered valid, in characters.
 const MAX_AUMID_CHARS: usize = 512;
 /// Longest uninstall command read from the registry, in characters.
@@ -216,7 +224,7 @@ fn plan_uninstall(
     backend: &dyn ActionBackend,
     mode: UninstallMode,
 ) -> Result<PlannedAction, ActionResult> {
-    let ActionTarget::App { launcher, .. } = target else {
+    let ActionTarget::App { id, launcher, .. } = target else {
         return Err(unavailable(
             "Only registered applications can be uninstalled",
         ));
@@ -225,6 +233,9 @@ fn plan_uninstall(
         return Ok(settings_fallback());
     }
     let candidate = match launcher {
+        CatalogLauncher::Aumid(aumid) => {
+            return Ok(plan_packaged_uninstall(id, aumid, backend));
+        }
         CatalogLauncher::Exe(path) => match validate_candidate_path(path) {
             Ok(path) => path,
             Err(_) => return Ok(settings_fallback()),
@@ -241,7 +252,6 @@ fn plan_uninstall(
                 Err(_) => return Ok(settings_fallback()),
             }
         }
-        CatalogLauncher::Aumid(_) => return Ok(settings_fallback()),
     };
     let candidate_lower = candidate.to_string_lossy().to_lowercase();
     let entries = backend.uninstall_entries();
@@ -251,10 +261,107 @@ fn plan_uninstall(
     }
 }
 
+/// Plan one catalog packaged app: direct MSIX removal when resolvable for the
+/// current user, otherwise the app-scoped or generic Apps settings fallback.
+fn plan_packaged_uninstall(
+    app_id: &super::super::types::AppId,
+    aumid: &str,
+    backend: &dyn ActionBackend,
+) -> PlannedAction {
+    let Some((family, _)) = split_aumid(aumid) else {
+        return settings_fallback_for(aumid);
+    };
+    let trimmed = aumid.trim();
+    if trimmed.chars().count() > MAX_AUMID_CHARS || trimmed.chars().any(char::is_control) {
+        return settings_fallback_for(aumid);
+    }
+    match backend.resolve_msix(app_id, trimmed) {
+        PackageLookup::Found(target) => {
+            if target.family_name.trim().eq_ignore_ascii_case(family)
+                && let Some(plan) = validate_msix_target(target)
+            {
+                return PlannedAction::Uninstall(plan);
+            }
+            settings_fallback_for(aumid)
+        }
+        PackageLookup::NotFound
+        | PackageLookup::Ambiguous
+        | PackageLookup::NotRemovable(_)
+        | PackageLookup::Unavailable(_) => settings_fallback_for(aumid),
+    }
+}
+
+/// Validate one resolved package target before storing it in the plan.
+fn validate_msix_target(target: MsixTarget) -> Option<UninstallPlan> {
+    let full_name = target.full_name.trim();
+    let family_name = target.family_name.trim();
+    if full_name.is_empty()
+        || full_name.chars().count() > MAX_PACKAGE_FULL_NAME_CHARS
+        || full_name
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return None;
+    }
+    if family_name.is_empty()
+        || family_name.chars().count() > MAX_PACKAGE_FAMILY_CHARS
+        || family_name
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return None;
+    }
+    let display_name = clean_text(&target.display_name, MAX_PACKAGE_DISPLAY_NAME_CHARS);
+    Some(UninstallPlan::Msix {
+        package_full_name: full_name.to_owned(),
+        package_family_name: family_name.to_owned(),
+        display_name,
+    })
+}
+
 fn settings_fallback() -> PlannedAction {
     PlannedAction::Uninstall(UninstallPlan::OpenSettings {
         uri: String::from(UNINSTALL_SETTINGS_URI),
     })
+}
+
+fn settings_fallback_for(aumid: &str) -> PlannedAction {
+    let uri = match split_aumid(aumid) {
+        Some((family, _)) if valid_package_family(family) => {
+            format!("{UNINSTALL_APPS_FEATURES_APP_PREFIX}{family}")
+        }
+        _ => String::from(UNINSTALL_SETTINGS_URI),
+    };
+    PlannedAction::Uninstall(UninstallPlan::OpenSettings { uri })
+}
+
+/// Parse one bounded catalog `PFN!AppId` AUMID into family and app id.
+pub(super) fn split_aumid(raw: &str) -> Option<(&str, &str)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_AUMID_CHARS
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let (family, app) = trimmed.split_once('!')?;
+    if family.is_empty()
+        || app.is_empty()
+        || !valid_package_family(family)
+        || app.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some((family, app))
+}
+
+/// Whether one package family name is bounded and safe in a Settings URI.
+fn valid_package_family(family: &str) -> bool {
+    !family.is_empty()
+        && family.chars().count() <= MAX_PACKAGE_FAMILY_CHARS
+        && family
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
 fn validate_launcher(

@@ -429,10 +429,21 @@ fn action_row<S: SearchSurface>(
             pending.hit_id == hit.id && pending.action == SearchActionKind::Uninstall
         });
     let focused = ui.pane == SearchPane::Actions && ui.action_focus == Some(entry.action);
+    let pending_percent = if pending {
+        ui.pending_action
+            .as_ref()
+            .and_then(|pending| pending.progress)
+    } else {
+        None
+    };
     let label = if pending {
-        String::from("Opening...")
+        format!("Removing {}...", super::confirm::app_display_name(hit))
     } else {
         entry.label.to_owned()
+    };
+    let accessible = match pending_percent {
+        Some(percent) => format!("{label} {percent}%"),
+        None => label.clone(),
     };
     let key = format!("search-action-{}", action_key(entry.action));
     if !entry.enabled {
@@ -468,7 +479,14 @@ fn action_row<S: SearchSurface>(
             .color(bar.text)
             .truncate(),
     );
-    if let Some(hint) = entry.hint {
+    if let Some(percent) = pending_percent {
+        content = content.child(
+            text(format!("{percent}%"))
+                .font(search.footer_text)
+                .color(bar.text_secondary)
+                .truncate(),
+        );
+    } else if let Some(hint) = entry.hint {
         content = content.child(
             text(hint.to_owned())
                 .font(search.footer_text)
@@ -490,8 +508,8 @@ fn action_row<S: SearchSurface>(
         })
         .hit()
         .role("button")
-        .label(label.clone())
-        .help(label)
+        .label(accessible.clone())
+        .help(accessible)
         .focusable(true)
         .hover(search.hover_fill)
         .hover_motion(bar.hover_motion, bar.hover_motion)

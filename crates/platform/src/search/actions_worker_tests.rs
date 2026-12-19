@@ -75,6 +75,20 @@ fn settings_plan() -> PlannedAction {
     })
 }
 
+fn packaged_settings_plan(family: &str) -> PlannedAction {
+    PlannedAction::Uninstall(UninstallPlan::OpenSettings {
+        uri: format!("ms-settings:appsfeatures-app?{family}"),
+    })
+}
+
+fn msix_plan(full_name: &str, family_name: &str) -> PlannedAction {
+    PlannedAction::Uninstall(UninstallPlan::Msix {
+        package_full_name: String::from(full_name),
+        package_family_name: String::from(family_name),
+        display_name: String::from("Cobalt Mail"),
+    })
+}
+
 #[test]
 fn classic_uninstall_requires_exact_conservative_match_and_is_available() {
     let (state, backend) = fake();
@@ -175,8 +189,8 @@ fn classic_uninstall_requires_exact_conservative_match_and_is_available() {
             SearchAction::Uninstall,
             &backend,
         )
-        .expect("packaged apps fall back to Apps settings until R7"),
-        settings_plan()
+        .expect("unmatched packaged apps fall back to their Apps settings page"),
+        packaged_settings_plan("Openotch.Synthetic.CobaltMail")
     );
     let unmatched_capability = action_capability(
         &exe_target(r"C:\Openotch\Apps\Unregistered\App.exe"),
@@ -228,8 +242,8 @@ fn classic_uninstall_requires_exact_conservative_match_and_is_available() {
     );
     assert_eq!(
         state.executed().last(),
-        Some(&settings_plan()),
-        "the fallback opens Apps settings through the backend"
+        Some(&packaged_settings_plan("Openotch.Synthetic.CobaltMail")),
+        "the fallback opens the app's Apps settings page through the backend"
     );
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
@@ -688,6 +702,222 @@ fn bounded_command_queue_reports_full_and_drains_in_order() {
         );
     }
     assert_eq!(state.executed().len(), expected_events);
+    tx.send(SearchActionCommand::Shutdown).expect("shutdown");
+    wait_closed(&rx);
+}
+
+#[test]
+fn msix_direct_resolves_catalog_aumid_and_emits_coalesced_progress() {
+    let (state, backend) = fake();
+    let family = "Openotch.Synthetic.CobaltMail_abc123";
+    let full = "Openotch.Synthetic.CobaltMail_1.2.3.0_x64__abc123";
+    let aumid = "Openotch.Synthetic.CobaltMail_abc123!App";
+    state.set_msix_records(vec![msix_package(full, family, "Cobalt Mail", aumid)]);
+    let target = aumid_target(aumid);
+    let expected = msix_plan(full, family);
+    assert_eq!(
+        plan_action(&target, SearchAction::Uninstall, &backend).expect("found package"),
+        expected
+    );
+    assert_eq!(
+        state.msix_resolved(),
+        vec![(String::from("openotch.test.app"), String::from(aumid))]
+    );
+    let mut package_backend = backend.clone();
+    assert_eq!(
+        PackageBackend::resolve_msix(
+            &mut package_backend,
+            &AppId::new("openotch.test.app"),
+            aumid
+        ),
+        PackageLookup::Found(MsixTarget {
+            full_name: String::from(full),
+            family_name: String::from(family),
+            display_name: String::from("Cobalt Mail"),
+        }),
+        "the fake PackageBackend seam resolves the same current-user record"
+    );
+
+    state.set_msix_progress(vec![
+        None,
+        Some(0),
+        Some(0),
+        Some(12),
+        Some(12),
+        Some(250),
+        Some(100),
+        Some(70),
+        None,
+    ]);
+    let (tx, rx) = spawn(&state);
+    tx.send(SearchActionCommand::Execute(request(
+        1,
+        target,
+        SearchAction::Uninstall,
+    )))
+    .expect("send msix uninstall");
+    let progress = |percent: Option<u8>| SearchActionEvent::Progress {
+        id: ActionId(1),
+        action: SearchAction::Uninstall,
+        progress: ActionProgress::Uninstall { percent },
+    };
+    assert_eq!(recv_event(&rx), progress(None));
+    assert_eq!(recv_event(&rx), progress(Some(0)));
+    assert_eq!(recv_event(&rx), progress(Some(12)));
+    assert_eq!(recv_event(&rx), progress(Some(100)));
+    assert_eq!(
+        recv_event(&rx),
+        finished(
+            1,
+            SearchAction::Uninstall,
+            ActionResult::DoneUninstall(UninstallVia::Msix)
+        )
+    );
+    assert_eq!(
+        state.msix_removed(),
+        vec![String::from(full)],
+        "only the resolved live full name reaches removal"
+    );
+    assert!(
+        state.executed().is_empty(),
+        "MSIX removal never goes through ShellExecute"
+    );
+    tx.send(SearchActionCommand::Shutdown).expect("shutdown");
+    wait_closed(&rx);
+}
+
+#[test]
+fn msix_fallbacks_cover_unmatched_invalid_custom_and_windows_settings_mode() {
+    let (state, backend) = fake();
+    let family = "Openotch.Synthetic.CobaltMail_abc123";
+    let target = aumid_target("Openotch.Synthetic.CobaltMail_abc123!App");
+    let fallback = packaged_settings_plan(family);
+    for lookup in [
+        PackageLookup::NotFound,
+        PackageLookup::Ambiguous,
+        PackageLookup::NotRemovable(String::from("Windows protects this package")),
+        PackageLookup::Unavailable(String::from("The package service is unavailable")),
+    ] {
+        state.set_msix_lookup(Some(lookup));
+        assert_eq!(
+            plan_action(&target, SearchAction::Uninstall, &backend).expect("settings fallback"),
+            fallback
+        );
+    }
+    state.set_msix_lookup(None);
+    for invalid in ["Openotch Synthetic!App", "NoBang", "!App", "Family!"] {
+        assert_eq!(
+            plan_action(&aumid_target(invalid), SearchAction::Uninstall, &backend)
+                .expect("generic settings fallback"),
+            settings_plan(),
+            "{invalid:?} has no usable PFN"
+        );
+    }
+    let full = "Openotch.Synthetic.CobaltMail_1.2.3.0_x64__abc123";
+    state.set_msix_records(vec![msix_package(
+        full,
+        family,
+        "Cobalt Mail",
+        "Openotch.Synthetic.CobaltMail_abc123!App",
+    )]);
+    assert_eq!(
+        plan_action_with_mode(
+            &target,
+            SearchAction::Uninstall,
+            &backend,
+            UninstallMode::WindowsSettings,
+        )
+        .expect("Windows Settings mode always opens Apps settings"),
+        settings_plan()
+    );
+    state.set_msix_records(vec![msix_package(
+        full,
+        family,
+        "Cobalt Mail",
+        "Openotch.Synthetic.CobaltMail_abc123!Other",
+    )]);
+    assert_eq!(
+        plan_action(&target, SearchAction::Uninstall, &backend).expect("mismatch fallback"),
+        fallback,
+        "an AUMID mismatch falls back to Apps settings"
+    );
+    let mut framework = msix_package(
+        full,
+        family,
+        "Framework package",
+        "Openotch.Synthetic.CobaltMail_abc123!App",
+    );
+    framework.framework = true;
+    state.set_msix_records(vec![framework]);
+    assert_eq!(
+        plan_action(&target, SearchAction::Uninstall, &backend).expect("skipped package fallback"),
+        fallback,
+        "skipped non-removable packages fall back to Apps settings"
+    );
+    state.set_msix_records(Vec::new());
+    state.set_msix_lookup(Some(PackageLookup::Found(MsixTarget {
+        full_name: String::from("bad full name"),
+        family_name: String::from(family),
+        display_name: String::from("Cobalt Mail"),
+    })));
+    assert_eq!(
+        plan_action(&target, SearchAction::Uninstall, &backend).expect("invalid target fallback"),
+        fallback,
+        "unsafe full names never reach removal"
+    );
+    state.set_msix_lookup(Some(PackageLookup::Found(MsixTarget {
+        full_name: String::from(full),
+        family_name: String::from("Openotch.Other_family"),
+        display_name: String::from("Cobalt Mail"),
+    })));
+    assert_eq!(
+        plan_action(&target, SearchAction::Uninstall, &backend).expect("family mismatch fallback"),
+        fallback,
+        "a mismatched package family is rejected"
+    );
+}
+
+#[test]
+fn msix_removal_failure_keeps_reason_and_never_claims_success() {
+    let (state, _backend) = fake();
+    let family = "Openotch.Synthetic.CobaltMail_abc123";
+    let full = "Openotch.Synthetic.CobaltMail_1.2.3.0_x64__abc123";
+    let aumid = "Openotch.Synthetic.CobaltMail_abc123!App";
+    state.set_msix_records(vec![msix_package(full, family, "Cobalt Mail", aumid)]);
+    state.set_msix_progress(vec![Some(20), Some(50)]);
+    state.set_msix_remove_error(Some("The app is in use"));
+    let (tx, rx) = spawn(&state);
+    tx.send(SearchActionCommand::Execute(request(
+        1,
+        aumid_target(aumid),
+        SearchAction::Uninstall,
+    )))
+    .expect("send failing msix uninstall");
+    assert_eq!(
+        recv_event(&rx),
+        SearchActionEvent::Progress {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(20) },
+        }
+    );
+    assert_eq!(
+        recv_event(&rx),
+        SearchActionEvent::Progress {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            progress: ActionProgress::Uninstall { percent: Some(50) },
+        }
+    );
+    assert_eq!(
+        recv_event(&rx),
+        finished(
+            1,
+            SearchAction::Uninstall,
+            ActionResult::Failed(String::from("The app is in use"))
+        )
+    );
+    assert_eq!(state.msix_removed(), vec![String::from(full)]);
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
 }

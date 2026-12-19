@@ -7,6 +7,7 @@
 //! reads a bounded command queue, rejects invalid or stale action ids and emits
 //! one Finished event per Execute, then exits on Shutdown or channel drop.
 
+mod msix;
 mod plan;
 mod uninstall;
 
@@ -16,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::thread;
 
 use super::settings::UninstallMode;
-use super::types::{ActionTarget, CatalogLauncher};
+use super::types::{ActionTarget, AppId, CatalogLauncher};
 use crate::taskbar::catalog::launch_launcher;
 use crate::taskbar::icons::ComGuard;
 use crate::taskbar::shortcut::{
@@ -92,8 +93,92 @@ pub enum UninstallVia {
     Direct,
     /// Started Windows Installer removal for an installed product.
     Msi,
+    /// Removed a resolved current-user MSIX package through Windows.
+    Msix,
     /// Opened Windows Apps settings for the user to finish there.
     AppsSettings,
+}
+
+/// Progress reported while an action is still running.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionProgress {
+    /// Removing a current-user MSIX package; percent is 0-100 when known.
+    Uninstall {
+        /// Last reported removal percentage, clamped to 0-100.
+        percent: Option<u8>,
+    },
+}
+
+/// One resolved current-user MSIX package ready for removal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MsixTarget {
+    /// Live package full name from the package identity.
+    pub full_name: String,
+    /// Package family name used for current-user lookup and diagnostics.
+    pub family_name: String,
+    /// Package display name, when Windows reports one.
+    pub display_name: String,
+}
+
+/// Result of resolving one catalog AUMID against current-user packages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackageLookup {
+    /// Exactly one removable current-user package exposes the AUMID.
+    Found(MsixTarget),
+    /// No current-user package in the family exposes the AUMID.
+    NotFound,
+    /// More than one package full name matched the AUMID.
+    Ambiguous,
+    /// A matching package exists but Windows or Openotch must not remove it.
+    NotRemovable(String),
+    /// The package service could not be queried; callers fall back honestly.
+    Unavailable(String),
+}
+
+/// Seam for current-user MSIX package resolution and removal.
+///
+/// Production uses WinRT PackageManager on the action worker; tests inject a
+/// fake and never touch real packages or the package store filesystem.
+pub trait PackageBackend: Send {
+    /// Resolve one validated catalog AUMID for the current user only.
+    fn resolve_msix(&mut self, app_id: &AppId, aumid: &str) -> PackageLookup;
+    /// Remove one resolved full name with optional coalesced progress.
+    ///
+    /// # Errors
+    ///
+    /// Returns a plain detail when Windows refuses or fails the removal.
+    fn remove_msix(
+        &mut self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String>;
+}
+
+/// One bounded package record fed into the pure MSIX resolution checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct MsixPackage {
+    /// Live full name.
+    pub(super) full_name: String,
+    /// Family name.
+    pub(super) family_name: String,
+    /// Display name.
+    pub(super) display_name: String,
+    /// AUMIDs exposed through the package's app list entries.
+    pub(super) aumids: Vec<String>,
+    /// Framework package guard.
+    pub(super) framework: bool,
+    /// Resource package guard.
+    pub(super) resource: bool,
+    /// Bundle package guard.
+    pub(super) bundle: bool,
+    /// Stub package guard.
+    pub(super) stub: bool,
+    /// Openotch's own package guard.
+    pub(super) own: bool,
+    /// System signature guard.
+    pub(super) system: bool,
+    /// Protected or unhealthy package guard.
+    pub(super) protected: bool,
 }
 
 /// Commands accepted by the action worker.
@@ -110,6 +195,15 @@ pub enum SearchActionCommand {
 /// Events emitted by the action worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SearchActionEvent {
+    /// Coalesced progress for a still-running request, echoing id and action.
+    Progress {
+        /// Request id from the Execute command.
+        id: ActionId,
+        /// Action from the Execute command.
+        action: SearchAction,
+        /// Bounded progress detail.
+        progress: ActionProgress,
+    },
     /// One request completed with its echoed id and action.
     Finished {
         /// Request id from the Execute command.
@@ -172,6 +266,15 @@ pub enum UninstallPlan {
         /// Registry key the match came from, for diagnostics.
         registry_key: String,
     },
+    /// Remove one resolved current-user MSIX package through Windows.
+    Msix {
+        /// Live package full name from the package identity.
+        package_full_name: String,
+        /// Package family name used for resolution and diagnostics.
+        package_family_name: String,
+        /// Package display name reported by Windows.
+        display_name: String,
+    },
     /// Open Windows Apps settings so the user can finish there.
     OpenSettings {
         /// Fixed Settings URI.
@@ -186,6 +289,7 @@ impl UninstallPlan {
         match self {
             Self::Direct { .. } => UninstallVia::Direct,
             Self::Msi { .. } => UninstallVia::Msi,
+            Self::Msix { .. } => UninstallVia::Msix,
             Self::OpenSettings { .. } => UninstallVia::AppsSettings,
         }
     }
@@ -247,6 +351,23 @@ pub trait ActionBackend: Send {
     fn msi_product_installed(&self, _product_code: &str) -> bool {
         false
     }
+    /// Resolve one catalog AUMID for the current user.
+    ///
+    /// Defaults to unavailable so existing fakes compile and fall back to Apps
+    /// settings honestly.
+    fn resolve_msix(&self, _app_id: &AppId, _aumid: &str) -> PackageLookup {
+        PackageLookup::Unavailable(String::from("Store app removal is unavailable in this run"))
+    }
+    /// Remove one resolved current-user package full name.
+    ///
+    /// Defaults to a plain refusal so existing fakes never touch packages.
+    fn remove_msix(
+        &self,
+        _full_name: &str,
+        _progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        Err(String::from("Store app removal is unavailable in this run"))
+    }
     /// Execute one already validated plan.
     ///
     /// # Errors
@@ -285,6 +406,18 @@ impl ActionBackend for SystemActionBackend {
         uninstall::msi_product_installed(product_code)
     }
 
+    fn resolve_msix(&self, _app_id: &AppId, aumid: &str) -> PackageLookup {
+        msix::resolve_msix(aumid)
+    }
+
+    fn remove_msix(
+        &self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        msix::remove_msix(full_name, progress)
+    }
+
     fn execute(&mut self, plan: &PlannedAction) -> Result<(), String> {
         let _com = ComGuard::new();
         match plan {
@@ -301,9 +434,26 @@ impl ActionBackend for SystemActionBackend {
                     let program = uninstall::msi_installer_program()?;
                     open_with_arguments(&program, &plan::msi_uninstall_arguments(product_code))
                 }
+                UninstallPlan::Msix { .. } => Err(String::from(
+                    "Store app removal runs through the package backend",
+                )),
                 UninstallPlan::OpenSettings { uri } => open_path(Path::new(uri)),
             },
         }
+    }
+}
+
+impl PackageBackend for SystemActionBackend {
+    fn resolve_msix(&mut self, _app_id: &AppId, aumid: &str) -> PackageLookup {
+        msix::resolve_msix(aumid)
+    }
+
+    fn remove_msix(
+        &mut self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        msix::remove_msix(full_name, progress)
     }
 }
 
@@ -377,8 +527,17 @@ fn run_worker(
     while let Ok(command) = commands.recv() {
         match command {
             SearchActionCommand::Execute(request) => {
-                let event =
-                    process_request(&mut last_id, backend.as_mut(), uninstall_mode, request);
+                let event = process_request(
+                    &mut last_id,
+                    backend.as_mut(),
+                    uninstall_mode,
+                    request,
+                    &mut |progress| {
+                        // A dropped receiver ends the worker on the final send;
+                        // losing a progress event never blocks the removal.
+                        let _ = events.send(progress);
+                    },
+                );
                 if events.send(event).is_err() {
                     break;
                 }
@@ -395,6 +554,7 @@ fn process_request(
     backend: &mut dyn ActionBackend,
     uninstall_mode: UninstallMode,
     request: SearchActionRequest,
+    emit: &mut dyn FnMut(SearchActionEvent),
 ) -> SearchActionEvent {
     let result = if request.id.0 == 0 {
         ActionResult::Unavailable(String::from("The action request id is invalid"))
@@ -403,14 +563,34 @@ fn process_request(
     } else {
         *last_id = Some(request.id);
         match plan_action_with_mode(&request.target, request.action, &*backend, uninstall_mode) {
-            Ok(plan) => match backend.execute(&plan) {
-                Ok(()) => match &plan {
-                    PlannedAction::Uninstall(uninstall) => {
-                        ActionResult::DoneUninstall(uninstall.via())
+            Ok(plan) => match &plan {
+                PlannedAction::Uninstall(UninstallPlan::Msix {
+                    package_full_name, ..
+                }) => {
+                    let mut coalescer = ProgressCoalescer::default();
+                    let mut on_progress = |percent: Option<u8>| {
+                        if let Some(bounded) = coalescer.accept(percent) {
+                            emit(SearchActionEvent::Progress {
+                                id: request.id,
+                                action: request.action,
+                                progress: ActionProgress::Uninstall { percent: bounded },
+                            });
+                        }
+                    };
+                    match backend.remove_msix(package_full_name, &mut on_progress) {
+                        Ok(()) => ActionResult::DoneUninstall(UninstallVia::Msix),
+                        Err(detail) => ActionResult::Failed(bound_reason(detail)),
                     }
-                    _ => ActionResult::Done,
+                }
+                _ => match backend.execute(&plan) {
+                    Ok(()) => match &plan {
+                        PlannedAction::Uninstall(uninstall) => {
+                            ActionResult::DoneUninstall(uninstall.via())
+                        }
+                        _ => ActionResult::Done,
+                    },
+                    Err(detail) => ActionResult::Failed(bound_reason(detail)),
                 },
-                Err(detail) => ActionResult::Failed(bound_reason(detail)),
             },
             Err(result) => result,
         }
@@ -419,6 +599,96 @@ fn process_request(
         id: request.id,
         action: request.action,
         result,
+    }
+}
+
+/// Bounded, monotonic, duplicate-free uninstall progress for one request.
+#[derive(Default)]
+struct ProgressCoalescer {
+    max_percent: Option<u8>,
+    emitted_unknown: bool,
+}
+
+impl ProgressCoalescer {
+    /// Return the bounded value to emit, or None when it is stale or repeated.
+    fn accept(&mut self, percent: Option<u8>) -> Option<Option<u8>> {
+        match percent.map(|value| value.min(100)) {
+            Some(value) => {
+                if self.max_percent.is_some_and(|maximum| value <= maximum) {
+                    return None;
+                }
+                self.max_percent = Some(value);
+                Some(Some(value))
+            }
+            None => {
+                if self.max_percent.is_some() || self.emitted_unknown {
+                    return None;
+                }
+                self.emitted_unknown = true;
+                Some(None)
+            }
+        }
+    }
+}
+
+/// Resolve one catalog AUMID against bounded current-user package records.
+pub(super) fn resolve_msix_records(records: &[MsixPackage], raw_aumid: &str) -> PackageLookup {
+    let Some((family, _)) = plan::split_aumid(raw_aumid) else {
+        return PackageLookup::NotFound;
+    };
+    let wanted = raw_aumid.trim();
+    let mut skipped_reason: Option<String> = None;
+    let mut matches: Vec<&MsixPackage> = Vec::new();
+    for record in records {
+        if !record.family_name.trim().eq_ignore_ascii_case(family) {
+            continue;
+        }
+        let has_aumid = record
+            .aumids
+            .iter()
+            .any(|candidate| candidate.trim().eq_ignore_ascii_case(wanted));
+        let skip = if record.own {
+            Some("Openotch cannot remove its own package")
+        } else if record.system {
+            Some("Windows does not allow removing this system package")
+        } else if record.protected {
+            Some("Windows protects this package from removal")
+        } else if record.framework {
+            Some("Framework packages cannot be removed as an app")
+        } else if record.resource {
+            Some("Resource packages cannot be removed as an app")
+        } else if record.bundle {
+            Some("Bundle packages are managed by Windows")
+        } else if record.stub {
+            Some("Stub packages are managed by Windows")
+        } else {
+            None
+        };
+        if let Some(reason) = skip {
+            if has_aumid && skipped_reason.is_none() {
+                skipped_reason = Some(String::from(reason));
+            }
+            continue;
+        }
+        if has_aumid
+            && !matches
+                .iter()
+                .any(|existing| existing.full_name.eq_ignore_ascii_case(&record.full_name))
+        {
+            matches.push(record);
+        }
+    }
+    match matches.as_slice() {
+        [] => match skipped_reason {
+            Some(reason) => PackageLookup::NotRemovable(reason),
+            None => PackageLookup::NotFound,
+        },
+        [record] => PackageLookup::Found(MsixTarget {
+            full_name: record.full_name.clone(),
+            family_name: record.family_name.clone(),
+            display_name: record.display_name.clone(),
+        }),
+        _ => PackageLookup::Ambiguous,
     }
 }
 

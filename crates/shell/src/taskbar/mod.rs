@@ -594,6 +594,22 @@ impl BarState {
                     view::request_shell(self, ShellAction::OpenSettings);
                     changed = true;
                 }
+                SearchUiEffects::RefreshAfterUninstall => {
+                    if let Some(tx) = &self.catalog_tx {
+                        if tx.try_send(CatalogCommand::Refresh).is_ok() {
+                            self.catalog.requested = true;
+                            changed = true;
+                        } else {
+                            // A full queue leaves the request for the next
+                            // poll's existing minute wake instead of blocking.
+                            self.catalog.requested = false;
+                        }
+                    }
+                    if let Some(tx) = &self.search_tx {
+                        // Best effort: the catalog snapshot feeds the corpus.
+                        let _ = tx.send(SearchCommand::RefreshAux);
+                    }
+                }
                 SearchUiEffects::Select(_) => {}
                 SearchUiEffects::CloseSurface => {
                     if self.flyout.is_open() {

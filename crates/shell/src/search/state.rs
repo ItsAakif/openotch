@@ -5,9 +5,9 @@
 //! dialog and typed effects. It performs no I/O and never sends a message.
 
 use openotch_platform::search::{
-    ActionEntry, ActionId, ActionResult, ActionTarget, AppId, DEFAULT_FILE_LIMIT, HitId, QueryId,
-    Revision, SearchAction, SearchActionEvent, SearchActionKind, SearchActionRequest, SearchHit,
-    SearchQuery, SearchScope, SearchSnapshot,
+    ActionEntry, ActionId, ActionProgress, ActionResult, ActionTarget, AppId, DEFAULT_FILE_LIMIT,
+    HitId, QueryId, Revision, SearchAction, SearchActionEvent, SearchActionKind,
+    SearchActionRequest, SearchHit, SearchQuery, SearchScope, SearchSnapshot, UninstallVia,
 };
 
 use super::actions;
@@ -98,6 +98,8 @@ pub struct PendingAction {
     pub action: SearchActionKind,
     /// Monotonic worker action id.
     pub id: ActionId,
+    /// Last bounded progress percentage for an in-flight uninstall, when known.
+    pub progress: Option<u8>,
 }
 
 /// The complete search surface state.
@@ -197,6 +199,15 @@ pub enum SearchUiEvent {
     ServiceUnavailable(String),
     /// Replace the mirrored Start-pinned app ids with the delivered list.
     SetStartPinned(Vec<AppId>),
+    /// An action worker progress event arrived.
+    ActionProgress {
+        /// Echoed action id.
+        id: ActionId,
+        /// Echoed action kind.
+        action: SearchActionKind,
+        /// Bounded uninstall percentage, when reported.
+        progress: Option<u8>,
+    },
     /// An action worker result arrived.
     ActionFinished {
         /// Echoed action id.
@@ -243,6 +254,8 @@ pub enum SearchUiEffects {
         /// Row key.
         row: String,
     },
+    /// One-shot catalog/search refresh after Windows removed a package.
+    RefreshAfterUninstall,
     /// Selection moved to this hit (scrolling/announcing).
     Select(HitId),
     /// Close the owning surface (Start/Search panel).
@@ -481,11 +494,21 @@ pub const fn worker_action_kind(action: SearchAction) -> SearchActionKind {
 /// Convert one action worker event into a search UI event.
 #[must_use]
 pub fn action_event(event: SearchActionEvent) -> SearchUiEvent {
-    let SearchActionEvent::Finished { id, action, result } = event;
-    SearchUiEvent::ActionFinished {
-        id,
-        action: worker_action_kind(action),
-        result,
+    match event {
+        SearchActionEvent::Progress {
+            id,
+            action,
+            progress: ActionProgress::Uninstall { percent },
+        } => SearchUiEvent::ActionProgress {
+            id,
+            action: worker_action_kind(action),
+            progress: percent,
+        },
+        SearchActionEvent::Finished { id, action, result } => SearchUiEvent::ActionFinished {
+            id,
+            action: worker_action_kind(action),
+            result,
+        },
     }
 }
 
@@ -802,6 +825,24 @@ pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<S
                 next.notice = Some(actions::action_reason(&hit, SearchActionKind::Uninstall));
             }
         }
+        SearchUiEvent::ActionProgress {
+            id,
+            action,
+            progress,
+        } => {
+            let matching = next
+                .pending_action
+                .as_mut()
+                .filter(|pending| pending.id == id && pending.action == action);
+            let Some(pending) = matching else {
+                return (state, effects);
+            };
+            let bounded = progress.map(|percent| percent.min(100));
+            if pending.progress == bounded {
+                return (state, effects);
+            }
+            pending.progress = bounded;
+        }
         SearchUiEvent::ActionFinished { id, action, result } => {
             let pending = next
                 .pending_action
@@ -819,6 +860,9 @@ pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<S
                                 .map(super::confirm::app_display_name)
                                 .unwrap_or_else(|| String::from("the app"));
                             next.notice = Some(super::confirm::uninstall_done_notice(via, &name));
+                            if via == UninstallVia::Msix {
+                                effects.push(SearchUiEffects::RefreshAfterUninstall);
+                            }
                         }
                     }
                     ActionResult::Unavailable(reason) | ActionResult::Failed(reason) => {
@@ -915,6 +959,7 @@ fn send_worker_action(
         hit_id: hit.id.clone(),
         action,
         id,
+        progress: None,
     });
     state.notice = None;
     effects.push(SearchUiEffects::ExecuteAction {

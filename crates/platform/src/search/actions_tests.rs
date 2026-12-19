@@ -536,4 +536,96 @@ fn action_backend_defaults_msi_state_to_not_installed() {
         !backend.msi_product_installed("{01234567-89AB-CDEF-0123-456789ABCDEF}"),
         "a fake without MSI support never reports a product installed"
     );
+    assert!(matches!(
+        backend.resolve_msix(&AppId::new("openotch.test.app"), "Family!App"),
+        PackageLookup::Unavailable(_)
+    ));
+    let mut progress_called = false;
+    assert!(
+        backend
+            .remove_msix("Family_1.0.0.0_x64__abc", &mut |_| progress_called = true)
+            .is_err()
+    );
+    assert!(!progress_called);
+}
+
+#[test]
+fn msix_records_resolve_exact_aumid_and_skip_non_removable_packages() {
+    let family = "Example.Package_8wekyb3d8bbwe";
+    let full = "Example.Package_1.2.3.0_x64__8wekyb3d8bbwe";
+    let aumid = "Example.Package_8wekyb3d8bbwe!App";
+    let record = msix_package(full, family, "Example App", aumid);
+    assert_eq!(
+        super::resolve_msix_records(std::slice::from_ref(&record), aumid),
+        PackageLookup::Found(MsixTarget {
+            full_name: String::from(full),
+            family_name: String::from(family),
+            display_name: String::from("Example App"),
+        })
+    );
+    assert_eq!(
+        super::resolve_msix_records(
+            std::slice::from_ref(&record),
+            "Example.Package_8wekyb3d8bbwe!Other"
+        ),
+        PackageLookup::NotFound
+    );
+    assert_eq!(
+        super::resolve_msix_records(
+            std::slice::from_ref(&record),
+            "Other.Package_8wekyb3d8bbwe!App"
+        ),
+        PackageLookup::NotFound
+    );
+    assert_eq!(
+        super::resolve_msix_records(std::slice::from_ref(&record), "not-an-aumid"),
+        PackageLookup::NotFound
+    );
+    let mut duplicate = record.clone();
+    duplicate.display_name = String::from("Duplicate row");
+    assert!(
+        matches!(
+            super::resolve_msix_records(&[record.clone(), duplicate], aumid),
+            PackageLookup::Found(_)
+        ),
+        "the same live full name is one package"
+    );
+    let mut second = record.clone();
+    second.full_name = String::from("Example.Package_2.0.0.0_x64__8wekyb3d8bbwe");
+    assert_eq!(
+        super::resolve_msix_records(&[record.clone(), second], aumid),
+        PackageLookup::Ambiguous
+    );
+    for flag in [
+        "framework",
+        "resource",
+        "bundle",
+        "stub",
+        "own",
+        "system",
+        "protected",
+    ] {
+        let mut skipped = record.clone();
+        match flag {
+            "framework" => skipped.framework = true,
+            "resource" => skipped.resource = true,
+            "bundle" => skipped.bundle = true,
+            "stub" => skipped.stub = true,
+            "own" => skipped.own = true,
+            "system" => skipped.system = true,
+            "protected" => skipped.protected = true,
+            _ => unreachable!(),
+        }
+        assert!(
+            matches!(
+                super::resolve_msix_records(&[skipped], aumid),
+                PackageLookup::NotRemovable(_)
+            ),
+            "{flag} package is skipped"
+        );
+    }
+    assert_eq!(
+        super::resolve_msix_records(&[], aumid),
+        PackageLookup::NotFound
+    );
 }

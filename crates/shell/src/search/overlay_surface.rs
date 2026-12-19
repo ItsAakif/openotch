@@ -56,6 +56,8 @@ pub enum HyperSearchHostSignal {
         /// Stable focus owner id of the display overlay.
         owner: OverlayFocusId,
     },
+    /// One-shot catalog refresh after Windows removed a package.
+    RefreshAfterUninstall,
 }
 
 /// Channels the overlay Rune state uses to execute typed effects.
@@ -424,6 +426,16 @@ impl HyperSearchSurface {
                 } else {
                     self.set_notice("Settings are unavailable in this run");
                     return true;
+                }
+                false
+            }
+            SearchUiEffects::RefreshAfterUninstall => {
+                if let Some(tx) = &self.channels.search_tx {
+                    // Best effort: the host refreshes the catalog feed too.
+                    let _ = tx.send(SearchCommand::RefreshAux);
+                }
+                if let Some(host) = &self.channels.host_tx {
+                    let _ = host.send(HyperSearchHostSignal::RefreshAfterUninstall);
                 }
                 false
             }

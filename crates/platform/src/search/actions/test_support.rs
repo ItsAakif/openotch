@@ -37,6 +37,12 @@ pub(super) struct FakeState {
     executed: Mutex<Vec<PlannedAction>>,
     failure: Mutex<Option<String>>,
     blocker: Mutex<Option<Blocker>>,
+    msix_records: Mutex<Vec<MsixPackage>>,
+    msix_lookup: Mutex<Option<PackageLookup>>,
+    msix_resolved: Mutex<Vec<(String, String)>>,
+    msix_removed: Mutex<Vec<String>>,
+    msix_remove_error: Mutex<Option<String>>,
+    msix_progress: Mutex<Vec<Option<u8>>>,
 }
 
 impl FakeState {
@@ -52,7 +58,43 @@ impl FakeState {
             executed: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             blocker: Mutex::new(None),
+            msix_records: Mutex::new(Vec::new()),
+            msix_lookup: Mutex::new(None),
+            msix_resolved: Mutex::new(Vec::new()),
+            msix_removed: Mutex::new(Vec::new()),
+            msix_remove_error: Mutex::new(None),
+            msix_progress: Mutex::new(Vec::new()),
         })
+    }
+
+    pub(super) fn set_msix_records(&self, records: Vec<MsixPackage>) {
+        *self.msix_records.lock().expect("fake msix records lock") = records;
+    }
+
+    pub(super) fn set_msix_lookup(&self, lookup: Option<PackageLookup>) {
+        *self.msix_lookup.lock().expect("fake msix lookup lock") = lookup;
+    }
+
+    pub(super) fn set_msix_progress(&self, progress: Vec<Option<u8>>) {
+        *self.msix_progress.lock().expect("fake msix progress lock") = progress;
+    }
+
+    pub(super) fn set_msix_remove_error(&self, error: Option<&str>) {
+        *self.msix_remove_error.lock().expect("fake msix error lock") = error.map(str::to_owned);
+    }
+
+    pub(super) fn msix_resolved(&self) -> Vec<(String, String)> {
+        self.msix_resolved
+            .lock()
+            .expect("fake msix resolved lock")
+            .clone()
+    }
+
+    pub(super) fn msix_removed(&self) -> Vec<String> {
+        self.msix_removed
+            .lock()
+            .expect("fake msix removed lock")
+            .clone()
     }
 
     pub(super) fn add_existing(&self, path: &str) {
@@ -124,6 +166,77 @@ pub(super) struct FakeBackend {
     state: Arc<FakeState>,
 }
 
+impl FakeBackend {
+    fn resolve_msix_state(&self, app_id: &AppId, aumid: &str) -> PackageLookup {
+        self.state
+            .msix_resolved
+            .lock()
+            .expect("fake msix resolved lock")
+            .push((app_id.as_str().to_owned(), aumid.to_owned()));
+        if let Some(lookup) = self
+            .state
+            .msix_lookup
+            .lock()
+            .expect("fake msix lookup lock")
+            .clone()
+        {
+            return lookup;
+        }
+        let records = self
+            .state
+            .msix_records
+            .lock()
+            .expect("fake msix records lock")
+            .clone();
+        super::resolve_msix_records(&records, aumid)
+    }
+
+    fn remove_msix_state(
+        &self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        self.state
+            .msix_removed
+            .lock()
+            .expect("fake msix removed lock")
+            .push(full_name.to_owned());
+        let script = self
+            .state
+            .msix_progress
+            .lock()
+            .expect("fake msix progress lock")
+            .clone();
+        for percent in script {
+            progress(percent);
+        }
+        if let Some(error) = self
+            .state
+            .msix_remove_error
+            .lock()
+            .expect("fake msix error lock")
+            .clone()
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+impl PackageBackend for FakeBackend {
+    fn resolve_msix(&mut self, app_id: &AppId, aumid: &str) -> PackageLookup {
+        self.resolve_msix_state(app_id, aumid)
+    }
+
+    fn remove_msix(
+        &mut self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        self.remove_msix_state(full_name, progress)
+    }
+}
+
 impl ActionBackend for FakeBackend {
     fn path_exists(&self, path: &Path) -> bool {
         self.state
@@ -166,6 +279,18 @@ impl ActionBackend for FakeBackend {
             .contains(&code)
     }
 
+    fn resolve_msix(&self, app_id: &AppId, aumid: &str) -> PackageLookup {
+        self.resolve_msix_state(app_id, aumid)
+    }
+
+    fn remove_msix(
+        &self,
+        full_name: &str,
+        progress: &mut dyn FnMut(Option<u8>),
+    ) -> Result<(), String> {
+        self.remove_msix_state(full_name, progress)
+    }
+
     fn execute(&mut self, plan: &PlannedAction) -> Result<(), String> {
         let blocker = self.state.blocker.lock().expect("fake blocker lock").take();
         if let Some(blocker) = blocker {
@@ -196,6 +321,27 @@ pub(super) fn fake() -> (Arc<FakeState>, FakeBackend) {
         state: Arc::clone(&state),
     };
     (state, backend)
+}
+
+pub(super) fn msix_package(
+    full_name: &str,
+    family_name: &str,
+    display_name: &str,
+    aumid: &str,
+) -> MsixPackage {
+    MsixPackage {
+        full_name: String::from(full_name),
+        family_name: String::from(family_name),
+        display_name: String::from(display_name),
+        aumids: vec![String::from(aumid)],
+        framework: false,
+        resource: false,
+        bundle: false,
+        stub: false,
+        own: false,
+        system: false,
+        protected: false,
+    }
 }
 
 pub(super) fn fixture_entry(
