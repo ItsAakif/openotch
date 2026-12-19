@@ -4,7 +4,9 @@
 //! from `model` so the tile, the Bluetooth page and the tests share one honest
 //! device/battery label source.
 
-use openotch_platform::bluetooth::{BluetoothCommand, BluetoothDevice, BluetoothSnapshot};
+use openotch_platform::bluetooth::{
+    BluetoothCommand, BluetoothDevice, BluetoothSecondLine, BluetoothSnapshot,
+};
 
 use super::{BarTray, truncate_wifi_label};
 
@@ -32,13 +34,26 @@ pub fn bluetooth_device_label(device: &BluetoothDevice) -> String {
     truncate_wifi_label(name, BLUETOOTH_DEVICE_MAX_CHARS)
 }
 
-/// The connection state line of one Bluetooth device row.
+/// The second-line state of one Bluetooth device row.
+///
+/// Uses the platform-provided merged state so connected audio links, pending
+/// reconnect/disconnect windows and plain paired rows stay one honest source.
 #[must_use]
 pub fn bluetooth_device_state_label(device: &BluetoothDevice) -> String {
-    match (device.connected, device.paired) {
-        (true, _) => String::from("Connected"),
-        (false, true) => String::from("Paired"),
-        (false, false) => String::from("Not paired"),
+    match &device.second_line {
+        BluetoothSecondLine::Connected => String::from("Connected"),
+        BluetoothSecondLine::ConnectedAudio(detail) => {
+            let detail = detail.trim();
+            if detail.is_empty() {
+                String::from("Connected")
+            } else {
+                format!("Connected - {detail}")
+            }
+        }
+        BluetoothSecondLine::Connecting => String::from("Connecting..."),
+        BluetoothSecondLine::Disconnecting => String::from("Disconnecting..."),
+        BluetoothSecondLine::Paired => String::from("Paired"),
+        BluetoothSecondLine::NotPaired => String::from("Not paired"),
     }
 }
 

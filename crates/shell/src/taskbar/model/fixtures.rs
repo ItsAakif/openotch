@@ -8,7 +8,10 @@
 use std::sync::Arc;
 
 use openotch_platform::audio::AudioSnapshot;
-use openotch_platform::bluetooth::{BluetoothDevice, BluetoothSnapshot};
+use openotch_platform::bluetooth::{
+    BluetoothAudioRole, BluetoothAudioStatus, BluetoothDevice, BluetoothSecondLine,
+    BluetoothSnapshot, BluetoothTransport,
+};
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::{Artwork, MediaSnapshot};
 use openotch_platform::notifications::{
@@ -443,20 +446,31 @@ impl BarTray {
             devices: vec![
                 BluetoothDevice {
                     id: String::from("bt-rockerz-650-pro"),
+                    address: String::from("AA:BB:CC:DD:EE:01"),
                     name: String::from("Rockerz 650 Pro"),
                     connected: true,
                     paired: true,
+                    transport: BluetoothTransport::Classic,
+                    audio_role: BluetoothAudioRole::NotAudio,
+                    audio_status: BluetoothAudioStatus::NotAudio,
+                    second_line: BluetoothSecondLine::Connected,
                     battery_percent: Some(20),
                 },
                 BluetoothDevice {
                     id: String::from("bt-travel-mouse"),
+                    address: String::from("AA:BB:CC:DD:EE:02"),
                     name: String::from("Travel Mouse"),
                     connected: false,
                     paired: true,
+                    transport: BluetoothTransport::LowEnergy,
+                    audio_role: BluetoothAudioRole::NotAudio,
+                    audio_status: BluetoothAudioStatus::NotAudio,
+                    second_line: BluetoothSecondLine::Paired,
                     battery_percent: None,
                 },
             ],
             reason: None,
+            audio_control_supported: false,
         }
     }
 
@@ -467,6 +481,7 @@ impl BarTray {
             available: true,
             devices: Vec::new(),
             reason: None,
+            audio_control_supported: false,
         }
     }
 

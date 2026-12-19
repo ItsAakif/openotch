@@ -3,7 +3,10 @@
 
 use std::sync::mpsc;
 
-use openotch_platform::bluetooth::{BluetoothCommand, BluetoothDevice, BluetoothSnapshot};
+use openotch_platform::bluetooth::{
+    BluetoothAudioRole, BluetoothAudioStatus, BluetoothCommand, BluetoothDevice,
+    BluetoothSecondLine, BluetoothSnapshot, BluetoothTransport,
+};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
 use openotch_ui::rune::{Key, Runtime};
@@ -1407,9 +1410,14 @@ fn bluetooth_rows_report_battery_only_when_present_and_long_lists_scroll() {
     for index in 0..12 {
         snapshot.devices.push(BluetoothDevice {
             id: format!("bt-extra-{index:02}"),
+            address: format!("AA:BB:CC:DD:EE:{index:02X}"),
             name: format!("Device {index:02}"),
             connected: false,
             paired: true,
+            transport: BluetoothTransport::LowEnergy,
+            audio_role: BluetoothAudioRole::NotAudio,
+            audio_status: BluetoothAudioStatus::NotAudio,
+            second_line: BluetoothSecondLine::Paired,
             battery_percent: None,
         });
     }

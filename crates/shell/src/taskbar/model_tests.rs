@@ -388,7 +388,10 @@ fn request_wifi_sends_refresh_and_reports_a_stopped_worker() {
 
 #[test]
 fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() {
-    use openotch_platform::bluetooth::{BluetoothDevice, BluetoothSnapshot};
+    use openotch_platform::bluetooth::{
+        BluetoothAudioRole, BluetoothAudioStatus, BluetoothDevice, BluetoothSecondLine,
+        BluetoothSnapshot, BluetoothTransport,
+    };
 
     use super::model::{
         BLUETOOTH_DEVICE_MAX_CHARS, BLUETOOTH_TILE_MAX_CHARS, BarTray, bluetooth_battery_label,
@@ -441,14 +444,20 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
     );
     let unnamed = BluetoothDevice {
         id: String::from("bt-unknown"),
+        address: String::from("AA:BB:CC:DD:EE:03"),
         name: String::from("  "),
         connected: false,
         paired: true,
+        transport: BluetoothTransport::LowEnergy,
+        audio_role: BluetoothAudioRole::NotAudio,
+        audio_status: BluetoothAudioStatus::NotAudio,
+        second_line: BluetoothSecondLine::Paired,
         battery_percent: None,
     };
     assert_eq!(bluetooth_device_label(&unnamed), "Unknown device");
     let unpaired = BluetoothDevice {
         paired: false,
+        second_line: BluetoothSecondLine::NotPaired,
         ..unnamed.clone()
     };
     assert_eq!(bluetooth_device_state_label(&unpaired), "Not paired");
