@@ -9,15 +9,20 @@ use std::path::{Path, PathBuf};
 
 use super::super::engine::normalize_query;
 use super::super::sanitize::{clean_text, is_http_url};
+use super::super::settings::UninstallMode;
 use super::super::types::{
     ActionTarget, CatalogLauncher, MAX_TARGET_PATH_CHARS, MAX_TARGET_URL_CHARS,
 };
+use super::uninstall::entry_is_hidden;
 use super::{
     ActionBackend, ActionCapability, ActionResult, PlannedAction, SearchAction, UninstallEntry,
+    UninstallPlan,
 };
 
 /// Fixed Google search template used by the Web row in the MVP.
 pub const GOOGLE_SEARCH_TEMPLATE: &str = "https://www.google.com/search?q=";
+/// Settings page opened for the honest uninstall fallback and Windows Settings mode.
+pub const UNINSTALL_SETTINGS_URI: &str = "ms-settings:appsfeatures";
 /// Longest failure or unavailable reason kept, in characters.
 const MAX_REASON_CHARS: usize = 300;
 /// Longest AUMID considered valid, in characters.
@@ -43,18 +48,33 @@ pub fn plan_action(
     action: SearchAction,
     backend: &dyn ActionBackend,
 ) -> Result<PlannedAction, ActionResult> {
+    plan_action_with_mode(target, action, backend, UninstallMode::Direct)
+}
+
+/// Plan one action using the worker's current uninstall mode.
+///
+/// # Errors
+///
+/// Returns [`ActionResult::Unavailable`] with a human-readable reason when the
+/// target or action is invalid.
+pub fn plan_action_with_mode(
+    target: &ActionTarget,
+    action: SearchAction,
+    backend: &dyn ActionBackend,
+    mode: UninstallMode,
+) -> Result<PlannedAction, ActionResult> {
     match action {
         SearchAction::PinToStart => Err(unavailable("Pin to Start is handled by the shell")),
         SearchAction::CopyPath => Err(unavailable("Copy path is handled by the clipboard worker")),
         SearchAction::Open => plan_open(target, backend),
         SearchAction::Reveal => plan_reveal(target, backend),
         SearchAction::RunAsAdmin => plan_run_as_admin(target, backend),
-        SearchAction::Uninstall => plan_uninstall(target, backend),
+        SearchAction::Uninstall => plan_uninstall(target, backend, mode),
         SearchAction::WebSearch => plan_web_search_target(target),
     }
 }
 
-/// Report whether `action` can run now and whether it needs two-step confirm.
+/// Report whether `action` can run now and the reason when it cannot.
 #[must_use]
 pub fn action_capability(
     target: &ActionTarget,
@@ -65,22 +85,18 @@ pub fn action_capability(
         Ok(_) => ActionCapability {
             enabled: true,
             reason: None,
-            two_step: action == SearchAction::Uninstall,
         },
         Err(ActionResult::Unavailable(reason)) => ActionCapability {
             enabled: false,
             reason: Some(reason),
-            two_step: false,
         },
         Err(ActionResult::Failed(reason)) => ActionCapability {
             enabled: false,
             reason: Some(reason),
-            two_step: false,
         },
-        Err(ActionResult::Done) => ActionCapability {
+        Err(ActionResult::Done | ActionResult::DoneUninstall(_)) => ActionCapability {
             enabled: false,
             reason: Some(String::from("The action is unavailable")),
-            two_step: false,
         },
     }
 }
@@ -198,32 +214,47 @@ fn plan_web_search(raw_query: &str) -> Result<PlannedAction, ActionResult> {
 fn plan_uninstall(
     target: &ActionTarget,
     backend: &dyn ActionBackend,
+    mode: UninstallMode,
 ) -> Result<PlannedAction, ActionResult> {
     let ActionTarget::App { launcher, .. } = target else {
         return Err(unavailable(
             "Only registered applications can be uninstalled",
         ));
     };
+    if mode == UninstallMode::WindowsSettings {
+        return Ok(settings_fallback());
+    }
     let candidate = match launcher {
-        CatalogLauncher::Exe(path) => validate_candidate_path(path)?,
+        CatalogLauncher::Exe(path) => match validate_candidate_path(path) {
+            Ok(path) => path,
+            Err(_) => return Ok(settings_fallback()),
+        },
         CatalogLauncher::Shortcut(path) => {
-            let shortcut = validate_candidate_path(path)?;
-            let Some(resolved) = backend.resolve_shortcut_target(&shortcut) else {
-                return Err(unavailable(
-                    "The shortcut target could not be resolved for uninstall matching",
-                ));
+            let Ok(shortcut) = validate_candidate_path(path) else {
+                return Ok(settings_fallback());
             };
-            validate_candidate_path(&resolved)?
+            let Some(resolved) = backend.resolve_shortcut_target(&shortcut) else {
+                return Ok(settings_fallback());
+            };
+            match validate_candidate_path(&resolved) {
+                Ok(path) => path,
+                Err(_) => return Ok(settings_fallback()),
+            }
         }
-        CatalogLauncher::Aumid(_) => {
-            return Err(unavailable(
-                "No registered uninstall entry matches this app",
-            ));
-        }
+        CatalogLauncher::Aumid(_) => return Ok(settings_fallback()),
     };
     let candidate_lower = candidate.to_string_lossy().to_lowercase();
     let entries = backend.uninstall_entries();
-    match_uninstall_entries(&entries, &candidate_lower)
+    match match_uninstall_entries(&entries, &candidate_lower, backend) {
+        Ok(plan) => Ok(PlannedAction::Uninstall(plan)),
+        Err(_) => Ok(settings_fallback()),
+    }
+}
+
+fn settings_fallback() -> PlannedAction {
+    PlannedAction::Uninstall(UninstallPlan::OpenSettings {
+        uri: String::from(UNINSTALL_SETTINGS_URI),
+    })
 }
 
 fn validate_launcher(
@@ -418,18 +449,28 @@ fn percent_encode_query(value: &str) -> String {
 }
 
 /// Match one normalized candidate path against fixture or registry entries.
+///
+/// Hidden, update, system and parent entries are skipped. Ambiguity, a missing
+/// command, an invalid GUID or an uninstalled MSI product is an error the
+/// caller turns into an Apps settings fallback.
 fn match_uninstall_entries(
     entries: &[UninstallEntry],
     candidate_lower: &str,
-) -> Result<PlannedAction, ActionResult> {
+    backend: &dyn ActionBackend,
+) -> Result<UninstallPlan, String> {
     let mut seen = BTreeSet::new();
     let mut matched: Option<&UninstallEntry> = None;
     for entry in entries {
+        if entry_is_hidden(entry) {
+            continue;
+        }
         let identity = (
             entry.display_name.to_lowercase(),
             entry.install_location.as_deref().map(str::to_lowercase),
             entry.uninstall_string.as_deref().map(str::to_lowercase),
             entry.display_icon.as_deref().map(str::to_lowercase),
+            entry.windows_installer,
+            entry.product_code.as_deref().map(str::to_lowercase),
         );
         if !seen.insert(identity) {
             continue;
@@ -438,32 +479,104 @@ fn match_uninstall_entries(
             continue;
         }
         if matched.is_some() {
-            return Err(unavailable(
+            return Err(String::from(
                 "More than one registered uninstall entry matches this app",
             ));
         }
         matched = Some(entry);
     }
     let Some(entry) = matched else {
-        return Err(unavailable(
+        return Err(String::from(
             "No registered uninstall entry matches this app",
         ));
     };
+    if entry.windows_installer {
+        let Some(product_code) = extract_product_code(entry) else {
+            return Err(String::from("The MSI product code is invalid"));
+        };
+        if !backend.msi_product_installed(&product_code) {
+            return Err(String::from("The MSI product is not installed"));
+        }
+        return Ok(UninstallPlan::Msi {
+            product_code,
+            registry_key: entry.registry_key.clone(),
+        });
+    }
     let Some(raw_command) = entry.uninstall_string.as_deref() else {
-        return Err(unavailable(
-            "The matched uninstall entry has no uninstall command",
-        ));
+        return Err(String::from("The matched uninstall entry has no command"));
     };
     let Some((program, arguments)) = parse_uninstall_command(raw_command) else {
-        return Err(unavailable(
+        return Err(String::from(
             "The matched uninstall entry has no safe uninstall executable",
         ));
     };
-    Ok(PlannedAction::Uninstall {
+    Ok(UninstallPlan::Direct {
         program,
         arguments,
         registry_key: entry.registry_key.clone(),
     })
+}
+
+/// Longest braced MSI product code kept, in ASCII bytes.
+const PRODUCT_CODE_BYTES: usize = 38;
+
+/// Validate one braced 8-4-4-4-12 GUID and normalize it to upper-case hex.
+pub(super) fn normalize_product_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != PRODUCT_CODE_BYTES
+        || bytes[0] != b'{'
+        || bytes[PRODUCT_CODE_BYTES - 1] != b'}'
+    {
+        return None;
+    }
+    for (index, byte) in bytes.iter().enumerate().skip(1).take(36) {
+        if matches!(index, 9 | 14 | 19 | 24) {
+            if *byte != b'-' {
+                return None;
+            }
+        } else if !byte.is_ascii_hexdigit() {
+            return None;
+        }
+    }
+    Some(trimmed.to_ascii_uppercase())
+}
+
+/// Extract a validated braced product code from the entry's field, key or command.
+fn extract_product_code(entry: &UninstallEntry) -> Option<String> {
+    if let Some(code) = entry
+        .product_code
+        .as_deref()
+        .and_then(normalize_product_code)
+    {
+        return Some(code);
+    }
+    if let Some(code) = find_product_code(&entry.registry_key) {
+        return Some(code);
+    }
+    entry
+        .uninstall_string
+        .as_deref()
+        .and_then(find_product_code)
+}
+
+fn find_product_code(text: &str) -> Option<String> {
+    for (index, _) in text.match_indices('{') {
+        let Some(candidate) = text.get(index..index.saturating_add(PRODUCT_CODE_BYTES)) else {
+            continue;
+        };
+        if let Some(code) = normalize_product_code(candidate) {
+            return Some(code);
+        }
+    }
+    None
+}
+
+/// Arguments passed to the fixed system `msiexec.exe` for confirmed MSI removal.
+///
+/// Never adds a quiet flag.
+pub(super) fn msi_uninstall_arguments(product_code: &str) -> String {
+    format!("/x {product_code}")
 }
 
 /// Whether one registry entry matches a candidate executable path.

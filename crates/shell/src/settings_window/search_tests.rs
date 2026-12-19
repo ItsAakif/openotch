@@ -134,6 +134,7 @@ fn search_page_has_every_row_and_only_real_controls() {
         "settings-row-bookmarks",
         "settings-row-recent",
         "settings-row-search-engine",
+        "settings-row-uninstall-mode",
         "settings-row-search-capture",
     ] {
         assert!(rt.find(row).is_some(), "Search page has {row}");
@@ -152,14 +153,13 @@ fn search_page_has_every_row_and_only_real_controls() {
     for (key, label) in [
         ("search-engine-windows", "Windows Search"),
         ("search-engine-hypersearch", "HyperSearch"),
+        ("search-uninstall-direct", "Direct"),
+        ("search-uninstall-windows-settings", "Windows Settings"),
     ] {
         let segment = element(&rt, key);
         assert_eq!(segment.role, "button", "{key} is a segment");
         assert_eq!(segment.label.as_deref(), Some(label), "{key} label");
-        assert!(
-            segment.focusable,
-            "{key} is focusable while HyperSearch is on"
-        );
+        assert!(segment.focusable, "{key} is focusable");
     }
     assert_eq!(
         element(&rt, "search-engine-windows").fill,
@@ -171,6 +171,20 @@ fn search_page_has_every_row_and_only_real_controls() {
         tokens::PILL_BONE,
         "HyperSearch is opt-in"
     );
+    assert_eq!(
+        element(&rt, "search-uninstall-direct").fill,
+        tokens::PILL_BONE,
+        "Direct is the default uninstall mode"
+    );
+    assert_ne!(
+        element(&rt, "search-uninstall-windows-settings").fill,
+        tokens::PILL_BONE,
+        "Windows Settings is the alternative"
+    );
+    assert!(has_text_containing(
+        &rt,
+        "Direct opens the app's uninstaller or MSI removal"
+    ));
     assert_eq!(
         element(&rt, "settings-row-search-capture").label.as_deref(),
         Some("Capture Win+S and Win+Q")
@@ -323,6 +337,57 @@ fn search_controls_write_through_the_writer_and_applier_once() {
     );
     assert!(rx.try_recv().is_ok());
     assert!(rx.try_recv().is_err(), "each press writes one Settings");
+
+    assert_eq!(
+        rt.state.search_settings.uninstall_mode,
+        openotch_platform::search::UninstallMode::Direct
+    );
+    press(&mut rt, "search-uninstall-windows-settings");
+    assert_eq!(
+        rt.state.search_settings.uninstall_mode,
+        openotch_platform::search::UninstallMode::WindowsSettings
+    );
+    let written: Settings = rx.try_recv().expect("uninstall mode persists");
+    assert_eq!(
+        written.search.uninstall_mode,
+        openotch_platform::search::UninstallMode::WindowsSettings
+    );
+    assert_eq!(
+        fake.last().map(|s| s.uninstall_mode),
+        Some(openotch_platform::search::UninstallMode::WindowsSettings)
+    );
+    rt.frame(0.6);
+    assert_eq!(
+        element(&rt, "search-uninstall-windows-settings").fill,
+        tokens::PILL_BONE
+    );
+    assert_ne!(
+        element(&rt, "search-uninstall-direct").fill,
+        tokens::PILL_BONE
+    );
+    press(&mut rt, "search-uninstall-direct");
+    assert_eq!(
+        rt.state.search_settings.uninstall_mode,
+        openotch_platform::search::UninstallMode::Direct
+    );
+    let written: Settings = rx.try_recv().expect("uninstall mode switches back");
+    assert_eq!(
+        written.search.uninstall_mode,
+        openotch_platform::search::UninstallMode::Direct
+    );
+    assert_eq!(
+        fake.last().map(|s| s.uninstall_mode),
+        Some(openotch_platform::search::UninstallMode::Direct)
+    );
+    rt.frame(1.1);
+    assert_eq!(
+        element(&rt, "search-uninstall-direct").fill,
+        tokens::PILL_BONE
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "each mode press writes one Settings"
+    );
 
     // Turning HyperSearch off disables its segment with an honest reason.
     rt.update(|state, _| {
@@ -487,6 +552,9 @@ fn search_index_and_scenes_cover_the_new_page() {
     let index = SearchIndex::default();
     for (query, page, row) in [
         ("windows search", Page::Search, "search-engine"),
+        ("uninstall mode", Page::Search, "uninstall-mode"),
+        ("appsfeatures", Page::Search, "uninstall-mode"),
+        ("windows settings", Page::Search, "uninstall-mode"),
         ("capture win", Page::Search, "search-capture"),
         ("low-level hook", Page::Search, "search-capture"),
         ("search control", Page::Taskbar, "taskbar-search"),
@@ -501,11 +569,28 @@ fn search_index_and_scenes_cover_the_new_page() {
     for expected in [
         "settings-search",
         "settings-search-conflict",
+        "settings-search-uninstall-settings",
         "settings-search-query",
         "settings-search-query-none",
     ] {
         assert!(names.contains(&expected), "scene {expected} exists");
     }
+    let mut alt = SettingsWindowState::default();
+    for (name, scene) in SCENES {
+        if *name == "settings-search-uninstall-settings" {
+            scene(&mut alt);
+        }
+    }
+    let alt_rt = render(alt);
+    assert_eq!(
+        element(&alt_rt, "search-uninstall-windows-settings").fill,
+        tokens::PILL_BONE,
+        "the scene shows Windows Settings selected"
+    );
+    assert_ne!(
+        element(&alt_rt, "search-uninstall-direct").fill,
+        tokens::PILL_BONE
+    );
     for (name, scene) in SCENES {
         let mut state = SettingsWindowState::default();
         scene(&mut state);

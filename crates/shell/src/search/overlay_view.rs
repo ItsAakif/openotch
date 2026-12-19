@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::search::{DEFAULT_FILE_LIMIT, SearchScope};
+use openotch_platform::search::{DEFAULT_FILE_LIMIT, HitKind, SearchActionKind, SearchScope};
 use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, col, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, PanelTokens, ThemeTokens};
 use openotch_ui::{fonts, icons, tokens};
@@ -57,6 +57,12 @@ pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
     if search.overlay_rim_width > 0.0 {
         shell = shell.border(search.overlay_rim_width, search.overlay_rim);
     }
+    shell = shell
+        .child(overlay_field(state, &bar, &panel, unfocused))
+        .child(view::search_body(state, &bar, &panel, search.overlay_width));
+    if let Some(confirm) = state.search_ui().confirm_uninstall.as_ref() {
+        shell = shell.child(crate::search::confirm_overlay(state, &bar, &panel, confirm));
+    }
     col()
         .key("hypersearch-canvas")
         .w_full()
@@ -66,11 +72,7 @@ pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
         .justify_start()
         .pt(search.overlay_top)
         .on_key_preview(hypersearch_key_preview)
-        .child(
-            shell
-                .child(overlay_field(state, &bar, &panel, unfocused))
-                .child(view::search_body(state, &bar, &panel, search.overlay_width)),
-        )
+        .child(shell)
 }
 
 fn overlay_field(
@@ -221,6 +223,45 @@ fn scene_actions(state: &mut HyperSearchSurface) {
     *state = open_scene(Theme::Ios, "keeper", true, SearchPane::Actions);
 }
 
+fn scene_app_actions_surface(theme: Theme) -> HyperSearchSurface {
+    let mut ui = scene_search("aurora");
+    let app_id = ui
+        .hits()
+        .find(|hit| hit.kind == HitKind::App)
+        .map(|hit| hit.id.clone());
+    if let Some(id) = app_id {
+        ui.selected = Some(id);
+    }
+    ui.pane = SearchPane::Actions;
+    ui.action_focus = ui.selected_hit().and_then(actions::first_enabled_action);
+    scene_surface(
+        HyperSearchState::open_fixture(ui, SearchPane::Actions),
+        theme,
+    )
+}
+
+fn scene_app_actions(state: &mut HyperSearchSurface) {
+    // App action pane: Uninstall is enabled and opens the shared confirm dialog.
+    *state = scene_app_actions_surface(Theme::Ios);
+}
+
+fn scene_confirm_surface(theme: Theme) -> HyperSearchSurface {
+    let mut ui = scene_search("aurora");
+    let app_id = ui
+        .hits()
+        .find(|hit| hit.kind == HitKind::App)
+        .map(|hit| hit.id.clone());
+    if let Some(id) = app_id {
+        ui.selected = Some(id);
+    }
+    let mut surface = scene_surface(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        theme,
+    );
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    surface
+}
+
 fn scene_unfocused(state: &mut HyperSearchSurface) {
     let ui = scene_search("");
     *state = scene_surface(
@@ -300,6 +341,19 @@ pub const HYPERSEARCH_SCENES: &[HyperSearchScene] = &[
     ("hypersearch-recent", scene_recent),
     ("hypersearch-results", scene_results),
     ("hypersearch-actions", scene_actions),
+    ("hypersearch-app-actions", scene_app_actions),
+    ("hypersearch-confirm", |state| {
+        *state = scene_confirm_surface(Theme::Ios);
+    }),
+    ("hypersearch-material-confirm", |state| {
+        *state = scene_confirm_surface(Theme::Material);
+    }),
+    ("hypersearch-haze-confirm", |state| {
+        *state = scene_confirm_surface(Theme::Haze);
+    }),
+    ("hypersearch-nothing-confirm", |state| {
+        *state = scene_confirm_surface(Theme::Nthing);
+    }),
     ("hypersearch-unfocused", scene_unfocused),
     ("hypersearch-loading", scene_loading),
     ("hypersearch-empty", scene_empty),

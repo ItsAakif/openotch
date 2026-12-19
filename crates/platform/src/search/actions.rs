@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::thread;
 
+use super::settings::UninstallMode;
 use super::types::{ActionTarget, CatalogLauncher};
 use crate::taskbar::catalog::launch_launcher;
 use crate::taskbar::icons::ComGuard;
@@ -23,7 +24,7 @@ use crate::taskbar::shortcut::{
 };
 use plan::bound_reason;
 
-pub use plan::{GOOGLE_SEARCH_TEMPLATE, action_capability, plan_action};
+pub use plan::{GOOGLE_SEARCH_TEMPLATE, action_capability, plan_action, plan_action_with_mode};
 
 /// Most Execute commands queued behind the one being processed.
 pub const MAX_PENDING_ACTION_COMMANDS: usize = 16;
@@ -76,10 +77,23 @@ pub struct SearchActionRequest {
 pub enum ActionResult {
     /// The action ran through the backend.
     Done,
+    /// A confirmed uninstall was handed to the uninstaller or Apps settings.
+    DoneUninstall(UninstallVia),
     /// The action cannot run; the string is the human-readable reason.
     Unavailable(String),
     /// The backend refused or failed the execution; the string is the detail.
     Failed(String),
+}
+
+/// Which route a confirmed uninstall took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UninstallVia {
+    /// Opened the app's registered classic Win32 uninstaller.
+    Direct,
+    /// Started Windows Installer removal for an installed product.
+    Msi,
+    /// Opened Windows Apps settings for the user to finish there.
+    AppsSettings,
 }
 
 /// Commands accepted by the action worker.
@@ -87,8 +101,8 @@ pub enum ActionResult {
 pub enum SearchActionCommand {
     /// Plan and execute one request.
     Execute(SearchActionRequest),
-    /// Apply the persisted uninstall mode; the worker handling lands in R6.
-    SetUninstallMode(crate::search::UninstallMode),
+    /// Apply the persisted uninstall mode to later requests.
+    SetUninstallMode(UninstallMode),
     /// Stop the worker cleanly.
     Shutdown,
 }
@@ -135,27 +149,55 @@ pub enum PlannedAction {
         /// Validated executable-like target.
         program: PathBuf,
     },
-    /// Run one conservatively matched registered uninstaller. Callers must
-    /// still arm the two-step confirmation before sending the request.
-    Uninstall {
-        /// Validated uninstaller executable.
+    /// Run one confirmed uninstall plan.
+    Uninstall(UninstallPlan),
+}
+
+/// A validated uninstall plan for one confirmed app action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UninstallPlan {
+    /// Run a registered classic Win32 uninstaller with verbatim arguments.
+    Direct {
+        /// Validated absolute uninstaller executable.
         program: PathBuf,
-        /// Bounded registry arguments.
+        /// Verbatim bounded arguments from `UninstallString`.
         arguments: String,
         /// Registry key the match came from, for diagnostics.
         registry_key: String,
     },
+    /// Run Windows Installer removal for one installed product code.
+    Msi {
+        /// Validated braced product GUID.
+        product_code: String,
+        /// Registry key the match came from, for diagnostics.
+        registry_key: String,
+    },
+    /// Open Windows Apps settings so the user can finish there.
+    OpenSettings {
+        /// Fixed Settings URI.
+        uri: String,
+    },
 }
 
-/// Whether an action is currently possible and whether it needs confirmation.
+impl UninstallPlan {
+    /// The user-visible route this plan takes.
+    #[must_use]
+    pub const fn via(&self) -> UninstallVia {
+        match self {
+            Self::Direct { .. } => UninstallVia::Direct,
+            Self::Msi { .. } => UninstallVia::Msi,
+            Self::OpenSettings { .. } => UninstallVia::AppsSettings,
+        }
+    }
+}
+
+/// Whether an action is currently possible and its reason when it is not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionCapability {
     /// Whether the action can run now.
     pub enabled: bool,
     /// Honest reason when disabled.
     pub reason: Option<String>,
-    /// Whether the action requires a two-press confirm in the action pane.
-    pub two_step: bool,
 }
 
 /// One read-only uninstall registry entry.
@@ -167,10 +209,24 @@ pub struct UninstallEntry {
     pub display_name: String,
     /// `InstallLocation` value, when present.
     pub install_location: Option<String>,
-    /// `UninstallString` value, when present.
+    /// `UninstallString` value, when present; never the quiet variant.
     pub uninstall_string: Option<String>,
     /// `DisplayIcon` value, when present.
     pub display_icon: Option<String>,
+    /// `SystemComponent` value is non-zero.
+    pub system_component: bool,
+    /// `ParentKeyName` value, when present and non-empty.
+    pub parent_key_name: Option<String>,
+    /// `NoRemove` value is non-zero.
+    pub no_remove: bool,
+    /// `ReleaseType` value, when present.
+    pub release_type: Option<String>,
+    /// `ParentDisplayName` value, when present and non-empty.
+    pub parent_display_name: Option<String>,
+    /// `WindowsInstaller` value is non-zero.
+    pub windows_installer: bool,
+    /// `ProductCode` value, when present.
+    pub product_code: Option<String>,
 }
 
 /// Seam for filesystem checks, shortcut resolution, registry reads and launch.
@@ -184,6 +240,13 @@ pub trait ActionBackend: Send {
     fn resolve_shortcut_target(&self, path: &Path) -> Option<PathBuf>;
     /// Read uninstall registry entries; tests supply fixtures instead.
     fn uninstall_entries(&self) -> Vec<UninstallEntry>;
+    /// Whether a braced MSI product code is installed at the default state.
+    ///
+    /// Defaults to `false` so a backend without MSI support falls back to
+    /// Apps settings honestly.
+    fn msi_product_installed(&self, _product_code: &str) -> bool {
+        false
+    }
     /// Execute one already validated plan.
     ///
     /// # Errors
@@ -218,6 +281,10 @@ impl ActionBackend for SystemActionBackend {
         uninstall::read_uninstall_entries()
     }
 
+    fn msi_product_installed(&self, product_code: &str) -> bool {
+        uninstall::msi_product_installed(product_code)
+    }
+
     fn execute(&mut self, plan: &PlannedAction) -> Result<(), String> {
         let _com = ComGuard::new();
         match plan {
@@ -226,9 +293,16 @@ impl ActionBackend for SystemActionBackend {
             PlannedAction::OpenUrl { url } => open_path(Path::new(url)),
             PlannedAction::Reveal { path } => reveal_path(path),
             PlannedAction::RunAsAdmin { program } => run_as_admin(program),
-            PlannedAction::Uninstall {
-                program, arguments, ..
-            } => open_with_arguments(program, arguments),
+            PlannedAction::Uninstall(plan) => match plan {
+                UninstallPlan::Direct {
+                    program, arguments, ..
+                } => open_with_arguments(program, arguments),
+                UninstallPlan::Msi { product_code, .. } => {
+                    let program = uninstall::msi_installer_program()?;
+                    open_with_arguments(&program, &plan::msi_uninstall_arguments(product_code))
+                }
+                UninstallPlan::OpenSettings { uri } => open_path(Path::new(uri)),
+            },
         }
     }
 }
@@ -299,17 +373,17 @@ fn run_worker(
     mut backend: Box<dyn ActionBackend>,
 ) {
     let mut last_id: Option<ActionId> = None;
+    let mut uninstall_mode = UninstallMode::Direct;
     while let Ok(command) = commands.recv() {
         match command {
             SearchActionCommand::Execute(request) => {
-                let event = process_request(&mut last_id, backend.as_mut(), request);
+                let event =
+                    process_request(&mut last_id, backend.as_mut(), uninstall_mode, request);
                 if events.send(event).is_err() {
                     break;
                 }
             }
-            // Stub for R6: the action worker keeps its current mode until it
-            // consumes the persisted uninstall preference.
-            SearchActionCommand::SetUninstallMode(_mode) => {}
+            SearchActionCommand::SetUninstallMode(mode) => uninstall_mode = mode,
             SearchActionCommand::Shutdown => break,
         }
     }
@@ -319,6 +393,7 @@ fn run_worker(
 fn process_request(
     last_id: &mut Option<ActionId>,
     backend: &mut dyn ActionBackend,
+    uninstall_mode: UninstallMode,
     request: SearchActionRequest,
 ) -> SearchActionEvent {
     let result = if request.id.0 == 0 {
@@ -327,9 +402,14 @@ fn process_request(
         ActionResult::Unavailable(String::from("The action request is stale"))
     } else {
         *last_id = Some(request.id);
-        match plan_action(&request.target, request.action, &*backend) {
+        match plan_action_with_mode(&request.target, request.action, &*backend, uninstall_mode) {
             Ok(plan) => match backend.execute(&plan) {
-                Ok(()) => ActionResult::Done,
+                Ok(()) => match &plan {
+                    PlannedAction::Uninstall(uninstall) => {
+                        ActionResult::DoneUninstall(uninstall.via())
+                    }
+                    _ => ActionResult::Done,
+                },
                 Err(detail) => ActionResult::Failed(bound_reason(detail)),
             },
             Err(result) => result,

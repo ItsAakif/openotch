@@ -442,7 +442,6 @@ fn pin_to_start_copy_path_and_non_service_targets_are_unavailable() {
     let pin_capability =
         action_capability(&exe_target(EXE_PATH), SearchAction::PinToStart, &backend);
     assert!(!pin_capability.enabled);
-    assert!(!pin_capability.two_step);
     assert_eq!(pin_capability.reason.as_deref(), Some(pin_reason.as_str()));
     let copy_reason = unavailable_reason(plan_action(
         &file_target(FILE_PATH),
@@ -474,4 +473,67 @@ fn pin_to_start_copy_path_and_non_service_targets_are_unavailable() {
     );
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
+}
+
+#[test]
+fn msi_product_code_validation_and_fixed_msiexec_arguments() {
+    use super::plan::{msi_uninstall_arguments, normalize_product_code};
+
+    let valid = "{01234567-89ab-cdef-0123-456789abcdef}";
+    assert_eq!(
+        normalize_product_code(valid).as_deref(),
+        Some("{01234567-89AB-CDEF-0123-456789ABCDEF}")
+    );
+    assert_eq!(
+        normalize_product_code("  {01234567-89AB-CDEF-0123-456789ABCDEF}  ").as_deref(),
+        Some("{01234567-89AB-CDEF-0123-456789ABCDEF}")
+    );
+    for invalid in [
+        "",
+        "01234567-89AB-CDEF-0123-456789ABCDEF",
+        "{01234567-89AB-CDEF-0123-456789ABCDE}",
+        "{01234567-89AB-CDEF-0123-456789ABCDEFG}",
+        "{01234567_89AB-CDEF-0123-456789ABCDEF}",
+        "{01234567-89AB-CDEF-0123-456789ABCDEF}}",
+        "{0123456789AB-CDEF-0123-456789ABCDEF}",
+    ] {
+        assert_eq!(normalize_product_code(invalid), None, "{invalid:?}");
+    }
+    assert_eq!(
+        msi_uninstall_arguments("{01234567-89AB-CDEF-0123-456789ABCDEF}"),
+        "/x {01234567-89AB-CDEF-0123-456789ABCDEF}"
+    );
+    assert!(
+        !msi_uninstall_arguments("{01234567-89AB-CDEF-0123-456789ABCDEF}").contains("/q"),
+        "MSI removal never adds a quiet flag"
+    );
+}
+
+#[test]
+fn action_backend_defaults_msi_state_to_not_installed() {
+    struct MinimalBackend;
+
+    impl ActionBackend for MinimalBackend {
+        fn path_exists(&self, _path: &std::path::Path) -> bool {
+            false
+        }
+
+        fn resolve_shortcut_target(&self, _path: &std::path::Path) -> Option<PathBuf> {
+            None
+        }
+
+        fn uninstall_entries(&self) -> Vec<UninstallEntry> {
+            Vec::new()
+        }
+
+        fn execute(&mut self, _plan: &PlannedAction) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let backend = MinimalBackend;
+    assert!(
+        !backend.msi_product_installed("{01234567-89AB-CDEF-0123-456789ABCDEF}"),
+        "a fake without MSI support never reports a product installed"
+    );
 }

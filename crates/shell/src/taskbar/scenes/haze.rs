@@ -72,6 +72,11 @@ pub(super) fn search_actions(state: &mut BarState) {
     islands_scene(state, IslandsScene::SearchActions, Theme::Haze);
 }
 
+/// Start search with the uninstall confirmation dialog open.
+pub(super) fn search_confirm(state: &mut BarState) {
+    islands_scene(state, IslandsScene::SearchConfirm, Theme::Haze);
+}
+
 /// Start search with the worker unavailable and no fallback hits.
 pub(super) fn search_unavailable(state: &mut BarState) {
     islands_scene(state, IslandsScene::SearchUnavailable, Theme::Haze);

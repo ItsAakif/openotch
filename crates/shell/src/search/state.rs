@@ -1,8 +1,8 @@
 //! Pure search UI state machine shared by Start search and HyperSearch.
 //!
 //! `step` owns query request ids, the late-snapshot guard, selection retention
-//! by hit id, pane focus, action availability, two-step uninstall arming and
-//! typed effects. It performs no I/O and never sends a channel message.
+//! by hit id, pane focus, action availability, the uninstall confirmation
+//! dialog and typed effects. It performs no I/O and never sends a message.
 
 use openotch_platform::search::{
     ActionEntry, ActionId, ActionResult, ActionTarget, AppId, DEFAULT_FILE_LIMIT, HitId, QueryId,
@@ -56,14 +56,47 @@ pub enum SearchPane {
     Actions,
 }
 
-/// An action that is either armed for a two-press confirm or sent to the worker.
+/// Which confirmation dialog button owns focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConfirmButton {
+    /// Safe default: closes the popup without doing anything.
+    #[default]
+    No,
+    /// Confirms the uninstall action.
+    Yes,
+}
+
+impl ConfirmButton {
+    /// Move focus between the two buttons, clamped at the ends.
+    #[must_use]
+    pub const fn moved(self, delta: isize) -> Self {
+        match (self, delta) {
+            (Self::No, delta) if delta > 0 => Self::Yes,
+            (Self::Yes, delta) if delta < 0 => Self::No,
+            (current, _) => current,
+        }
+    }
+}
+
+/// An open "Uninstall <name>?" confirmation dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmUninstall {
+    /// Hit the dialog belongs to.
+    pub hit_id: HitId,
+    /// App display name shown in the title and notices.
+    pub name: String,
+    /// Focused button; No starts focused.
+    pub focus: ConfirmButton,
+}
+
+/// An action sent to the worker and awaiting completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingAction {
     /// Hit the action belongs to.
     pub hit_id: HitId,
     /// Action kind awaiting completion.
     pub action: SearchActionKind,
-    /// Worker action id; zero means the Uninstall row is armed but not sent.
+    /// Monotonic worker action id.
     pub id: ActionId,
 }
 
@@ -82,8 +115,10 @@ pub struct SearchUiState {
     pub pane: SearchPane,
     /// Focused action row while the action pane owns focus.
     pub action_focus: Option<SearchActionKind>,
-    /// Armed or in-flight action, if any.
+    /// In-flight action, if any.
     pub pending_action: Option<PendingAction>,
+    /// Open uninstall confirmation dialog, if any.
+    pub confirm_uninstall: Option<ConfirmUninstall>,
     /// Last honest notice or action failure shown in the results surface.
     pub notice: Option<String>,
     /// Latest issued query request id.
@@ -112,6 +147,7 @@ impl Default for SearchUiState {
             pane: SearchPane::Results,
             action_focus: None,
             pending_action: None,
+            confirm_uninstall: None,
             notice: None,
             request_id: QueryId(0),
             last_revision: Revision(0),
@@ -145,6 +181,12 @@ pub enum SearchUiEvent {
     Reveal,
     /// Ctrl+Shift+Enter: run the selected target as administrator.
     RunAsAdmin,
+    /// Move confirmation dialog focus between No and Yes.
+    ConfirmMove(isize),
+    /// Cancel the confirmation dialog only; the surface stays open.
+    ConfirmCancel,
+    /// Confirm the uninstall shown in the dialog.
+    ConfirmYes,
     /// Select one hit by id (pointer hover/click).
     SelectHit(HitId),
     /// Click one action row.
@@ -366,6 +408,7 @@ impl SearchUiState {
         self.pane = SearchPane::Results;
         self.action_focus = None;
         self.pending_action = None;
+        self.confirm_uninstall = None;
         self.notice = None;
     }
 
@@ -378,6 +421,7 @@ impl SearchUiState {
         self.pane = SearchPane::Results;
         self.action_focus = None;
         self.pending_action = None;
+        self.confirm_uninstall = None;
         self.notice = None;
         self.last_revision = Revision(0);
     }
@@ -392,6 +436,7 @@ impl SearchUiState {
         self.pane = SearchPane::Results;
         self.action_focus = None;
         self.pending_action = None;
+        self.confirm_uninstall = None;
     }
 }
 
@@ -450,6 +495,23 @@ pub fn action_event(event: SearchActionEvent) -> SearchUiEvent {
 pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<SearchUiEffects>) {
     let mut next = state.clone();
     let mut effects = Vec::new();
+    if next.confirm_uninstall.is_some()
+        && matches!(
+            &event,
+            SearchUiEvent::EditQuery(_)
+                | SearchUiEvent::Move(_)
+                | SearchUiEvent::MoveAction(_)
+                | SearchUiEvent::TogglePane
+                | SearchUiEvent::SetPane(_)
+                | SearchUiEvent::Activate
+                | SearchUiEvent::Reveal
+                | SearchUiEvent::RunAsAdmin
+                | SearchUiEvent::SelectHit(_)
+                | SearchUiEvent::SelectAction(_)
+        )
+    {
+        return (state, effects);
+    }
     match event {
         SearchUiEvent::ResetForScope(scope) => {
             next.reset_for_scope(scope);
@@ -512,6 +574,13 @@ pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<S
                 effects.push(SearchUiEffects::Select(id));
             }
             next.snapshot = Some(snapshot);
+            let stale_confirm = next
+                .confirm_uninstall
+                .as_ref()
+                .is_some_and(|confirm| next.hit(&confirm.hit_id).is_none());
+            if stale_confirm {
+                next.confirm_uninstall = None;
+            }
             if next.pane == SearchPane::Actions {
                 let valid = next.selected_hit().and_then(|hit| {
                     next.action_focus.and_then(|focus| {
@@ -706,15 +775,52 @@ pub fn step(state: SearchUiState, event: SearchUiEvent) -> (SearchUiState, Vec<S
                 return (state, effects);
             }
         }
+        SearchUiEvent::ConfirmMove(delta) => {
+            if let Some(confirm) = next.confirm_uninstall.as_mut() {
+                confirm.focus = confirm.focus.moved(delta);
+            }
+        }
+        SearchUiEvent::ConfirmCancel => {
+            next.confirm_uninstall = None;
+        }
+        SearchUiEvent::ConfirmYes => {
+            let Some(confirm) = next.confirm_uninstall.take() else {
+                return (state, effects);
+            };
+            let Some(hit) = next.hit(&confirm.hit_id).cloned() else {
+                return (next, effects);
+            };
+            let already_pending = next.pending_action.as_ref().is_some_and(|pending| {
+                pending.hit_id == hit.id && pending.action == SearchActionKind::Uninstall
+            });
+            if already_pending {
+                return (next, effects);
+            }
+            if actions::action_available(&hit, SearchActionKind::Uninstall) {
+                send_worker_action(&mut next, &hit, SearchActionKind::Uninstall, &mut effects);
+            } else {
+                next.notice = Some(actions::action_reason(&hit, SearchActionKind::Uninstall));
+            }
+        }
         SearchUiEvent::ActionFinished { id, action, result } => {
-            let matches = next
+            let pending = next
                 .pending_action
                 .as_ref()
-                .is_some_and(|pending| pending.id == id && pending.action == action);
-            if matches {
+                .filter(|pending| pending.id == id && pending.action == action)
+                .cloned();
+            if let Some(pending) = pending {
                 next.pending_action = None;
                 match result {
                     ActionResult::Done => {}
+                    ActionResult::DoneUninstall(via) => {
+                        if action == SearchActionKind::Uninstall {
+                            let name = next
+                                .hit(&pending.hit_id)
+                                .map(super::confirm::app_display_name)
+                                .unwrap_or_else(|| String::from("the app"));
+                            next.notice = Some(super::confirm::uninstall_done_notice(via, &name));
+                        }
+                    }
                     ActionResult::Unavailable(reason) | ActionResult::Failed(reason) => {
                         next.notice = Some(reason);
                     }
@@ -770,26 +876,21 @@ fn run_action(
                 pinned,
             });
         }
-        SearchActionKind::Uninstall if actions::action_two_step(hit, action) => {
-            let armed = state.pending_action.as_ref().is_some_and(|pending| {
-                pending.hit_id == hit.id
-                    && pending.action == SearchActionKind::Uninstall
-                    && pending.id.0 == 0
+        SearchActionKind::Uninstall => {
+            let already_pending = state.pending_action.as_ref().is_some_and(|pending| {
+                pending.hit_id == hit.id && pending.action == SearchActionKind::Uninstall
             });
-            if !armed {
-                state.pending_action = Some(PendingAction {
-                    hit_id: hit.id.clone(),
-                    action,
-                    id: ActionId(0),
-                });
+            if already_pending {
                 return;
             }
-            send_worker_action(state, hit, action, effects);
+            state.notice = None;
+            state.confirm_uninstall = Some(ConfirmUninstall {
+                hit_id: hit.id.clone(),
+                name: super::confirm::app_display_name(hit),
+                focus: ConfirmButton::No,
+            });
         }
-        SearchActionKind::Open
-        | SearchActionKind::RunAsAdmin
-        | SearchActionKind::Reveal
-        | SearchActionKind::Uninstall => {
+        SearchActionKind::Open | SearchActionKind::RunAsAdmin | SearchActionKind::Reveal => {
             send_worker_action(state, hit, action, effects);
         }
     }
@@ -824,5 +925,7 @@ fn send_worker_action(
             action: worker,
         },
     });
-    effects.push(SearchUiEffects::CloseSurface);
+    if action != SearchActionKind::Uninstall {
+        effects.push(SearchUiEffects::CloseSurface);
+    }
 }

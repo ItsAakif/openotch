@@ -5,14 +5,17 @@ use std::sync::mpsc;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::search::{
-    AppId, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction, SearchActionCommand,
-    SearchActionKind, SearchCommand, SearchScope, SearchSnapshot, fixture_snapshot,
+    ActionResult, AppId, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction,
+    SearchActionCommand, SearchActionKind, SearchCommand, SearchScope, SearchSnapshot,
+    UninstallVia, fixture_snapshot,
 };
-use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 use openotch_ui::tokens;
 
 use super::overlay::*;
-use super::state::{SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState};
+use super::state::{
+    SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState, action_event,
+};
 use super::surface::{QueryIds, SearchSurface};
 use crate::Theme;
 use crate::taskbar::ShellAction;
@@ -1021,4 +1024,251 @@ fn app_hit_action_pane_uses_the_shared_app_icon() {
     assert!(SearchSurface::app_icon(&surface, &hit_id).is_some());
     let rt = runtime(surface);
     assert!(rt.find("search-action-header").is_some());
+}
+
+#[test]
+fn confirm_dialog_keeps_hypersearch_open_until_finished_and_uses_honest_notice() {
+    let ui = global_fixture("aurora");
+    let hit = ui.selected_hit().expect("selected app hit").clone();
+    let name = match &hit.target {
+        openotch_platform::search::ActionTarget::App { name, .. } => name.clone(),
+        other => panic!("expected app target, got {other:?}"),
+    };
+    let (action_tx, action_rx) = mpsc::sync_channel(4);
+    let (host_tx, host_rx) = mpsc::channel();
+    let mut surface = surface_with(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        HyperSearchChannels {
+            search_action_tx: Some(action_tx),
+            host_tx: Some(host_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    let confirm = surface
+        .search_ui()
+        .confirm_uninstall
+        .clone()
+        .expect("dialog");
+    assert_eq!(confirm.name, name);
+    assert_eq!(confirm.focus, super::state::ConfirmButton::No);
+    assert_eq!(
+        surface.search_ui().pending_action,
+        None,
+        "no two-press arming"
+    );
+    assert!(surface.machine.is_visible());
+    assert!(
+        action_rx.try_recv().is_err(),
+        "opening the dialog sends nothing"
+    );
+
+    let mut tx = Tx::default();
+    let key = |key: Key| KeyEvent {
+        key,
+        mods: Mods::default(),
+    };
+    assert!(hypersearch_key_preview(
+        &mut surface,
+        &key(Key::Text(String::from("x"))),
+        &mut tx
+    ));
+    assert!(surface.search_ui().confirm_uninstall.is_some());
+    assert!(hypersearch_key_preview(
+        &mut surface,
+        &key(Key::Escape),
+        &mut tx
+    ));
+    assert!(surface.search_ui().confirm_uninstall.is_none());
+    assert!(
+        !surface.machine.is_closed(),
+        "Escape cancels the popup only, keeping HyperSearch open"
+    );
+
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    assert!(hypersearch_key_preview(
+        &mut surface,
+        &key(Key::Right),
+        &mut tx
+    ));
+    assert_eq!(
+        surface
+            .search_ui()
+            .confirm_uninstall
+            .as_ref()
+            .map(|c| c.focus),
+        Some(super::state::ConfirmButton::Yes)
+    );
+    assert!(hypersearch_key_preview(
+        &mut surface,
+        &key(Key::Enter),
+        &mut tx
+    ));
+    let request = match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => request,
+        other => panic!("expected Execute, got {other:?}"),
+    };
+    assert_eq!(request.action, SearchAction::Uninstall);
+    assert_eq!(request.id.0, 1);
+    assert!(surface.search_ui().confirm_uninstall.is_none());
+    assert!(surface.search_ui().pending_action.is_some());
+    assert!(
+        surface.machine.is_visible(),
+        "overlay stays open while running"
+    );
+    assert!(host_rx.try_recv().is_err(), "no Hide or HandOff while open");
+    let _ = hypersearch_key_preview(&mut surface, &key(Key::Enter), &mut tx);
+    assert!(action_rx.try_recv().is_err(), "Yes sends only once");
+
+    surface.apply_surface_event(action_event(
+        openotch_platform::search::SearchActionEvent::Finished {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            result: ActionResult::DoneUninstall(UninstallVia::Direct),
+        },
+    ));
+    assert!(surface.search_ui().pending_action.is_none());
+    assert!(
+        surface.machine.is_visible(),
+        "overlay stays open after finish"
+    );
+    let direct_notice = format!("Opened the uninstaller for {name}. Finish in its window.");
+    assert_eq!(
+        surface.search_ui().notice.as_deref(),
+        Some(direct_notice.as_str())
+    );
+    assert!(
+        host_rx.try_recv().is_err(),
+        "the finished notice never hides"
+    );
+
+    // Apps settings route uses the exact second sentence.
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    surface.apply_surface_event(SearchUiEvent::ConfirmMove(1));
+    surface.apply_surface_event(SearchUiEvent::ConfirmYes);
+    let request = match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => request,
+        other => panic!("expected Execute, got {other:?}"),
+    };
+    surface.apply_surface_event(action_event(
+        openotch_platform::search::SearchActionEvent::Finished {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            result: ActionResult::DoneUninstall(UninstallVia::AppsSettings),
+        },
+    ));
+    let settings_notice = format!("Opened Apps settings. Finish uninstalling {name} there.");
+    assert_eq!(
+        surface.search_ui().notice.as_deref(),
+        Some(settings_notice.as_str())
+    );
+    assert!(surface.machine.is_visible());
+}
+
+#[test]
+fn confirm_failure_keeps_hypersearch_open_with_reason() {
+    let ui = global_fixture("aurora");
+    let (action_tx, action_rx) = mpsc::sync_channel(2);
+    let mut surface = surface_with(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        HyperSearchChannels {
+            search_action_tx: Some(action_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    surface.apply_surface_event(SearchUiEvent::ConfirmYes);
+    let request = match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => request,
+        other => panic!("expected Execute, got {other:?}"),
+    };
+    surface.apply_surface_event(action_event(
+        openotch_platform::search::SearchActionEvent::Finished {
+            id: request.id,
+            action: SearchAction::Uninstall,
+            result: ActionResult::Failed(String::from("The uninstaller could not start")),
+        },
+    ));
+    assert!(surface.search_ui().pending_action.is_none());
+    assert!(
+        surface.machine.is_visible(),
+        "failure keeps the overlay open"
+    );
+    assert!(surface.search_ui().snapshot.is_some());
+    assert_eq!(
+        surface.search_ui().notice.as_deref(),
+        Some("The uninstaller could not start")
+    );
+}
+
+#[test]
+fn confirm_scenes_register_for_each_theme_and_render_modal_no_default() {
+    let names: Vec<&str> = HYPERSEARCH_SCENES.iter().map(|(name, _)| *name).collect();
+    for expected in [
+        "hypersearch-app-actions",
+        "hypersearch-confirm",
+        "hypersearch-material-confirm",
+        "hypersearch-haze-confirm",
+        "hypersearch-nothing-confirm",
+    ] {
+        assert!(names.contains(&expected), "missing scene {expected}");
+    }
+    for (name, build) in HYPERSEARCH_SCENES {
+        if !name.ends_with("-confirm") {
+            continue;
+        }
+        let mut surface = HyperSearchSurface::default();
+        build(&mut surface);
+        assert!(
+            surface.search_ui().confirm_uninstall.is_some(),
+            "{name} opens the confirm dialog"
+        );
+        assert!(surface.machine.is_visible());
+        let rt = runtime(surface);
+        let popup = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("uninstall-confirm-popup"))
+            .unwrap_or_else(|| panic!("{name} dialog"));
+        assert_eq!(popup.role, "dialog");
+        assert!(
+            popup
+                .label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Uninstall ") && label.ends_with('?')),
+            "{name} title"
+        );
+        let no = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("uninstall-confirm-no"))
+            .expect("No button");
+        assert!(no.focused, "{name} focuses No");
+        let yes = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("uninstall-confirm-yes"))
+            .expect("Yes button");
+        assert_ne!(yes.fill, no.fill, "{name} emphasises Yes");
+        let field = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("hypersearch-input"))
+            .expect("overlay field");
+        assert!(field.inert, "{name} background field is inert");
+    }
+    let mut surface = HyperSearchSurface::default();
+    for (name, build) in HYPERSEARCH_SCENES {
+        if *name == "hypersearch-app-actions" {
+            build(&mut surface);
+        }
+    }
+    let rt = runtime(surface);
+    let uninstall = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("search-action-uninstall"))
+        .expect("Uninstall row");
+    assert!(uninstall.focusable, "Uninstall is enabled for the app hit");
+    assert_eq!(uninstall.label.as_deref(), Some("Uninstall"));
 }

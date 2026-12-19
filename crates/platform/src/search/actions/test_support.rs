@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -29,6 +30,10 @@ pub(super) struct FakeState {
     existing: Mutex<BTreeSet<String>>,
     shortcuts: Mutex<BTreeMap<String, PathBuf>>,
     entries: Mutex<Vec<UninstallEntry>>,
+    installed_msi: Mutex<BTreeSet<String>>,
+    msi_queries: Mutex<Vec<String>>,
+    entry_reads: AtomicUsize,
+    shortcut_reads: AtomicUsize,
     executed: Mutex<Vec<PlannedAction>>,
     failure: Mutex<Option<String>>,
     blocker: Mutex<Option<Blocker>>,
@@ -40,6 +45,10 @@ impl FakeState {
             existing: Mutex::new(BTreeSet::new()),
             shortcuts: Mutex::new(BTreeMap::new()),
             entries: Mutex::new(Vec::new()),
+            installed_msi: Mutex::new(BTreeSet::new()),
+            msi_queries: Mutex::new(Vec::new()),
+            entry_reads: AtomicUsize::new(0),
+            shortcut_reads: AtomicUsize::new(0),
             executed: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             blocker: Mutex::new(None),
@@ -63,6 +72,28 @@ impl FakeState {
 
     pub(super) fn set_entries(&self, entries: Vec<UninstallEntry>) {
         *self.entries.lock().expect("fake entries lock") = entries;
+    }
+
+    pub(super) fn set_msi_installed(&self, product_code: &str) {
+        self.installed_msi
+            .lock()
+            .expect("fake msi lock")
+            .insert(product_code.to_ascii_uppercase());
+    }
+
+    pub(super) fn msi_queries(&self) -> Vec<String> {
+        self.msi_queries
+            .lock()
+            .expect("fake msi queries lock")
+            .clone()
+    }
+
+    pub(super) fn entry_reads(&self) -> usize {
+        self.entry_reads.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn shortcut_reads(&self) -> usize {
+        self.shortcut_reads.load(Ordering::SeqCst)
     }
 
     pub(super) fn set_failure(&self, detail: &str) {
@@ -103,6 +134,7 @@ impl ActionBackend for FakeBackend {
     }
 
     fn resolve_shortcut_target(&self, path: &Path) -> Option<PathBuf> {
+        self.state.shortcut_reads.fetch_add(1, Ordering::SeqCst);
         self.state
             .shortcuts
             .lock()
@@ -112,11 +144,26 @@ impl ActionBackend for FakeBackend {
     }
 
     fn uninstall_entries(&self) -> Vec<UninstallEntry> {
+        self.state.entry_reads.fetch_add(1, Ordering::SeqCst);
         self.state
             .entries
             .lock()
             .expect("fake entries lock")
             .clone()
+    }
+
+    fn msi_product_installed(&self, product_code: &str) -> bool {
+        let code = product_code.to_ascii_uppercase();
+        self.state
+            .msi_queries
+            .lock()
+            .expect("fake msi queries lock")
+            .push(code.clone());
+        self.state
+            .installed_msi
+            .lock()
+            .expect("fake msi lock")
+            .contains(&code)
     }
 
     fn execute(&mut self, plan: &PlannedAction) -> Result<(), String> {
@@ -149,6 +196,28 @@ pub(super) fn fake() -> (Arc<FakeState>, FakeBackend) {
         state: Arc::clone(&state),
     };
     (state, backend)
+}
+
+pub(super) fn fixture_entry(
+    registry_key: &str,
+    install_location: Option<&str>,
+    uninstall_string: Option<&str>,
+    display_icon: Option<&str>,
+) -> UninstallEntry {
+    UninstallEntry {
+        registry_key: String::from(registry_key),
+        display_name: String::from("Fixture App"),
+        install_location: install_location.map(str::to_owned),
+        uninstall_string: uninstall_string.map(str::to_owned),
+        display_icon: display_icon.map(str::to_owned),
+        system_component: false,
+        parent_key_name: None,
+        no_remove: false,
+        release_type: None,
+        parent_display_name: None,
+        windows_installer: false,
+        product_code: None,
+    }
 }
 
 pub(super) fn app_target(launcher: CatalogLauncher) -> ActionTarget {

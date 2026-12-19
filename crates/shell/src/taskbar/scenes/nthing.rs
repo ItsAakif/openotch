@@ -29,6 +29,7 @@ pub(super) enum NthingScene {
     Search,
     SearchEmpty,
     SearchActions,
+    SearchConfirm,
     SearchUnavailable,
     SearchIcon,
     SearchHidden,
@@ -163,6 +164,14 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.search.pane = crate::search::SearchPane::Actions;
             state.search.action_focus = Some(openotch_platform::search::SearchActionKind::Open);
             state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+        }
+        NthingScene::SearchConfirm => {
+            state.catalog = BarCatalog::fixture();
+            super::seed_search(state, "aurora");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, anchor(layout.start));
+            state.apply_search_event(crate::search::SearchUiEvent::SelectAction(
+                openotch_platform::search::SearchActionKind::Uninstall,
+            ));
         }
         NthingScene::SearchUnavailable => {
             super::seed_search_unavailable(state, "note", "The search worker could not start");

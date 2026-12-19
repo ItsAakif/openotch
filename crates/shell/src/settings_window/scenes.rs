@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{
-    FixedDrive, FolderPick, IndexPhase, IndexStatus, SearchSettings, fixture_drive,
+    FixedDrive, FolderPick, IndexPhase, IndexStatus, SearchSettings, UninstallMode, fixture_drive,
 };
 use openotch_ui::rune::TextEdit;
 
@@ -121,6 +121,10 @@ pub const SCENES: &[Scene] = &[
     ("settings-search-conflict", |state| {
         state.page = Page::Search;
         state.hotkey_status = HotkeyRegistration::Conflict;
+    }),
+    ("settings-search-uninstall-settings", |state| {
+        state.page = Page::Search;
+        state.search_settings.uninstall_mode = UninstallMode::WindowsSettings;
     }),
     ("settings-search-index", search_index_base),
     ("settings-search-index-drives", search_index_drives_on),

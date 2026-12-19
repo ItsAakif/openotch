@@ -183,6 +183,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-search-actions", |state| {
                 islands_scene(state, IslandsScene::SearchActions, Theme::Ios)
             }),
+            ("taskbar-islands-search-confirm", |state| {
+                islands_scene(state, IslandsScene::SearchConfirm, Theme::Ios)
+            }),
             ("taskbar-islands-search-unavailable", |state| {
                 islands_scene(state, IslandsScene::SearchUnavailable, Theme::Ios)
             }),
@@ -311,6 +314,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 material::search_actions,
             ),
             (
+                "taskbar-material-islands-search-confirm",
+                material::search_confirm,
+            ),
+            (
                 "taskbar-material-islands-search-unavailable",
                 material::search_unavailable,
             ),
@@ -375,6 +382,7 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-haze-islands-search", haze::search),
             ("taskbar-haze-islands-search-empty", haze::search_empty),
             ("taskbar-haze-islands-search-actions", haze::search_actions),
+            ("taskbar-haze-islands-search-confirm", haze::search_confirm),
             (
                 "taskbar-haze-islands-search-unavailable",
                 haze::search_unavailable,
@@ -465,6 +473,9 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-search-actions", |state| {
                 nthing_scene(state, NthingScene::SearchActions)
             }),
+            ("taskbar-nothing-search-confirm", |state| {
+                nthing_scene(state, NthingScene::SearchConfirm)
+            }),
             ("taskbar-nothing-search-unavailable", |state| {
                 nthing_scene(state, NthingScene::SearchUnavailable)
             }),
@@ -550,6 +561,7 @@ enum IslandsScene {
     Search,
     SearchEmpty,
     SearchActions,
+    SearchConfirm,
     SearchUnavailable,
     SearchIcon,
     SearchHidden,
@@ -677,6 +689,14 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.search.pane = crate::search::SearchPane::Actions;
             state.search.action_focus = Some(openotch_platform::search::SearchActionKind::Open);
             state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+        }
+        IslandsScene::SearchConfirm => {
+            state.catalog = BarCatalog::fixture();
+            seed_search(state, "aurora");
+            state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+            state.apply_search_event(crate::search::SearchUiEvent::SelectAction(
+                openotch_platform::search::SearchActionKind::Uninstall,
+            ));
         }
         IslandsScene::SearchUnavailable => {
             seed_search_unavailable(state, "note", "The search worker could not start");
@@ -1243,6 +1263,7 @@ mod tests {
             "taskbar-material-islands-start-account",
             "taskbar-material-islands-search-empty",
             "taskbar-material-islands-search-actions",
+            "taskbar-material-islands-search-confirm",
             "taskbar-material-islands-search-unavailable",
             "taskbar-material-islands-power-menu",
             "taskbar-material-islands-control-media",
@@ -1260,8 +1281,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            92,
-            "the island spec adds the search icon/hidden and Haze hidden scenes"
+            95,
+            "the island spec adds the search icon/hidden and uninstall confirm scenes"
         );
     }
 
@@ -1424,6 +1445,15 @@ mod tests {
         assert_eq!(actions.search.pane, crate::search::SearchPane::Actions);
         assert!(actions.search.hit_count() > 0);
         assert!(actions.search.selected_hit().is_some());
+        let confirm = build("taskbar-islands-search-confirm");
+        assert_eq!(confirm.search.pane, crate::search::SearchPane::Results);
+        assert!(confirm.search.snapshot.is_some());
+        assert_eq!(
+            confirm.search.confirm_uninstall.as_ref().map(|c| c.focus),
+            Some(crate::search::ConfirmButton::No),
+            "the confirm scene opens the dialog with No focused"
+        );
+        assert!(confirm.search.selected_hit().is_some());
         let unavailable = build("taskbar-islands-search-unavailable");
         assert!(unavailable.search.phase.is_unavailable());
         assert!(unavailable.search.snapshot.is_none());
@@ -1702,6 +1732,7 @@ mod tests {
                 "taskbar-nothing-search",
                 "taskbar-nothing-search-empty",
                 "taskbar-nothing-search-actions",
+                "taskbar-nothing-search-confirm",
                 "taskbar-nothing-search-unavailable",
                 "taskbar-nothing-search-icon",
                 "taskbar-nothing-search-hidden",
@@ -1816,6 +1847,11 @@ mod tests {
         let actions = build("taskbar-nothing-search-actions");
         assert_eq!(actions.search.pane, crate::search::SearchPane::Actions);
         assert!(actions.search.hit_count() > 0);
+        let confirm = build("taskbar-nothing-search-confirm");
+        assert!(
+            confirm.search.confirm_uninstall.is_some(),
+            "the Nothing confirm scene opens the dialog"
+        );
         let unavailable = build("taskbar-nothing-search-unavailable");
         assert!(unavailable.search.phase.is_unavailable());
         let power = build("taskbar-nothing-power-menu");

@@ -181,6 +181,182 @@ fn escape_closes_a_standalone_menu_and_releases_once() {
     assert!(focus_rx.try_recv().is_err());
 }
 
+fn state_with_confirm() -> BarState {
+    use openotch_platform::search::{
+        FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionKind, SearchScope, fixture_snapshot,
+    };
+
+    let mut state = open_start(ios_state());
+    state.set_search_text("aurora");
+    let snapshot = fixture_snapshot(SearchScope::Start, "aurora", SEARCH_NOW);
+    state.search = crate::search::SearchUiState::fixture("aurora", snapshot);
+    state.apply_search_event(crate::search::SearchUiEvent::SelectAction(
+        SearchActionKind::Uninstall,
+    ));
+    assert!(state.search.confirm_uninstall.is_some());
+    state
+}
+
+#[test]
+fn confirm_dialog_consumes_every_root_preview_key() {
+    let mut state = state_with_confirm();
+    let mut tx = Tx::default();
+    let query_before = state.search.query.clone();
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Text(String::from("x"))),
+        &mut tx
+    ));
+    assert_eq!(state.search.query, query_before);
+    assert!(state.search.confirm_uninstall.is_some());
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Left),
+        &mut tx
+    ));
+    assert_eq!(
+        state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::No)
+    );
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Right),
+        &mut tx
+    ));
+    assert_eq!(
+        state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::Yes)
+    );
+    let shift_tab = KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    assert!(super::key_preview(&mut state, &shift_tab, &mut tx));
+    assert_eq!(
+        state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::No)
+    );
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Down),
+        &mut tx
+    ));
+    assert_eq!(
+        state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::No)
+    );
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Enter),
+        &mut tx
+    ));
+    assert!(
+        state.search.confirm_uninstall.is_none(),
+        "Enter on the default No cancels"
+    );
+    assert!(state.flyout.is_open(), "cancel keeps the surface open");
+    assert!(state.search.snapshot.is_some());
+
+    let mut state = state_with_confirm();
+    let (action_tx, action_rx) = mpsc::sync_channel(2);
+    state.search_action_tx = Some(action_tx);
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Tab),
+        &mut tx
+    ));
+    assert_eq!(
+        state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::Yes)
+    );
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Enter),
+        &mut tx
+    ));
+    assert!(state.search.confirm_uninstall.is_none());
+    assert!(
+        state.search.pending_action.is_some(),
+        "Enter on Yes sends the action"
+    );
+    match action_rx.try_recv() {
+        Ok(openotch_platform::search::SearchActionCommand::Execute(request)) => {
+            assert_eq!(
+                request.action,
+                openotch_platform::search::SearchAction::Uninstall
+            );
+        }
+        other => panic!("expected one uninstall request, got {other:?}"),
+    }
+
+    let mut state = state_with_confirm();
+    assert!(super::key_preview(
+        &mut state,
+        &key_event(Key::Escape),
+        &mut tx
+    ));
+    assert!(state.search.confirm_uninstall.is_none());
+    assert!(
+        state.flyout.is_open(),
+        "Escape cancels the popup only, leaving the surface open"
+    );
+}
+
+#[test]
+fn confirm_dialog_blocks_typing_and_cancels_on_escape_and_outside_click_in_runtime() {
+    let mut rt = runtime_sized(state_with_confirm());
+    let no = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("uninstall-confirm-no"))
+        .expect("confirm No button");
+    assert!(no.focused, "the default No owns Rune focus");
+    let query_before = rt.state.search.query.clone();
+    let text_before = rt.state.search_text.clone();
+    send_key(&mut rt, Key::Text(String::from("z")));
+    assert_eq!(rt.state.search.query, query_before);
+    assert_eq!(rt.state.search_text, text_before);
+    assert!(rt.state.search.confirm_uninstall.is_some());
+    send_key(&mut rt, Key::Right);
+    assert_eq!(
+        rt.state.search.confirm_uninstall.as_ref().map(|c| c.focus),
+        Some(crate::search::ConfirmButton::Yes)
+    );
+    send_key(&mut rt, Key::Escape);
+    assert!(rt.state.search.confirm_uninstall.is_none());
+    assert!(rt.state.flyout.is_open());
+
+    let mut rt = runtime_sized(state_with_confirm());
+    let (x, y) = rt.find("uninstall-confirm-no").expect("confirm No");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.search.confirm_uninstall.is_none());
+    assert!(rt.state.flyout.is_open());
+
+    let mut rt = runtime_sized(state_with_confirm());
+    let panel = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("island-panel-start"))
+        .expect("Start panel shell");
+    rt.pointer_down(panel.rect[0] + 6.0, panel.rect[1] + 6.0);
+    rt.pointer_up(panel.rect[0] + 6.0, panel.rect[1] + 6.0);
+    rt.frame(0.0);
+    assert!(
+        rt.state.search.confirm_uninstall.is_none(),
+        "clicking outside the dialog inside the panel cancels it"
+    );
+    assert!(rt.state.flyout.is_open());
+    assert_eq!(
+        rt.state.search_text, rt.state.search.query,
+        "the cancelling click never activates behind the dialog"
+    );
+}
+
 #[test]
 fn non_escape_keys_are_left_for_focused_fields_and_controls() {
     let mut state = open_start(ios_state());

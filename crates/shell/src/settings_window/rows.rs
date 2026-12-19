@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use openotch_platform::hotkey::HotkeyRegistration;
-use openotch_platform::search::SearchEngine;
+use openotch_platform::search::{SearchEngine, UninstallMode};
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
@@ -1161,6 +1161,39 @@ pub(super) fn search_engine_row(state: &SettingsWindowState) -> El {
                     SearchEngine::Windows
                 } else {
                     SearchEngine::HyperSearch
+                });
+            },
+        ),
+    )
+}
+
+/// How confirmed uninstall actions run: directly or through Apps settings.
+pub(super) fn search_uninstall_mode_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "uninstall-mode",
+        "Uninstall mode",
+        "Direct opens the app's uninstaller or MSI removal; Windows Settings opens Apps settings",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "search-uninstall-direct",
+                    label: "Direct",
+                    selected: state.search_settings.uninstall_mode == UninstallMode::Direct,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "search-uninstall-windows-settings",
+                    label: "Windows Settings",
+                    selected: state.search_settings.uninstall_mode
+                        == UninstallMode::WindowsSettings,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_search_uninstall_mode(if index == 0 {
+                    UninstallMode::Direct
+                } else {
+                    UninstallMode::WindowsSettings
                 });
             },
         ),

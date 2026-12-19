@@ -198,6 +198,21 @@ impl Default for SearchHost {
     }
 }
 
+/// Deliver the persisted uninstall mode to a freshly started action worker.
+///
+/// `SearchActionService` starts in Direct; without this handshake a persisted
+/// Windows Settings mode would only reach the worker after a settings change.
+pub(crate) fn send_initial_uninstall_mode(
+    action_tx: Option<&SyncSender<SearchActionCommand>>,
+    settings: &SearchSettings,
+) {
+    if let Some(tx) = action_tx {
+        let _ = tx.try_send(SearchActionCommand::SetUninstallMode(
+            settings.uninstall_mode,
+        ));
+    }
+}
+
 /// Apply one normalized search settings snapshot to the shared bar atomics,
 /// the action worker's uninstall mode and every open bar surface.
 ///
@@ -214,7 +229,8 @@ pub(crate) fn apply_search_settings_to_bars(
     let file_limit = settings.file_limit;
     file_limit_atomic.store(file_limit, Ordering::Release);
     if let Some(tx) = action_tx {
-        // Stub until R6 consumes the mode in the action worker.
+        // A full or stopped action queue keeps the worker's previous mode
+        // without blocking the settings window.
         let _ = tx.try_send(SearchActionCommand::SetUninstallMode(
             settings.uninstall_mode,
         ));
@@ -1113,6 +1129,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
             (None, None)
         }
     };
+    send_initial_uninstall_mode(action_tx.as_ref(), &settings.search);
 
     let shared = Arc::new(Mutex::new(LiveHostState {
         router: HyperSearchRouter::new(settings.search.clone()),
@@ -2115,7 +2132,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_apply_updates_engine_atomic_bar_states_and_uninstall_mode_stub() {
+    fn settings_apply_updates_engine_atomic_bar_states_and_uninstall_mode() {
         use openotch_platform::search::UninstallMode;
 
         let engine = AtomicSearchEngine::new(SearchEngine::Windows);
@@ -2143,7 +2160,7 @@ mod tests {
             Ok(SearchActionCommand::SetUninstallMode(
                 UninstallMode::WindowsSettings
             )),
-            "the worker receives the uninstall mode stub"
+            "the action worker receives the uninstall mode"
         );
         {
             let state = lock(&surface_state);
@@ -2168,5 +2185,36 @@ mod tests {
             assert_eq!(state.search_engine, SearchEngine::Windows);
             assert_eq!(state.search.file_limit, 4);
         }
+    }
+
+    #[test]
+    fn live_start_delivers_persisted_uninstall_mode_to_the_action_worker() {
+        use openotch_platform::search::UninstallMode;
+
+        let (tx, rx) = mpsc::sync_channel(2);
+        let persisted = SearchSettings {
+            uninstall_mode: UninstallMode::WindowsSettings,
+            ..SearchSettings::default()
+        };
+        send_initial_uninstall_mode(Some(&tx), &persisted);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(SearchActionCommand::SetUninstallMode(
+                UninstallMode::WindowsSettings
+            )),
+            "a persisted Windows Settings mode reaches the fresh worker"
+        );
+        let direct = SearchSettings {
+            uninstall_mode: UninstallMode::Direct,
+            ..SearchSettings::default()
+        };
+        send_initial_uninstall_mode(Some(&tx), &direct);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(SearchActionCommand::SetUninstallMode(UninstallMode::Direct)),
+            "Direct is delivered explicitly too"
+        );
+        send_initial_uninstall_mode(None, &direct);
+        assert!(rx.try_recv().is_err(), "a missing worker is a no-op");
     }
 }

@@ -659,10 +659,13 @@ fn start_search_tab_toggles_the_action_pane_and_footer_hints_match_bindings() {
     );
     assert_eq!(
         element(&rt, "search-action-uninstall").label.as_deref(),
-        Some("Uninstall: No registered uninstaller")
+        Some("Uninstall")
     );
     assert!(element(&rt, "search-action-pin-to-start").focusable);
-    assert!(!element(&rt, "search-action-uninstall").focusable);
+    assert!(
+        element(&rt, "search-action-uninstall").focusable,
+        "Uninstall is enabled for every app hit"
+    );
     send(&mut rt, Key::Tab, Mods::default());
     assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
 }
@@ -954,4 +957,98 @@ fn spotlight_narrow_panel_toggles_results_and_actions_in_place() {
     assert_eq!(rt.state.search.pane, crate::search::SearchPane::Results);
     assert!(rt.find("search-results").is_some());
     assert!(rt.find("search-actions-pane").is_none());
+}
+
+#[test]
+fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_notice() {
+    use crate::search::SearchUiEvent;
+    use openotch_platform::search::{
+        ActionId, ActionResult, ActionTarget, SearchAction, SearchActionEvent, SearchActionKind,
+        UninstallVia,
+    };
+
+    let mut state = ios_state();
+    state.catalog = BarCatalog::fixture();
+    seed_search(&mut state, "aurora");
+    let (action_tx, action_rx) = mpsc::sync_channel(2);
+    state.search_action_tx = Some(action_tx);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let name = state
+        .search
+        .selected_hit()
+        .map(|hit| match &hit.target {
+            ActionTarget::App { name, .. } => name.clone(),
+            _ => hit.title.clone(),
+        })
+        .expect("selected app hit");
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    rt.update(|state, _| {
+        state.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+    });
+    rt.frame(0.0);
+    let title = format!("Uninstall {name}?");
+    let popup = element(&rt, "uninstall-confirm-popup");
+    assert_eq!(popup.role, "dialog");
+    assert_eq!(popup.label.as_deref(), Some(title.as_str()));
+    assert_eq!(
+        element(&rt, "uninstall-confirm-title").text.as_deref(),
+        Some(title.as_str())
+    );
+    let no = element(&rt, "uninstall-confirm-no");
+    let yes = element(&rt, "uninstall-confirm-yes");
+    assert_eq!(no.label.as_deref(), Some("No"));
+    assert_eq!(yes.label.as_deref(), Some("Yes"));
+    assert!(no.focused, "No is the default focus");
+    assert!(!yes.focused);
+    assert_ne!(yes.fill, no.fill, "Yes is emphasised with the accent fill");
+    assert_ne!(yes.fill, tokens::TRANSPARENT);
+    assert!(
+        element(&rt, "start-search-field").inert,
+        "the surface behind the modal is inert"
+    );
+    let query_before = rt.state.search.query.clone();
+    send(&mut rt, Key::Text(String::from("z")), Mods::default());
+    assert_eq!(rt.state.search.query, query_before);
+    assert!(rt.state.search.confirm_uninstall.is_some());
+
+    let (x, y) = rt.find("uninstall-confirm-yes").expect("Yes button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.search.confirm_uninstall.is_none());
+    match action_rx.try_recv() {
+        Ok(SearchActionCommand::Execute(request)) => {
+            assert_eq!(request.action, SearchAction::Uninstall);
+            assert_eq!(request.id, ActionId(1));
+        }
+        other => panic!("expected Execute uninstall, got {other:?}"),
+    }
+    assert!(rt.state.search.pending_action.is_some());
+    assert_eq!(
+        element(&rt, "search-action-uninstall").label.as_deref(),
+        Some("Opening...")
+    );
+    assert!(rt.state.flyout.is_open(), "the surface stays open");
+
+    rt.update(|state, _| {
+        state.apply_search_event(crate::search::action_event(SearchActionEvent::Finished {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            result: ActionResult::DoneUninstall(UninstallVia::Direct),
+        }));
+    });
+    rt.frame(0.0);
+    let notice = format!("Opened the uninstaller for {name}. Finish in its window.");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some(notice.as_str())),
+        "exact honest notice is rendered"
+    );
+    assert!(rt.state.search.pending_action.is_none());
+    assert_eq!(
+        element(&rt, "search-action-uninstall").label.as_deref(),
+        Some("Uninstall")
+    );
+    assert!(rt.state.flyout.is_open(), "surface stays open after finish");
 }

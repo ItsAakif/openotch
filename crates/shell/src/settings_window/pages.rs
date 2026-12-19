@@ -16,10 +16,10 @@ use super::rows::{
     monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
     reserve_row, reset_settings_row, search_bookmarks_row, search_capture_row, search_engine_row,
     search_file_limit_row, search_hypersearch_row, search_recent_row, search_shortcut_row,
-    search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
-    taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
-    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row,
-    taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
+    search_uninstall_mode_row, search_web_engine_row, secondary_color_row, section, shape_row,
+    startup_row, status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
+    taskbar_dock_size_row, taskbar_islands_row, taskbar_layout_row, taskbar_mode_row,
+    taskbar_search_affordance_row, taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -455,6 +455,22 @@ const SEARCH_ROWS: &[RowSpec] = &[
             "entry",
         ],
         keywords: &["search", "taskbar", "bar"],
+    },
+    RowSpec {
+        key: "uninstall-mode",
+        title: "Uninstall mode",
+        description: "Direct opens the app's uninstaller; Windows Settings opens Apps settings",
+        synonyms: &[
+            "uninstall",
+            "remove",
+            "direct",
+            "windows settings",
+            "apps",
+            "appsfeatures",
+            "msi",
+            "uninstaller",
+        ],
+        keywords: &["search", "uninstall"],
     },
     RowSpec {
         key: "search-capture",
@@ -1050,6 +1066,7 @@ fn search(state: &SettingsWindowState) -> El {
             "HyperSearch",
             vec![search_hypersearch_row(state), search_shortcut_row(state)],
         ))
+        .child(section("Uninstall", vec![search_uninstall_mode_row(state)]))
         .child(section(
             "Results",
             vec![

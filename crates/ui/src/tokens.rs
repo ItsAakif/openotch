@@ -3903,6 +3903,19 @@ pub const SEARCH_EMPTY_HEIGHT: f32 = 96.0;
 pub const SEARCH_ACTION_HEADER: f32 = 52.0;
 /// Notice line height inside the search surface: 28 pt.
 pub const SEARCH_NOTICE_ROW: f32 = 28.0;
+/// Width of the shared uninstall confirmation dialog in points.
+pub const SEARCH_CONFIRM_WIDTH: f32 = 320.0;
+/// Inner padding of the uninstall confirmation dialog in points.
+pub const SEARCH_CONFIRM_PADDING: f32 = 16.0;
+/// Gap between the confirmation dialog title, body copy and button row.
+pub const SEARCH_CONFIRM_GAP: f32 = 12.0;
+/// Black scrim wash behind the uninstall confirmation dialog, 45% alpha.
+pub const SEARCH_CONFIRM_SCRIM: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.45,
+};
 /// Width of the dedicated HyperSearch overlay panel from D6: 720 pt.
 pub const SEARCH_OVERLAY_WIDTH: f32 = 720.0;
 /// Tallest HyperSearch overlay panel height from D6: 560 pt.

@@ -27,13 +27,17 @@ pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoo
 pub(super) fn search_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) -> El {
     let panel = state.tokens().panel();
     let width = panel.search_width.min(room.width);
-    col()
+    let mut body = col()
         .w_full()
         .h_full()
         .gap(panel.gap)
         .child(header(state, bar, &panel))
         .child(search_field(state, bar, &panel))
-        .child(crate::search::search_body(state, bar, &panel, width))
+        .child(crate::search::search_body(state, bar, &panel, width));
+    if let Some(confirm) = state.search.confirm_uninstall.as_ref() {
+        body = body.child(crate::search::confirm_overlay(state, bar, &panel, confirm));
+    }
+    body
 }
 
 /// The Search header: title plus the result count or status.
@@ -88,6 +92,12 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
                     s.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
                 })
                 .on_input_key(|s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+                    if s.search.confirm_uninstall.is_some() {
+                        if let Some(ui_event) = crate::search::confirm_event(event, &s.search) {
+                            s.apply_search_event(ui_event);
+                        }
+                        return true;
+                    }
                     search_key(s, event, tx)
                 })
                 .on_submit(|s: &mut BarState, _tx| {

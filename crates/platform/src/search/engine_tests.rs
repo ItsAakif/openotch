@@ -702,8 +702,11 @@ fn actions_are_computed_per_hit_kind_and_capability() {
     assert_eq!(pin_start.label, "Pin to Start");
     assert!(pin_start.reason.is_none());
     let uninstall = find_action(exe_actions, SearchActionKind::Uninstall);
-    assert!(!uninstall.enabled);
-    assert!(uninstall.reason.is_some());
+    assert!(
+        uninstall.enabled,
+        "Uninstall is available for every app hit"
+    );
+    assert!(uninstall.reason.is_none());
     assert!(find_action(exe_actions, SearchActionKind::CopyPath).enabled);
 
     let packaged = apps

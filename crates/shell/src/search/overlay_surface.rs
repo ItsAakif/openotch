@@ -240,7 +240,12 @@ impl HyperSearchSurface {
                         // the timer is no longer needed.
                         self.grace = None;
                         if let Some(tx) = tx.as_deref_mut() {
-                            tx.focus(INPUT_KEY, false);
+                            let key = if self.search_ui().confirm_uninstall.is_some() {
+                                crate::search::CONFIRM_NO_KEY
+                            } else {
+                                INPUT_KEY
+                            };
+                            tx.focus(key, false);
                             changed = true;
                         }
                     }
@@ -336,10 +341,16 @@ impl HyperSearchSurface {
             SearchUiEffects::ExecuteAction { request, .. } => {
                 if let Some(tx) = &self.channels.search_action_tx {
                     if tx.try_send(SearchActionCommand::Execute(request)).is_err() {
+                        if let Some(ui) = self.machine.search_mut() {
+                            ui.pending_action = None;
+                        }
                         self.set_notice("The search action worker is unavailable");
                         return true;
                     }
                 } else {
+                    if let Some(ui) = self.machine.search_mut() {
+                        ui.pending_action = None;
+                    }
                     self.set_notice("Search actions are unavailable in this run");
                     return true;
                 }
@@ -490,6 +501,12 @@ pub fn hypersearch_key_preview(
     event: &KeyEvent,
     tx: &mut Tx,
 ) -> bool {
+    if state.search_ui().confirm_uninstall.is_some() {
+        if let Some(ui_event) = crate::search::confirm_event(event, state.search_ui()) {
+            let _ = state.apply_event(HyperSearchEvent::Search(ui_event), tx);
+        }
+        return true;
+    }
     if event.key == Key::Escape {
         if state.machine.is_closed() {
             return false;
@@ -525,6 +542,12 @@ pub(super) fn overlay_input_key(
     event: &KeyEvent,
     tx: &mut Tx,
 ) -> bool {
+    if state.search_ui().confirm_uninstall.is_some() {
+        if let Some(ui_event) = crate::search::confirm_event(event, state.search_ui()) {
+            let _ = state.apply_event(HyperSearchEvent::Search(ui_event), tx);
+        }
+        return true;
+    }
     let pane = state.search_ui().pane;
     match map_key(event, pane) {
         SearchKey::Event(ui) => {

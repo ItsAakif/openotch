@@ -89,13 +89,7 @@ fn app_actions(launcher: &CatalogLauncher) -> Vec<ActionEntry> {
             true,
             None,
         ),
-        action_entry(
-            SearchActionKind::Uninstall,
-            "Uninstall",
-            None,
-            false,
-            Some("No registered uninstaller"),
-        ),
+        action_entry(SearchActionKind::Uninstall, "Uninstall", None, true, None),
         action_entry(
             SearchActionKind::CopyPath,
             "Copy path",

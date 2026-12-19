@@ -68,6 +68,9 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
     if state.tray_overflow.clear_transient() {
         changed = true;
     }
+    if state.search.confirm_uninstall.take().is_some() {
+        changed = true;
+    }
     if !state.search_text.is_empty()
         || !state.search_edit.text.is_empty()
         || !state.panel_search_edit.text.is_empty()
@@ -108,6 +111,12 @@ pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
 /// preview sees it first. Every other key returns false, leaving Tab, arrows
 /// and text handling with the focused field or control.
 pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if search_surface_open(state) && state.search.confirm_uninstall.is_some() {
+        if let Some(ui_event) = crate::search::confirm_event(event, &state.search) {
+            state.apply_search_event(ui_event);
+        }
+        return true;
+    }
     if event.key != Key::Escape {
         if search_action_pane_key(state, event, tx) {
             return true;

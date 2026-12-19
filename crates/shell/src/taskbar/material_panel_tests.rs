@@ -1003,7 +1003,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 29);
+    assert_eq!(material_names.len(), 30);
     for name in [
         "taskbar-material-islands-start-pinned-many",
         "taskbar-material-islands-start-all",
@@ -1012,6 +1012,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-start-account",
         "taskbar-material-islands-search-empty",
         "taskbar-material-islands-search-actions",
+        "taskbar-material-islands-search-confirm",
         "taskbar-material-islands-search-unavailable",
         "taskbar-material-islands-power-menu",
         "taskbar-material-islands-control-media",

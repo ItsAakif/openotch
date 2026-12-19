@@ -4,13 +4,15 @@ use openotch_platform::search::{
     ActionEntry, ActionId, ActionResult, ActionTarget, AppId, CatalogLauncher,
     FIXTURE_NOW_UNIX_SECS, HitId, HitKind, IconRef, QueryId, Revision, SearchAction,
     SearchActionEvent, SearchActionKind, SearchGlyph, SearchHit, SearchScope, SearchSection,
-    SearchSnapshot, SectionKind, fixture_snapshot,
+    SearchSnapshot, SectionKind, UninstallVia, fixture_snapshot,
 };
 
-use super::actions::{self, UNINSTALL_DISABLED_REASON};
+use super::actions;
+use super::confirm::{confirm_event, map_confirm_key};
 use super::key::{SearchKey, map_key};
 use super::state::{
-    SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState, action_event, step,
+    ConfirmButton, ConfirmUninstall, SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent,
+    SearchUiState, action_event, step,
 };
 use openotch_ui::rune::{Key, KeyEvent, Mods};
 
@@ -183,9 +185,31 @@ fn disabled_action_rows_are_skipped_and_pin_to_start_is_enabled() {
         .iter()
         .find(|entry| entry.action == SearchActionKind::Uninstall)
         .expect("Uninstall row");
-    assert!(!uninstall.enabled);
-    assert_eq!(uninstall.reason.as_deref(), Some(UNINSTALL_DISABLED_REASON));
-    assert_eq!(UNINSTALL_DISABLED_REASON, "No registered uninstaller");
+    assert!(
+        uninstall.enabled,
+        "Uninstall is always enabled for app hits"
+    );
+    assert_eq!(uninstall.label, "Uninstall");
+    assert!(uninstall.reason.is_none());
+
+    // A stale disabled row from an older worker is normalized enabled.
+    let mut stale = hit.clone();
+    for entry in &mut stale.actions {
+        if entry.action == SearchActionKind::Uninstall {
+            entry.enabled = false;
+            entry.label = "Uninstall unavailable";
+            entry.reason = Some(String::from("No registered uninstaller"));
+        }
+    }
+    let normalized_stale = actions::normalized_actions(&stale);
+    let uninstall = normalized_stale
+        .iter()
+        .find(|entry| entry.action == SearchActionKind::Uninstall)
+        .expect("Uninstall row");
+    assert!(uninstall.enabled);
+    assert_eq!(uninstall.label, "Uninstall");
+    assert!(uninstall.reason.is_none());
+    assert!(actions::action_reason(&stale, SearchActionKind::Uninstall).is_empty());
 
     let (state, _) = step(state, SearchUiEvent::TogglePane);
     assert_eq!(state.pane, SearchPane::Actions);
@@ -210,29 +234,20 @@ fn disabled_action_rows_are_skipped_and_pin_to_start_is_enabled() {
             SearchActionKind::RunAsAdmin,
             SearchActionKind::Reveal,
             SearchActionKind::PinToDock,
+            SearchActionKind::Uninstall,
             SearchActionKind::PinToStart,
         ],
-        "navigation skips the disabled Uninstall row and reaches Pin to Start"
+        "navigation reaches the enabled Uninstall row"
     );
-    assert!(!visited.contains(&SearchActionKind::Uninstall));
 
-    let blocked = SearchUiState {
-        pane: SearchPane::Actions,
-        action_focus: Some(SearchActionKind::Uninstall),
-        ..state.clone()
-    };
-    let (same, effects) = step(blocked.clone(), SearchUiEvent::Activate);
-    assert_eq!(same, blocked, "Enter on a disabled row is impossible");
-    assert!(
-        effects.is_empty(),
-        "Uninstall emits no action while disabled"
-    );
-    let (same, effects) = step(
-        blocked.clone(),
-        SearchUiEvent::SelectAction(SearchActionKind::Uninstall),
-    );
-    assert_eq!(same, blocked, "clicking a disabled row is impossible");
-    assert!(effects.is_empty());
+    let non_app = ready("plan");
+    let file_hit = first_hit(&non_app).clone();
+    let kinds: Vec<SearchActionKind> = actions::normalized_actions(&file_hit)
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert!(!kinds.contains(&SearchActionKind::Uninstall));
+    assert!(!kinds.contains(&SearchActionKind::PinToStart));
 }
 
 #[test]
@@ -410,8 +425,7 @@ fn packet_aumid_reports_disabled_reveal_and_admin_without_invoking_worker() {
     assert!(state.notice.is_some());
 }
 
-#[test]
-fn uninstall_requires_two_step_activation_and_late_result_clears_pending() {
+fn uninstallable_state() -> SearchUiState {
     let hit = SearchHit {
         id: HitId::new("app:uninstallable"),
         kind: HitKind::App,
@@ -456,38 +470,330 @@ fn uninstall_requires_two_step_activation_and_late_result_clears_pending() {
         empty_reason: None,
         index: Default::default(),
     };
-    let state = SearchUiState::fixture("uninstallable", snapshot);
-    let (armed, effects) = step(
-        state,
+    SearchUiState::fixture("uninstallable", snapshot)
+}
+
+fn open_confirm() -> SearchUiState {
+    let (opened, effects) = step(
+        uninstallable_state(),
         SearchUiEvent::SelectAction(SearchActionKind::Uninstall),
     );
-    assert!(effects.is_empty(), "first press only arms");
-    assert_eq!(
-        armed.pending_action.as_ref().map(|pending| pending.id),
-        Some(ActionId(0))
-    );
-    let (sent, effects) = step(
-        armed,
+    assert!(effects.is_empty());
+    opened
+}
+
+#[test]
+fn uninstall_opens_confirm_dialog_with_no_default_and_inert_surface() {
+    let state = uninstallable_state();
+    let (opened, effects) = step(
+        state.clone(),
         SearchUiEvent::SelectAction(SearchActionKind::Uninstall),
     );
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        SearchUiEffects::ExecuteAction { request, .. }
-            if request.action == SearchAction::Uninstall && request.id == ActionId(1)
-    )));
     assert!(
-        effects
+        effects.is_empty(),
+        "selecting Uninstall only opens the dialog"
+    );
+    assert!(
+        opened.pending_action.is_none(),
+        "no two-press arming exists"
+    );
+    assert_eq!(
+        opened.confirm_uninstall,
+        Some(ConfirmUninstall {
+            hit_id: HitId::new("app:uninstallable"),
+            name: String::from("Uninstallable"),
+            focus: ConfirmButton::No,
+        })
+    );
+    assert_eq!(ConfirmButton::default(), ConfirmButton::No);
+    assert_eq!(opened.snapshot, state.snapshot, "the surface stays open");
+    for event in [
+        SearchUiEvent::EditQuery(String::from("other")),
+        SearchUiEvent::Move(1),
+        SearchUiEvent::MoveAction(1),
+        SearchUiEvent::TogglePane,
+        SearchUiEvent::SetPane(SearchPane::Results),
+        SearchUiEvent::Activate,
+        SearchUiEvent::Reveal,
+        SearchUiEvent::RunAsAdmin,
+        SearchUiEvent::SelectAction(SearchActionKind::Uninstall),
+        SearchUiEvent::SelectAction(SearchActionKind::Open),
+        SearchUiEvent::SelectHit(HitId::new("app:uninstallable")),
+    ] {
+        let (same, effects) = step(opened.clone(), event.clone());
+        assert_eq!(same, opened, "{event:?} is ignored behind the dialog");
+        assert!(effects.is_empty(), "{event:?}");
+    }
+}
+
+#[test]
+fn confirm_moves_and_cancels_keep_surface_open() {
+    let opened = open_confirm();
+    let (right, effects) = step(opened.clone(), SearchUiEvent::ConfirmMove(1));
+    assert!(effects.is_empty());
+    let Some(confirm) = right.confirm_uninstall.as_ref() else {
+        panic!("dialog stays open while moving focus");
+    };
+    assert_eq!(confirm.focus, ConfirmButton::Yes);
+    let (back, _) = step(right.clone(), SearchUiEvent::ConfirmMove(-1));
+    let Some(confirm) = back.confirm_uninstall.as_ref() else {
+        panic!("dialog stays open while moving focus");
+    };
+    assert_eq!(confirm.focus, ConfirmButton::No);
+    let (clamped_left, _) = step(back.clone(), SearchUiEvent::ConfirmMove(-1));
+    let Some(confirm) = clamped_left.confirm_uninstall.as_ref() else {
+        panic!("dialog stays open while moving focus");
+    };
+    assert_eq!(confirm.focus, ConfirmButton::No, "focus clamps at No");
+    let (yes, _) = step(back.clone(), SearchUiEvent::ConfirmMove(1));
+    let (clamped_right, _) = step(yes, SearchUiEvent::ConfirmMove(1));
+    let Some(confirm) = clamped_right.confirm_uninstall.as_ref() else {
+        panic!("dialog stays open while moving focus");
+    };
+    assert_eq!(confirm.focus, ConfirmButton::Yes, "focus clamps at Yes");
+
+    let (cancelled, effects) = step(right, SearchUiEvent::ConfirmCancel);
+    assert!(cancelled.confirm_uninstall.is_none());
+    assert!(cancelled.pending_action.is_none());
+    assert!(cancelled.snapshot.is_some(), "Esc cancels the popup only");
+    assert!(cancelled.selected.is_some());
+    assert!(
+        !effects
             .iter()
             .any(|effect| matches!(effect, SearchUiEffects::CloseSurface))
     );
-    let event = action_event(SearchActionEvent::Finished {
-        id: ActionId(1),
-        action: SearchAction::Uninstall,
-        result: ActionResult::Unavailable(String::from("No registered uninstaller")),
-    });
-    let (done, _) = step(sent, event);
-    assert!(done.pending_action.is_none());
-    assert_eq!(done.notice.as_deref(), Some("No registered uninstaller"));
+}
+
+#[test]
+fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
+    let opened = open_confirm();
+    let (yes, _) = step(opened, SearchUiEvent::ConfirmMove(1));
+    let (sent, effects) = step(yes, SearchUiEvent::ConfirmYes);
+    assert!(sent.confirm_uninstall.is_none());
+    let pending = sent.pending_action.clone().expect("pending uninstall");
+    assert_eq!(pending.id, ActionId(1));
+    assert_eq!(pending.action, SearchActionKind::Uninstall);
+    let request = effects
+        .iter()
+        .find_map(|effect| match effect {
+            SearchUiEffects::ExecuteAction { request, .. } => Some(request),
+            _ => None,
+        })
+        .expect("one ExecuteAction");
+    assert_eq!(request.action, SearchAction::Uninstall);
+    assert_eq!(request.id, ActionId(1));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, SearchUiEffects::CloseSurface)),
+        "the surface stays open through execution"
+    );
+
+    let (duplicate, duplicate_effects) = step(sent.clone(), SearchUiEvent::ConfirmYes);
+    assert_eq!(duplicate, sent, "Yes sends only once");
+    assert!(duplicate_effects.is_empty());
+
+    let event = |id: u64, result: ActionResult| {
+        action_event(SearchActionEvent::Finished {
+            id: ActionId(id),
+            action: SearchAction::Uninstall,
+            result,
+        })
+    };
+    let (wrong, wrong_effects) = step(
+        sent.clone(),
+        event(2, ActionResult::DoneUninstall(UninstallVia::Direct)),
+    );
+    assert_eq!(wrong, sent, "a wrong action id is ignored");
+    assert!(wrong_effects.is_empty());
+
+    let direct = step(
+        sent.clone(),
+        event(1, ActionResult::DoneUninstall(UninstallVia::Direct)),
+    )
+    .0;
+    assert!(direct.pending_action.is_none());
+    assert!(direct.snapshot.is_some(), "the surface stays open");
+    assert!(direct.selected.is_some());
+    assert_eq!(
+        direct.notice.as_deref(),
+        Some("Opened the uninstaller for Uninstallable. Finish in its window.")
+    );
+    assert!(
+        !direct
+            .notice
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains("uninstalled")
+    );
+    let (repeated, repeated_effects) = step(
+        direct.clone(),
+        event(1, ActionResult::DoneUninstall(UninstallVia::Direct)),
+    );
+    assert_eq!(repeated, direct, "a repeated finished id changes nothing");
+    assert!(repeated_effects.is_empty());
+
+    let msi = step(
+        sent.clone(),
+        event(1, ActionResult::DoneUninstall(UninstallVia::Msi)),
+    )
+    .0;
+    assert_eq!(
+        msi.notice.as_deref(),
+        Some("Opened the uninstaller for Uninstallable. Finish in its window.")
+    );
+    let settings = step(
+        sent,
+        event(1, ActionResult::DoneUninstall(UninstallVia::AppsSettings)),
+    )
+    .0;
+    assert_eq!(
+        settings.notice.as_deref(),
+        Some("Opened Apps settings. Finish uninstalling Uninstallable there.")
+    );
+    assert!(settings.snapshot.is_some());
+}
+
+#[test]
+fn uninstall_failure_keeps_surface_open_and_stale_ids_are_ignored() {
+    let (sent, _) = step(open_confirm(), SearchUiEvent::ConfirmYes);
+    let event = |result: ActionResult| {
+        action_event(SearchActionEvent::Finished {
+            id: ActionId(1),
+            action: SearchAction::Uninstall,
+            result,
+        })
+    };
+    let (failed, effects) = step(
+        sent.clone(),
+        event(ActionResult::Failed(String::from(
+            "The uninstaller could not start",
+        ))),
+    );
+    assert!(failed.pending_action.is_none());
+    assert_eq!(
+        failed.notice.as_deref(),
+        Some("The uninstaller could not start")
+    );
+    assert!(failed.snapshot.is_some(), "failure keeps the surface open");
+    assert!(failed.selected.is_some(), "selection stays");
+    assert!(effects.is_empty());
+    let (unavailable, _) = step(
+        sent,
+        event(ActionResult::Unavailable(String::from(
+            "No registered uninstaller",
+        ))),
+    );
+    assert!(unavailable.snapshot.is_some());
+    assert!(unavailable.selected.is_some());
+    assert_eq!(
+        unavailable.notice.as_deref(),
+        Some("No registered uninstaller")
+    );
+
+    let stale_confirm = SearchUiState {
+        confirm_uninstall: Some(ConfirmUninstall {
+            hit_id: HitId::new("app:missing"),
+            name: String::from("Missing"),
+            focus: ConfirmButton::Yes,
+        }),
+        ..uninstallable_state()
+    };
+    let (ignored, effects) = step(stale_confirm, SearchUiEvent::ConfirmYes);
+    assert!(ignored.confirm_uninstall.is_none(), "stale confirm clears");
+    assert!(ignored.pending_action.is_none());
+    assert!(effects.is_empty(), "a stale hit id never sends an action");
+
+    let opened = open_confirm();
+    let empty_snapshot = SearchSnapshot {
+        request: QueryId(1),
+        revision: Revision(2),
+        query: String::from("uninstallable"),
+        sections: Vec::new(),
+        empty_reason: None,
+        index: Default::default(),
+    };
+    let (next, _) = step(opened, SearchUiEvent::Snapshot(empty_snapshot));
+    assert!(
+        next.confirm_uninstall.is_none(),
+        "a snapshot without the hit cancels the dialog"
+    );
+}
+
+#[test]
+fn confirm_keys_map_escape_moves_enter_space_and_ignore_printable() {
+    let plain = |key: Key| KeyEvent {
+        key,
+        mods: Mods::default(),
+    };
+    let shift = |key: Key| KeyEvent {
+        key,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    assert_eq!(
+        map_confirm_key(&plain(Key::Escape), ConfirmButton::No),
+        Some(SearchUiEvent::ConfirmCancel)
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Left), ConfirmButton::Yes),
+        Some(SearchUiEvent::ConfirmMove(-1))
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Right), ConfirmButton::No),
+        Some(SearchUiEvent::ConfirmMove(1))
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Tab), ConfirmButton::No),
+        Some(SearchUiEvent::ConfirmMove(1))
+    );
+    assert_eq!(
+        map_confirm_key(&shift(Key::Tab), ConfirmButton::Yes),
+        Some(SearchUiEvent::ConfirmMove(-1))
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Enter), ConfirmButton::No),
+        Some(SearchUiEvent::ConfirmCancel)
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Text(String::from(" "))), ConfirmButton::No),
+        Some(SearchUiEvent::ConfirmCancel)
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Enter), ConfirmButton::Yes),
+        Some(SearchUiEvent::ConfirmYes)
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Text(String::from(" "))), ConfirmButton::Yes),
+        Some(SearchUiEvent::ConfirmYes)
+    );
+    assert_eq!(
+        map_confirm_key(&plain(Key::Text(String::from("a"))), ConfirmButton::Yes),
+        None,
+        "printable keys are consumed and ignored"
+    );
+    assert_eq!(map_confirm_key(&plain(Key::Up), ConfirmButton::Yes), None);
+    let ctrl_escape = KeyEvent {
+        key: Key::Escape,
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+    };
+    assert_eq!(map_confirm_key(&ctrl_escape, ConfirmButton::No), None);
+
+    let opened = open_confirm();
+    assert_eq!(
+        confirm_event(&plain(Key::Tab), &opened),
+        Some(SearchUiEvent::ConfirmMove(1))
+    );
+    assert_eq!(
+        confirm_event(&plain(Key::Escape), &opened),
+        Some(SearchUiEvent::ConfirmCancel)
+    );
 }
 
 #[test]

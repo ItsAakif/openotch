@@ -46,14 +46,18 @@ pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) ->
     } else {
         home::home(state, bar, &panel, room)
     };
-    col()
+    let mut panel_col = col()
         .w_full()
         .h_full()
         .gap(panel.gap)
         .child(header(state, bar, &panel))
         .child(search_field(state, bar, &panel, room))
         .child(body)
-        .child(footer(state, bar, &panel))
+        .child(footer(state, bar, &panel));
+    if let Some(confirm) = state.search.confirm_uninstall.as_ref() {
+        panel_col = panel_col.child(crate::search::confirm_overlay(state, bar, &panel, confirm));
+    }
+    panel_col
 }
 
 /// The compact header: Start and the date, or All apps and a Back target.
@@ -164,6 +168,12 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: Pa
                     s.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
                 })
                 .on_input_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+                    if s.search.confirm_uninstall.is_some() {
+                        if let Some(ui_event) = crate::search::confirm_event(event, &s.search) {
+                            s.apply_search_event(ui_event);
+                        }
+                        return true;
+                    }
                     if !s.search_text.trim().is_empty() {
                         search_key(s, event, tx)
                     } else {

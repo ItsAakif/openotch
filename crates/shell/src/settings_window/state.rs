@@ -1397,7 +1397,7 @@ impl SettingsWindowState {
         true
     }
 
-    /// Choose how confirmed uninstall actions run (full UI lands in R6).
+    /// Choose how confirmed uninstall actions run; persists and applies once.
     pub fn set_search_uninstall_mode(&mut self, mode: UninstallMode) -> bool {
         if self.search_settings.uninstall_mode == mode {
             return false;

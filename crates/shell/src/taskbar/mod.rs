@@ -117,6 +117,7 @@ pub use model::{
     NEW_APP_WINDOW_SECS, filter_snapshot, is_new_app, user_name_from,
 };
 pub use openotch_platform::recent::FIXTURE_NOW_UNIX_SECS;
+pub(crate) use panels::{PopoverClip, popover_surface};
 pub use power_menu::PowerMenuState;
 pub use scenes::{BarSceneClass, app_spec, island_app_spec, nthing_app_spec, scene_class};
 pub use state::{Event, State, reserves_space, step};
@@ -480,7 +481,11 @@ impl BarState {
     /// The stable Rune key of the open panel's text field, when it has one.
     #[must_use]
     pub fn open_panel_focus_key(&self) -> Option<&'static str> {
-        match self.flyout.kind()? {
+        let kind = self.flyout.kind()?;
+        if self.search.confirm_uninstall.is_some() {
+            return Some(crate::search::CONFIRM_NO_KEY);
+        }
+        match kind {
             FlyoutKind::Start => Some("start-search-field"),
             FlyoutKind::Spotlight => Some("search-field"),
             _ => None,
@@ -533,11 +538,13 @@ impl BarState {
                         if tx.try_send(SearchActionCommand::Execute(request)).is_err() {
                             self.search.notice =
                                 Some(String::from("The search action worker is unavailable"));
+                            self.search.pending_action = None;
                             changed = true;
                         }
                     } else {
                         self.search.notice =
                             Some(String::from("Search actions are unavailable in this run"));
+                        self.search.pending_action = None;
                         changed = true;
                     }
                 }

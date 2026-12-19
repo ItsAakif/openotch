@@ -782,6 +782,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-search",
         "taskbar-haze-islands-search-empty",
         "taskbar-haze-islands-search-actions",
+        "taskbar-haze-islands-search-confirm",
         "taskbar-haze-islands-search-unavailable",
         "taskbar-haze-islands-power-menu",
         "taskbar-haze-islands-menu",
@@ -800,7 +801,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 92);
+    assert_eq!(spec.scenes.len(), 95);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

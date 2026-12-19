@@ -5,6 +5,7 @@
 //! executes its typed effects through injected channels.
 
 pub mod actions;
+mod confirm;
 mod key;
 pub mod overlay;
 mod results;
@@ -13,7 +14,8 @@ pub mod state;
 mod surface;
 mod view;
 
-pub use actions::{GENERIC_UNAVAILABLE_REASON, UNINSTALL_DISABLED_REASON};
+pub use actions::GENERIC_UNAVAILABLE_REASON;
+pub(crate) use confirm::{CONFIRM_NO_KEY, confirm_event, confirm_overlay};
 pub use key::{SearchKey, map_key};
 pub use overlay::{
     FOCUS_GRACE_MS, HYPERSEARCH_SCENES, HyperSearchChannels, HyperSearchEffects, HyperSearchEvent,
@@ -24,8 +26,8 @@ pub use overlay::{
 };
 pub use settings_index::search_entries;
 pub use state::{
-    PendingAction, SearchPane, SearchPhase, SearchUiEffects, SearchUiEvent, SearchUiState,
-    action_event, step,
+    ConfirmButton, ConfirmUninstall, PendingAction, SearchPane, SearchPhase, SearchUiEffects,
+    SearchUiEvent, SearchUiState, action_event, step,
 };
 pub use surface::{QueryIds, SearchSurface};
 
