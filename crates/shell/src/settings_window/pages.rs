@@ -13,13 +13,14 @@ use super::SettingsWindowState;
 use super::rows::{
     accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
     close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
-    monitor_row, open_delay_row, open_on_row, reduce_motion_row, remember_last_tool_row,
-    reserve_row, reset_settings_row, search_bookmarks_row, search_capture_row, search_engine_row,
-    search_file_limit_row, search_hypersearch_row, search_recent_row, search_shortcut_row,
-    search_uninstall_mode_row, search_web_engine_row, secondary_color_row, section, shape_row,
-    startup_row, status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
-    taskbar_dock_size_row, taskbar_islands_row, taskbar_layout_row, taskbar_mode_row,
-    taskbar_search_affordance_row, taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
+    monitor_row, open_delay_row, open_on_row, preview_enabled_row, preview_middle_click_row,
+    preview_size_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
+    search_bookmarks_row, search_capture_row, search_engine_row, search_file_limit_row,
+    search_hypersearch_row, search_recent_row, search_shortcut_row, search_uninstall_mode_row,
+    search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
+    taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
+    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row,
+    taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -249,6 +250,27 @@ const PANELS_ROWS: &[RowSpec] = &[
         description: "Show seconds and repaint the notch once a second",
         synonyms: &["seconds", "clock", "time"],
         keywords: &["clock", "panel"],
+    },
+    RowSpec {
+        key: "preview-enabled",
+        title: "Hover window previews",
+        description: "Hover a running app to show its open window cards",
+        synonyms: &["preview", "window preview", "thumbnail", "hover preview"],
+        keywords: &["panel", "preview"],
+    },
+    RowSpec {
+        key: "preview-size",
+        title: "Preview size",
+        description: "Scale hover-preview cards from 60% to 200%",
+        synonyms: &["preview scale", "thumbnail size", "zoom"],
+        keywords: &["panel", "preview", "size"],
+    },
+    RowSpec {
+        key: "preview-middle-click",
+        title: "Close on middle click",
+        description: "Middle-click a preview card to close its window",
+        synonyms: &["middle click", "close window", "preview close"],
+        keywords: &["panel", "preview", "close"],
     },
     RowSpec {
         key: "files",
@@ -1012,6 +1034,14 @@ fn panels(state: &SettingsWindowState) -> El {
         .child(section(
             "Panel",
             vec![remember_last_tool_row(state), clock_seconds_row(state)],
+        ))
+        .child(section(
+            "Preview",
+            vec![
+                preview_enabled_row(state),
+                preview_size_row(state),
+                preview_middle_click_row(state),
+            ],
         ))
         .child(section(
             "Tools",

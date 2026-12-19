@@ -14,7 +14,8 @@ use crate::tokens;
 mod popover;
 
 pub use popover::{
-    AccountMenuTokens, MenuTokens, PowerMenuTokens, PreviewTokens, TrayOverflowTokens,
+    AccountMenuTokens, MenuTokens, PowerMenuTokens, PreviewSkinKind, PreviewTokens,
+    TrayOverflowTokens,
 };
 
 /// The shell drawn by the open panel and collapsed bar.
@@ -4929,14 +4930,27 @@ mod tests {
         assert_eq!(panel.bar_menu, bar_menu);
 
         let preview = PreviewTokens::haze();
-        assert_eq!(preview.width, tokens::HAZE_PREVIEW_WIDTH);
-        assert_eq!(preview.width, 260.0);
+        assert_eq!(preview.width, tokens::PREVIEW_CARD_WIDTH);
+        assert_eq!(preview.width, 196.0);
+        assert_eq!(preview.title_row, tokens::PREVIEW_TITLE_ROW);
+        assert_eq!(preview.icon, tokens::PREVIEW_ICON);
+        assert_eq!(preview.close, tokens::PREVIEW_CLOSE_TARGET);
+        assert_eq!(preview.columns, tokens::PREVIEW_GRID_COLUMNS);
+        assert_eq!(preview.rows, tokens::PREVIEW_GRID_ROWS);
+        assert_eq!(preview.gap, tokens::PREVIEW_GRID_GAP);
+        assert_eq!(preview.padding, tokens::PREVIEW_PADDING);
         assert_eq!(preview.radius, tokens::HAZE_PANEL_RADIUS);
         assert_eq!(preview.radius, 16.0);
-        assert_eq!(preview.padding, tokens::HAZE_PANEL_PADDING);
-        assert_eq!(preview.row, tokens::HAZE_PREVIEW_ROW);
-        assert_eq!(preview.row, 40.0);
+        assert_eq!(preview.title_text, tokens::HAZE_PANEL_LABEL_TEXT);
+        assert_eq!(preview.body_text, tokens::HAZE_PANEL_BODY_TEXT);
         assert_eq!(preview.surface, Some(tokens::HAZE_PAGE));
+        assert_eq!(preview.rim, tokens::HAZE_BORDER);
+        assert_eq!(preview.focus, tokens::HAZE_ACCENT);
+        assert_eq!(preview.scale_min_percent, 60);
+        assert_eq!(preview.scale_max_percent, 200);
+        assert_eq!(preview.dwell_ms, 80);
+        assert_eq!(preview.swap_ms, 200);
+        assert_eq!(preview.close_ms, 300);
         assert!(preview.caret);
         assert!(preview.animated);
         assert_eq!(preview.enter_motion, tokens::HAZE_PANEL_ENTER);
@@ -5336,19 +5350,22 @@ mod tests {
         assert_eq!(panel.jump.enter_motion, tokens::BAR_PANEL_ENTER);
         assert_eq!(panel.jump.exit_motion, tokens::BAR_PANEL_ENTER);
         assert!(!panel.jump.exit_instant);
-        assert_eq!(panel.preview.width, tokens::BAR_PREVIEW_WIDTH);
+        assert_eq!(panel.preview.width, tokens::PREVIEW_CARD_WIDTH);
+        assert_eq!(panel.preview.title_row, tokens::PREVIEW_TITLE_ROW);
+        assert_eq!(panel.preview.icon, tokens::PREVIEW_ICON);
+        assert_eq!(panel.preview.columns, tokens::PREVIEW_GRID_COLUMNS);
+        assert_eq!(panel.preview.rows, tokens::PREVIEW_GRID_ROWS);
+        assert_eq!(panel.preview.gap, tokens::PREVIEW_GRID_GAP);
         assert_eq!(panel.preview.radius, tokens::BAR_PANEL_RADIUS);
-        assert_eq!(panel.preview.padding, tokens::BAR_PANEL_PADDING);
-        assert_eq!(panel.preview.title, tokens::BAR_PANEL_HEADER_HEIGHT);
-        assert_eq!(panel.preview.title_gap, tokens::BAR_PANEL_GAP);
-        assert_eq!(panel.preview.row, tokens::BAR_PREVIEW_ROW_HEIGHT);
-        assert_eq!(panel.preview.row_gap, tokens::BAR_LABEL_GAP);
-        assert_eq!(panel.preview.title_text, tokens::BAR_PREVIEW_TITLE_TEXT);
-        assert_eq!(panel.preview.row_text, tokens::BAR_PANEL_BODY_TEXT);
+        assert_eq!(panel.preview.padding, tokens::PREVIEW_PADDING);
+        assert_eq!(panel.preview.title_text, tokens::PREVIEW_TITLE_TEXT);
+        assert_eq!(panel.preview.body_text, tokens::BAR_PANEL_BODY_TEXT);
         assert_eq!(panel.preview.surface, None);
+        assert_eq!(panel.preview.rim, tokens::BAR_PANEL_RIM_FILL);
+        assert_eq!(panel.preview.focus, tokens::ACCENT_CYAN);
         assert!(panel.preview.caret, "the iOS preview points at its tile");
-        assert_eq!(panel.preview.close, tokens::BAR_JUMP_GLYPH);
-        assert_eq!(panel.preview.close_glyph, tokens::BAR_JUMP_GLYPH);
+        assert_eq!(panel.preview.close, tokens::PREVIEW_CLOSE_TARGET);
+        assert_eq!(panel.preview.close_glyph, tokens::PREVIEW_CLOSE_GLYPH);
         assert!(!panel.preview.animated);
         assert_eq!(panel.preview.enter_motion, tokens::BAR_PANEL_ENTER);
         assert_eq!(panel.preview.exit_motion, tokens::BAR_PANEL_ENTER);
@@ -5924,23 +5941,26 @@ mod tests {
             panel.bar_menu.surface,
             Some(tokens::MATERIAL_SURFACE_CONTAINER_LOW)
         );
-        assert_eq!(panel.preview.width, tokens::M3E_PREVIEW_WIDTH);
+        assert_eq!(panel.preview.width, tokens::PREVIEW_CARD_WIDTH);
+        assert_eq!(panel.preview.title_row, tokens::PREVIEW_TITLE_ROW);
+        assert_eq!(panel.preview.icon, tokens::PREVIEW_ICON);
+        assert_eq!(panel.preview.columns, tokens::PREVIEW_GRID_COLUMNS);
+        assert_eq!(panel.preview.rows, tokens::PREVIEW_GRID_ROWS);
+        assert_eq!(panel.preview.gap, tokens::PREVIEW_GRID_GAP);
+        assert_eq!(panel.preview.padding, tokens::PREVIEW_PADDING);
         assert_eq!(panel.preview.radius, tokens::M3E_SHAPE_MD);
         assert_eq!(panel.preview.radius, 12.0);
-        assert_eq!(panel.preview.padding, 16.0);
-        assert_eq!(panel.preview.title, 20.0);
-        assert_eq!(panel.preview.title_gap, 8.0);
-        assert_eq!(panel.preview.row, tokens::M3E_PREVIEW_ROW);
-        assert_eq!(panel.preview.row, 32.0);
         assert_eq!(panel.preview.title_text, tokens::M3E_LABEL_LARGE);
-        assert_eq!(panel.preview.row_text, tokens::M3E_LABEL_LARGE);
+        assert_eq!(panel.preview.body_text, tokens::M3E_LABEL_LARGE);
         assert_eq!(
             panel.preview.surface,
             Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
         );
+        assert_eq!(panel.preview.rim, tokens::HAIRLINE);
+        assert_eq!(panel.preview.focus, tokens::MATERIAL_PRIMARY);
         assert!(!panel.preview.caret, "Material draws no caret");
-        assert_eq!(panel.preview.close, 32.0);
-        assert_eq!(panel.preview.close_glyph, 24.0);
+        assert_eq!(panel.preview.close, tokens::PREVIEW_CLOSE_TARGET);
+        assert_eq!(panel.preview.close_glyph, tokens::PREVIEW_CLOSE_GLYPH);
         assert!(panel.preview.animated);
         assert_eq!(
             panel.preview.enter_motion,
@@ -6378,19 +6398,22 @@ mod tests {
         assert!(!bar_menu.exit_instant);
 
         let preview = PreviewTokens::nothing();
-        assert_eq!(preview.width, tokens::NOTHING_PREVIEW_WIDTH);
-        assert_eq!(preview.width, 260.0);
+        assert_eq!(preview.width, tokens::PREVIEW_CARD_WIDTH);
+        assert_eq!(preview.width, 196.0);
+        assert_eq!(preview.title_row, tokens::PREVIEW_TITLE_ROW);
+        assert_eq!(preview.icon, tokens::PREVIEW_ICON);
+        assert_eq!(preview.columns, tokens::PREVIEW_GRID_COLUMNS);
+        assert_eq!(preview.rows, tokens::PREVIEW_GRID_ROWS);
+        assert_eq!(preview.gap, tokens::PREVIEW_GRID_GAP);
+        assert_eq!(preview.padding, tokens::PREVIEW_PADDING);
         assert_eq!(preview.radius, tokens::NOTHING_PANEL_RADIUS);
         assert_eq!(preview.radius, 22.0);
-        assert_eq!(preview.padding, tokens::NOTHING_PANEL_PADDING);
-        assert_eq!(preview.padding, 16.0);
-        assert_eq!(preview.title, tokens::NOTHING_HEADER_HEIGHT);
-        assert_eq!(preview.row, tokens::NOTHING_PREVIEW_ROW);
-        assert_eq!(preview.row, 40.0);
         assert_eq!(preview.surface, Some(tokens::NOTHING_BODY));
+        assert_eq!(preview.rim, tokens::NOTHING_HAIRLINE);
+        assert_eq!(preview.focus, tokens::NOTHING_ACCENT);
         assert!(!preview.caret, "the Nothing preview has no caret");
-        assert_eq!(preview.close, tokens::NOTHING_FOOTER_TARGET);
-        assert_eq!(preview.close_glyph, tokens::NOTHING_MENU_GLYPH);
+        assert_eq!(preview.close, tokens::PREVIEW_CLOSE_TARGET);
+        assert_eq!(preview.close_glyph, tokens::PREVIEW_CLOSE_GLYPH);
         assert!(preview.animated);
         assert_eq!(preview.enter_motion, tokens::NOTHING_FADE);
         assert_eq!(preview.exit_motion, tokens::NOTHING_FADE);

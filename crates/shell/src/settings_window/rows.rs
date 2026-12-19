@@ -635,6 +635,61 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
     )
 }
 
+/// The hover-previews switch on the Panels page.
+pub(super) fn preview_enabled_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "preview-enabled",
+        "Hover window previews",
+        "Hover a running app to show its open window cards",
+        components::switch(
+            "preview-enabled-toggle",
+            "Hover window previews",
+            state.preview_enabled,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.preview_enabled;
+                s.set_preview_enabled(next);
+            },
+        ),
+    )
+}
+
+/// The preview card scale stepper: 60 to 200 percent in 10% steps.
+pub(super) fn preview_size_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "preview-size",
+        "Preview size",
+        "Scale hover-preview cards from 60% to 200%",
+        stepper_value(
+            "preview-size",
+            "Preview size, decrease",
+            "Preview size, increase",
+            format!("{}%", state.preview_size_percent),
+            None,
+            |s, delta| {
+                s.step_preview_size(delta);
+            },
+        ),
+    )
+}
+
+/// The middle-click close switch for preview cards.
+pub(super) fn preview_middle_click_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "preview-middle-click",
+        "Close on middle click",
+        "Middle-click a preview card to close its window",
+        components::switch(
+            "preview-middle-click-toggle",
+            "Close on middle click",
+            state.preview_middle_click_close,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.preview_middle_click_close;
+                s.set_preview_middle_click(next);
+            },
+        ),
+    )
+}
+
 /// The replacement row: one switch, On or Off, with the implicit takeover
 /// acknowledgement.
 pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {

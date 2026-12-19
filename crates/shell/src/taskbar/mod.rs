@@ -86,6 +86,9 @@ mod ports_tests;
 mod power_menu;
 #[cfg(test)]
 mod power_menu_tests;
+pub mod preview;
+#[cfg(test)]
+mod preview_tests;
 pub mod scenes;
 mod search;
 mod start;
@@ -346,6 +349,14 @@ pub struct BarState {
     pub clock_hhmm: u16,
     /// The hovered app index, used for the non-dock magnify scale.
     pub hovered: Option<usize>,
+    /// Pure hover-preview state machine.
+    pub preview_state: preview::PreviewState,
+    /// Hover-preview settings mirrored from schema 14.
+    pub preview_settings: preview::PreviewSettings,
+    /// Placeholder preview host command channel; `None` in tests/headless.
+    pub preview_host_tx: Option<SyncSender<openotch_platform::preview::PreviewCommand>>,
+    /// Placeholder Rune preview overlay controller hook; `None` until R12c.
+    pub preview_overlay: Option<Arc<dyn preview::PreviewOverlayController>>,
     /// The pointer's x within the iOS dock strip, in strip-local points.
     ///
     /// The dock uses this one value to compute every tile's cosine scale, so a
@@ -451,6 +462,10 @@ impl Default for BarState {
             centre_month: (2026, 12),
             clock_hhmm: u16::MAX,
             hovered: None,
+            preview_state: preview::PreviewState::default(),
+            preview_settings: preview::PreviewSettings::default(),
+            preview_host_tx: None,
+            preview_overlay: None,
             pointer_x: None,
             dock_bounce: None,
             drag: None,
@@ -1201,6 +1216,7 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         state.recent.requested = false;
         state.tray.requested = false;
         state.hovered = None;
+        let _ = preview::clear_preview(state);
         state.pointer_x = None;
         state.dock_bounce = None;
         state.drag = None;
@@ -1309,5 +1325,6 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         60 - u64::from(second)
     };
     tx.wake_after(std::time::Duration::from_secs(wait_seconds));
+    changed |= preview::poll_preview(state, t, tx);
     changed
 }

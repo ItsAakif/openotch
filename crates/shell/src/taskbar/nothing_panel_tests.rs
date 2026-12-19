@@ -869,7 +869,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     let mut rt = runtime(state);
     rt.frame(0.0);
     let preview = element(&rt, "island-preview");
-    assert_eq!(preview.rect[2], 260.0);
+    assert_eq!(preview.rect[2], 416.0);
     assert!((panel_bottom(preview.rect) - 478.0).abs() <= 0.6);
     assert!(
         rt.elements().iter().any(|element| {

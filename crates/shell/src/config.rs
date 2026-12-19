@@ -21,6 +21,8 @@ pub const MIN_PREVIEW_SIZE_PERCENT: u8 = 60;
 pub const MAX_PREVIEW_SIZE_PERCENT: u8 = 200;
 /// The default hover-preview scale percent.
 pub const DEFAULT_PREVIEW_SIZE_PERCENT: u8 = 100;
+/// Step one preview-size stepper press applies, in percent.
+pub const PREVIEW_SIZE_STEP_PERCENT: u8 = 10;
 
 /// The largest persisted hover-open delay, in milliseconds.
 pub const MAX_HOVER_OPEN_DELAY_MS: u32 = 1_000;

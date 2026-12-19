@@ -1873,13 +1873,6 @@ pub const HAZE_MENU_PADDING: f32 = 8.0;
 pub const HAZE_MENU_ITEM: f32 = 36.0;
 /// Gap between two Haze menu rows: 2 pt.
 pub const HAZE_MENU_ITEM_GAP: f32 = 2.0;
-/// Width of the Haze app window preview card: 260 pt.
-pub const HAZE_PREVIEW_WIDTH: f32 = 260.0;
-/// Height of the Haze preview title line: 20 pt.
-pub const HAZE_PREVIEW_TITLE: f32 = 20.0;
-/// Height of one Haze preview window row: 40 pt.
-pub const HAZE_PREVIEW_ROW: f32 = 40.0;
-
 /// Haze sheet title: 16 pt / 650.
 pub const HAZE_PANEL_TITLE_TEXT: TextStyle = TextStyle::new(16.0, 650.0);
 /// Haze sheet row label: 13 pt / 650.
@@ -2375,11 +2368,6 @@ pub const NOTHING_MENU_PADDING: f32 = 6.0;
 pub const NOTHING_MENU_ITEM: f32 = 36.0;
 /// Glyph size inside a Nothing menu item: 16 DIP.
 pub const NOTHING_MENU_GLYPH: f32 = 16.0;
-/// Width of the Nothing app window preview card: 260 DIP.
-pub const NOTHING_PREVIEW_WIDTH: f32 = 260.0;
-/// Height of one Nothing preview window row: 40 DIP.
-pub const NOTHING_PREVIEW_ROW: f32 = 40.0;
-
 // Panel rooms. The Nothing capsule is 46 high with an 8 pt bottom margin, so
 // the 540 pt minimum overlay leaves 478 pt above it and the 744 pt adaptive
 // maximum leaves 682 pt.
@@ -3269,16 +3257,44 @@ pub const BAR_PANEL_FIELD_HEIGHT: f32 = 36.0;
 pub const BAR_PANEL_BACK_WIDTH: f32 = 56.0;
 /// Height of Start's small Back target.
 pub const BAR_PANEL_BACK_HEIGHT: f32 = 28.0;
-/// Width of a labelled app preview above the app island.
-pub const BAR_PREVIEW_WIDTH: f32 = 260.0;
-/// Maximum window rows a labelled preview shows.
-pub const BAR_PREVIEW_ROWS: usize = 4;
-/// Height of one preview window row.
-pub const BAR_PREVIEW_ROW_HEIGHT: f32 = 40.0;
+/// Base width of one hover-preview window card: 196 DIP at 100% scale.
+pub const PREVIEW_CARD_WIDTH: f32 = 196.0;
+/// Height of a card's title row: 28 DIP at 100% scale.
+pub const PREVIEW_TITLE_ROW: f32 = 28.0;
+/// App icon edge in a card's title row: 16 DIP.
+pub const PREVIEW_ICON: f32 = 16.0;
+/// Close hit target in a card's title row: 22 DIP.
+pub const PREVIEW_CLOSE_TARGET: f32 = 22.0;
+/// Close glyph inside the 22 DIP target: 16 DIP.
+pub const PREVIEW_CLOSE_GLYPH: f32 = 16.0;
+/// Most window cards one preview grid shows per row: 6 columns.
+pub const PREVIEW_GRID_COLUMNS: usize = 6;
+/// Most window cards one preview grid shows per column: 3 rows.
+pub const PREVIEW_GRID_ROWS: usize = 3;
+/// Gap between two preview cards in the grid: 8 DIP.
+pub const PREVIEW_GRID_GAP: f32 = 8.0;
+/// Inner padding of a preview card and its popup: 8 DIP.
+pub const PREVIEW_PADDING: f32 = 8.0;
+/// Lowest hover-preview card scale, in percent.
+pub const PREVIEW_SCALE_MIN_PERCENT: u16 = 60;
+/// Highest hover-preview card scale, in percent.
+pub const PREVIEW_SCALE_MAX_PERCENT: u16 = 200;
+/// Default hover-preview card scale, in percent.
+pub const PREVIEW_SCALE_DEFAULT_PERCENT: u16 = 100;
+/// Pointer dwell before the preview opens, in milliseconds.
+pub const PREVIEW_DWELL_MS: u64 = 80;
+/// Delay before swapping to another hovered app, in milliseconds.
+pub const PREVIEW_SWAP_MS: u64 = 200;
+/// Grace after leaving both icon and popup before closing, in milliseconds.
+pub const PREVIEW_CLOSE_MS: u64 = 300;
+/// Picture aspect used when a window reports no usable source aspect: 16:9.
+pub const PREVIEW_SOURCE_ASPECT: f32 = 16.0 / 9.0;
+/// Fallback app icon inside a minimized/unavailable picture slot: 32 DIP.
+pub const PREVIEW_FALLBACK_ICON: f32 = 32.0;
 /// Width of the preview's caret notch.
-pub const BAR_PREVIEW_CARET: f32 = 10.0;
-/// The preview header's app name: 12 pt at 600 weight.
-pub const BAR_PREVIEW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
+pub const PREVIEW_CARET_SIZE: f32 = 10.0;
+/// The iOS preview title's app name: 12 pt at 600 weight.
+pub const PREVIEW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
 /// Clock column width inside the right island: 96 pt.
 ///
 /// Fits the widest 20 pt mono time line, "10:38 PM", at 96 pt measured width.
@@ -3553,14 +3569,6 @@ pub const M3E_WEEK_ROW: f32 = 48.0;
 pub const M3E_DAY_NUMBER: f32 = 40.0;
 /// The calendar's event row height.
 pub const M3E_EVENT_ROW: f32 = 48.0;
-/// The preview card's width.
-pub const M3E_PREVIEW_WIDTH: f32 = 260.0;
-/// The preview card's title line.
-pub const M3E_PREVIEW_TITLE: f32 = 20.0;
-/// One window row in the preview card.
-pub const M3E_PREVIEW_ROW: f32 = 32.0;
-/// The space between two window rows.
-pub const M3E_PREVIEW_GAP: f32 = 2.0;
 /// A menu's width.
 pub const M3E_MENU_WIDTH: f32 = 200.0;
 /// A menu's inner padding.
@@ -3721,13 +3729,6 @@ pub const M3E_OVERFLOW_PANEL_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
 
 /// The tallest an overflow panel paints: four 48 pt rows plus the footer room.
 pub const M3E_OVERFLOW_MAX_HEIGHT: f32 = 292.0;
-
-/// The preview card: title and four 32 pt window rows.
-pub const M3E_PREVIEW_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
-    + M3E_PREVIEW_TITLE
-    + M3E_TITLE_GAP
-    + M3E_PREVIEW_ROW * 4.0
-    + M3E_PREVIEW_GAP * 3.0;
 
 /// The jump menu: title and three items.
 pub const M3E_JUMP_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0
@@ -4277,15 +4278,6 @@ mod tests {
                     + M3E_ROW_GAP * 3.0,
             ),
             (
-                "Preview",
-                M3E_PREVIEW_HEIGHT,
-                M3E_PANEL_PADDING * 2.0
-                    + M3E_PREVIEW_TITLE
-                    + M3E_TITLE_GAP
-                    + M3E_PREVIEW_ROW * 4.0
-                    + M3E_PREVIEW_GAP * 3.0,
-            ),
-            (
                 "Jump menu",
                 M3E_JUMP_MENU_HEIGHT,
                 M3E_MENU_PADDING * 2.0
@@ -4300,7 +4292,7 @@ mod tests {
                 M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP,
             ),
         ];
-        let designs = [428.0, 300.0, 368.0, 248.0, 292.0, 194.0, 196.0, 116.0];
+        let designs = [428.0, 300.0, 368.0, 248.0, 292.0, 196.0, 116.0];
         for ((name, height, parts), design) in panels.iter().zip(designs) {
             assert!(
                 (height - parts).abs() <= 0.001,
@@ -4776,8 +4768,6 @@ mod tests {
         assert_eq!(NOTHING_JUMP_HEADER, 44.0);
         assert_eq!(NOTHING_BAR_MENU_WIDTH, 188.0);
         assert_eq!(NOTHING_MENU_ITEM, 36.0);
-        assert_eq!(NOTHING_PREVIEW_WIDTH, 260.0);
-        assert_eq!(NOTHING_PREVIEW_ROW, 40.0);
     }
 
     #[test]
@@ -4944,8 +4934,6 @@ mod tests {
         assert_eq!(HAZE_MENU_RADIUS, 12.0);
         assert_eq!(HAZE_MENU_ITEM, 36.0);
         assert_eq!(HAZE_BAR_MENU_WIDTH, 188.0);
-        assert_eq!(HAZE_PREVIEW_WIDTH, 260.0);
-        assert_eq!(HAZE_PREVIEW_ROW, 40.0);
         assert_eq!(HAZE_PANEL_ROW_RADIUS, 12.0);
         assert_eq!(HAZE_PANEL_FIELD_RADIUS, 12.0);
         assert_eq!(HAZE_ISLAND_RADIUS, 16.0);
@@ -4969,6 +4957,36 @@ mod tests {
         }
         let chip = ratio(TEXT_PRIMARY, HAZE_TEAL);
         assert!(chip >= 4.5, "Haze chip ink contrast is {chip:.2}:1");
+    }
+
+    #[test]
+    fn preview_parity_tokens_are_pinned() {
+        assert_eq!(PREVIEW_CARD_WIDTH, 196.0);
+        assert_eq!(PREVIEW_TITLE_ROW, 28.0);
+        assert_eq!(PREVIEW_ICON, 16.0);
+        assert_eq!(PREVIEW_CLOSE_TARGET, 22.0);
+        assert_eq!(PREVIEW_CLOSE_GLYPH, 16.0);
+        assert_eq!(PREVIEW_GRID_COLUMNS, 6);
+        assert_eq!(PREVIEW_GRID_ROWS, 3);
+        assert_eq!(PREVIEW_GRID_COLUMNS * PREVIEW_GRID_ROWS, 18);
+        assert_eq!(PREVIEW_GRID_GAP, 8.0);
+        assert_eq!(PREVIEW_PADDING, 8.0);
+        assert_eq!(PREVIEW_SCALE_MIN_PERCENT, 60);
+        assert_eq!(PREVIEW_SCALE_MAX_PERCENT, 200);
+        assert_eq!(PREVIEW_SCALE_DEFAULT_PERCENT, 100);
+        assert_eq!(PREVIEW_DWELL_MS, 80);
+        assert_eq!(PREVIEW_SWAP_MS, 200);
+        assert_eq!(PREVIEW_CLOSE_MS, 300);
+        assert!((PREVIEW_SOURCE_ASPECT - 16.0 / 9.0).abs() < 1e-6);
+        assert_eq!(PREVIEW_FALLBACK_ICON, 32.0);
+        assert_eq!(PREVIEW_CARET_SIZE, 10.0);
+        assert_eq!(PREVIEW_TITLE_TEXT.size, 12.0);
+        assert_eq!(PREVIEW_TITLE_TEXT.weight, 600.0);
+        assert_eq!(PREVIEW_CARD_WIDTH % 4.0, 0.0);
+        assert_eq!(PREVIEW_TITLE_ROW % 4.0, 0.0);
+        assert_eq!(PREVIEW_ICON % 4.0, 0.0);
+        assert_eq!(PREVIEW_GRID_GAP % 4.0, 0.0);
+        assert_eq!(PREVIEW_PADDING % 4.0, 0.0);
     }
 
     #[test]

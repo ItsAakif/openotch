@@ -153,7 +153,7 @@ fn material_panel_sizes_match_the_spec() {
     let (state, middle_y, _slot) = preview_state();
     let rt = runtime(state);
     let preview = element(&rt, "island-preview");
-    assert_eq!((preview.rect[2], preview.rect[3]), (260.0, 126.0));
+    assert_eq!((preview.rect[2], preview.rect[3]), (416.0, 154.25));
     assert!(
         rt.elements()
             .iter()
@@ -391,12 +391,12 @@ fn material_menus_are_four_radius_with_48_items() {
 }
 
 #[test]
-fn material_preview_is_260_wide_with_no_caret() {
+fn material_preview_uses_the_parity_grid_with_no_caret() {
     let (state, middle_y, slot) = preview_state();
     let rt = runtime(state);
     let preview = element(&rt, "island-preview");
     let tile = element(&rt, &format!("island-app-{slot}"));
-    assert_eq!(preview.rect[2], 260.0);
+    assert_eq!(preview.rect[2], 416.0);
     assert!(
         (preview.rect[0] + preview.rect[2] / 2.0 - (tile.rect[0] + tile.rect[2] / 2.0)).abs()
             <= 1.0,
@@ -406,7 +406,10 @@ fn material_preview_is_260_wide_with_no_caret() {
         (preview.rect[1] + preview.rect[3] - (middle_y - tokens::BAR_PANEL_ANCHOR_GAP)).abs()
             <= 0.5
     );
-    assert_eq!(font(&rt, "File Explorer").0, tokens::M3E_LABEL_LARGE.size);
+    assert_eq!(
+        font(&rt, "Downloads (minimized)").0,
+        tokens::M3E_LABEL_LARGE.size
+    );
     assert!(
         rt.elements()
             .iter()
@@ -415,7 +418,7 @@ fn material_preview_is_260_wide_with_no_caret() {
     let rows = keyed(&rt, "preview-close-");
     assert_eq!(rows.len(), 2, "two window rows");
     for row in rows {
-        assert_eq!((row.rect[2], row.rect[3]), (32.0, 32.0));
+        assert_eq!((row.rect[2], row.rect[3]), (22.0, 22.0));
     }
 }
 

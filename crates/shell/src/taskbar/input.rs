@@ -91,6 +91,7 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
         state.clear_search();
         changed = true;
     }
+    changed |= super::preview::clear_preview(state);
     if changed && reason == DismissReason::Action {
         state.release_focus();
     }

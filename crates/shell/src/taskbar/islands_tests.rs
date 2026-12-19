@@ -975,13 +975,13 @@ fn reduced_motion_anchors_the_preview_on_the_resting_slot() {
     let rt = runtime(state);
     let middle = element(&rt, "island-middle").rect;
     let middle_rect = super::geometry::Rect::new(middle[0], middle[1], middle[2], middle[3]);
-    let expected = super::islands::middle_slot_center(&rt.state, middle_rect, slot, visible.len())
-        - tokens::BAR_PREVIEW_WIDTH / 2.0;
+    let expected_center =
+        super::islands::middle_slot_center(&rt.state, middle_rect, slot, visible.len());
     let preview = element(&rt, "island-preview").rect;
+    let center = preview[0] + preview[2] / 2.0;
     assert!(
-        (preview[0] - expected).abs() <= 1.0,
-        "the resting preview must anchor on the slot, got {} vs {expected}",
-        preview[0]
+        (center - expected_center).abs() <= 1.0,
+        "the resting preview must anchor on the slot, got {center} vs {expected_center}"
     );
 }
 

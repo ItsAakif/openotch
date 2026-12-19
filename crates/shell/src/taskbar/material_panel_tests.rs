@@ -995,7 +995,7 @@ fn material_jump_bar_and_preview_menus_use_their_surfaces() {
     ));
     let rt = runtime(state);
     let preview = element(&rt, "island-preview");
-    assert_eq!(preview.rect[2], 260.0);
+    assert_eq!(preview.rect[2], 416.0);
     assert!(
         rt.elements().iter().any(|card| {
             card.fill == tokens::MATERIAL_SURFACE_CONTAINER_HIGH && card.radius == 12.0

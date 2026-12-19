@@ -188,6 +188,12 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
+    /// Turn hover window previews on or off.
+    fn set_preview_enabled(&self, _enabled: bool) {}
+    /// Set the hover-preview card scale percent (60..=200).
+    fn set_preview_size_percent(&self, _percent: u8) {}
+    /// Turn middle-click window closing on preview cards on or off.
+    fn set_preview_middle_click(&self, _enabled: bool) {}
     /// Persist and apply the dock's pinned app ids.
     fn set_taskbar_pins(&self, pins: &[String]);
     /// Remove every live taskbar effect, used by the tray Quit path.
@@ -208,6 +214,9 @@ pub trait TaskbarWriter: Send + Sync {
         self.set_auto_hide(crate::config::default_taskbar_auto_hide());
         self.set_search_affordance(SearchAffordance::default());
         self.set_acrylic(false);
+        self.set_preview_enabled(true);
+        self.set_preview_size_percent(crate::config::DEFAULT_PREVIEW_SIZE_PERCENT);
+        self.set_preview_middle_click(false);
         self.set_taskbar_pins(&[]);
     }
 }
@@ -1463,6 +1472,72 @@ impl SettingsWindowState {
         self.search_settings.global_shortcut_enabled = enabled;
         self.hotkey_status = self.apply_search_settings();
         true
+    }
+
+    /// Toggle hover window previews, persist once and notify the live bar.
+    pub fn set_preview_enabled(&mut self, enabled: bool) -> bool {
+        if self.preview_enabled == enabled {
+            return false;
+        }
+        self.preview_enabled = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_preview_enabled(enabled);
+        }
+        self.mirror_preview_settings();
+        true
+    }
+
+    /// Set the preview card scale percent, clamped to 60..=200.
+    pub fn set_preview_size_percent(&mut self, percent: u8) -> bool {
+        let percent = crate::config::clamp_preview_size_percent(percent);
+        if self.preview_size_percent == percent {
+            return false;
+        }
+        self.preview_size_percent = percent;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_preview_size_percent(percent);
+        }
+        self.mirror_preview_settings();
+        true
+    }
+
+    /// Step the preview size by the 10% stepper within 60..=200.
+    pub fn step_preview_size(&mut self, delta: i32) -> bool {
+        let step = i32::from(crate::config::PREVIEW_SIZE_STEP_PERCENT);
+        let next = (i32::from(self.preview_size_percent) + delta * step).clamp(
+            i32::from(crate::config::MIN_PREVIEW_SIZE_PERCENT),
+            i32::from(crate::config::MAX_PREVIEW_SIZE_PERCENT),
+        ) as u8;
+        self.set_preview_size_percent(next)
+    }
+
+    /// Toggle middle-click closing of preview cards, persist once and notify.
+    pub fn set_preview_middle_click(&mut self, enabled: bool) -> bool {
+        if self.preview_middle_click_close == enabled {
+            return false;
+        }
+        self.preview_middle_click_close = enabled;
+        self.persist();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_preview_middle_click(enabled);
+        }
+        self.mirror_preview_settings();
+        true
+    }
+
+    fn mirror_preview_settings(&self) {
+        let enabled = self.preview_enabled;
+        let size_percent = self.preview_size_percent;
+        let middle_click_close = self.preview_middle_click_close;
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.settings.preview_enabled = enabled;
+                state.settings.preview_size_percent = size_percent;
+                state.settings.preview_middle_click_close = middle_click_close;
+            });
+        }
     }
 
     /// Set the Files section limit, clamped to 1..=14.

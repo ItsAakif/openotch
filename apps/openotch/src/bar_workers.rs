@@ -483,6 +483,22 @@ pub(crate) fn spawn_search_feeds(_host: &SearchHost) -> SearchFeedWorkers {
     SearchFeedWorkers {}
 }
 
+/// Apply preview settings to every live surface from the UI thread.
+///
+/// The R12b stage has no live preview host worker yet: this only updates each
+/// bar surface's pure preview settings and re-layout/hide policy.
+pub(crate) fn apply_preview_settings(
+    surfaces: &Mutex<Vec<SurfaceEntry>>,
+    settings: openotch_shell::taskbar::preview::PreviewSettings,
+) {
+    let entries = lock(surfaces);
+    for entry in entries.iter() {
+        entry.update_state(Box::new(move |state| {
+            let _ = bar::preview::apply_settings(state, settings, 0);
+        }));
+    }
+}
+
 /// One app event fan-out to every surface, filtered by its display.
 fn spawn_apps_fanout(
     events: Receiver<AppsEvent>,

@@ -328,6 +328,8 @@ struct LiveTaskbarWriter {
     displays: Mutex<Vec<Display>>,
     monitor: appbar::Monitor,
     prefs: Arc<Mutex<BarPrefs>>,
+    /// Persists preview settings through the single writer queue.
+    settings_writer: SettingsWriter,
     /// Session permission to hide the native taskbar. Closed on a normal launch.
     gate: Mutex<taskbar::takeover::TakeoverGate>,
     bars: Mutex<LiveBarSet>,
@@ -366,7 +368,11 @@ impl LiveTaskbarWriter {
             accent,
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
+            preview_enabled: settings.preview_enabled,
+            preview_size_percent: settings.preview_size_percent,
+            preview_middle_click_close: settings.preview_middle_click_close,
         }));
+        let preview_writer = settings_writer.clone();
         let start_writer = settings_writer.clone();
         let pins_sink: PinsSink = Arc::new(move |pins: &[String]| settings_writer.set_pins(pins));
         let start_pins_sink: StartPinsSink =
@@ -386,6 +392,7 @@ impl LiveTaskbarWriter {
             displays: Mutex::new(displays),
             monitor,
             prefs,
+            settings_writer: preview_writer,
             // The writer starts with no surface; the launch path selects the
             // acknowledged replacement mode or leaves the bar off.
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
@@ -664,6 +671,21 @@ impl LiveTaskbarWriter {
     }
 }
 
+impl LiveTaskbarWriter {
+    /// Persist the three preview settings through the single writer queue.
+    fn persist_preview(&self) {
+        let prefs = *self.prefs();
+        let settings = bar::preview::PreviewSettings {
+            enabled: prefs.preview_enabled,
+            size_percent: prefs.preview_size_percent,
+            middle_click_close: prefs.preview_middle_click_close,
+        };
+        self.settings_writer.set_preview(settings);
+        let surfaces = self.bars().surfaces_handle();
+        crate::bar_workers::apply_preview_settings(&surfaces, settings);
+    }
+}
+
 impl TaskbarWriter for LiveTaskbarWriter {
     fn set_mode(&self, mode: openotch_shell::config::BarMode) -> Result<(), String> {
         use openotch_shell::config::BarMode;
@@ -776,6 +798,22 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.bars().update_all(move |state| state.acrylic = enabled);
     }
 
+    fn set_preview_enabled(&self, enabled: bool) {
+        self.prefs().preview_enabled = enabled;
+        self.persist_preview();
+    }
+
+    fn set_preview_size_percent(&self, percent: u8) {
+        let percent = openotch_shell::config::clamp_preview_size_percent(percent);
+        self.prefs().preview_size_percent = percent;
+        self.persist_preview();
+    }
+
+    fn set_preview_middle_click(&self, enabled: bool) {
+        self.prefs().preview_middle_click_close = enabled;
+        self.persist_preview();
+    }
+
     fn set_layout(&self, layout: TaskbarLayout) {
         self.prefs().layout = layout;
         self.bars().update_all(move |state| state.layout = layout);
@@ -873,6 +911,8 @@ enum SettingsWrite {
     Pins(Vec<String>),
     /// Replace the persisted Start pin list and save the full latest settings.
     StartPins(Vec<String>),
+    /// Apply changed preview settings while preserving pins and other fields.
+    Preview(openotch_shell::taskbar::preview::PreviewSettings),
 }
 
 /// Pure merge state for the settings writer, testable without disk I/O.
@@ -940,6 +980,16 @@ impl SettingsWriterCore {
                 self.latest.start_pins = self.start_pins.clone();
                 self.latest.clone()
             }
+            SettingsWrite::Preview(preview) => {
+                let preview = preview.normalized();
+                self.preview_enabled = preview.enabled;
+                self.preview_size_percent = preview.size_percent;
+                self.preview_middle_click_close = preview.middle_click_close;
+                self.latest.preview_enabled = preview.enabled;
+                self.latest.preview_size_percent = preview.size_percent;
+                self.latest.preview_middle_click_close = preview.middle_click_close;
+                self.latest.clone()
+            }
         }
     }
 }
@@ -981,6 +1031,13 @@ impl SettingsWriter {
         // Called from the background Start-pins worker, never the UI thread.
         if let Err(error) = self.pins_tx.send(SettingsWrite::StartPins(pins.to_vec())) {
             eprintln!("openotch: could not save Start pins: {error}");
+        }
+    }
+
+    /// Apply changed preview settings on the single writer thread.
+    pub(crate) fn set_preview(&self, preview: openotch_shell::taskbar::preview::PreviewSettings) {
+        if let Err(error) = self.pins_tx.send(SettingsWrite::Preview(preview)) {
+            eprintln!("openotch: could not save preview settings: {error}");
         }
     }
 }
@@ -1926,6 +1983,59 @@ mod settings_writer_tests {
         let cleared = core.apply(SettingsWrite::StartPins(Vec::new()));
         assert!(cleared.start_pins.is_empty());
         assert_eq!(cleared.taskbar_pins, vec![String::from("terminal")]);
+    }
+
+    #[test]
+    fn preview_writes_update_latest_only_and_survive_other_writers() {
+        use openotch_shell::taskbar::preview::PreviewSettings;
+        let mut core = SettingsWriterCore::new(Settings {
+            taskbar_pins: vec![String::from("notepad")],
+            start_pins: vec![String::from("calc")],
+            preview_enabled: true,
+            preview_size_percent: 100,
+            preview_middle_click_close: false,
+            ..Settings::default()
+        });
+        let updated = core.apply(SettingsWrite::Preview(PreviewSettings {
+            enabled: false,
+            size_percent: 240,
+            middle_click_close: true,
+        }));
+        assert!(!updated.preview_enabled);
+        assert_eq!(updated.preview_size_percent, 200, "preview scale clamps");
+        assert!(updated.preview_middle_click_close);
+        assert_eq!(updated.taskbar_pins, vec![String::from("notepad")]);
+        assert_eq!(updated.start_pins, vec![String::from("calc")]);
+
+        let stale = core.apply(SettingsWrite::Save(Settings {
+            preview_enabled: true,
+            preview_size_percent: 150,
+            preview_middle_click_close: false,
+            ..Settings::default()
+        }));
+        assert!(
+            !stale.preview_enabled,
+            "a stale save keeps latest preview enabled"
+        );
+        assert_eq!(stale.preview_size_percent, 200);
+        assert!(stale.preview_middle_click_close);
+        assert_eq!(stale.taskbar_pins, vec![String::from("notepad")]);
+        assert_eq!(stale.start_pins, vec![String::from("calc")]);
+
+        let pinned = core.apply(SettingsWrite::Pins(vec![String::from("terminal")]));
+        assert_eq!(pinned.taskbar_pins, vec![String::from("terminal")]);
+        assert_eq!(pinned.start_pins, vec![String::from("calc")]);
+        assert_eq!(pinned.preview_size_percent, 200);
+        assert!(!pinned.preview_enabled);
+
+        let low = core.apply(SettingsWrite::Preview(PreviewSettings {
+            enabled: true,
+            size_percent: 5,
+            middle_click_close: false,
+        }));
+        assert!(low.preview_enabled);
+        assert_eq!(low.preview_size_percent, 60);
+        assert!(!low.preview_middle_click_close);
     }
 
     #[test]

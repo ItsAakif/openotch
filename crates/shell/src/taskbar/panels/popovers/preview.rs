@@ -1,23 +1,26 @@
 //! The app window preview card above the islands.
 //!
-//! The caller computes the hovered slot's anchor point in display coordinates;
-//! the card reads its own preview tokens and the shared popover surface.
+//! The caller computes the hovered slot's anchor in display coordinates; this
+//! view reads the parity pure layout and preview tokens, draws the cards,
+//! icons, truncated titles, close targets, overflow count and status copy, and
+//! leaves each thumbnail hole transparent for the live DWM thumbHost behind the
+//! Rune overlay. The proxy never paints thumbnail pixels.
 
+use openotch_platform::preview::PreviewRect;
 use openotch_platform::taskbar::{AppId, AppsCommand};
-use openotch_ui::rune::{Anim, El, Transition, col, el, icon, row, text};
+use openotch_ui::rune::{Anim, El, Transition, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
-use super::super::super::BarState;
-use super::super::super::view::entry;
-use super::super::shell::{PopoverClip, popover_surface};
+use super::super::super::view::{activate, entry, program_icon_by_id};
+use super::super::super::{BarState, preview};
 use super::popover_fill;
 
 /// The app's labelled window preview, anchored above its hovered tile.
 pub(crate) fn preview(
     state: &BarState,
     bar: &BarTokens,
-    panel: &PanelTokens,
+    _panel: &PanelTokens,
     anchor_x: f32,
     anchor_y: f32,
 ) -> Option<El> {
@@ -26,128 +29,243 @@ pub(crate) fn preview(
     }
     let index = state.hovered?;
     let app = entry(state, index)?;
-    let preview = panel.preview;
-    let rows = app.windows.len().clamp(1, tokens::BAR_PREVIEW_ROWS);
-    let body = rows as f32 * preview.row + rows.saturating_sub(1) as f32 * preview.row_gap;
-    let height = preview.padding * 2.0 + preview.title + preview.title_gap + body;
-    let width = preview.width;
-    let x = (anchor_x - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
-    let y = (anchor_y - tokens::BAR_PANEL_ANCHOR_GAP - height).max(0.0);
-    let mut rows_column = col().w_full().gap(preview.row_gap);
-    if app.windows.is_empty() {
-        rows_column = rows_column.child(
-            text(String::from("No open windows"))
-                .font(panel.empty_text)
-                .color(bar.text_secondary),
-        );
+    let preview_tokens = state.tokens().panel().preview;
+    let scale_percent = u16::from(state.preview_settings.normalized().size_percent);
+    let bounds = PreviewRect {
+        left_dip: 0.0,
+        top_dip: 0.0,
+        right_dip: state.bar_width,
+        bottom_dip: state.bar_height.max(0.0),
+    };
+    let status = preview_status(state, &app.id);
+    let max_cards = preview_tokens
+        .columns
+        .saturating_mul(preview_tokens.rows)
+        .min(preview::MAX_VISIBLE_CARDS);
+    let card_count = if status.is_some() {
+        0
     } else {
-        for window in app.windows.iter().take(tokens::BAR_PREVIEW_ROWS) {
-            let title = if window.minimized {
-                format!("{} (minimized)", window.title)
-            } else {
-                window.title.clone()
-            };
-            let hwnd = window.hwnd;
-            let app_id = app.id.clone();
-            rows_column = rows_column.child(
+        app.windows.len().min(max_cards)
+    };
+    let overflow = if status.is_some() {
+        0
+    } else {
+        app.windows.len().saturating_sub(max_cards)
+    };
+    let layout = preview::layout_preview(
+        &preview_tokens,
+        card_count,
+        overflow,
+        scale_percent,
+        None,
+        anchor_x,
+        anchor_y,
+        bounds,
+        preview::platform_skin(preview_tokens.skin),
+    );
+    let scale = if preview_tokens.width > 0.0 {
+        layout.card_width / preview_tokens.width
+    } else {
+        1.0
+    };
+    let fill = popover_fill(bar, preview_tokens.surface);
+    let popup_width = layout.size.width_dip;
+    let popup_height = layout.size.height_dip;
+    let mut body = el().w_full().h_full();
+
+    if let Some(status) = status {
+        let rect = layout.status_rect();
+        body = body.child(
+            row()
+                .absolute(rect.left_dip, rect.top_dip)
+                .w((rect.right_dip - rect.left_dip).max(0.0))
+                .h((rect.bottom_dip - rect.top_dip).max(0.0))
+                .center()
+                .child(
+                    text(status.copy())
+                        .font(preview_tokens.body_text)
+                        .color(bar.text_secondary)
+                        .truncate(),
+                ),
+        );
+    }
+
+    for (card_index, window) in app.windows.iter().take(layout.cards.len()).enumerate() {
+        let Some(card_layout) = layout.cards.get(card_index) else {
+            continue;
+        };
+        let card_rect = card_layout.card;
+        let width = (card_rect.right_dip - card_rect.left_dip).max(0.0);
+        let height = (card_rect.bottom_dip - card_rect.top_dip).max(0.0);
+        let title = preview::window_title(&window.title, window.minimized);
+        let slot = preview::proxy_slot_kind(window.minimized);
+        let title_rect = card_layout.title;
+        let title_width = (title_rect.right_dip - title_rect.left_dip).max(0.0);
+        let title_height = (title_rect.bottom_dip - title_rect.top_dip).max(0.0);
+        let icon_rect = card_layout.icon;
+        let close_rect = card_layout.close;
+        let close_size = (close_rect.right_dip - close_rect.left_dip).max(0.0);
+        let hole = card_layout.hole;
+        let hole_width = (hole.right_dip - hole.left_dip).max(0.0);
+        let hole_height = (hole.bottom_dip - hole.top_dip).max(0.0);
+        let mut card = el()
+            .absolute(card_rect.left_dip, card_rect.top_dip)
+            .w(width)
+            .h(height)
+            .radius(preview_tokens.radius)
+            .fill(fill)
+            .border(tokens::CARD_BORDER_WIDTH, preview_tokens.rim)
+            .clip_rounded(preview_tokens.radius)
+            .key(format!("preview-card-{card_index}"))
+            .hit()
+            .role("button")
+            .label(title.clone())
+            .help(title.clone())
+            .on_press({
+                let app_id = app.id.clone();
+                let hwnd = window.hwnd;
+                move |s: &mut BarState| activate_window(s, app_id.clone(), hwnd)
+            })
+            .child(
                 row()
-                    .w_full()
-                    .h(preview.row)
-                    .px(preview.padding)
-                    .gap(preview.title_gap)
+                    .absolute(icon_rect.left_dip, icon_rect.top_dip)
+                    .w(layout.icon)
+                    .h(layout.icon)
+                    .center()
+                    .child(program_icon_by_id(
+                        state,
+                        &app.id,
+                        app.foreground,
+                        bar,
+                        layout.icon,
+                    )),
+            )
+            .child(
+                row()
+                    .absolute(title_rect.left_dip, title_rect.top_dip)
+                    .w(title_width)
+                    .h(title_height)
                     .items_center()
-                    .radius(panel.row_radius)
-                    .fill(if preview.surface.is_some() {
-                        tokens::TRANSPARENT
-                    } else {
-                        bar.segment
-                    })
                     .child(
-                        text(title)
-                            .font(preview.row_text)
+                        text(title.clone())
+                            .font(preview_tokens.title_text)
                             .color(bar.text)
                             .truncate()
                             .grow(1.0),
-                    )
-                    .child({
-                        // A flat Material row owns a full 32 pt close target;
-                        // the iOS row keeps its measured 16 pt close mark.
-                        el().size(preview.close, preview.close)
-                            .key(format!("preview-close-{hwnd}"))
-                            .radius(panel.row_radius)
-                            .center()
-                            .hit()
-                            .role("button")
-                            .label_static("Close window")
-                            .help("Close window")
-                            .focusable(true)
-                            .hover(panel.state_hover)
-                            .press_scale(tokens::PRESS_SCALE)
-                            .on_press(move |s: &mut BarState| {
-                                close_window(s, app_id.clone(), hwnd);
-                            })
-                            .child(
-                                icon(&icons::PLUS, preview.close_glyph)
-                                    .color(bar.text_secondary)
-                                    .rotate(std::f32::consts::FRAC_PI_4),
-                            )
-                    }),
+                    ),
+            )
+            .child(
+                el().absolute(close_rect.left_dip, close_rect.top_dip)
+                    .size(close_size, close_size)
+                    .key(format!("preview-close-{}", window.hwnd))
+                    .radius(preview_tokens.radius)
+                    .center()
+                    .hit()
+                    .role("button")
+                    .label_static("Close window")
+                    .help("Close window")
+                    .focusable(true)
+                    .hover(preview_tokens.focus)
+                    .press_scale(tokens::PRESS_SCALE)
+                    .on_press({
+                        let app_id = app.id.clone();
+                        let hwnd = window.hwnd;
+                        move |s: &mut BarState| close_window(s, app_id.clone(), hwnd)
+                    })
+                    .child(
+                        icon(&icons::PLUS, preview_tokens.close_glyph * scale)
+                            .color(bar.text_secondary)
+                            .rotate(std::f32::consts::FRAC_PI_4),
+                    ),
+            )
+            .child(
+                el().absolute(hole.left_dip, hole.top_dip)
+                    .w(hole_width)
+                    .h(hole_height)
+                    .key(format!("preview-hole-{card_index}")),
             );
+        if slot == preview::PreviewSlotKind::Minimized {
+            let fallback = tokens::PREVIEW_FALLBACK_ICON * scale;
+            let x = hole.left_dip + (hole_width - fallback).max(0.0) * 0.5;
+            let y = hole.top_dip + (hole_height - fallback).max(0.0) * 0.5;
+            card = card.child(row().absolute(x, y).w(fallback).h(fallback).center().child(
+                program_icon_by_id(state, &app.id, app.foreground, bar, fallback),
+            ));
         }
+        body = body.child(card);
     }
-    let fill = popover_fill(bar, preview.surface);
-    let radius = preview.radius;
-    let content = col()
-        .w_full()
-        .h_full()
-        .padding(preview.padding)
-        .gap(preview.title_gap)
-        .child(
-            text(app.name.clone())
-                .font(preview.title_text)
-                .color(bar.text)
-                .truncate(),
-        )
-        .child(rows_column);
-    let body = popover_surface(panel, bar, fill, radius, PopoverClip::Rounded, content)
-        .absolute(0.0, 0.0)
-        .w(width)
-        .h(height);
-    let mut card = el()
-        .absolute(x, y)
-        .w(width)
-        .h(height)
+
+    if let Some(overflow_rect) = layout.overflow_rect {
+        let width = (overflow_rect.right_dip - overflow_rect.left_dip).max(0.0);
+        let height = (overflow_rect.bottom_dip - overflow_rect.top_dip).max(0.0);
+        body = body.child(
+            row()
+                .absolute(overflow_rect.left_dip, overflow_rect.top_dip)
+                .w(width)
+                .h(height)
+                .items_center()
+                .child(
+                    text(preview::overflow_copy(layout.overflow))
+                        .key("island-preview-overflow")
+                        .font(preview_tokens.body_text)
+                        .color(bar.text_secondary)
+                        .truncate(),
+                ),
+        );
+    }
+
+    let mut popup = el()
+        .absolute(layout.popup.left_dip, layout.popup.top_dip)
+        .w(popup_width)
+        .h(popup_height)
         .key("island-preview")
         .child(body);
-    // The animated card fades in on its own enter curve and leaves at once
-    // when the exit is instant: no travel, and no ghost card lingering after
-    // the pointer moves.
-    if preview.animated {
-        let exit = if preview.exit_instant {
+    if preview_tokens.animated {
+        let exit = if preview_tokens.exit_instant {
             Anim::INSTANT
         } else {
-            Anim::from(preview.exit_motion)
+            Anim::from(preview_tokens.exit_motion)
         };
-        card = card
+        popup = popup
             .transition(Transition::opacity())
-            .transition_motion(preview.enter_motion, exit);
+            .transition_motion(preview_tokens.enter_motion, exit);
     }
-    if preview.caret {
-        let caret_size = tokens::BAR_PREVIEW_CARET;
-        let caret = el()
-            .absolute((width - caret_size) / 2.0, height - caret_size * 0.6)
+    if preview_tokens.caret {
+        let caret_size = tokens::PREVIEW_CARET_SIZE * scale;
+        popup = popup.child(
+            el().absolute(
+                (popup_width - caret_size).max(0.0) * 0.5,
+                (popup_height - caret_size * 0.6).max(0.0),
+            )
             .size(caret_size, caret_size)
-            .radius(tokens::BAR_CONTROL_TRACK_HEIGHT / 2.0)
+            .radius(tokens::BAR_CONTROL_TRACK_HEIGHT * 0.5)
             .fill(fill)
-            .rotate(std::f32::consts::FRAC_PI_4);
-        card = card.child(caret);
+            .rotate(std::f32::consts::FRAC_PI_4),
+        );
     }
-    Some(card)
+    Some(popup)
+}
+
+fn preview_status(state: &BarState, app_id: &AppId) -> Option<preview::PreviewStatus> {
+    match &state.preview_state {
+        preview::PreviewState::Shown { app, windows, .. } if app == app_id => windows.status(),
+        preview::PreviewState::PendingClose { shown, .. } if &shown.app == app_id => {
+            shown.windows.status()
+        }
+        _ => None,
+    }
+}
+
+/// Activate one preview window and dismiss the preview.
+fn activate_window(state: &mut BarState, app: AppId, hwnd: i64) {
+    activate(state, app, hwnd);
+    let _ = preview::clear_preview(state);
 }
 
 /// Post one close request for one preview window.
 fn close_window(state: &mut BarState, app: AppId, hwnd: i64) {
     state.hovered = None;
+    let _ = preview::clear_preview(state);
     if hwnd == 0 {
         state.notice = Some(String::from("This window cannot be closed"));
         return;
@@ -158,6 +276,6 @@ fn close_window(state: &mut BarState, app: AppId, hwnd: i64) {
                 state.notice = Some(String::from("The app worker has stopped"));
             }
         }
-        None => state.notice = Some(String::from("App closing is unavailable in this run")),
+        None => state.notice = Some(String::from("Window closing is unavailable in this run")),
     }
 }

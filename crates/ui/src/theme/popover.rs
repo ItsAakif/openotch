@@ -483,35 +483,60 @@ impl AccountMenuTokens {
     }
 }
 
+/// The theme skin family a preview card draws with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewSkinKind {
+    /// iOS / Haze glass chrome.
+    Ios,
+    /// Material popover chrome.
+    Material,
+    /// Haze opaque page chrome.
+    Haze,
+    /// Nothing dot-matrix chrome.
+    Nthing,
+}
+
 /// The measured values the app window preview renders with.
+///
+/// Parity geometry is shared by every theme at 100% scale, then multiplied by
+/// the clamped `60..=200` percent setting in the shell layout. Each theme
+/// supplies its surface, rim, focus ink, radius, type and motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PreviewTokens {
-    /// Card width.
+    /// Base card width before scale: 196 DIP.
     pub width: f32,
+    /// Title row above the picture: 28 DIP.
+    pub title_row: f32,
+    /// App icon inside the title row: 16 DIP.
+    pub icon: f32,
+    /// Close hit target inside the title row: 22 DIP.
+    pub close: f32,
+    /// Close glyph inside the hit target: 16 DIP.
+    pub close_glyph: f32,
+    /// Grid columns in one preview: 6.
+    pub columns: usize,
+    /// Grid rows in one preview: 3; 18 cards plus an overflow count.
+    pub rows: usize,
+    /// Gap between two cards in the grid: 8 DIP.
+    pub gap: f32,
+    /// Card inner padding: 8 DIP.
+    pub padding: f32,
     /// Card corner radius.
     pub radius: f32,
-    /// Content padding.
-    pub padding: f32,
-    /// Title line height.
-    pub title: f32,
-    /// Gap between the title and the first window row.
-    pub title_gap: f32,
-    /// Window row height.
-    pub row: f32,
-    /// Gap between two window rows.
-    pub row_gap: f32,
-    /// Title text style.
+    /// Skin family for the shell overlay.
+    pub skin: PreviewSkinKind,
+    /// Title row text style.
     pub title_text: TextStyle,
-    /// Window row text style.
-    pub row_text: TextStyle,
+    /// Body, loading, empty and unavailable text style.
+    pub body_text: TextStyle,
     /// Surface fill; `None` keeps the bar's measured menu fill.
     pub surface: Option<Color>,
+    /// Rim hairline ink for the card skin.
+    pub rim: Color,
+    /// Keyboard focus ink for card close/body targets.
+    pub focus: Color,
     /// Whether the card paints the iOS caret towards its tile.
     pub caret: bool,
-    /// Close hit target size.
-    pub close: f32,
-    /// Close glyph size.
-    pub close_glyph: f32,
     /// Whether the card animates its entrance and exit.
     pub animated: bool,
     /// Enter motion curve; used only when `animated` is true.
@@ -521,102 +546,148 @@ pub struct PreviewTokens {
     pub exit_motion: Curve,
     /// Whether leaving lands at once instead of using `exit_motion`.
     pub exit_instant: bool,
+    /// Lowest allowed scale percent: 60.
+    pub scale_min_percent: u16,
+    /// Highest allowed scale percent: 200.
+    pub scale_max_percent: u16,
+    /// Hover dwell before opening, in milliseconds: 80.
+    pub dwell_ms: u64,
+    /// Swap delay when another app is hovered, in milliseconds: 200.
+    pub swap_ms: u64,
+    /// Close grace after leaving icon and popup, in milliseconds: 300.
+    pub close_ms: u64,
 }
 
 impl PreviewTokens {
-    /// The iOS preview: 260 wide, r18, 40 pt rows and a caret.
+    /// The iOS preview: glass surface, r18, 6x3 grid and a caret.
     #[must_use]
     pub const fn ios() -> Self {
         Self {
-            width: tokens::BAR_PREVIEW_WIDTH,
+            width: tokens::PREVIEW_CARD_WIDTH,
+            title_row: tokens::PREVIEW_TITLE_ROW,
+            icon: tokens::PREVIEW_ICON,
+            close: tokens::PREVIEW_CLOSE_TARGET,
+            close_glyph: tokens::PREVIEW_CLOSE_GLYPH,
+            columns: tokens::PREVIEW_GRID_COLUMNS,
+            rows: tokens::PREVIEW_GRID_ROWS,
+            gap: tokens::PREVIEW_GRID_GAP,
+            padding: tokens::PREVIEW_PADDING,
             radius: tokens::BAR_PANEL_RADIUS,
-            padding: tokens::BAR_PANEL_PADDING,
-            title: tokens::BAR_PANEL_HEADER_HEIGHT,
-            title_gap: tokens::BAR_PANEL_GAP,
-            row: tokens::BAR_PREVIEW_ROW_HEIGHT,
-            row_gap: tokens::BAR_LABEL_GAP,
-            title_text: tokens::BAR_PREVIEW_TITLE_TEXT,
-            row_text: tokens::BAR_PANEL_BODY_TEXT,
+            skin: PreviewSkinKind::Ios,
+            title_text: tokens::PREVIEW_TITLE_TEXT,
+            body_text: tokens::BAR_PANEL_BODY_TEXT,
             surface: None,
+            rim: tokens::BAR_PANEL_RIM_FILL,
+            focus: tokens::ACCENT_CYAN,
             caret: true,
-            close: tokens::BAR_JUMP_GLYPH,
-            close_glyph: tokens::BAR_JUMP_GLYPH,
             animated: false,
             enter_motion: tokens::BAR_PANEL_ENTER,
             exit_motion: tokens::BAR_PANEL_ENTER,
             exit_instant: false,
+            scale_min_percent: tokens::PREVIEW_SCALE_MIN_PERCENT,
+            scale_max_percent: tokens::PREVIEW_SCALE_MAX_PERCENT,
+            dwell_ms: tokens::PREVIEW_DWELL_MS,
+            swap_ms: tokens::PREVIEW_SWAP_MS,
+            close_ms: tokens::PREVIEW_CLOSE_MS,
         }
     }
 
-    /// The Material preview: 260 wide, r12 and 32 pt rows, no caret.
+    /// The Material preview: tonal surface, r12, 6x3 grid, no caret.
     #[must_use]
     pub const fn material() -> Self {
         Self {
-            width: tokens::M3E_PREVIEW_WIDTH,
+            width: tokens::PREVIEW_CARD_WIDTH,
+            title_row: tokens::PREVIEW_TITLE_ROW,
+            icon: tokens::PREVIEW_ICON,
+            close: tokens::PREVIEW_CLOSE_TARGET,
+            close_glyph: tokens::PREVIEW_CLOSE_GLYPH,
+            columns: tokens::PREVIEW_GRID_COLUMNS,
+            rows: tokens::PREVIEW_GRID_ROWS,
+            gap: tokens::PREVIEW_GRID_GAP,
+            padding: tokens::PREVIEW_PADDING,
             radius: tokens::M3E_SHAPE_MD,
-            padding: tokens::M3E_PANEL_PADDING,
-            title: tokens::M3E_PREVIEW_TITLE,
-            title_gap: tokens::M3E_TITLE_GAP,
-            row: tokens::M3E_PREVIEW_ROW,
-            row_gap: tokens::M3E_PREVIEW_GAP,
+            skin: PreviewSkinKind::Material,
             title_text: tokens::M3E_LABEL_LARGE,
-            row_text: tokens::M3E_LABEL_LARGE,
+            body_text: tokens::M3E_LABEL_LARGE,
             surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
+            rim: tokens::HAIRLINE,
+            focus: tokens::MATERIAL_PRIMARY,
             caret: false,
-            close: tokens::M3E_PREVIEW_ROW,
-            close_glyph: tokens::M3E_ICON,
             animated: true,
             enter_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
             exit_motion: Curve::Instant,
             exit_instant: true,
+            scale_min_percent: tokens::PREVIEW_SCALE_MIN_PERCENT,
+            scale_max_percent: tokens::PREVIEW_SCALE_MAX_PERCENT,
+            dwell_ms: tokens::PREVIEW_DWELL_MS,
+            swap_ms: tokens::PREVIEW_SWAP_MS,
+            close_ms: tokens::PREVIEW_CLOSE_MS,
         }
     }
 
-    /// The Nothing preview: 260 wide, r22, 16 pt pad, 40 pt rows, no caret.
+    /// The Nothing preview: raised hairline plate, r22, 6x3 grid, no caret.
     #[must_use]
     pub const fn nothing() -> Self {
         Self {
-            width: tokens::NOTHING_PREVIEW_WIDTH,
+            width: tokens::PREVIEW_CARD_WIDTH,
+            title_row: tokens::PREVIEW_TITLE_ROW,
+            icon: tokens::PREVIEW_ICON,
+            close: tokens::PREVIEW_CLOSE_TARGET,
+            close_glyph: tokens::PREVIEW_CLOSE_GLYPH,
+            columns: tokens::PREVIEW_GRID_COLUMNS,
+            rows: tokens::PREVIEW_GRID_ROWS,
+            gap: tokens::PREVIEW_GRID_GAP,
+            padding: tokens::PREVIEW_PADDING,
             radius: tokens::NOTHING_PANEL_RADIUS,
-            padding: tokens::NOTHING_PANEL_PADDING,
-            title: tokens::NOTHING_HEADER_HEIGHT,
-            title_gap: tokens::NOTHING_PANEL_GAP,
-            row: tokens::NOTHING_PREVIEW_ROW,
-            row_gap: tokens::BAR_LABEL_GAP,
+            skin: PreviewSkinKind::Nthing,
             title_text: tokens::NOTHING_ROW_TITLE_TEXT,
-            row_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            body_text: tokens::NOTHING_ROW_TITLE_TEXT,
             surface: Some(tokens::NOTHING_BODY),
+            rim: tokens::NOTHING_HAIRLINE,
+            focus: tokens::NOTHING_ACCENT,
             caret: false,
-            close: tokens::NOTHING_FOOTER_TARGET,
-            close_glyph: tokens::NOTHING_MENU_GLYPH,
             animated: true,
             enter_motion: tokens::NOTHING_FADE,
             exit_motion: tokens::NOTHING_FADE,
             exit_instant: false,
+            scale_min_percent: tokens::PREVIEW_SCALE_MIN_PERCENT,
+            scale_max_percent: tokens::PREVIEW_SCALE_MAX_PERCENT,
+            dwell_ms: tokens::PREVIEW_DWELL_MS,
+            swap_ms: tokens::PREVIEW_SWAP_MS,
+            close_ms: tokens::PREVIEW_CLOSE_MS,
         }
     }
 
-    /// The Haze preview: 260 wide, r16, 16 pt pad, 40 pt rows and a caret.
+    /// The Haze preview: opaque page, r16, 6x3 grid and a caret.
     #[must_use]
     pub const fn haze() -> Self {
         Self {
-            width: tokens::HAZE_PREVIEW_WIDTH,
+            width: tokens::PREVIEW_CARD_WIDTH,
+            title_row: tokens::PREVIEW_TITLE_ROW,
+            icon: tokens::PREVIEW_ICON,
+            close: tokens::PREVIEW_CLOSE_TARGET,
+            close_glyph: tokens::PREVIEW_CLOSE_GLYPH,
+            columns: tokens::PREVIEW_GRID_COLUMNS,
+            rows: tokens::PREVIEW_GRID_ROWS,
+            gap: tokens::PREVIEW_GRID_GAP,
+            padding: tokens::PREVIEW_PADDING,
             radius: tokens::HAZE_PANEL_RADIUS,
-            padding: tokens::HAZE_PANEL_PADDING,
-            title: tokens::HAZE_PREVIEW_TITLE,
-            title_gap: tokens::HAZE_PANEL_GAP,
-            row: tokens::HAZE_PREVIEW_ROW,
-            row_gap: tokens::HAZE_PANEL_GAP,
+            skin: PreviewSkinKind::Haze,
             title_text: tokens::HAZE_PANEL_LABEL_TEXT,
-            row_text: tokens::HAZE_PANEL_BODY_TEXT,
+            body_text: tokens::HAZE_PANEL_BODY_TEXT,
             surface: Some(tokens::HAZE_PAGE),
+            rim: tokens::HAZE_BORDER,
+            focus: tokens::HAZE_ACCENT,
             caret: true,
-            close: tokens::HAZE_JUMP_GLYPH,
-            close_glyph: tokens::HAZE_JUMP_GLYPH,
             animated: true,
             enter_motion: tokens::HAZE_PANEL_ENTER,
             exit_motion: tokens::HAZE_PANEL_EXIT,
             exit_instant: false,
+            scale_min_percent: tokens::PREVIEW_SCALE_MIN_PERCENT,
+            scale_max_percent: tokens::PREVIEW_SCALE_MAX_PERCENT,
+            dwell_ms: tokens::PREVIEW_DWELL_MS,
+            swap_ms: tokens::PREVIEW_SWAP_MS,
+            close_ms: tokens::PREVIEW_CLOSE_MS,
         }
     }
 }

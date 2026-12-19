@@ -462,7 +462,7 @@ fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() 
     ));
     let rt = runtime(state);
     let preview = element(&rt, "island-preview");
-    assert_eq!(preview.rect[2], 260.0);
+    assert_eq!(preview.rect[2], 212.0);
     let inside: Vec<ElementInfo> = rt
         .elements()
         .into_iter()

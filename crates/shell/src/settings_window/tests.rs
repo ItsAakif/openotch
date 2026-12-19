@@ -1379,6 +1379,9 @@ struct FakeTaskbar {
     dock_sizes: std::sync::Mutex<Vec<DockSize>>,
     trays: std::sync::Mutex<Vec<bool>>,
     pins: std::sync::Mutex<Vec<Vec<String>>>,
+    preview_enabled: std::sync::Mutex<Vec<bool>>,
+    preview_sizes: std::sync::Mutex<Vec<u8>>,
+    preview_middle: std::sync::Mutex<Vec<bool>>,
     mode_error: Option<String>,
 }
 
@@ -1393,6 +1396,9 @@ impl FakeTaskbar {
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
             pins: std::sync::Mutex::new(Vec::new()),
+            preview_enabled: std::sync::Mutex::new(Vec::new()),
+            preview_sizes: std::sync::Mutex::new(Vec::new()),
+            preview_middle: std::sync::Mutex::new(Vec::new()),
             mode_error: None,
         })
     }
@@ -1407,6 +1413,9 @@ impl FakeTaskbar {
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
             pins: std::sync::Mutex::new(Vec::new()),
+            preview_enabled: std::sync::Mutex::new(Vec::new()),
+            preview_sizes: std::sync::Mutex::new(Vec::new()),
+            preview_middle: std::sync::Mutex::new(Vec::new()),
             mode_error: Some(String::from(reason)),
         })
     }
@@ -1455,6 +1464,27 @@ impl FakeTaskbar {
 
     fn pins_calls(&self) -> Vec<Vec<String>> {
         self.pins
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn preview_enabled_calls(&self) -> Vec<bool> {
+        self.preview_enabled
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn preview_size_calls(&self) -> Vec<u8> {
+        self.preview_sizes
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn preview_middle_calls(&self) -> Vec<bool> {
+        self.preview_middle
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1519,6 +1549,24 @@ impl TaskbarWriter for FakeTaskbar {
     fn set_taskbar_pins(&self, pins: &[String]) {
         if let Ok(mut calls) = self.pins.lock() {
             calls.push(pins.to_vec());
+        }
+    }
+
+    fn set_preview_enabled(&self, enabled: bool) {
+        if let Ok(mut calls) = self.preview_enabled.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn set_preview_size_percent(&self, percent: u8) {
+        if let Ok(mut calls) = self.preview_sizes.lock() {
+            calls.push(percent);
+        }
+    }
+
+    fn set_preview_middle_click(&self, enabled: bool) {
+        if let Ok(mut calls) = self.preview_middle.lock() {
+            calls.push(enabled);
         }
     }
 }
@@ -2347,6 +2395,170 @@ fn nav_selection_moves_between_pages_without_persisting() {
         rx.try_recv().is_err(),
         "page selection is window state only"
     );
+}
+
+#[test]
+fn panels_page_has_preview_rows_and_search_keywords() {
+    let rt = render(SettingsWindowState {
+        page: Page::Panels,
+        ..SettingsWindowState::default()
+    });
+    for key in ["preview-enabled-toggle", "preview-middle-click-toggle"] {
+        let control = element(&rt, key);
+        assert_eq!(control.role, "switch", "{key} is a switch");
+        assert!(control.focusable, "{key} is focusable");
+    }
+    assert_eq!(
+        element(&rt, "preview-enabled-toggle").label.as_deref(),
+        Some("Hover window previews")
+    );
+    assert_eq!(
+        element(&rt, "preview-middle-click-toggle").label.as_deref(),
+        Some("Close on middle click")
+    );
+    assert!(rt.find("settings-preview-size-decrease").is_some());
+    assert!(rt.find("settings-preview-size-increase").is_some());
+    assert_eq!(
+        element(&rt, "settings-preview-size-value").text.as_deref(),
+        Some("100%")
+    );
+    let index = SearchIndex::default();
+    for (query, row) in [
+        ("preview", "preview-enabled"),
+        ("thumbnail", "preview-enabled"),
+        ("preview size", "preview-size"),
+        ("middle click", "preview-middle-click"),
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == Page::Panels && hit.row == row),
+            "{query} must find {row}: {hits:?}"
+        );
+    }
+}
+
+#[test]
+fn preview_rows_press_persist_clamp_and_notify_the_writer_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Panels,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    });
+    let (x, y) = rt.find("preview-enabled-toggle").expect("preview toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(!rt.state.preview_enabled);
+    assert_eq!(fake.preview_enabled_calls(), vec![false]);
+    assert_eq!(
+        rx.try_recv().map(|settings| settings.preview_enabled),
+        Ok(false)
+    );
+    assert!(rx.try_recv().is_err(), "one write per press");
+
+    let (x, y) = rt
+        .find("settings-preview-size-increase")
+        .expect("size increase");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.preview_size_percent, 110);
+    assert_eq!(fake.preview_size_calls(), vec![110]);
+    assert_eq!(
+        element(&rt, "settings-preview-size-value").text.as_deref(),
+        Some("110%")
+    );
+    assert_eq!(
+        rx.try_recv().map(|settings| settings.preview_size_percent),
+        Ok(110)
+    );
+
+    let (x, y) = rt
+        .find("preview-middle-click-toggle")
+        .expect("middle click toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.state.preview_middle_click_close);
+    assert_eq!(fake.preview_middle_calls(), vec![true]);
+    assert_eq!(
+        rx.try_recv()
+            .map(|settings| settings.preview_middle_click_close),
+        Ok(true)
+    );
+    assert!(rx.try_recv().is_err(), "one write per change");
+}
+
+#[test]
+fn preview_setters_clamp_noop_and_step_at_bounds() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        page: Page::Panels,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+    assert!(!state.set_preview_enabled(true));
+    assert!(state.set_preview_enabled(false));
+    assert!(!state.set_preview_enabled(false));
+    assert_eq!(fake.preview_enabled_calls(), vec![false]);
+    let written: Settings = rx.try_recv().expect("toggle write");
+    assert!(!written.preview_enabled);
+    assert!(rx.try_recv().is_err());
+
+    assert!(state.set_preview_size_percent(240));
+    assert_eq!(state.preview_size_percent, 200);
+    assert!(!state.step_preview_size(1), "step clamps at 200");
+    assert!(state.set_preview_size_percent(20));
+    assert_eq!(state.preview_size_percent, 60);
+    assert!(!state.step_preview_size(-1), "step clamps at 60");
+    assert_eq!(fake.preview_size_calls(), vec![200, 60]);
+    let _ = rx.try_recv();
+    let _ = rx.try_recv();
+
+    assert!(state.set_preview_middle_click(true));
+    assert!(!state.set_preview_middle_click(true));
+    assert_eq!(fake.preview_middle_calls(), vec![true]);
+    let written: Settings = rx.try_recv().expect("middle write");
+    assert!(written.preview_middle_click_close);
+    assert!(written.preview_enabled == state.preview_enabled);
+    assert_eq!(written.preview_size_percent, 60);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn reset_restores_preview_defaults_and_notifies_the_writer() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        page: Page::Advanced,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        preview_enabled: false,
+        preview_size_percent: 150,
+        preview_middle_click_close: true,
+        ..SettingsWindowState::default()
+    };
+    state.press_reset_at(1.0);
+    state.press_reset_at(1.1);
+    assert!(state.preview_enabled);
+    assert_eq!(state.preview_size_percent, 100);
+    assert!(!state.preview_middle_click_close);
+    assert_eq!(fake.preview_enabled_calls(), vec![true]);
+    assert_eq!(fake.preview_size_calls(), vec![100]);
+    assert_eq!(fake.preview_middle_calls(), vec![false]);
+    let written: Settings = rx.try_recv().expect("reset write");
+    assert!(written.preview_enabled);
+    assert_eq!(written.preview_size_percent, 100);
+    assert!(!written.preview_middle_click_close);
 }
 
 #[test]

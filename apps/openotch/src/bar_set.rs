@@ -80,6 +80,12 @@ pub(crate) struct BarPrefs {
     pub(crate) accent_source: AccentSource,
     /// The custom accent bytes.
     pub(crate) material_secondary: [u8; 3],
+    /// Whether hover window previews are enabled.
+    pub(crate) preview_enabled: bool,
+    /// Hover-preview card scale percent (60..=200).
+    pub(crate) preview_size_percent: u8,
+    /// Whether middle-clicking a preview card closes its window.
+    pub(crate) preview_middle_click_close: bool,
 }
 
 impl Default for BarPrefs {
@@ -104,6 +110,9 @@ impl Default for BarPrefs {
             accent: tokens::ACCENT_CYAN,
             accent_source: AccentSource::Windows,
             material_secondary: tokens::MATERIAL_SECONDARY_RGB,
+            preview_enabled: true,
+            preview_size_percent: openotch_shell::config::DEFAULT_PREVIEW_SIZE_PERCENT,
+            preview_middle_click_close: false,
         }
     }
 }
@@ -818,6 +827,11 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         search_engine: prefs.search_engine,
         reduce_motion: prefs.reduce_motion,
         acrylic: prefs.acrylic,
+        preview_settings: bar::preview::PreviewSettings {
+            enabled: prefs.preview_enabled,
+            size_percent: prefs.preview_size_percent,
+            middle_click_close: prefs.preview_middle_click_close,
+        },
         display: spec.name.clone(),
         user_name: live_user_name(),
         settings_available: crate::settings_available(),
@@ -891,6 +905,12 @@ fn apply_surface(
     state.auto_hide = prefs.auto_hide;
     state.reduce_motion = prefs.reduce_motion;
     state.acrylic = prefs.acrylic;
+    let next_preview = bar::preview::PreviewSettings {
+        enabled: prefs.preview_enabled,
+        size_percent: prefs.preview_size_percent,
+        middle_click_close: prefs.preview_middle_click_close,
+    };
+    let _ = bar::preview::apply_settings(state, next_preview, 0);
     state.display.clone_from(&spec.name);
     state.user_name = live_user_name();
     state.settings_available = crate::settings_available();
@@ -2163,6 +2183,87 @@ mod tests {
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
         }
+    }
+
+    #[test]
+    fn preview_settings_reach_surface_state_and_update_on_apply() {
+        let workers = workers_with_focus(None);
+        let spec = focus_spec("primary");
+        let prefs = BarPrefs {
+            preview_enabled: false,
+            preview_size_percent: 150,
+            preview_middle_click_close: true,
+            ..prefs()
+        };
+        let mut state = state_for(&spec, &workers, prefs);
+        assert_eq!(
+            state.preview_settings,
+            bar::preview::PreviewSettings {
+                enabled: false,
+                size_percent: 150,
+                middle_click_close: true,
+            }
+        );
+        let updated = BarPrefs {
+            preview_enabled: true,
+            preview_size_percent: 200,
+            preview_middle_click_close: false,
+            ..prefs
+        };
+        apply_surface(&mut state, updated, &spec, &workers);
+        assert_eq!(
+            state.preview_settings,
+            bar::preview::PreviewSettings {
+                enabled: true,
+                size_percent: 200,
+                middle_click_close: false,
+            }
+        );
+        assert!(BarPrefs::default().preview_enabled);
+        assert_eq!(
+            BarPrefs::default().preview_size_percent,
+            openotch_shell::config::DEFAULT_PREVIEW_SIZE_PERCENT
+        );
+        assert!(!BarPrefs::default().preview_middle_click_close);
+
+        let app = openotch_platform::taskbar::AppId::new("calc");
+        let (host_tx, host_rx) = mpsc::sync_channel(4);
+        let shown = Arc::new(Mutex::new(bar::BarState {
+            visibility: bar::State::Shown,
+            preview_state: bar::preview::PreviewState::Shown {
+                app: app.clone(),
+                windows: bar::preview::PreviewWindows::Ready {
+                    windows: Vec::new(),
+                    overflow: 0,
+                },
+                pointer: bar::preview::PreviewPointer::Icon,
+                hover_target: Some(app),
+                scale_percent: 100,
+            },
+            preview_host_tx: Some(host_tx),
+            ..bar::BarState::default()
+        }));
+        let idle = Arc::new(Mutex::new(bar::BarState::default()));
+        let surfaces = Mutex::new(vec![
+            SurfaceEntry::test_entry("primary", Arc::clone(&shown)),
+            SurfaceEntry::test_entry("secondary", Arc::clone(&idle)),
+        ]);
+        let disabled = bar::preview::PreviewSettings {
+            enabled: false,
+            size_percent: 150,
+            middle_click_close: true,
+        };
+        crate::bar_workers::apply_preview_settings(&surfaces, disabled);
+        assert_eq!(lock(&shown).preview_settings, disabled);
+        assert_eq!(lock(&idle).preview_settings, disabled);
+        assert!(matches!(
+            &lock(&shown).preview_state,
+            bar::preview::PreviewState::Hidden { .. }
+        ));
+        assert_eq!(
+            host_rx.try_recv(),
+            Ok(openotch_platform::preview::PreviewCommand::Hide)
+        );
     }
 
     #[test]
