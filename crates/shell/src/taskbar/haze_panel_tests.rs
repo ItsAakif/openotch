@@ -496,21 +496,24 @@ fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() 
 }
 
 #[test]
-fn haze_control_is_460_with_step_sliders_tiles_and_status() {
+fn haze_control_clamps_to_472_with_parity_grid_step_sliders_and_status() {
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
     open_control(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 460.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 472.0));
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
     assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
     assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));
     assert_eq!((bluetooth.rect[3], bluetooth.radius), (64.0, 16.0));
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
+    assert_eq!(element(&rt, "control-wifi-icon").rect[2], 40.0);
+    assert_eq!(element(&rt, "control-wifi-chevron").rect[2], 14.0);
     assert_eq!(wifi.fill, tokens::HAZE_TEAL);
     assert_eq!(bluetooth.fill, tokens::HAZE_RAISED);
     let title = text_element(&rt, "HomeNet");
@@ -537,8 +540,11 @@ fn haze_control_is_460_with_step_sliders_tiles_and_status() {
     assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
     assert_eq!(handle.fill, tokens::HAZE_ACCENT);
     assert_eq!(handle.border_color, Some(tokens::SURFACE_BASE));
-    assert_eq!(element(&rt, "control-toggles").rect[3], 40.0);
-    assert_eq!(keyed(&rt, "control-toggle-").len(), 9);
+    assert!(
+        keyed(&rt, "control-toggle-").is_empty(),
+        "no dead toggle row"
+    );
+    assert!(rt.find("control-toggles").is_none());
     assert_eq!(element(&rt, "control-status").rect[3], 28.0);
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
@@ -801,7 +807,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 96);
+    assert_eq!(spec.scenes.len(), 97);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),
@@ -971,8 +977,8 @@ fn haze_shared_panel_bodies_have_no_theme_matches() {
             include_str!("control_centre/sliders.rs"),
         ),
         (
-            "control_centre/toggles.rs",
-            include_str!("control_centre/toggles.rs"),
+            "control_centre/features.rs",
+            include_str!("control_centre/features.rs"),
         ),
         (
             "control_centre/footer.rs",

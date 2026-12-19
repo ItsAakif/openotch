@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::UI::Shell::FOLDERID_Profile;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    VK_A, VK_D, VK_LWIN, VK_N, VK_S, keybd_event,
+    VK_A, VK_D, VK_K, VK_LWIN, VK_N, VK_S, keybd_event,
 };
 
 use super::TaskbarError;
@@ -28,6 +28,15 @@ const WIFI_SETTINGS_URI: &str = "ms-settings:network-wifi";
 
 /// The Settings URI that opens the Windows Bluetooth page.
 const BLUETOOTH_SETTINGS_URI: &str = "ms-settings:bluetooth";
+
+/// The Settings URI that opens the Windows Accessibility page.
+const ACCESSIBILITY_SETTINGS_URI: &str = "ms-settings:easeofaccess";
+
+/// The Settings URI that opens the Windows Night light page.
+const NIGHT_LIGHT_SETTINGS_URI: &str = "ms-settings:nightlight";
+
+/// The Settings URI that opens the Windows Location privacy page.
+const LOCATION_PRIVACY_SETTINGS_URI: &str = "ms-settings:privacy-location";
 
 /// Delay after Win+S before typed text is injected, in milliseconds.
 const SEARCH_SETTLE_MS: u64 = 800;
@@ -92,6 +101,25 @@ pub fn show_desktop() -> Result<(), TaskbarError> {
     Ok(())
 }
 
+/// Open the real Windows Cast surface with Win+K.
+///
+/// The Cast tile and the Windows Cast shortcut use the same chord, so the bar
+/// never fabricates a Cast picker of its own.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when the input injection request is
+/// refused.
+pub fn open_cast() -> Result<(), TaskbarError> {
+    run_open_cast(chord);
+    Ok(())
+}
+
+/// Send the Cast chord through one injector so tests can record it.
+fn run_open_cast(mut chord: impl FnMut(u16, u16)) {
+    chord(VK_LWIN, VK_K);
+}
+
 /// Open Windows Settings' account page (`ms-settings:yourinfo`) on a worker.
 ///
 /// The call runs through the same ShellExecute helper the catalog and recent
@@ -129,6 +157,37 @@ pub fn open_wifi_settings() -> Result<(), TaskbarError> {
 pub fn open_bluetooth_settings() -> Result<(), TaskbarError> {
     let mut backend = RealShellOpenBackend;
     run_open_bluetooth_settings(&mut backend)
+}
+
+/// Open Windows Settings' Accessibility page (`ms-settings:easeofaccess`) on a worker.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the Shell open.
+pub fn open_accessibility_settings() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_accessibility_settings(&mut backend)
+}
+
+/// Open Windows Settings' Night light page (`ms-settings:nightlight`) on a worker.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the Shell open.
+pub fn open_night_light_settings() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_night_light_settings(&mut backend)
+}
+
+/// Open Windows Settings' Location privacy page
+/// (`ms-settings:privacy-location`) on a worker.
+///
+/// # Errors
+///
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the Shell open.
+pub fn open_location_privacy_settings() -> Result<(), TaskbarError> {
+    let mut backend = RealShellOpenBackend;
+    run_open_location_privacy_settings(&mut backend)
 }
 
 /// Open the signed-in user's profile folder in File Explorer on a worker.
@@ -193,6 +252,31 @@ fn run_open_wifi_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), Ta
 fn run_open_bluetooth_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
     backend
         .open_uri(BLUETOOTH_SETTINGS_URI)
+        .map_err(TaskbarError::unavailable)
+}
+
+/// Open the Accessibility settings URI through one backend.
+fn run_open_accessibility_settings<B: ShellOpenBackend>(
+    backend: &mut B,
+) -> Result<(), TaskbarError> {
+    backend
+        .open_uri(ACCESSIBILITY_SETTINGS_URI)
+        .map_err(TaskbarError::unavailable)
+}
+
+/// Open the Night light settings URI through one backend.
+fn run_open_night_light_settings<B: ShellOpenBackend>(backend: &mut B) -> Result<(), TaskbarError> {
+    backend
+        .open_uri(NIGHT_LIGHT_SETTINGS_URI)
+        .map_err(TaskbarError::unavailable)
+}
+
+/// Open the Location privacy settings URI through one backend.
+fn run_open_location_privacy_settings<B: ShellOpenBackend>(
+    backend: &mut B,
+) -> Result<(), TaskbarError> {
+    backend
+        .open_uri(LOCATION_PRIVACY_SETTINGS_URI)
         .map_err(TaskbarError::unavailable)
 }
 
@@ -365,6 +449,45 @@ mod tests {
                 FakeOpen::Path(PathBuf::from(r"C:\Profiles\Example")),
             ]
         );
+    }
+
+    #[test]
+    fn parity_feature_uris_record_worker_actions_through_the_fake_backend() {
+        let mut fake = FakeShellBackend {
+            profile: Ok(PathBuf::from(r"C:\Profiles\Example")),
+            fail_open: None,
+            opened: Vec::new(),
+        };
+        assert!(run_open_accessibility_settings(&mut fake).is_ok());
+        assert!(run_open_night_light_settings(&mut fake).is_ok());
+        assert!(run_open_location_privacy_settings(&mut fake).is_ok());
+        assert_eq!(
+            fake.opened,
+            vec![
+                FakeOpen::Uri(String::from("ms-settings:easeofaccess")),
+                FakeOpen::Uri(String::from("ms-settings:nightlight")),
+                FakeOpen::Uri(String::from("ms-settings:privacy-location")),
+            ]
+        );
+    }
+
+    #[test]
+    fn cast_uses_the_win_k_chord_through_the_fake_injector() {
+        let mut chords = Vec::new();
+        run_open_cast(|modifier, key| chords.push((modifier, key)));
+        assert_eq!(chords, vec![(VK_LWIN, VK_K)]);
+    }
+
+    #[test]
+    fn night_light_settings_reports_shell_refusal() {
+        let mut fake = FakeShellBackend {
+            profile: Ok(PathBuf::from(r"C:\Profiles\Example")),
+            fail_open: Some(String::from("ShellExecute returned code 2")),
+            opened: Vec::new(),
+        };
+        let error = run_open_night_light_settings(&mut fake).expect_err("the open must fail");
+        assert_eq!(error.to_string(), "ShellExecute returned code 2");
+        assert!(fake.opened.is_empty());
     }
 
     #[test]

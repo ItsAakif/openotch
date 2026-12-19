@@ -186,10 +186,17 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
             "{theme:?} strip {:?} spans the {content_width} pt panel content width",
             strip.rect
         );
-        assert!(
-            strip.rect[1] >= panel[1] && strip.rect[1] + strip.rect[3] <= panel[1] + panel[3],
-            "{theme:?} strip stays inside the panel"
-        );
+        if quick.combine_battery_gear {
+            assert!(
+                element(&rt, "control-body").scroll_axes[1],
+                "{theme:?} root content below the 2x3 grid scrolls"
+            );
+        } else {
+            assert!(
+                strip.rect[1] >= panel[1] && strip.rect[1] + strip.rect[3] <= panel[1] + panel[3],
+                "{theme:?} strip stays inside the panel"
+            );
+        }
     }
 }
 
@@ -317,7 +324,7 @@ fn battery_copies_cover_plugged_percent_no_battery_and_unavailable() {
 fn status_strip_visibility_and_height_follow_the_tokens() {
     let room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
-        height: 472.0,
+        height: 1000.0,
     };
     let state = super::BarState::default();
     let mut panel = PanelTokens::ios();

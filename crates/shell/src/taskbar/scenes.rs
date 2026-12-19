@@ -20,8 +20,9 @@ use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::state::State;
 use super::{
-    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage,
-    SearchAffordance, StartFocus, StartPage, TaskbarLayout, TrayOverflowUi, view,
+    BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage, RadioKind,
+    RadioPending, RadioTarget, SearchAffordance, StartFocus, StartPage, TaskbarLayout,
+    TrayOverflowUi, view,
 };
 
 mod haze;
@@ -215,6 +216,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-islands-control-status", |state| {
                 islands_scene(state, IslandsScene::ControlStatus, Theme::Ios)
+            }),
+            ("taskbar-islands-control-optimistic", |state| {
+                islands_scene(state, IslandsScene::ControlOptimistic, Theme::Ios)
             }),
             ("taskbar-islands-control-wifi", |state| {
                 islands_scene(state, IslandsScene::ControlWifi, Theme::Ios)
@@ -575,6 +579,7 @@ enum IslandsScene {
     ControlMixed,
     ControlUnavailable,
     ControlStatus,
+    ControlOptimistic,
     ControlWifi,
     ControlWifiUnavailable,
     ControlBluetooth,
@@ -770,6 +775,18 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.tray.system.snapshot.charging = Some(false);
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
+        IslandsScene::ControlOptimistic => {
+            state.tray.radios.wifi = Some(true);
+            state.tray.radios.bluetooth = Some(false);
+            state.radio_pending = Some(RadioPending {
+                target: RadioTarget {
+                    kind: RadioKind::Wifi,
+                    on: false,
+                },
+                deadline: 4.0,
+            });
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
         IslandsScene::ControlWifi => {
             state.tray.wifi = BarTray::fixture_wifi();
             state.quick_page = QuickPage::Wifi;
@@ -913,6 +930,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.start_page = StartPage::Home;
     state.start_focus = None;
     state.quick_page = QuickPage::Root;
+    state.radio_pending = None;
     state.wifi_focus = None;
     state.bluetooth_focus = None;
     state.tray_overflow = TrayOverflowUi::default();
@@ -1314,8 +1332,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            96,
-            "the island spec adds the search icon/hidden, uninstall and MSIX confirm scenes"
+            97,
+            "the island spec adds the search icon/hidden, uninstall, MSIX confirm and optimistic scenes"
         );
     }
 
@@ -1578,6 +1596,20 @@ mod tests {
         assert_eq!(status.tray.system.snapshot.charging, Some(false));
         assert!(matches!(status.flyout, FlyoutState::QuickSettings { .. }));
 
+        let optimistic = build("taskbar-islands-control-optimistic");
+        assert!(matches!(
+            optimistic.flyout,
+            FlyoutState::QuickSettings { .. }
+        ));
+        assert_eq!(
+            optimistic
+                .radio_pending
+                .map(|pending| (pending.target.kind, pending.target.on)),
+            Some((RadioKind::Wifi, false)),
+            "the optimistic scene holds a pending Wi-Fi off target"
+        );
+        assert_eq!(optimistic.quick_page, QuickPage::Root);
+
         let unavailable = build("taskbar-islands-control-unavailable");
         assert_eq!(unavailable.tray.radios.wifi, None);
         assert!(!unavailable.tray.wifi.available);
@@ -1662,6 +1694,7 @@ mod tests {
             "taskbar-islands-control-mixed",
             "taskbar-islands-control-unavailable",
             "taskbar-islands-control-status",
+            "taskbar-islands-control-optimistic",
             "taskbar-islands-control-wifi",
             "taskbar-islands-control-wifi-unavailable",
             "taskbar-islands-control-bluetooth",

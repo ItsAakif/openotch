@@ -126,8 +126,7 @@ fn haze_panel_rooms_and_start_fit_472_652_676() {
         let room = room_for(&state, frame.left);
         assert_eq!(room.height, room_h, "Haze room at {overlay_h}");
         let panel_tokens = state.tokens().panel();
-        assert_eq!(panel_tokens.control_height, 460.0);
-        assert!(panel_tokens.control_height <= room_h);
+        assert_eq!(panel_tokens.control_height, 556.0);
         assert_eq!(panel_tokens.start_max_height, 676.0);
         assert!(panel_tokens.start_min_height <= room_h);
         state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);

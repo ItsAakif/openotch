@@ -875,38 +875,6 @@ pub struct MediaTokens {
     pub play_glyph: f32,
 }
 
-/// How the stacked quick-settings tile block flows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum QuickLayout {
-    /// One or more rows of the connectivity tiles only.
-    #[default]
-    Rows,
-    /// A grid that fills every cell with a real or unavailable tile.
-    Grid,
-}
-
-/// The axis a quick-settings tile lays its glyph and label along.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TileOrientation {
-    /// Glyph beside the title and detail column.
-    #[default]
-    Beside,
-    /// Glyph above a centred label.
-    Above,
-}
-
-/// How a quick-settings tile paints its glyph.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TileStyle {
-    /// Glyph inside a tonal circle beside the text column.
-    #[default]
-    CircleBeside,
-    /// Bare glyph beside the text column.
-    BareBeside,
-    /// Bare glyph above a centred label.
-    BareAboveCentred,
-}
-
 /// How a quick-settings slider row takes input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SliderStyle {
@@ -917,26 +885,20 @@ pub enum SliderStyle {
     Drag,
 }
 
-/// The quick-settings tile, toggle and status geometry.
+/// The quick-settings tile, detail and status geometry.
+///
+/// Every theme shares the parity framework: a 2x3 grid of 64 DIP feature
+/// tiles, each with a 40 DIP round icon action; Wi-Fi and Bluetooth add a
+/// 14 DIP chevron and expand an inline detail card whose rows are 30 DIP with
+/// five visible before scrolling. Themes differ only by their surface, fill,
+/// ink, type and spacing tokens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QuickTokens {
-    /// Whether the stacked token body or the legacy Material body paints.
-    pub stacked: bool,
-    /// Flow of the tile block: connectivity rows or a filled grid.
-    pub layout: QuickLayout,
-    /// Number of tile rows.
-    pub tile_rows: usize,
-    /// Tile columns.
+    /// Feature grid columns: two per row.
     pub columns: usize,
-    /// Fixed tile width; zero fills the available columns equally.
-    pub tile_width: f32,
-    /// Orientation of a tile's glyph and label.
-    pub tile_orient: TileOrientation,
-    /// Glyph and text treatment of a tile.
-    pub tile_style: TileStyle,
-    /// Whether a tile draws its state detail line.
-    pub tile_detail: bool,
-    /// Gap between a tile's glyph and text column.
+    /// Feature grid rows: three rows of six tiles.
+    pub grid_rows: usize,
+    /// Gap between a tile's round icon action, text column and chevron.
     pub tile_inner_gap: f32,
     /// Tile title type.
     pub tile_title_text: TextStyle,
@@ -944,32 +906,30 @@ pub struct QuickTokens {
     pub tile_detail_text: TextStyle,
     /// Off-tile title ink.
     pub tile_off_ink: Color,
-    /// Circle fill behind an on-tile glyph.
+    /// Round icon plate fill behind an on-tile glyph.
     pub tile_circle_on_fill: Color,
     /// Tile height.
     pub tile_h: f32,
-    /// Tile glyph size.
+    /// Glyph size inside a tile's round icon action.
     pub tile_icon: f32,
+    /// Diameter of every tile's round icon action target.
+    pub tile_icon_action: f32,
+    /// Glyph size of the Wi-Fi/Bluetooth detail chevron.
+    pub tile_chevron: f32,
     /// Gap between tiles.
     pub tile_gap: f32,
     /// Gap between stacked quick-settings sections.
     pub row_gap: f32,
     /// Whether the battery and settings gear share one row and drop status.
     pub combine_battery_gear: bool,
-    /// Toggle row height; zero when the theme has no separate toggle row.
-    pub toggle_rows: f32,
-    /// Number of toggle slots; zero when the theme has no separate toggle row.
-    pub toggle_count: usize,
-    /// One toggle slot size.
-    pub toggle_slot: f32,
-    /// Toggle circle diameter.
-    pub toggle_circle: f32,
-    /// Glyph size inside a toggle circle.
-    pub toggle_glyph: f32,
+    /// Inline detail row height (Wi-Fi networks and Bluetooth devices).
+    pub detail_row: f32,
+    /// Detail rows visible in the list before it scrolls.
+    pub detail_visible_rows: usize,
+    /// Spring used by the inline detail card expansion.
+    pub detail_spring: Spring,
     /// Status row height; zero omits the date status row.
     pub status_row: f32,
-    /// Header height of the stacked quick-settings body; zero hides it.
-    pub header: f32,
     /// Time line type in the media card.
     pub time_text: TextStyle,
     /// Whether a charging battery uses the live accent instead of charging ink.
@@ -2388,14 +2348,8 @@ impl PanelTokens {
                 play_glyph: tokens::BAR_QS_MEDIA_PLAY_GLYPH,
             },
             quick: QuickTokens {
-                stacked: true,
-                layout: QuickLayout::Rows,
-                tile_rows: 1,
                 columns: tokens::BAR_QS_COLUMNS,
-                tile_width: 0.0,
-                tile_orient: TileOrientation::Beside,
-                tile_style: TileStyle::CircleBeside,
-                tile_detail: true,
+                grid_rows: tokens::QUICK_TILE_ROWS,
                 tile_inner_gap: tokens::BAR_PANEL_GAP,
                 tile_title_text: tokens::BAR_PANEL_TITLE_TEXT,
                 tile_detail_text: tokens::BAR_PANEL_META_TEXT,
@@ -2403,16 +2357,15 @@ impl PanelTokens {
                 tile_circle_on_fill: tokens::BAR_QS_TILE_CIRCLE_ON_FILL,
                 tile_h: tokens::BAR_QS_TILE_HEIGHT,
                 tile_icon: tokens::BAR_QS_TILE_GLYPH,
+                tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
+                tile_chevron: tokens::QUICK_TILE_CHEVRON,
                 tile_gap: tokens::BAR_PANEL_GAP,
                 row_gap: tokens::BAR_PANEL_GAP,
                 combine_battery_gear: false,
-                toggle_rows: tokens::BAR_QS_TOGGLE_ROW,
-                toggle_count: tokens::BAR_QS_TOGGLE_COUNT,
-                toggle_slot: tokens::BAR_QS_TOGGLE_SLOT,
-                toggle_circle: tokens::BAR_QS_TOGGLE_CIRCLE,
-                toggle_glyph: tokens::BAR_QS_TOGGLE_GLYPH,
+                detail_row: tokens::QUICK_DETAIL_ROW,
+                detail_visible_rows: tokens::QUICK_DETAIL_VISIBLE_ROWS,
+                detail_spring: tokens::QUICK_DETAIL_SPRING,
                 status_row: tokens::BAR_QS_STATUS_ROW,
-                header: 0.0,
                 time_text: tokens::BAR_DATE_TEXT,
                 battery_charging_live_accent: true,
                 slider_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
@@ -2707,14 +2660,8 @@ impl PanelTokens {
                 play_glyph: tokens::M3E_ICON,
             },
             quick: QuickTokens {
-                stacked: true,
-                layout: QuickLayout::Grid,
-                tile_rows: 2,
                 columns: tokens::M3E_QS_COLUMNS,
-                tile_width: 0.0,
-                tile_orient: TileOrientation::Above,
-                tile_style: TileStyle::BareAboveCentred,
-                tile_detail: false,
+                grid_rows: tokens::QUICK_TILE_ROWS,
                 tile_inner_gap: tokens::BAR_LABEL_GAP,
                 tile_title_text: tokens::M3E_LABEL_MEDIUM,
                 tile_detail_text: tokens::M3E_LABEL_MEDIUM,
@@ -2722,16 +2669,15 @@ impl PanelTokens {
                 tile_circle_on_fill: tokens::TRANSPARENT,
                 tile_h: tokens::M3E_CONTROL_TILE_H,
                 tile_icon: tokens::M3E_QS_TILE_ICON,
+                tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
+                tile_chevron: tokens::QUICK_TILE_CHEVRON,
                 tile_gap: tokens::M3E_QS_TILE_GAP,
                 row_gap: tokens::M3E_PANEL_GAP,
                 combine_battery_gear: true,
-                toggle_rows: 0.0,
-                toggle_count: 0,
-                toggle_slot: 0.0,
-                toggle_circle: 0.0,
-                toggle_glyph: 0.0,
+                detail_row: tokens::QUICK_DETAIL_ROW,
+                detail_visible_rows: tokens::QUICK_DETAIL_VISIBLE_ROWS,
+                detail_spring: tokens::QUICK_DETAIL_SPRING,
                 status_row: 0.0,
-                header: 0.0,
                 time_text: tokens::M3E_LABEL_MEDIUM,
                 battery_charging_live_accent: false,
                 slider_glyph: tokens::M3E_ICON,
@@ -3041,14 +2987,8 @@ impl PanelTokens {
                 play_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
             },
             quick: QuickTokens {
-                stacked: true,
-                layout: QuickLayout::Rows,
-                tile_rows: 1,
-                columns: 2,
-                tile_width: 0.0,
-                tile_orient: TileOrientation::Beside,
-                tile_style: TileStyle::BareBeside,
-                tile_detail: true,
+                columns: tokens::QUICK_TILE_COLUMNS,
+                grid_rows: tokens::QUICK_TILE_ROWS,
                 tile_inner_gap: tokens::NOTHING_PANEL_GAP,
                 tile_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
                 tile_detail_text: tokens::NOTHING_LABEL_TEXT,
@@ -3056,16 +2996,15 @@ impl PanelTokens {
                 tile_circle_on_fill: tokens::TRANSPARENT,
                 tile_h: tokens::NOTHING_QS_TILE_H,
                 tile_icon: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
+                tile_chevron: tokens::QUICK_TILE_CHEVRON,
                 tile_gap: tokens::NOTHING_QS_GAP,
                 row_gap: tokens::NOTHING_QS_GAP,
                 combine_battery_gear: false,
-                toggle_rows: tokens::NOTHING_QS_TOGGLE_ROW,
-                toggle_count: tokens::NOTHING_QS_TOGGLE_COUNT,
-                toggle_slot: tokens::NOTHING_QS_TOGGLE_SLOT,
-                toggle_circle: tokens::NOTHING_QS_TOGGLE_CIRCLE,
-                toggle_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
+                detail_row: tokens::QUICK_DETAIL_ROW,
+                detail_visible_rows: tokens::QUICK_DETAIL_VISIBLE_ROWS,
+                detail_spring: tokens::QUICK_DETAIL_SPRING,
                 status_row: tokens::NOTHING_QS_STATUS_H,
-                header: 0.0,
                 time_text: tokens::NOTHING_LABEL_TEXT,
                 battery_charging_live_accent: false,
                 slider_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
@@ -3348,14 +3287,8 @@ impl PanelTokens {
                 play_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
             },
             quick: QuickTokens {
-                stacked: true,
-                layout: QuickLayout::Rows,
-                tile_rows: 1,
                 columns: tokens::HAZE_PANEL_QS_COLUMNS,
-                tile_width: 0.0,
-                tile_orient: TileOrientation::Beside,
-                tile_style: TileStyle::BareBeside,
-                tile_detail: true,
+                grid_rows: tokens::QUICK_TILE_ROWS,
                 tile_inner_gap: tokens::HAZE_PANEL_GAP,
                 tile_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
                 tile_detail_text: tokens::HAZE_CAPTION_TEXT,
@@ -3363,16 +3296,15 @@ impl PanelTokens {
                 tile_circle_on_fill: tokens::HAZE_TEAL,
                 tile_h: tokens::HAZE_PANEL_QS_TILE_H,
                 tile_icon: tokens::HAZE_PANEL_QS_TILE_GLYPH,
+                tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
+                tile_chevron: tokens::QUICK_TILE_CHEVRON,
                 tile_gap: tokens::HAZE_PANEL_GAP,
                 row_gap: tokens::HAZE_PANEL_GAP,
                 combine_battery_gear: false,
-                toggle_rows: tokens::HAZE_PANEL_QS_TOGGLE_ROW,
-                toggle_count: tokens::HAZE_PANEL_QS_TOGGLE_COUNT,
-                toggle_slot: tokens::HAZE_PANEL_QS_TOGGLE_SLOT,
-                toggle_circle: tokens::HAZE_PANEL_QS_TOGGLE_CIRCLE,
-                toggle_glyph: tokens::HAZE_PANEL_QS_TOGGLE_GLYPH,
+                detail_row: tokens::QUICK_DETAIL_ROW,
+                detail_visible_rows: tokens::QUICK_DETAIL_VISIBLE_ROWS,
+                detail_spring: tokens::QUICK_DETAIL_SPRING,
                 status_row: tokens::HAZE_PANEL_QS_STATUS_ROW,
-                header: 0.0,
                 time_text: tokens::HAZE_CAPTION_TEXT,
                 battery_charging_live_accent: false,
                 slider_glyph: tokens::HAZE_PANEL_QS_TILE_GLYPH,
@@ -3783,8 +3715,7 @@ mod tests {
     use super::{
         AccountMenuTokens, BarDateStyle, CentreLayout, ClockAlign, IconSet, IslandTokens,
         MenuTokens, PanelMotionKind, PanelStyle, PanelTokens, PowerMenuTokens, PreviewTokens,
-        QuickLayout, RimStyle, SliderStyle, StartPlanKind, Theme, ThemeTokens, TileOrientation,
-        TileStyle, UnreadDotAnchor,
+        RimStyle, SliderStyle, StartPlanKind, Theme, ThemeTokens, UnreadDotAnchor,
     };
     use rune::Curve;
 
@@ -4677,7 +4608,7 @@ mod tests {
         assert_eq!(panel.control_width, tokens::HAZE_PANEL_QS_WIDTH);
         assert_eq!(panel.control_width, 380.0);
         assert_eq!(panel.control_height, tokens::HAZE_PANEL_QS_HEIGHT);
-        assert_eq!(panel.control_height, 460.0);
+        assert_eq!(panel.control_height, 556.0);
         assert_eq!(panel.notifications_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
         assert_eq!(panel.notifications_width, 380.0);
         assert_eq!(panel.calendar_width, tokens::HAZE_PANEL_CENTRE_WIDTH);
@@ -4793,18 +4724,29 @@ mod tests {
         assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
         assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
 
+        assert_eq!(panel.quick.columns, tokens::QUICK_TILE_COLUMNS);
         assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.grid_rows, tokens::QUICK_TILE_ROWS);
+        assert_eq!(panel.quick.grid_rows, 3);
         assert_eq!(panel.quick.tile_h, tokens::HAZE_PANEL_QS_TILE_H);
         assert_eq!(panel.quick.tile_h, 64.0);
         assert_eq!(panel.quick.tile_icon, 20.0);
+        assert_eq!(panel.quick.tile_icon_action, tokens::QUICK_TILE_ICON_ACTION);
+        assert_eq!(panel.quick.tile_icon_action, 40.0);
+        assert_eq!(panel.quick.tile_chevron, tokens::QUICK_TILE_CHEVRON);
+        assert_eq!(panel.quick.tile_chevron, 14.0);
+        assert_eq!(panel.quick.detail_row, tokens::QUICK_DETAIL_ROW);
+        assert_eq!(panel.quick.detail_row, 30.0);
+        assert_eq!(
+            panel.quick.detail_visible_rows,
+            tokens::QUICK_DETAIL_VISIBLE_ROWS
+        );
+        assert_eq!(panel.quick.detail_visible_rows, 5);
+        assert_eq!(panel.quick.detail_spring, tokens::QUICK_DETAIL_SPRING);
+        assert_eq!(panel.quick.detail_spring.duration, 0.38);
         assert_eq!(panel.quick.status_glyph, tokens::HAZE_JUMP_GLYPH);
         assert_eq!(panel.quick.status_glyph, 16.0);
         assert_eq!(panel.quick.tile_gap, 8.0);
-        assert_eq!(panel.quick.toggle_rows, 40.0);
-        assert_eq!(panel.quick.toggle_count, 9);
-        assert_eq!(panel.quick.toggle_slot, 36.0);
-        assert_eq!(panel.quick.toggle_circle, 32.0);
-        assert_eq!(panel.quick.toggle_glyph, 18.0);
         assert_eq!(panel.quick.status_row, 28.0);
         assert_eq!(panel.quick.tile_radius, 16.0);
         assert_eq!(panel.quick.tile_padding, 12.0);
@@ -4820,13 +4762,6 @@ mod tests {
         assert!(panel.quick.tile_disable_unavailable);
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
-        assert!(panel.quick.stacked);
-        assert_eq!(panel.quick.layout, QuickLayout::Rows);
-        assert_eq!(panel.quick.tile_rows, 1);
-        assert_eq!(panel.quick.tile_width, 0.0);
-        assert_eq!(panel.quick.tile_orient, TileOrientation::Beside);
-        assert_eq!(panel.quick.tile_style, TileStyle::BareBeside);
-        assert!(panel.quick.tile_detail);
         assert_eq!(panel.quick.tile_inner_gap, tokens::HAZE_PANEL_GAP);
         assert_eq!(panel.quick.tile_title_text, tokens::HAZE_PANEL_LABEL_TEXT);
         assert_eq!(panel.quick.tile_detail_text, tokens::HAZE_CAPTION_TEXT);
@@ -5008,9 +4943,12 @@ mod tests {
         };
         assert_eq!(tokens::HAZE_PANEL_ROOM, 472.0);
         assert_eq!(tokens::HAZE_PANEL_ROOM_MAX, 676.0);
-        assert_eq!(tokens::HAZE_PANEL_QS_HEIGHT, 460.0);
-        assert_eq!(tokens::HAZE_PANEL_QS_ROW_STACK, 460.0);
-        assert!(panel.control_height <= tokens::HAZE_PANEL_ROOM);
+        assert_eq!(tokens::HAZE_PANEL_QS_HEIGHT, 556.0);
+        assert_eq!(tokens::HAZE_PANEL_QS_ROW_STACK, 556.0);
+        assert!(
+            panel.control_height > tokens::HAZE_PANEL_ROOM,
+            "the parity grid and root content scroll inside the room"
+        );
         assert_eq!(tokens::HAZE_PANEL_CAL_BLOCK_HEIGHT, 244.0);
         close(
             tokens::HAZE_PANEL_CAL_HEADER
@@ -5217,7 +5155,7 @@ mod tests {
         assert_eq!(panel.search_min_height, tokens::BAR_PANEL_SEARCH_MIN_HEIGHT);
         assert_eq!(panel.control_width, tokens::BAR_PANEL_CONTROL_WIDTH);
         assert_eq!(panel.control_height, tokens::BAR_CONTROL_PANEL_HEIGHT);
-        assert_eq!(panel.control_height, 452.0);
+        assert_eq!(panel.control_height, 550.0);
         assert_eq!(panel.notifications_width, tokens::BAR_CENTRE_WIDTH);
         assert_eq!(panel.notifications_width, 380.0);
         assert_eq!(panel.calendar_width, tokens::BAR_CENTRE_WIDTH);
@@ -5326,16 +5264,24 @@ mod tests {
         assert_eq!(panel.media.play_glyph, tokens::BAR_QS_MEDIA_PLAY_GLYPH);
         assert_eq!(panel.quick.columns, tokens::BAR_QS_COLUMNS);
         assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.grid_rows, tokens::QUICK_TILE_ROWS);
+        assert_eq!(panel.quick.grid_rows, 3);
         assert_eq!(panel.quick.tile_h, tokens::BAR_QS_TILE_HEIGHT);
         assert_eq!(panel.quick.tile_icon, tokens::BAR_QS_TILE_GLYPH);
+        assert_eq!(panel.quick.tile_icon_action, tokens::QUICK_TILE_ICON_ACTION);
+        assert_eq!(panel.quick.tile_icon_action, 40.0);
+        assert_eq!(panel.quick.tile_chevron, tokens::QUICK_TILE_CHEVRON);
+        assert_eq!(panel.quick.tile_chevron, 14.0);
+        assert_eq!(panel.quick.detail_row, tokens::QUICK_DETAIL_ROW);
+        assert_eq!(panel.quick.detail_row, 30.0);
+        assert_eq!(
+            panel.quick.detail_visible_rows,
+            tokens::QUICK_DETAIL_VISIBLE_ROWS
+        );
+        assert_eq!(panel.quick.detail_visible_rows, 5);
+        assert_eq!(panel.quick.detail_spring, tokens::QUICK_DETAIL_SPRING);
         assert_eq!(panel.quick.tile_gap, tokens::BAR_PANEL_GAP);
-        assert_eq!(panel.quick.toggle_rows, tokens::BAR_QS_TOGGLE_ROW);
-        assert_eq!(panel.quick.toggle_count, tokens::BAR_QS_TOGGLE_COUNT);
-        assert_eq!(panel.quick.toggle_slot, tokens::BAR_QS_TOGGLE_SLOT);
-        assert_eq!(panel.quick.toggle_circle, tokens::BAR_QS_TOGGLE_CIRCLE);
-        assert_eq!(panel.quick.toggle_glyph, tokens::BAR_QS_TOGGLE_GLYPH);
         assert_eq!(panel.quick.status_row, tokens::BAR_QS_STATUS_ROW);
-        assert_eq!(panel.quick.header, 0.0);
         assert_eq!(panel.quick.time_text, tokens::BAR_DATE_TEXT);
         assert!(panel.quick.battery_charging_live_accent);
         assert_eq!(panel.quick.slider_glyph, tokens::BAR_ISLAND_TRAY_GLYPH);
@@ -5425,13 +5371,6 @@ mod tests {
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
         assert_eq!(panel.quick.slider_row, tokens::BAR_CONTROL_SLIDER_HEIGHT);
-        assert!(panel.quick.stacked);
-        assert_eq!(panel.quick.layout, QuickLayout::Rows);
-        assert_eq!(panel.quick.tile_rows, 1);
-        assert_eq!(panel.quick.tile_width, 0.0);
-        assert_eq!(panel.quick.tile_orient, TileOrientation::Beside);
-        assert_eq!(panel.quick.tile_style, TileStyle::CircleBeside);
-        assert!(panel.quick.tile_detail);
         assert_eq!(panel.quick.tile_inner_gap, tokens::BAR_PANEL_GAP);
         assert_eq!(panel.quick.tile_title_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(panel.quick.tile_detail_text, tokens::BAR_PANEL_META_TEXT);
@@ -5646,7 +5585,7 @@ mod tests {
         assert_eq!(panel.search_min_height, 160.0);
         assert_eq!(panel.control_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.control_height, tokens::M3E_QS_HEIGHT);
-        assert_eq!(panel.control_height, 412.0);
+        assert_eq!(panel.control_height, 504.0);
         assert_eq!(panel.notifications_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_height, tokens::M3E_CALENDAR_PANEL_HEIGHT);
@@ -5771,24 +5710,26 @@ mod tests {
         assert!(!panel.media.show_time);
         assert_eq!(panel.media.surface, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
         assert_eq!(panel.quick.columns, tokens::M3E_QS_COLUMNS);
-        assert_eq!(panel.quick.columns, 3);
+        assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.grid_rows, tokens::QUICK_TILE_ROWS);
+        assert_eq!(panel.quick.grid_rows, 3);
         assert_eq!(panel.quick.tile_h, tokens::M3E_CONTROL_TILE_H);
-        assert_eq!(panel.quick.tile_h, 56.0);
+        assert_eq!(panel.quick.tile_h, 64.0);
         assert_eq!(panel.quick.tile_icon, tokens::M3E_QS_TILE_ICON);
+        assert_eq!(panel.quick.tile_icon_action, tokens::QUICK_TILE_ICON_ACTION);
+        assert_eq!(panel.quick.tile_icon_action, 40.0);
+        assert_eq!(panel.quick.tile_chevron, tokens::QUICK_TILE_CHEVRON);
+        assert_eq!(panel.quick.tile_chevron, 14.0);
+        assert_eq!(panel.quick.detail_row, tokens::QUICK_DETAIL_ROW);
+        assert_eq!(panel.quick.detail_row, 30.0);
+        assert_eq!(
+            panel.quick.detail_visible_rows,
+            tokens::QUICK_DETAIL_VISIBLE_ROWS
+        );
+        assert_eq!(panel.quick.detail_visible_rows, 5);
+        assert_eq!(panel.quick.detail_spring, tokens::QUICK_DETAIL_SPRING);
         assert_eq!(panel.quick.tile_gap, tokens::M3E_QS_TILE_GAP);
-        assert_eq!(panel.quick.toggle_rows, 0.0);
-        assert_eq!(panel.quick.toggle_count, 0);
-        assert_eq!(panel.quick.toggle_slot, 0.0);
-        assert_eq!(panel.quick.toggle_circle, 0.0);
-        assert_eq!(panel.quick.toggle_glyph, 0.0);
         assert_eq!(panel.quick.status_row, 0.0);
-        assert!(panel.quick.stacked, "Material paints the stacked body");
-        assert_eq!(panel.quick.layout, QuickLayout::Grid);
-        assert_eq!(panel.quick.tile_rows, 2);
-        assert_eq!(panel.quick.tile_width, 0.0);
-        assert_eq!(panel.quick.tile_orient, TileOrientation::Above);
-        assert_eq!(panel.quick.tile_style, TileStyle::BareAboveCentred);
-        assert!(!panel.quick.tile_detail);
         assert_eq!(panel.quick.tile_inner_gap, tokens::BAR_LABEL_GAP);
         assert_eq!(panel.quick.tile_title_text, tokens::M3E_LABEL_MEDIUM);
         assert_eq!(panel.quick.tile_detail_text, tokens::M3E_LABEL_MEDIUM);
@@ -6076,7 +6017,7 @@ mod tests {
         assert_eq!(panel.control_width, tokens::NOTHING_QS_WIDTH);
         assert_eq!(panel.control_width, 380.0);
         assert_eq!(panel.control_height, tokens::NOTHING_QS_H);
-        assert_eq!(panel.control_height, 416.0);
+        assert_eq!(panel.control_height, 526.0);
         assert_eq!(panel.notifications_width, tokens::NOTHING_CENTRE_WIDTH);
         assert_eq!(panel.calendar_width, tokens::NOTHING_CENTRE_WIDTH);
         assert_eq!(panel.calendar_height, tokens::NOTHING_CAL_BLOCK);
@@ -6212,14 +6153,25 @@ mod tests {
         assert_eq!(panel.fallback_4, tokens::PANEL_FALLBACK_4_WIDTH);
         assert_eq!(panel.fallback_3, tokens::PANEL_FALLBACK_3_WIDTH);
 
+        assert_eq!(panel.quick.columns, tokens::QUICK_TILE_COLUMNS);
         assert_eq!(panel.quick.columns, 2);
+        assert_eq!(panel.quick.grid_rows, tokens::QUICK_TILE_ROWS);
+        assert_eq!(panel.quick.grid_rows, 3);
         assert_eq!(panel.quick.tile_h, tokens::NOTHING_QS_TILE_H);
+        assert_eq!(panel.quick.tile_h, 64.0);
+        assert_eq!(panel.quick.tile_icon_action, tokens::QUICK_TILE_ICON_ACTION);
+        assert_eq!(panel.quick.tile_icon_action, 40.0);
+        assert_eq!(panel.quick.tile_chevron, tokens::QUICK_TILE_CHEVRON);
+        assert_eq!(panel.quick.tile_chevron, 14.0);
+        assert_eq!(panel.quick.detail_row, tokens::QUICK_DETAIL_ROW);
+        assert_eq!(panel.quick.detail_row, 30.0);
+        assert_eq!(
+            panel.quick.detail_visible_rows,
+            tokens::QUICK_DETAIL_VISIBLE_ROWS
+        );
+        assert_eq!(panel.quick.detail_visible_rows, 5);
+        assert_eq!(panel.quick.detail_spring, tokens::QUICK_DETAIL_SPRING);
         assert_eq!(panel.quick.tile_gap, tokens::NOTHING_QS_GAP);
-        assert_eq!(panel.quick.toggle_rows, tokens::NOTHING_QS_TOGGLE_ROW);
-        assert_eq!(panel.quick.toggle_count, tokens::NOTHING_QS_TOGGLE_COUNT);
-        assert_eq!(panel.quick.toggle_slot, tokens::NOTHING_QS_TOGGLE_SLOT);
-        assert_eq!(panel.quick.toggle_circle, tokens::NOTHING_QS_TOGGLE_CIRCLE);
-        assert_eq!(panel.quick.toggle_glyph, tokens::NOTHING_QS_TOGGLE_GLYPH);
         assert_eq!(panel.quick.status_row, tokens::NOTHING_QS_STATUS_H);
         assert_eq!(panel.quick.tile_radius, tokens::NOTHING_RADIUS);
         assert_eq!(panel.quick.tile_padding, tokens::NOTHING_QS_TILE_PADDING);
@@ -6237,13 +6189,6 @@ mod tests {
         assert!(panel.quick.tile_disable_unavailable);
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
-        assert!(panel.quick.stacked);
-        assert_eq!(panel.quick.layout, QuickLayout::Rows);
-        assert_eq!(panel.quick.tile_rows, 1);
-        assert_eq!(panel.quick.tile_width, 0.0);
-        assert_eq!(panel.quick.tile_orient, TileOrientation::Beside);
-        assert_eq!(panel.quick.tile_style, TileStyle::BareBeside);
-        assert!(panel.quick.tile_detail);
         assert_eq!(panel.quick.tile_inner_gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.quick.tile_title_text, tokens::NOTHING_ROW_TITLE_TEXT);
         assert_eq!(panel.quick.tile_detail_text, tokens::NOTHING_LABEL_TEXT);
@@ -6452,7 +6397,10 @@ mod tests {
     fn nothing_panel_heights_and_contrast_fit_the_rooms() {
         use crate::tokens;
         let panel = PanelTokens::nothing();
-        assert!(panel.control_height <= tokens::NOTHING_PANEL_ROOM);
+        assert!(
+            panel.control_height > tokens::NOTHING_PANEL_ROOM,
+            "the parity grid and root content scroll inside the room"
+        );
         assert!(panel.start_max_height <= tokens::NOTHING_PANEL_ROOM_MAX);
         assert!(
             tokens::NOTHING_CENTRE_FIXED_HEIGHT + panel.notification_row
@@ -6599,16 +6547,16 @@ mod tests {
         use crate::tokens;
         let ios = PanelTokens::ios();
         let material = PanelTokens::material();
-        assert_eq!(ios.control_height, 452.0);
+        assert_eq!(ios.control_height, 550.0);
         assert!(
-            ios.control_height
-                <= tokens::BAR_ISLAND_WINDOW_HEIGHT
-                    - tokens::BAR_ISLAND_HEIGHT
-                    - tokens::BAR_ISLAND_MARGIN * 2.0,
-            "iOS quick settings fit the 472 pt minimum room"
+            ios.control_height > 472.0,
+            "the parity grid and root content scroll inside the 472 pt room"
         );
-        assert_eq!(material.control_height, 412.0);
-        assert!(material.control_height <= tokens::M3E_PANEL_ROOM);
+        assert_eq!(material.control_height, 504.0);
+        assert!(
+            material.control_height > tokens::M3E_PANEL_ROOM,
+            "the parity grid and root content scroll inside the 468 pt room"
+        );
         assert_eq!(ios.start_max_height, 600.0);
         assert!(ios.start_max_height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
         assert_eq!(material.start_max_height, 672.0);

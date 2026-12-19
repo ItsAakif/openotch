@@ -119,6 +119,19 @@ pub(super) fn press(rt: &mut Runtime<BarState>, key: &str) {
     rt.frame(0.0);
 }
 
+/// Focus one keyed element through the runtime's focus request.
+pub(super) fn focus(rt: &mut Runtime<BarState>, key: &str) {
+    let key = key.to_owned();
+    rt.update(move |_, tx| tx.focus_when_shown(key, false));
+    rt.frame(0.0);
+}
+
+/// Focus one keyed element and activate it with Space.
+pub(super) fn activate(rt: &mut Runtime<BarState>, key: &str) {
+    focus(rt, key);
+    send_key(rt, Key::Text(String::from(" ")));
+}
+
 pub(super) fn send_key(rt: &mut Runtime<BarState>, key: Key) {
     rt.key(KeyEvent {
         key,

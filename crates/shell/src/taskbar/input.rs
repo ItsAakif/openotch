@@ -106,10 +106,11 @@ pub fn overlay_focus(state: &mut BarState, focused: bool, tx: &mut Tx) {
 /// The single root key-preview handler for every bar theme.
 ///
 /// Escape closes the top-most layer: an open context or jump menu, then the
-/// account menu, then the power menu, then the base flyout in one press. While
-/// the account or power menu is open its navigation lives here so the root
-/// preview sees it first. Every other key returns false, leaving Tab, arrows
-/// and text handling with the focused field or control.
+/// account menu, then the power menu, then an expanded Quick Settings detail
+/// card, then the base flyout in one press. While the account or power menu is
+/// open its navigation lives here so the root preview sees it first. Every
+/// other key returns false, leaving Tab, arrows and text handling with the
+/// focused field or control.
 pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if search_surface_open(state) && state.search.confirm_uninstall.is_some() {
         if let Some(ui_event) = crate::search::confirm_event(event, &state.search) {
@@ -172,9 +173,7 @@ pub fn key_preview(state: &mut BarState, event: &KeyEvent, tx: &mut Tx) -> bool 
     }
     if state.flyout.kind() == Some(FlyoutKind::QuickSettings) && state.quick_page != QuickPage::Root
     {
-        state.quick_page = QuickPage::Root;
-        state.wifi_focus = None;
-        state.bluetooth_focus = None;
+        super::control_centre::collapse_detail(state, tx);
         return true;
     }
     dismiss_transient(state, DismissReason::Action);

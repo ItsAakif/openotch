@@ -1,68 +1,287 @@
-//! Stacked iOS quick-settings geometry, tiles, toggles and status tests.
+//! Shared parity Quick Settings framework tests: tile grid, inline detail
+//! cards, feature tiles, optimistic radio and Esc layering.
 
 use std::sync::mpsc;
 
-use openotch_platform::audio::AudioCommand;
-use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
-use openotch_platform::radios::RadioCommand;
+use openotch_platform::bluetooth::{BluetoothCommand, BluetoothDevice, BluetoothSnapshot};
+use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_platform::wifi::{WifiCommand, WifiSnapshot};
-use openotch_ui::rune::Key;
-use openotch_ui::theme::PanelTokens;
+use openotch_ui::rune::{Key, Runtime};
+use openotch_ui::theme::{PanelTokens, Theme};
 use openotch_ui::tokens;
 
-use super::ShellAction;
 use super::control_test_support::{
-    element, has_text, islands, keyed, open_control, press, send_key, text_element,
+    element, has_text, islands, keyed, open_control, open_stacked, press, send_key, text_element,
+    themed,
 };
 use super::panels::PanelRoom;
-#[test]
-fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
-    let state = super::BarState::default();
-    let ios_room = PanelRoom {
+use super::{BarState, QuickFeature, QuickPage, RadioKind, ShellAction};
+
+fn ios_room() -> PanelRoom {
+    PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
         height: 472.0,
+    }
+}
+
+fn press_rect(rt: &mut Runtime<BarState>, rect: [f32; 4]) {
+    let x = rect[0] + rect[2] / 2.0;
+    let y = rect[1] + rect[3] / 2.0;
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+}
+
+fn settle(rt: &mut Runtime<BarState>) {
+    rt.frame(1.0);
+    rt.frame(0.0);
+}
+
+fn focus(rt: &mut Runtime<BarState>, key: &'static str) {
+    rt.update(|_, tx| tx.focus_when_shown(key, false));
+    rt.frame(0.0);
+}
+
+fn activate(rt: &mut Runtime<BarState>, key: &'static str) {
+    focus(rt, key);
+    send_key(rt, Key::Text(String::from(" ")));
+}
+
+fn open_for(theme: Theme) -> Runtime<BarState> {
+    match theme {
+        Theme::Nthing => open_stacked(
+            themed(Theme::Nthing, tokens::NOTHING_ACCENT),
+            PanelTokens::nothing(),
+        ),
+        Theme::Material => open_control(themed(Theme::Material, tokens::ACCENT_CYAN)),
+        Theme::Haze => open_control(themed(Theme::Haze, tokens::HAZE_ACCENT)),
+        Theme::Ios => open_control(themed(Theme::Ios, tokens::ACCENT_CYAN)),
+    }
+}
+
+#[test]
+fn parity_grid_is_two_by_three_64_dip_tiles_with_round_icons_and_chevrons() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+        let rt = open_for(theme);
+        let panel = rt.state.tokens().panel();
+        let quick = panel.quick;
+        assert_eq!(quick.columns, tokens::QUICK_TILE_COLUMNS, "{theme:?}");
+        assert_eq!(quick.columns, 2, "{theme:?}");
+        assert_eq!(quick.grid_rows, tokens::QUICK_TILE_ROWS, "{theme:?}");
+        assert_eq!(quick.grid_rows, 3, "{theme:?}");
+        assert_eq!(quick.tile_h, 64.0, "{theme:?}");
+        assert_eq!(quick.tile_icon_action, 40.0, "{theme:?}");
+        assert_eq!(quick.tile_chevron, 14.0, "{theme:?}");
+        assert_eq!(quick.detail_row, 30.0, "{theme:?}");
+        assert_eq!(quick.detail_visible_rows, 5, "{theme:?}");
+        assert_eq!(quick.detail_spring.duration, 0.38, "{theme:?}");
+        assert_eq!(
+            quick.columns * quick.grid_rows,
+            QuickFeature::ALL.len(),
+            "{theme:?} fills all six cells"
+        );
+
+        let wifi = element(&rt, "control-wifi");
+        let bluetooth = element(&rt, "control-bluetooth");
+        let tile_width = wifi.rect[2];
+        assert_eq!(wifi.rect[3], 64.0, "{theme:?}");
+        assert_eq!(bluetooth.rect[3], 64.0, "{theme:?}");
+        assert_eq!(wifi.radius, quick.tile_radius, "{theme:?}");
+        assert!(
+            (bluetooth.rect[0] - (wifi.rect[0] + wifi.rect[2]) - quick.tile_gap).abs() <= 0.6,
+            "{theme:?} two tiles per row"
+        );
+        for (index, feature) in QuickFeature::ALL.iter().enumerate() {
+            let key = feature.key();
+            let tile = element(&rt, key);
+            let row = (index / 2) as f32;
+            let col = (index % 2) as f32;
+            assert_eq!(tile.rect[3], 64.0, "{theme:?} {key} height");
+            assert!(
+                (tile.rect[2] - tile_width).abs() <= 0.6,
+                "{theme:?} {key} shares the column width"
+            );
+            assert!(
+                (tile.rect[0] - (wifi.rect[0] + col * (tile_width + quick.tile_gap))).abs() <= 0.6,
+                "{theme:?} {key} column x {:?}",
+                tile.rect
+            );
+            assert!(
+                (tile.rect[1] - (wifi.rect[1] + row * (64.0 + quick.tile_gap))).abs() <= 0.6,
+                "{theme:?} {key} row y {:?}",
+                tile.rect
+            );
+            assert!(tile.focusable, "{theme:?} {key} focusable");
+
+            let icon = element(&rt, feature.icon_key());
+            assert_eq!(
+                (icon.rect[2], icon.rect[3]),
+                (40.0, 40.0),
+                "{theme:?} {key} icon"
+            );
+            assert_eq!(icon.radius, 20.0, "{theme:?} {key} round icon");
+            assert!(icon.focusable, "{theme:?} {key} icon focusable");
+
+            if let Some(chevron_key) = feature.chevron_key() {
+                let chevron = element(&rt, chevron_key);
+                assert_eq!(
+                    (chevron.rect[2], chevron.rect[3]),
+                    (14.0, 14.0),
+                    "{theme:?}"
+                );
+            } else {
+                assert!(
+                    rt.find(&format!("{}-chevron", feature.key())).is_none(),
+                    "{theme:?} {key} paints no fake chevron"
+                );
+            }
+        }
+        for key in [
+            "control-toggle-wifi",
+            "control-toggle-bluetooth",
+            "control-toggle-mute",
+            "control-toggle-airplane-mode",
+            "control-toggle-night-light",
+            "control-toggle-cast",
+            "control-toggle-accessibility",
+            "control-toggle-hotspot",
+            "control-toggle-focus",
+        ] {
+            assert!(rt.find(key).is_none(), "{theme:?} dead slot {key} is gone");
+        }
+        assert!(keyed(&rt, "control-toggle-").is_empty(), "{theme:?}");
+        assert!(
+            rt.elements().iter().all(|element| {
+                element
+                    .key
+                    .as_deref()
+                    .is_none_or(|key| !key.contains("hotspot") && !key.contains("focus"))
+            }),
+            "{theme:?} has no Hotspot/Focus keys"
+        );
+        assert!(has_text(&rt, "Airplane"), "{theme:?}");
+        assert!(has_text(&rt, "Night light"), "{theme:?}");
+        assert!(has_text(&rt, "Cast"), "{theme:?}");
+        assert!(has_text(&rt, "Accessibility"), "{theme:?}");
+        for (key, label) in [
+            ("control-wifi", "Wi-Fi: HomeNet, connected"),
+            ("control-bluetooth", "Bluetooth: Rockerz 650 Pro, connected"),
+            ("control-airplane", "Airplane: turns Wi-Fi and Bluetooth on"),
+            ("control-night-light", "Night light: open Settings"),
+            ("control-cast", "Cast: open Windows Cast (Win+K)"),
+            ("control-accessibility", "Accessibility: open Settings"),
+        ] {
+            assert_eq!(
+                element(&rt, key).label.as_deref(),
+                Some(label),
+                "{theme:?} {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn feature_tiles_carry_parity_labels_and_states() {
+    let rt = open_control(islands());
+    for (key, label) in [
+        ("control-wifi", "Wi-Fi: HomeNet, connected"),
+        ("control-bluetooth", "Bluetooth: Rockerz 650 Pro, connected"),
+        ("control-airplane", "Airplane: turns Wi-Fi and Bluetooth on"),
+        ("control-night-light", "Night light: open Settings"),
+        ("control-cast", "Cast: open Windows Cast (Win+K)"),
+        ("control-accessibility", "Accessibility: open Settings"),
+    ] {
+        assert_eq!(element(&rt, key).label.as_deref(), Some(label), "{key}");
+    }
+    for (key, label) in [
+        ("control-wifi-icon", "Wi-Fi radio: turn off"),
+        ("control-bluetooth-icon", "Bluetooth radio: turn off"),
+        (
+            "control-airplane-icon",
+            "Airplane: turn Wi-Fi and Bluetooth off",
+        ),
+        ("control-night-light-icon", "Night light: open Settings"),
+        ("control-cast-icon", "Cast: open Windows Cast (Win+K)"),
+        ("control-accessibility-icon", "Accessibility: open Settings"),
+    ] {
+        assert_eq!(element(&rt, key).label.as_deref(), Some(label), "{key}");
+    }
+    assert_eq!(
+        element(&rt, "control-wifi").role,
+        "button",
+        "detail tile body is an action"
+    );
+    assert_eq!(element(&rt, "control-wifi-icon").role, "button");
+    assert!(has_text(&rt, "HomeNet"));
+    assert!(has_text(&rt, "Connected"));
+    assert!(has_text(&rt, "Settings"));
+    assert!(has_text(&rt, "Win+K"));
+}
+
+#[test]
+fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
+    let state = BarState::default();
+    let large = PanelRoom {
+        width: 380.0,
+        height: 1000.0,
     };
     let ios = PanelTokens::ios();
     assert_eq!(
-        super::control_centre::panel_height(&state, &ios, ios_room),
-        452.0
+        super::control_centre::panel_height(&state, &ios, large),
+        550.0
     );
-    assert_eq!(ios.control_height, 452.0);
-    assert_eq!(ios.quick.header, 0.0);
-
+    assert_eq!(ios.control_height, 550.0);
+    assert_eq!(
+        super::control_centre::panel_height(&state, &ios, ios_room()),
+        472.0,
+        "the root clamps to the iOS room"
+    );
     let material = PanelTokens::material();
-    let material_room = PanelRoom {
-        width: 360.0,
-        height: 468.0,
-    };
-    assert!(material.quick.stacked);
     assert_eq!(
-        super::control_centre::panel_height(&state, &material, material_room),
-        412.0,
-        "the Material stacked token body sums to 412"
+        super::control_centre::panel_height(&state, &material, large),
+        504.0
     );
-    assert_eq!(material.quick.toggle_rows, 0.0);
-
+    assert_eq!(
+        super::control_centre::panel_height(
+            &state,
+            &material,
+            PanelRoom {
+                width: 360.0,
+                height: 468.0
+            }
+        ),
+        468.0
+    );
     let nothing = PanelTokens::nothing();
-    assert!(nothing.quick.stacked);
     assert_eq!(
-        super::control_centre::panel_height(&state, &nothing, ios_room),
-        416.0,
-        "Nothing sums its 10 pt row gaps to 416"
+        super::control_centre::panel_height(&state, &nothing, large),
+        526.0
     );
-    let haze_room = PanelRoom {
-        width: tokens::HAZE_PANEL_QS_WIDTH,
-        height: 472.0,
-    };
     let haze = PanelTokens::haze(tokens::HAZE_ACCENT);
     assert_eq!(
-        super::control_centre::panel_height(&state, &haze, haze_room),
-        460.0
+        super::control_centre::panel_height(&state, &haze, large),
+        556.0
     );
-    for panel in [&ios, &material, &nothing, &haze] {
-        let height = super::control_centre::panel_height(&state, panel, ios_room);
-        assert!(height <= ios_room.height, "{height} fits the 472 room");
-    }
+
+    let mut short = islands();
+    short.quick_page = QuickPage::Wifi;
+    short.tray.wifi = super::model::BarTray::fixture_wifi_empty();
+    let wifi_empty = super::control_centre::panel_height(&short, &ios, ios_room());
+    assert!(wifi_empty < 472.0 && wifi_empty > 300.0, "{wifi_empty}");
+    short.tray.wifi = super::model::BarTray::fixture_wifi();
+    let wifi_four = super::control_centre::panel_height(&short, &ios, ios_room());
+    assert_eq!(
+        wifi_four, 414.0,
+        "four 30 DIP rows, footer and the 2x3 grid"
+    );
+    assert!(wifi_four > wifi_empty);
+    short.quick_page = QuickPage::Bluetooth;
+    short.tray.bluetooth = super::model::BarTray::fixture_bluetooth();
+    let bluetooth_two = super::control_centre::panel_height(&short, &ios, ios_room());
+    assert_eq!(
+        bluetooth_two, 346.0,
+        "two 30 DIP rows, footer and the 2x3 grid"
+    );
     let tiny = PanelRoom {
         width: 380.0,
         height: 100.0,
@@ -74,89 +293,50 @@ fn stacked_height_is_452_and_all_themes_fit_their_rooms() {
 }
 
 #[test]
-fn ios_control_is_380_by_452_with_measured_sections() {
+fn root_control_is_380_wide_clamped_with_scrollable_content_below_tiles() {
     let rt = open_control(islands());
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (380.0, 452.0));
+    assert_eq!((panel[2], panel[3]), (380.0, 472.0));
+    let body = element(&rt, "control-body");
+    assert!(body.scroll_axes[1], "the root scrolls inside the room");
+    assert!(rt.find("control-root-content").is_some());
+    assert!(rt.find("wifi-detail").is_none());
+    assert!(rt.find("bluetooth-detail").is_none());
+
     let ios = PanelTokens::ios();
     let inset = ios.rim + ios.padding;
+    let wifi = element(&rt, "control-wifi").rect;
     let content_width = panel[2] - inset * 2.0;
-    let left = panel[0] + inset;
-    let right = panel[0] + panel[2] - inset;
-
-    let wifi = element(&rt, "control-wifi");
-    let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));
-    assert_eq!((bluetooth.rect[3], bluetooth.radius), (64.0, 16.0));
     assert!(
-        (wifi.rect[2] - (content_width - ios.quick.tile_gap) / 2.0).abs() <= 0.5,
-        "wifi tile fills half the rim-inset content width: {:?}",
-        wifi.rect
+        (wifi[2] - (content_width - ios.quick.tile_gap) / 2.0).abs() <= 0.5,
+        "two tiles fill the content width: {wifi:?}"
     );
-    assert!(
-        (bluetooth.rect[2] - wifi.rect[2]).abs() <= 0.5,
-        "both connectivity tiles are equal"
-    );
-    assert!((bluetooth.rect[0] - (wifi.rect[0] + wifi.rect[2]) - ios.quick.tile_gap).abs() <= 0.5);
-    assert!((wifi.rect[0] - left).abs() <= 0.5);
-    assert!((bluetooth.rect[0] + bluetooth.rect[2] - right).abs() <= 0.5);
-    assert!((wifi.rect[1] - (panel[1] + inset)).abs() <= 0.5);
+    assert!((wifi[0] - (panel[0] + inset)).abs() <= 0.5);
+    assert!((wifi[1] - (panel[1] + inset)).abs() <= 0.5);
 
+    let last_row = element(&rt, "control-accessibility").rect;
     let strip = element(&rt, "control-status-strip");
     assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
     assert_eq!(strip.fill, tokens::BAR_GLASS_RAISED);
-    assert!((strip.rect[1] - (wifi.rect[1] + wifi.rect[3]) - 8.0).abs() <= 0.5);
-    assert!((strip.rect[0] - left).abs() <= 0.5);
-    assert!((strip.rect[2] - content_width).abs() <= 0.5);
-    assert_eq!(
-        strip.label.as_deref(),
-        Some("Ethernet: Connected; Battery: 87% - Plugged in")
+    assert!(
+        (strip.rect[1] - (last_row[1] + last_row[3]) - ios.quick.row_gap).abs() <= 0.5,
+        "root content starts below the 2x3 grid: strip {:?} row {:?}",
+        strip.rect,
+        last_row
     );
-    let ethernet = element(&rt, "control-status-ethernet");
-    let battery = element(&rt, "control-status-battery");
-    assert_eq!(ethernet.role, "group");
-    assert_eq!(battery.role, "group");
-    assert_eq!(ethernet.label.as_deref(), Some("Ethernet: Connected"));
-    assert_eq!(battery.label.as_deref(), Some("Battery: 87% - Plugged in"));
-    let pad = ios.quick.status_strip_padding;
-    assert!((ethernet.rect[0] - (left + pad)).abs() <= 0.5);
-    assert!(ethernet.rect[0] + ethernet.rect[2] <= battery.rect[0]);
-    assert!((battery.rect[0] + battery.rect[2] - (right - pad)).abs() <= 0.5);
-
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
-    assert!((media.rect[1] - (strip.rect[1] + strip.rect[3]) - 8.0).abs() <= 0.5);
-    let art = element(&rt, "control-media-art");
-    assert_eq!((art.rect[2], art.rect[3]), (48.0, 48.0));
-    assert_eq!(art.radius, 8.0);
-
+    assert!((media.rect[1] - (strip.rect[1] + strip.rect[3]) - ios.quick.row_gap).abs() <= 0.5);
     let volume = element(&rt, "control-volume-slider");
     let brightness = element(&rt, "control-brightness-slider");
-    assert_eq!(volume.rect[3], 68.0);
-    assert_eq!(brightness.rect[3], 68.0);
+    assert_eq!((volume.rect[3], brightness.rect[3]), (68.0, 68.0));
     assert!((volume.rect[1] - (media.rect[1] + media.rect[3]) - 8.0).abs() <= 0.5);
     assert!((brightness.rect[1] - (volume.rect[1] + volume.rect[3]) - 8.0).abs() <= 0.5);
-
-    let toggles = element(&rt, "control-toggles");
-    assert_eq!(toggles.rect[3], 40.0);
-    assert!((toggles.rect[1] - (brightness.rect[1] + brightness.rect[3]) - 8.0).abs() <= 0.5);
-    let slots = keyed(&rt, "control-toggle-");
-    assert_eq!(slots.len(), 9);
-    for slot in &slots {
-        assert_eq!((slot.rect[2], slot.rect[3]), (36.0, 36.0));
-        assert!(slot.rect[0] >= left - 0.5 && slot.rect[0] + slot.rect[2] <= right + 0.5);
-    }
-
     let status = element(&rt, "control-status");
     assert_eq!(status.rect[3], 28.0);
-    assert!((status.rect[1] - (toggles.rect[1] + toggles.rect[3]) - 8.0).abs() <= 0.5);
-    assert!(
-        status.rect[1] + status.rect[3] <= panel[1] + panel[3] - ios.rim,
-        "the status row stays inside the clipped panel body even with the 2 pt rim"
-    );
+    assert!((status.rect[1] - (brightness.rect[1] + brightness.rect[3]) - 8.0).abs() <= 0.5);
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
-    assert!((gear.rect[0] + gear.rect[2] - right).abs() <= 0.5);
 
     let title_style = text_element(&rt, "HomeNet")
         .text_style
@@ -169,61 +349,615 @@ fn ios_control_is_380_by_452_with_measured_sections() {
 }
 
 #[test]
-fn wifi_and_bluetooth_tiles_open_their_pages_with_one_refresh() {
+fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
-    state.tray.radios.bluetooth = Some(false);
+    state.tray.radios.bluetooth = Some(true);
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+    state.tray.wifi_tx = Some(wifi_tx);
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
+    let mut rt = open_control(state);
+
+    press(&mut rt, "control-wifi");
+    assert_eq!(rt.state.quick_page, QuickPage::Wifi);
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert!(wifi_rx.try_recv().is_err(), "one refresh on expand");
+    assert!(rt.state.flyout.is_open());
+    assert!(rt.find("wifi-detail").is_some());
+    assert!(rt.find("wifi-list").is_some());
+    assert!(rt.find("wifi-header").is_none(), "no back-page header");
+    assert!(rt.find("wifi-back").is_none(), "no back target");
+    assert!(rt.find("control-root-content").is_none());
+    assert!(rt.find("control-wifi").is_some(), "tiles stay visible");
+    assert!(rt.find("control-bluetooth").is_some());
+    assert!(rt.find("control-wifi-chevron").is_some());
+    settle(&mut rt);
+    assert_eq!(
+        element(&rt, "island-panel-control").rect[3],
+        414.0,
+        "inline card adds grid + four 30 DIP rows + footer"
+    );
+    assert!(
+        element(&rt, "wifi-actions").rect[1] + element(&rt, "wifi-actions").rect[3]
+            <= element(&rt, "island-panel-control").rect[1]
+                + element(&rt, "island-panel-control").rect[3]
+                + 0.5,
+        "the inline card footer stays inside the panel"
+    );
+
+    // Another detail tile switches the inline card.
+    press(&mut rt, "control-bluetooth");
+    settle(&mut rt);
+    assert_eq!(rt.state.quick_page, QuickPage::Bluetooth);
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(rt.find("bluetooth-detail").is_some());
+    assert!(rt.find("wifi-detail").is_none());
+    assert!(rt.find("control-wifi").is_some(), "tiles stay visible");
+
+    // Pressing the active tile body (or its chevron area) collapses it.
+    press(&mut rt, "control-bluetooth");
+    settle(&mut rt);
+    assert_eq!(rt.state.quick_page, QuickPage::Root);
+    assert!(rt.find("bluetooth-detail").is_none());
+    assert!(rt.find("control-root-content").is_some());
+    assert!(
+        rt.state.flyout.is_open(),
+        "collapse keeps Quick Settings open"
+    );
+
+    // The chevron area is part of the tile body and toggles the card too.
+    let chevron = element(&rt, "control-wifi-chevron").rect;
+    press_rect(&mut rt, chevron);
+    settle(&mut rt);
+    assert_eq!(rt.state.quick_page, QuickPage::Wifi);
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+
+    // First Esc collapses the card and returns focus to its tile; second closes.
+    rt.update(|_, tx| tx.focus_when_shown("wifi-refresh", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.quick_page, QuickPage::Root);
+    assert_eq!(rt.state.wifi_focus, None);
+    assert!(rt.state.flyout.is_open(), "first Esc collapses detail only");
+    rt.frame(0.0);
+    assert!(
+        element(&rt, "control-wifi").focused,
+        "collapse returns focus to the Wi-Fi tile"
+    );
+    send_key(&mut rt, Key::Escape);
+    assert!(
+        !rt.state.flyout.is_open(),
+        "second Esc closes Quick Settings"
+    );
+
+    // Reopening Quick Settings resets the detail card to collapsed.
+    let mut state = islands();
+    state.tray.wifi = super::model::BarTray::fixture_wifi();
+    state.quick_page = QuickPage::Wifi;
+    state.wifi_focus = Some(super::WifiFocus::Refresh);
+    let frame = super::islands::frame(&state);
+    super::panels::open_panel(&mut state, super::FlyoutKind::QuickSettings, frame.right);
+    assert_eq!(state.quick_page, QuickPage::Root);
+    assert_eq!(state.wifi_focus, None);
+    assert_eq!(state.bluetooth_focus, None);
+    for reason in [
+        super::DismissReason::FocusLost,
+        super::DismissReason::OutsideClick,
+    ] {
+        let mut state = islands();
+        let frame = super::islands::frame(&state);
+        state.flyout = super::FlyoutState::open(super::FlyoutKind::QuickSettings, frame.right);
+        state.quick_page = QuickPage::Wifi;
+        state.wifi_focus = Some(super::WifiFocus::Network(1));
+        assert!(super::dismiss_transient(&mut state, reason));
+        assert!(!state.flyout.is_open());
+        assert_eq!(state.quick_page, QuickPage::Root);
+        assert_eq!(state.wifi_focus, None);
+    }
+}
+
+#[test]
+fn keyboard_tile_activation_expands_and_toggles_icons() {
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
     let (radio_tx, radio_rx) = mpsc::channel();
     let (wifi_tx, wifi_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
     state.tray.wifi_tx = Some(wifi_tx);
     let mut rt = open_control(state);
-    assert_eq!(
-        element(&rt, "control-wifi").label.as_deref(),
-        Some("Wi-Fi: HomeNet, connected")
-    );
-    assert!(has_text(&rt, "HomeNet"));
-    assert!(has_text(&rt, "Connected"));
-    assert_eq!(
-        element(&rt, "control-bluetooth").label.as_deref(),
-        Some("Bluetooth: off")
-    );
-    assert!(has_text(&rt, "Bluetooth"));
-    assert!(has_text(&rt, "Off"));
-    press(&mut rt, "control-wifi");
-    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
+    rt.update(|_, tx| tx.focus_when_shown("control-wifi", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(rt.state.quick_page, QuickPage::Wifi);
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
-    assert!(wifi_rx.try_recv().is_err(), "one refresh on page open");
     assert!(
         radio_rx.try_recv().is_err(),
-        "the Wi-Fi tile no longer toggles the radio"
+        "tile body expands, never toggles"
+    );
+
+    rt.update(|state, _| state.quick_page = QuickPage::Root);
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.focus_when_shown("control-wifi-icon", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: false
+        })
+    );
+    assert_eq!(
+        rt.state.radio_pending.map(|pending| pending.target.kind),
+        Some(RadioKind::Wifi)
+    );
+
+    for (key, expected) in [
+        ("control-wifi", "Wi-Fi"),
+        ("control-bluetooth", "Rockerz 650 Pro"),
+        ("control-airplane", "Airplane"),
+        ("control-night-light", "Night light"),
+        ("control-cast", "Cast"),
+        ("control-accessibility", "Accessibility"),
+    ] {
+        assert!(has_text(&rt, expected), "{key} title {expected}");
+        assert!(element(&rt, key).focusable, "{key}");
+    }
+}
+
+#[test]
+fn detail_rows_are_30_dip_five_visible_and_scroll_to_focus() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    let mut snapshot = super::model::BarTray::fixture_wifi();
+    let template = snapshot.networks[1].clone();
+    for index in 0..12 {
+        let mut network = template.clone();
+        network.ssid = format!("Network {index:02}");
+        network.profile = Some(format!("Network {index:02}"));
+        network.saved = true;
+        network.connected = false;
+        network.signal = Some(50);
+        snapshot.networks.push(network);
+    }
+    state.tray.wifi = snapshot;
+    let (wifi_tx, _wifi_rx) = mpsc::channel();
+    state.tray.wifi_tx = Some(wifi_tx);
+    let mut rt = open_control(state);
+    let panel = element(&rt, "island-panel-control").rect;
+    assert!(panel[3] <= 472.0, "long list clamps to the room: {panel:?}");
+    let list = element(&rt, "wifi-list");
+    let quick = PanelTokens::ios().quick;
+    let list_gap = PanelTokens::ios().device.list_gap;
+    let expected = 5.0 * quick.detail_row + 4.0 * list_gap;
+    assert_eq!(list.rect[3], expected, "five 30 DIP rows visible");
+    assert!(list.scroll_axes[1], "the network list scrolls");
+    assert!(rt.find("control-wifi").is_some());
+    assert_eq!(element(&rt, "wifi-network-0").rect[3], 30.0);
+    assert_eq!(element(&rt, "wifi-network-1").rect[3], 30.0);
+    let actions = element(&rt, "wifi-actions");
+    assert!(
+        actions.rect[1] + actions.rect[3] <= panel[1] + panel[3] + 0.5,
+        "footer actions stay inside the clamped panel: {:?} vs {panel:?}",
+        actions.rect
+    );
+
+    rt.update(|state, tx| {
+        state.wifi_focus = Some(super::WifiFocus::Refresh);
+        tx.focus_when_shown("wifi-refresh", false);
+    });
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Up);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(15)));
+    let list = element(&rt, "wifi-list");
+    let last = element(&rt, "wifi-network-15");
+    assert!(
+        last.rect[1] >= list.rect[1] - 1.0
+            && last.rect[1] + last.rect[3] <= list.rect[1] + list.rect[3] + 1.0,
+        "scroll_into_view keeps the focused row visible: row {:?} list {:?}",
+        last.rect,
+        list.rect
+    );
+}
+
+#[test]
+fn detail_rows_short_lists_fit_without_scrolling() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    let rt = open_control(state);
+    let ios = PanelTokens::ios();
+    let list = element(&rt, "wifi-list");
+    let four = 4.0 * ios.quick.detail_row + 3.0 * ios.device.list_gap;
+    assert_eq!(list.rect[3], four);
+    assert_eq!(element(&rt, "wifi-network-0").rect[3], 30.0);
+    assert!(rt.find("wifi-header").is_none());
+    assert!(rt.find("wifi-back").is_none());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    let rt = open_control(state);
+    let list = element(&rt, "bluetooth-list");
+    let two = 2.0 * ios.quick.detail_row + ios.device.list_gap;
+    assert_eq!(list.rect[3], two);
+    assert_eq!(element(&rt, "bluetooth-device-0").rect[3], 30.0);
+    assert!(rt.find("bluetooth-header").is_none());
+}
+
+#[test]
+fn wifi_detail_focus_keys_activate_rows_and_actions() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.tray.wifi_tx = Some(wifi_tx);
+    state.shell_tx = Some(shell_tx);
+    let mut rt = open_control(state);
+    focus(&mut rt, "control-wifi");
+
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(0)));
+    assert!(
+        element(&rt, "wifi-network-0").border_color.is_some(),
+        "focused row paints the focus ring"
+    );
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Disconnect));
+    press(&mut rt, "wifi-disconnect");
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Disconnect));
+
+    send_key(&mut rt, Key::Right);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(1)));
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::ConnectSaved {
+            profile: String::from("Office 5G")
+        })
+    );
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(2)));
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::ConnectSaved {
+            profile: String::from("Guest Open")
+        })
+    );
+
+    // An unsaved secured row is actionable: it opens Windows Wi-Fi settings.
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(3)));
+    let connect = element(&rt, "wifi-connect-3");
+    assert!(!connect.focusable);
+    assert_eq!(
+        connect.label.as_deref(),
+        Some("Connect to Neighbour Secure: join in Windows Settings")
+    );
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::WifiSettings));
+    assert!(
+        !rt.state.flyout.is_open(),
+        "settings redirect closes the panel"
     );
 
     let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    state.tray.wifi_tx = Some(wifi_tx);
+    let mut rt = open_control(state);
+    focus(&mut rt, "control-wifi");
+    send_key(&mut rt, Key::Up);
+    assert_eq!(
+        rt.state.wifi_focus,
+        Some(super::WifiFocus::Settings),
+        "Up from no focus wraps to the last target"
+    );
+    send_key(&mut rt, Key::Left);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Refresh));
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    send_key(&mut rt, Key::Right);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Settings));
+}
+
+#[test]
+fn bluetooth_detail_focus_keys_activate_footer_and_wrap() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
+    state.shell_tx = Some(shell_tx);
+    let mut rt = open_control(state);
+    focus(&mut rt, "control-bluetooth");
+    send_key(&mut rt, Key::Down);
+    assert_eq!(
+        rt.state.bluetooth_focus,
+        Some(super::BluetoothFocus::Device(0))
+    );
+    send_key(&mut rt, Key::Down);
+    assert_eq!(
+        rt.state.bluetooth_focus,
+        Some(super::BluetoothFocus::Device(1))
+    );
+    assert!(element(&rt, "bluetooth-device-1").border_color.is_some());
+    send_key(&mut rt, Key::Down);
+    assert_eq!(
+        rt.state.bluetooth_focus,
+        Some(super::BluetoothFocus::Refresh)
+    );
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    send_key(&mut rt, Key::Down);
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::BluetoothSettings));
+    assert!(!rt.state.flyout.is_open());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    let mut rt = open_control(state);
+    focus(&mut rt, "control-bluetooth");
+    send_key(&mut rt, Key::Up);
+    assert_eq!(
+        rt.state.bluetooth_focus,
+        Some(super::BluetoothFocus::Settings)
+    );
+    send_key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.quick_page, QuickPage::Root);
+    rt.frame(0.0);
+    assert!(element(&rt, "control-bluetooth").focused);
+}
+
+#[test]
+fn feature_tiles_execute_airplane_radios_and_shell_redirects() {
+    // Airplane: both radios on -> two off commands through the tile body.
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(true);
     let (radio_tx, radio_rx) = mpsc::channel();
-    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
-    state.tray.bluetooth_tx = Some(bluetooth_tx);
     let mut rt = open_control(state);
+    press(&mut rt, "control-airplane");
     assert_eq!(
-        element(&rt, "control-bluetooth").label.as_deref(),
-        Some("Bluetooth: Rockerz 650 Pro, connected")
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: false
+        })
     );
-    assert!(has_text(&rt, "Rockerz 650 Pro"));
-    press(&mut rt, "control-bluetooth");
-    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
-    assert!(rt.state.flyout.is_open());
-    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
-    assert!(
-        bluetooth_rx.try_recv().is_err(),
-        "one refresh on Bluetooth page open"
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: false,
+            on: false
+        })
     );
+    assert!(radio_rx.try_recv().is_err());
     assert!(
-        radio_rx.try_recv().is_err(),
-        "the Bluetooth tile no longer toggles the radio"
+        rt.state.flyout.is_open(),
+        "airplane keeps Quick Settings open"
     );
 
+    // Both off -> two on commands through the icon action.
+    let mut state = islands();
+    state.tray.radios.wifi = Some(false);
+    state.tray.radios.bluetooth = Some(false);
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let mut rt = open_control(state);
+    assert_eq!(
+        element(&rt, "control-airplane").label.as_deref(),
+        Some("Airplane: turns Wi-Fi and Bluetooth off")
+    );
+    press(&mut rt, "control-airplane-icon");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: true
+        })
+    );
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: false,
+            on: true
+        })
+    );
+    assert!(radio_rx.try_recv().is_err());
+
+    // One known radio -> one command only.
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = None;
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let mut rt = open_control(state);
+    press(&mut rt, "control-airplane");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: false
+        })
+    );
+    assert!(radio_rx.try_recv().is_err());
+
+    // No known radio -> honest disabled tile and no command.
+    let mut state = islands();
+    state.tray.radios.wifi = None;
+    state.tray.radios.bluetooth = None;
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let mut rt = open_control(state);
+    let airplane = element(&rt, "control-airplane");
+    assert!(!airplane.focusable);
+    assert_eq!(airplane.label.as_deref(), Some("Airplane: unavailable"));
+    assert_eq!(airplane.fill, PanelTokens::ios().quick.tile_disabled_fill);
+    assert!(!element(&rt, "control-airplane-icon").focusable);
+    press(&mut rt, "control-airplane");
+    assert!(radio_rx.try_recv().is_err());
+
+    // Redirect tiles: body and icon both emit one typed shell action.
+    for (key, icon_key, action) in [
+        (
+            "control-night-light",
+            "control-night-light-icon",
+            ShellAction::NightLightSettings,
+        ),
+        ("control-cast", "control-cast-icon", ShellAction::Cast),
+        (
+            "control-accessibility",
+            "control-accessibility-icon",
+            ShellAction::AccessibilitySettings,
+        ),
+    ] {
+        for pressed in [key, icon_key] {
+            let mut state = islands();
+            let (shell_tx, shell_rx) = mpsc::channel();
+            state.shell_tx = Some(shell_tx);
+            let mut rt = open_control(state);
+            press(&mut rt, pressed);
+            assert_eq!(shell_rx.try_recv(), Ok(action.clone()), "{pressed}");
+            assert!(shell_rx.try_recv().is_err());
+            assert!(!rt.state.flyout.is_open(), "{pressed} closes the panel");
+        }
+    }
+
+    // Missing shell channel reports an honest notice instead of faking action.
+    let mut rt = open_control(islands());
+    press(&mut rt, "control-cast");
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The native shell action is unavailable in this run")
+    );
+}
+
+#[test]
+fn radio_icon_toggle_is_optimistic_confirms_and_rolls_back_after_deadline() {
+    let mut state = islands();
+    state.tray.radios.wifi = Some(true);
+    state.tray.radios.bluetooth = Some(false);
+    let (radio_tx, radio_rx) = mpsc::channel();
+    state.tray.radios_tx = Some(radio_tx);
+    let mut rt = open_control(state);
+    let ios = PanelTokens::ios();
+
+    press(&mut rt, "control-wifi-icon");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: false
+        })
+    );
+    let pending = rt.state.radio_pending.expect("optimistic target held");
+    assert_eq!(pending.target.kind, RadioKind::Wifi);
+    assert!(!pending.target.on);
+    assert_eq!(pending.deadline, 4.0);
+    assert_eq!(
+        element(&rt, "control-wifi").label.as_deref(),
+        Some("Wi-Fi: off"),
+        "tile optimistically paints Off"
+    );
+    settle(&mut rt);
+    assert_eq!(
+        element(&rt, "control-wifi").fill,
+        ios.quick.tile_off_fill,
+        "optimistic off uses the off fill"
+    );
+    assert_eq!(
+        rt.state.radio_pending.map(|pending| pending.deadline),
+        Some(4.0),
+        "settling frames never drops the one-shot pending target"
+    );
+    assert_eq!(
+        element(&rt, "control-wifi-icon").label.as_deref(),
+        Some("Wi-Fi radio: turn on")
+    );
+    assert!(has_text(&rt, "Off"));
+    assert_eq!(rt.state.quick_page, QuickPage::Root, "icon never expands");
+
+    // A matching snapshot confirms the optimistic target.
+    rt.update(|state, _| {
+        assert!(state.apply_radio_snapshot(RadioSnapshot {
+            wifi: Some(false),
+            bluetooth: Some(false),
+            reason: None,
+        }));
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.radio_pending, None);
+    assert_eq!(
+        element(&rt, "control-wifi").label.as_deref(),
+        Some("Wi-Fi: off")
+    );
+
+    // Bluetooth off -> optimistic on; timeout rolls back with an honest notice.
+    press(&mut rt, "control-bluetooth-icon");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: false,
+            on: true
+        })
+    );
+    assert_eq!(
+        element(&rt, "control-bluetooth").label.as_deref(),
+        Some("Bluetooth: Rockerz 650 Pro, on"),
+        "optimistic on keeps the connected heading and paints On"
+    );
+    let deadline = rt
+        .state
+        .radio_pending
+        .expect("bluetooth target held")
+        .deadline;
+    assert_eq!(
+        deadline, 5.0,
+        "pressed at clock 1.0 after settling one second"
+    );
+    rt.update(|state, _| {
+        assert!(!super::control_centre::poll(state, deadline - 0.1));
+        assert!(
+            super::control_centre::poll(state, deadline),
+            "the one-shot deadline rolls the target back"
+        );
+        assert!(!super::control_centre::poll(state, deadline), "one-shot");
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.radio_pending, None);
+    assert_eq!(
+        element(&rt, "control-bluetooth").label.as_deref(),
+        Some("Bluetooth: off"),
+        "timeout restores the snapshot state"
+    );
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Bluetooth did not respond. Check Windows radio access.")
+    );
+
+    // A disagreeing snapshot rolls back immediately with the worker reason.
+    press(&mut rt, "control-wifi-icon");
+    assert!(rt.state.radio_pending.is_some());
+    rt.update(|state, _| {
+        assert!(state.apply_radio_snapshot(RadioSnapshot {
+            wifi: Some(false),
+            bluetooth: Some(false),
+            reason: Some(String::from("Access denied by Windows")),
+        }));
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.radio_pending, None);
+    assert_eq!(rt.state.notice.as_deref(), Some("Access denied by Windows"));
+    assert_eq!(
+        element(&rt, "control-wifi").label.as_deref(),
+        Some("Wi-Fi: off")
+    );
+}
+
+#[test]
+fn unavailable_radio_tiles_are_disabled_and_never_send() {
     let mut state = islands();
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
@@ -237,102 +971,56 @@ fn wifi_and_bluetooth_tiles_open_their_pages_with_one_refresh() {
     state.tray.bluetooth_tx = Some(bluetooth_tx);
     let mut rt = open_control(state);
     let ios = PanelTokens::ios();
-    let wifi = element(&rt, "control-wifi");
-    assert_eq!(wifi.fill, ios.quick.tile_disabled_fill);
-    assert_eq!(wifi.fill, tokens::BAR_QS_DISABLED_FILL);
-    assert_eq!(wifi.label.as_deref(), Some("Wi-Fi: unavailable"));
-    assert!(!wifi.focusable);
-    assert_eq!(
-        text_element(&rt, "Unavailable").text_color,
-        Some(tokens::BAR_QS_DISABLED_INK)
-    );
-    assert_eq!(
-        text_element(&rt, "Wi-Fi").text_color,
-        Some(tokens::BAR_QS_DISABLED_INK)
-    );
-    let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!(bluetooth.fill, tokens::BAR_QS_DISABLED_FILL);
-    assert_eq!(bluetooth.label.as_deref(), Some("Bluetooth: unavailable"));
-    assert!(!bluetooth.focusable);
-    press(&mut rt, "control-wifi");
-    press(&mut rt, "control-bluetooth");
+    for (key, icon_key, label) in [
+        ("control-wifi", "control-wifi-icon", "Wi-Fi: unavailable"),
+        (
+            "control-bluetooth",
+            "control-bluetooth-icon",
+            "Bluetooth: unavailable",
+        ),
+    ] {
+        let tile = element(&rt, key);
+        assert_eq!(tile.fill, ios.quick.tile_disabled_fill, "{key}");
+        assert_eq!(tile.label.as_deref(), Some(label), "{key}");
+        assert!(!tile.focusable, "{key}");
+        assert!(!element(&rt, icon_key).focusable, "{icon_key}");
+        press(&mut rt, key);
+        press(&mut rt, icon_key);
+    }
     assert!(
         radio_rx.try_recv().is_err()
             && wifi_rx.try_recv().is_err()
             && bluetooth_rx.try_recv().is_err(),
-        "unavailable tiles never send commands"
+        "unavailable tiles and icons never send commands"
     );
-    assert_eq!(rt.state.quick_page, super::QuickPage::Root);
+    assert_eq!(rt.state.quick_page, QuickPage::Root);
     assert!(rt.state.notice.is_none());
 }
 
 #[test]
-fn toggles_have_three_real_and_six_disabled_slots() {
+fn radio_icon_without_worker_reports_notice_and_no_pending_state() {
     let mut state = islands();
-    let (radio_tx, radio_rx) = mpsc::channel();
-    let (audio_tx, audio_rx) = mpsc::channel();
-    state.tray.radios_tx = Some(radio_tx);
-    state.tray.audio_tx = Some(audio_tx);
+    state.tray.radios.wifi = Some(true);
     let mut rt = open_control(state);
-    let slots = keyed(&rt, "control-toggle-");
-    assert_eq!(slots.len(), 9);
+    press(&mut rt, "control-wifi-icon");
+    assert_eq!(rt.state.radio_pending, None);
     assert_eq!(
-        element(&rt, "control-toggle-wifi").label.as_deref(),
-        Some("Wi-Fi: turn off")
+        rt.state.notice.as_deref(),
+        Some("Radio control is unavailable in this run")
     );
-    assert_eq!(
-        element(&rt, "control-toggle-bluetooth").label.as_deref(),
-        Some("Bluetooth: turn off")
-    );
-    assert_eq!(
-        element(&rt, "control-toggle-mute").label.as_deref(),
-        Some("Mute: turn on")
-    );
-    assert!(element(&rt, "control-toggle-wifi").focusable);
-    assert!(element(&rt, "control-toggle-bluetooth").focusable);
-    assert!(element(&rt, "control-toggle-mute").focusable);
-    for (key, label) in [
-        ("control-toggle-airplane-mode", "Airplane mode: unavailable"),
-        ("control-toggle-night-light", "Night light: unavailable"),
-        ("control-toggle-cast", "Cast: unavailable"),
-        ("control-toggle-accessibility", "Accessibility: unavailable"),
-        ("control-toggle-hotspot", "Hotspot: unavailable"),
-        ("control-toggle-focus", "Focus: unavailable"),
-    ] {
-        let slot = element(&rt, key);
-        assert_eq!(slot.label.as_deref(), Some(label));
-        assert!(!slot.focusable);
-        assert_eq!(slot.rect[2], 36.0);
-    }
-    press(&mut rt, "control-toggle-wifi");
-    assert_eq!(
-        radio_rx.try_recv(),
-        Ok(RadioCommand::Set {
-            wifi: true,
-            on: false
-        })
-    );
-    press(&mut rt, "control-toggle-bluetooth");
-    assert_eq!(
-        radio_rx.try_recv(),
-        Ok(RadioCommand::Set {
-            wifi: false,
-            on: false
-        })
-    );
-    press(&mut rt, "control-toggle-mute");
-    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::ToggleMute));
-    press(&mut rt, "control-toggle-airplane-mode");
-    press(&mut rt, "control-toggle-focus");
-    assert!(radio_rx.try_recv().is_err());
-    assert!(audio_rx.try_recv().is_err());
 
     let mut state = islands();
-    state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
-    let rt = open_control(state);
-    let mute = element(&rt, "control-toggle-mute");
-    assert_eq!(mute.label.as_deref(), Some("Mute: unavailable"));
-    assert!(!mute.focusable);
+    state.tray.radios.wifi = Some(true);
+    let (tx, rx) = mpsc::channel();
+    drop(rx);
+    state.tray.radios_tx = Some(tx);
+    let mut rt = open_control(state);
+    press(&mut rt, "control-wifi-icon");
+    assert_eq!(rt.state.radio_pending, None);
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("The radio worker has stopped")
+    );
 }
 
 #[test]
@@ -357,98 +1045,27 @@ fn status_gear_is_enabled_only_with_a_settings_opener_and_escape_closes() {
     let gear = element(&rt, "control-gear");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
     assert!(gear.focusable);
-    press(&mut rt, "control-gear");
+    activate(&mut rt, "control-gear");
     assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
     assert!(rx.try_recv().is_err());
 
-    let state = islands();
-    let mut rt = open_control(state);
-    rt.update(|_, tx| tx.focus_when_shown("control-wifi", false));
-    rt.frame(0.0);
+    let mut rt = open_control(islands());
+    focus(&mut rt, "control-wifi");
     send_key(&mut rt, Key::Escape);
     assert!(!rt.state.flyout.is_open());
 }
 
 #[test]
-fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
+fn keyboard_activation_emits_media_and_slider_commands() {
     let mut state = islands();
-    state.tray.radios.wifi = Some(true);
-    state.tray.radios.bluetooth = Some(true);
     state
         .tray
         .apply_media(super::model::BarTray::fixture_media_with_art());
-    let (radio_tx, radio_rx) = mpsc::channel();
-    let (wifi_tx, wifi_rx) = mpsc::channel();
-    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
     let (audio_tx, audio_rx) = mpsc::channel();
     let (media_tx, media_rx) = mpsc::channel();
-    state.tray.radios_tx = Some(radio_tx);
-    state.tray.wifi_tx = Some(wifi_tx);
-    state.tray.bluetooth_tx = Some(bluetooth_tx);
     state.tray.audio_tx = Some(audio_tx);
     state.tray.media_tx = Some(media_tx);
     let mut rt = open_control(state);
-
-    rt.update(|_, tx| tx.focus_when_shown("control-wifi", false));
-    rt.frame(0.0);
-    send_key(&mut rt, Key::Text(String::from(" ")));
-    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
-    assert!(
-        radio_rx.try_recv().is_err(),
-        "keyboard Wi-Fi tile opens the page instead of toggling"
-    );
-    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
-    rt.update(|state, _| {
-        state.quick_page = super::QuickPage::Root;
-        state.wifi_focus = None;
-    });
-    rt.frame(0.0);
-
-    rt.update(|_, tx| tx.focus_when_shown("control-bluetooth", false));
-    rt.frame(0.0);
-    send_key(&mut rt, Key::Text(String::from(" ")));
-    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
-    assert!(
-        radio_rx.try_recv().is_err(),
-        "keyboard Bluetooth tile opens the page instead of toggling"
-    );
-    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
-    rt.update(|state, _| {
-        state.quick_page = super::QuickPage::Root;
-        state.bluetooth_focus = None;
-    });
-    rt.frame(0.0);
-
-    for (key, expected) in [
-        (
-            "control-toggle-wifi",
-            openotch_platform::radios::RadioCommand::Set {
-                wifi: true,
-                on: false,
-            },
-        ),
-        (
-            "control-toggle-bluetooth",
-            openotch_platform::radios::RadioCommand::Set {
-                wifi: false,
-                on: false,
-            },
-        ),
-    ] {
-        rt.update(|_, tx| tx.focus_when_shown(key, false));
-        rt.frame(0.0);
-        send_key(&mut rt, Key::Text(String::from(" ")));
-        assert_eq!(
-            radio_rx.try_recv(),
-            Ok(expected),
-            "keyboard activates {key}"
-        );
-    }
-    rt.update(|_, tx| tx.focus_when_shown("control-toggle-mute", false));
-    rt.frame(0.0);
-    send_key(&mut rt, Key::Text(String::from(" ")));
-    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::ToggleMute));
-
     for (key, expected) in [
         (
             "control-media-prev",
@@ -472,8 +1089,13 @@ fn keyboard_activation_emits_tile_toggle_and_transport_commands() {
             "keyboard activates {key}"
         );
     }
-    assert!(radio_rx.try_recv().is_err());
-    assert!(audio_rx.try_recv().is_err());
+    rt.update(|_, tx| tx.focus_when_shown("control-volume-up", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Text(String::from(" ")));
+    assert_eq!(
+        audio_rx.try_recv(),
+        Ok(openotch_platform::audio::AudioCommand::VolumeUp)
+    );
 }
 
 #[test]
@@ -487,14 +1109,13 @@ fn unavailable_or_stopped_channels_never_fake_success() {
     let before_audio = state.tray.audio.clone();
     let mut rt = open_control(state);
     for key in [
-        "control-toggle-wifi",
-        "control-toggle-bluetooth",
-        "control-toggle-mute",
+        "control-wifi-icon",
+        "control-bluetooth-icon",
         "control-volume-up",
         "control-brightness-down",
         "control-media-next",
     ] {
-        press(&mut rt, key);
+        activate(&mut rt, key);
         assert!(
             rt.state.notice.is_some(),
             "{key} reports the missing channel"
@@ -507,21 +1128,6 @@ fn unavailable_or_stopped_channels_never_fake_success() {
         rt.state.tray.media.title, "Headless Fixture",
         "no worker never invents transport success"
     );
-    let mut rt = open_control(islands());
-    press(&mut rt, "control-wifi");
-    assert_eq!(
-        rt.state.notice.as_deref(),
-        Some("Wi-Fi control is unavailable in this run")
-    );
-    assert_eq!(rt.state.quick_page, super::QuickPage::Wifi);
-
-    let mut rt = open_control(islands());
-    press(&mut rt, "control-bluetooth");
-    assert_eq!(
-        rt.state.notice.as_deref(),
-        Some("Bluetooth control is unavailable in this run")
-    );
-    assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
 
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
@@ -542,22 +1148,22 @@ fn unavailable_or_stopped_channels_never_fake_success() {
     state.tray.media_tx = Some(media_tx);
     state.tray.brightness_tx = Some(bright_tx);
     let mut rt = open_control(state);
-    press(&mut rt, "control-toggle-wifi");
+    activate(&mut rt, "control-wifi-icon");
     assert_eq!(
         rt.state.notice.as_deref(),
         Some("The radio worker has stopped")
     );
-    press(&mut rt, "control-toggle-mute");
+    activate(&mut rt, "control-volume-up");
     assert_eq!(
         rt.state.notice.as_deref(),
         Some("The audio worker has stopped")
     );
-    press(&mut rt, "control-brightness-up");
+    activate(&mut rt, "control-brightness-up");
     assert_eq!(
         rt.state.notice.as_deref(),
         Some("The brightness worker has stopped")
     );
-    press(&mut rt, "control-media-play");
+    activate(&mut rt, "control-media-play");
     assert_eq!(
         rt.state.notice.as_deref(),
         Some("The media worker has stopped")
@@ -567,4 +1173,172 @@ fn unavailable_or_stopped_channels_never_fake_success() {
         openotch_platform::media::MediaSnapshot::empty()
     );
     assert!(rt.state.tray.media_art.is_none());
+}
+
+#[test]
+fn detail_states_have_honest_copy_inside_the_inline_card() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(true);
+    state.tray.wifi = WifiSnapshot::empty();
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Looking for networks..."));
+    assert!(has_text(&rt, "Windows is scanning for Wi-Fi networks."));
+    assert!(rt.find("wifi-state").is_some());
+    assert!(rt.find("wifi-detail").is_some());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(false);
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Wi-Fi is off"));
+    assert!(has_text(&rt, "Turn Wi-Fi on to see networks."));
+    assert!(rt.find("wifi-list").is_none());
+    assert!(rt.find("control-wifi").is_some());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(true);
+    state.tray.wifi = WifiSnapshot::unavailable("Access denied by Windows");
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = open_control(state);
+    assert!(has_text(&rt, "Access denied by Windows"));
+    assert!(has_text(&rt, "Allow Wi-Fi access in Windows Settings."));
+    press(&mut rt, "wifi-settings");
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::WifiSettings));
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(true);
+    state.tray.wifi = WifiSnapshot::unavailable("The Windows WLAN service is not running");
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Wi-Fi adapter unavailable"));
+    assert!(has_text(&rt, "The Windows WLAN service is not running"));
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(true);
+    state.tray.wifi.reason = Some(String::from(
+        "Neighbour Secure is not a saved network; join it in Windows Settings",
+    ));
+    let rt = open_control(state);
+    assert!(rt.find("wifi-notice").is_some());
+    assert!(
+        rt.find("wifi-list").is_some(),
+        "list stays visible with notice"
+    );
+}
+
+#[test]
+fn bluetooth_detail_states_have_honest_copy_inside_the_inline_card() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.radios.bluetooth = Some(true);
+    state.tray.bluetooth = BluetoothSnapshot::empty();
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Reading Bluetooth devices..."));
+    assert!(has_text(
+        &rt,
+        "Windows is listing paired Bluetooth devices."
+    ));
+    assert!(rt.find("bluetooth-state").is_some());
+    assert!(rt.find("bluetooth-detail").is_some());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.bluetooth = super::model::BarTray::fixture_bluetooth_empty();
+    let rt = open_control(state);
+    assert!(has_text(&rt, "No paired devices"));
+    assert!(has_text(&rt, "Pair a device in Windows Settings."));
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.radios.bluetooth = Some(false);
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Bluetooth is off"));
+    assert!(has_text(&rt, "Turn Bluetooth on to see devices."));
+    assert!(rt.find("bluetooth-list").is_none());
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.radios.bluetooth = Some(true);
+    state.tray.bluetooth = BluetoothSnapshot::unavailable("Access denied by Windows");
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = open_control(state);
+    assert!(has_text(&rt, "Access denied by Windows"));
+    assert!(has_text(&rt, "Allow Bluetooth access in Windows Settings."));
+    press(&mut rt, "bluetooth-settings");
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::BluetoothSettings));
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.radios.bluetooth = Some(true);
+    state.tray.bluetooth =
+        BluetoothSnapshot::unavailable("The Windows Bluetooth service is not running");
+    let rt = open_control(state);
+    assert!(has_text(&rt, "Bluetooth unavailable"));
+    assert!(has_text(
+        &rt,
+        "The Windows Bluetooth service is not running"
+    ));
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    state.tray.bluetooth.reason = Some(String::from(
+        "Access denied by Windows: allow Bluetooth access in Settings",
+    ));
+    let rt = open_control(state);
+    assert!(rt.find("bluetooth-notice").is_some());
+    assert!(rt.find("bluetooth-list").is_some());
+}
+
+#[test]
+fn bluetooth_rows_report_battery_only_when_present_and_long_lists_scroll() {
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    let mut snapshot = super::model::BarTray::fixture_bluetooth();
+    for index in 0..12 {
+        snapshot.devices.push(BluetoothDevice {
+            id: format!("bt-extra-{index:02}"),
+            name: format!("Device {index:02}"),
+            connected: false,
+            paired: true,
+            battery_percent: None,
+        });
+    }
+    state.tray.bluetooth = snapshot;
+    let (bluetooth_tx, _bluetooth_rx) = mpsc::channel();
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
+    let rt = open_control(state);
+    let panel = element(&rt, "island-panel-control").rect;
+    assert!(panel[3] <= 472.0);
+    let list = element(&rt, "bluetooth-list");
+    let ios = PanelTokens::ios();
+    let expected = 5.0 * ios.quick.detail_row + 4.0 * ios.device.list_gap;
+    assert_eq!(
+        list.rect[3], expected,
+        "five visible 30 DIP rows before scroll"
+    );
+    assert!(list.scroll_axes[1]);
+    assert!(rt.find("bluetooth-battery-1").is_none());
+
+    // Without a long list the two fixture rows fit and show battery only once.
+    let mut state = islands();
+    state.quick_page = QuickPage::Bluetooth;
+    let rt = open_control(state);
+    assert_eq!(
+        element(&rt, "bluetooth-device-0").label.as_deref(),
+        Some("Rockerz 650 Pro: Connected, battery 20%")
+    );
+    assert_eq!(
+        element(&rt, "bluetooth-device-1").label.as_deref(),
+        Some("Travel Mouse: Paired")
+    );
+    assert_eq!(
+        element(&rt, "bluetooth-battery-0").text.as_deref(),
+        Some("20%")
+    );
+    assert!(rt.find("bluetooth-battery-1").is_none());
 }

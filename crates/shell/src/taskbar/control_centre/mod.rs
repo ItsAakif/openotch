@@ -1,90 +1,120 @@
 //! The Quick Settings panel above the right island.
 //!
-//! Every theme paints the token-driven stacked body from the panel's Quick,
-//! Media and shared tokens. It supports connectivity rows or a filled grid,
-//! step or drag sliders, optional toggles, an optional status row and a
-//! combined battery/gear row. No body matches on a theme or icon set: every
-//! colour, size and gap is read from PanelTokens, BarTokens or the shared icon
-//! catalogue.
+//! Every theme paints one shared parity framework from the panel's tokens: a
+//! two-column by three-row grid of six 64 DIP feature tiles, each with a 40 DIP
+//! round icon action and, on Wi-Fi and Bluetooth, a 14 DIP chevron. Expanding
+//! a detail tile shows an inline detail card inside the same panel, replacing
+//! the content below the tiles; the card's rows are 30 DIP with five visible
+//! before scrolling and expand on the detail spring token. The collapsed root
+//! keeps the media card, sliders, status strip and footer below the tiles. No
+//! body matches on a theme or icon set: every colour, size and gap comes from
+//! PanelTokens, BarTokens or the shared token set.
 
-use openotch_ui::rune::{El, Key, ScrollSpec, Tx, col, el};
-use openotch_ui::theme::{BarTokens, PanelTokens};
+use openotch_platform::radios::RadioSnapshot;
+use openotch_ui::rune::{El, Key, ScrollSpec, Transition, Tx, col};
+use openotch_ui::theme::{BarTokens, PanelTokens, QuickTokens};
 
 use super::BarState;
 use super::panels::PanelRoom;
 
 mod bluetooth;
+mod features;
+#[cfg(test)]
+mod features_tests;
 mod footer;
 mod media;
 mod sliders;
 mod status;
 mod tiles;
-mod toggles;
 mod wifi;
 
 pub use bluetooth::BluetoothFocus;
+pub use features::{
+    QuickFeature, RadioEffects, RadioKind, RadioPending, RadioPendingEvent, RadioTarget,
+};
 #[cfg(test)]
 pub(super) use sliders::drag_percent;
 pub use wifi::WifiFocus;
 
-/// Which page the Quick Settings panel shows.
+/// Which Quick Settings detail card is expanded, if any.
+///
+/// `Root` is the collapsed state: the six-tile grid plus the root content
+/// (status strip, media, sliders and footer). `Wifi` and `Bluetooth` keep the
+/// tiles visible and replace the content below them with the matching inline
+/// detail card.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum QuickPage {
-    /// The root quick-settings layout: tiles, media, sliders, toggles and status.
+    /// The collapsed root: tile grid and the root content below it.
     #[default]
     Root,
-    /// The Wi-Fi device page.
+    /// The inline Wi-Fi detail card expanded below the tile grid.
     Wifi,
-    /// The Bluetooth device page.
+    /// The inline Bluetooth detail card expanded below the tile grid.
     Bluetooth,
 }
 
 /// The control-centre body for one panel value and panel width.
-///
-/// Every theme reads its own panel tokens and fits the height returned by
-/// [`panel_height`]. The root page paints the stacked quick-settings layout;
-/// the Wi-Fi and Bluetooth pages paint their header, radio toggle, device list
-/// and footer actions.
 pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32) -> El {
     let panel = state.tokens().panel();
     body(state, bar, &panel, panel_width)
 }
 
-/// The control-centre page body for an explicit token set.
-///
-/// The production path passes the state's panel tokens; tests override the
-/// token set for one theme without changing the dispatch.
+/// The shared parity Quick Settings body: tile grid plus either the root
+/// content or the expanded inline detail card.
 pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
-    match state.quick_page {
-        QuickPage::Wifi => wifi::page(state, bar, panel),
-        QuickPage::Bluetooth => bluetooth::page(state, bar, panel),
-        QuickPage::Root => stacked(state, bar, panel, panel_width),
+    let quick = &panel.quick;
+    let mut body = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .key("control-body")
+        .gap(quick.row_gap)
+        .scroll(ScrollSpec::default());
+    if quick.tile_h > 0.0 && quick.grid_rows > 0 && quick.columns > 0 {
+        body = body.child(tiles::tiles(state, bar, panel));
     }
+    match state.quick_page {
+        QuickPage::Root => body = body.child(root_content(state, bar, panel, panel_width)),
+        QuickPage::Wifi => {
+            body = body.child(inline_card(
+                panel,
+                "wifi-detail",
+                wifi::card(state, bar, panel),
+            ));
+        }
+        QuickPage::Bluetooth => {
+            body = body.child(inline_card(
+                panel,
+                "bluetooth-detail",
+                bluetooth::card(state, bar, panel),
+            ));
+        }
+    }
+    body
 }
 
 /// The control-centre height for one panel value and runtime room.
 ///
-/// The root formula sums only the visible token sections and their row gaps:
-/// padding, optional header, tile rows, media, two sliders, optional toggles,
-/// battery and status rows. `combine_battery_gear` folds battery and gear
-/// into one row and drops the date status row. That gives iOS 452, Material
-/// 412, Nothing 416 and Haze 460 before the room clamp. The Wi-Fi and Bluetooth
-/// pages follow their own content height (header, toggle, list and actions) and
-/// scroll their list when clamped. The result clamps to the room, never below
-/// the Start minimum.
+/// The natural height is the panel padding (plus the filled rim where the
+/// shell paints one), the 2x3 tile grid and either the root content or the
+/// expanded inline card height. It clamps to the runtime room; the body
+/// scrolls when the root or card is taller than the room, never below the
+/// Start minimum.
 pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
     let natural = match state.quick_page {
-        QuickPage::Wifi => wifi::page_height(state, panel),
-        QuickPage::Bluetooth => bluetooth::page_height(state, panel),
-        QuickPage::Root => stacked_height(panel),
+        QuickPage::Root => root_height(panel),
+        QuickPage::Wifi => detail_height(panel, wifi::card_height(state, panel)),
+        QuickPage::Bluetooth => detail_height(panel, bluetooth::card_height(state, panel)),
     };
     natural.min(room.height.max(panel.start_min_height))
 }
 
-/// Root-preview key handling for the active Quick Settings page.
+/// Handle one root-preview key while an inline detail card is expanded.
 ///
-/// Returns `true` when the page consumed the key. Esc is handled by the root
-/// preview itself so the page -> root -> close sequence stays one module deep.
+/// Up/Left and Down/Right move the visible focus cursor through the card's
+/// targets, Enter and Space activate it. Esc layering lives in `input.rs` so
+/// the first Esc collapses the detail card and the second closes Quick
+/// Settings.
 pub(super) fn page_key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
     match state.quick_page {
         QuickPage::Wifi => wifi::key(state, key, tx),
@@ -93,8 +123,61 @@ pub(super) fn page_key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
     }
 }
 
-/// The unclamped stacked body height from the visible token sections.
-fn stacked_height(panel: &PanelTokens) -> f32 {
+/// Collapse the expanded detail card and return focus to its tile.
+pub(super) fn collapse_detail(state: &mut BarState, tx: &mut Tx) {
+    let tile_key = match state.quick_page {
+        QuickPage::Wifi => Some(QuickFeature::Wifi.key()),
+        QuickPage::Bluetooth => Some(QuickFeature::Bluetooth.key()),
+        QuickPage::Root => None,
+    };
+    state.quick_page = QuickPage::Root;
+    state.wifi_focus = None;
+    state.bluetooth_focus = None;
+    if let Some(key) = tile_key {
+        tx.focus_when_shown(key, false);
+    }
+}
+
+/// Apply one radio snapshot through the optimistic radio state machine.
+pub(super) fn radio_snapshot(state: &mut BarState, snapshot: RadioSnapshot) -> bool {
+    features::apply_radio_snapshot(state, snapshot)
+}
+
+/// Roll back a pending optimistic radio once its one-shot deadline passes.
+pub(super) fn poll(state: &mut BarState, now: f64) -> bool {
+    features::poll_radio_pending(state, now)
+}
+
+/// The panel chrome height: padding plus the filled outer rim when painted.
+fn frame_height(panel: &PanelTokens) -> f32 {
+    let rim = if matches!(panel.rim_style, openotch_ui::theme::RimStyle::FilledPlate) {
+        panel.rim * 2.0
+    } else {
+        0.0
+    };
+    panel.padding * 2.0 + rim
+}
+
+/// The 2x3 tile grid height in points.
+pub(super) fn grid_height(quick: &QuickTokens) -> f32 {
+    if quick.grid_rows == 0 || quick.tile_h <= 0.0 {
+        return 0.0;
+    }
+    let rows = quick.grid_rows as f32;
+    rows * quick.tile_h + (rows - 1.0) * quick.tile_gap
+}
+
+/// The natural height of the expanded detail state: frame, grid, one gap and
+/// the inline card content.
+fn detail_height(panel: &PanelTokens, card: f32) -> f32 {
+    let quick = &panel.quick;
+    let grid = grid_height(quick);
+    let gap = if grid > 0.0 { quick.row_gap } else { 0.0 };
+    frame_height(panel) + grid + gap + card
+}
+
+/// The natural height of the collapsed root: frame, tile grid and root sections.
+fn root_height(panel: &PanelTokens) -> f32 {
     let quick = &panel.quick;
     let mut height = 0.0;
     let mut sections = 0usize;
@@ -104,18 +187,11 @@ fn stacked_height(panel: &PanelTokens) -> f32 {
             sections += 1;
         }
     };
-    add(quick.header);
-    if quick.tile_rows > 0 && quick.tile_h > 0.0 {
-        let rows = quick.tile_rows as f32;
-        add(rows * quick.tile_h + (quick.tile_rows - 1) as f32 * quick.tile_gap);
-    }
+    add(grid_height(quick));
     if quick.combine_battery_gear {
         add(panel.media.card_h);
         add(quick.slider_row);
         add(quick.slider_row);
-        if toggles_shown(panel) {
-            add(quick.toggle_rows);
-        }
         if status::shown(panel) {
             add(quick.status_strip_h);
         }
@@ -126,73 +202,63 @@ fn stacked_height(panel: &PanelTokens) -> f32 {
         add(panel.media.card_h);
         add(quick.slider_row);
         add(quick.slider_row);
-        if toggles_shown(panel) {
-            add(quick.toggle_rows);
-        }
         add(quick.status_row);
     }
     let gaps = sections.saturating_sub(1) as f32 * quick.row_gap;
-    panel.padding * 2.0 + height + gaps
+    frame_height(panel) + height + gaps
 }
 
-/// Whether the stacked body paints a toggle row.
-fn toggles_shown(panel: &PanelTokens) -> bool {
-    panel.quick.toggle_rows > 0.0 && panel.quick.toggle_count > 0
-}
-
-/// The stacked full-panel body in token section order.
-pub(super) fn stacked(
-    state: &BarState,
-    bar: &BarTokens,
-    panel: &PanelTokens,
-    panel_width: f32,
-) -> El {
+/// The root content below the tiles in token section order.
+fn root_content(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
     let quick = &panel.quick;
-    let mut body = col()
+    let mut content = col()
         .w_full()
-        .h_full()
         .min_h(0.0)
-        .gap(quick.row_gap)
-        .scroll(ScrollSpec::default());
-    if quick.header > 0.0 {
-        body = body.child(el().w_full().h(quick.header));
-    }
-    if quick.tile_rows > 0 && quick.tile_h > 0.0 {
-        body = body.child(tiles::tiles(state, bar, panel));
-    }
+        .key("control-root-content")
+        .gap(quick.row_gap);
     if quick.combine_battery_gear {
         if panel.media.card_h > 0.0 {
-            body = body.child(media::media_card(state, bar, panel));
+            content = content.child(media::media_card(state, bar, panel));
         }
         if quick.slider_row > 0.0 {
-            body = body
+            content = content
                 .child(sliders::volume_slider(state, bar, panel, panel_width))
                 .child(sliders::brightness_slider(state, bar, panel, panel_width));
         }
-        if toggles_shown(panel) {
-            body = body.child(toggles::toggles(state, bar, panel));
-        }
         if status::shown(panel) {
-            body = body.child(status::status_strip(state, bar, panel));
+            content = content.child(status::status_strip(state, bar, panel));
         }
     } else {
         if status::shown(panel) {
-            body = body.child(status::status_strip(state, bar, panel));
+            content = content.child(status::status_strip(state, bar, panel));
         }
         if panel.media.card_h > 0.0 {
-            body = body.child(media::media_card(state, bar, panel));
+            content = content.child(media::media_card(state, bar, panel));
         }
         if quick.slider_row > 0.0 {
-            body = body
+            content = content
                 .child(sliders::volume_slider(state, bar, panel, panel_width))
                 .child(sliders::brightness_slider(state, bar, panel, panel_width));
         }
-        if toggles_shown(panel) {
-            body = body.child(toggles::toggles(state, bar, panel));
-        }
         if quick.status_row > 0.0 {
-            body = body.child(footer::status_row(state, bar, panel));
+            content = content.child(footer::status_row(state, bar, panel));
         }
     }
-    body
+    content
+}
+
+/// The shared inline detail-card container inside the same panel.
+///
+/// The card replaces the content below the tiles, mounts with the detail
+/// spring token and keeps its own scrolling list at five visible rows.
+fn inline_card(panel: &PanelTokens, key: &'static str, content: El) -> El {
+    let quick = &panel.quick;
+    col()
+        .w_full()
+        .min_h(0.0)
+        .key(key)
+        .motion(quick.detail_spring)
+        .transition(Transition::opacity())
+        .transition_motion(quick.detail_spring, quick.detail_spring)
+        .child(content)
 }

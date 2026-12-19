@@ -102,8 +102,8 @@ fn material_panel_sizes_match_the_spec() {
     };
     assert_eq!(
         super::super::control_centre::panel_height(&state, &control, material_room),
-        412.0,
-        "the stacked Material control centre sums to 412"
+        468.0,
+        "the parity Material grid and root content clamp to the 468 room"
     );
     let ios_room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
@@ -118,12 +118,12 @@ fn material_panel_sizes_match_the_spec() {
             &openotch_ui::theme::PanelTokens::ios(),
             ios_room
         ),
-        452.0,
-        "the stacked iOS control panel sums its rows and six gaps"
+        472.0,
+        "the parity iOS grid and root content clamp to the 472 room"
     );
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 412.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 468.0));
     assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
     assert!(
         panel.border_color.is_none(),
@@ -238,7 +238,7 @@ fn material_control_tiles_are_filled_not_outlined() {
     state.tray.radios.bluetooth = Some(false);
     let rt = runtime(state);
     let wifi = element(&rt, "control-wifi");
-    assert_eq!((wifi.rect[3], wifi.radius), (56.0, tokens::M3E_SHAPE_MD));
+    assert_eq!((wifi.rect[3], wifi.radius), (64.0, tokens::M3E_SHAPE_MD));
     assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
     assert!(
         wifi.border_color.is_none(),
@@ -249,20 +249,24 @@ fn material_control_tiles_are_filled_not_outlined() {
     assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
     assert!(bluetooth.border_color.is_none());
     assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
-    let airplane = element(&rt, "control-toggle-airplane-mode");
-    assert_eq!(wifi.rect[2], bluetooth.rect[2]);
-    assert_eq!(wifi.rect[2], airplane.rect[2]);
+    let airplane = element(&rt, "control-airplane");
+    assert_eq!(airplane.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
+    let tile_width = (328.0 - tokens::M3E_QS_TILE_GAP) / 2.0;
+    for key in [
+        "control-wifi",
+        "control-bluetooth",
+        "control-airplane",
+        "control-night-light",
+        "control-cast",
+        "control-accessibility",
+    ] {
+        let tile = element(&rt, key);
+        assert!((tile.rect[2] - tile_width).abs() <= 0.05, "{key} width");
+        assert_eq!(tile.rect[3], 64.0, "{key} height");
+    }
     assert!(
-        (wifi.rect[2] - (328.0 - 2.0 * 12.0) / 3.0).abs() <= 0.05,
-        "each of the three tiles is 101.33 wide: {:?}",
-        wifi.rect
-    );
-    assert!(
-        (wifi.rect[2] * 3.0 + tokens::M3E_QS_TILE_GAP * 2.0
-            - (360.0 - tokens::M3E_PANEL_PADDING * 2.0))
-            .abs()
-            <= 0.1,
-        "three tiles and the two 12 pt gaps fill the 328 pt inner width"
+        (wifi.rect[2] * 2.0 + tokens::M3E_QS_TILE_GAP - 328.0).abs() <= 0.1,
+        "two tiles and the 12 pt gap fill the 328 pt inner width"
     );
 }
 
@@ -707,9 +711,11 @@ fn material_disabled_controls_use_the_disabled_tones() {
         keyed(&rt, "control-brightness-handle").is_empty(),
         "an unsupported brightness paints the track only"
     );
-    assert_eq!(
-        color(&rt, "Unavailable"),
-        tokens::MATERIAL_TEXT_SECONDARY,
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.text.as_deref() == Some("Unavailable")
+                && element.text_color == Some(tokens::MATERIAL_TEXT_SECONDARY)
+        }),
         "the unavailable slider value stays readable secondary ink"
     );
 }

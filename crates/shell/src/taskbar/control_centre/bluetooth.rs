@@ -1,38 +1,33 @@
-//! The Bluetooth device page inside Quick Settings.
+//! The inline Bluetooth detail card inside Quick Settings.
 //!
-//! Every theme paints the same token-driven structure: a header with a Back
-//! target, the Bluetooth radio toggle row (commands still go through the radio
-//! worker), a scrollable paired/connected device list, a state block for
-//! loading/empty/radio-off/denied/unavailable, and Refresh plus the Windows
-//! Bluetooth settings link. Battery percentage appears only when the snapshot
-//! actually carries a value. All actions emit typed worker commands or shell
-//! actions; the view performs no OS call. Keyboard Up/Down moves the visible
-//! cursor, Enter/Space activates the focused target and Back/Esc returns to the
-//! Quick Settings root page.
+//! The parity tile grid stays visible above the card. The card holds the
+//! command notice, the scrollable paired/connected device list with one-line
+//! 30 DIP rows and five visible rows before scrolling, the loading/empty/
+//! radio-off/denied/unavailable state block, and the Refresh plus Windows
+//! Bluetooth settings footer. Battery percentage appears only when the
+//! snapshot actually carries a value. All actions emit typed worker commands
+//! or shell actions; the view performs no OS call. Keyboard Up/Left and
+//! Down/Right move the focus cursor, Enter/Space activate it, and Esc layering
+//! collapses the card then closes Quick Settings.
 
 use openotch_platform::bluetooth::{BluetoothCommand, BluetoothDevice, MAX_BLUETOOTH_DEVICES};
-use openotch_platform::radios::RadioCommand;
 use openotch_ui::icons;
-use openotch_ui::rune::{El, Key, ScrollSpec, Tx, col, el, icon, row, text};
-use openotch_ui::theme::{BarTokens, PanelTokens, RimStyle};
+use openotch_ui::rune::{El, Key, ScrollSpec, Tx, col, icon, row, text};
+use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
-use super::super::islands::{request_bluetooth, request_radio};
+use super::super::islands::request_bluetooth;
 use super::super::model::{
     bluetooth_device_accessible_label, bluetooth_device_battery_label, bluetooth_device_label,
     bluetooth_device_state_label,
 };
 use super::super::panels::focus_ink;
 use super::super::view::request_shell;
-use super::super::{BarState, QuickPage, ShellAction};
+use super::super::{BarState, ShellAction};
 
-/// A keyboard-focusable target on the Bluetooth device page.
+/// A keyboard-focusable target inside the Bluetooth detail card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BluetoothFocus {
-    /// Header Back target.
-    Back,
-    /// Bluetooth radio toggle row.
-    Radio,
     /// Device row at the snapshot index.
     Device(usize),
     /// Refresh action.
@@ -41,16 +36,10 @@ pub enum BluetoothFocus {
     Settings,
 }
 
-/// The Bluetooth device page body for one panel value.
-pub(super) fn page(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
+/// The Bluetooth inline detail card content for one panel value.
+pub(super) fn card(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let device = &panel.device;
-    let mut body = col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .gap(device.section_gap)
-        .child(header(state, bar, panel))
-        .child(radio_row(state, bar, panel));
+    let mut body = col().w_full().min_h(0.0).gap(device.section_gap);
     if notice_shown(state) {
         body = body.child(notice_row(state, bar, panel));
     }
@@ -62,35 +51,37 @@ pub(super) fn page(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El
     body.child(footer(state, bar, panel))
 }
 
-/// The natural page height in panel points before the room clamp.
-///
-/// The sum mirrors the visible sections and the exact gaps between them. A
-/// filled-rim theme adds its rim on both sides so the footer is never clipped;
-/// when the result exceeds the room the device list shrinks and scrolls.
-pub(super) fn page_height(state: &BarState, panel: &PanelTokens) -> f32 {
+/// The natural height of the inline card content before the room clamp.
+pub(super) fn card_height(state: &BarState, panel: &PanelTokens) -> f32 {
     let device = &panel.device;
-    let mut content = device.header + device.section_gap + device.row + device.section_gap;
+    let block = if list_shown(state) {
+        list_height(state, panel)
+    } else {
+        device.empty_h
+    };
+    let mut content = block;
     if notice_shown(state) {
         content += device.notice_h + device.section_gap;
     }
-    if list_shown(state) {
-        let count = state
-            .tray
-            .bluetooth
-            .devices
-            .len()
-            .min(MAX_BLUETOOTH_DEVICES) as f32;
-        content += count * device.row + (count - 1.0).max(0.0) * device.list_gap;
-    } else {
-        content += device.empty_h;
+    content + device.section_gap + device.button_h
+}
+
+/// The list viewport height: up to five 30 DIP rows plus their list gaps.
+fn list_height(state: &BarState, panel: &PanelTokens) -> f32 {
+    let quick = &panel.quick;
+    let device = &panel.device;
+    let count = state
+        .tray
+        .bluetooth
+        .devices
+        .len()
+        .min(MAX_BLUETOOTH_DEVICES)
+        .min(quick.detail_visible_rows);
+    if count == 0 {
+        return 0.0;
     }
-    content += device.section_gap + device.button_h;
-    let rim = if matches!(panel.rim_style, RimStyle::FilledPlate) {
-        panel.rim * 2.0
-    } else {
-        0.0
-    };
-    panel.padding * 2.0 + rim + content
+    let rows = count as f32;
+    rows * quick.detail_row + (rows - 1.0) * device.list_gap
 }
 
 /// Whether the radio snapshot reports Bluetooth off.
@@ -112,183 +103,6 @@ fn notice_shown(state: &BarState) -> bool {
 /// Whether the device list is visible.
 fn list_shown(state: &BarState) -> bool {
     !radio_off(state) && state.tray.bluetooth.available && !state.tray.bluetooth.devices.is_empty()
-}
-
-/// Return the page to the Quick Settings root and clear its cursor.
-fn back_to_root(state: &mut BarState) {
-    state.quick_page = QuickPage::Root;
-    state.bluetooth_focus = None;
-}
-
-/// The header with its Back target and Bluetooth title.
-fn header(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let device = &panel.device;
-    let focused = state.bluetooth_focus == Some(BluetoothFocus::Back);
-    let mut back = el()
-        .size(device.back, device.back)
-        .key("bluetooth-back")
-        .radius(device.back / 2.0)
-        .center()
-        .hit()
-        .role("button")
-        .label_static("Back")
-        .help("Back to Quick Settings")
-        .focusable(true)
-        .fill(if focused {
-            panel.state_hover
-        } else {
-            tokens::TRANSPARENT
-        })
-        .hover(panel.state_hover)
-        .press_scale(tokens::PRESS_SCALE)
-        .on_press(|s: &mut BarState| back_to_root(s))
-        .child(icon(&icons::CHEVRON_LEFT, device.back_glyph).color(bar.text));
-    if focused {
-        back = back.border(panel.focus_ring, focus_ink(bar, panel));
-    }
-    row()
-        .w_full()
-        .h(device.header)
-        .key("bluetooth-header")
-        .gap(device.section_gap)
-        .items_center()
-        .child(back)
-        .child(
-            text(String::from("Bluetooth"))
-                .font(device.title_text)
-                .color(bar.text)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        )
-}
-
-/// The Bluetooth radio toggle row; commands go through the radio worker only.
-fn radio_row(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let device = &panel.device;
-    let radio = state.tray.radios.bluetooth;
-    let on = radio == Some(true);
-    let available = radio.is_some();
-    let focused = available && state.bluetooth_focus == Some(BluetoothFocus::Radio);
-    let detail = match radio {
-        Some(true) => "On",
-        Some(false) => "Off",
-        None => "Unavailable",
-    };
-    let label = match radio {
-        Some(true) => "Bluetooth: on",
-        Some(false) => "Bluetooth: off",
-        None => "Bluetooth: unavailable",
-    };
-    let title_ink = if available {
-        bar.text
-    } else {
-        bar.text_secondary
-    };
-    let detail_ink = if available {
-        bar.text_secondary
-    } else {
-        device.button_disabled_ink
-    };
-    let glyph = if on {
-        &icons::BLUETOOTH_FILLED
-    } else {
-        &icons::BLUETOOTH
-    };
-    let glyph_ink = if on && available {
-        device.active_ink
-    } else {
-        detail_ink
-    };
-    let track_fill = if !available {
-        device.card_fill
-    } else if on {
-        device.toggle_on_fill
-    } else {
-        device.toggle_off_fill
-    };
-    let knob_fill = if on && available {
-        device.toggle_knob_on
-    } else {
-        device.toggle_knob_off
-    };
-    let inset = (device.toggle_h - device.toggle_knob) / 2.0;
-    let travel = (device.toggle_w - device.toggle_h).max(0.0);
-    let knob_x = if on && available {
-        inset + travel
-    } else {
-        inset
-    };
-    let track = el()
-        .size(device.toggle_w, device.toggle_h)
-        .radius(device.toggle_h / 2.0)
-        .fill(track_fill)
-        .child(
-            el().size(device.toggle_knob, device.toggle_knob)
-                .radius(device.toggle_knob / 2.0)
-                .fill(knob_fill)
-                .absolute(knob_x, inset),
-        );
-    let mut row_el = row()
-        .w_full()
-        .h(device.row)
-        .key("bluetooth-radio")
-        .radius(device.row_radius)
-        .px(device.row_padding)
-        .gap(device.row_gap)
-        .items_center()
-        .fill(if focused {
-            panel.state_hover
-        } else {
-            tokens::TRANSPARENT
-        })
-        .role("switch")
-        .label_static(label)
-        .help(label)
-        .checked(on)
-        .focusable(available)
-        .child(icon(glyph, device.status_glyph).color(glyph_ink))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(tokens::BAR_LABEL_GAP)
-                .child(
-                    text(String::from("Bluetooth"))
-                        .font(device.row_title_text)
-                        .color(title_ink)
-                        .truncate(),
-                )
-                .child(
-                    text(String::from(detail))
-                        .font(device.row_detail_text)
-                        .color(detail_ink)
-                        .truncate(),
-                ),
-        )
-        .child(track);
-    if available {
-        row_el = row_el
-            .hit()
-            .hover(panel.state_hover)
-            .press_scale(tokens::PRESS_SCALE)
-            .on_press(|s: &mut BarState| {
-                s.bluetooth_focus = Some(BluetoothFocus::Radio);
-                if let Some(on) = s.tray.radios.bluetooth {
-                    request_radio(
-                        s,
-                        RadioCommand::Set {
-                            wifi: false,
-                            on: !on,
-                        },
-                    );
-                }
-            });
-    }
-    if focused {
-        row_el = row_el.border(panel.focus_ring, focus_ink(bar, panel));
-    }
-    row_el
 }
 
 /// A readable command notice line (for example a scan failure with stale rows).
@@ -391,12 +205,13 @@ fn state_block(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
         )
 }
 
-/// The scrollable paired and connected device list.
+/// The scrollable paired and connected device list capped to five visible rows.
 fn device_list(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let device = &panel.device;
+    let height = list_height(state, panel);
     let mut list = col()
         .w_full()
-        .grow(1.0)
+        .h(height)
         .min_h(0.0)
         .key("bluetooth-list")
         .gap(device.list_gap)
@@ -414,7 +229,9 @@ fn device_list(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     list
 }
 
-/// One device row: glyph, name, connection state and battery only when reported.
+/// One single-line 30 DIP device row: glyph, name, connection state and
+/// battery only when reported. Rows stay non-activating status targets until
+/// the audio reconnect/disconnect port lands.
 fn device_row(
     state: &BarState,
     bar: &BarTokens,
@@ -423,6 +240,7 @@ fn device_row(
     device_entry: &BluetoothDevice,
 ) -> El {
     let device = &panel.device;
+    let quick = &panel.quick;
     let selected = state.bluetooth_focus == Some(BluetoothFocus::Device(index));
     let title = bluetooth_device_label(device_entry);
     let detail = bluetooth_device_state_label(device_entry);
@@ -439,7 +257,7 @@ fn device_row(
     };
     let mut row_el = row()
         .w_full()
-        .h(device.row)
+        .h(quick.detail_row)
         .key(format!("bluetooth-device-{index}"))
         .radius(device.row_radius)
         .px(device.row_padding)
@@ -457,22 +275,18 @@ fn device_row(
         .hover(panel.state_hover)
         .child(icon(glyph, device.row_glyph).color(glyph_ink))
         .child(
-            col()
+            text(title)
+                .font(device.row_title_text)
+                .color(bar.text)
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(tokens::BAR_LABEL_GAP)
-                .child(
-                    text(title)
-                        .font(device.row_title_text)
-                        .color(bar.text)
-                        .truncate(),
-                )
-                .child(
-                    text(detail)
-                        .font(device.row_detail_text)
-                        .color(bar.text_secondary)
-                        .truncate(),
-                ),
+                .truncate(),
+        )
+        .child(
+            text(detail)
+                .font(device.row_detail_text)
+                .color(bar.text_secondary)
+                .truncate(),
         );
     if let Some(battery) = bluetooth_device_battery_label(device_entry) {
         row_el = row_el.child(
@@ -591,13 +405,9 @@ fn button_base(
     button
 }
 
-/// The keyboard-focusable targets visible on the current page state.
+/// The keyboard-focusable targets visible in the current card state.
 fn focus_targets(state: &BarState) -> Vec<BluetoothFocus> {
     let mut targets = Vec::with_capacity(8);
-    targets.push(BluetoothFocus::Back);
-    if state.tray.radios.bluetooth.is_some() {
-        targets.push(BluetoothFocus::Radio);
-    }
     if list_shown(state) {
         for index in 0..state
             .tray
@@ -641,36 +451,24 @@ fn activate_focused(state: &mut BarState) {
         return;
     };
     match focus {
-        BluetoothFocus::Back => back_to_root(state),
-        BluetoothFocus::Radio => {
-            if let Some(on) = state.tray.radios.bluetooth {
-                request_radio(
-                    state,
-                    RadioCommand::Set {
-                        wifi: false,
-                        on: !on,
-                    },
-                );
-            }
-        }
         BluetoothFocus::Device(_) => {}
         BluetoothFocus::Refresh => request_bluetooth(state, BluetoothCommand::Refresh),
         BluetoothFocus::Settings => request_shell(state, ShellAction::BluetoothSettings),
     }
 }
 
-/// Handle one root-preview key while the Bluetooth page is showing.
+/// Handle one root-preview key while the Bluetooth detail card is expanded.
 ///
-/// Up/Down move through the visible targets and keep a device row in view;
-/// Enter or Space activate the focused target. Esc is handled by the root
-/// preview so it returns to the Quick Settings root in one press.
+/// Up/Left and Down/Right move through the visible targets and keep a device
+/// row in view; Enter or Space activate the focused target. Esc is handled by
+/// the root preview so the first press collapses the card.
 pub(super) fn key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
     match key {
-        Key::Up => {
+        Key::Up | Key::Left => {
             move_focus(state, -1, tx);
             true
         }
-        Key::Down => {
+        Key::Down | Key::Right => {
             move_focus(state, 1, tx);
             true
         }

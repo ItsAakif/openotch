@@ -1778,15 +1778,7 @@ pub const HAZE_PANEL_QS_MEDIA_PLAY: f32 = 36.0;
 pub const HAZE_PANEL_QS_MEDIA_PROGRESS: f32 = 2.0;
 /// Height of one Haze slider row: 68 pt.
 pub const HAZE_PANEL_QS_SLIDER_ROW: f32 = 68.0;
-/// Height of the Haze quick-toggle row: 40 pt.
-pub const HAZE_PANEL_QS_TOGGLE_ROW: f32 = 40.0;
-/// Number of Haze quick-toggle slots: 9.
-pub const HAZE_PANEL_QS_TOGGLE_COUNT: usize = 9;
-/// Width of one Haze quick-toggle slot: 36 pt.
-pub const HAZE_PANEL_QS_TOGGLE_SLOT: f32 = 36.0;
-/// Diameter of one Haze quick-toggle circle: 32 pt.
-pub const HAZE_PANEL_QS_TOGGLE_CIRCLE: f32 = 32.0;
-/// Glyph size inside one Haze quick-toggle circle: 18 pt.
+/// Haze quick-settings glyph size: 18 pt.
 pub const HAZE_PANEL_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// Height of the Haze quick-settings status row: 28 pt.
 pub const HAZE_PANEL_QS_STATUS_ROW: f32 = 28.0;
@@ -1804,15 +1796,16 @@ pub const HAZE_PANEL_QS_STATUS_ICON_GAP: f32 = HAZE_PANEL_GAP;
 pub const HAZE_PANEL_QS_STATUS_LABEL_TEXT: TextStyle = HAZE_CAPTION_TEXT;
 /// Haze status strip value type.
 pub const HAZE_PANEL_QS_STATUS_VALUE_TEXT: TextStyle = HAZE_PANEL_LABEL_TEXT;
-/// Haze quick-settings row stack: padding, seven rows and six 8 pt gaps.
+/// Haze quick-settings natural height: padding, the 2x3 parity grid, root
+/// content and five gaps. It clamps to the runtime room and scrolls.
 pub const HAZE_PANEL_QS_ROW_STACK: f32 = HAZE_PANEL_PADDING * 2.0
-    + HAZE_PANEL_QS_TILE_H
+    + QUICK_TILE_ROWS as f32 * HAZE_PANEL_QS_TILE_H
+    + (QUICK_TILE_ROWS as f32 - 1.0) * HAZE_PANEL_GAP
     + HAZE_PANEL_QS_BATTERY_H
     + HAZE_PANEL_QS_MEDIA_H
     + HAZE_PANEL_QS_SLIDER_ROW * 2.0
-    + HAZE_PANEL_QS_TOGGLE_ROW
     + HAZE_PANEL_QS_STATUS_ROW
-    + HAZE_PANEL_GAP * 6.0;
+    + HAZE_PANEL_GAP * 5.0;
 /// Largest height the Haze overflow apps panel may paint: 460 pt.
 pub const HAZE_PANEL_OVERFLOW_MAX_HEIGHT: f32 = 460.0;
 /// Smallest height of the Haze notification panel: 168 pt.
@@ -2265,11 +2258,18 @@ pub const NOTHING_TRAY_OVERFLOW_WIDTH: f32 = 280.0;
 /// Width of the Nothing quick settings panel: 380 DIP.
 pub const NOTHING_QS_WIDTH: f32 = 380.0;
 /// Height of the Nothing quick settings panel: 416 DIP.
-pub const NOTHING_QS_H: f32 = 416.0;
+pub const NOTHING_QS_H: f32 = NOTHING_PANEL_PADDING * 2.0
+    + QUICK_TILE_ROWS as f32 * NOTHING_QS_TILE_H
+    + (QUICK_TILE_ROWS as f32 - 1.0) * NOTHING_QS_GAP
+    + NOTHING_QS_BATTERY_H
+    + NOTHING_QS_MEDIA_H
+    + NOTHING_QS_SLIDER_H * 2.0
+    + NOTHING_QS_STATUS_H
+    + NOTHING_QS_GAP * 5.0;
 /// Width of one Nothing connectivity tile: 170 DIP.
 pub const NOTHING_QS_TILE_W: f32 = 170.0;
-/// Height of one Nothing connectivity tile: 56 DIP.
-pub const NOTHING_QS_TILE_H: f32 = 56.0;
+/// Height of one Nothing connectivity tile: 64 DIP.
+pub const NOTHING_QS_TILE_H: f32 = 64.0;
 /// Gap between Nothing quick settings rows: 10 DIP.
 pub const NOTHING_QS_GAP: f32 = 10.0;
 /// Height of the Nothing battery row: 40 DIP.
@@ -2292,17 +2292,8 @@ pub const NOTHING_QS_SLIDER_TRACK_H: f32 = 4.0;
 pub const NOTHING_QS_SLIDER_THUMB: f32 = 12.0;
 /// Gap between the label line and drag track in a Nothing slider: 8 DIP.
 pub const NOTHING_QS_SLIDER_GAP: f32 = 8.0;
-/// Height of the Nothing quick-toggle row: 36 DIP.
-pub const NOTHING_QS_TOGGLE_ROW: f32 = 36.0;
-/// Diameter of one Nothing quick-toggle circle: 32 DIP.
-pub const NOTHING_QS_TOGGLE_CIRCLE: f32 = 32.0;
-/// Glyph size inside one Nothing quick-toggle circle: 18 DIP.
+/// Nothing quick-settings glyph size: 18 DIP.
 pub const NOTHING_QS_TOGGLE_GLYPH: f32 = 18.0;
-/// Number of Nothing quick-toggle slots.
-pub const NOTHING_QS_TOGGLE_COUNT: usize = 9;
-/// Width of one Nothing quick-toggle slot: the 348 pt inner row over 9.
-pub const NOTHING_QS_TOGGLE_SLOT: f32 =
-    (NOTHING_QS_WIDTH - NOTHING_PANEL_PADDING * 2.0) / NOTHING_QS_TOGGLE_COUNT as f32;
 /// The Nothing quick-settings status strip height: the 40 pt battery row.
 pub const NOTHING_QS_STATUS_STRIP_H: f32 = NOTHING_QS_BATTERY_H;
 /// The Nothing status strip corner radius.
@@ -3024,14 +3015,15 @@ pub const BAR_CONTROL_SLIDER_HEIGHT: f32 = 68.0;
 /// The full-panel iOS quick-settings height: two connectivity tiles, battery,
 /// media card, two sliders, toggles, status row and the six gaps between them:
 /// 24 + 64 + 40 + 72 + 136 + 40 + 28 + 48 = 452 pt.
-pub const BAR_CONTROL_PANEL_HEIGHT: f32 = BAR_PANEL_PADDING * 2.0
-    + BAR_QS_TILE_HEIGHT
+pub const BAR_CONTROL_PANEL_HEIGHT: f32 = BAR_ISLAND_RIM_WIDTH * 2.0
+    + BAR_PANEL_PADDING * 2.0
+    + QUICK_TILE_ROWS as f32 * BAR_QS_TILE_HEIGHT
+    + (QUICK_TILE_ROWS as f32 - 1.0) * BAR_PANEL_GAP
     + BAR_QS_BATTERY_HEIGHT
     + BAR_QS_MEDIA_CARD
     + BAR_CONTROL_SLIDER_HEIGHT * 2.0
-    + BAR_QS_TOGGLE_ROW
     + BAR_QS_STATUS_ROW
-    + BAR_PANEL_GAP * 6.0;
+    + BAR_PANEL_GAP * 5.0;
 /// Start grid columns for the full-panel iOS Start layout.
 ///
 /// Kept beside the legacy [`BAR_PANEL_GRID_COLUMNS`] so the Start slice can
@@ -3083,6 +3075,22 @@ pub const BAR_QS_TILE_HEIGHT: f32 = 64.0;
 pub const BAR_QS_TILE_RADIUS: f32 = 16.0;
 /// One iOS quick-settings tile glyph: 20 pt.
 pub const BAR_QS_TILE_GLYPH: f32 = 20.0;
+/// Quick Settings parity tile columns: two per row.
+pub const QUICK_TILE_COLUMNS: usize = 2;
+/// Quick Settings parity feature grid rows: three rows of six tiles.
+pub const QUICK_TILE_ROWS: usize = 3;
+/// Quick Settings parity feature tile height: 64 DIP.
+pub const QUICK_TILE_HEIGHT: f32 = 64.0;
+/// Quick Settings parity round icon action target: 40 DIP.
+pub const QUICK_TILE_ICON_ACTION: f32 = 40.0;
+/// Quick Settings parity detail-tile chevron: 14 DIP.
+pub const QUICK_TILE_CHEVRON: f32 = 14.0;
+/// Quick Settings parity inline detail row height: 30 DIP.
+pub const QUICK_DETAIL_ROW: f32 = 30.0;
+/// Quick Settings parity visible detail rows before the list scrolls: five.
+pub const QUICK_DETAIL_VISIBLE_ROWS: usize = 5;
+/// Quick Settings parity inline detail spring: 380 ms, critically damped.
+pub const QUICK_DETAIL_SPRING: Spring = Spring::new(0.38, 0.0);
 /// The iOS quick-settings battery strip height: 40 pt.
 pub const BAR_QS_BATTERY_HEIGHT: f32 = 40.0;
 /// The iOS quick-settings media card height: 72 pt.
@@ -3103,16 +3111,6 @@ pub const BAR_QS_MEDIA_ART_GLYPH: f32 = 20.0;
 pub const BAR_QS_MEDIA_ACTION_GLYPH: f32 = 18.0;
 /// The play/pause glyph inside the iOS media card: 22 pt.
 pub const BAR_QS_MEDIA_PLAY_GLYPH: f32 = 22.0;
-/// The iOS quick-settings toggle row height: 40 pt.
-pub const BAR_QS_TOGGLE_ROW: f32 = 40.0;
-/// Number of toggle slots in the iOS quick-settings row.
-pub const BAR_QS_TOGGLE_COUNT: usize = 9;
-/// One iOS toggle slot size: 36 pt.
-pub const BAR_QS_TOGGLE_SLOT: f32 = 36.0;
-/// The circle inside an iOS toggle slot: 32 pt.
-pub const BAR_QS_TOGGLE_CIRCLE: f32 = 32.0;
-/// The glyph inside an iOS toggle circle: 18 pt.
-pub const BAR_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// The iOS quick-settings status row height: 28 pt.
 pub const BAR_QS_STATUS_ROW: f32 = 28.0;
 /// The iOS quick-settings Ethernet/battery status strip height: 40 pt.
@@ -3513,8 +3511,8 @@ pub const M3E_GRID_CELL: f32 = 76.0;
 pub const M3E_GRID_ICON: f32 = 32.0;
 /// The gap between grid columns.
 pub const M3E_GRID_GAP: f32 = 8.0;
-/// A control tile's height.
-pub const M3E_CONTROL_TILE_H: f32 = 56.0;
+/// A control tile's height: the parity 64 DIP feature tile.
+pub const M3E_CONTROL_TILE_H: f32 = 64.0;
 /// A control tile's inner padding.
 pub const M3E_CONTROL_TILE_PAD: f32 = 12.0;
 /// A slider row's height.
@@ -3623,8 +3621,8 @@ pub const M3E_START_MIN_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_FIELD_HEIGHT
     + M3E_FOOTER_HEIGHT
     + M3E_ROW_HEIGHT;
-/// Quick-settings tile columns in Material.
-pub const M3E_QS_COLUMNS: usize = 3;
+/// Quick-settings tile columns in Material: the parity two-column grid.
+pub const M3E_QS_COLUMNS: usize = QUICK_TILE_COLUMNS;
 /// Gap between Material quick-settings tiles: 12 pt.
 pub const M3E_QS_TILE_GAP: f32 = 12.0;
 /// Material quick-settings tile glyph size: 20 pt.
@@ -3737,11 +3735,12 @@ pub const M3E_JUMP_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0
 /// The bar context menu: two items.
 pub const M3E_BAR_MENU_HEIGHT: f32 = M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP;
 
-/// The Material quick settings: padding, 3x2 tiles, media card, two sliders,
-/// battery/gear row and four gaps: 32 + 124 + 64 + 96 + 48 + 48 = 412 pt.
+/// The Material quick settings natural height: padding, the 2x3 parity grid,
+/// media card, two sliders, battery/gear row and four gaps:
+/// 32 + 216 + 64 + 96 + 48 + 48 = 504 pt. It clamps to the runtime room.
 pub const M3E_QS_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
-    + M3E_CONTROL_TILE_H * 2.0
-    + M3E_QS_TILE_GAP
+    + QUICK_TILE_ROWS as f32 * M3E_CONTROL_TILE_H
+    + (QUICK_TILE_ROWS as f32 - 1.0) * M3E_QS_TILE_GAP
     + M3E_QS_MEDIA_H
     + M3E_SLIDER_ROW * 2.0
     + M3E_QS_BATTERY_H
@@ -4323,6 +4322,16 @@ mod tests {
         close(BAR_QS_TILE_HEIGHT, 64.0, "iOS quick tile");
         close(BAR_QS_TILE_RADIUS, 16.0, "iOS quick tile radius");
         close(BAR_QS_TILE_GLYPH, 20.0, "iOS quick tile glyph");
+        assert_eq!(QUICK_TILE_COLUMNS, 2);
+        assert_eq!(QUICK_TILE_ROWS, 3);
+        assert_eq!(QUICK_TILE_COLUMNS * QUICK_TILE_ROWS, 6);
+        close(QUICK_TILE_HEIGHT, 64.0, "parity quick tile height");
+        close(QUICK_TILE_ICON_ACTION, 40.0, "parity round icon action");
+        close(QUICK_TILE_CHEVRON, 14.0, "parity detail chevron");
+        close(QUICK_DETAIL_ROW, 30.0, "parity detail row");
+        assert_eq!(QUICK_DETAIL_VISIBLE_ROWS, 5);
+        close(QUICK_DETAIL_SPRING.duration, 0.38, "parity detail spring");
+        assert_eq!(QUICK_DETAIL_SPRING.bounce, 0.0);
         close(BAR_QS_BATTERY_HEIGHT, 40.0, "iOS battery strip");
         close(BAR_QS_MEDIA_CARD, 72.0, "iOS media card");
         close(BAR_QS_MEDIA_ART, 48.0, "iOS media art");
@@ -4333,11 +4342,6 @@ mod tests {
         close(BAR_QS_MEDIA_ART_GLYPH, 20.0, "iOS media art glyph");
         close(BAR_QS_MEDIA_ACTION_GLYPH, 18.0, "iOS media action glyph");
         close(BAR_QS_MEDIA_PLAY_GLYPH, 22.0, "iOS media play glyph");
-        close(BAR_QS_TOGGLE_ROW, 40.0, "iOS toggle row");
-        assert_eq!(BAR_QS_TOGGLE_COUNT, 9);
-        close(BAR_QS_TOGGLE_SLOT, 36.0, "iOS toggle slot");
-        close(BAR_QS_TOGGLE_CIRCLE, 32.0, "iOS toggle circle");
-        close(BAR_QS_TOGGLE_GLYPH, 18.0, "iOS toggle glyph");
         close(BAR_QS_STATUS_ROW, 28.0, "iOS status row");
         close(BAR_QS_STATUS_STRIP_HEIGHT, 40.0, "iOS status strip");
         close(BAR_QS_STATUS_STRIP_RADIUS, 16.0, "iOS status strip radius");
@@ -4440,7 +4444,9 @@ mod tests {
         close(M3E_CHIP_PAD, 8.0, "Material chip pad");
         assert_eq!(M3E_START_MAX_HEIGHT, M3E_PANEL_ROOM_MAX);
         assert_eq!(M3E_START_MAX_HEIGHT, 672.0);
-        assert_eq!(M3E_QS_COLUMNS, 3);
+        assert_eq!(M3E_QS_COLUMNS, QUICK_TILE_COLUMNS);
+        assert_eq!(M3E_QS_COLUMNS, 2);
+        close(M3E_CONTROL_TILE_H, 64.0, "Material quick tile height");
         close(M3E_QS_TILE_GAP, 12.0, "Material quick tile gap");
         close(M3E_QS_TILE_ICON, 20.0, "Material quick tile icon");
         close(M3E_QS_MEDIA_H, 64.0, "Material media card");
@@ -4471,14 +4477,14 @@ mod tests {
         close(M3E_PANEL_ROOM, 468.0, "Material minimum room");
         close(IOS_ISLAND_ROOM, 472.0, "iOS minimum room");
 
-        close(BAR_CONTROL_PANEL_HEIGHT, 452.0, "iOS quick settings");
+        close(BAR_CONTROL_PANEL_HEIGHT, 550.0, "iOS quick settings");
         const {
             assert!(
-                BAR_CONTROL_PANEL_HEIGHT <= IOS_ISLAND_ROOM,
-                "iOS quick settings stay inside the 472 pt minimum room"
+                BAR_CONTROL_PANEL_HEIGHT > IOS_ISLAND_ROOM,
+                "the 3-row parity grid and root content scroll inside the 472 pt room"
             )
         };
-        close(M3E_QS_HEIGHT, 412.0, "Material quick settings");
+        close(M3E_QS_HEIGHT, 504.0, "Material quick settings");
         close(M3E_QS_STATUS_STRIP_H, 48.0, "Material status strip");
         close(
             M3E_QS_STATUS_STRIP_RADIUS,
@@ -4497,8 +4503,8 @@ mod tests {
         close(M3E_QS_STATUS_VALUE_TEXT.size, 12.0, "Material status value");
         const {
             assert!(
-                M3E_QS_HEIGHT <= M3E_PANEL_ROOM,
-                "Material quick settings stay inside the 468 pt minimum room"
+                M3E_QS_HEIGHT > M3E_PANEL_ROOM,
+                "the 3-row parity grid and root content scroll inside the 468 pt room"
             )
         };
 
@@ -4664,19 +4670,21 @@ mod tests {
         assert_eq!(NOTHING_CHIP_H, 20.0);
         assert_eq!(NOTHING_CHIP_R, 10.0);
 
-        let rows = NOTHING_QS_TILE_H
+        let grid = QUICK_TILE_ROWS as f32 * NOTHING_QS_TILE_H
+            + (QUICK_TILE_ROWS as f32 - 1.0) * NOTHING_QS_GAP;
+        let rows = grid
             + NOTHING_QS_BATTERY_H
             + NOTHING_QS_MEDIA_H
             + NOTHING_QS_SLIDER_H * 2.0
-            + NOTHING_QS_TOGGLE_ROW
             + NOTHING_QS_STATUS_H;
-        close(rows, 324.0, "the quick settings row stack");
+        close(rows, 444.0, "the quick settings section stack");
         close(
-            NOTHING_PANEL_PADDING * 2.0 + NOTHING_QS_GAP * 6.0 + rows,
+            NOTHING_PANEL_PADDING * 2.0 + NOTHING_QS_GAP * 5.0 + rows,
             NOTHING_QS_H,
             "quick settings height",
         );
-        assert_eq!(NOTHING_QS_H, 416.0);
+        assert_eq!(NOTHING_QS_H, 526.0);
+        assert_eq!(NOTHING_QS_TILE_H, 64.0);
         assert_eq!(NOTHING_QS_STATUS_STRIP_H, 40.0);
         assert_eq!(NOTHING_QS_STATUS_STRIP_RADIUS, 16.0);
         assert_eq!(NOTHING_QS_STATUS_STRIP_PADDING, 0.0);
@@ -4691,10 +4699,6 @@ mod tests {
                 NOTHING_QS_TILE_W * 2.0 <= NOTHING_QS_WIDTH - NOTHING_PANEL_PADDING * 2.0,
                 "the two 170 pt tiles fit the 348 pt inner width"
             );
-        }
-        assert_eq!(NOTHING_QS_TOGGLE_COUNT, 9);
-        const {
-            assert!(NOTHING_QS_TOGGLE_CIRCLE <= NOTHING_QS_TOGGLE_SLOT);
         }
         close(NOTHING_QS_MEDIA_ART, 40.0, "media artwork");
         close(NOTHING_QS_MEDIA_TARGET, 32.0, "media action target");
@@ -4723,7 +4727,10 @@ mod tests {
         assert_eq!(NOTHING_PANEL_ROOM, 472.0);
         assert_eq!(NOTHING_PANEL_ROOM_MAX, 676.0);
         const {
-            assert!(NOTHING_QS_H <= NOTHING_PANEL_ROOM);
+            assert!(
+                NOTHING_QS_H > NOTHING_PANEL_ROOM,
+                "the parity grid and root content scroll inside the 472 DIP room"
+            );
         }
         assert_eq!(NOTHING_START_MAX_HEIGHT, 676.0);
         assert_eq!(NOTHING_START_MIN_HEIGHT, 284.0);
@@ -4864,8 +4871,8 @@ mod tests {
         assert_eq!(HAZE_PANEL_RECENT_HEIGHT, 48.0);
         assert_eq!(HAZE_PANEL_FOOTER, 48.0);
 
-        // Quick settings: padding + seven rows + six gaps = 460 <= 472 room.
-        close(HAZE_PANEL_QS_ROW_STACK, 460.0, "Haze quick-settings stack");
+        // Quick settings natural height: padding + 2x3 grid + root content + 5 gaps.
+        close(HAZE_PANEL_QS_ROW_STACK, 556.0, "Haze quick-settings stack");
         assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_H, 40.0);
         assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_RADIUS, 16.0);
         assert_eq!(HAZE_PANEL_QS_STATUS_STRIP_PADDING, 12.0);
@@ -4873,14 +4880,16 @@ mod tests {
         assert_eq!(HAZE_PANEL_QS_STATUS_ICON_GAP, 8.0);
         assert_eq!(HAZE_PANEL_QS_STATUS_LABEL_TEXT.size, 11.0);
         assert_eq!(HAZE_PANEL_QS_STATUS_VALUE_TEXT.size, 13.0);
-        assert_eq!(HAZE_PANEL_QS_HEIGHT, 460.0);
+        assert_eq!(HAZE_PANEL_QS_HEIGHT, 556.0);
         assert_eq!(HAZE_PANEL_QS_ROW_STACK, HAZE_PANEL_QS_HEIGHT);
         assert_eq!(HAZE_PANEL_ROOM, 472.0);
         assert_eq!(HAZE_PANEL_ROOM_MAX, 676.0);
         const {
-            assert!(HAZE_PANEL_QS_HEIGHT <= HAZE_PANEL_ROOM);
+            assert!(
+                HAZE_PANEL_QS_HEIGHT > HAZE_PANEL_ROOM,
+                "the parity grid and root content scroll inside the 472 pt room"
+            );
             assert!(HAZE_PANEL_QS_TILE_W * 2.0 + HAZE_PANEL_GAP <= HAZE_PANEL_QS_WIDTH - 32.0);
-            assert!(HAZE_PANEL_QS_TOGGLE_SLOT <= HAZE_PANEL_QS_TOGGLE_CIRCLE * 2.0);
             assert!(HAZE_PANEL_START_MIN_HEIGHT <= HAZE_PANEL_ROOM);
             assert!(HAZE_PANEL_CAL_BLOCK_HEIGHT <= HAZE_PANEL_ROOM);
             assert!(HAZE_PANEL_ROOM <= HAZE_PANEL_ROOM_MAX);

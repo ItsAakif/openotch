@@ -469,7 +469,7 @@ fn nothing_power_menu_layer_arms_confirms_and_escape_closes_only_the_menu() {
 }
 
 #[test]
-fn nothing_control_opens_380_by_416_with_shared_media_sliders_and_toggles() {
+fn nothing_control_opens_380_by_472_parity_grid_with_media_sliders_and_status() {
     let (radio_tx, radio_rx) = mpsc::channel();
     let (audio_tx, audio_rx) = mpsc::channel();
     let (bright_tx, _bright_rx) = mpsc::channel();
@@ -484,13 +484,17 @@ fn nothing_control_opens_380_by_416_with_shared_media_sliders_and_toggles() {
     press(&mut rt, "bar-wifi");
     assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::QuickSettings));
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 416.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 472.0));
     assert!((panel_bottom(panel.rect) - 472.0).abs() <= 0.6);
+    assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!((wifi.rect[3], wifi.radius), (56.0, 16.0));
+    assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));
+    assert_eq!(bluetooth.rect[3], 64.0);
     assert!((wifi.rect[2] - 169.0).abs() <= 0.6);
     assert!((bluetooth.rect[2] - 169.0).abs() <= 0.6);
+    assert_eq!(element(&rt, "control-wifi-icon").rect[2], 40.0);
+    assert_eq!(element(&rt, "control-wifi-chevron").rect[2], 14.0);
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (64.0, 16.0));
     assert_eq!(element(&rt, "control-media-art").rect[2], 40.0);
@@ -511,13 +515,15 @@ fn nothing_control_opens_380_by_416_with_shared_media_sliders_and_toggles() {
     assert_eq!(battery_icon.text_color, Some(tokens::NOTHING_TEXT));
     assert_eq!(element(&rt, "control-volume-slider").rect[3], 48.0);
     assert_eq!(element(&rt, "control-brightness-slider").rect[3], 48.0);
-    assert_eq!(element(&rt, "control-toggles").rect[3], 36.0);
     assert_eq!(element(&rt, "control-status").rect[3], 32.0);
-    assert_eq!(keyed(&rt, "control-toggle-").len(), 9);
+    assert!(
+        keyed(&rt, "control-toggle-").is_empty(),
+        "no dead toggle row"
+    );
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     assert!(!gear.focusable);
-    press(&mut rt, "control-toggle-wifi");
+    press(&mut rt, "control-wifi-icon");
     assert_eq!(
         radio_rx.try_recv(),
         Ok(RadioCommand::Set {
@@ -873,8 +879,8 @@ fn shared_panel_bodies_have_no_theme_matches() {
             include_str!("control_centre/sliders.rs"),
         ),
         (
-            "control_centre/toggles.rs",
-            include_str!("control_centre/toggles.rs"),
+            "control_centre/features.rs",
+            include_str!("control_centre/features.rs"),
         ),
         (
             "control_centre/footer.rs",

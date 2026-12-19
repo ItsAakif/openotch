@@ -34,9 +34,10 @@ pub use catalog::{
 };
 pub use native::NativeTaskbar;
 pub use shell::{
-    open_account_settings, open_bluetooth_settings, open_notification_center, open_personal_folder,
-    open_quick_settings, open_search, open_search_with_text, open_start_menu, open_wifi_settings,
-    show_desktop, type_text,
+    open_accessibility_settings, open_account_settings, open_bluetooth_settings, open_cast,
+    open_location_privacy_settings, open_night_light_settings, open_notification_center,
+    open_personal_folder, open_quick_settings, open_search, open_search_with_text, open_start_menu,
+    open_wifi_settings, show_desktop, type_text,
 };
 
 /// Longest app roster sent to the shell, including pinned entries.

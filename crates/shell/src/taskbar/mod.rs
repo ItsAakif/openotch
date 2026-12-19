@@ -109,7 +109,10 @@ const MAX_SURFACE_SEARCH_ICON_HITS: usize = 32;
 
 pub use account_menu::AccountMenuState;
 pub use app_icons::{AppIconBook, AppIconCache, AppIconOrigin, SharedAppIconBook};
-pub use control_centre::{BluetoothFocus, QuickPage, WifiFocus};
+pub use control_centre::{
+    BluetoothFocus, QuickFeature, QuickPage, RadioEffects, RadioKind, RadioPending,
+    RadioPendingEvent, RadioTarget, WifiFocus,
+};
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
 pub use model::{
@@ -157,6 +160,14 @@ pub enum ShellAction {
     WifiSettings,
     /// Open Windows Settings' Bluetooth page (`ms-settings:bluetooth`).
     BluetoothSettings,
+    /// Open the Windows Cast surface with Win+K.
+    Cast,
+    /// Open Windows Settings' Accessibility page (`ms-settings:easeofaccess`).
+    AccessibilitySettings,
+    /// Open Windows Settings' Night light page (`ms-settings:nightlight`).
+    NightLightSettings,
+    /// Open Windows Settings' Location privacy page (`ms-settings:privacy-location`).
+    LocationPrivacySettings,
 }
 
 /// The page the Start panel shows.
@@ -234,11 +245,13 @@ pub struct BarState {
     pub start_page: StartPage,
     /// The keyboard cursor in Start or Search.
     pub start_focus: Option<StartFocus>,
-    /// Which page the Quick Settings panel shows.
+    /// Which Quick Settings detail card is expanded, if any.
     pub quick_page: QuickPage,
-    /// The keyboard cursor on the Wi-Fi device page, if moved into it.
+    /// The optimistic Wi-Fi or Bluetooth radio toggle awaiting confirmation.
+    pub radio_pending: Option<RadioPending>,
+    /// The keyboard cursor inside the Wi-Fi inline detail card, if moved into it.
     pub wifi_focus: Option<WifiFocus>,
-    /// The keyboard cursor on the Bluetooth device page, if moved into it.
+    /// The keyboard cursor inside the Bluetooth inline detail card, if moved into it.
     pub bluetooth_focus: Option<BluetoothFocus>,
     /// Whether motion is instant.
     pub reduce_motion: bool,
@@ -387,6 +400,7 @@ impl Default for BarState {
             start_page: StartPage::Home,
             start_focus: None,
             quick_page: QuickPage::Root,
+            radio_pending: None,
             wifi_focus: None,
             bluetooth_focus: None,
             reduce_motion: false,
@@ -496,6 +510,19 @@ impl BarState {
     #[must_use]
     pub fn tokens(&self) -> ThemeTokens {
         ThemeTokens::for_accent(self.theme, self.accent, false)
+    }
+
+    /// Apply one radio snapshot through the optimistic radio state machine.
+    ///
+    /// A snapshot matching the pending target confirms it; a disagreeing or
+    /// unavailable snapshot rolls it back with an honest notice. Returns
+    /// whether visible state changed. The bar worker calls this for every
+    /// radio snapshot so the tile never shows a stale optimistic state.
+    pub fn apply_radio_snapshot(
+        &mut self,
+        snapshot: openotch_platform::radios::RadioSnapshot,
+    ) -> bool {
+        control_centre::radio_snapshot(self, snapshot)
     }
 
     /// Apply one pure search event and execute its typed effects.
@@ -1129,7 +1156,7 @@ impl crate::search::SearchSurface for BarState {
 /// zero frames and zero worker traffic. A visible bar wakes on the next whole
 /// minute, never on a fixed polling grid, and asks the app worker once per
 /// showing.
-pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
+pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
     }
@@ -1146,6 +1173,7 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
         state.drag = None;
         state.start_focus = None;
         state.menu = None;
+        state.radio_pending = None;
         state.icon_cache.clear();
         state.flyout.close();
         state.close_power_menu();
@@ -1154,7 +1182,8 @@ pub fn poll(state: &mut BarState, _t: f64, tx: &mut Tx) -> bool {
     }
     let first_clock = state.clock_hhmm == u16::MAX;
     let (hour, minute, second) = clock::now_hms();
-    let mut changed = state.set_clock(hour, minute);
+    let mut changed = control_centre::poll(state, t);
+    changed |= state.set_clock(hour, minute);
     if changed {
         state.date_label = clock::today_label();
         state.today_ymd = clock::today_ymd();

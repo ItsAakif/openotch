@@ -211,7 +211,9 @@ impl BarWorkers {
                 "openotch-bar-radios",
                 snapshots,
                 Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: RadioSnapshot| state.tray.radios = snapshot,
+                |state: &mut bar::BarState, snapshot: RadioSnapshot| {
+                    state.apply_radio_snapshot(snapshot);
+                },
             );
         }
         let (notifications_tx, notifications_rx) = match NotificationService::start() {
@@ -658,6 +660,14 @@ trait ShellBackend: Send {
     fn open_wifi_settings(&mut self) -> Result<(), String>;
     /// Open Windows Settings' Bluetooth page.
     fn open_bluetooth_settings(&mut self) -> Result<(), String>;
+    /// Open the Windows Cast surface with Win+K.
+    fn open_cast(&mut self) -> Result<(), String>;
+    /// Open Windows Settings' Accessibility page.
+    fn open_accessibility_settings(&mut self) -> Result<(), String>;
+    /// Open Windows Settings' Night light page.
+    fn open_night_light_settings(&mut self) -> Result<(), String>;
+    /// Open Windows Settings' Location privacy page.
+    fn open_location_privacy_settings(&mut self) -> Result<(), String>;
     /// Open the user's profile folder in Explorer.
     fn open_personal_folder(&mut self) -> Result<(), String>;
 }
@@ -721,6 +731,22 @@ impl ShellBackend for RealShellBackend {
         taskbar::open_bluetooth_settings().map_err(|error| error.to_string())
     }
 
+    fn open_cast(&mut self) -> Result<(), String> {
+        taskbar::open_cast().map_err(|error| error.to_string())
+    }
+
+    fn open_accessibility_settings(&mut self) -> Result<(), String> {
+        taskbar::open_accessibility_settings().map_err(|error| error.to_string())
+    }
+
+    fn open_night_light_settings(&mut self) -> Result<(), String> {
+        taskbar::open_night_light_settings().map_err(|error| error.to_string())
+    }
+
+    fn open_location_privacy_settings(&mut self) -> Result<(), String> {
+        taskbar::open_location_privacy_settings().map_err(|error| error.to_string())
+    }
+
     fn open_personal_folder(&mut self) -> Result<(), String> {
         taskbar::open_personal_folder().map_err(|error| error.to_string())
     }
@@ -768,6 +794,10 @@ fn dispatch<B: ShellBackend>(
         bar::ShellAction::AccountSettings => backend.open_account_settings(),
         bar::ShellAction::WifiSettings => backend.open_wifi_settings(),
         bar::ShellAction::BluetoothSettings => backend.open_bluetooth_settings(),
+        bar::ShellAction::Cast => backend.open_cast(),
+        bar::ShellAction::AccessibilitySettings => backend.open_accessibility_settings(),
+        bar::ShellAction::NightLightSettings => backend.open_night_light_settings(),
+        bar::ShellAction::LocationPrivacySettings => backend.open_location_privacy_settings(),
         bar::ShellAction::PersonalFolder => backend.open_personal_folder(),
     };
     if let Err(error) = result {
@@ -813,6 +843,10 @@ mod tests {
         AccountSettings,
         WifiSettings,
         BluetoothSettings,
+        Cast,
+        AccessibilitySettings,
+        NightLightSettings,
+        LocationPrivacySettings,
         PersonalFolder,
     }
 
@@ -868,6 +902,22 @@ mod tests {
 
         fn open_bluetooth_settings(&mut self) -> Result<(), String> {
             self.record(Recorded::BluetoothSettings)
+        }
+
+        fn open_cast(&mut self) -> Result<(), String> {
+            self.record(Recorded::Cast)
+        }
+
+        fn open_accessibility_settings(&mut self) -> Result<(), String> {
+            self.record(Recorded::AccessibilitySettings)
+        }
+
+        fn open_night_light_settings(&mut self) -> Result<(), String> {
+            self.record(Recorded::NightLightSettings)
+        }
+
+        fn open_location_privacy_settings(&mut self) -> Result<(), String> {
+            self.record(Recorded::LocationPrivacySettings)
         }
 
         fn open_personal_folder(&mut self) -> Result<(), String> {
@@ -951,6 +1001,37 @@ mod tests {
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::WifiSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::BluetoothSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::PersonalFolder));
+        assert!(seen_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn fake_shell_channel_routes_parity_feature_actions() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let mut backend = FakeShellBackend {
+            recorded: seen_tx,
+            fail: None,
+        };
+        dispatch(bar::ShellAction::Cast, &surfaces, &mut backend);
+        dispatch(
+            bar::ShellAction::AccessibilitySettings,
+            &surfaces,
+            &mut backend,
+        );
+        dispatch(
+            bar::ShellAction::NightLightSettings,
+            &surfaces,
+            &mut backend,
+        );
+        dispatch(
+            bar::ShellAction::LocationPrivacySettings,
+            &surfaces,
+            &mut backend,
+        );
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::Cast));
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::AccessibilitySettings));
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::NightLightSettings));
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::LocationPrivacySettings));
         assert!(seen_rx.try_recv().is_err());
     }
 

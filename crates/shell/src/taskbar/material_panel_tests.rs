@@ -491,16 +491,16 @@ fn material_search_uses_shared_tokens_and_new_copy() {
 }
 
 #[test]
-fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
+fn material_quick_settings_is_468_clamped_with_parity_grid_media_sliders_and_battery() {
     let mut state = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
     state.tray.audio.output_name = Some(String::from("Speakers"));
-    let (radio_tx, radio_rx) = mpsc::channel();
+    let (radio_tx, _radio_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
-    let mut rt = runtime(state);
+    let rt = runtime(state);
     let panel = element(&rt, "island-panel-control").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 412.0));
+    assert_eq!((panel[2], panel[3]), (360.0, 468.0));
     assert_eq!(
         panel[1] + panel[3],
         tokens::BAR_ISLAND_WINDOW_HEIGHT
@@ -508,61 +508,44 @@ fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
             - 56.0
             - tokens::BAR_PANEL_ANCHOR_GAP
     );
+    assert!(element(&rt, "control-body").scroll_axes[1]);
 
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!((wifi.rect[3], wifi.radius), (56.0, 12.0));
+    assert_eq!((wifi.rect[3], wifi.radius), (64.0, 12.0));
     assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
     assert_eq!(color(&rt, "HomeNet"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
     assert_eq!(style(&rt, "HomeNet"), (12.0, 500.0));
     assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
     assert_eq!(style(&rt, "Bluetooth"), (12.0, 500.0));
     assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
-    let tile_width = (328.0 - 24.0) / 3.0;
-    for tile in [
-        &wifi,
-        &bluetooth,
-        &element(&rt, "control-toggle-airplane-mode"),
-    ] {
-        assert!((tile.rect[2] - tile_width).abs() <= 0.05);
-    }
-    assert_eq!(keyed(&rt, "control-toggle-").len(), 4);
-    for (key, label) in [
-        ("control-toggle-airplane-mode", "Airplane mode: unavailable"),
-        ("control-toggle-night-light", "Night light: unavailable"),
-        ("control-toggle-cast", "Cast: unavailable"),
-        ("control-toggle-accessibility", "Accessibility: unavailable"),
-    ] {
+    let tile_width = (328.0 - tokens::M3E_QS_TILE_GAP) / 2.0;
+    let keys = [
+        "control-wifi",
+        "control-bluetooth",
+        "control-airplane",
+        "control-night-light",
+        "control-cast",
+        "control-accessibility",
+    ];
+    for (index, key) in keys.into_iter().enumerate() {
         let tile = element(&rt, key);
-        assert_eq!(tile.label.as_deref(), Some(label));
-        assert_eq!(tile.fill, PanelTokens::material().quick.tile_disabled_fill);
-        assert!(!tile.focusable);
-        assert_eq!((tile.rect[3], tile.radius), (56.0, 12.0));
-        press(&mut rt, key);
+        assert!((tile.rect[2] - tile_width).abs() <= 0.05, "{key} width");
+        assert_eq!((tile.rect[3], tile.radius), (64.0, 12.0), "{key}");
+        assert!(tile.focusable, "{key} is a working parity tile");
+        let expected_x = wifi.rect[0] + (index % 2) as f32 * (tile_width + 12.0);
+        let expected_y = wifi.rect[1] + (index / 2) as f32 * (64.0 + 12.0);
+        assert!((tile.rect[0] - expected_x).abs() <= 0.5, "{key} x");
+        assert!((tile.rect[1] - expected_y).abs() <= 0.5, "{key} y");
     }
-    assert!(radio_rx.try_recv().is_err());
-    let row2 = element(&rt, "control-toggle-cast").rect;
-    assert!((row2[1] - (wifi.rect[1] + 56.0 + 12.0)).abs() <= 0.5);
-    assert!((row2[0] - (wifi.rect[0] + tile_width + 12.0)).abs() <= 0.5);
-    press(&mut rt, "control-bluetooth");
-    assert_eq!(
-        rt.state.quick_page,
-        super::QuickPage::Bluetooth,
-        "the Bluetooth tile opens the device page"
-    );
-    assert!(
-        radio_rx.try_recv().is_err(),
-        "the Bluetooth tile no longer toggles the radio"
-    );
-    assert_eq!(
-        rt.state.notice.as_deref(),
-        Some("Bluetooth control is unavailable in this run")
-    );
+    assert!(keyed(&rt, "control-toggle-").is_empty());
+    assert!(has_text(&rt, "Connected"), "parity tiles show detail lines");
+    let last_row = element(&rt, "control-accessibility").rect;
 
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (64.0, 12.0));
     assert_eq!(media.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
-    assert!((media.rect[1] - (row2[1] + 56.0) - 12.0).abs() <= 0.5);
+    assert!((media.rect[1] - (last_row[1] + 64.0) - 12.0).abs() <= 0.5);
     let art = element(&rt, "control-media-art");
     assert_eq!((art.rect[2], art.rect[3], art.radius), (40.0, 40.0, 8.0));
     assert!(has_text(&rt, "Nothing playing"));
@@ -638,9 +621,30 @@ fn material_quick_settings_is_412_with_tiles_media_sliders_and_battery() {
     assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
     assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
     assert!(!gear.focusable);
+
+    let mut expanded = open_flyout(FlyoutKind::QuickSettings, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    expanded.tray.radios.wifi = Some(true);
+    expanded.tray.radios.bluetooth = Some(false);
+    let (radio_tx, radio_rx) = mpsc::channel();
+    expanded.tray.radios_tx = Some(radio_tx);
+    let mut rt = runtime(expanded);
+    press(&mut rt, "control-bluetooth");
+    assert_eq!(
+        rt.state.quick_page,
+        super::QuickPage::Bluetooth,
+        "the Bluetooth tile expands its inline detail card"
+    );
+    rt.frame(1.0);
+    rt.frame(0.0);
+    assert!(rt.find("bluetooth-detail").is_some());
+    assert!(rt.find("control-bluetooth").is_some(), "tiles stay visible");
     assert!(
-        strip.rect[1] + strip.rect[3] <= panel[1] + panel[3] - 16.0 + 0.5,
-        "the status strip stays inside the bottom padding"
+        radio_rx.try_recv().is_err(),
+        "the tile body never toggles the radio"
+    );
+    assert_eq!(
+        rt.state.notice.as_deref(),
+        Some("Bluetooth control is unavailable in this run")
     );
 }
 
@@ -705,7 +709,13 @@ fn material_quick_settings_media_and_mixed_states() {
     let gear = element(&rt, "control-gear");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
     assert!(gear.focusable);
-    press(&mut rt, "control-gear");
+    rt.update(|_, tx| tx.focus_when_shown("control-gear", false));
+    rt.frame(0.0);
+    rt.key(openotch_ui::rune::KeyEvent {
+        key: openotch_ui::rune::Key::Text(String::from(" ")),
+        mods: openotch_ui::rune::Mods::default(),
+    });
+    rt.frame(0.0);
     assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::OpenSettings));
 }
 
@@ -760,15 +770,15 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
             .iter()
             .filter(|element| element.text.as_deref() == Some("Unavailable"))
             .count(),
-        2,
-        "volume and brightness are unavailable"
+        5,
+        "Wi-Fi, Bluetooth, airplane, volume and brightness are unavailable"
     );
     assert!(
         has_text(&rt, "Battery unavailable"),
         "the unreadable battery names itself instead of borrowing Unavailable"
     );
     assert!(radio_rx.try_recv().is_err());
-    assert_eq!(element(&rt, "island-panel-control").rect[3], 412.0);
+    assert_eq!(element(&rt, "island-panel-control").rect[3], 468.0);
 }
 
 #[test]
@@ -1158,7 +1168,7 @@ fn material_150_percent_scenes_fit_the_648_room() {
     control.bar_height = 720.0;
     scene_builder("taskbar-material-islands-control")(&mut control);
     let rt = runtime_sized(control, 1280.0, 720.0);
-    assert_eq!(element(&rt, "island-panel-control").rect[3], 412.0);
+    assert_eq!(element(&rt, "island-panel-control").rect[3], 504.0);
 
     let mut many = material_state();
     many.bar_width = 1280.0;
@@ -1227,8 +1237,8 @@ fn material_shared_bodies_have_no_theme_matches() {
             include_str!("control_centre/sliders.rs"),
         ),
         (
-            "control_centre/toggles.rs",
-            include_str!("control_centre/toggles.rs"),
+            "control_centre/features.rs",
+            include_str!("control_centre/features.rs"),
         ),
         (
             "control_centre/footer.rs",

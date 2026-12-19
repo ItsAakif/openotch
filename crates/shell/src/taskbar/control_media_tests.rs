@@ -9,7 +9,7 @@ use openotch_ui::rune::Key;
 use openotch_ui::theme::PanelTokens;
 
 use super::control_test_support::{
-    element, has_text, islands, open_control, press, send_key, text_element,
+    activate, element, has_text, islands, open_control, press, send_key, text_element,
 };
 use super::model::BarTray;
 #[test]
@@ -103,9 +103,9 @@ fn sliders_show_output_name_and_unavailable_rows_have_no_handle_or_hit() {
     assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::VolumeUp));
     press(&mut rt, "control-volume-down");
     assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::VolumeDown));
-    press(&mut rt, "control-brightness-down");
+    activate(&mut rt, "control-brightness-down");
     assert_eq!(bright_rx.try_recv(), Ok(BrightnessCommand::SetPercent(64)));
-    press(&mut rt, "control-brightness-up");
+    activate(&mut rt, "control-brightness-up");
     assert_eq!(bright_rx.try_recv(), Ok(BrightnessCommand::SetPercent(84)));
 
     let mut state = islands();

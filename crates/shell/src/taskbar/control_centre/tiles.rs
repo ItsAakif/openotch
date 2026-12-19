@@ -1,190 +1,139 @@
-//! The stacked connectivity tiles.
+//! The shared Quick Settings parity tile grid.
 //!
-//! Token capabilities choose the grid: a Rows layout paints the Wi-Fi and
-//! Bluetooth tiles in one row, while a Grid layout fills every cell with the
-//! real radios plus honest disabled placeholders. Tile orientation and style
-//! pick the circle-beside, bare-beside or bare-above-centred anatomy; tile
-//! detail is optional. The Wi-Fi tile shows the connected SSID, the Bluetooth
-//! tile shows the connected device name (or honest state), and pressing either
-//! opens its device page; the radio toggles live there. An unavailable or
-//! placeholder tile never takes focus, hit or a command.
+//! Every theme paints the same two-column by three-row grid of six 64 DIP
+//! feature tiles. Each tile has a 40 DIP round icon action: on Wi-Fi and
+//! Bluetooth it toggles the radio (optimistic, four-second one-shot confirm or
+//! rollback) and on the feature tiles it runs the feature command. Wi-Fi and
+//! Bluetooth add a 14 DIP trailing chevron that flips up while their inline
+//! detail card is expanded; pressing the tile body or chevron expands,
+//! switches or collapses the inline detail card inside the same panel. No
+//! theme matches and no dead placeholder slot exists.
 
 use openotch_platform::bluetooth::BluetoothCommand;
 use openotch_platform::wifi::WifiCommand;
 use openotch_ui::icons;
-use openotch_ui::rune::{Align, El, Icon, Tx, col, el, icon, row, text};
-use openotch_ui::theme::{BarTokens, PanelTokens, QuickLayout, TileOrientation, TileStyle};
+use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
+use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
 use super::super::islands::{request_bluetooth, request_wifi};
 use super::super::{BarState, QuickPage};
+use super::collapse_detail;
+use super::features::{self, QuickFeature};
 
-/// The placeholder tiles that fill a 3 x 2 grid after the two real radios.
-const GRID_PLACEHOLDERS: [(&str, &str, &Icon); 4] = [
-    (
-        "control-toggle-airplane-mode",
-        "Airplane mode",
-        &icons::AIRPLANE,
-    ),
-    ("control-toggle-night-light", "Night light", &icons::MOON),
-    ("control-toggle-cast", "Cast", &icons::CAST),
-    (
-        "control-toggle-accessibility",
-        "Accessibility",
-        &icons::ACCESSIBILITY,
-    ),
-];
-
-/// What a connectivity tile does when pressed.
-#[derive(Clone, Copy)]
-enum TileAction {
-    /// Open the Wi-Fi device page; the radio toggle lives there.
-    OpenWifi,
-    /// Open the Bluetooth device page; the radio toggle lives there.
-    OpenBluetooth,
-    /// A placeholder or unavailable tile never acts.
-    None,
-}
-
-/// The connectivity tile block: one row or a filled grid from the tokens.
+/// The parity tile grid: two columns across three rows of feature tiles.
 pub(super) fn tiles(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let quick = &panel.quick;
     let columns = quick.columns.max(1);
-    let rows = quick.tile_rows.max(1);
-    if quick.layout != QuickLayout::Grid && rows == 1 {
-        return tile_line(state, bar, panel, 0, columns);
-    }
-    let mut grid = col().w_full().gap(quick.tile_gap);
-    for row_index in 0..rows {
-        grid = grid.child(tile_line(state, bar, panel, row_index, columns));
+    let mut grid = col().w_full().key("control-tiles").gap(quick.tile_gap);
+    for row_index in 0..quick.grid_rows {
+        let mut line = row().w_full().gap(quick.tile_gap);
+        for column in 0..columns {
+            let index = row_index * columns + column;
+            if let Some(feature) = QuickFeature::ALL.get(index) {
+                line = line.child(tile(state, bar, panel, *feature));
+            } else {
+                line = line.child(el().grow(1.0));
+            }
+        }
+        grid = grid.child(line);
     }
     grid
 }
 
-/// One tile row in column order: Wi-Fi, Bluetooth, then grid placeholders.
-fn tile_line(
-    state: &BarState,
-    bar: &BarTokens,
-    panel: &PanelTokens,
-    row_index: usize,
-    columns: usize,
-) -> El {
-    let quick = &panel.quick;
-    let bluetooth = state.tray.radios.bluetooth;
-    let bluetooth_on = bluetooth == Some(true)
-        || (bluetooth != Some(false) && state.tray.bluetooth_connected_device().is_some());
-    let mut line = row().w_full().gap(quick.tile_gap);
-    for column in 0..columns {
-        let index = row_index * columns + column;
-        let child = match index {
-            0 => tile(
-                bar,
-                panel,
-                "control-wifi",
-                state.tray.wifi_tile_label(),
-                state.tray.wifi_tile_detail(),
-                state.tray.wifi_tile_accessible_label(),
-                &icons::WIFI,
-                &icons::WIFI_FILLED,
-                state.tray.radios.wifi == Some(true)
-                    || (state.tray.radios.wifi != Some(false)
-                        && state.tray.wifi.connected.is_some()),
-                state.tray.wifi_available(),
-                TileAction::OpenWifi,
-            ),
-            1 => tile(
-                bar,
-                panel,
-                "control-bluetooth",
-                state.tray.bluetooth_tile_label(),
-                state.tray.bluetooth_tile_detail(),
-                state.tray.bluetooth_tile_accessible_label(),
-                &icons::BLUETOOTH,
-                &icons::BLUETOOTH_FILLED,
-                bluetooth_on,
-                state.tray.bluetooth_available(),
-                TileAction::OpenBluetooth,
-            ),
-            _ if quick.layout == QuickLayout::Grid => {
-                if let Some((key, name, glyph)) = GRID_PLACEHOLDERS.get(index - 2) {
-                    tile(
-                        bar,
-                        panel,
-                        key,
-                        String::from(*name),
-                        String::from("Unavailable"),
-                        format!("{name}: unavailable"),
-                        glyph,
-                        glyph,
-                        false,
-                        false,
-                        TileAction::None,
-                    )
-                } else {
-                    el().grow(1.0)
-                }
-            }
-            _ => el().grow(1.0),
-        };
-        line = line.child(child);
+/// Expand, switch or collapse the inline detail card for one detail tile.
+fn toggle_detail(state: &mut BarState, feature: QuickFeature, tx: &mut Tx) {
+    let Some(page) = feature.detail_page() else {
+        return;
+    };
+    if state.quick_page == page {
+        collapse_detail(state, tx);
+        return;
     }
-    line
+    state.quick_page = page;
+    state.wifi_focus = None;
+    state.bluetooth_focus = None;
+    tx.focus_when_shown(feature.key(), false);
+    match page {
+        QuickPage::Wifi => request_wifi(state, WifiCommand::Refresh),
+        QuickPage::Bluetooth => request_bluetooth(state, BluetoothCommand::Refresh),
+        QuickPage::Root => {}
+    }
 }
 
-/// One connectivity or placeholder tile built from the quick tokens.
-// Each tile supplies its key, copy, icon pair, state and action.
-#[allow(clippy::too_many_arguments)]
-fn tile(
-    bar: &BarTokens,
-    panel: &PanelTokens,
-    key: &'static str,
-    title: String,
-    detail: String,
-    accessible: String,
-    icon_off: &'static Icon,
-    icon_on: &'static Icon,
-    on: bool,
-    available: bool,
-    action: TileAction,
-) -> El {
+/// One feature tile built from the parity quick tokens.
+fn tile(state: &BarState, bar: &BarTokens, panel: &PanelTokens, feature: QuickFeature) -> El {
     let quick = &panel.quick;
+    let info = features::feature_state(state, feature);
     let on_fill = quick.tile_on_fill.unwrap_or(quick.tile_off_fill);
     let on_ink = quick.tile_on_ink.unwrap_or(bar.text);
-    let fill = if !available {
+    let fill = if !info.available {
         quick.tile_disabled_fill
-    } else if on {
+    } else if info.on {
         on_fill
     } else {
         quick.tile_off_fill
     };
-    let title_ink = if !available {
+    let title_ink = if !info.available {
         quick.tile_disabled_ink
-    } else if on {
+    } else if info.on {
         on_ink
     } else {
         quick.tile_off_ink
     };
-    let detail_ink = if !available {
+    let detail_ink = if !info.available {
         quick.tile_disabled_ink
     } else if quick.tile_detail_secondary {
         bar.text_secondary
     } else {
         title_ink
     };
-    let mut body = if quick.tile_orient == TileOrientation::Above {
-        col()
+    let (icon_off, icon_on) = feature.glyphs();
+    let glyph = if info.on { icon_on } else { icon_off };
+    let glyph_ink = if !info.icon_available {
+        quick.tile_disabled_ink
     } else {
-        row()
+        title_ink
     };
-    if quick.tile_width > 0.0 {
-        body = body.w(quick.tile_width);
+    let circle_fill = if info.on && info.available {
+        quick.tile_circle_on_fill
     } else {
-        body = body.grow(1.0);
+        panel.state_hover
+    };
+
+    let mut icon_action = el()
+        .size(quick.tile_icon_action, quick.tile_icon_action)
+        .radius(quick.tile_icon_action / 2.0)
+        .key(feature.icon_key())
+        .center()
+        .role("button")
+        .label(info.icon_label.clone())
+        .help(info.icon_label.clone())
+        .fill(circle_fill)
+        .focusable(info.icon_available)
+        .child(icon(glyph, quick.tile_icon).color(glyph_ink));
+    if info.icon_available {
+        icon_action = icon_action
+            .hit()
+            .hover(panel.state_hover)
+            .hover_motion(bar.hover_motion, bar.hover_motion)
+            .press_scale(tokens::PRESS_SCALE)
+            .press_motion(bar.press_motion, bar.press_motion);
+        if let Some(kind) = feature.radio_kind() {
+            icon_action = icon_action.on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
+                features::toggle_radio(s, kind, tx);
+            });
+        } else {
+            icon_action =
+                icon_action.on_press(move |s: &mut BarState| features::press_feature(s, feature));
+        }
     }
-    let mut tile = body
+
+    let mut tile = row()
+        .grow(1.0)
         .min_w(0.0)
         .h(quick.tile_h)
-        .key(key)
+        .key(feature.key())
         .radius(quick.tile_radius)
         .fill(fill);
     if quick.tile_border > 0.0 {
@@ -195,104 +144,54 @@ fn tile(
         .gap(quick.tile_inner_gap)
         .items_center()
         .role("button")
-        .label(accessible.clone())
-        .help(accessible);
-    if quick.tile_orient == TileOrientation::Above {
-        tile = tile.justify_center();
-    }
-    if available {
+        .label(info.accessible.clone())
+        .help(info.accessible.clone())
+        .focusable(info.available);
+    if info.available {
         tile = tile
             .hit()
-            .focusable(true)
-            .hover(if on {
+            .hover(if info.on {
                 quick.tile_hover_on
             } else {
                 quick.tile_hover_off
             })
             .hover_motion(bar.hover_motion, bar.hover_motion)
             .press_scale(tokens::PRESS_SCALE)
-            .press_motion(bar.press_motion, bar.press_motion)
-            .on_press_tx(move |s: &mut BarState, tx: &mut Tx| match action {
-                TileAction::OpenWifi => {
-                    s.quick_page = QuickPage::Wifi;
-                    s.wifi_focus = None;
-                    request_wifi(s, WifiCommand::Refresh);
-                    let focus_key = if s.tray.radios.wifi.is_some() {
-                        "wifi-radio"
-                    } else {
-                        "wifi-back"
-                    };
-                    tx.focus_when_shown(focus_key, false);
-                }
-                TileAction::OpenBluetooth => {
-                    s.quick_page = QuickPage::Bluetooth;
-                    s.bluetooth_focus = None;
-                    request_bluetooth(s, BluetoothCommand::Refresh);
-                    let focus_key = if s.tray.radios.bluetooth.is_some() {
-                        "bluetooth-radio"
-                    } else {
-                        "bluetooth-back"
-                    };
-                    tx.focus_when_shown(focus_key, false);
-                }
-                TileAction::None => {}
+            .press_motion(bar.press_motion, bar.press_motion);
+        if feature.is_detail() {
+            tile = tile.on_press_tx(move |s: &mut BarState, tx: &mut Tx| {
+                toggle_detail(s, feature, tx);
             });
-    } else {
-        tile = tile.focusable(false);
-    }
-    let glyph = if on { icon_on } else { icon_off };
-    if quick.tile_orient == TileOrientation::Above {
-        tile = tile
-            .child(icon(glyph, quick.tile_icon).color(title_ink))
-            .child(
-                text(title)
-                    .font(quick.tile_title_text)
-                    .color(title_ink)
-                    .w_full()
-                    .align(Align::Center)
-                    .truncate(),
-            );
-        if quick.tile_detail {
-            tile = tile.child(
-                text(detail)
-                    .font(quick.tile_detail_text)
-                    .color(detail_ink)
-                    .w_full()
-                    .align(Align::Center)
-                    .truncate(),
-            );
-        }
-        return tile;
-    }
-    if matches!(quick.tile_style, TileStyle::CircleBeside) {
-        let circle_fill = if on && available {
-            quick.tile_circle_on_fill
         } else {
-            panel.state_hover
-        };
-        tile = tile.child(
-            el().size(quick.tile_circle, quick.tile_circle)
-                .radius(quick.tile_circle / 2.0)
-                .fill(circle_fill)
-                .center()
-                .child(icon(glyph, quick.tile_icon).color(title_ink)),
-        );
-    } else {
-        tile = tile.child(icon(glyph, quick.tile_icon).color(title_ink));
+            tile = tile.on_press(move |s: &mut BarState| features::press_feature(s, feature));
+        }
     }
-    let mut labels = col().grow(1.0).min_w(0.0).gap(tokens::BAR_LABEL_GAP).child(
-        text(title)
-            .font(quick.tile_title_text)
-            .color(title_ink)
-            .truncate(),
-    );
-    if quick.tile_detail {
-        labels = labels.child(
-            text(detail)
+
+    let labels = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(tokens::BAR_LABEL_GAP)
+        .child(
+            text(info.title)
+                .font(quick.tile_title_text)
+                .color(title_ink)
+                .truncate(),
+        )
+        .child(
+            text(info.detail)
                 .font(quick.tile_detail_text)
                 .color(detail_ink)
                 .truncate(),
         );
+    tile = tile.child(icon_action).child(labels);
+    if let Some(chevron_key) = feature.chevron_key() {
+        let mut chevron = icon(&icons::CHEVRON_DOWN, quick.tile_chevron)
+            .key(chevron_key)
+            .color(detail_ink);
+        if info.expanded {
+            chevron = chevron.rotate(std::f32::consts::PI);
+        }
+        tile = tile.child(chevron);
     }
-    tile.child(labels)
+    tile
 }

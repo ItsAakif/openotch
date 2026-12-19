@@ -448,7 +448,7 @@ fn escape_returns_from_the_wifi_page_to_root_then_closes_quick_settings() {
     state.quick_page = super::QuickPage::Wifi;
     state.wifi_focus = Some(super::WifiFocus::Refresh);
     let mut rt = runtime_sized(state);
-    rt.update(|_, tx| tx.focus_when_shown("wifi-back", false));
+    rt.update(|_, tx| tx.focus_when_shown("wifi-refresh", false));
     rt.frame(0.0);
     send_key(&mut rt, Key::Escape);
     assert_eq!(rt.state.quick_page, super::QuickPage::Root);
@@ -474,7 +474,7 @@ fn escape_returns_from_the_bluetooth_page_to_root_then_closes_quick_settings() {
     state.quick_page = super::QuickPage::Bluetooth;
     state.bluetooth_focus = Some(super::BluetoothFocus::Refresh);
     let mut rt = runtime_sized(state);
-    rt.update(|_, tx| tx.focus_when_shown("bluetooth-back", false));
+    rt.update(|_, tx| tx.focus_when_shown("bluetooth-refresh", false));
     rt.frame(0.0);
     send_key(&mut rt, Key::Escape);
     assert_eq!(rt.state.quick_page, super::QuickPage::Root);
