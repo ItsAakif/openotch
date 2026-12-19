@@ -269,12 +269,12 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
     let wifi_empty = super::control_centre::panel_height(&short, &ios, ios_room());
     assert!(wifi_empty < 472.0 && wifi_empty > 300.0, "{wifi_empty}");
     short.tray.wifi = super::model::BarTray::fixture_wifi();
-    let wifi_four = super::control_centre::panel_height(&short, &ios, ios_room());
+    let wifi_six = super::control_centre::panel_height(&short, &ios, ios_room());
     assert_eq!(
-        wifi_four, 414.0,
-        "four 30 DIP rows, footer and the 2x3 grid"
+        wifi_six, 448.0,
+        "six rows cap at five visible 30 DIP rows, footer and the 2x3 grid"
     );
-    assert!(wifi_four > wifi_empty);
+    assert!(wifi_six > wifi_empty);
     short.quick_page = QuickPage::Bluetooth;
     short.tray.bluetooth = super::model::BarTray::fixture_bluetooth();
     let bluetooth_two = super::control_centre::panel_height(&short, &ios, ios_room());
@@ -338,14 +338,14 @@ fn root_control_is_380_wide_clamped_with_scrollable_content_below_tiles() {
     let gear = element(&rt, "control-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
 
-    let title_style = text_element(&rt, "HomeNet")
+    let title_style = text_element(&rt, "Wi-Fi")
         .text_style
         .expect("tile title style");
     assert_eq!((title_style.size, title_style.weight), (13.0, 600.0));
-    let detail_style = text_element(&rt, "Connected")
+    let subtitle_style = text_element(&rt, "HomeNet")
         .text_style
-        .expect("tile detail style");
-    assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
+        .expect("tile subtitle style");
+    assert_eq!((subtitle_style.size, subtitle_style.weight), (11.0, 500.0));
 }
 
 #[test]
@@ -361,8 +361,12 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
 
     press(&mut rt, "control-wifi");
     assert_eq!(rt.state.quick_page, QuickPage::Wifi);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::SetWatching { active: true })
+    );
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
-    assert!(wifi_rx.try_recv().is_err(), "one refresh on expand");
+    assert!(wifi_rx.try_recv().is_err(), "watch + one rescan on expand");
     assert!(rt.state.flyout.is_open());
     assert!(rt.find("wifi-detail").is_some());
     assert!(rt.find("wifi-list").is_some());
@@ -375,8 +379,8 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
     settle(&mut rt);
     assert_eq!(
         element(&rt, "island-panel-control").rect[3],
-        414.0,
-        "inline card adds grid + four 30 DIP rows + footer"
+        448.0,
+        "inline card adds grid + five visible 30 DIP rows + footer"
     );
     assert!(
         element(&rt, "wifi-actions").rect[1] + element(&rt, "wifi-actions").rect[3]
@@ -386,10 +390,14 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
         "the inline card footer stays inside the panel"
     );
 
-    // Another detail tile switches the inline card.
+    // Another detail tile switches the inline card and stops the Wi-Fi watch.
     press(&mut rt, "control-bluetooth");
     settle(&mut rt);
     assert_eq!(rt.state.quick_page, QuickPage::Bluetooth);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::SetWatching { active: false })
+    );
     assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
     assert!(rt.find("bluetooth-detail").is_some());
     assert!(rt.find("wifi-detail").is_none());
@@ -411,14 +419,22 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
     press_rect(&mut rt, chevron);
     settle(&mut rt);
     assert_eq!(rt.state.quick_page, QuickPage::Wifi);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::SetWatching { active: true })
+    );
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
 
-    // First Esc collapses the card and returns focus to its tile; second closes.
-    rt.update(|_, tx| tx.focus_when_shown("wifi-refresh", false));
+    // First Esc collapses the card, stops watching and returns focus to its tile; second closes.
+    rt.update(|_, tx| tx.focus_when_shown("wifi-rescan", false));
     rt.frame(0.0);
     send_key(&mut rt, Key::Escape);
     assert_eq!(rt.state.quick_page, QuickPage::Root);
     assert_eq!(rt.state.wifi_focus, None);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::SetWatching { active: false })
+    );
     assert!(rt.state.flyout.is_open(), "first Esc collapses detail only");
     rt.frame(0.0);
     assert!(
@@ -435,7 +451,7 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
     let mut state = islands();
     state.tray.wifi = super::model::BarTray::fixture_wifi();
     state.quick_page = QuickPage::Wifi;
-    state.wifi_focus = Some(super::WifiFocus::Refresh);
+    state.wifi_focus = Some(super::WifiFocus::Rescan);
     let frame = super::islands::frame(&state);
     super::panels::open_panel(&mut state, super::FlyoutKind::QuickSettings, frame.right);
     assert_eq!(state.quick_page, QuickPage::Root);
@@ -470,6 +486,10 @@ fn keyboard_tile_activation_expands_and_toggles_icons() {
     rt.frame(0.0);
     send_key(&mut rt, Key::Text(String::from(" ")));
     assert_eq!(rt.state.quick_page, QuickPage::Wifi);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::SetWatching { active: true })
+    );
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
     assert!(
         radio_rx.try_recv().is_err(),
@@ -544,14 +564,14 @@ fn detail_rows_are_30_dip_five_visible_and_scroll_to_focus() {
     );
 
     rt.update(|state, tx| {
-        state.wifi_focus = Some(super::WifiFocus::Refresh);
-        tx.focus_when_shown("wifi-refresh", false);
+        state.wifi_focus = Some(super::WifiFocus::Rescan);
+        tx.focus_when_shown("wifi-rescan", false);
     });
     rt.frame(0.0);
     send_key(&mut rt, Key::Up);
-    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(15)));
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(17)));
     let list = element(&rt, "wifi-list");
-    let last = element(&rt, "wifi-network-15");
+    let last = element(&rt, "wifi-network-17");
     assert!(
         last.rect[1] >= list.rect[1] - 1.0
             && last.rect[1] + last.rect[3] <= list.rect[1] + list.rect[3] + 1.0,
@@ -565,6 +585,9 @@ fn detail_rows_are_30_dip_five_visible_and_scroll_to_focus() {
 fn detail_rows_short_lists_fit_without_scrolling() {
     let mut state = islands();
     state.quick_page = QuickPage::Wifi;
+    let mut short = super::model::BarTray::fixture_wifi();
+    short.networks.truncate(4);
+    state.tray.wifi = short;
     let rt = open_control(state);
     let ios = PanelTokens::ios();
     let list = element(&rt, "wifi-list");
@@ -615,6 +638,11 @@ fn wifi_detail_focus_keys_activate_rows_and_actions() {
             profile: String::from("Office 5G")
         })
     );
+    assert_eq!(
+        rt.state.wifi_connecting.as_ref().map(|c| c.ssid.as_str()),
+        Some("Office 5G"),
+        "a row connect arms the bounded connecting display"
+    );
     send_key(&mut rt, Key::Down);
     assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(2)));
     send_key(&mut rt, Key::Enter);
@@ -625,14 +653,66 @@ fn wifi_detail_focus_keys_activate_rows_and_actions() {
         })
     );
 
-    // An unsaved secured row is actionable: it opens Windows Wi-Fi settings.
+    // An unsaved WPA2-PSK row opens the inline masked password editor.
     send_key(&mut rt, Key::Down);
     assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(3)));
-    let connect = element(&rt, "wifi-connect-3");
-    assert!(!connect.focusable);
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Password));
+    assert!(rt.state.wifi_password.open);
+    assert_eq!(rt.state.wifi_password.ssid, "Cafe Secure");
+    let auto = element(&rt, "wifi-password-autoconnect");
+    assert_eq!(auto.role, "checkbox");
+    assert!(
+        rt.find("wifi-password-check").is_some(),
+        "connect automatically defaults on"
+    );
+    assert!(element(&rt, "wifi-password-submit").focusable);
+    assert!(element(&rt, "wifi-password-cancel").focusable);
+    assert!(
+        !rt.elements().iter().any(|info| info
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("passphrase"))),
+        "the password never appears in the element tree"
+    );
+
+    // Empty and short passwords fail validation without emitting a command.
+    send_key(&mut rt, Key::Enter);
+    assert!(has_text(&rt, "Password must be 8 to 63 characters."));
+    rt.update(|state, _| {
+        state.wifi_password.edit.replace_text("short");
+    });
+    send_key(&mut rt, Key::Enter);
+    assert!(has_text(&rt, "Password must be 8 to 63 characters."));
+    assert!(wifi_rx.try_recv().is_err(), "invalid passwords never leave");
+
+    rt.update(|state, _| {
+        state.wifi_password.edit.replace_text("good-passphrase");
+    });
+    send_key(&mut rt, Key::Enter);
+    assert_eq!(
+        wifi_rx.try_recv(),
+        Ok(WifiCommand::ConnectSecured {
+            ssid: String::from("Cafe Secure"),
+            password: String::from("good-passphrase"),
+            connect_automatically: true,
+        })
+    );
+    assert!(!rt.state.wifi_password.open, "submit clears the editor");
+    assert!(rt.state.wifi_password.edit.text.is_empty());
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(3)));
+
+    // An unsaved other-auth row is actionable: it opens Windows Wi-Fi settings.
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Network(4)));
+    let connect = element(&rt, "wifi-connect-4");
+    assert!(
+        connect.focusable,
+        "other-auth action is focusable, never inert"
+    );
     assert_eq!(
         connect.label.as_deref(),
-        Some("Connect to Neighbour Secure: join in Windows Settings")
+        Some("Join Neighbour Secure in Windows Settings")
     );
     send_key(&mut rt, Key::Enter);
     assert_eq!(shell_rx.try_recv(), Ok(ShellAction::WifiSettings));
@@ -654,7 +734,7 @@ fn wifi_detail_focus_keys_activate_rows_and_actions() {
         "Up from no focus wraps to the last target"
     );
     send_key(&mut rt, Key::Left);
-    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Refresh));
+    assert_eq!(rt.state.wifi_focus, Some(super::WifiFocus::Rescan));
     send_key(&mut rt, Key::Text(String::from(" ")));
     assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
     send_key(&mut rt, Key::Right);
@@ -1203,8 +1283,30 @@ fn detail_states_have_honest_copy_inside_the_inline_card() {
     let (shell_tx, shell_rx) = mpsc::channel();
     state.shell_tx = Some(shell_tx);
     let mut rt = open_control(state);
-    assert!(has_text(&rt, "Access denied by Windows"));
-    assert!(has_text(&rt, "Allow Wi-Fi access in Windows Settings."));
+    assert!(has_text(&rt, "Location access is needed"));
+    assert!(has_text(
+        &rt,
+        "Allow Location access for desktop apps in Privacy & security > Location, then Rescan."
+    ));
+    let location = element(&rt, "wifi-location-settings");
+    assert!(location.focusable);
+    assert_eq!(
+        location.label.as_deref(),
+        Some("Open Location privacy settings")
+    );
+    press(&mut rt, "wifi-location-settings");
+    assert_eq!(
+        shell_rx.try_recv(),
+        Ok(ShellAction::LocationPrivacySettings)
+    );
+
+    let mut state = islands();
+    state.quick_page = QuickPage::Wifi;
+    state.tray.radios.wifi = Some(true);
+    state.tray.wifi = WifiSnapshot::unavailable("Access denied by Windows");
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    let mut rt = open_control(state);
     press(&mut rt, "wifi-settings");
     assert_eq!(shell_rx.try_recv(), Ok(ShellAction::WifiSettings));
 
@@ -1213,8 +1315,11 @@ fn detail_states_have_honest_copy_inside_the_inline_card() {
     state.tray.radios.wifi = Some(true);
     state.tray.wifi = WifiSnapshot::unavailable("The Windows WLAN service is not running");
     let rt = open_control(state);
-    assert!(has_text(&rt, "Wi-Fi adapter unavailable"));
-    assert!(has_text(&rt, "The Windows WLAN service is not running"));
+    assert!(has_text(&rt, "Wi-Fi service is not running"));
+    assert!(has_text(
+        &rt,
+        "The WLAN AutoConfig service is not running. Start it in Windows Services."
+    ));
 
     let mut state = islands();
     state.quick_page = QuickPage::Wifi;

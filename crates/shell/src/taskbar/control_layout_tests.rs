@@ -169,10 +169,15 @@ fn material_uses_the_two_column_grid_and_keeps_drag_sliders_and_combined_row() {
     assert_eq!((wifi.rect[3], wifi.radius), (64.0, 12.0));
     assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
     assert_eq!(
-        text_element(&rt, "HomeNet").text_color,
+        text_element(&rt, "Wi-Fi").text_color,
         Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER)
     );
-    let title = text_element(&rt, "HomeNet")
+    assert_eq!(
+        text_element(&rt, "HomeNet").text_color,
+        Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
+        "the connected SSID is the on-tile subtitle"
+    );
+    let title = text_element(&rt, "Wi-Fi")
         .text_style
         .expect("material tile title style");
     assert_eq!((title.size, title.weight), (12.0, 500.0));
@@ -215,13 +220,13 @@ fn material_uses_the_two_column_grid_and_keeps_drag_sliders_and_combined_row() {
         "combine_battery_gear drops the status row"
     );
     assert!(
-        has_text(&rt, "Connected"),
-        "Material shows the pending detail line"
+        has_text(&rt, "HomeNet"),
+        "Material shows the connected SSID subtitle"
     );
     assert_eq!(
-        text_element(&rt, "Connected").text_color,
+        text_element(&rt, "HomeNet").text_color,
         Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
-        "Material detail ink follows the on-tile ink"
+        "Material subtitle ink follows the on-tile ink"
     );
     press(&mut rt, "control-bluetooth");
     assert_eq!(rt.state.quick_page, super::QuickPage::Bluetooth);
@@ -423,7 +428,7 @@ fn nothing_uses_64_dip_tiles_gap10_drag_sliders_and_no_toggles() {
     );
     assert!((bluetooth.rect[0] - (wifi.rect[0] + wifi.rect[2]) - 10.0).abs() <= 0.6);
     assert_eq!(
-        text_element(&rt, "HomeNet").text_color,
+        text_element(&rt, "Wi-Fi").text_color,
         Some(tokens::NOTHING_TEXT)
     );
     assert_eq!(
@@ -431,8 +436,9 @@ fn nothing_uses_64_dip_tiles_gap10_drag_sliders_and_no_toggles() {
         Some(tokens::NOTHING_TEXT_SECONDARY)
     );
     assert_eq!(
-        text_element(&rt, "Connected").text_color,
-        Some(tokens::NOTHING_TEXT_SECONDARY)
+        text_element(&rt, "HomeNet").text_color,
+        Some(tokens::NOTHING_TEXT_SECONDARY),
+        "the connected SSID is the secondary subtitle"
     );
     for key in [
         "control-wifi-icon",
@@ -515,15 +521,16 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
     assert!((wifi.rect[0] - (panel.rect[0] + 16.0)).abs() <= 0.6);
     assert_eq!(
-        text_element(&rt, "HomeNet").text_color,
+        text_element(&rt, "Wi-Fi").text_color,
         Some(tokens::TEXT_PRIMARY)
     );
     assert_eq!(
-        text_element(&rt, "Connected").text_color,
-        Some(tokens::TEXT_SECONDARY)
+        text_element(&rt, "HomeNet").text_color,
+        Some(tokens::TEXT_SECONDARY),
+        "the connected SSID is the secondary subtitle"
     );
     assert_eq!(
-        text_element(&rt, "HomeNet")
+        text_element(&rt, "Wi-Fi")
             .text_style
             .expect("Haze tile title style")
             .size,

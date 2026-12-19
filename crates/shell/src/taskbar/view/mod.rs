@@ -929,6 +929,14 @@ pub(super) fn show_desktop_sliver(bar: &BarTokens) -> El {
 pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     state.menu = None;
     state.flyout.close();
+    if state.quick_page == super::QuickPage::Wifi || state.wifi_watching || state.wifi_password.open
+    {
+        super::control_centre::stop_wifi_watch(state);
+    }
+    state.wifi_connecting = None;
+    state.quick_page = super::QuickPage::Root;
+    state.wifi_focus = None;
+    state.bluetooth_focus = None;
     state.close_power_menu();
     state.close_account_menu();
     match &state.shell_tx {

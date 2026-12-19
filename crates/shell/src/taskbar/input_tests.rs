@@ -446,9 +446,9 @@ fn escape_returns_from_the_wifi_page_to_root_then_closes_quick_settings() {
     let frame = super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
     state.quick_page = super::QuickPage::Wifi;
-    state.wifi_focus = Some(super::WifiFocus::Refresh);
+    state.wifi_focus = Some(super::WifiFocus::Rescan);
     let mut rt = runtime_sized(state);
-    rt.update(|_, tx| tx.focus_when_shown("wifi-refresh", false));
+    rt.update(|_, tx| tx.focus_when_shown("wifi-rescan", false));
     rt.frame(0.0);
     send_key(&mut rt, Key::Escape);
     assert_eq!(rt.state.quick_page, super::QuickPage::Root);
@@ -541,7 +541,7 @@ fn focus_loss_and_outside_click_dismiss_all_transients_without_release() {
         state.start_focus = Some(StartFocus::Footer(super::StartFooter::Power));
         state.start_page = StartPage::All;
         state.quick_page = super::QuickPage::Wifi;
-        state.wifi_focus = Some(super::WifiFocus::Refresh);
+        state.wifi_focus = Some(super::WifiFocus::Rescan);
         state.bluetooth_focus = Some(super::BluetoothFocus::Device(0));
         state.set_search_text("note");
         assert!(super::dismiss_transient(&mut state, reason));

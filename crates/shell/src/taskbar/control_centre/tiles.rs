@@ -10,13 +10,12 @@
 //! theme matches and no dead placeholder slot exists.
 
 use openotch_platform::bluetooth::BluetoothCommand;
-use openotch_platform::wifi::WifiCommand;
 use openotch_ui::icons;
 use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
-use super::super::islands::{request_bluetooth, request_wifi};
+use super::super::islands::request_bluetooth;
 use super::super::{BarState, QuickPage};
 use super::collapse_detail;
 use super::features::{self, QuickFeature};
@@ -50,12 +49,15 @@ fn toggle_detail(state: &mut BarState, feature: QuickFeature, tx: &mut Tx) {
         collapse_detail(state, tx);
         return;
     }
+    if state.quick_page == QuickPage::Wifi || state.wifi_watching {
+        super::wifi::stop_watching(state);
+    }
     state.quick_page = page;
     state.wifi_focus = None;
     state.bluetooth_focus = None;
     tx.focus_when_shown(feature.key(), false);
     match page {
-        QuickPage::Wifi => request_wifi(state, WifiCommand::Refresh),
+        QuickPage::Wifi => super::wifi::start_watching(state),
         QuickPage::Bluetooth => request_bluetooth(state, BluetoothCommand::Refresh),
         QuickPage::Root => {}
     }

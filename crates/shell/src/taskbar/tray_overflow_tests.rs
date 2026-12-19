@@ -382,7 +382,7 @@ fn escape_closes_tray_overflow_without_touching_quick_settings_and_focus_loss_di
     open_tray_overflow(&mut state);
     state.focus_tx = Some(focus_tx);
     state.quick_page = QuickPage::Wifi;
-    state.wifi_focus = Some(super::WifiFocus::Refresh);
+    state.wifi_focus = Some(super::WifiFocus::Rescan);
     let mut tx = openotch_ui::rune::Tx::default();
     assert!(super::key_preview(
         &mut state,
@@ -395,7 +395,7 @@ fn escape_closes_tray_overflow_without_touching_quick_settings_and_focus_loss_di
         QuickPage::Wifi,
         "closing tray overflow leaves Quick Settings state untouched"
     );
-    assert_eq!(state.wifi_focus, Some(super::WifiFocus::Refresh));
+    assert_eq!(state.wifi_focus, Some(super::WifiFocus::Rescan));
     assert!(
         focus_rx.try_recv().is_ok(),
         "explicit Escape releases the lease once"

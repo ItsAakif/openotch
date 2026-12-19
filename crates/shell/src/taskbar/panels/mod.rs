@@ -64,6 +64,14 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.start_focus = None;
     state.close_power_menu();
     state.close_account_menu();
+    if state.wifi_watching || state.wifi_password.open || state.quick_page == super::QuickPage::Wifi
+    {
+        super::control_centre::stop_wifi_watch(state);
+    }
+    state.wifi_connecting = None;
+    state.quick_page = super::QuickPage::Root;
+    state.wifi_focus = None;
+    state.bluetooth_focus = None;
     if kind == FlyoutKind::TrayOverflow {
         state.tray_overflow.open();
     } else if state.tray_overflow.clear_transient() {
@@ -80,9 +88,6 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
         let _ = state.ensure_surface_icons();
     }
     if kind == FlyoutKind::QuickSettings {
-        state.quick_page = super::QuickPage::Root;
-        state.wifi_focus = None;
-        state.bluetooth_focus = None;
         state.tray.request_media();
         state.tray.request_network();
     }

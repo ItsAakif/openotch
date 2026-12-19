@@ -34,7 +34,7 @@ pub use features::{
 };
 #[cfg(test)]
 pub(super) use sliders::drag_percent;
-pub use wifi::WifiFocus;
+pub use wifi::{WifiConnecting, WifiFocus, WifiPasswordUi};
 
 /// Which Quick Settings detail card is expanded, if any.
 ///
@@ -130,6 +130,9 @@ pub(super) fn collapse_detail(state: &mut BarState, tx: &mut Tx) {
         QuickPage::Bluetooth => Some(QuickFeature::Bluetooth.key()),
         QuickPage::Root => None,
     };
+    if state.quick_page == QuickPage::Wifi {
+        wifi::stop_watching(state);
+    }
     state.quick_page = QuickPage::Root;
     state.wifi_focus = None;
     state.bluetooth_focus = None;
@@ -138,14 +141,39 @@ pub(super) fn collapse_detail(state: &mut BarState, tx: &mut Tx) {
     }
 }
 
+/// Stop the Wi-Fi watcher and clear the password editor when a panel closes.
+pub(super) fn stop_wifi_watch(state: &mut BarState) {
+    wifi::stop_watching(state);
+}
+
+/// Apply one Wi-Fi snapshot through the card's password/connecting guards.
+pub(super) fn wifi_snapshot(
+    state: &mut BarState,
+    snapshot: openotch_platform::wifi::WifiSnapshot,
+) -> bool {
+    wifi::apply_snapshot(state, snapshot)
+}
+
 /// Apply one radio snapshot through the optimistic radio state machine.
 pub(super) fn radio_snapshot(state: &mut BarState, snapshot: RadioSnapshot) -> bool {
     features::apply_radio_snapshot(state, snapshot)
 }
 
-/// Roll back a pending optimistic radio once its one-shot deadline passes.
+/// Roll back a pending optimistic radio or connecting note once its deadline passes.
 pub(super) fn poll(state: &mut BarState, now: f64) -> bool {
-    features::poll_radio_pending(state, now)
+    let mut changed = features::poll_radio_pending(state, now);
+    if state
+        .wifi_connecting
+        .as_ref()
+        .is_some_and(|connecting| !now.is_finite() || now >= connecting.deadline)
+    {
+        state.wifi_connecting = None;
+        // The bounded display also drops a stale connecting SSID stamped by the
+        // last worker snapshot; the next refresh carries the honest state.
+        let _ = state.tray.wifi.connecting.take();
+        changed = true;
+    }
+    changed
 }
 
 /// The panel chrome height: padding plus the filled outer rim when painted.

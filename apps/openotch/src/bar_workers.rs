@@ -329,7 +329,9 @@ impl BarWorkers {
                 "openotch-bar-wifi",
                 snapshots,
                 Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: WifiSnapshot| state.tray.wifi = snapshot,
+                |state: &mut bar::BarState, snapshot: WifiSnapshot| {
+                    let _ = state.apply_wifi_snapshot(snapshot);
+                },
             );
         }
         // Unit tests install fake Bluetooth channels on primary surfaces, so

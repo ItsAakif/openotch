@@ -10,6 +10,7 @@ use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::network::NetworkSnapshot;
 use openotch_platform::notifications::NotificationCommand;
+use openotch_platform::wifi::WifiIssue;
 use openotch_ui::fonts;
 use openotch_ui::rune::AppSpec;
 use openotch_ui::theme::Theme;
@@ -22,7 +23,7 @@ use super::state::State;
 use super::{
     BarMode, BarState, DockSize, FIXTURE_NOW_UNIX_SECS, PowerMenuState, QuickPage, RadioKind,
     RadioPending, RadioTarget, SearchAffordance, StartFocus, StartPage, TaskbarLayout,
-    TrayOverflowUi, view,
+    TrayOverflowUi, WifiConnecting, WifiFocus, WifiPasswordUi, view,
 };
 
 mod haze;
@@ -226,6 +227,18 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control-wifi-unavailable", |state| {
                 islands_scene(state, IslandsScene::ControlWifiUnavailable, Theme::Ios)
             }),
+            ("taskbar-islands-control-wifi-password", |state| {
+                islands_scene(state, IslandsScene::ControlWifiPassword, Theme::Ios)
+            }),
+            ("taskbar-islands-control-wifi-connecting", |state| {
+                islands_scene(state, IslandsScene::ControlWifiConnecting, Theme::Ios)
+            }),
+            ("taskbar-islands-control-wifi-radio-off", |state| {
+                islands_scene(state, IslandsScene::ControlWifiRadioOff, Theme::Ios)
+            }),
+            ("taskbar-islands-control-wifi-empty", |state| {
+                islands_scene(state, IslandsScene::ControlWifiEmpty, Theme::Ios)
+            }),
             ("taskbar-islands-control-bluetooth", |state| {
                 islands_scene(state, IslandsScene::ControlBluetooth, Theme::Ios)
             }),
@@ -348,6 +361,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             (
                 "taskbar-material-islands-control-wifi",
                 material::control_wifi,
+            ),
+            (
+                "taskbar-material-islands-control-wifi-password",
+                material::control_wifi_password,
             ),
             (
                 "taskbar-material-islands-control-bluetooth",
@@ -582,6 +599,10 @@ enum IslandsScene {
     ControlOptimistic,
     ControlWifi,
     ControlWifiUnavailable,
+    ControlWifiPassword,
+    ControlWifiConnecting,
+    ControlWifiRadioOff,
+    ControlWifiEmpty,
     ControlBluetooth,
     ControlBluetoothUnavailable,
     Notifications,
@@ -795,7 +816,45 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         }
         IslandsScene::ControlWifiUnavailable => {
             state.tray.radios.wifi = Some(true);
-            state.tray.wifi = BarTray::fixture_wifi_unavailable("Access denied by Windows");
+            state.tray.wifi = BarTray::fixture_wifi_issue(WifiIssue::AccessDenied);
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifiPassword => {
+            let mut snapshot = BarTray::fixture_wifi();
+            snapshot
+                .networks
+                .retain(|network| network.ssid == "HomeNet" || network.ssid == "Cafe Secure");
+            state.tray.wifi = snapshot;
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = Some(WifiFocus::Password);
+            state.wifi_password.open = true;
+            state.wifi_password.ssid = String::from("Cafe Secure");
+            state.wifi_password.edit.replace_text("lantern-secret");
+            state.wifi_password.connect_automatically = true;
+            state.wifi_password.error = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifiConnecting => {
+            state.tray.wifi = BarTray::fixture_wifi();
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_connecting = Some(WifiConnecting {
+                ssid: String::from("Office 5G"),
+                deadline: 16.0,
+            });
+            state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifiRadioOff => {
+            state.tray.radios.wifi = Some(false);
+            state.tray.wifi = BarTray::fixture_wifi_issue(WifiIssue::RadioOff);
+            state.quick_page = QuickPage::Wifi;
+            state.wifi_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlWifiEmpty => {
+            state.tray.wifi = BarTray::fixture_wifi_empty();
             state.quick_page = QuickPage::Wifi;
             state.wifi_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
@@ -932,6 +991,9 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.quick_page = QuickPage::Root;
     state.radio_pending = None;
     state.wifi_focus = None;
+    state.wifi_password = WifiPasswordUi::default();
+    state.wifi_connecting = None;
+    state.wifi_watching = false;
     state.bluetooth_focus = None;
     state.tray_overflow = TrayOverflowUi::default();
     state.search = crate::search::SearchUiState::default();
@@ -1322,6 +1384,7 @@ mod tests {
             "taskbar-material-islands-control-unavailable",
             "taskbar-material-islands-control-status",
             "taskbar-material-islands-control-wifi",
+            "taskbar-material-islands-control-wifi-password",
             "taskbar-material-islands-control-bluetooth",
             "taskbar-material-islands-notifications-many",
             "taskbar-material-islands-notifications-empty",
@@ -1332,8 +1395,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            97,
-            "the island spec adds the search icon/hidden, uninstall, MSIX confirm and optimistic scenes"
+            102,
+            "the island spec adds search/uninstall states, optimistic radio and Wi-Fi parity states"
         );
     }
 
@@ -1642,20 +1705,33 @@ mod tests {
             wifi.tray.wifi.connected.as_ref().map(|c| c.ssid.as_str()),
             Some("HomeNet")
         );
-        assert_eq!(wifi.tray.wifi.networks.len(), 4);
+        assert_eq!(wifi.tray.wifi.networks.len(), 6);
         assert!(matches!(wifi.flyout, FlyoutState::QuickSettings { .. }));
         let denied = build("taskbar-islands-control-wifi-unavailable");
         assert_eq!(denied.quick_page, QuickPage::Wifi);
         assert!(!denied.tray.wifi.available);
-        assert!(
-            denied
-                .tray
-                .wifi
-                .reason
-                .as_deref()
-                .is_some_and(|reason| reason.contains("Access denied"))
-        );
+        assert_eq!(denied.tray.wifi.issue, Some(WifiIssue::AccessDenied));
         assert!(matches!(denied.flyout, FlyoutState::QuickSettings { .. }));
+        let password = build("taskbar-islands-control-wifi-password");
+        assert_eq!(password.quick_page, QuickPage::Wifi);
+        assert!(password.wifi_password.open);
+        assert_eq!(password.wifi_password.ssid, "Cafe Secure");
+        assert_eq!(password.wifi_focus, Some(WifiFocus::Password));
+        assert_eq!(password.tray.wifi.networks.len(), 2);
+        let connecting = build("taskbar-islands-control-wifi-connecting");
+        assert_eq!(connecting.quick_page, QuickPage::Wifi);
+        assert_eq!(
+            connecting
+                .wifi_connecting
+                .as_ref()
+                .map(|state| state.ssid.as_str()),
+            Some("Office 5G")
+        );
+        let radio_off = build("taskbar-islands-control-wifi-radio-off");
+        assert_eq!(radio_off.tray.radios.wifi, Some(false));
+        assert_eq!(radio_off.tray.wifi.issue, Some(WifiIssue::RadioOff));
+        let empty = build("taskbar-islands-control-wifi-empty");
+        assert_eq!(empty.tray.wifi, BarTray::fixture_wifi_empty());
 
         let bluetooth = build("taskbar-islands-control-bluetooth");
         assert_eq!(bluetooth.quick_page, QuickPage::Bluetooth);
@@ -1697,6 +1773,10 @@ mod tests {
             "taskbar-islands-control-optimistic",
             "taskbar-islands-control-wifi",
             "taskbar-islands-control-wifi-unavailable",
+            "taskbar-islands-control-wifi-password",
+            "taskbar-islands-control-wifi-connecting",
+            "taskbar-islands-control-wifi-radio-off",
+            "taskbar-islands-control-wifi-empty",
             "taskbar-islands-control-bluetooth",
             "taskbar-islands-control-bluetooth-unavailable",
         ] {
@@ -1957,7 +2037,7 @@ mod tests {
         let wifi = build("taskbar-nothing-control-wifi");
         assert_eq!(wifi.quick_page, QuickPage::Wifi);
         assert_eq!(wifi.tray.wifi, BarTray::fixture_wifi());
-        assert_eq!(wifi.tray.wifi.networks.len(), 4);
+        assert_eq!(wifi.tray.wifi.networks.len(), 6);
         let bluetooth = build("taskbar-nothing-control-bluetooth");
         assert_eq!(bluetooth.quick_page, QuickPage::Bluetooth);
         assert_eq!(bluetooth.tray.bluetooth, BarTray::fixture_bluetooth());

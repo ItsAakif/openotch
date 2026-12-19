@@ -160,17 +160,21 @@ fn request_network_sends_refresh_and_reports_a_stopped_worker() {
 
 #[test]
 fn wifi_labels_cover_connected_on_off_unavailable_and_truncation() {
-    use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSnapshot};
+    use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSecurity, WifiSnapshot};
 
     use super::model::{
-        BarTray, WIFI_TILE_MAX_CHARS, truncate_wifi_label, wifi_network_accessible_label,
-        wifi_network_connectable, wifi_network_detail, wifi_network_label,
+        BarTray, WIFI_TILE_MAX_CHARS, WifiRowAction, sort_wifi_networks, truncate_wifi_label,
+        wifi_network_accessible_label, wifi_network_action, wifi_network_connectable,
+        wifi_network_detail, wifi_network_forgettable, wifi_network_label, wifi_network_note,
+        wifi_network_open_join, wifi_network_other_auth, wifi_network_password_join,
+        wifi_network_show_lock, wifi_signal_bars,
     };
 
     let mut tray = BarTray::fixture();
     assert_eq!(tray.wifi, BarTray::fixture_wifi());
-    assert_eq!(tray.wifi_tile_label(), "HomeNet");
-    assert_eq!(tray.wifi_tile_detail(), "Connected");
+    assert_eq!(tray.wifi_tile_label(), "Wi-Fi");
+    assert_eq!(tray.wifi_tile_detail(), "HomeNet");
+    assert_eq!(tray.wifi_tile_subtitle(), "HomeNet");
     assert_eq!(
         tray.wifi_tile_accessible_label(),
         "Wi-Fi: HomeNet, connected"
@@ -183,9 +187,13 @@ fn wifi_labels_cover_connected_on_off_unavailable_and_truncation() {
         ssid: String::from("A Very Long Network Name 5G"),
         signal: Some(40),
     });
-    let label = tray.wifi_tile_label();
+    let label = tray.wifi_tile_detail();
     assert_eq!(label.chars().count(), WIFI_TILE_MAX_CHARS);
-    assert!(label.ends_with("..."), "overlong SSID truncates: {label}");
+    assert!(
+        label.ends_with("..."),
+        "overlong SSID subtitle truncates: {label}"
+    );
+    assert_eq!(tray.wifi_tile_subtitle(), label);
     assert_eq!(truncate_wifi_label("Short", 16), "Short");
     assert_eq!(
         truncate_wifi_label("1234567890123456", 16),
@@ -236,42 +244,120 @@ fn wifi_labels_cover_connected_on_off_unavailable_and_truncation() {
     assert_eq!(tray.wifi_connection_label(), "Wi-Fi unavailable");
 
     let networks = BarTray::fixture_wifi().networks;
-    assert_eq!(networks.len(), 4);
+    assert_eq!(networks.len(), 6);
     assert_eq!(wifi_network_label(&networks[0]), "HomeNet");
     assert_eq!(wifi_network_detail(&networks[0]), "Connected - Secured");
     assert_eq!(wifi_network_detail(&networks[1]), "Saved - Secured");
     assert_eq!(wifi_network_detail(&networks[2]), "Saved - Open");
+    assert_eq!(wifi_network_detail(&networks[3]), "Password join");
     assert_eq!(
-        wifi_network_detail(&networks[3]),
+        wifi_network_detail(&networks[4]),
         "Join in Windows Settings"
+    );
+    assert_eq!(wifi_network_note(&networks[0], false), "Connected");
+    assert_eq!(wifi_network_note(&networks[1], false), "Saved");
+    assert_eq!(wifi_network_note(&networks[3], false), "");
+    assert_eq!(wifi_network_note(&networks[3], true), "Connecting...");
+    assert_eq!(
+        wifi_network_note(&networks[0], true),
+        "Connected",
+        "a connected row never downgrades to Connecting"
     );
     assert!(!wifi_network_connectable(&networks[0]), "connected row");
     assert!(wifi_network_connectable(&networks[1]), "saved secured row");
     assert!(wifi_network_connectable(&networks[2]), "open saved row");
     assert!(
         !wifi_network_connectable(&networks[3]),
-        "unsaved secured row never offers Connect"
+        "unsaved secured row never offers ConnectSaved"
+    );
+    assert!(wifi_network_password_join(&networks[3]));
+    assert!(wifi_network_other_auth(&networks[4]));
+    assert!(wifi_network_open_join(&networks[5]));
+    assert!(!wifi_network_password_join(&networks[4]));
+    assert_eq!(wifi_network_action(&networks[0]), WifiRowAction::Disconnect);
+    assert_eq!(
+        wifi_network_action(&networks[1]),
+        WifiRowAction::ConnectSaved {
+            profile: String::from("Office 5G")
+        }
     );
     assert_eq!(
-        wifi_network_accessible_label(&networks[3]),
-        "Neighbour Secure: Available, Secured, signal 22%, join in Windows Settings"
+        wifi_network_action(&networks[3]),
+        WifiRowAction::JoinPassword {
+            ssid: String::from("Cafe Secure")
+        }
+    );
+    assert_eq!(
+        wifi_network_action(&networks[4]),
+        WifiRowAction::OpenSettings
+    );
+    assert_eq!(
+        wifi_network_action(&networks[5]),
+        WifiRowAction::ConnectOpen {
+            ssid: String::from("Library Wi-Fi")
+        }
+    );
+    assert_eq!(
+        wifi_network_forgettable(&networks[0]),
+        Some("HomeNet"),
+        "a connected saved row can still be forgotten"
+    );
+    assert_eq!(wifi_network_forgettable(&networks[3]), None);
+    assert!(wifi_network_show_lock(&networks[3]));
+    assert!(wifi_network_show_lock(&networks[4]));
+    assert!(
+        !wifi_network_show_lock(&networks[1]),
+        "saved rows show no lock"
+    );
+    assert!(!wifi_network_show_lock(&networks[5]));
+    assert_eq!(wifi_signal_bars(Some(88)), 4);
+    assert_eq!(wifi_signal_bars(Some(64)), 3);
+    assert_eq!(wifi_signal_bars(Some(46)), 2);
+    assert_eq!(wifi_signal_bars(Some(22)), 1);
+    assert_eq!(wifi_signal_bars(Some(0)), 0);
+    assert_eq!(wifi_signal_bars(None), 0);
+    assert_eq!(
+        wifi_network_accessible_label(&networks[4], false),
+        "Neighbour Secure: Available, Secured, signal 30%, join in Windows Settings"
+    );
+    assert_eq!(
+        wifi_network_accessible_label(&networks[3], true),
+        "Cafe Secure: Connecting, Secured, signal 46%, join with password"
     );
     let open_unsaved = WifiNetwork {
         ssid: String::from("Cafe Guest"),
         saved: false,
-        secured: false,
+        security: WifiSecurity::Open,
         connected: false,
         signal: Some(38),
         profile: None,
     };
     assert_eq!(wifi_network_detail(&open_unsaved), "Open - not saved");
-    assert!(!wifi_network_connectable(&open_unsaved));
+    assert_eq!(
+        wifi_network_action(&open_unsaved),
+        WifiRowAction::ConnectOpen {
+            ssid: String::from("Cafe Guest")
+        }
+    );
+    let mut sorted = networks.clone();
+    sorted.reverse();
+    sort_wifi_networks(&mut sorted);
+    assert_eq!(
+        sorted.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(),
+        networks.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>()
+    );
     let long = WifiNetwork {
         ssid: String::from("A Very Long Network Name That Is Truncated 5G"),
         ..networks[1].clone()
     };
     assert!(wifi_network_label(&long).ends_with("..."));
     assert!(wifi_network_label(&long).chars().count() <= 28);
+    assert_eq!(
+        wifi_network_action(&networks[1]),
+        WifiRowAction::ConnectSaved {
+            profile: String::from("Office 5G")
+        }
+    );
 }
 
 #[test]

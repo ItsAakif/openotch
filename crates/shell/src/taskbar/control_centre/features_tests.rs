@@ -187,7 +187,10 @@ fn radio_tile_toggle_is_optimistic_and_confirms_or_rolls_back() {
     );
     let tile_state = tile(&state, QuickFeature::Wifi);
     assert!(tile_state.on, "tile paints the optimistic on state");
-    assert_eq!(tile_state.detail, "On");
+    assert_eq!(
+        tile_state.detail, "HomeNet",
+        "connected SSID is the tile subtitle"
+    );
     assert_eq!(
         tile_state.icon_label, "Wi-Fi radio: turn off",
         "the icon action toggles the optimistic target"

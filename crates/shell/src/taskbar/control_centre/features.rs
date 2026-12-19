@@ -15,7 +15,7 @@ use openotch_ui::icons;
 use openotch_ui::rune::{Icon, Tx};
 
 use super::super::islands::request_radio;
-use super::super::model::{BLUETOOTH_TILE_MAX_CHARS, truncate_wifi_label};
+use super::super::model::{BLUETOOTH_TILE_MAX_CHARS, WIFI_TILE_MAX_CHARS, truncate_wifi_label};
 use super::super::view::request_shell;
 use super::super::{BarState, QuickPage, ShellAction};
 
@@ -358,21 +358,31 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
             let available = state.tray.wifi_available();
             let (title, detail) = match pending {
                 Some(pending) => {
-                    let detail = if pending.target.on { "On" } else { "Off" };
-                    let title = if pending.target.on && state.tray.wifi.connected.is_some() {
-                        state.tray.wifi_tile_label()
+                    let detail = if pending.target.on {
+                        state
+                            .tray
+                            .wifi
+                            .connected
+                            .as_ref()
+                            .map(|connection| connection.ssid.trim())
+                            .filter(|ssid| !ssid.is_empty())
+                            .map_or_else(
+                                || String::from("On"),
+                                |ssid| truncate_wifi_label(ssid, WIFI_TILE_MAX_CHARS),
+                            )
                     } else {
-                        String::from("Wi-Fi")
+                        String::from("Off")
                     };
-                    (title, String::from(detail))
+                    (String::from("Wi-Fi"), detail)
                 }
                 None => (state.tray.wifi_tile_label(), state.tray.wifi_tile_detail()),
             };
             let detail_lower = detail.to_ascii_lowercase();
-            let accessible = if title == "Wi-Fi" {
+            let state_word = matches!(detail.as_str(), "On" | "Off" | "Unavailable");
+            let accessible = if state_word {
                 format!("Wi-Fi: {detail_lower}")
             } else {
-                format!("Wi-Fi: {title}, {detail_lower}")
+                format!("Wi-Fi: {detail}, connected")
             };
             let snapshot = state.tray.radios.wifi;
             let radio_on = optimistic_radio(state, RadioKind::Wifi, snapshot);

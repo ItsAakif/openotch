@@ -1328,17 +1328,32 @@ pub(super) fn request_radio(state: &mut BarState, command: RadioCommand) {
 }
 
 /// Ask the Wi-Fi worker to run one command.
-pub(super) fn request_wifi(state: &mut BarState, command: openotch_platform::wifi::WifiCommand) {
+///
+/// Returns whether the command reached the worker; a missing or stopped worker
+/// records its honest notice and the caller must not show optimistic progress.
+pub(super) fn request_wifi(
+    state: &mut BarState,
+    mut command: openotch_platform::wifi::WifiCommand,
+) -> bool {
     match &state.tray.wifi_tx {
         Some(tx) => {
-            if tx.send(command).is_err() {
+            if let Err(error) = tx.send(command) {
+                let mut command = error.0;
+                command.wipe_secret();
                 state.tray.wifi = openotch_platform::wifi::WifiSnapshot::unavailable(
                     "The Wi-Fi worker has stopped",
                 );
                 state.notice = Some(String::from("The Wi-Fi worker has stopped"));
+                false
+            } else {
+                true
             }
         }
-        None => state.notice = Some(String::from("Wi-Fi control is unavailable in this run")),
+        None => {
+            command.wipe_secret();
+            state.notice = Some(String::from("Wi-Fi control is unavailable in this run"));
+            false
+        }
     }
 }
 

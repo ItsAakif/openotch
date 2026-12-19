@@ -516,12 +516,12 @@ fn haze_control_clamps_to_472_with_parity_grid_step_sliders_and_status() {
     assert_eq!(element(&rt, "control-wifi-chevron").rect[2], 14.0);
     assert_eq!(wifi.fill, tokens::HAZE_TEAL);
     assert_eq!(bluetooth.fill, tokens::HAZE_RAISED);
-    let title = text_element(&rt, "HomeNet");
+    let title = text_element(&rt, "Wi-Fi");
     let title_style = title.text_style.expect("tile title style");
     assert_eq!((title_style.size, title_style.weight), (13.0, 650.0));
     assert_eq!(title.text_color, Some(tokens::TEXT_PRIMARY));
-    let detail = text_element(&rt, "Connected");
-    let detail_style = detail.text_style.expect("tile detail style");
+    let detail = text_element(&rt, "HomeNet");
+    let detail_style = detail.text_style.expect("tile subtitle style");
     assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
     assert_eq!(detail.text_color, Some(tokens::TEXT_SECONDARY));
     assert_eq!(element(&rt, "control-status-strip").rect[3], 40.0);
@@ -807,7 +807,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 97);
+    assert_eq!(spec.scenes.len(), 102);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

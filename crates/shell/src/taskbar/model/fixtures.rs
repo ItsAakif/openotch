@@ -22,7 +22,7 @@ use openotch_platform::taskbar::{
     IconImage,
 };
 use openotch_platform::tray_overflow::{TrayIcon, TrayOverflowSnapshot};
-use openotch_platform::wifi::{WifiConnection, WifiNetwork, WifiSnapshot};
+use openotch_platform::wifi::{WifiConnection, WifiIssue, WifiNetwork, WifiSecurity, WifiSnapshot};
 
 use super::super::fixture_icons::FixtureIcon;
 use super::{BarApps, BarTray};
@@ -333,12 +333,13 @@ impl BarTray {
         media
     }
 
-    /// The deterministic Wi-Fi fixture: a connected SSID and mixed networks.
+    /// The deterministic Wi-Fi fixture: connected, saved, open and secured rows.
     ///
     /// Synthetic generic names only: HomeNet is connected and saved, Office 5G
-    /// is saved and secured, Guest Open is saved and open, and Neighbour Secure
-    /// is secured and unsaved so the disabled Connect reason is covered. Four
-    /// rows keep the default page fully visible inside the 472 pt room at 100%.
+    /// and Guest Open are saved (secured and open), Cafe Secure is unsaved
+    /// WPA2-PSK with the inline password join, Neighbour Secure is unsaved other
+    /// auth that redirects to Windows Settings, and Library Wi-Fi is unsaved
+    /// open. Six rows prove the five-row viewport scrolls.
     #[must_use]
     pub fn fixture_wifi() -> WifiSnapshot {
         WifiSnapshot {
@@ -348,19 +349,58 @@ impl BarTray {
                 signal: Some(88),
             }),
             networks: vec![
-                wifi_network("HomeNet", true, true, true, Some(88), Some("HomeNet")),
-                wifi_network("Office 5G", true, true, false, Some(64), Some("Office 5G")),
+                wifi_network(
+                    "HomeNet",
+                    true,
+                    WifiSecurity::Wpa2Psk,
+                    true,
+                    Some(88),
+                    Some("HomeNet"),
+                ),
+                wifi_network(
+                    "Office 5G",
+                    true,
+                    WifiSecurity::Wpa2Psk,
+                    false,
+                    Some(64),
+                    Some("Office 5G"),
+                ),
                 wifi_network(
                     "Guest Open",
                     true,
-                    false,
+                    WifiSecurity::Open,
                     false,
                     Some(52),
                     Some("Guest Open"),
                 ),
-                wifi_network("Neighbour Secure", false, true, false, Some(22), None),
+                wifi_network(
+                    "Cafe Secure",
+                    false,
+                    WifiSecurity::Wpa2Psk,
+                    false,
+                    Some(46),
+                    None,
+                ),
+                wifi_network(
+                    "Neighbour Secure",
+                    false,
+                    WifiSecurity::Other,
+                    false,
+                    Some(30),
+                    None,
+                ),
+                wifi_network(
+                    "Library Wi-Fi",
+                    false,
+                    WifiSecurity::Open,
+                    false,
+                    Some(22),
+                    None,
+                ),
             ],
             reason: None,
+            issue: None,
+            connecting: None,
         }
     }
 
@@ -372,7 +412,15 @@ impl BarTray {
             connected: None,
             networks: Vec::new(),
             reason: None,
+            issue: None,
+            connecting: None,
         }
+    }
+
+    /// A Wi-Fi snapshot reporting one explicit issue with no network list.
+    #[must_use]
+    pub fn fixture_wifi_issue(issue: WifiIssue) -> WifiSnapshot {
+        WifiSnapshot::with_issue(issue)
     }
 
     /// A Wi-Fi snapshot reporting that Windows refused or could not scan.
@@ -628,7 +676,7 @@ impl BarTray {
 fn wifi_network(
     ssid: &str,
     saved: bool,
-    secured: bool,
+    security: WifiSecurity,
     connected: bool,
     signal: Option<u8>,
     profile: Option<&str>,
@@ -636,7 +684,7 @@ fn wifi_network(
     WifiNetwork {
         ssid: String::from(ssid),
         saved,
-        secured,
+        security,
         connected,
         signal,
         profile: profile.map(String::from),

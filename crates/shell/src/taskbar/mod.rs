@@ -111,7 +111,7 @@ pub use account_menu::AccountMenuState;
 pub use app_icons::{AppIconBook, AppIconCache, AppIconOrigin, SharedAppIconBook};
 pub use control_centre::{
     BluetoothFocus, QuickFeature, QuickPage, RadioEffects, RadioKind, RadioPending,
-    RadioPendingEvent, RadioTarget, WifiFocus,
+    RadioPendingEvent, RadioTarget, WifiConnecting, WifiFocus, WifiPasswordUi,
 };
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
@@ -251,6 +251,12 @@ pub struct BarState {
     pub radio_pending: Option<RadioPending>,
     /// The keyboard cursor inside the Wi-Fi inline detail card, if moved into it.
     pub wifi_focus: Option<WifiFocus>,
+    /// The inline masked Wi-Fi password editor; cleared on cancel, collapse, close and submit.
+    pub wifi_password: WifiPasswordUi,
+    /// The optimistic 16 second `Connecting...` display for one SSID.
+    pub wifi_connecting: Option<WifiConnecting>,
+    /// Whether the Wi-Fi detail card asked the worker to watch notifications.
+    pub wifi_watching: bool,
     /// The keyboard cursor inside the Bluetooth inline detail card, if moved into it.
     pub bluetooth_focus: Option<BluetoothFocus>,
     /// Whether motion is instant.
@@ -402,6 +408,9 @@ impl Default for BarState {
             quick_page: QuickPage::Root,
             radio_pending: None,
             wifi_focus: None,
+            wifi_password: WifiPasswordUi::default(),
+            wifi_connecting: None,
+            wifi_watching: false,
             bluetooth_focus: None,
             reduce_motion: false,
             acrylic: false,
@@ -523,6 +532,15 @@ impl BarState {
         snapshot: openotch_platform::radios::RadioSnapshot,
     ) -> bool {
         control_centre::radio_snapshot(self, snapshot)
+    }
+
+    /// Apply one Wi-Fi worker snapshot through the card's state guards.
+    ///
+    /// A snapshot confirming the connected SSID clears the bounded connecting
+    /// display, and a snapshot resolving or removing the password target closes
+    /// the masked editor. Returns whether visible state changed.
+    pub fn apply_wifi_snapshot(&mut self, snapshot: openotch_platform::wifi::WifiSnapshot) -> bool {
+        control_centre::wifi_snapshot(self, snapshot)
     }
 
     /// Apply one pure search event and execute its typed effects.
@@ -1174,6 +1192,12 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         state.start_focus = None;
         state.menu = None;
         state.radio_pending = None;
+        if state.quick_page == QuickPage::Wifi || state.wifi_watching || state.wifi_password.open {
+            control_centre::stop_wifi_watch(state);
+        }
+        state.quick_page = QuickPage::Root;
+        state.wifi_focus = None;
+        state.wifi_connecting = None;
         state.icon_cache.clear();
         state.flyout.close();
         state.close_power_menu();

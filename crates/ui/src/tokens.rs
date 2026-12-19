@@ -3830,6 +3830,26 @@ pub const DEVICE_TOGGLE_KNOB: f32 = 22.0;
 pub const DEVICE_EMPTY_H: f32 = 64.0;
 /// Device page notice/error line height: 28 pt.
 pub const DEVICE_NOTICE_H: f32 = 28.0;
+/// Compact horizontal padding inside detail-row action buttons: 8 pt.
+pub const DEVICE_ROW_BUTTON_PADDING: f32 = 8.0;
+/// Inner gap between detail-row glyph, title, note, bars and actions: 4 pt.
+pub const DEVICE_ROW_INNER_GAP: f32 = 4.0;
+/// Wi-Fi signal bar width: 3 pt.
+pub const DEVICE_SIGNAL_BAR_WIDTH: f32 = 3.0;
+/// Gap between Wi-Fi signal bars: 2 pt.
+pub const DEVICE_SIGNAL_BAR_GAP: f32 = 2.0;
+/// Tallest Wi-Fi signal bar: 12 pt; shorter bars step down on the 4 pt grid.
+pub const DEVICE_SIGNAL_BAR_HEIGHT: f32 = 12.0;
+/// Wi-Fi signal bar corner radius: 1 pt.
+pub const DEVICE_SIGNAL_BAR_RADIUS: f32 = 1.0;
+/// Wi-Fi inline password checkbox size: 16 pt.
+pub const DEVICE_CHECKBOX_SIZE: f32 = 16.0;
+/// Wi-Fi inline password checkbox corner radius: 4 pt.
+pub const DEVICE_CHECKBOX_RADIUS: f32 = 4.0;
+/// Wi-Fi inline password checkbox check mark: 8 pt.
+pub const DEVICE_CHECKBOX_MARK: f32 = 8.0;
+/// Wi-Fi inline password checkbox check mark radius: 2 pt.
+pub const DEVICE_CHECKBOX_MARK_RADIUS: f32 = 2.0;
 
 // ---------------------------------------------------------------------------
 // Tray overflow flyout (F5)

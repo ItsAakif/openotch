@@ -2475,7 +2475,9 @@ mod tests {
             "openotch-test-wifi",
             snapshot_rx,
             Arc::clone(&surfaces),
-            |state: &mut bar::BarState, snapshot: WifiSnapshot| state.tray.wifi = snapshot,
+            |state: &mut bar::BarState, snapshot: WifiSnapshot| {
+                let _ = state.apply_wifi_snapshot(snapshot);
+            },
         );
         let snapshot = WifiSnapshot::unavailable("Access denied by Windows");
         snapshot_tx
@@ -2491,6 +2493,98 @@ mod tests {
             done_rx.try_recv().is_err(),
             "secondary surfaces keep the headless fixture"
         );
+    }
+
+    #[test]
+    fn wifi_panel_close_stops_watching_and_snapshot_clears_password_and_connecting() {
+        use openotch_platform::wifi::{WifiCommand, WifiConnection, WifiSnapshot};
+
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (wifi_tx, wifi_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: None,
+            catalog_tx: None,
+            icon_book: Default::default(),
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            network_tx: None,
+            wifi_tx: Some(wifi_tx),
+            bluetooth_tx: None,
+            tray_overflow_tx: None,
+            power_tx: None,
+            focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
+            clipboard_tx: None,
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let mut state = state_for(&primary, &workers, prefs());
+        state.quick_page = bar::QuickPage::Wifi;
+        state.wifi_watching = true;
+        state.wifi_password.open = true;
+        state.wifi_password.ssid = String::from("Cafe Secure");
+        state.wifi_password.edit.replace_text("hidden-secret");
+        state.wifi_connecting = Some(bar::WifiConnecting {
+            ssid: String::from("Office 5G"),
+            deadline: 16.0,
+        });
+        assert!(bar::dismiss_transient(
+            &mut state,
+            bar::DismissReason::Action
+        ));
+        assert_eq!(
+            wifi_rx.try_recv(),
+            Ok(WifiCommand::SetWatching { active: false }),
+            "panel close stops the open-only watcher"
+        );
+        assert_eq!(state.quick_page, bar::QuickPage::Root);
+        assert!(
+            !state.wifi_password.open,
+            "panel close clears the password editor"
+        );
+        assert!(state.wifi_password.edit.text.is_empty());
+        assert!(state.wifi_connecting.is_none());
+
+        // A confirming worker snapshot clears the optimistic connecting state.
+        state.wifi_connecting = Some(bar::WifiConnecting {
+            ssid: String::from("Office 5G"),
+            deadline: 16.0,
+        });
+        let mut snapshot = state.tray.wifi.clone();
+        snapshot.connected = Some(WifiConnection {
+            ssid: String::from("Office 5G"),
+            signal: Some(70),
+        });
+        assert!(state.apply_wifi_snapshot(snapshot));
+        assert!(state.wifi_connecting.is_none());
+        assert_eq!(
+            state.tray.wifi.connected.as_ref().map(|c| c.ssid.as_str()),
+            Some("Office 5G")
+        );
+        let unavailable = WifiSnapshot::unavailable("Access denied by Windows");
+        assert!(state.apply_wifi_snapshot(unavailable.clone()));
+        assert_eq!(state.tray.wifi, unavailable);
     }
 
     #[test]

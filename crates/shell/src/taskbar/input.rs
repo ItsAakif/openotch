@@ -55,11 +55,19 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
         state.start_page = StartPage::Home;
         changed = true;
     }
+    let had_wifi_detail = state.wifi_watching || state.wifi_password.open;
+    if state.quick_page == QuickPage::Wifi || had_wifi_detail {
+        super::control_centre::stop_wifi_watch(state);
+        changed |= had_wifi_detail;
+    }
     if state.quick_page != QuickPage::Root {
         state.quick_page = QuickPage::Root;
         changed = true;
     }
     if state.wifi_focus.take().is_some() {
+        changed = true;
+    }
+    if state.wifi_connecting.take().is_some() {
         changed = true;
     }
     if state.bluetooth_focus.take().is_some() {

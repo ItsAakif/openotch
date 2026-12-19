@@ -103,6 +103,11 @@ pub(super) fn control_wifi(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlWifi, Theme::Material);
 }
 
+/// The Wi-Fi inline detail card with the masked password editor open.
+pub(super) fn control_wifi_password(state: &mut BarState) {
+    islands_scene(state, IslandsScene::ControlWifiPassword, Theme::Material);
+}
+
 /// The Bluetooth page with a connected device at 20% and a paired device.
 pub(super) fn control_bluetooth(state: &mut BarState) {
     islands_scene(state, IslandsScene::ControlBluetooth, Theme::Material);
