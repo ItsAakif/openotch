@@ -133,6 +133,9 @@ pub(super) fn collapse_detail(state: &mut BarState, tx: &mut Tx) {
     if state.quick_page == QuickPage::Wifi {
         wifi::stop_watching(state);
     }
+    if state.quick_page == QuickPage::Bluetooth {
+        bluetooth::stop_watching(state);
+    }
     state.quick_page = QuickPage::Root;
     state.wifi_focus = None;
     state.bluetooth_focus = None;
@@ -144,6 +147,19 @@ pub(super) fn collapse_detail(state: &mut BarState, tx: &mut Tx) {
 /// Stop the Wi-Fi watcher and clear the password editor when a panel closes.
 pub(super) fn stop_wifi_watch(state: &mut BarState) {
     wifi::stop_watching(state);
+}
+
+/// Stop the Bluetooth watcher when the panel closes, hides or switches away.
+pub(super) fn stop_bluetooth_watch(state: &mut BarState) {
+    bluetooth::stop_watching(state);
+}
+
+/// Apply one Bluetooth snapshot through the card's stale-focus guard.
+pub(super) fn bluetooth_snapshot(
+    state: &mut BarState,
+    snapshot: openotch_platform::bluetooth::BluetoothSnapshot,
+) -> bool {
+    bluetooth::apply_snapshot(state, snapshot)
 }
 
 /// Apply one Wi-Fi snapshot through the card's password/connecting guards.

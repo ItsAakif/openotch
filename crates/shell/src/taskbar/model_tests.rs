@@ -401,8 +401,8 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
 
     let mut tray = BarTray::fixture();
     assert_eq!(tray.bluetooth, BarTray::fixture_bluetooth());
-    assert_eq!(tray.bluetooth_tile_label(), "Rockerz 650 Pro");
-    assert_eq!(tray.bluetooth_tile_detail(), "Connected");
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    assert_eq!(tray.bluetooth_tile_detail(), "Rockerz 650 Pro");
     assert_eq!(
         tray.bluetooth_tile_accessible_label(),
         "Bluetooth: Rockerz 650 Pro, connected"
@@ -421,14 +421,14 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
 
     let devices = BarTray::fixture_bluetooth().devices;
     assert_eq!(bluetooth_device_label(&devices[0]), "Rockerz 650 Pro");
-    assert_eq!(bluetooth_device_state_label(&devices[0]), "Connected");
+    assert_eq!(bluetooth_device_state_label(&devices[0]), "audio/music");
     assert_eq!(
         bluetooth_device_battery_label(&devices[0]),
         Some(String::from("20%"))
     );
     assert_eq!(
         bluetooth_device_accessible_label(&devices[0]),
-        "Rockerz 650 Pro: Connected, battery 20%"
+        "Rockerz 650 Pro: audio/music, battery 20%"
     );
     assert_eq!(bluetooth_device_label(&devices[1]), "Travel Mouse");
     assert_eq!(bluetooth_device_state_label(&devices[1]), "Paired");
@@ -436,6 +436,15 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
         bluetooth_device_battery_label(&devices[1]),
         None,
         "a missing battery shows no percentage"
+    );
+    let stale_battery = BluetoothDevice {
+        battery_percent: Some(55),
+        ..devices[1].clone()
+    };
+    assert_eq!(
+        bluetooth_device_battery_label(&stale_battery),
+        None,
+        "a disconnected device never paints a stale battery percentage"
     );
     assert_eq!(
         bluetooth_device_accessible_label(&devices[1]),
@@ -463,9 +472,14 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
     assert_eq!(bluetooth_device_state_label(&unpaired), "Not paired");
 
     tray.bluetooth.devices[0].name = String::from("A Very Long Bluetooth Headset Name Pro");
-    let label = tray.bluetooth_tile_label();
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    let label = tray.bluetooth_tile_detail();
     assert_eq!(label.chars().count(), BLUETOOTH_TILE_MAX_CHARS);
     assert!(label.ends_with("..."), "overlong name truncates: {label}");
+    assert_eq!(
+        tray.bluetooth_tile_accessible_label(),
+        format!("Bluetooth: {label}, connected")
+    );
     assert_eq!(
         bluetooth_device_label(&tray.bluetooth.devices[0])
             .chars()
@@ -512,6 +526,212 @@ fn bluetooth_labels_cover_connected_on_off_unavailable_battery_and_truncation() 
     assert_eq!(
         tray.bluetooth_tile_accessible_label(),
         "Bluetooth: unavailable"
+    );
+}
+
+#[test]
+fn bluetooth_helpers_cover_sort_transport_actions_limitation_and_no_battery_note() {
+    use openotch_platform::bluetooth::{
+        BluetoothAudioStatus, BluetoothCommand, BluetoothDevice, BluetoothSecondLine,
+        BluetoothSnapshot, BluetoothTransport,
+    };
+
+    use super::model::{
+        BLUETOOTH_NO_BATTERY_NOTE, BarTray, BluetoothRowAction, bluetooth_audio_action_label,
+        bluetooth_audio_limitation_reason, bluetooth_battery_note, bluetooth_has_audio_device,
+        bluetooth_reports_battery, bluetooth_row_accessible_label, bluetooth_row_action,
+        bluetooth_transport_label, sort_bluetooth_devices,
+    };
+
+    let snapshot = BarTray::fixture_bluetooth();
+    let audio = snapshot.devices[0].clone();
+    let mouse = snapshot.devices[1].clone();
+    assert_eq!(
+        bluetooth_transport_label(BluetoothTransport::Classic),
+        "Classic"
+    );
+    assert_eq!(
+        bluetooth_transport_label(BluetoothTransport::LowEnergy),
+        "Bluetooth LE"
+    );
+    assert_eq!(
+        bluetooth_transport_label(BluetoothTransport::Dual),
+        "Classic + LE"
+    );
+    assert!(bluetooth_has_audio_device(&snapshot));
+    assert!(!bluetooth_has_audio_device(
+        &BarTray::fixture_bluetooth_empty()
+    ));
+    assert!(bluetooth_reports_battery(&snapshot));
+    assert_eq!(bluetooth_battery_note(&snapshot), None);
+    assert!(!bluetooth_audio_limitation_reason().is_empty());
+
+    // Supported backend: connected audio disconnects, paired audio connects.
+    let disconnect = bluetooth_row_action(&audio, true);
+    assert_eq!(
+        disconnect,
+        BluetoothRowAction::DisconnectAudio {
+            id: String::from("bt-rockerz-650-pro")
+        }
+    );
+    assert!(disconnect.is_actionable());
+    assert_eq!(
+        bluetooth_audio_action_label(&disconnect),
+        "Disconnect audio"
+    );
+    assert_eq!(
+        disconnect.command(),
+        Some(BluetoothCommand::DisconnectAudio {
+            id: String::from("bt-rockerz-650-pro")
+        })
+    );
+    assert_eq!(
+        bluetooth_row_accessible_label(&audio, true),
+        "Rockerz 650 Pro: audio/music, battery 20%, disconnect audio"
+    );
+
+    let mut paired_audio = BluetoothDevice {
+        connected: false,
+        audio_status: BluetoothAudioStatus::Disconnected,
+        second_line: BluetoothSecondLine::Paired,
+        battery_percent: None,
+        ..audio.clone()
+    };
+    let connect = bluetooth_row_action(&paired_audio, true);
+    assert_eq!(
+        connect,
+        BluetoothRowAction::ConnectAudio {
+            id: String::from("bt-rockerz-650-pro")
+        }
+    );
+    assert_eq!(bluetooth_audio_action_label(&connect), "Connect audio");
+    assert_eq!(
+        connect.command(),
+        Some(BluetoothCommand::ConnectAudio {
+            id: String::from("bt-rockerz-650-pro")
+        })
+    );
+
+    // Unsupported backend: audio rows never emit a device command and route to Settings.
+    let unsupported = bluetooth_row_action(&audio, false);
+    assert_eq!(unsupported, BluetoothRowAction::AudioUnsupported);
+    assert!(unsupported.is_actionable());
+    assert_eq!(unsupported.command(), None);
+    assert_eq!(
+        bluetooth_audio_action_label(&unsupported),
+        "Bluetooth settings"
+    );
+    assert_eq!(
+        bluetooth_row_accessible_label(&audio, false),
+        "Rockerz 650 Pro: audio/music, battery 20%, audio control unavailable, open Bluetooth settings"
+    );
+
+    // Pending audio windows show the second-line state and are honest info rows.
+    for (line, status) in [
+        (
+            BluetoothSecondLine::Connecting,
+            BluetoothAudioStatus::Connecting,
+        ),
+        (
+            BluetoothSecondLine::Disconnecting,
+            BluetoothAudioStatus::Disconnecting,
+        ),
+    ] {
+        paired_audio.second_line = line;
+        paired_audio.audio_status = status;
+        let pending = bluetooth_row_action(&paired_audio, true);
+        assert_eq!(pending, BluetoothRowAction::Info);
+        assert!(!pending.is_actionable());
+        assert_eq!(pending.command(), None);
+        assert_eq!(bluetooth_audio_action_label(&pending), "");
+    }
+
+    // Non-audio devices are never actionable, supported or not.
+    for supported in [true, false] {
+        let info = bluetooth_row_action(&mouse, supported);
+        assert_eq!(info, BluetoothRowAction::Info);
+        assert!(!info.is_actionable());
+        assert_eq!(
+            bluetooth_row_accessible_label(&mouse, supported),
+            "Travel Mouse: Paired"
+        );
+    }
+
+    // No connected device reported a percentage: honest battery note.
+    let paired_only = BluetoothSnapshot {
+        devices: vec![mouse.clone()],
+        ..snapshot.clone()
+    };
+    assert!(!bluetooth_reports_battery(&paired_only));
+    assert_eq!(
+        bluetooth_battery_note(&paired_only),
+        Some(BLUETOOTH_NO_BATTERY_NOTE)
+    );
+    assert_eq!(BLUETOOTH_NO_BATTERY_NOTE, "No battery reported");
+    let silent_connected = BluetoothSnapshot {
+        devices: vec![BluetoothDevice {
+            battery_percent: None,
+            ..audio.clone()
+        }],
+        ..snapshot.clone()
+    };
+    assert_eq!(
+        bluetooth_battery_note(&silent_connected),
+        Some("No battery reported")
+    );
+    assert_eq!(
+        bluetooth_battery_note(&BluetoothSnapshot::unavailable("Access denied")),
+        None
+    );
+
+    // Connected-first alphabetical sort matches the backend order.
+    let mut devices = vec![
+        BluetoothDevice {
+            id: String::from("bt-zeta"),
+            name: String::from("Zeta"),
+            connected: false,
+            ..mouse.clone()
+        },
+        BluetoothDevice {
+            id: String::from("bt-beta"),
+            name: String::from("beta"),
+            connected: true,
+            second_line: BluetoothSecondLine::Connected,
+            ..mouse.clone()
+        },
+        BluetoothDevice {
+            id: String::from("bt-alpha-le"),
+            name: String::from("Alpha"),
+            connected: false,
+            ..mouse.clone()
+        },
+        BluetoothDevice {
+            id: String::from("bt-alpha"),
+            name: String::from("Alpha"),
+            connected: true,
+            second_line: BluetoothSecondLine::Connected,
+            ..mouse.clone()
+        },
+    ];
+    sort_bluetooth_devices(&mut devices);
+    let order: Vec<_> = devices.iter().map(|device| device.id.as_str()).collect();
+    assert_eq!(order, vec!["bt-alpha", "bt-beta", "bt-alpha-le", "bt-zeta"]);
+
+    // First connected device plus "+N" when more than one is connected.
+    let mut tray = BarTray::fixture();
+    tray.bluetooth.devices.push(BluetoothDevice {
+        id: String::from("bt-work-buds"),
+        name: String::from("Work Buds"),
+        connected: true,
+        second_line: BluetoothSecondLine::Connected,
+        battery_percent: None,
+        ..mouse.clone()
+    });
+    assert_eq!(tray.bluetooth_tile_label(), "Bluetooth");
+    assert_eq!(tray.bluetooth_tile_detail(), "Rockerz 650 Pro +1");
+    assert_eq!(
+        tray.bluetooth_tile_accessible_label(),
+        "Bluetooth: Rockerz 650 Pro +1, connected"
     );
 }
 

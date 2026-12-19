@@ -355,7 +355,7 @@ impl BarWorkers {
                 snapshots,
                 Arc::clone(&surfaces),
                 |state: &mut bar::BarState, snapshot: BluetoothSnapshot| {
-                    state.tray.bluetooth = snapshot;
+                    let _ = state.apply_bluetooth_snapshot(snapshot);
                 },
             );
         }

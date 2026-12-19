@@ -2693,7 +2693,7 @@ mod tests {
             snapshot_rx,
             Arc::clone(&surfaces),
             |state: &mut bar::BarState, snapshot: BluetoothSnapshot| {
-                state.tray.bluetooth = snapshot;
+                let _ = state.apply_bluetooth_snapshot(snapshot);
             },
         );
         let snapshot = bar::BarTray::fixture_bluetooth();
@@ -2710,6 +2710,89 @@ mod tests {
             done_rx.try_recv().is_err(),
             "secondary surfaces keep the headless fixture"
         );
+    }
+
+    #[test]
+    fn bluetooth_panel_close_stops_watching_and_snapshot_applies() {
+        use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
+
+        let (shell_tx, _shell_rx) = mpsc::channel();
+        let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+        let workers = BarWorkers {
+            apps_tx: None,
+            catalog_tx: None,
+            icon_book: Default::default(),
+            recent_tx: None,
+            pins: None,
+            pin_values: Arc::new(Mutex::new(Vec::new())),
+            start_pins_tx: None,
+            start_pin_values: Arc::new(Mutex::new(Vec::new())),
+            shell_tx,
+            audio_tx: None,
+            radios_tx: None,
+            notifications_tx: None,
+            brightness_tx: None,
+            media_tx: None,
+            network_tx: None,
+            wifi_tx: None,
+            bluetooth_tx: Some(bluetooth_tx),
+            tray_overflow_tx: None,
+            power_tx: None,
+            focus_tx: None,
+            search_tx: None,
+            search_action_tx: None,
+            search_overlay_tx: None,
+            query_ids: None,
+            search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+            search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
+            clipboard_tx: None,
+        };
+        let primary = SurfaceSpec {
+            name: String::from("primary"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 540.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
+            follow_pointer: false,
+        };
+        let mut state = state_for(&primary, &workers, prefs());
+        state.quick_page = bar::QuickPage::Bluetooth;
+        state.bluetooth_watching = true;
+        state.bluetooth_focus = Some(bar::BluetoothFocus::Device(0));
+        assert!(bar::dismiss_transient(
+            &mut state,
+            bar::DismissReason::Action
+        ));
+        assert_eq!(
+            bluetooth_rx.try_recv(),
+            Ok(BluetoothCommand::SetWatching { active: false }),
+            "panel close stops the open-only Bluetooth watcher"
+        );
+        assert_eq!(state.quick_page, bar::QuickPage::Root);
+        assert!(!state.bluetooth_watching);
+        assert!(state.bluetooth_focus.is_none());
+
+        // Fanout snapshots go through apply_bluetooth_snapshot: identical
+        // snapshots report no change, and a snapshot that drops the focused
+        // device clears the stale focus (stale snapshot guard).
+        let fixture = bar::BarTray::fixture_bluetooth();
+        assert!(state.apply_bluetooth_snapshot(fixture.clone()));
+        assert_eq!(state.tray.bluetooth, fixture);
+        assert!(!state.apply_bluetooth_snapshot(fixture.clone()));
+        state.quick_page = bar::QuickPage::Bluetooth;
+        state.bluetooth_focus = Some(bar::BluetoothFocus::Device(0));
+        let mut reduced = fixture;
+        reduced.devices.remove(0);
+        assert!(state.apply_bluetooth_snapshot(reduced.clone()));
+        assert!(
+            state.bluetooth_focus.is_none(),
+            "stale device focus clears when the snapshot drops the row"
+        );
+        assert_eq!(state.tray.bluetooth, reduced);
+        let unavailable = BluetoothSnapshot::unavailable("Access denied by Windows");
+        assert!(state.apply_bluetooth_snapshot(unavailable.clone()));
+        assert_eq!(state.tray.bluetooth, unavailable);
     }
 
     #[test]

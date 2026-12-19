@@ -245,6 +245,12 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-control-bluetooth-unavailable", |state| {
                 islands_scene(state, IslandsScene::ControlBluetoothUnavailable, Theme::Ios)
             }),
+            ("taskbar-islands-control-bluetooth-radio-off", |state| {
+                islands_scene(state, IslandsScene::ControlBluetoothRadioOff, Theme::Ios)
+            }),
+            ("taskbar-islands-control-bluetooth-empty", |state| {
+                islands_scene(state, IslandsScene::ControlBluetoothEmpty, Theme::Ios)
+            }),
             ("taskbar-islands-notifications", |state| {
                 islands_scene(state, IslandsScene::Notifications, Theme::Ios)
             }),
@@ -605,6 +611,8 @@ enum IslandsScene {
     ControlWifiEmpty,
     ControlBluetooth,
     ControlBluetoothUnavailable,
+    ControlBluetoothRadioOff,
+    ControlBluetoothEmpty,
     Notifications,
     NotificationsMany,
     NotificationsEmpty,
@@ -873,6 +881,20 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
             state.bluetooth_focus = None;
             state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
         }
+        IslandsScene::ControlBluetoothRadioOff => {
+            state.tray.radios.bluetooth = Some(false);
+            state.tray.bluetooth = BarTray::fixture_bluetooth();
+            state.quick_page = QuickPage::Bluetooth;
+            state.bluetooth_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
+        IslandsScene::ControlBluetoothEmpty => {
+            state.tray.radios.bluetooth = Some(true);
+            state.tray.bluetooth = BarTray::fixture_bluetooth_empty();
+            state.quick_page = QuickPage::Bluetooth;
+            state.bluetooth_focus = None;
+            state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
+        }
         IslandsScene::Notifications => {
             if matches!(theme, Theme::Ios | Theme::Haze | Theme::Material) {
                 state.tray.notifications_tx = Some(notifications_sender());
@@ -995,6 +1017,7 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.wifi_connecting = None;
     state.wifi_watching = false;
     state.bluetooth_focus = None;
+    state.bluetooth_watching = false;
     state.tray_overflow = TrayOverflowUi::default();
     state.search = crate::search::SearchUiState::default();
     state.start_pins.clear();
@@ -1395,8 +1418,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            102,
-            "the island spec adds search/uninstall states, optimistic radio and Wi-Fi parity states"
+            104,
+            "the island spec adds search/uninstall states, optimistic radio and Wi-Fi/Bluetooth parity states"
         );
     }
 
@@ -1764,6 +1787,18 @@ mod tests {
             bluetooth_denied.flyout,
             FlyoutState::QuickSettings { .. }
         ));
+        let bluetooth_off = build("taskbar-islands-control-bluetooth-radio-off");
+        assert_eq!(bluetooth_off.quick_page, QuickPage::Bluetooth);
+        assert_eq!(bluetooth_off.tray.radios.bluetooth, Some(false));
+        assert_eq!(bluetooth_off.tray.bluetooth, BarTray::fixture_bluetooth());
+        let bluetooth_empty = build("taskbar-islands-control-bluetooth-empty");
+        assert_eq!(bluetooth_empty.quick_page, QuickPage::Bluetooth);
+        assert_eq!(bluetooth_empty.tray.radios.bluetooth, Some(true));
+        assert_eq!(
+            bluetooth_empty.tray.bluetooth,
+            BarTray::fixture_bluetooth_empty()
+        );
+        assert!(bluetooth_empty.tray.bluetooth.devices.is_empty());
         for name in [
             "taskbar-islands-control",
             "taskbar-islands-control-media",
@@ -1779,6 +1814,8 @@ mod tests {
             "taskbar-islands-control-wifi-empty",
             "taskbar-islands-control-bluetooth",
             "taskbar-islands-control-bluetooth-unavailable",
+            "taskbar-islands-control-bluetooth-radio-off",
+            "taskbar-islands-control-bluetooth-empty",
         ] {
             assert!(is_island_scene(name), "{name} routes to the island spec");
         }

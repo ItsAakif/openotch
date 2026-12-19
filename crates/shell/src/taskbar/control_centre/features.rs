@@ -15,7 +15,7 @@ use openotch_ui::icons;
 use openotch_ui::rune::{Icon, Tx};
 
 use super::super::islands::request_radio;
-use super::super::model::{BLUETOOTH_TILE_MAX_CHARS, WIFI_TILE_MAX_CHARS, truncate_wifi_label};
+use super::super::model::{WIFI_TILE_MAX_CHARS, truncate_wifi_label};
 use super::super::view::request_shell;
 use super::super::{BarState, QuickPage, ShellAction};
 
@@ -408,24 +408,15 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
             let available = state.tray.bluetooth_available();
             let (title, detail) = match pending {
                 Some(pending) => {
-                    let detail = if pending.target.on { "On" } else { "Off" };
-                    let title = if pending.target.on {
-                        match state
+                    let detail = if pending.target.on {
+                        state
                             .tray
-                            .bluetooth
-                            .devices
-                            .iter()
-                            .find(|device| device.connected)
-                        {
-                            Some(device) if !device.name.trim().is_empty() => {
-                                truncate_wifi_label(device.name.trim(), BLUETOOTH_TILE_MAX_CHARS)
-                            }
-                            _ => String::from("Bluetooth"),
-                        }
+                            .bluetooth_connected_subtitle()
+                            .unwrap_or_else(|| String::from("On"))
                     } else {
-                        String::from("Bluetooth")
+                        String::from("Off")
                     };
-                    (title, String::from(detail))
+                    (state.tray.bluetooth_tile_label(), detail)
                 }
                 None => (
                     state.tray.bluetooth_tile_label(),
@@ -433,10 +424,11 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
                 ),
             };
             let detail_lower = detail.to_ascii_lowercase();
-            let accessible = if title == "Bluetooth" {
+            let state_word = matches!(detail.as_str(), "On" | "Off" | "Unavailable");
+            let accessible = if state_word {
                 format!("Bluetooth: {detail_lower}")
             } else {
-                format!("Bluetooth: {title}, {detail_lower}")
+                format!("Bluetooth: {detail}, connected")
             };
             let snapshot = state.tray.radios.bluetooth;
             let radio_on = optimistic_radio(state, RadioKind::Bluetooth, snapshot);

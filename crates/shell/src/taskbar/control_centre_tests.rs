@@ -282,8 +282,8 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
     short.tray.bluetooth = super::model::BarTray::fixture_bluetooth();
     let bluetooth_two = super::control_centre::panel_height(&short, &ios, ios_room());
     assert_eq!(
-        bluetooth_two, 346.0,
-        "two 30 DIP rows, footer and the 2x3 grid"
+        bluetooth_two, 382.0,
+        "two 30 DIP rows, limitation notice, footer and the 2x3 grid"
     );
     let tiny = PanelRoom {
         width: 380.0,
@@ -393,23 +393,37 @@ fn wifi_and_bluetooth_tiles_expand_switch_collapse_and_esc_layers() {
         "the inline card footer stays inside the panel"
     );
 
-    // Another detail tile switches the inline card and stops the Wi-Fi watch.
+    // Another detail tile switches the inline card, stops the Wi-Fi watch and
+    // starts the Bluetooth open-only watcher with one refresh.
     press(&mut rt, "control-bluetooth");
     settle(&mut rt);
     assert_eq!(rt.state.quick_page, QuickPage::Bluetooth);
+    assert!(rt.state.bluetooth_watching);
+    assert!(!rt.state.wifi_watching);
     assert_eq!(
         wifi_rx.try_recv(),
         Ok(WifiCommand::SetWatching { active: false })
     );
+    assert_eq!(
+        bluetooth_rx.try_recv(),
+        Ok(BluetoothCommand::SetWatching { active: true })
+    );
     assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(bluetooth_rx.try_recv().is_err());
     assert!(rt.find("bluetooth-detail").is_some());
     assert!(rt.find("wifi-detail").is_none());
     assert!(rt.find("control-wifi").is_some(), "tiles stay visible");
 
-    // Pressing the active tile body (or its chevron area) collapses it.
+    // Pressing the active tile body (or its chevron area) collapses it and
+    // stops the Bluetooth watcher.
     press(&mut rt, "control-bluetooth");
     settle(&mut rt);
     assert_eq!(rt.state.quick_page, QuickPage::Root);
+    assert!(!rt.state.bluetooth_watching);
+    assert_eq!(
+        bluetooth_rx.try_recv(),
+        Ok(BluetoothCommand::SetWatching { active: false })
+    );
     assert!(rt.find("bluetooth-detail").is_none());
     assert!(rt.find("control-root-content").is_some());
     assert!(
@@ -759,12 +773,9 @@ fn bluetooth_detail_focus_keys_activate_footer_and_wrap() {
         rt.state.bluetooth_focus,
         Some(super::BluetoothFocus::Device(0))
     );
-    send_key(&mut rt, Key::Down);
-    assert_eq!(
-        rt.state.bluetooth_focus,
-        Some(super::BluetoothFocus::Device(1))
-    );
-    assert!(element(&rt, "bluetooth-device-1").border_color.is_some());
+    assert!(element(&rt, "bluetooth-device-0").border_color.is_some());
+    // Travel Mouse is a non-audio info row; the cursor skips it.
+    assert!(!element(&rt, "bluetooth-device-1").focusable);
     send_key(&mut rt, Key::Down);
     assert_eq!(
         rt.state.bluetooth_focus,
@@ -773,6 +784,10 @@ fn bluetooth_detail_focus_keys_activate_footer_and_wrap() {
     send_key(&mut rt, Key::Text(String::from(" ")));
     assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
     send_key(&mut rt, Key::Down);
+    assert_eq!(
+        rt.state.bluetooth_focus,
+        Some(super::BluetoothFocus::Settings)
+    );
     send_key(&mut rt, Key::Enter);
     assert_eq!(shell_rx.try_recv(), Ok(ShellAction::BluetoothSettings));
     assert!(!rt.state.flyout.is_open());
@@ -988,8 +1003,8 @@ fn radio_icon_toggle_is_optimistic_confirms_and_rolls_back_after_deadline() {
     );
     assert_eq!(
         element(&rt, "control-bluetooth").label.as_deref(),
-        Some("Bluetooth: Rockerz 650 Pro, on"),
-        "optimistic on keeps the connected heading and paints On"
+        Some("Bluetooth: Rockerz 650 Pro, connected"),
+        "optimistic on keeps the connected subtitle"
     );
     let deadline = rt
         .state
@@ -1443,7 +1458,9 @@ fn bluetooth_rows_report_battery_only_when_present_and_long_lists_scroll() {
     let rt = open_control(state);
     assert_eq!(
         element(&rt, "bluetooth-device-0").label.as_deref(),
-        Some("Rockerz 650 Pro: Connected, battery 20%")
+        Some(
+            "Rockerz 650 Pro: audio/music, battery 20%, audio control unavailable, open Bluetooth settings"
+        )
     );
     assert_eq!(
         element(&rt, "bluetooth-device-1").label.as_deref(),

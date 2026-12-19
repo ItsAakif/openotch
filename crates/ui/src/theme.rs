@@ -1079,6 +1079,8 @@ pub struct DevicePageTokens {
     pub row_title_text: TextStyle,
     /// Network row detail type.
     pub row_detail_text: TextStyle,
+    /// Dense row meta type for the second-line state and battery figure.
+    pub row_meta_text: TextStyle,
     /// Gap between network rows in the scroll list.
     pub list_gap: f32,
     /// Connected card height.
@@ -1155,6 +1157,7 @@ impl DevicePageTokens {
             status_glyph: tokens::DEVICE_STATUS_GLYPH,
             row_title_text: tokens::BAR_PANEL_TITLE_TEXT,
             row_detail_text: tokens::BAR_PANEL_META_TEXT,
+            row_meta_text: tokens::BAR_PANEL_META_TEXT,
             list_gap: tokens::DEVICE_LIST_GAP,
             card: tokens::DEVICE_CARD_H,
             card_radius: tokens::BAR_QS_TILE_RADIUS,
@@ -1203,6 +1206,7 @@ impl DevicePageTokens {
             status_glyph: tokens::M3E_QS_TILE_ICON,
             row_title_text: tokens::M3E_LABEL_LARGE,
             row_detail_text: tokens::M3E_LABEL_MEDIUM,
+            row_meta_text: tokens::M3E_LABEL_SMALL,
             list_gap: tokens::M3E_ROW_GAP,
             card: tokens::DEVICE_CARD_H,
             card_radius: tokens::M3E_SHAPE_MD,
@@ -1255,6 +1259,7 @@ impl DevicePageTokens {
             status_glyph: tokens::DEVICE_STATUS_GLYPH,
             row_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
             row_detail_text: tokens::NOTHING_LABEL_TEXT,
+            row_meta_text: tokens::NOTHING_LABEL_TEXT,
             list_gap: tokens::DEVICE_LIST_GAP,
             card: tokens::DEVICE_CARD_H,
             card_radius: tokens::NOTHING_ROW_RADIUS,
@@ -1303,6 +1308,7 @@ impl DevicePageTokens {
             status_glyph: tokens::DEVICE_STATUS_GLYPH,
             row_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
             row_detail_text: tokens::HAZE_CAPTION_TEXT,
+            row_meta_text: tokens::HAZE_CAPTION_TEXT,
             list_gap: tokens::DEVICE_LIST_GAP,
             card: tokens::DEVICE_CARD_H,
             card_radius: tokens::HAZE_PANEL_QS_TILE_RADIUS,
@@ -6627,6 +6633,7 @@ mod tests {
         assert_eq!(ios.card_fill, tokens::BAR_GLASS_RAISED);
         assert_eq!(ios.card_radius, tokens::BAR_QS_TILE_RADIUS);
         assert_eq!(ios.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
+        assert_eq!(ios.row_meta_text, tokens::BAR_PANEL_META_TEXT);
         assert_eq!(ios.button_h, tokens::DEVICE_BUTTON_H);
         assert_eq!(ios.button_radius, tokens::DEVICE_BUTTON_H / 2.0);
         assert_eq!(ios.button_fill, tokens::PILL_BONE);
@@ -6644,6 +6651,7 @@ mod tests {
         assert_eq!(material.back, tokens::M3E_BACK_TARGET);
         assert_eq!(material.card_fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
         assert_eq!(material.card_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(material.row_meta_text, tokens::M3E_LABEL_SMALL);
         assert_eq!(material.button_fill, tokens::MATERIAL_PRIMARY);
         assert_eq!(material.button_ink, tokens::MATERIAL_ON_PRIMARY);
         assert_eq!(material.toggle_on_fill, tokens::MATERIAL_PRIMARY);
@@ -6655,6 +6663,7 @@ mod tests {
         assert_eq!(nothing.back, tokens::DEVICE_TARGET);
         assert_eq!(nothing.card_fill, tokens::NOTHING_RAISED);
         assert_eq!(nothing.row_radius, tokens::NOTHING_ROW_RADIUS);
+        assert_eq!(nothing.row_meta_text, tokens::NOTHING_LABEL_TEXT);
         assert_eq!(nothing.button_fill, tokens::NOTHING_TEXT);
         assert_eq!(nothing.button_ink, tokens::NOTHING_BODY);
         assert_eq!(nothing.active_ink, tokens::NOTHING_ACCENT);
@@ -6664,6 +6673,7 @@ mod tests {
         assert_eq!(haze.row, 48.0);
         assert_eq!(haze.card_fill, tokens::HAZE_RAISED);
         assert_eq!(haze.card_radius, tokens::HAZE_PANEL_QS_TILE_RADIUS);
+        assert_eq!(haze.row_meta_text, tokens::HAZE_CAPTION_TEXT);
         assert_eq!(haze.button_fill, tokens::HAZE_TEAL);
         assert_eq!(haze.button_ink, tokens::TEXT_PRIMARY);
         assert_eq!(haze.active_ink, tokens::HAZE_ACCENT);

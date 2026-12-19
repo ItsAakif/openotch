@@ -3768,6 +3768,8 @@ pub const M3E_CENTRE_FIXED_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
 pub const M3E_LABEL_LARGE: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0).tracking(0.1);
 /// M3E label-medium: 12 / 16, 0.5 tracking, medium.
 pub const M3E_LABEL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).tracking(0.5);
+/// Material 3 label-small type for dense row meta lines (11 sp, 500, 0.5 tracking).
+pub const M3E_LABEL_SMALL: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0).tracking(0.5);
 /// M3E label-medium with zero tracking for a 76 pt Start grid label.
 pub const M3E_GRID_LABEL: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 /// M3E title-medium: 16 / 24, 0.15 tracking, medium.

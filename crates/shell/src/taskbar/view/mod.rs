@@ -933,6 +933,9 @@ pub(super) fn request_shell(state: &mut BarState, action: ShellAction) {
     {
         super::control_centre::stop_wifi_watch(state);
     }
+    if state.quick_page == super::QuickPage::Bluetooth || state.bluetooth_watching {
+        super::control_centre::stop_bluetooth_watch(state);
+    }
     state.wifi_connecting = None;
     state.quick_page = super::QuickPage::Root;
     state.wifi_focus = None;

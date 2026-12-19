@@ -32,9 +32,13 @@ mod fixtures;
 mod wifi;
 
 pub use bluetooth::{
-    BLUETOOTH_DEVICE_MAX_CHARS, BLUETOOTH_TILE_MAX_CHARS, bluetooth_battery_label,
+    BLUETOOTH_AUDIO_LIMITATION, BLUETOOTH_DEVICE_MAX_CHARS, BLUETOOTH_NO_BATTERY_NOTE,
+    BLUETOOTH_TILE_MAX_CHARS, BluetoothRowAction, bluetooth_audio_action_label,
+    bluetooth_audio_limitation_reason, bluetooth_battery_label, bluetooth_battery_note,
     bluetooth_device_accessible_label, bluetooth_device_battery_label, bluetooth_device_label,
-    bluetooth_device_state_label,
+    bluetooth_device_state_label, bluetooth_has_audio_device, bluetooth_reports_battery,
+    bluetooth_row_accessible_label, bluetooth_row_action, bluetooth_transport_label,
+    sort_bluetooth_devices,
 };
 pub use wifi::{
     WIFI_NETWORK_MAX_CHARS, WIFI_TILE_MAX_CHARS, WifiRowAction, sort_wifi_networks,

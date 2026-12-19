@@ -68,6 +68,9 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     {
         super::control_centre::stop_wifi_watch(state);
     }
+    if state.bluetooth_watching || state.quick_page == super::QuickPage::Bluetooth {
+        super::control_centre::stop_bluetooth_watch(state);
+    }
     state.wifi_connecting = None;
     state.quick_page = super::QuickPage::Root;
     state.wifi_focus = None;

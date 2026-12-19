@@ -60,6 +60,11 @@ pub fn dismiss_transient(state: &mut BarState, reason: DismissReason) -> bool {
         super::control_centre::stop_wifi_watch(state);
         changed |= had_wifi_detail;
     }
+    let had_bluetooth_watch = state.bluetooth_watching;
+    if state.quick_page == QuickPage::Bluetooth || had_bluetooth_watch {
+        super::control_centre::stop_bluetooth_watch(state);
+        changed |= had_bluetooth_watch;
+    }
     if state.quick_page != QuickPage::Root {
         state.quick_page = QuickPage::Root;
         changed = true;

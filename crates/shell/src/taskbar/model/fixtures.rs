@@ -432,13 +432,17 @@ impl BarTray {
         WifiSnapshot::unavailable(reason)
     }
 
-    /// The deterministic Bluetooth fixture: one connected device with battery
-    /// and one paired device without a reported battery.
+    /// The deterministic Bluetooth fixture: one merged connected audio device
+    /// with battery and one paired non-audio device without a reported battery.
     ///
-    /// Synthetic names only. Rockerz 650 Pro is connected at 20% so the row
-    /// proves the reported percentage, and Travel Mouse is paired with
-    /// `None` so the same page proves no percentage is invented when Windows
-    /// reports none. Two rows keep the page inside the 472 pt room at 100%.
+    /// Synthetic names only. Rockerz 650 Pro is a classic+LE merged music
+    /// device connected at 20% with its audio-link second line so the row
+    /// proves the reported percentage and the audio detail; Travel Mouse is a
+    /// paired LE mouse with `None` so the same page proves no percentage is
+    /// invented when Windows reports none. The audio action is honestly
+    /// unsupported by the current backend, so the card shows the limitation
+    /// copy plus the Bluetooth settings link. Two rows keep the page inside
+    /// the 472 pt room at 100%.
     #[must_use]
     pub fn fixture_bluetooth() -> BluetoothSnapshot {
         BluetoothSnapshot {
@@ -450,10 +454,10 @@ impl BarTray {
                     name: String::from("Rockerz 650 Pro"),
                     connected: true,
                     paired: true,
-                    transport: BluetoothTransport::Classic,
-                    audio_role: BluetoothAudioRole::NotAudio,
-                    audio_status: BluetoothAudioStatus::NotAudio,
-                    second_line: BluetoothSecondLine::Connected,
+                    transport: BluetoothTransport::Dual,
+                    audio_role: BluetoothAudioRole::Music,
+                    audio_status: BluetoothAudioStatus::Connected,
+                    second_line: BluetoothSecondLine::ConnectedAudio(String::from("audio/music")),
                     battery_percent: Some(20),
                 },
                 BluetoothDevice {

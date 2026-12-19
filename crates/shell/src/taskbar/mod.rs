@@ -259,6 +259,8 @@ pub struct BarState {
     pub wifi_watching: bool,
     /// The keyboard cursor inside the Bluetooth inline detail card, if moved into it.
     pub bluetooth_focus: Option<BluetoothFocus>,
+    /// Whether the Bluetooth detail card asked the worker to watch devices.
+    pub bluetooth_watching: bool,
     /// Whether motion is instant.
     pub reduce_motion: bool,
     /// The persisted acrylic opt-in; the view only uses it when DWM supports it.
@@ -412,6 +414,7 @@ impl Default for BarState {
             wifi_connecting: None,
             wifi_watching: false,
             bluetooth_focus: None,
+            bluetooth_watching: false,
             reduce_motion: false,
             acrylic: false,
             apps: BarApps::default(),
@@ -541,6 +544,18 @@ impl BarState {
     /// the masked editor. Returns whether visible state changed.
     pub fn apply_wifi_snapshot(&mut self, snapshot: openotch_platform::wifi::WifiSnapshot) -> bool {
         control_centre::wifi_snapshot(self, snapshot)
+    }
+
+    /// Apply one Bluetooth worker snapshot through the card's stale-focus guard.
+    ///
+    /// A focused device row that disappeared or became inert is cleared, and an
+    /// identical snapshot reports no visible change. Returns whether visible
+    /// state changed.
+    pub fn apply_bluetooth_snapshot(
+        &mut self,
+        snapshot: openotch_platform::bluetooth::BluetoothSnapshot,
+    ) -> bool {
+        control_centre::bluetooth_snapshot(self, snapshot)
     }
 
     /// Apply one pure search event and execute its typed effects.
@@ -1195,9 +1210,13 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         if state.quick_page == QuickPage::Wifi || state.wifi_watching || state.wifi_password.open {
             control_centre::stop_wifi_watch(state);
         }
+        if state.quick_page == QuickPage::Bluetooth || state.bluetooth_watching {
+            control_centre::stop_bluetooth_watch(state);
+        }
         state.quick_page = QuickPage::Root;
         state.wifi_focus = None;
         state.wifi_connecting = None;
+        state.bluetooth_focus = None;
         state.icon_cache.clear();
         state.flyout.close();
         state.close_power_menu();
