@@ -1,6 +1,6 @@
 //! Pure tests for preview state, timings, layout and zero-idle polling.
 
-use openotch_platform::preview::{PreviewRect, PreviewSkin};
+use openotch_platform::preview::{PreviewRect, PreviewSkin, PreviewWindow};
 use openotch_platform::taskbar::AppId;
 use openotch_ui::rune::Tx;
 use openotch_ui::theme::PreviewTokens;
@@ -606,16 +606,32 @@ fn bar_state_dispatches_query_show_hide_and_resets_on_hidden() {
         rx.try_recv(),
         Ok(openotch_platform::preview::PreviewCommand::QueryWindows { app: a.clone() })
     );
+    let window = PreviewWindow::fixture(a.clone(), 7, "Notes");
     assert!(apply_preview_event(
         &mut state,
         PreviewEvent::Windows {
             app: a.clone(),
-            windows: Vec::new(),
-            overflow: 0
+            windows: vec![window.clone()],
+            overflow: 0,
         },
         90
     ));
     assert!(state.preview_state.is_visible());
+    let shown = rx.try_recv().expect("Show command sent");
+    match shown {
+        openotch_platform::preview::PreviewCommand::Show(spec) => {
+            assert_eq!(
+                spec.cards.len(),
+                1,
+                "non-empty fixture cards reach the host"
+            );
+            assert_eq!(spec.cards[0].window, window.id);
+            assert!(spec.cards[0].hole.width_dip() > 0.0);
+            assert!(spec.cards[0].hole.height_dip() > 0.0);
+            assert!(spec.cards[0].card.height_dip() > spec.cards[0].hole.height_dip());
+        }
+        other => panic!("expected Show spec, got {other:?}"),
+    }
 
     // Hiding the bar clears the preview and sends Hide without arming a wake.
     assert!(clear_preview(&mut state));

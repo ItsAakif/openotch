@@ -17,9 +17,10 @@ use openotch_ui::{icons_ios, tokens};
 
 use super::super::BarState;
 use super::super::geometry::{
-    DockMetrics, DockSlot, dock_bounce_offset, dock_edge, dock_hit_test, dock_overflow_margin,
-    dock_span,
+    DockMetrics, DockSlot, Rect, dock_bounce_offset, dock_edge, dock_hit_test,
+    dock_overflow_margin, dock_span,
 };
+use super::super::preview;
 use super::{activate, app_label, entry, ordered, roster_note, tray_row};
 
 /// The measured dock metrics for the selected size.
@@ -145,11 +146,27 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     }
 
     let hovered = warp.and_then(|center| dock_hit_test(center, &metrics, &slots));
+    let hover_slots = slots.clone();
+    let hover_metrics = metrics;
     let press_slots = slots;
     let press_metrics = metrics;
     let side_pad = metrics.side_pad;
     let rest_floor = if order.is_empty() { total } else { rest } + side_pad * 2.0;
     let dock_width = rest_floor + margin * 2.0;
+    let bar_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        tokens::BAR_WIDTH
+    };
+    let body_top = (state.bar_height - state.edge_inset - tokens::BAR_MAX_HEIGHT).max(0.0);
+    let tray_extra = if state.taskbar_tray && state.is_primary {
+        tokens::BAR_DOCK_TRAY_GAP + super::tray_width(bar)
+    } else {
+        0.0
+    };
+    let dock_x = ((bar_width - (dock_width + tray_extra)) * 0.5).max(0.0);
+    let preview_strip_y = strip_y;
+    let preview_peak = metrics.peak;
     let hit_strip = el()
         .absolute(0.0, strip_y)
         .w(dock_width)
@@ -159,13 +176,37 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
         .role("toolbar")
         .label_static("Dock")
         .focusable(true)
-        .on_pointer_move_local(|s: &mut BarState, pointer, tx| {
+        .on_pointer_move_local(move |s: &mut BarState, pointer, tx| {
             s.pointer_x = Some(pointer.x);
+            let center = pointer.x - base - side_pad;
+            let now = preview::now_ms(tx.clock());
+            let hit = dock_hit_test(center, &hover_metrics, &hover_slots);
+            let target = hit.and_then(|app_id| {
+                let app = s.apps.snapshot.apps.iter().find(|app| app.id == app_id)?;
+                let slot = hover_slots
+                    .iter()
+                    .find(|slot| slot.app.as_ref() == Some(&app_id))?;
+                let rect = dock_target_rect(
+                    dock_x,
+                    body_top,
+                    preview_strip_y,
+                    base + side_pad,
+                    slot,
+                    preview_peak,
+                );
+                Some((app.id.clone(), app.running, rect))
+            });
+            if let Some((app, running, rect)) = target {
+                let _ = preview::hover_app(s, &app, rect, running, now);
+            } else {
+                let _ = preview::leave_all(s, now);
+            }
             tx.animated();
         })
-        .on_hover_change(|s: &mut BarState, inside, tx| {
+        .on_hover_change(move |s: &mut BarState, inside, tx| {
             if !inside {
                 s.pointer_x = None;
+                let _ = preview::leave_all(s, preview::now_ms(tx.clock()));
                 tx.animated();
             }
         })
@@ -181,8 +222,10 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
             let Some(app) = s.apps.snapshot.apps.iter().find(|app| app.id == app_id) else {
                 return;
             };
+            let app_id = app.id.clone();
             let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
-            activate(s, app.id.clone(), hwnd);
+            let _ = preview::click_app(s);
+            activate(s, app_id, hwnd);
         });
 
     let floor_width = total + side_pad * 2.0;
@@ -217,6 +260,29 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
         group = group.child(tray_plate(state, bar, &metrics, native_material));
     }
     group
+}
+
+/// Resolve one dock hit slot into its display-local app target rectangle.
+///
+/// `slot.left` and `slot.right` are content-space strip coordinates including
+/// the magnification warp; `content_offset` adds the magnified margin and side
+/// padding. The target's top is the dock hit strip's top, so the preview
+/// anchors above the hovered app artwork.
+#[must_use]
+pub(crate) fn dock_target_rect(
+    dock_x: f32,
+    body_top: f32,
+    strip_y: f32,
+    content_offset: f32,
+    slot: &DockSlot<AppId>,
+    peak: f32,
+) -> Rect {
+    Rect::new(
+        dock_x + content_offset + slot.left,
+        body_top + strip_y,
+        (slot.right - slot.left).max(0.0),
+        peak,
+    )
 }
 
 /// The resting tray-chevron rectangle beside the dock, in display points.

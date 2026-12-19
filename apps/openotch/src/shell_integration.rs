@@ -128,9 +128,16 @@ pub fn install(
     // process instead of dropping it when `install` returns.
     let tray_slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
 
-    install_tray(&overlay, &app, settings, taskbar, &visibility, &tray_slot);
+    install_tray(
+        &overlay,
+        &app,
+        settings,
+        taskbar.clone(),
+        &visibility,
+        &tray_slot,
+    );
     install_shortcut(&overlay, &app, &visibility, &tray_slot, has_settings);
-    install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings);
+    install_fullscreen_watcher(&overlay, &visibility, &tray_slot, has_settings, taskbar);
     install_clipboard_watcher(&overlay, clipboard_count);
 }
 
@@ -299,6 +306,7 @@ fn install_fullscreen_watcher(
     visibility: &Arc<Visibility>,
     tray_slot: &Arc<Mutex<Option<Tray>>>,
     has_settings: bool,
+    taskbar: Option<Arc<dyn TaskbarWriter>>,
 ) {
     let (tx, rx) = mpsc::channel();
     if let Err(error) = foreground::watch(tx) {
@@ -313,6 +321,9 @@ fn install_fullscreen_watcher(
         .spawn(move || {
             for fullscreen in rx {
                 visibility.set_fullscreen(fullscreen);
+                if let Some(taskbar) = &taskbar {
+                    taskbar.set_fullscreen(fullscreen);
+                }
                 apply(&overlay, &visibility);
                 // The tray keeps representing the user's intent, so a
                 // fullscreen hide never flips the menu label.

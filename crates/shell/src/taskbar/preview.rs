@@ -6,13 +6,16 @@
 //! No live window, host thread or Win32 call is created in this module.
 
 mod helpers;
+mod hover;
 mod layout;
 mod model;
 mod pending;
 mod poll;
+mod present;
 mod shown;
 mod step;
 
+pub use hover::{bar_hover_change, click_app, hover_app, leave_all, leave_app, now_ms};
 pub use layout::{
     EMPTY_COPY, LOADING_COPY, MAX_VISIBLE_CARDS, PreviewCardLayout, PreviewLayout, PreviewSlotKind,
     PreviewStatus, UNAVAILABLE_COPY, layout_preview, layout_preview_aspects, overflow_copy,
@@ -25,7 +28,11 @@ pub use model::{
     ShownPreview,
 };
 pub use poll::{
-    PreviewOverlayController, apply_effects, apply_preview_event, apply_settings, clear_preview,
-    poll_preview,
+    MAX_PREVIEW_INBOX, PreviewOverlayController, apply_effects, apply_preview_event,
+    apply_settings, clear_preview, poll_preview, push_preview_event,
+};
+pub use present::{
+    PreviewHoverTarget, PreviewPresentation, anchor_for, display_bounds, presentation_for,
+    preview_fill,
 };
 pub use step::step;

@@ -53,6 +53,16 @@ const POLL_BATCH: usize = 32;
 pub struct PreviewWindowId(i64);
 
 impl PreviewWindowId {
+    /// Mint a deterministic opaque id for tests, scenes and fake hosts.
+    ///
+    /// This is a data-only fixture helper: it makes no OS call and the id never
+    /// names a real window handle. Production ids are minted by the preview host
+    /// from enumerated windows and stay opaque to the shell.
+    #[must_use]
+    pub const fn fixture(index: i64) -> Self {
+        Self(index)
+    }
+
     /// Wrap one raw source handle inside the platform crate only.
     pub(crate) const fn from_raw(raw: i64) -> Self {
         Self(raw)
@@ -86,6 +96,24 @@ pub struct PreviewWindow {
     pub minimized: bool,
     /// Whether the card should show a DWM thumbnail or the icon fallback.
     pub fallback: PreviewFallback,
+}
+
+impl PreviewWindow {
+    /// Build a deterministic non-live card window for tests, scenes and fakes.
+    ///
+    /// No OS call is made: the id is fixture-minted and the fallback is
+    /// [`PreviewFallback::Thumbnail`]. Never pass a fixture window to the real
+    /// host as a live action target.
+    #[must_use]
+    pub fn fixture(app: AppId, index: i64, title: &str) -> Self {
+        Self {
+            id: PreviewWindowId::fixture(index),
+            app,
+            title: String::from(title),
+            minimized: false,
+            fallback: PreviewFallback::Thumbnail,
+        }
+    }
 }
 
 /// The overlay chrome skin applied to preview cards by the shell.
@@ -432,6 +460,21 @@ impl PreviewHost for LivePreviewHost {
 ///
 /// Returns [`PreviewHostError::Spawn`] when the worker thread cannot start.
 pub fn spawn() -> Result<LivePreviewHost, PreviewHostError> {
+    let (command_tx, event_rx) = spawn_channels()?;
+    Ok(LivePreviewHost::from_channels(command_tx, event_rx))
+}
+
+/// Spawn the live preview worker and return its bounded command and event channels.
+///
+/// The application keeps the command sender on its bar surfaces and drains the
+/// event receiver on a dedicated bridge thread that forwards events into the
+/// preview state; both queues stay bounded. Live only: tests never call this.
+///
+/// # Errors
+///
+/// Returns [`PreviewHostError::Spawn`] when the worker thread cannot start.
+pub fn spawn_channels()
+-> Result<(SyncSender<PreviewCommand>, Receiver<PreviewEvent>), PreviewHostError> {
     let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_QUEUE);
     let (event_tx, event_rx) = mpsc::sync_channel(EVENT_QUEUE);
     std::thread::Builder::new()
@@ -440,5 +483,5 @@ pub fn spawn() -> Result<LivePreviewHost, PreviewHostError> {
         .map_err(|error| {
             PreviewHostError::Spawn(format!("the preview host thread could not start: {error}"))
         })?;
-    Ok(LivePreviewHost::from_channels(command_tx, event_rx))
+    Ok((command_tx, event_rx))
 }

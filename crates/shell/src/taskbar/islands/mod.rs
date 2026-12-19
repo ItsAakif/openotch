@@ -33,6 +33,7 @@ use super::model::{DockDrag, MenuState};
 pub(super) use super::panels::open_panel;
 use super::panels::{PanelAlign, PanelHost};
 use super::panels::{context_menu, jump_menu, preview};
+use super::preview as hover_preview;
 use super::state::Event;
 use super::state::step as visibility_step;
 use super::view::{activate, entry};
@@ -51,12 +52,8 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .key("island-root")
         .on_key_preview(super::input::key_preview)
         .on_hover_change(|s: &mut BarState, inside, tx| {
-            let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
-            if effects.changed {
-                s.visibility = next;
-                if !s.reduce_motion {
-                    tx.animated();
-                }
+            if hover_preview::bar_hover_change(s, inside) && !s.reduce_motion {
+                tx.animated();
             }
         });
     let display = display_rect(state);
@@ -739,6 +736,42 @@ fn search_field_left(island: Rect, plate: IslandPlate) -> f32 {
     island.x + offset
 }
 
+/// The display-local hover target rectangle for one visible island app slot.
+///
+/// The centre x follows the slot's resting position in the middle strip and
+/// the top edge is the plate top (or the iOS magnify label top when the preview
+/// carries a caret), so the pure layout anchors the popup above the hovered app
+/// target and clamps it to the display.
+#[must_use]
+pub fn preview_target_rect(
+    state: &BarState,
+    middle: Rect,
+    index: usize,
+    visible_len: usize,
+) -> Option<Rect> {
+    let island = state.tokens().islands();
+    let strip = Strip::of(&island, IslandPlate::of(state.theme));
+    let capacity = app_capacity(&strip, &island, middle.width);
+    let (visible, _) = split_order(state.apps.ordered(), capacity);
+    let slot = visible.iter().position(|&candidate| candidate == index)?;
+    let centre = middle_slot_center(state, middle, slot, visible_len.max(visible.len()));
+    let preview = state.tokens().panel().preview;
+    let anchor_y = if preview.caret && strip.slot == IslandSlot::Artwork {
+        middle_peak_artwork_top(&strip, middle)
+            - tokens::BAR_PANEL_ANCHOR_GAP
+            - tokens::BAR_DOCK_LABEL_HEIGHT
+    } else {
+        middle.y
+    };
+    let width = strip.metrics.tile;
+    Some(Rect::new(
+        centre - width * 0.5,
+        anchor_y,
+        width,
+        middle.height.max(strip.height),
+    ))
+}
+
 /// The preview's display-coordinate anchor centre and bottom edge.
 fn preview_anchor(
     state: &BarState,
@@ -974,7 +1007,15 @@ fn middle_island(
     }
     let capacity = app_capacity(strip, island, rect.width);
     let (visible, overflow) = split_order(order, capacity);
-    let apps = app_strip(state, bar, island, strip, &visible, !overflow.is_empty());
+    let apps = app_strip(
+        state,
+        bar,
+        island,
+        strip,
+        rect,
+        &visible,
+        !overflow.is_empty(),
+    );
     body.child(apps)
 }
 
@@ -1045,6 +1086,7 @@ fn app_strip(
     bar: &BarTokens,
     island: &IslandTokens,
     strip: &Strip,
+    middle: Rect,
     visible: &[usize],
     overflow: bool,
 ) -> El {
@@ -1139,6 +1181,8 @@ fn app_strip(
     let secondary_slots = slots.clone();
     let drag_slots = slots;
     let visible_slots = visible.to_vec();
+    let hover_len = visible.len();
+    let hover_middle = middle;
     let hover_metrics = metrics;
     let press_metrics = metrics;
     let drag_metrics = metrics;
@@ -1154,13 +1198,26 @@ fn app_strip(
         .focusable(true)
         .on_pointer_move_local(move |s: &mut BarState, pointer, tx| {
             s.pointer_x = Some(pointer.x);
-            s.hovered = dock_hit_test(pointer.x - margin, &hover_metrics, &hover_slots);
+            let next = dock_hit_test(pointer.x - margin, &hover_metrics, &hover_slots);
+            s.hovered = next;
+            let now = hover_preview::now_ms(tx.clock());
+            let target = next.and_then(|index| {
+                let app = entry(s, index)?;
+                let rect = preview_target_rect(s, hover_middle, index, hover_len)?;
+                Some((app.id.clone(), app.running, rect))
+            });
+            if let Some((app, running, rect)) = target {
+                let _ = hover_preview::hover_app(s, &app, rect, running, now);
+            } else {
+                let _ = hover_preview::leave_all(s, now);
+            }
             tx.animated();
         })
         .on_hover_change(move |s: &mut BarState, inside, tx| {
             if !inside {
                 s.pointer_x = None;
                 s.hovered = None;
+                let _ = hover_preview::leave_all(s, hover_preview::now_ms(tx.clock()));
                 tx.animated();
             }
         })
@@ -1180,6 +1237,7 @@ fn app_strip(
             }) else {
                 return;
             };
+            let _ = hover_preview::click_app(s);
             activate(s, app, hwnd);
         })
         .on_secondary_press_local(move |s: &mut BarState, press, _tx| {

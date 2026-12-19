@@ -80,6 +80,8 @@ pub(crate) struct BarWorkers {
     pub(crate) search_engine: Arc<AtomicSearchEngine>,
     pub(crate) search_affordance: Arc<AtomicSearchAffordance>,
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
+    pub(crate) preview_host_tx: Option<SyncSender<openotch_platform::preview::PreviewCommand>>,
+    pub(crate) preview_overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
 }
 
 impl BarWorkers {
@@ -96,6 +98,16 @@ impl BarWorkers {
         if self.catalog_tx.is_some() {
             host.catalog_refresh.install(self.catalog_tx.clone());
         }
+    }
+
+    /// Install the live preview host channel and Rune overlay controller.
+    pub(crate) fn install_preview_host(
+        &mut self,
+        tx: Option<SyncSender<openotch_platform::preview::PreviewCommand>>,
+        overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
+    ) {
+        self.preview_host_tx = tx;
+        self.preview_overlay = overlay;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -415,6 +427,8 @@ impl BarWorkers {
             search_engine: search_host.search_engine,
             search_affordance: search_host.search_affordance,
             clipboard_tx,
+            preview_host_tx: None,
+            preview_overlay: None,
         }
     }
 }
@@ -989,6 +1003,8 @@ mod tests {
                 openotch_shell::config::SearchAffordance::Field,
             )),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let host = SearchHost::default();
         workers.install_search_host(&host);

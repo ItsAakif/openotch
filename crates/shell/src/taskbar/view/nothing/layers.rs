@@ -92,6 +92,23 @@ pub(crate) fn app_plate_centre(state: &BarState, bar: &BarTokens, index: usize) 
     )
 }
 
+/// The display-local rectangle of one visible app plate in the app capsule.
+///
+/// The plate's top edge is the app capsule's top edge, so the hover preview
+/// anchors above the Nothing app capsule rather than the whole display or the
+/// right-hand tray capsule.
+#[must_use]
+pub(crate) fn app_plate_rect(state: &BarState, bar: &BarTokens, index: usize) -> Option<Rect> {
+    let centre = app_plate_centre(state, bar, index)?;
+    let layout = anchors(state, bar);
+    Some(Rect::new(
+        centre - bar.tile_size * 0.5,
+        layout.capsule.y,
+        bar.tile_size,
+        bar.height,
+    ))
+}
+
 /// The hovered app plate's centre and the capsule top for the preview card.
 fn preview_anchor(state: &BarState, bar: &BarTokens) -> Option<(f32, f32)> {
     let index = state.hovered?;

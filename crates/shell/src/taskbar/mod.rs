@@ -11,7 +11,7 @@
 //! Activation is a short worker command, exactly as the panel's Apps tab does
 //! it.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{Sender, SyncSender, TrySendError};
 use std::sync::{Arc, MutexGuard};
 
@@ -87,6 +87,8 @@ mod power_menu;
 #[cfg(test)]
 mod power_menu_tests;
 pub mod preview;
+#[cfg(test)]
+mod preview_bridge_tests;
 #[cfg(test)]
 mod preview_tests;
 pub mod scenes;
@@ -353,10 +355,26 @@ pub struct BarState {
     pub preview_state: preview::PreviewState,
     /// Hover-preview settings mirrored from schema 14.
     pub preview_settings: preview::PreviewSettings,
-    /// Placeholder preview host command channel; `None` in tests/headless.
+    /// Preview host command channel; `None` in tests, headless scenes and runs without a host.
     pub preview_host_tx: Option<SyncSender<openotch_platform::preview::PreviewCommand>>,
-    /// Placeholder Rune preview overlay controller hook; `None` until R12c.
+    /// Rune preview overlay controller hook; `None` in tests, headless and without a host.
     pub preview_overlay: Option<Arc<dyn preview::PreviewOverlayController>>,
+    /// Last hovered running app target recorded by a theme view for anchoring.
+    pub preview_hover: Option<preview::PreviewHoverTarget>,
+    /// The app target currently under the bar pointer, cleared on leave.
+    ///
+    /// Platform pointer rechecks see desktop windows and the popup but never
+    /// bar icons, so this live hover is merged into their `over_app`.
+    pub preview_hover_app: Option<AppId>,
+    /// Bounded queue of host and overlay events pumped for the next poll.
+    pub preview_inbox: VecDeque<preview::PreviewEvent>,
+    /// Whether the pointer left the bar body while a preview was visible.
+    ///
+    /// Auto-hide waits for the preview to close before sliding to peek, so the
+    /// bar never slides out from under an open preview.
+    pub preview_deferred_peek: bool,
+    /// Whether a fullscreen foreground window currently hides previews.
+    pub fullscreen: bool,
     /// The pointer's x within the iOS dock strip, in strip-local points.
     ///
     /// The dock uses this one value to compute every tile's cosine scale, so a
@@ -466,6 +484,11 @@ impl Default for BarState {
             preview_settings: preview::PreviewSettings::default(),
             preview_host_tx: None,
             preview_overlay: None,
+            preview_hover: None,
+            preview_hover_app: None,
+            preview_inbox: VecDeque::new(),
+            preview_deferred_peek: false,
+            fullscreen: false,
             pointer_x: None,
             dock_bounce: None,
             drag: None,
@@ -1217,6 +1240,10 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         state.tray.requested = false;
         state.hovered = None;
         let _ = preview::clear_preview(state);
+        state.preview_hover = None;
+        state.preview_hover_app = None;
+        state.preview_deferred_peek = false;
+        state.preview_inbox.clear();
         state.pointer_x = None;
         state.dock_bounce = None;
         state.drag = None;

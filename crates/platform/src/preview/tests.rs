@@ -1093,6 +1093,75 @@ fn live_host_reports_busy_and_stopped_and_drains_events() {
 }
 
 #[test]
+fn fixture_windows_mint_opaque_ids_without_an_os_call() {
+    let app = AppId::new("fixture-app");
+    let first = PreviewWindowId::fixture(42);
+    assert_eq!(first, PreviewWindowId::fixture(42));
+    assert_ne!(first, PreviewWindowId::fixture(43));
+    let window = PreviewWindow::fixture(app.clone(), 42, "Fixture document");
+    assert_eq!(window.id, first);
+    assert_eq!(window.app, app);
+    assert_eq!(window.title, "Fixture document");
+    assert!(!window.minimized);
+    assert_eq!(window.fallback, PreviewFallback::Thumbnail);
+    // Fixture windows are plain data: grouping, card specs and normalized
+    // specs never need a real handle or OS call.
+    let other = PreviewWindow::fixture(app.clone(), 43, "Other");
+    let raw = vec![
+        RawPreviewWindow {
+            hwnd: 42,
+            group: app.clone(),
+            title: String::from("Fixture document"),
+            minimized: false,
+            elevated_or_protected: false,
+        },
+        RawPreviewWindow {
+            hwnd: 43,
+            group: app.clone(),
+            title: String::from("Other"),
+            minimized: false,
+            elevated_or_protected: true,
+        },
+    ];
+    let query = select_windows(&raw, &app);
+    assert_eq!(query.windows.len(), 2);
+    assert_eq!(query.windows[0].id, first);
+    assert_eq!(query.windows[0].fallback, PreviewFallback::Thumbnail);
+    assert_eq!(query.windows[1].id, other.id);
+    assert_eq!(query.windows[1].fallback, PreviewFallback::Icon);
+    let spec = PreviewCardSpec {
+        origin: PreviewPoint {
+            x_dip: 10.0,
+            y_dip: 20.0,
+        },
+        size: PreviewSize {
+            width_dip: 200.0,
+            height_dip: 120.0,
+        },
+        cards: vec![PreviewCard {
+            window: first,
+            card: PreviewRect {
+                left_dip: 0.0,
+                top_dip: 0.0,
+                right_dip: 100.0,
+                bottom_dip: 80.0,
+            },
+            hole: PreviewRect {
+                left_dip: 0.0,
+                top_dip: 28.0,
+                right_dip: 100.0,
+                bottom_dip: 80.0,
+            },
+        }],
+        scale_percent: 100,
+        skin: PreviewSkin::Ios,
+    }
+    .normalized();
+    assert_eq!(spec.cards[0].window, first);
+    assert!(spec.cards[0].hole.height_dip() > 0.0);
+}
+
+#[test]
 fn preview_host_error_display_names_the_failure() {
     let spawn = PreviewHostError::Spawn(String::from("thread limit"));
     assert_eq!(

@@ -194,6 +194,8 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_preview_size_percent(&self, _percent: u8) {}
     /// Turn middle-click window closing on preview cards on or off.
     fn set_preview_middle_click(&self, _enabled: bool) {}
+    /// Record whether a fullscreen foreground window currently hides previews.
+    fn set_fullscreen(&self, _fullscreen: bool) {}
     /// Persist and apply the dock's pinned app ids.
     fn set_taskbar_pins(&self, pins: &[String]);
     /// Remove every live taskbar effect, used by the tray Quit path.

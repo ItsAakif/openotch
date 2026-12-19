@@ -421,6 +421,8 @@ pub(crate) struct LiveBarSet {
     clipboard_tx: Option<Sender<ClipboardWrite>>,
     search_host: SearchHost,
     search_feeds: Option<SearchFeedWorkers>,
+    preview_host_tx: Option<mpsc::SyncSender<openotch_platform::preview::PreviewCommand>>,
+    preview_overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
     all_displays: bool,
     follow_pointer: bool,
     preferred: Option<DisplayKey>,
@@ -464,6 +466,8 @@ impl LiveBarSet {
             clipboard_tx: None,
             search_host: SearchHost::default(),
             search_feeds: None,
+            preview_host_tx: None,
+            preview_overlay: None,
             all_displays: true,
             follow_pointer: false,
             preferred: None,
@@ -513,6 +517,43 @@ impl LiveBarSet {
             entry.update_state(Box::new(move |state| {
                 crate::search_host::apply_bar_channels(state, &host, &workers);
             }));
+        }
+    }
+
+    /// Install the live preview host channel and Rune overlay controller.
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "live-only preview host installer used by live_window"
+        )
+    )]
+    pub(crate) fn set_preview_host(
+        &mut self,
+        tx: Option<mpsc::SyncSender<openotch_platform::preview::PreviewCommand>>,
+        overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
+    ) {
+        self.preview_host_tx = tx.clone();
+        self.preview_overlay = overlay.clone();
+        if let Some(workers) = self.workers.as_mut() {
+            workers.install_preview_host(tx.clone(), overlay.clone());
+        }
+        for entry in lock(&self.surfaces).iter() {
+            let (tx, overlay) = (tx.clone(), overlay.clone());
+            entry.update_state(Box::new(move |state| {
+                state.preview_host_tx = tx;
+                state.preview_overlay = overlay;
+            }));
+        }
+    }
+
+    /// Hide any open preview and release the live host worker on app exit.
+    pub(crate) fn shutdown_preview(&self) {
+        if let Some(overlay) = &self.preview_overlay {
+            overlay.close();
+        }
+        if let Some(tx) = &self.preview_host_tx {
+            let _ = tx.try_send(openotch_platform::preview::PreviewCommand::Shutdown);
         }
     }
 
@@ -643,6 +684,12 @@ impl LiveBarSet {
         for entry in old {
             entry.surface.close();
         }
+        if let Some(overlay) = &self.preview_overlay {
+            overlay.hide();
+        }
+        if let Some(tx) = &self.preview_host_tx {
+            let _ = tx.try_send(openotch_platform::preview::PreviewCommand::Hide);
+        }
         self.workers = None;
         self.sync_search_feeds();
     }
@@ -750,7 +797,7 @@ impl LiveBarSet {
 
     fn start_workers(&mut self) {
         if self.workers.is_none() {
-            self.workers = Some(BarWorkers::start(
+            let mut workers = BarWorkers::start(
                 Arc::clone(&self.surfaces),
                 Arc::clone(&self.roster),
                 Arc::clone(&self.pins),
@@ -759,7 +806,10 @@ impl LiveBarSet {
                 self.ui_start_pins_tx.clone(),
                 self.clipboard_tx.clone(),
                 self.search_host.clone(),
-            ));
+            );
+            workers
+                .install_preview_host(self.preview_host_tx.clone(), self.preview_overlay.clone());
+            self.workers = Some(workers);
             self.search_feeds = None;
         }
     }
@@ -852,6 +902,8 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         search_overlay_tx: workers.search_overlay_tx.clone(),
         query_ids: workers.query_ids.clone(),
         clipboard_tx: workers.clipboard_tx.clone(),
+        preview_host_tx: workers.preview_host_tx.clone(),
+        preview_overlay: workers.preview_overlay.clone(),
         overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
     };
@@ -896,6 +948,11 @@ fn apply_surface(
     spec: &SurfaceSpec,
     workers: &BarWorkers,
 ) {
+    let previous_theme = state.theme;
+    let previous_mode = state.mode;
+    let previous_display = state.display.clone();
+    let previous_width = state.bar_width;
+    let previous_height = state.bar_height;
     state.mode = prefs.mode;
     state.theme = prefs.resolved;
     state.layout = prefs.layout;
@@ -959,6 +1016,29 @@ fn apply_surface(
         state.recent_tx = None;
         state.catalog.requested = false;
         state.recent.requested = false;
+    }
+    state.preview_host_tx = workers.preview_host_tx.clone();
+    state.preview_overlay = workers.preview_overlay.clone();
+    let dismiss = if state.mode != previous_mode {
+        Some(bar::preview::PreviewDismiss::ModeChanged)
+    } else if state.theme != previous_theme {
+        Some(bar::preview::PreviewDismiss::ThemeChanged)
+    } else if state.display != previous_display
+        || state.bar_width != previous_width
+        || state.bar_height != previous_height
+    {
+        Some(bar::preview::PreviewDismiss::DisplayChanged)
+    } else {
+        None
+    };
+    if let Some(cause) = dismiss
+        && !matches!(
+            state.preview_state,
+            bar::preview::PreviewState::Hidden { .. }
+        )
+    {
+        let _ =
+            bar::preview::apply_preview_event(state, bar::preview::PreviewEvent::Dismiss(cause), 0);
     }
     state.set_icon_book(Arc::clone(&workers.icon_book));
 }
@@ -1630,6 +1710,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("\\\\.\\display1"),
@@ -1731,6 +1813,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -1975,6 +2059,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2182,6 +2268,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         }
     }
 
@@ -2408,6 +2496,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2531,6 +2621,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2656,6 +2748,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2748,6 +2842,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2873,6 +2969,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2956,6 +3054,8 @@ mod tests {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             clipboard_tx: None,
+            preview_host_tx: None,
+            preview_overlay: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),

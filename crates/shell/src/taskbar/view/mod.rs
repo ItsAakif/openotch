@@ -23,7 +23,7 @@ use super::geometry::{
 pub(super) use super::panels::context_menu;
 pub(super) use super::panels::notice_banner;
 use super::state::{Event, State, step as visibility_step};
-use super::{BarState, DockSize, SearchAffordance, ShellAction};
+use super::{BarState, DockSize, SearchAffordance, ShellAction, preview};
 use openotch_platform::search::SearchEngine;
 
 mod dock;
@@ -31,6 +31,8 @@ mod material;
 pub(super) mod nothing;
 mod tray_overflow;
 
+#[cfg(test)]
+pub(crate) use dock::dock_target_rect;
 pub(super) use tray_overflow::tray_chevron_anchor;
 
 /// Build the bar view for the full overlay canvas.
@@ -98,14 +100,8 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .offset_motion(motion::SMOOTH)
         .hover_delays(Duration::ZERO, leave_delay)
         .on_hover_change(move |s: &mut BarState, inside, tx| {
-            let (next, effects) = visibility_step(s.visibility, Event::Hover(inside), s.auto_hide);
-            if effects.changed {
-                s.visibility = next;
-                s.hovered = None;
-                s.pointer_x = None;
-                if !s.reduce_motion {
-                    tx.animated();
-                }
+            if preview::bar_hover_change(s, inside) && !s.reduce_motion {
+                tx.animated();
             }
         });
     // Nothing paints two absolute capsules (its app capsule owns the
@@ -551,15 +547,21 @@ pub(super) fn program_icon_untainted(
 }
 
 /// Make one app target pressable, focusable and magnifying.
+///
+/// `hover_target` is the target's display-local rectangle when it is a live bar
+/// target that may open a hover preview; overflow-flyout copies pass `None`.
 pub(super) fn app_button(
     state: &BarState,
     index: usize,
     entry: &AppEntry,
     bar: &BarTokens,
     target: El,
+    hover_target: Option<Rect>,
 ) -> El {
     let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
     let app = entry.id.clone();
+    let preview_app = entry.id.clone();
+    let running = entry.running;
     target
         .key(format!("bar-app-{index}"))
         .hit()
@@ -580,12 +582,22 @@ pub(super) fn app_button(
             1.0
         })
         .scale_motion(bar.magnify_motion)
-        .on_press(move |s: &mut BarState| activate(s, app.clone(), hwnd))
-        .on_hover_change(move |s: &mut BarState, inside, _tx| {
+        .on_press(move |s: &mut BarState| {
+            let _ = preview::click_app(s);
+            activate(s, app.clone(), hwnd);
+        })
+        .on_hover_change(move |s: &mut BarState, inside, tx| {
+            let now = preview::now_ms(tx.clock());
             if inside {
                 s.hovered = Some(index);
-            } else if s.hovered == Some(index) {
-                s.hovered = None;
+                if let Some(rect) = hover_target {
+                    let _ = preview::hover_app(s, &preview_app, rect, running, now);
+                }
+            } else {
+                if s.hovered == Some(index) {
+                    s.hovered = None;
+                }
+                let _ = preview::leave_app(s, &preview_app, now);
             }
         })
 }
@@ -1101,6 +1113,23 @@ pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
     (order, overflow)
 }
 
+/// The display-local rectangle of one visible legacy app target.
+///
+/// Visible slots lay out left to right inside `BarFrame::apps` at the tile and
+/// gap pitch; the hover preview anchors above this rectangle.
+#[must_use]
+pub(crate) fn app_slot_rect(state: &BarState, bar: &BarTokens, index: usize) -> Option<Rect> {
+    let (visible, _) = app_plan(state);
+    let slot = visible.iter().position(|&candidate| candidate == index)?;
+    let frame = frame(state, bar);
+    Some(Rect::new(
+        frame.apps.x + slot as f32 * (bar.tile_size + bar.gap),
+        frame.apps.y,
+        bar.tile_size,
+        frame.apps.height,
+    ))
+}
+
 /// The shared app cluster: Start and Search are appended by the caller, this
 /// returns the app buttons plus the `...` overflow button.
 pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
@@ -1121,7 +1150,8 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
     for index in visible {
         if let Some(entry) = entry(state, index) {
             let target = app_target(state, entry, bar);
-            strip = strip.child(app_button(state, index, entry, bar, target));
+            let rect = app_slot_rect(state, bar, index);
+            strip = strip.child(app_button(state, index, entry, bar, target, rect));
         }
     }
     if !overflow.is_empty() {
@@ -1267,7 +1297,7 @@ pub(super) fn overflow_flyout(state: &BarState, bar: &BarTokens) -> Option<El> {
                 continue;
             };
             let target = app_target(state, entry, bar);
-            line = line.child(app_button(state, index, entry, bar, target));
+            line = line.child(app_button(state, index, entry, bar, target, None));
         }
         rows = rows.child(line);
     }

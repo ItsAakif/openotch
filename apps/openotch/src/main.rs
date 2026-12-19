@@ -16,6 +16,7 @@ mod bar_set;
 mod bar_workers;
 mod file_index_host;
 mod focus_bridge;
+mod preview_host;
 mod search_host;
 mod shell_integration;
 
@@ -424,6 +425,21 @@ impl LiveTaskbarWriter {
         self.bars().set_search_host(host);
     }
 
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "live-only preview host installer used by live_window"
+        )
+    )]
+    fn set_preview_host(
+        &self,
+        tx: Option<mpsc::SyncSender<openotch_platform::preview::PreviewCommand>>,
+        overlay: Option<Arc<dyn openotch_shell::taskbar::preview::PreviewOverlayController>>,
+    ) {
+        self.bars().set_preview_host(tx, overlay);
+    }
+
     fn gate(&self) -> std::sync::MutexGuard<'_, taskbar::takeover::TakeoverGate> {
         self.gate
             .lock()
@@ -775,6 +791,11 @@ impl TaskbarWriter for LiveTaskbarWriter {
             if enabled {
                 // The next idle state is the hidden one; the slide is animated
                 // by the view, so enabling never leaves a static bar visible.
+                let _ = bar::preview::apply_preview_event(
+                    state,
+                    bar::preview::PreviewEvent::Dismiss(bar::preview::PreviewDismiss::BarHidden),
+                    0,
+                );
                 state.visibility = bar::State::Peek;
                 state.hovered = None;
                 state.pointer_x = None;
@@ -814,14 +835,26 @@ impl TaskbarWriter for LiveTaskbarWriter {
         self.persist_preview();
     }
 
+    fn set_fullscreen(&self, fullscreen: bool) {
+        self.bars().update_all(move |state| {
+            state.fullscreen = fullscreen;
+        });
+    }
+
     fn set_layout(&self, layout: TaskbarLayout) {
         self.prefs().layout = layout;
-        self.bars().update_all(move |state| state.layout = layout);
+        self.bars().update_all(move |state| {
+            state.layout = layout;
+            dismiss_preview_geometry(state);
+        });
     }
 
     fn set_dock_size(&self, size: DockSize) {
         self.prefs().dock_size = size;
-        self.bars().update_all(move |state| state.dock_size = size);
+        self.bars().update_all(move |state| {
+            state.dock_size = size;
+            dismiss_preview_geometry(state);
+        });
         // The iOS resting floor grows or shrinks with the tile size.
         self.reconfigure_reservation();
     }
@@ -845,14 +878,17 @@ impl TaskbarWriter for LiveTaskbarWriter {
             } else {
                 0.0
             };
+            dismiss_preview_geometry(state);
         });
         self.reconfigure_reservation();
     }
 
     fn set_tray(&self, enabled: bool) {
         self.prefs().tray = enabled;
-        self.bars()
-            .update_all(move |state| state.taskbar_tray = enabled);
+        self.bars().update_all(move |state| {
+            state.taskbar_tray = enabled;
+            dismiss_preview_geometry(state);
+        });
     }
 
     fn set_all_displays(&self, enabled: bool) {
@@ -886,11 +922,26 @@ impl TaskbarWriter for LiveTaskbarWriter {
             );
         }
         self.close_overlay();
+        self.bars().shutdown_preview();
         if let Err(error) = self.reserve_bottom(false) {
             eprintln!("openotch: could not release bottom space: {error}");
         }
         self.prefs().mode = openotch_shell::config::BarMode::Off;
         self.gate().disable();
+    }
+}
+
+/// Hide any visible preview when the bar geometry it anchored to changed.
+fn dismiss_preview_geometry(state: &mut openotch_shell::taskbar::BarState) {
+    if !matches!(
+        state.preview_state,
+        bar::preview::PreviewState::Hidden { .. }
+    ) {
+        let _ = bar::preview::apply_preview_event(
+            state,
+            bar::preview::PreviewEvent::Dismiss(bar::preview::PreviewDismiss::DisplayChanged),
+            0,
+        );
     }
 }
 
@@ -1723,6 +1774,22 @@ fn live_window(
         index_status_sink,
     });
     taskbar.set_search_host(search_runtime.host.clone());
+    // Live-only hover-preview host: native thumbHost worker, Rune preview
+    // overlay controller and the host event pump. Headless runs never start it.
+    #[cfg(not(test))]
+    {
+        let preview_runtime = preview_host::start_live(
+            app.handle(),
+            taskbar.search_surfaces(),
+            Arc::clone(&search_runtime.host.icon_book),
+        );
+        if let Some(runtime) = preview_runtime {
+            taskbar.set_preview_host(
+                Some(runtime.command_tx.clone()),
+                Some(runtime.overlay.clone()),
+            );
+        }
+    }
     // Hot-plug and primary changes arrive on the UI thread with the updated
     // list; the writer and search host reconcile surfaces without a per-frame
     // query.

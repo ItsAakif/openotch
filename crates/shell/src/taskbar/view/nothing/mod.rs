@@ -31,7 +31,7 @@ use super::{app_button, app_target, entry, roster_empty, roster_note};
 mod layers;
 mod tray;
 
-pub(crate) use layers::{app_plate_centre, layers};
+pub(crate) use layers::{app_plate_centre, app_plate_rect, layers};
 
 /// The display-local rectangles of the Nothing bar's targets.
 ///
@@ -555,8 +555,9 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
             if let Some(app_entry) = entry(state, index) {
                 let target = app_target(state, app_entry, bar);
                 let app_id = app_entry.id.clone();
-                let button = app_button(state, index, app_entry, bar, target).on_secondary_press(
-                    move |s: &mut BarState, press, _tx| {
+                let hover_rect = app_plate_rect(state, bar, index);
+                let button = app_button(state, index, app_entry, bar, target, hover_rect)
+                    .on_secondary_press(move |s: &mut BarState, press, _tx| {
                         s.menu = Some(MenuState {
                             x: press.x,
                             y: press.y,
@@ -567,8 +568,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
                         s.close_power_menu();
                         s.close_account_menu();
                         s.arm_focus();
-                    },
-                );
+                    });
                 app = app.child(spacer(bar.gap)).child(button);
             }
         }
