@@ -25,7 +25,9 @@
 //! optionally reserves a top-edge strip of the primary monitor's work area; the
 //! accent reader returns the current Windows accent colour; the taskbar port
 //! enumerates running app windows, extracts their program icons and activates a
-//! window; the tray-overflow worker probes the stock notification overflow
+//! window; the preview host enumerates taskbar-eligible windows and hosts DWM
+//! thumbnails behind a Rune preview overlay on a worker thread; the
+//! tray-overflow worker probes the stock notification overflow
 //! through bounded UI Automation and invokes one hidden icon; the notification
 //! worker reads Windows toast notifications when the user grants access; the
 //! search module provides the pure ranking engine, query worker, bounded usage
@@ -54,6 +56,7 @@ pub mod network;
 pub mod notifications;
 pub mod paths;
 pub mod power;
+pub mod preview;
 pub mod radios;
 pub mod recent;
 pub mod search;

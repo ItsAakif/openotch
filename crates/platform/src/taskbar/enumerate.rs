@@ -50,7 +50,7 @@ const PKEY_APPUSERMODEL_ID: PROPERTYKEY = PROPERTYKEY {
 };
 
 /// Window classes owned by the desktop, wallpaper or taskbar.
-const SHELL_CLASSES: [&str; 4] = [
+pub(crate) const SHELL_CLASSES: [&str; 4] = [
     "Progman",
     "WorkerW",
     "Shell_TrayWnd",
@@ -204,7 +204,7 @@ unsafe fn inspect_window(window: HWND) -> Option<RawWindow> {
 }
 
 /// Resolve the normalized identity, display name and icon source.
-fn resolve_identity(
+pub(crate) fn resolve_identity(
     aumid: Option<&str>,
     process_path: Option<&Path>,
     process_id: u32,
@@ -318,7 +318,7 @@ fn prettify(value: &str) -> String {
 }
 
 /// Read the window class name without allocating a `String` until the copy.
-fn class_name(window: HWND) -> String {
+pub(crate) fn class_name(window: HWND) -> String {
     let mut buffer = [0u16; CLASS_CHARS];
     // SAFETY: the buffer has room for `CLASS_CHARS` UTF-16 units.
     let length = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
@@ -329,7 +329,11 @@ fn class_name(window: HWND) -> String {
 }
 
 /// Read `PKEY_AppUserModel_ID` from a window's Shell property store.
-unsafe fn window_aumid(window: HWND) -> Option<String> {
+///
+/// # Safety
+///
+/// `window` must be a live top-level window handle valid for this call.
+pub(crate) unsafe fn window_aumid(window: HWND) -> Option<String> {
     let handle = WinHwnd(window);
     // SAFETY: the window handle is live for the current enumeration pass.
     let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(handle) }.ok()?;
@@ -352,7 +356,7 @@ unsafe fn window_aumid(window: HWND) -> Option<String> {
 }
 
 /// Read a process's full image path with limited query rights.
-fn process_image_path(process_id: u32) -> Option<PathBuf> {
+pub(crate) fn process_image_path(process_id: u32) -> Option<PathBuf> {
     // SAFETY: no inherited handles; a zero access mask is not added.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
     if handle.is_null() {
