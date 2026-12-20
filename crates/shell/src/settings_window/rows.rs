@@ -9,7 +9,7 @@ use std::time::Duration;
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{SearchEngine, UninstallMode};
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Align, El, Key, col, el, row, text, text_input};
+use openotch_ui::rune::{Align, El, Key, Spring, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
 use crate::config::{
@@ -252,7 +252,7 @@ pub(super) fn collapsed_style_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The accent swatch picker: six measured swatches, teal first.
+/// The accent preset swatch picker: six measured swatches, teal first.
 ///
 /// A pick also selects the custom accent source, so the swatch and the live
 /// notch agree. Every shell accepts the live accent.
@@ -289,13 +289,13 @@ pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
     }
     row_with_key(
         "secondary",
-        "Secondary colour",
-        "Pick a custom accent colour; every shell follows it",
+        "Accent colour",
+        "Pick a preset accent; every shell follows it",
         swatches,
     )
 }
 
-/// The visible names of the six secondary presets, in picker order.
+/// The visible names of the six accent presets, in picker order.
 const SECONDARY_NAMES: [&str; 6] = ["Teal", "Cyan", "Mint", "Blue", "Lilac", "Rose"];
 
 /// The accent source row: Windows or a custom colour, then the swatch.
@@ -345,20 +345,44 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The custom accent hex row: a `#RRGGBB` field, Apply button and inline error.
+/// The custom hex field width, half again the old 96 pt field.
+///
+/// Derived from the two existing settings width tokens: 240 - 96 = 144 pt.
+const ACCENT_HEX_INPUT_WIDTH: f32 =
+    tokens::SETTINGS_SEARCH_WIDTH - tokens::SETTINGS_ACCENT_INPUT_WIDTH;
+
+/// The custom accent hex row: live preview swatch, `#RRGGBB` field, Apply
+/// button and inline error.
 ///
 /// Enter or Apply parses the value; a valid colour selects the custom accent
-/// source and applies live. An invalid value shows an inline error and changes
-/// nothing.
+/// source and applies live. An invalid value shows an inline error aligned with
+/// the field and changes nothing. The swatch previews the typed colour, the
+/// current accent while the field is empty, and neutral red-rimmed error state
+/// when the text is not a colour.
 pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
-    let show_error =
-        state.accent_hex_error.is_some() && parse_hex_color(&state.accent_hex.text).is_none();
+    let typed = parse_hex_color(&state.accent_hex.text);
+    let is_empty = state.accent_hex.text.trim().is_empty();
+    let (preview_fill, preview_border, preview_label) = match typed {
+        Some(rgb) => (
+            openotch_ui::srgb8(rgb[0], rgb[1], rgb[2]),
+            tokens::CARD_BORDER,
+            "Typed accent colour",
+        ),
+        None if is_empty => (
+            state.accent_color(),
+            tokens::CARD_BORDER,
+            "Current accent colour",
+        ),
+        None => (
+            tokens::SURFACE_HOVER,
+            tokens::ACCENT_RED,
+            "Invalid accent colour",
+        ),
+    };
+    let show_error = state.accent_hex_error.is_some() && typed.is_none();
     let input = text_input(&state.accent_hex, tokens::SETTINGS_SEARCH_TEXT)
         .key("accent-hex-input")
-        .size(
-            tokens::SETTINGS_ACCENT_INPUT_WIDTH,
-            tokens::SETTINGS_SEARCH_HEIGHT,
-        )
+        .size(ACCENT_HEX_INPUT_WIDTH, tokens::CONTROL_HEIGHT)
         .radius(tokens::SETTINGS_SEARCH_RADIUS)
         .fill(tokens::SURFACE_BASE)
         .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
@@ -375,33 +399,34 @@ pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
             s.apply_accent_hex();
             true
         });
-    let apply = el()
+    let preview = el()
+        .key("accent-hex-preview")
+        .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
+        .radius(tokens::ACCENT_SWATCH_RADIUS)
+        .fill(preview_fill)
+        .border(tokens::CARD_BORDER_WIDTH, preview_border)
+        // The live swatch must show the typed colour on the next frame, not midfield.
+        .motion(Spring::NONE)
+        .role("image")
+        .label_static(preview_label);
+    let apply = components::pill_button("Apply", false)
         .key("accent-hex-apply")
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(tokens::SURFACE_BASE)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .hover(tokens::RAIL_HOVER)
+        .h(tokens::CONTROL_HEIGHT)
         .role("button")
         .label_static("Apply custom accent")
         .focusable(true)
         .on_press(|s: &mut SettingsWindowState| {
             s.apply_accent_hex();
-        })
-        .child(
-            text("Apply")
-                .font(tokens::PILL_TEXT)
-                .color(tokens::TEXT_PRIMARY),
-        );
+        });
     let control = row()
         .gap(tokens::CHIP_LABEL_GAP)
         .items_center()
         .child(input)
+        .child(preview)
         .child(apply);
     let mut stack = col()
-        .items_end()
-        .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+        .items_start()
+        .gap(tokens::CHIP_LABEL_GAP)
         .child(control);
     if show_error {
         let message = state
@@ -419,7 +444,7 @@ pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "accent-hex",
         "Custom accent hex",
-        "Set a custom accent from a #RRGGBB colour",
+        "Pick a custom accent from a #RRGGBB colour",
         stack,
     )
 }

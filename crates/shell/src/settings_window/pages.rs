@@ -178,30 +178,9 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         keywords: &["theme"],
     },
     RowSpec {
-        key: "accent-hex",
-        title: "Custom accent hex",
-        description: "Set a custom accent from a #RRGGBB colour",
-        synonyms: &[
-            "hex",
-            "rrggbb",
-            "custom colour",
-            "custom color",
-            "hex colour",
-            "hex color",
-        ],
-        keywords: &["appearance", "theme", "accent"],
-    },
-    RowSpec {
-        key: "dynamic",
-        title: "Dynamic colour",
-        description: "Lift the near-black body with a lighter secondary tint",
-        synonyms: &["dynamic", "wallpaper", "tint", "haze", "background"],
-        keywords: &["appearance", "theme"],
-    },
-    RowSpec {
         key: "secondary",
-        title: "Secondary colour",
-        description: "Pick a custom accent colour; every shell follows it",
+        title: "Accent colour",
+        description: "Pick a preset accent; every shell follows it",
         synonyms: &[
             "secondary",
             "accent",
@@ -210,8 +189,37 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
             "teal",
             "cyan",
             "palette",
+            "preset",
             "swatches",
         ],
+        keywords: &["appearance", "theme"],
+    },
+    RowSpec {
+        key: "accent-hex",
+        title: "Custom accent hex",
+        description: "Pick a custom accent from a #RRGGBB colour",
+        synonyms: &[
+            "hex",
+            "hex colour",
+            "hex color",
+            "hex picker",
+            "picker",
+            "colour",
+            "color",
+            "colour picker",
+            "color picker",
+            "rrggbb",
+            "custom",
+            "custom colour",
+            "custom color",
+        ],
+        keywords: &["appearance", "theme", "accent"],
+    },
+    RowSpec {
+        key: "dynamic",
+        title: "Dynamic colour",
+        description: "Lift the near-black body with a lighter secondary tint",
+        synonyms: &["dynamic", "wallpaper", "tint", "haze", "background"],
         keywords: &["appearance", "theme"],
     },
 ];
@@ -795,29 +803,35 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: a live silhouette preview, then silhouette, theme, secondary
-/// colour, accent source and the dynamic surface tint.
+/// Appearance: silhouette, theme, collapsed style, accent source, accent
+/// presets, custom accent hex and dynamic tint, then the live silhouette
+/// preview so the whole accent picker sits above the fold.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
         .child(page_head(Page::Appearance))
-        .child(preview_section(state))
-        .child(section(
-            "Appearance",
-            vec![
-                shape_row(state),
-                theme_row(state),
-                collapsed_style_row(state),
-                accent_source_row(state),
-                accent_hex_row(state),
-                dynamic_color_row(state),
-                secondary_color_row(state),
-            ],
-        ))
+        .child(
+            col()
+                .w_full()
+                .gap(tokens::SETTINGS_LABEL_GAP)
+                .child(section(
+                    "Appearance",
+                    vec![
+                        shape_row(state),
+                        theme_row(state),
+                        collapsed_style_row(state),
+                        accent_source_row(state),
+                        secondary_color_row(state),
+                        accent_hex_row(state),
+                        dynamic_color_row(state),
+                    ],
+                ))
+                .child(preview_section(state)),
+        )
 }
 
-/// The live silhouette preview, a stage above the Shape and Theme rows.
+/// The live silhouette preview, a stage below the Appearance rows.
 ///
 /// It re-renders from `state.shape` whenever the page is rebuilt by a press, so
 /// there is no second state or per-frame loop. The iOS shell is always glass;

@@ -816,20 +816,31 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     let (app_tx, app_rx) = mpsc::sync_channel(4);
     let mut rt = runtime(state);
     rt.frame(0.0);
-    let menu = element(&rt, "island-jump-menu");
+    let menu = element(&rt, "app-menu");
     assert_eq!(menu.rect[2], 220.0);
     assert_eq!(menu.radius, 22.0);
     assert!((panel_bottom(menu.rect) - 478.0).abs() <= 0.6);
     assert!((menu.rect[0] + menu.rect[2] / 2.0 - x).abs() <= 0.6);
-    for key in ["jump-open", "jump-pin", "jump-close"] {
+    for key in [
+        "app-menu-header",
+        "app-menu-jump-0",
+        "app-menu-runas",
+        "app-menu-location",
+        "app-menu-pin-dock",
+        "app-menu-pin-start",
+        "app-menu-properties",
+        "app-menu-fit",
+        "app-menu-close",
+        "app-menu-endtask",
+    ] {
         assert!(rt.find(key).is_some(), "{key}");
     }
-    press(&mut rt, "jump-pin");
+    press(&mut rt, "app-menu-pin-dock");
     assert!(rt.state.apps.is_pinned(&id));
     assert!(rt.state.menu.is_none());
     rt.frame(0.0);
-    assert!(rt.find("island-jump-menu").is_none());
-    // A fresh open menu posts one activation to the fake app worker.
+    assert!(rt.find("app-menu").is_none());
+    // A fresh open menu activates the exact window handle from its Windows row.
     let mut state = nothing_state(720.0, 540.0);
     let bar = state.tokens().bar();
     let id = state.apps.snapshot.apps[0].id.clone();
@@ -841,7 +852,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     state.apps_tx = Some(app_tx);
     let mut open_rt = runtime(state);
     open_rt.frame(0.0);
-    press(&mut open_rt, "jump-open");
+    press(&mut open_rt, "app-menu-jump-0");
     match app_rx.try_recv() {
         Ok(AppsCommand::Activate { hwnd, .. }) => assert_eq!(hwnd, 102),
         other => panic!("expected one activate, got {other:?}"),
@@ -859,7 +870,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
             .as_ref()
             .is_some_and(|app| app.as_str() == r"c:\windows\system32\notepad.exe")
     }));
-    assert!(rt.find("island-jump-menu").is_some());
+    assert!(rt.find("app-menu").is_some());
     assert!(rt.find("bar-context-menu").is_none());
 
     // Right-clicking the capsule background still opens the bar context menu.
@@ -870,7 +881,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     rt.secondary_up(capsule[0] + 20.0, capsule[1] + 2.0);
     rt.frame(0.0);
     assert!(rt.find("bar-context-menu").is_some());
-    assert!(rt.find("island-jump-menu").is_none());
+    assert!(rt.find("app-menu").is_none());
 
     // Preview: hovered app shows the shared card above its plate.
     let mut state = nothing_state(720.0, 540.0);
@@ -1045,7 +1056,7 @@ fn nothing_rest_layer_has_no_unopened_panels() {
         "island-panel-calendar",
         "island-panel-overflow",
         "island-power-menu",
-        "island-jump-menu",
+        "app-menu",
         "island-preview",
     ] {
         assert!(rt.find(key).is_none(), "{key} stays closed at rest");

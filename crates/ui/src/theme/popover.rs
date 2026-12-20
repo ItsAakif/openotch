@@ -559,9 +559,15 @@ pub struct PreviewTokens {
 }
 
 impl PreviewTokens {
-    /// The iOS preview: glass surface, r18, 6x3 grid and a caret.
+    /// The iOS preview at the default accent: glass surface, r18, 6x3 grid and a caret.
     #[must_use]
     pub const fn ios() -> Self {
+        Self::ios_with_accent(tokens::ACCENT_CYAN)
+    }
+
+    /// The iOS preview with the live accent focus ring.
+    #[must_use]
+    pub const fn ios_with_accent(accent: Color) -> Self {
         Self {
             width: tokens::PREVIEW_CARD_WIDTH,
             title_row: tokens::PREVIEW_TITLE_ROW,
@@ -578,7 +584,7 @@ impl PreviewTokens {
             body_text: tokens::BAR_PANEL_BODY_TEXT,
             surface: None,
             rim: tokens::BAR_PANEL_RIM_FILL,
-            focus: tokens::ACCENT_CYAN,
+            focus: accent,
             caret: true,
             animated: false,
             enter_motion: tokens::BAR_PANEL_ENTER,
@@ -592,9 +598,15 @@ impl PreviewTokens {
         }
     }
 
-    /// The Material preview: tonal surface, r12, 6x3 grid, no caret.
+    /// The Material preview at the default accent: tonal surface, r12, 6x3 grid, no caret.
     #[must_use]
     pub const fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The Material preview with the live accent focus ring.
+    #[must_use]
+    pub const fn material_with_accent(accent: Color) -> Self {
         Self {
             width: tokens::PREVIEW_CARD_WIDTH,
             title_row: tokens::PREVIEW_TITLE_ROW,
@@ -611,7 +623,7 @@ impl PreviewTokens {
             body_text: tokens::M3E_LABEL_LARGE,
             surface: Some(tokens::MATERIAL_SURFACE_CONTAINER_HIGH),
             rim: tokens::HAIRLINE,
-            focus: tokens::MATERIAL_PRIMARY,
+            focus: accent,
             caret: false,
             animated: true,
             enter_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
@@ -625,9 +637,15 @@ impl PreviewTokens {
         }
     }
 
-    /// The Nothing preview: raised hairline plate, r22, 6x3 grid, no caret.
+    /// The Nothing preview at the default accent: raised hairline plate, r22, 6x3 grid, no caret.
     #[must_use]
     pub const fn nothing() -> Self {
+        Self::nothing_with_accent(tokens::NOTHING_ACCENT)
+    }
+
+    /// The Nothing preview with the live accent focus ring.
+    #[must_use]
+    pub const fn nothing_with_accent(accent: Color) -> Self {
         Self {
             width: tokens::PREVIEW_CARD_WIDTH,
             title_row: tokens::PREVIEW_TITLE_ROW,
@@ -644,7 +662,7 @@ impl PreviewTokens {
             body_text: tokens::NOTHING_ROW_TITLE_TEXT,
             surface: Some(tokens::NOTHING_BODY),
             rim: tokens::NOTHING_HAIRLINE,
-            focus: tokens::NOTHING_ACCENT,
+            focus: accent,
             caret: false,
             animated: true,
             enter_motion: tokens::NOTHING_FADE,
@@ -658,9 +676,15 @@ impl PreviewTokens {
         }
     }
 
-    /// The Haze preview: opaque page, r16, 6x3 grid and a caret.
+    /// The Haze preview at the default accent: opaque page, r16, 6x3 grid and a caret.
     #[must_use]
     pub const fn haze() -> Self {
+        Self::haze_with_accent(tokens::HAZE_ACCENT)
+    }
+
+    /// The Haze preview with the live accent focus ring.
+    #[must_use]
+    pub const fn haze_with_accent(accent: Color) -> Self {
         Self {
             width: tokens::PREVIEW_CARD_WIDTH,
             title_row: tokens::PREVIEW_TITLE_ROW,
@@ -677,7 +701,7 @@ impl PreviewTokens {
             body_text: tokens::HAZE_PANEL_BODY_TEXT,
             surface: Some(tokens::HAZE_PAGE),
             rim: tokens::HAZE_BORDER,
-            focus: tokens::HAZE_ACCENT,
+            focus: accent,
             caret: true,
             animated: true,
             enter_motion: tokens::HAZE_PANEL_ENTER,

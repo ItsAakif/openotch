@@ -64,8 +64,13 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let margin = dock_overflow_margin(&metrics);
     let base = margin;
     // `pointer_x` is dock-local. The rest content starts at `base + side_pad`,
-    // so the warp centre is the pointer's content-space x.
-    let pointer = state.pointer_x;
+    // so the warp centre is the pointer's content-space x. Reduced motion
+    // paints the resting ruler even while the pointer is over the dock.
+    let pointer = if state.reduce_motion {
+        None
+    } else {
+        state.pointer_x
+    };
     let warp = pointer
         .map(|x| x - base - metrics.side_pad)
         .filter(|_| !order.is_empty());
@@ -148,6 +153,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let hovered = warp.and_then(|center| dock_hit_test(center, &metrics, &slots));
     let hover_slots = slots.clone();
     let hover_metrics = metrics;
+    let secondary_slots = slots.clone();
     let press_slots = slots;
     let press_metrics = metrics;
     let side_pad = metrics.side_pad;
@@ -226,6 +232,17 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
             let hwnd = app.windows.first().map_or(0, |window| window.hwnd);
             let _ = preview::click_app(s);
             activate(s, app_id, hwnd);
+        })
+        .on_secondary_press_local(move |s: &mut BarState, press, _tx| {
+            let content = press.x - base - side_pad;
+            let Some(app_id) = dock_hit_test(content, &metrics, &secondary_slots) else {
+                return;
+            };
+            if !s.apps.snapshot.apps.iter().any(|app| app.id == app_id) {
+                return;
+            }
+            let anchor = press.window();
+            let _ = s.open_app_menu(app_id, anchor.x, anchor.y);
         });
 
     let floor_width = total + side_pad * 2.0;

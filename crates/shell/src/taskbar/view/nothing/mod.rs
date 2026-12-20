@@ -556,21 +556,12 @@ pub(super) fn body(state: &BarState, bar: &BarTokens) -> El {
     } else if !roster_empty(state) {
         for index in plan.visible {
             if let Some(app_entry) = entry(state, index) {
-                let target = app_target(state, app_entry, bar);
+                let target = app_target(state, index, app_entry, bar);
                 let app_id = app_entry.id.clone();
                 let hover_rect = app_plate_rect(state, bar, index);
                 let button = app_button(state, index, app_entry, bar, target, hover_rect)
                     .on_secondary_press(move |s: &mut BarState, press, _tx| {
-                        s.menu = Some(MenuState {
-                            x: press.x,
-                            y: press.y,
-                            app: Some(app_id.clone()),
-                        });
-                        s.hovered = None;
-                        s.flyout.close();
-                        s.close_power_menu();
-                        s.close_account_menu();
-                        s.arm_focus();
+                        let _ = s.open_app_menu(app_id.clone(), press.x, press.y);
                     });
                 app = app.child(spacer(bar.gap)).child(button);
             }

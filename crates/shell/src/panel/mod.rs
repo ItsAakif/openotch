@@ -6,10 +6,11 @@
 //! surfaces in `openotch_ui::components`. The view is pure: it reads
 //! [`NotchState`] and returns an element tree.
 //!
-//! Every theme draws the same eleven-tab rail in the iOS order: Music, Clock,
-//! Links, Notifications, Shelf, Clipboard, Calculator, Controls, System, Apps
-//! and Calls, then a divider and the gear. Material, Haze and Nothing add a
-//! short label under each glyph; iOS stays icon-only. Those tabs never invent
+//! Every theme draws the same ten-tab rail in the iOS order: Music, Clock,
+//! Links, Notifications, Shelf, Calculator, Controls, System, Apps and Calls,
+//! then a divider and the gear. The Shelf holds both dropped files and the
+//! clipboard history. Material, Haze and Nothing add a short label under each
+//! glyph; iOS stays icon-only. Those tabs never invent
 //! data: each shows only the real in-memory or endpoint state and renders a
 //! disabled treatment, with no explanatory copy, when its port is missing.
 
@@ -21,7 +22,7 @@ use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
 use openotch_ui::{components, icons, icons_ios, icons_material, tokens};
 
 use crate::calculator;
-use crate::notch::{NotchState, PanelTab, metrics};
+use crate::notch::{NotchState, PanelTab, ShelfSection, metrics};
 
 pub mod apps;
 pub mod calls;
@@ -164,15 +165,13 @@ pub(crate) fn view(state: &NotchState) -> El {
                 with_footer(timer::panel(state), timer::footer(state))
             }
         },
-        PanelTab::Clipboard => with_footer(
-            scroll_region(state, "clipboard-panel", clipboard::panel(state)),
-            clipboard::footer(),
-        ),
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
         PanelTab::System => with_footer(system::panel(state), system::footer(state)),
         PanelTab::Controls => with_footer(controls::panel(state), controls::footer(state)),
         // The keypad needs every point of the body, so it carries no footer.
-        PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
+        PanelTab::Calculator => {
+            calculator::view::<NotchState>(&state.calculator, state.palette().accent)
+        }
         PanelTab::Links => with_footer(
             scroll_region(state, "links-panel", links::panel(state)),
             links::footer(),
@@ -182,7 +181,7 @@ pub(crate) fn view(state: &NotchState) -> El {
         }
         PanelTab::Shelf => with_footer(
             scroll_region(state, "shelf-panel", shelf::panel(state)),
-            shelf::footer(),
+            shelf::footer(state),
         ),
         PanelTab::Calls => scroll_region(state, "calls-panel", calls::panel(state)),
         PanelTab::Apps => with_footer(apps::panel(state), apps::footer(state)),
@@ -294,13 +293,30 @@ fn tab_rail(state: &NotchState) -> El {
     }
 }
 
+/// Trailing gutter reserved for the Shelf's scroll chevrons, in points.
+///
+/// The Shelf header runs Clear and the handoff pill to the trailing edge, so
+/// when its chevrons show the scroll content reserves the chevron column plus
+/// one chip gap. The controls and row pins stop before the buttons instead of
+/// being covered by them.
+const SHELF_SCROLL_GUTTER: f32 =
+    tokens::PANEL_SCROLL_BUTTON_SIZE + tokens::PANEL_SCROLL_BUTTON_INSET + tokens::CHIP_LABEL_GAP;
+
 /// Make a tab body a scroll viewport with the shared chevron affordance.
 ///
 /// The `key` is the body's existing stable key, so tests and accessibility keep
 /// the same node while wheel input scrolls it. A 16 pt edge fade signals hidden
 /// content and the two 18 pt chevrons page the viewport up or down. This is the
-/// one scroll treatment every theme uses for a list that can overflow.
+/// one scroll treatment every theme uses for a list that can overflow. The
+/// Shelf reserves a trailing gutter for the chevrons so its `Clear`, handoff
+/// pill and row pins are never painted under them.
 pub(super) fn scroll_region(state: &NotchState, key: &'static str, content: El) -> El {
+    let buttons = scroll_buttons(state);
+    let content = if buttons && key == "shelf-panel" {
+        content.pr(SHELF_SCROLL_GUTTER)
+    } else {
+        content
+    };
     let mut area = el()
         .key(format!("{key}-scroll-area"))
         .w_full()
@@ -311,7 +327,7 @@ pub(super) fn scroll_region(state: &NotchState, key: &'static str, content: El) 
                 .scroll(ScrollSpec::default())
                 .scroll_edge_fade(tokens::PANEL_SCROLL_FADE),
         );
-    if scroll_buttons(state) {
+    if buttons {
         area = area
             .child(scroll_button(state, key, true))
             .child(scroll_button(state, key, false));
@@ -323,15 +339,20 @@ pub(super) fn scroll_region(state: &NotchState, key: &'static str, content: El) 
 ///
 /// The viewport and its edge fade are always present, so wheel input works the
 /// moment a list grows. The buttons only appear when the bounded lists actually
-/// overflow: more than three clipboard rows, more than three notifications,
-/// more than two saved links or more than two Shelf files. The fixed Calls layout
-/// fits its band, so it does not draw buttons.
+/// overflow: more than three notifications, more than two saved links, more
+/// than two files on the Shelf's Files section, or more than two matching rows
+/// on its Clipboard section (the segment row leaves room for two full rows).
+/// The fixed Calls layout fits its band, so it does not draw buttons.
 fn scroll_buttons(state: &NotchState) -> bool {
     match state.panel {
-        PanelTab::Clipboard => state.clipboard.filtered(state.clipboard_filter, 4).count() > 3,
         PanelTab::Notifications => state.notifications.entries().len() > 3,
         PanelTab::Links => state.links.links.len() > 2,
-        PanelTab::Shelf => state.shelf_files.len() > 2,
+        PanelTab::Shelf => match state.shelf_section {
+            ShelfSection::Files => state.shelf_files.len() > 2,
+            ShelfSection::Clipboard => {
+                state.clipboard.filtered(state.clipboard_filter, 3).count() > 2
+            }
+        },
         _ => false,
     }
 }
@@ -399,7 +420,7 @@ fn with_footer(content: El, footer: El) -> El {
 /// The rail order every theme shares with iOS. Each entry carries the stable
 /// key, the accessible name and the tab it selects. System and Apps arrive
 /// directly on the rail now that the More drawer is gone.
-const RAIL_SLOTS: [(&str, &str, PanelTab); 11] = [
+const RAIL_SLOTS: [(&str, &str, PanelTab); 10] = [
     ("tab-media", "Music", PanelTab::Media),
     ("tab-timer", "Clock", PanelTab::Timer),
     ("tab-links", "Links", PanelTab::Links),
@@ -409,7 +430,6 @@ const RAIL_SLOTS: [(&str, &str, PanelTab); 11] = [
         PanelTab::Notifications,
     ),
     ("tab-shelf", "Shelf", PanelTab::Shelf),
-    ("tab-clipboard", "Clipboard", PanelTab::Clipboard),
     ("tab-calculator", "Calculator", PanelTab::Calculator),
     ("tab-controls", "Controls", PanelTab::Controls),
     ("tab-system", "System", PanelTab::System),
@@ -419,13 +439,12 @@ const RAIL_SLOTS: [(&str, &str, PanelTab); 11] = [
 
 /// Short visible labels for the three labelled rails. They sit under a 30 pt
 /// slot, so the long tab names would not fit at 8 pt.
-const RAIL_SHORT: [&str; 11] = [
-    "Music", "Clock", "Links", "Alerts", "Shelf", "Clip", "Calc", "Sliders", "System", "Apps",
-    "Calls",
+const RAIL_SHORT: [&str; 10] = [
+    "Music", "Clock", "Links", "Alerts", "Shelf", "Calc", "Sliders", "System", "Apps", "Calls",
 ];
 
 /// The glyphs each skin draws in the shared slot order.
-fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
+fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
     match icon_set {
         IconSet::Ios => [
             &icons_ios::MUSIC_ICON,
@@ -433,7 +452,6 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
             &icons_ios::GLOBE_ICON,
             &icons_ios::BELL_ICON,
             &icons_ios::FOLDER_ICON,
-            &icons_ios::CLIPBOARD_ICON,
             &icons_ios::GRID_ICON,
             &icons_ios::SLIDERS_ICON,
             &icons::ACTIVITY,
@@ -446,7 +464,6 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
             &icons_material::GLOBE,
             &icons_material::BELL,
             &icons_material::FOLDER,
-            &icons_material::CLIPBOARD,
             &icons_material::CALCULATOR,
             &icons_material::SLIDERS,
             &icons::ACTIVITY,
@@ -459,7 +476,6 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
             &openotch_ui::icons_haze::GLOBE,
             &openotch_ui::icons_haze::BELL,
             &openotch_ui::icons_haze::FOLDER,
-            &openotch_ui::icons_haze::CLIPBOARD,
             &openotch_ui::icons_haze::CALCULATOR,
             &openotch_ui::icons_haze::SLIDERS,
             &icons::ACTIVITY,
@@ -472,7 +488,6 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
             &openotch_ui::icons_nothing::GLOBE,
             &openotch_ui::icons_nothing::BELL,
             &openotch_ui::icons_nothing::FOLDER,
-            &openotch_ui::icons_nothing::CLIPBOARD,
             &openotch_ui::icons_nothing::CALCULATOR,
             &openotch_ui::icons_nothing::SLIDERS,
             &icons::ACTIVITY,
@@ -528,7 +543,7 @@ pub(super) fn shared_rail(
     padding: f32,
 ) -> El {
     let glyphs = rail_glyphs(icon_set);
-    // Reserve the gear group's width on the trailing side so all eleven tabs
+    // Reserve the gear group's width on the trailing side so all ten tabs
     // stay centred in the remaining band and never overlap the divider or gear.
     let reserved = padding + tokens::RAIL_DIVIDER_WIDTH + style.gap + style.width;
     let mut tabs = row()
@@ -646,7 +661,7 @@ fn rail_tab(
                 dots = dots.child(
                     el().size(tokens::NOTHING_UNDERLINE_DOT, tokens::NOTHING_UNDERLINE_DOT)
                         .radius(tokens::NOTHING_UNDERLINE_DOT / 2.0)
-                        .fill(tokens::NOTHING_ACCENT),
+                        .fill(state.theme_tokens().accent),
                 );
             }
             dots

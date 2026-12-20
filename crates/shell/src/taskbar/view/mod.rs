@@ -204,6 +204,15 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     {
         root = root.child(menu);
     }
+    // Legacy bodies paint the app menu here; Nothing layers own theirs.
+    if state.theme != Theme::Nthing
+        && let Some(menu_state) = state.menu.as_ref()
+    {
+        let body_top = (state.bar_height - state.edge_inset - bar.height).max(0.0);
+        if let Some(menu) = super::panels::jump_menu(state, &bar, &panel, menu_state.x, body_top) {
+            root = root.child(menu);
+        }
+    }
     if state.theme != Theme::Nthing
         && preview::proxy_preview_allowed(state)
         && let Some(target) = legacy_preview_rect(state, &bar)
@@ -522,6 +531,21 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
     }
 }
 
+/// The visible label and engine-aware accessible label of the bar search entry.
+pub(super) fn search_entry_labels(state: &BarState) -> (String, String) {
+    let typed = state.search_text.clone();
+    let label = if typed.is_empty() {
+        String::from("Search")
+    } else {
+        typed
+    };
+    let accessible = match state.search_engine {
+        SearchEngine::HyperSearch => format!("Search HyperSearch: {label}"),
+        SearchEngine::Windows => format!("Search Windows: {label}"),
+    };
+    (label, accessible)
+}
+
 /// A short, honest window state for the accessible label.
 pub(super) fn app_label(entry: &AppEntry) -> String {
     let count = entry.windows.len();
@@ -615,8 +639,12 @@ pub(super) fn program_icon_untainted(
 
 /// Make one app target pressable, focusable and magnifying.
 ///
-/// `hover_target` is the target's display-local rectangle when it is a live bar
-/// target that may open a hover preview; overflow-flyout copies pass `None`.
+/// Every theme magnifies the hovered target by [`tokens::BAR_MAGNIFY`] on the
+/// theme's `bar.magnify_motion` curve, like the iOS dock. Nothing swaps the
+/// Rune hover overlay for a persistent tweened wash built by [`app_target`] so
+/// its hover never pops on the spring curve. `hover_target` is the target's
+/// bar-window-local rectangle when it is a live bar target that may open a
+/// hover preview; overflow-flyout copies pass `None`.
 pub(super) fn app_button(
     state: &BarState,
     index: usize,
@@ -628,22 +656,18 @@ pub(super) fn app_button(
     let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
     let app = entry.id.clone();
     let preview_app = entry.id.clone();
+    let menu_app = entry.id.clone();
     let running = entry.running;
-    target
+    let mut button = target
         .key(format!("bar-app-{index}"))
         .hit()
         .role("button")
         .label(app_label(entry))
         .help(app_label(entry))
         .focusable(true)
-        .hover(bar.hover)
-        .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        // The magnified ruler is the iOS dock's signature. Material, Haze and
-        // Nothing keep the hover and press state layers but never scale a tile:
-        // their bars are flat, so a scaled icon would read as a broken button.
-        .scale(if state.theme == Theme::Ios && state.hovered == Some(index) {
+        .scale(if state.hovered == Some(index) {
             tokens::BAR_MAGNIFY
         } else {
             1.0
@@ -652,6 +676,9 @@ pub(super) fn app_button(
         .on_press(move |s: &mut BarState| {
             let _ = preview::click_app(s);
             activate(s, app.clone(), hwnd);
+        })
+        .on_secondary_press(move |s: &mut BarState, press, _tx| {
+            let _ = s.open_app_menu(menu_app.clone(), press.x, press.y);
         })
         .on_hover_change(move |s: &mut BarState, inside, tx| {
             let now = preview::now_ms(tx.clock());
@@ -666,7 +693,13 @@ pub(super) fn app_button(
                 }
                 let _ = preview::leave_app(s, &preview_app, now);
             }
-        })
+        });
+    if state.theme != Theme::Nthing {
+        button = button
+            .hover(bar.hover)
+            .hover_motion(bar.hover_motion, bar.hover_motion);
+    }
+    button
 }
 
 /// Send one activation command to the app worker.
@@ -1216,7 +1249,7 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
     let (visible, overflow) = app_plan(state);
     for index in visible {
         if let Some(entry) = entry(state, index) {
-            let target = app_target(state, entry, bar);
+            let target = app_target(state, index, entry, bar);
             let rect = app_slot_rect(state, bar, index);
             strip = strip.child(app_button(state, index, entry, bar, target, rect));
         }
@@ -1235,19 +1268,33 @@ pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
 /// a white-5% hover, white-9% press and a red state mark (4 pt dot while
 /// running, 12 x 4 capsule while foreground). Haze draws its own island
 /// slots instead of this legacy target.
-pub(super) fn app_target(state: &BarState, entry: &AppEntry, bar: &BarTokens) -> El {
+pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: &BarTokens) -> El {
     let width = bar.tile_size;
     let height = bar.button_height;
     let mut target = el().size(width, height).center().radius(bar.tile_radius);
     match state.theme {
-        Theme::Nthing => target = target.fill(bar.chip).press(bar.press),
+        Theme::Nthing => {
+            target = target.fill(bar.chip).press(bar.press);
+            // Nothing's hover wash is a persistent opacity layer tweened on
+            // the theme's fade curve: no mount pop, no spring retarget and no
+            // exit jump when the pointer moves between plates.
+            let hovered = state.hovered == Some(index);
+            target = target.child(
+                el().size(width, height)
+                    .radius(bar.tile_radius)
+                    .fill(bar.hover)
+                    .opacity(if hovered { 1.0 } else { 0.0 })
+                    .opacity_motion(tokens::NOTHING_FADE)
+                    .key(format!("bar-app-hover-{index}")),
+            );
+        }
         Theme::Material if entry.foreground => {
             target = target.fill(bar.segment);
             let circle = tokens::BAR_MATERIAL_SELECTED_CIRCLE.min(width).min(height);
             target = target.child(
                 el().size(circle, circle)
                     .radius(circle / 2.0)
-                    .fill(tokens::MATERIAL_PRIMARY)
+                    .fill(bar.accent)
                     .absolute((width - circle) / 2.0, (height - circle) / 2.0),
             );
         }
@@ -1363,7 +1410,7 @@ pub(super) fn overflow_flyout(state: &BarState, bar: &BarTokens) -> Option<El> {
             let Some(entry) = entry(state, index) else {
                 continue;
             };
-            let target = app_target(state, entry, bar);
+            let target = app_target(state, index, entry, bar);
             line = line.child(app_button(state, index, entry, bar, target, None));
         }
         rows = rows.child(line);

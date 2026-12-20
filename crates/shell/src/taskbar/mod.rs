@@ -25,7 +25,7 @@ use openotch_platform::search::{
     SearchCommand, SearchEngine, SearchScope, SearchSnapshot,
 };
 use openotch_platform::taskbar::{
-    AppId, AppsCommand, AppsSnapshot, CatalogCommand, CatalogEvent, MAX_CATALOG,
+    AppId, AppMenuCommand, AppsCommand, AppsSnapshot, CatalogCommand, CatalogEvent, MAX_CATALOG,
 };
 use openotch_ui::rune::{Color, Pixels, TextEdit, Tx, is_headless};
 use openotch_ui::theme::{Theme, ThemeTokens};
@@ -37,6 +37,9 @@ mod account_menu;
 #[cfg(test)]
 mod account_menu_tests;
 mod app_icons;
+pub mod app_menu;
+#[cfg(test)]
+mod app_menu_tests;
 mod control_centre;
 #[cfg(test)]
 mod control_centre_bluetooth_tests;
@@ -115,6 +118,10 @@ const MAX_SURFACE_SEARCH_ICON_HITS: usize = 32;
 
 pub use account_menu::AccountMenuState;
 pub use app_icons::{AppIconBook, AppIconCache, AppIconOrigin, SharedAppIconBook};
+pub use app_menu::{
+    AppMenuAvailability, AppMenuCapabilities, AppMenuUi, MenuJumpAction, ResolvedJumpItem,
+    ResolvedJumpSection, capabilities, fixture_jump_list, resolve_jump_sections,
+};
 pub use control_centre::{
     BluetoothFocus, QuickFeature, QuickPage, RadioEffects, RadioKind, RadioPending,
     RadioPendingEvent, RadioTarget, WifiConnecting, WifiFocus, WifiPasswordUi,
@@ -321,6 +328,10 @@ pub struct BarState {
     pub overlay_id: OverlayFocusId,
     /// The open right-click menu's press point, if any.
     pub menu: Option<MenuState>,
+    /// Per-surface app-menu jump-list cache and request guard.
+    pub app_menu: app_menu::AppMenuUi,
+    /// Forwards app menu jump-list reads and actions to the app-menu worker.
+    pub app_menu_tx: Option<SyncSender<AppMenuCommand>>,
     /// The one open flyout above the bar, or none.
     pub flyout: FlyoutState,
     /// The hidden tray-overflow flyout's snapshot, cursor and worker channel.
@@ -412,6 +423,21 @@ pub struct BarState {
     /// height is passed here and the islands stay pinned to the real bottom
     /// edge at every scale.
     pub bar_height: f32,
+    /// The logical display width in DIPs, or zero to clamp inside `bar_width`.
+    ///
+    /// Headless scenes leave this zero so their canvas is the clamp bounds;
+    /// live surfaces carry the host display's logical width so display-local
+    /// overlays (hover previews) clamp to the real monitor.
+    pub display_width: f32,
+    /// The logical display height in DIPs, or zero to clamp inside `bar_height`.
+    pub display_height: f32,
+    /// Display-local x of the bar overlay's top-left corner, in DIPs.
+    ///
+    /// Theme views record hover targets and anchors in bar-window-local
+    /// points; hover previews add this origin to reach display-local points.
+    pub window_origin_x: f32,
+    /// Display-local y of the bar overlay's top-left corner, in DIPs.
+    pub window_origin_y: f32,
     /// The monitor device name this surface draws on, lowercased. The app roster
     /// is filtered to windows on this display; empty means the deterministic
     /// fixture or a headless scene and shows every app.
@@ -479,6 +505,8 @@ impl Default for BarState {
             clipboard_tx: None,
             overlay_id: OverlayFocusId(0),
             menu: None,
+            app_menu: app_menu::AppMenuUi::default(),
+            app_menu_tx: None,
             flyout: FlyoutState::None,
             tray_overflow: TrayOverflowUi::default(),
             now_unix_secs: FIXTURE_NOW_UNIX_SECS,
@@ -508,6 +536,10 @@ impl Default for BarState {
             edge_inset: 0.0,
             bar_width: tokens::BAR_WIDTH,
             bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
+            display_width: 0.0,
+            display_height: 0.0,
+            window_origin_x: 0.0,
+            window_origin_y: 0.0,
             display: String::new(),
             user_name: String::from(DEFAULT_USER_NAME),
             settings_available: false,
@@ -675,20 +707,7 @@ impl BarState {
                     changed = true;
                 }
                 SearchUiEffects::PinToStart { app_id, pinned } => {
-                    if pinned {
-                        if !self.start_pins.iter().any(|id| id == &app_id) {
-                            self.start_pins.push(app_id.clone());
-                        }
-                    } else {
-                        self.start_pins.retain(|id| id != &app_id);
-                    }
-                    self.search.set_start_pinned_app(&app_id, pinned);
-                    let notice = match &self.start_pins_tx {
-                        Some(tx) if tx.send(self.start_pin_ids()).is_ok() => None,
-                        Some(_) => Some("Start pins could not be saved"),
-                        None => Some("Start pins cannot be saved in this run"),
-                    };
-                    if let Some(notice) = notice {
+                    if let Some(notice) = self.set_start_pin(&app_id, pinned) {
                         self.search.notice = Some(String::from(notice));
                     }
                     changed = true;
@@ -1303,6 +1322,7 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         state.drag = None;
         state.start_focus = None;
         state.menu = None;
+        state.app_menu.clear();
         state.radio_pending = None;
         if state.quick_page == QuickPage::Wifi || state.wifi_watching || state.wifi_password.open {
             control_centre::stop_wifi_watch(state);

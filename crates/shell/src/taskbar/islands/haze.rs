@@ -141,6 +141,7 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, an
 /// real editable input. Submitting or pressing routes the typed seed through
 /// `open_search_entry`.
 pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
+    let (label, accessible) = super::super::view::search_entry_labels(state);
     row()
         .key("island-search")
         .w(tokens::HAZE_ISLAND_SEARCH_WIDTH)
@@ -152,6 +153,10 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
         .px(island.pad)
         .gap(island.gap)
         .items_center()
+        .hit()
+        .role("button")
+        .label(accessible)
+        .help(label)
         .on_press(|s: &mut BarState| {
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
@@ -204,8 +209,9 @@ pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
 ///
 /// A foreground slot paints the teal plate and the 14 x 2 accent underline at
 /// the bottom inset; a running background slot keeps the 6 x 3 secondary pill.
-/// Hover and drag use the sheet state washes. A missing icon falls back to the
-/// neutral folder glyph; there is no monogram and no hue tile.
+/// Hover and drag use the sheet state washes, and the hovered slot scales by
+/// `BAR_MAGNIFY` on the bar's `magnify_motion` curve. A missing icon falls
+/// back to the neutral folder glyph; there is no monogram and no hue tile.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slot(
     state: &BarState,
@@ -246,6 +252,8 @@ pub(super) fn slot(
         .role("button")
         .label(super::super::view::app_label(app))
         .help(super::super::view::app_label(app))
+        .scale(if hovered { tokens::BAR_MAGNIFY } else { 1.0 })
+        .scale_motion(bar.magnify_motion)
         .child(
             el().size(island.icon, island.icon)
                 .absolute((width - island.icon) / 2.0, (height - island.icon) / 2.0)

@@ -291,6 +291,7 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
         "accent-custom",
         "accent-swatch",
         "accent-hex-input",
+        "accent-hex-preview",
         "accent-hex-apply",
         "material-dynamic-toggle",
     ] {
@@ -310,6 +311,9 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
         &rt,
         "The shell drawn by the open panel and collapsed bar"
     ));
+    assert!(has_text(&rt, "Pick a custom accent from a #RRGGBB colour"));
+    assert!(has_text(&rt, "Accent colour"));
+    assert!(has_text(&rt, "Custom accent hex"));
     assert_eq!(
         element(&rt, "settings-shape-notch").fill,
         tokens::PILL_BONE,
@@ -415,13 +419,14 @@ fn secondary_swatch_pick_persists_the_colour_and_selects_custom() {
     });
 
     let content = element(&rt, "settings-content");
-    let center = (
-        content.rect[0] + content.rect[2] * 0.5,
-        content.rect[1] + content.rect[3] * 0.5,
+    let swatch = element(&rt, "secondary-3");
+    assert!(
+        swatch.rect[1] >= content.rect[1]
+            && swatch.rect[1] + swatch.rect[3] <= content.rect[1] + content.rect[3],
+        "the accent presets are visible without scrolling: {:?} in {:?}",
+        swatch.rect,
+        content.rect
     );
-    rt.wheel(center.0, center.1, -10_000.0);
-    rt.frame(0.2);
-
     let (x, y) = rt.find("secondary-3").expect("the blue secondary swatch");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -536,7 +541,7 @@ fn appearance_preview_follows_shape_presses_and_stays_glass() {
 fn appearance_preview_fits_at_100_and_150_percent() {
     for scale in [1.0, 1.5] {
         for (shape, caption) in PREVIEW_COMBOS {
-            let rt = render_scaled(
+            let mut rt = render_scaled(
                 SettingsWindowState {
                     page: Page::Appearance,
                     shape,
@@ -544,6 +549,10 @@ fn appearance_preview_fits_at_100_and_150_percent() {
                 },
                 scale,
             );
+            rt.update(|_state, tx| {
+                tx.scroll_into_view("settings-preview");
+            });
+            rt.frame(1.0);
             let preview = element(&rt, "settings-preview");
             let content = element(&rt, "settings-content");
             assert!(
@@ -2405,7 +2414,7 @@ const ALL_PAGES: [Page; 12] = [
 fn every_page_content_is_a_scrolling_bounded_column() {
     for (page, last_row) in [
         (Page::General, "settings-row-capture"),
-        (Page::Appearance, "settings-row-secondary"),
+        (Page::Appearance, "settings-row-dynamic"),
         (Page::Motion, "settings-row-close-delay"),
         (Page::Media, "settings-row-media-progress"),
         (Page::Panels, "settings-row-preview-middle-click"),
@@ -3206,6 +3215,255 @@ fn accent_hex_accepts_hash_and_bare_forms_and_rejects_invalid() {
     assert!(rt.state.accent_hex_error.is_some());
     assert!(rt.find("accent-hex-error").is_some());
     assert!(has_text(&rt, "Enter a colour as #RRGGBB"));
+}
+
+#[test]
+fn appearance_orders_shape_through_dynamic_with_the_hex_picker_above_the_fold() {
+    for scale in [1.0, 1.5] {
+        let rt = render_scaled(
+            SettingsWindowState {
+                page: Page::Appearance,
+                ..SettingsWindowState::default()
+            },
+            scale,
+        );
+        let viewport = element(&rt, "settings-content");
+        let viewport_bottom = viewport.rect[1] + viewport.rect[3];
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for key in [
+            "settings-row-shape",
+            "settings-row-theme",
+            "settings-row-collapsed-style",
+            "settings-row-accent",
+            "settings-row-secondary",
+            "settings-row-accent-hex",
+            "settings-row-dynamic",
+        ] {
+            let row = element(&rt, key);
+            assert!(
+                row.rect[1] >= previous_bottom - 0.5,
+                "{scale}x: {key} must follow the previous row: {:?}",
+                row.rect
+            );
+            previous_bottom = row.rect[1] + row.rect[3];
+        }
+        for key in [
+            "settings-row-accent",
+            "secondary-0",
+            "secondary-5",
+            "settings-row-secondary",
+            "accent-hex-input",
+            "accent-hex-preview",
+            "accent-hex-apply",
+            "settings-row-accent-hex",
+            "material-dynamic-toggle",
+            "settings-row-dynamic",
+        ] {
+            let item = element(&rt, key);
+            assert!(
+                item.rect[1] >= viewport.rect[1] - 0.5
+                    && item.rect[1] + item.rect[3] <= viewport_bottom + 0.5,
+                "{scale}x: {key} sits fully above the fold: {:?} in {:?}",
+                item.rect,
+                viewport.rect
+            );
+        }
+        let preview = element(&rt, "settings-preview-section");
+        let hex = element(&rt, "settings-row-accent-hex");
+        assert!(
+            preview.rect[1] >= hex.rect[1] + hex.rect[3],
+            "{scale}x: the live preview sits below the accent rows: {:?} vs {:?}",
+            preview.rect,
+            hex.rect
+        );
+    }
+}
+
+#[test]
+fn accent_hex_controls_share_one_height_centre_and_centered_apply_label() {
+    for scale in [1.0, 1.5] {
+        let rt = render_scaled(
+            SettingsWindowState {
+                page: Page::Appearance,
+                ..SettingsWindowState::default()
+            },
+            scale,
+        );
+        let input = element(&rt, "accent-hex-input");
+        let preview = element(&rt, "accent-hex-preview");
+        let apply = element(&rt, "accent-hex-apply");
+        for (name, control) in [("input", &input), ("apply", &apply)] {
+            assert!(
+                (control.rect[3] - tokens::CONTROL_HEIGHT).abs() <= 0.5,
+                "{scale}x: {name} is {} high, expected {}",
+                control.rect[3],
+                tokens::CONTROL_HEIGHT
+            );
+        }
+        assert!(
+            input.rect[2] > tokens::SETTINGS_ACCENT_INPUT_WIDTH,
+            "{scale}x: the hex field is wider than the old {} pt field: {}",
+            tokens::SETTINGS_ACCENT_INPUT_WIDTH,
+            input.rect[2]
+        );
+        let input_cy = input.rect[1] + input.rect[3] * 0.5;
+        let preview_cy = preview.rect[1] + preview.rect[3] * 0.5;
+        let apply_cy = apply.rect[1] + apply.rect[3] * 0.5;
+        assert!(
+            (input_cy - apply_cy).abs() <= 0.75,
+            "{scale}x: input centre {input_cy} vs Apply centre {apply_cy}"
+        );
+        assert!(
+            (input_cy - preview_cy).abs() <= 0.75,
+            "{scale}x: input centre {input_cy} vs preview centre {preview_cy}"
+        );
+        assert_eq!(preview.rect[2], tokens::ACCENT_SWATCH_SIZE);
+        assert_eq!(preview.rect[3], tokens::ACCENT_SWATCH_SIZE);
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("Apply"))
+            .expect("Apply label lays out");
+        let apply_cx = apply.rect[0] + apply.rect[2] * 0.5;
+        let label_cx = label.rect[0] + label.rect[2] * 0.5;
+        let label_cy = label.rect[1] + label.rect[3] * 0.5;
+        assert!(
+            (label_cx - apply_cx).abs() <= 1.0,
+            "{scale}x: Apply label centre {label_cx} vs button centre {apply_cx}"
+        );
+        assert!(
+            (label_cy - apply_cy).abs() <= 1.0,
+            "{scale}x: Apply label centre {label_cy} vs button centre {apply_cy}"
+        );
+        assert!(
+            label.rect[0] >= apply.rect[0]
+                && label.rect[0] + label.rect[2] <= apply.rect[0] + apply.rect[2]
+                && label.rect[1] >= apply.rect[1]
+                && label.rect[1] + label.rect[3] <= apply.rect[1] + apply.rect[3],
+            "{scale}x: Apply label {:?} stays inside the button {:?}",
+            label.rect,
+            apply.rect
+        );
+    }
+}
+
+#[test]
+fn accent_hex_preview_tracks_input_and_error_sits_below_the_field() {
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        windows_accent: [0x22, 0xD3, 0xEE],
+        ..SettingsWindowState::default()
+    });
+    let preview = element(&rt, "accent-hex-preview");
+    assert_eq!(preview.role, "image");
+    assert_eq!(preview.fill, rt.state.accent_color());
+    assert_eq!(preview.border_color, Some(tokens::CARD_BORDER));
+    assert_eq!(preview.label.as_deref(), Some("Current accent colour"));
+
+    rt.update(|state, _| {
+        state.set_accent_hex_input(String::from("#F2B44C"));
+    });
+    rt.frame(0.016);
+    let preview = element(&rt, "accent-hex-preview");
+    assert_eq!(preview.fill, openotch_ui::srgb8(0xF2, 0xB4, 0x4C));
+    assert_eq!(preview.border_color, Some(tokens::CARD_BORDER));
+    assert_eq!(preview.label.as_deref(), Some("Typed accent colour"));
+    assert!(rt.find("accent-hex-error").is_none());
+
+    rt.update(|state, _| {
+        state.set_accent_hex_input(String::from("nope"));
+    });
+    rt.frame(0.016);
+    let preview = element(&rt, "accent-hex-preview");
+    assert_eq!(preview.fill, tokens::SURFACE_HOVER);
+    assert_eq!(preview.border_color, Some(tokens::ACCENT_RED));
+    assert_eq!(preview.label.as_deref(), Some("Invalid accent colour"));
+
+    let (x, y) = rt.find("accent-hex-apply").expect("apply button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.material_secondary,
+        crate::config::default_material_secondary(),
+        "an invalid Apply changes nothing"
+    );
+    assert_eq!(rt.state.accent_source, AccentSource::default());
+    let input = element(&rt, "accent-hex-input");
+    let error = element(&rt, "accent-hex-error");
+    assert_eq!(error.role, "status");
+    assert!(
+        (error.rect[0] - input.rect[0]).abs() <= 0.5,
+        "error left {} aligns with input left {}",
+        error.rect[0],
+        input.rect[0]
+    );
+    let input_bottom = input.rect[1] + input.rect[3];
+    assert!(
+        error.rect[1] >= input_bottom - 0.5,
+        "error top {} sits below input bottom {input_bottom}",
+        error.rect[1]
+    );
+    assert!(
+        error.rect[1] - input_bottom <= tokens::CHIP_LABEL_GAP + 1.0,
+        "error sits directly below the field: {:?} vs {:?}",
+        error.rect,
+        input.rect
+    );
+    assert!(
+        error.rect[1] + error.rect[3] <= tokens::SETTINGS_HEIGHT,
+        "the inline error stays above the fold: {:?}",
+        error.rect
+    );
+}
+
+#[test]
+fn accent_hex_enter_applies_live_and_invalid_enter_changes_nothing() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        theme: Theme::Material,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    rt.update(|state, tx| {
+        state.set_accent_hex_input(String::from("#12ab34"));
+        tx.focus("accent-hex-input", true);
+    });
+    rt.frame(0.0);
+    assert!(
+        element(&rt, "accent-hex-input").focused,
+        "the hex field takes focus"
+    );
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.material_secondary, [0x12, 0xAB, 0x34]);
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
+    assert!(rt.state.accent_hex_error.is_none());
+    let written: Settings = rx.try_recv().expect("Enter persists the accent once");
+    assert_eq!(written.material_secondary, [0x12, 0xAB, 0x34]);
+    assert_eq!(written.accent_source, AccentSource::Custom);
+    assert!(rx.try_recv().is_err(), "one Enter press sends one Settings");
+
+    rt.update(|state, tx| {
+        state.set_accent_hex_input(String::from("zzz"));
+        tx.focus("accent-hex-input", true);
+    });
+    rt.frame(0.0);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.material_secondary, [0x12, 0xAB, 0x34]);
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
+    assert!(rt.state.accent_hex_error.is_some());
+    assert!(rt.find("accent-hex-error").is_some());
+    assert!(has_text(&rt, "Enter a colour as #RRGGBB"));
+    assert!(rx.try_recv().is_err(), "invalid Enter never persists");
 }
 
 #[test]

@@ -39,7 +39,6 @@ fn the_horizontal_slider_maps_left_to_right() {
 fn the_power_row_is_controls_only() {
     for panel in [
         PanelTab::Timer,
-        PanelTab::Clipboard,
         PanelTab::Media,
         PanelTab::System,
         PanelTab::Controls,

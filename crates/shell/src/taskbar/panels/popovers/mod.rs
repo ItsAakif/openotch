@@ -5,6 +5,8 @@ mod menu;
 mod preview;
 
 pub(crate) use account::account_menu;
+#[cfg(test)]
+pub(crate) use menu::app_menu_geometry;
 pub(crate) use menu::{context_menu, jump_menu};
 pub(crate) use preview::preview;
 

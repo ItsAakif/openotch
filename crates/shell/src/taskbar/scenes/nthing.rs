@@ -280,9 +280,15 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor(layout.chevron));
         }
         NthingScene::Menu => {
+            state.catalog = BarCatalog::fixture();
             if let Some(id) = state.apps.snapshot.apps.first().map(|app| app.id.clone())
                 && let Some(x) = super::super::view::nothing::app_plate_centre(state, &bar, 0)
             {
+                state.app_menu = super::super::app_menu::AppMenuUi {
+                    jump_app: Some(id.clone()),
+                    jump: super::super::app_menu::fixture_compact_jump_list(),
+                    requested: true,
+                };
                 state.menu = Some(MenuState {
                     x,
                     y: layout.capsule.y,

@@ -51,7 +51,6 @@ fn viewport_key(theme: Theme, panel: PanelTab) -> &'static str {
     match theme {
         Theme::Haze | Theme::Nthing => "notifications-panel-scroll-area",
         _ => match panel {
-            PanelTab::Clipboard => "clipboard-panel-scroll-area",
             PanelTab::Calls => "calls-panel-scroll-area",
             PanelTab::Notifications => "notifications-panel-scroll-area",
             PanelTab::Links => "links-panel-scroll-area",
@@ -65,7 +64,6 @@ fn viewport_key(theme: Theme, panel: PanelTab) -> &'static str {
 fn every_list_tab_has_the_shared_scroll_affordance() {
     for theme in [Theme::Ios, Theme::Material] {
         for panel in [
-            PanelTab::Clipboard,
             PanelTab::Calls,
             PanelTab::Notifications,
             PanelTab::Links,
@@ -132,8 +130,9 @@ fn the_notification_viewport_is_bounded_and_overflows() {
 }
 
 #[test]
-fn an_overfull_clipboard_reveals_the_chevrons() {
-    let mut state = list_state(Theme::Material, PanelTab::Clipboard);
+fn an_overfull_shelf_clipboard_reveals_the_chevrons() {
+    let mut state = list_state(Theme::Material, PanelTab::Shelf);
+    state.shelf_section = crate::notch::ShelfSection::Clipboard;
     for index in 0..5 {
         state.clipboard.push(format!("entry {index}"));
     }
@@ -142,6 +141,6 @@ fn an_overfull_clipboard_reveals_the_chevrons() {
         rt.find("clipboard-row-4").is_some(),
         "the scroll region mounts rows past the three that fit"
     );
-    assert!(rt.find("clipboard-panel-scroll-down").is_some());
-    assert!(rt.find("clipboard-panel-scroll-up").is_some());
+    assert!(rt.find("shelf-panel-scroll-down").is_some());
+    assert!(rt.find("shelf-panel-scroll-up").is_some());
 }

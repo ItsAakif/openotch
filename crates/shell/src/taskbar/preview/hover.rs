@@ -10,7 +10,7 @@ use super::present::PreviewHoverTarget;
 
 /// Feed one hovered app icon into the pure preview state.
 ///
-/// `target` is the display-local rectangle of the hovered app target and
+/// `target` is the bar-window-local rectangle of the hovered app target and
 /// `running` gates previews: pinned-but-closed apps only clear any hover.
 /// Returns whether visible state changed.
 pub fn hover_app(

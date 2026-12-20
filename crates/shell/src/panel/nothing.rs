@@ -286,7 +286,6 @@ fn status(state: &NotchState) -> &'static str {
                 "TIMER"
             }
         }
-        PanelTab::Clipboard => "RECENT",
         PanelTab::Media => {
             if state.media.playing {
                 "PLAYING"
@@ -316,36 +315,32 @@ fn content(state: &NotchState) -> El {
         PanelTab::Controls => nothing_controls::controls(state),
         PanelTab::Calculator => nothing_calc::calculator(state),
         PanelTab::Apps => super::apps::panel(state),
-        PanelTab::Clipboard
-        | PanelTab::Links
-        | PanelTab::Notifications
-        | PanelTab::Shelf
-        | PanelTab::Calls => nothing_extra::content(state, state.panel),
+        PanelTab::Links | PanelTab::Notifications | PanelTab::Shelf | PanelTab::Calls => {
+            nothing_extra::content(state, state.panel)
+        }
     }
 }
 
-/// The Timer tab: a large dot-matrix clock beside the countdown and duration
-/// stepper, then actions.
+/// The Timer tab: a moderate dot-matrix clock header, the centred countdown
+/// with the duration stepper, then the grouped Start/Pause and Reset actions.
 fn timer(state: &NotchState) -> El {
     let palette = state.palette();
     let running = state.timer.is_running();
     let finished = state.timer.is_finished();
     let (label, hint) = if running {
-        ("PAUSE", "FOCUS RUNNING")
+        ("PAUSE", "REMAINING")
     } else if finished {
         ("START", "TIME'S UP")
     } else {
         ("START", "FOCUS TIMER")
     };
-    let clock = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .justify_center()
-        .gap(2.0)
+    let header = row()
+        .items_center()
+        .gap(tokens::CARD_GAP)
         .child(
             text(state.clock_label.clone())
                 .key("clock")
-                .font(tokens::NOTHING_CLOCK_FACE_TEXT)
+                .font(tokens::NOTHING_CLOCK_TEXT)
                 .color(palette.outline),
         )
         .child(
@@ -354,9 +349,8 @@ fn timer(state: &NotchState) -> El {
                 .color(palette.outline_faint),
         );
     let countdown = col()
-        .items_end()
-        .justify_center()
-        .gap(2.0)
+        .items_center()
+        .gap(tokens::TIMER_STACK_GAP)
         .child(
             text(state.timer.label())
                 .key("timer-value")
@@ -368,7 +362,7 @@ fn timer(state: &NotchState) -> El {
                 }),
         )
         .child(
-            text(if running { "REMAINING" } else { hint })
+            text(hint)
                 .key("timer-notice")
                 .font(tokens::NOTHING_CAPTION_TEXT)
                 .color(if finished {
@@ -405,17 +399,12 @@ fn timer(state: &NotchState) -> El {
     col()
         .w_full()
         .h_full()
-        .gap(tokens::NOTHING_GAP)
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(tokens::NOTHING_GAP)
-                .items_center()
-                .child(clock)
-                .child(countdown),
-        )
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .gap(tokens::TIMER_STACK_GAP)
+        .child(header)
+        .child(countdown)
         .child(actions)
 }
 
@@ -914,7 +903,6 @@ mod tests {
     fn every_tab_builds_the_nothing_rail_and_footer() {
         for panel in [
             PanelTab::Timer,
-            PanelTab::Clipboard,
             PanelTab::Media,
             PanelTab::System,
             PanelTab::Controls,

@@ -959,13 +959,26 @@ fn material_jump_bar_and_preview_menus_use_their_surfaces() {
         app: Some(app.id.clone()),
     });
     let rt = runtime(state);
-    let jump = element(&rt, "island-jump-menu");
-    assert_eq!((jump.rect[2], jump.rect[3]), (200.0, 196.0));
+    let jump = element(&rt, "app-menu");
+    assert_eq!(
+        (jump.rect[2], jump.rect[3]),
+        (200.0, 464.0),
+        "the menu caps at the 464 pt room above the plate and scrolls"
+    );
     assert_eq!(
         (jump.radius, jump.fill),
         (4.0, tokens::MATERIAL_MENU_SURFACE)
     );
-    for key in ["jump-open", "jump-pin", "jump-close"] {
+    for key in [
+        "app-menu-runas",
+        "app-menu-location",
+        "app-menu-pin-dock",
+        "app-menu-pin-start",
+        "app-menu-properties",
+        "app-menu-fit",
+        "app-menu-close",
+        "app-menu-endtask",
+    ] {
         let row = element(&rt, key);
         assert_eq!((row.rect[3], row.radius), (48.0, 4.0), "{key}");
     }
@@ -1014,7 +1027,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 31);
+    assert_eq!(material_names.len(), 32);
     for name in [
         "taskbar-material-islands-control-wifi-password",
         "taskbar-material-islands-start-pinned-many",

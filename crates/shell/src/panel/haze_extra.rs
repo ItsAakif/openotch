@@ -1,5 +1,5 @@
-//! The long-form Haze tabs: Clipboard, Quick links, Notifications, Shelf and
-//! Calls.
+//! The long-form Haze tabs: Quick links, Notifications, the merged Shelf
+//! (Files and Clipboard) and Calls.
 //!
 //! Each tab fills the same 4 x 2 bento band as the simple tabs and keeps the
 //! actions of the other skins: copy and pin, add links, the clock-times switch,
@@ -12,7 +12,7 @@ use openotch_ui::{components, icons_haze, tokens};
 use openotch_platform::clipboard::ClipboardWrite;
 
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
-use crate::notch::{NotchState, PanelTab};
+use crate::notch::{NotchState, PanelTab, ShelfSection};
 
 use super::haze::{bento, empty};
 
@@ -22,7 +22,6 @@ const CLIPBOARD_ROWS: usize = 3;
 /// The content of one long-form Haze tab.
 pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
     match panel {
-        PanelTab::Clipboard => clipboard(state),
         PanelTab::Links => links(state),
         PanelTab::Notifications => notifications(state),
         PanelTab::Shelf => shelf(state),
@@ -32,15 +31,25 @@ pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
     }
 }
 
-/// The Clipboard tab: a filter row and up to three compact copy rows.
+/// The Shelf's Clipboard section: the Files/Clipboard segment row, a filter
+/// row and up to three compact copy rows.
 fn clipboard(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
-        return empty(
-            state,
-            &icons_haze::CLIPBOARD,
-            "Nothing copied yet",
-            "Copy text in any app",
-        );
+        return bento(state, "haze-clipboard", 4, 2)
+            .padding(tokens::HAZE_TILE_PADDING)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .gap(tokens::CARD_GAP)
+                    .child(super::shelf::section_row(state))
+                    .child(inline_empty(
+                        state,
+                        &icons_haze::CLIPBOARD,
+                        "Nothing copied yet",
+                        "Copy text in any app",
+                    )),
+            );
     }
     let mut filters = row().gap(tokens::TAB_DOT_GAP).items_center();
     for (key, label, filter) in [
@@ -67,7 +76,12 @@ fn clipboard(state: &NotchState) -> El {
             text_chip(state, "clipboard-clear", "Clear", false)
                 .on_press(|s: &mut NotchState| s.clipboard.clear()),
         );
-    let mut list = col().w_full().grow(1.0).min_h(0.0).gap(tokens::TAB_DOT_GAP);
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::TAB_DOT_GAP)
+        .scroll(ScrollSpec::default());
     let mut matched = false;
     for (index, entry) in state
         .clipboard
@@ -93,7 +107,9 @@ fn clipboard(state: &NotchState) -> El {
             col()
                 .w_full()
                 .h_full()
+                .min_h(0.0)
                 .gap(tokens::CARD_GAP)
+                .child(super::shelf::section_row(state))
                 .child(header)
                 .child(body),
         )
@@ -636,72 +652,88 @@ fn notification_row(
         )
 }
 
-/// The Shelf tab: real dropped files in a scrollable list, or the drop zone,
-/// with the visibly disabled phone handoff and its honest reason.
+/// The Shelf tab: the Files section (dropped files, drop target and honest
+/// phone handoff) or the Clipboard section, selected by the Shelf segment row.
 fn shelf(state: &NotchState) -> El {
+    match state.shelf_section {
+        ShelfSection::Files => shelf_files(state),
+        ShelfSection::Clipboard => clipboard(state),
+    }
+}
+
+/// The Shelf's Files section: real dropped files in a scrollable list, or the
+/// compact drop zone, with the visibly disabled phone handoff.
+fn shelf_files(state: &NotchState) -> El {
     let palette = state.palette();
     if state.shelf_files.is_empty() {
-        let mut zone = bento(state, "shelf-drop", 4, 2);
+        let copy = row()
+            .gap(tokens::CARD_GAP)
+            .items_center()
+            .child(
+                el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+                    .radius(tokens::ICON_CHIP_SIZE / 2.0)
+                    .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
+                    .center()
+                    .child(
+                        icon(&icons_haze::FOLDER, tokens::ICON_CHIP_GLYPH)
+                            .color(tokens::ACCENT_BLUE),
+                    ),
+            )
+            .child(
+                col()
+                    .gap(tokens::TAB_DOT_GAP)
+                    .child(
+                        text("Drop files here")
+                            .font(tokens::HAZE_TILE_TITLE_TEXT)
+                            .color(palette.outline),
+                    )
+                    .child(
+                        text("They wait here until you need them")
+                            .font(tokens::HAZE_CAPTION_TEXT)
+                            .color(palette.outline_secondary),
+                    )
+                    .child(
+                        row()
+                            .h(tokens::HAZE_CHIP_HEIGHT)
+                            .px(tokens::CONTROL_PADDING)
+                            .gap(tokens::TAB_DOT_GAP)
+                            .radius(tokens::CONTROL_RADIUS)
+                            .fill(palette.hover)
+                            .items_center()
+                            .role("button")
+                            .label_static("Send to phone (unavailable)")
+                            .focusable(false)
+                            .disabled(true)
+                            .child(
+                                icon(&icons_haze::PHONE, tokens::HAZE_TILE_GLYPH)
+                                    .color(palette.outline_faint),
+                            )
+                            .child(
+                                text("Send to phone")
+                                    .font(tokens::HAZE_CAPTION_TEXT)
+                                    .color(palette.outline_faint),
+                            )
+                            .child(
+                                text("unavailable")
+                                    .font(tokens::HAZE_CAPTION_TEXT)
+                                    .color(palette.outline_faint),
+                            ),
+                    ),
+            );
+        let body = col()
+            .w_full()
+            .h_full()
+            .gap(tokens::CARD_GAP)
+            .child(super::shelf::section_row(state))
+            .child(el().grow(1.0).min_h(0.0).center().child(copy));
+        let mut zone = bento(state, "shelf-drop", 4, 2).padding(tokens::HAZE_TILE_PADDING);
         if state.shelf_hover {
             zone = zone.child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
             );
         }
-        let zone = zone.center().child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::TAB_DOT_GAP)
-                .child(
-                    el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
-                        .radius(tokens::ICON_CHIP_SIZE / 2.0)
-                        .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
-                        .center()
-                        .child(
-                            icon(&icons_haze::FOLDER, tokens::ICON_CHIP_GLYPH)
-                                .color(tokens::ACCENT_BLUE),
-                        ),
-                )
-                .child(
-                    text("Drop files here")
-                        .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(palette.outline),
-                )
-                .child(
-                    text("They wait here until you need them")
-                        .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline_secondary),
-                )
-                .child(
-                    row()
-                        .h(tokens::HAZE_CHIP_HEIGHT)
-                        .px(tokens::CONTROL_PADDING)
-                        .gap(tokens::TAB_DOT_GAP)
-                        .radius(tokens::CONTROL_RADIUS)
-                        .fill(palette.hover)
-                        .items_center()
-                        .role("button")
-                        .label_static("Send to phone (unavailable)")
-                        .focusable(false)
-                        .disabled(true)
-                        .child(
-                            icon(&icons_haze::PHONE, tokens::HAZE_NAV_GLYPH)
-                                .color(palette.outline_faint),
-                        )
-                        .child(
-                            text("Send to phone")
-                                .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(palette.outline_faint),
-                        )
-                        .child(
-                            text("unavailable")
-                                .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(palette.outline_faint),
-                        ),
-                ),
-        );
-        return super::shelf::drop_target(zone);
+        return super::shelf::drop_target(zone.child(body));
     }
     let header = row()
         .w_full()
@@ -738,7 +770,9 @@ fn shelf(state: &NotchState) -> El {
         col()
             .w_full()
             .h_full()
+            .min_h(0.0)
             .gap(tokens::TAB_DOT_GAP)
+            .child(super::shelf::section_row(state))
             .child(header)
             .child(list),
     );

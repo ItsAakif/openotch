@@ -1,9 +1,10 @@
 //! The Timer tab and the iOS Clock tab.
 //!
-//! The Material Timer tab is the compact 88 pt accent ring and duration stepper
-//! inside a tonal card, with Start/Pause and Reset in the footer. The iOS Clock
-//! tab keeps the real timer keys but adds the large local time and date, the
-//! same stepper beside the clock, and Start/Pause and Reset beside the ring.
+//! Every theme shares the same hierarchy on this small page: a moderate clock
+//! header, a centred 72 pt ring carrying the countdown, a tidy duration stepper
+//! row and the primary Start/Pause plus secondary Reset actions. Material keeps
+//! its tonal card and puts the actions in the footer tray; iOS stacks the
+//! clock/date header, ring, stepper and actions in one centred column.
 
 use std::time::Duration;
 
@@ -15,8 +16,8 @@ use crate::notch::NotchState;
 
 use super::footer_tray;
 
-/// The Material Timer tab: the compact 88 pt accent ring and the duration
-/// stepper inside a tonal card, so the clock reads as one Material surface.
+/// The Material Timer tab: the compact 72 pt accent ring and the duration
+/// stepper inside a tonal card, with Start/Pause and Reset in the footer tray.
 pub(super) fn panel(state: &NotchState) -> El {
     let palette = state.palette();
     let card = el()
@@ -30,7 +31,7 @@ pub(super) fn panel(state: &NotchState) -> El {
             col()
                 .items_center()
                 .justify_center()
-                .gap(tokens::CARD_GAP)
+                .gap(tokens::TIMER_STACK_GAP)
                 .child(timer_ring(state))
                 .child(duration_stepper(
                     state,
@@ -57,58 +58,43 @@ pub(super) fn panel(state: &NotchState) -> El {
     }
 }
 
-/// The iOS Clock tab: local time, date, then the timer ring and its controls.
+/// The iOS Clock tab: a moderate clock/date header, then the centred ring, the
+/// duration stepper and the grouped Start/Pause and Reset actions beneath it.
 pub(super) fn ios_clock_panel(state: &NotchState) -> El {
-    let toggle_label = if state.timer.is_running() {
-        "Pause"
-    } else {
-        "Start"
-    };
     col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .items_center()
         .justify_center()
-        .gap(tokens::CARD_GAP)
+        .gap(tokens::TIMER_STACK_GAP)
         .child(
             row()
-                .gap(tokens::PANEL_GAP)
+                .gap(tokens::CARD_GAP)
                 .items_center()
                 .child(
                     text(state.clock_label.clone())
                         .key("clock-face")
-                        .font(tokens::CLOCK_FACE_TEXT)
+                        .font(tokens::TIMER_CLOCK_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 )
-                .child(duration_stepper(
-                    state,
-                    tokens::CAPTION_TEXT,
-                    tokens::TEXT_SECONDARY,
-                )),
-        )
-        .child(
-            text(state.date_label.clone())
-                .key("clock-date")
-                .font(tokens::CLOCK_DATE_TEXT)
-                .color(tokens::TEXT_SECONDARY),
-        )
-        .child(
-            row()
-                .gap(tokens::PANEL_GAP)
-                .items_center()
-                .child(timer_ring(state))
                 .child(
-                    col()
-                        .gap(tokens::CONTENT_GAP)
-                        .items_start()
-                        .child(timer_toggle_button(toggle_label))
-                        .child(timer_reset_button()),
+                    text(state.date_label.clone())
+                        .key("clock-date")
+                        .font(tokens::CLOCK_DATE_TEXT)
+                        .color(tokens::TEXT_SECONDARY),
                 ),
         )
+        .child(timer_ring(state))
+        .child(duration_stepper(
+            state,
+            tokens::CAPTION_TEXT,
+            tokens::TEXT_SECONDARY,
+        ))
+        .child(timer_actions(state))
 }
 
-/// The 88 pt accent ring around the countdown.
+/// The 72 pt accent ring around the countdown.
 ///
 /// When the last run reached zero the ring also carries the visible
 /// `Time's up` completion notice under the countdown.
@@ -121,7 +107,7 @@ fn timer_ring(state: &NotchState) -> El {
         .child(
             text(state.timer.label())
                 .key("timer-value")
-                .font(tokens::TIMER_TEXT)
+                .font(tokens::TIMER_DIAL_TEXT)
                 .color(palette.outline),
         );
     if state.timer.is_finished() {
@@ -133,11 +119,31 @@ fn timer_ring(state: &NotchState) -> El {
         );
     }
     el().key("timer-ring")
-        .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
-        .radius(tokens::TIMER_RING_SIZE / 2.0)
+        .size(tokens::TIMER_DIAL_SIZE, tokens::TIMER_DIAL_SIZE)
+        .radius(tokens::TIMER_DIAL_SIZE / 2.0)
         .border(tokens::TIMER_RING_WIDTH, palette.accent)
         .center()
         .child(face)
+}
+
+/// The Start/Pause label shared by every Timer surface.
+fn toggle_label(state: &NotchState) -> &'static str {
+    if state.timer.is_running() {
+        "Pause"
+    } else {
+        "Start"
+    }
+}
+
+/// The grouped primary Start/Pause and secondary Reset actions.
+fn timer_actions(state: &NotchState) -> El {
+    row()
+        .key("timer-actions")
+        .gap(tokens::CONTENT_GAP)
+        .items_center()
+        .justify_center()
+        .child(timer_toggle_button(toggle_label(state)))
+        .child(timer_reset_button())
 }
 
 /// The duration label shown between the minus and plus buttons.
@@ -150,12 +156,14 @@ pub(super) fn duration_label(state: &NotchState) -> String {
 }
 
 /// The shared duration stepper: minus, the visible `Duration N min` label and
-/// plus. Both buttons are keyboard-focusable and clamp to 1..=180 minutes.
+/// plus. Both buttons are keyboard-focusable and clamp to 1..=180 minutes; the
+/// label keeps a fixed width so the buttons never shift as the number changes.
 pub(super) fn duration_stepper(state: &NotchState, font: TextStyle, ink: Color) -> El {
     row()
         .key("timer-duration-row")
         .gap(tokens::CHIP_LABEL_GAP)
         .items_center()
+        .justify_center()
         .child(stepper_button(
             state,
             "timer-duration-minus",
@@ -164,10 +172,12 @@ pub(super) fn duration_stepper(state: &NotchState, font: TextStyle, ink: Color) 
             -1,
         ))
         .child(
-            text(duration_label(state))
-                .key("timer-duration")
-                .font(font)
-                .color(ink),
+            el().w(tokens::TIMER_DURATION_WIDTH).center().child(
+                text(duration_label(state))
+                    .key("timer-duration")
+                    .font(font)
+                    .color(ink),
+            ),
         )
         .child(stepper_button(
             state,
@@ -212,15 +222,10 @@ fn stepper_button(
 
 /// The Material Timer footer tray: compact Start/Pause and Reset pills.
 pub(super) fn footer(state: &NotchState) -> El {
-    let toggle_label = if state.timer.is_running() {
-        "Pause"
-    } else {
-        "Start"
-    };
     footer_tray(state.palette().raised)
         .justify_center()
         .gap(tokens::CONTENT_GAP)
-        .child(timer_toggle_button(toggle_label))
+        .child(timer_toggle_button(toggle_label(state)))
         .child(timer_reset_button())
 }
 

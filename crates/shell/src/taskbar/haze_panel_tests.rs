@@ -422,14 +422,23 @@ fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() 
         app: Some(id.clone()),
     });
     let rt = runtime(state);
-    let menu = element(&rt, "island-jump-menu");
+    let menu = element(&rt, "app-menu");
     assert_eq!(menu.rect[2], 220.0);
     assert_eq!(menu.radius, 12.0);
     assert_eq!(menu.fill, tokens::HAZE_PAGE);
     assert_eq!(menu.border_color, Some(tokens::HAZE_BORDER));
     assert!(panel_bottom(menu.rect) <= frame.middle.y - 8.0 + 0.6);
-    for key in ["jump-open", "jump-pin", "jump-close"] {
-        assert_eq!(element(&rt, key).rect[3], 36.0);
+    for key in [
+        "app-menu-runas",
+        "app-menu-location",
+        "app-menu-pin-dock",
+        "app-menu-pin-start",
+        "app-menu-properties",
+        "app-menu-fit",
+        "app-menu-close",
+        "app-menu-endtask",
+    ] {
+        assert_eq!(element(&rt, key).rect[3], 36.0, "{key}");
     }
     assert_eq!(
         text_element(&rt, "File Explorer")
@@ -808,7 +817,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 106);
+    assert_eq!(spec.scenes.len(), 108);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

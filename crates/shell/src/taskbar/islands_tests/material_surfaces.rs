@@ -167,8 +167,12 @@ fn material_panel_sizes_match_the_spec() {
     );
 
     let rt = runtime(jump_state());
-    let menu = element(&rt, "island-jump-menu");
-    assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 196.0));
+    let menu = element(&rt, "app-menu");
+    assert_eq!(
+        (menu.rect[2], menu.rect[3]),
+        (200.0, 464.0),
+        "the menu caps at the 464 pt room above the plate and scrolls its rows"
+    );
     assert_eq!(
         (menu.radius, menu.fill),
         (4.0, tokens::MATERIAL_SURFACE_CONTAINER_LOW)
@@ -374,7 +378,7 @@ fn material_slider_is_clamped_at_0_and_100() {
 #[test]
 fn material_menus_are_four_radius_with_48_items() {
     let rt = runtime(jump_state());
-    let menu = element(&rt, "island-jump-menu");
+    let menu = element(&rt, "app-menu");
     assert_eq!((menu.rect[2], menu.radius), (200.0, 4.0));
     assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
     assert!(
@@ -383,11 +387,23 @@ fn material_menus_are_four_radius_with_48_items() {
             .all(|element| element.key.as_deref() != Some("menu-separator")),
         "Material menus have no separators"
     );
-    for key in ["jump-open", "jump-pin", "jump-close"] {
+    for key in [
+        "app-menu-runas",
+        "app-menu-location",
+        "app-menu-pin-dock",
+        "app-menu-pin-start",
+        "app-menu-properties",
+        "app-menu-fit",
+        "app-menu-close",
+        "app-menu-endtask",
+    ] {
         let item = element(&rt, key);
         assert_eq!((item.rect[3], item.radius), (48.0, 4.0), "{key}");
     }
-    assert_eq!(font(&rt, "Open").0, tokens::M3E_LABEL_LARGE.size);
+    assert_eq!(
+        font(&rt, "Run as administrator").0,
+        tokens::M3E_LABEL_LARGE.size
+    );
 }
 
 #[test]
@@ -799,14 +815,14 @@ fn material_menu_lands_on_its_curve_before_the_panel() {
     menu.secondary_up(x, y);
     menu.frame(0.0);
     assert!(
-        element(&menu, "island-jump-menu").opacity < 1.0,
+        element(&menu, "app-menu").opacity < 1.0,
         "the menu starts its enter curve"
     );
 
     panel.frame(0.18);
     menu.frame(0.18);
     assert_eq!(
-        element(&menu, "island-jump-menu").opacity,
+        element(&menu, "app-menu").opacity,
         1.0,
         "the 0.15 s menu enter has landed"
     );

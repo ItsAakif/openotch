@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 
 mod activate;
+pub mod app_menu;
 pub mod catalog;
 pub(crate) mod enumerate;
 pub mod guard;
@@ -28,6 +29,11 @@ pub mod shell;
 pub(crate) mod shortcut;
 pub mod takeover;
 
+pub use app_menu::{
+    AppJumpItem, AppJumpList, AppJumpSection, AppJumpTarget, AppMenuAction, AppMenuActionKind,
+    AppMenuCommand, AppMenuEvent, AppMenuService, MAX_JUMP_ITEMS, MAX_JUMP_SECTIONS,
+    normalize_jump_sections,
+};
 pub use catalog::{
     CatalogCommand, CatalogEntry, CatalogError, CatalogEvent, CatalogLauncher, CatalogService,
     CatalogSnapshot, MAX_CATALOG,

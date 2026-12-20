@@ -213,6 +213,10 @@ struct DisplayInfo {
     width: f32,
     /// The overlay height for this theme's body.
     height: f32,
+    /// The host display's logical width in DIPs.
+    display_width: f32,
+    /// The host display's logical height in DIPs.
+    display_height: f32,
     /// The display-local window rect pinned to the physical bottom edge.
     placement: geometry::Rect,
 }
@@ -242,6 +246,21 @@ impl DisplayInfo {
         let height = window_height(theme, islands, logical_h);
         let placement =
             geometry::bottom_window_rect(display.size, display.scale as f32, width, height);
+        // The real logical display in DIPs, matching the overlay's own units:
+        // theme views record anchors in window-local points, and previews add
+        // the window origin before clamping against these display bounds.
+        let display_width = if display.scale > 0.0 {
+            display.size.0 as f32 / display.scale as f32
+        } else {
+            width
+        }
+        .max(width);
+        let display_height = if display.scale > 0.0 {
+            display.size.1 as f32 / display.scale as f32
+        } else {
+            height
+        }
+        .max(height);
         Self {
             key,
             name: display
@@ -253,6 +272,8 @@ impl DisplayInfo {
             primary: display.primary,
             width,
             height,
+            display_width,
+            display_height,
             placement,
         }
     }
@@ -264,6 +285,8 @@ impl DisplayInfo {
             primary: self.primary,
             width: self.width,
             height: self.height,
+            display_width: self.display_width,
+            display_height: self.display_height,
             placement: self.placement,
             follow_pointer,
         }
@@ -283,6 +306,10 @@ pub(crate) struct SurfaceSpec {
     pub(crate) width: f32,
     /// Logical overlay height for this theme's body.
     pub(crate) height: f32,
+    /// Logical display width in DIPs, or zero to fall back to `width`.
+    pub(crate) display_width: f32,
+    /// Logical display height in DIPs, or zero to fall back to `height`.
+    pub(crate) display_height: f32,
     /// The display-local window rect pinned to the physical bottom edge.
     pub(crate) placement: geometry::Rect,
     /// Whether the overlay follows the pointer between displays.
@@ -920,6 +947,10 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         // The overlay height is the surface's own, not the token default: the
         // islands pin to the real bottom edge at any scale.
         bar_height: spec.height,
+        display_width: spec.display_width,
+        display_height: spec.display_height,
+        window_origin_x: spec.placement.x,
+        window_origin_y: spec.placement.y,
         apps_tx: workers.apps_tx.clone(),
         icon_book: Arc::clone(&workers.icon_book),
         shell_tx: Some(workers.shell_tx.clone()),
@@ -931,6 +962,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         clipboard_tx: workers.clipboard_tx.clone(),
         preview_host_tx: workers.preview_host_tx.clone(),
         preview_overlay: workers.preview_overlay.clone(),
+        app_menu_tx: workers.app_menu_tx.clone(),
         overlay_id: overlay_id_for(&spec.name),
         ..bar::BarState::default()
     };
@@ -980,6 +1012,10 @@ fn apply_surface(
     let previous_display = state.display.clone();
     let previous_width = state.bar_width;
     let previous_height = state.bar_height;
+    let previous_display_width = state.display_width;
+    let previous_display_height = state.display_height;
+    let previous_origin_x = state.window_origin_x;
+    let previous_origin_y = state.window_origin_y;
     state.mode = prefs.mode;
     state.theme = prefs.resolved;
     state.layout = prefs.layout;
@@ -1003,6 +1039,10 @@ fn apply_surface(
     state.islands = islands_enabled(prefs.resolved, prefs.islands);
     state.bar_width = spec.width;
     state.bar_height = spec.height;
+    state.display_width = spec.display_width;
+    state.display_height = spec.display_height;
+    state.window_origin_x = spec.placement.x;
+    state.window_origin_y = spec.placement.y;
     state.edge_inset = edge_inset(prefs.resolved, prefs.islands);
     state.apps_tx = workers.apps_tx.clone();
     state.shell_tx = Some(workers.shell_tx.clone());
@@ -1047,6 +1087,7 @@ fn apply_surface(
     }
     state.preview_host_tx = workers.preview_host_tx.clone();
     state.preview_overlay = workers.preview_overlay.clone();
+    state.app_menu_tx = workers.app_menu_tx.clone();
     let dismiss = if state.mode != previous_mode {
         Some(bar::preview::PreviewDismiss::ModeChanged)
     } else if state.theme != previous_theme {
@@ -1054,6 +1095,10 @@ fn apply_surface(
     } else if state.display != previous_display
         || state.bar_width != previous_width
         || state.bar_height != previous_height
+        || state.display_width != previous_display_width
+        || state.display_height != previous_display_height
+        || state.window_origin_x != previous_origin_x
+        || state.window_origin_y != previous_origin_y
     {
         Some(bar::preview::PreviewDismiss::DisplayChanged)
     } else {
@@ -1081,11 +1126,13 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc::Receiver;
 
     use openotch_platform::media::{MediaCommand, MediaSnapshot};
     use openotch_platform::network::{NetworkCommand, NetworkSnapshot};
     use openotch_platform::power::PowerAction;
     use openotch_platform::recent::RecentCommand;
+    use openotch_platform::taskbar::AppId;
     use openotch_platform::taskbar::CatalogCommand;
     use openotch_ui::rune::Display;
 
@@ -1740,6 +1787,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("\\\\.\\display1"),
@@ -1749,6 +1797,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("\\\\.\\display2"),
@@ -1843,6 +1893,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -1852,6 +1903,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -2089,6 +2142,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2098,6 +2152,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -2263,6 +2319,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 540.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         }
     }
 
@@ -2298,6 +2356,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         }
     }
 
@@ -2526,6 +2585,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2535,6 +2595,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -2651,6 +2713,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2660,6 +2723,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -2778,6 +2843,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2787,6 +2853,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let mut state = state_for(&primary, &workers, prefs());
         state.quick_page = bar::QuickPage::Wifi;
@@ -2872,6 +2940,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -2881,6 +2950,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -2999,6 +3070,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -3008,6 +3080,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let mut state = state_for(&primary, &workers, prefs());
         state.quick_page = bar::QuickPage::Bluetooth;
@@ -3084,6 +3158,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let primary = SurfaceSpec {
             name: String::from("primary"),
@@ -3093,6 +3168,8 @@ mod tests {
             height: 540.0,
             placement: geometry::Rect::new(0.0, 0.0, 1920.0, 540.0),
             follow_pointer: false,
+            display_width: 0.0,
+            display_height: 0.0,
         };
         let secondary = SurfaceSpec {
             name: String::from("secondary"),
@@ -3275,5 +3352,255 @@ mod tests {
             assert!(!state.flyout.is_open());
             assert_eq!(state.tray_overflow.notice, None);
         }
+    }
+
+    #[test]
+    fn display_info_and_live_state_carry_real_display_bounds_and_window_origin() {
+        // 1920x1080 DIP at 100%: the islands overlay is 744 high pinned to the
+        // bottom, so its top-left corner sits at y = 336 on the display.
+        let full_hd = Display {
+            id: None,
+            name: Some(String::from("\\\\.\\DISPLAY1")),
+            position: (0, 0),
+            size: (1920, 1080),
+            scale: 1.0,
+            primary: true,
+        };
+        let info = DisplayInfo::from_display(&full_hd, Theme::Ios, true);
+        assert_eq!(info.display_width, 1920.0);
+        assert_eq!(info.display_height, 1080.0);
+        assert_eq!(info.height, 744.0);
+        assert!((info.placement.y - 336.0).abs() <= 0.01);
+        assert_eq!(info.placement.width, 1920.0);
+
+        // 150% scaled 2880x1620 physical display is still 1920x1080 in DIPs.
+        let scaled = Display {
+            size: (2880, 1620),
+            scale: 1.5,
+            ..full_hd.clone()
+        };
+        let info = DisplayInfo::from_display(&scaled, Theme::Ios, true);
+        assert_eq!(info.display_width, 1920.0);
+        assert_eq!(info.display_height, 1080.0);
+        assert!((info.placement.y - 336.0).abs() <= 0.01);
+
+        let spec = SurfaceSpec {
+            name: String::from("\\\\.\\display1"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 960.0,
+            height: 540.0,
+            display_width: 1920.0,
+            display_height: 1080.0,
+            placement: geometry::Rect::new(480.0, 540.0, 960.0, 540.0),
+            follow_pointer: false,
+        };
+        let (workers, _rx) = bare_workers();
+        let state = state_for(&spec, &workers, prefs());
+        assert_eq!(state.bar_width, 960.0);
+        assert_eq!(state.bar_height, 540.0);
+        assert_eq!(state.display_width, 1920.0);
+        assert_eq!(state.display_height, 1080.0);
+        assert_eq!(state.window_origin_x, 480.0);
+        assert_eq!(state.window_origin_y, 540.0);
+    }
+
+    #[test]
+    fn live_shaped_preview_opens_above_the_hovered_app_not_at_the_display_top() {
+        use openotch_platform::preview::PreviewWindow;
+        use openotch_shell::taskbar::preview::{
+            PreviewHoverTarget, PreviewPointer, PreviewState, PreviewWindows, presentation_for,
+        };
+        let (workers, _rx) = bare_workers();
+        let spec = SurfaceSpec {
+            name: String::from("\\\\.\\display1"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 960.0,
+            height: 540.0,
+            display_width: 1920.0,
+            display_height: 1080.0,
+            placement: geometry::Rect::new(480.0, 540.0, 960.0, 540.0),
+            follow_pointer: false,
+        };
+        let mut state = state_for(&spec, &workers, prefs());
+        state.visibility = bar::State::Shown;
+        let app = AppId::new("fixture-app");
+        state.preview_hover = Some(PreviewHoverTarget {
+            app: app.clone(),
+            rect: geometry::Rect::new(470.0, 500.0, 40.0, 40.0),
+        });
+        state.preview_state = PreviewState::Shown {
+            app: app.clone(),
+            windows: PreviewWindows::Ready {
+                windows: vec![PreviewWindow::fixture(app.clone(), 21, "Document")],
+                overflow: 0,
+            },
+            pointer: PreviewPointer::Icon,
+            hover_target: Some(app),
+            scale_percent: 100,
+        };
+        let presentation = presentation_for(&state).expect("presentation resolves");
+        let popup = presentation.layout.popup;
+        assert_eq!(
+            presentation.anchor_x, 970.0,
+            "bar-local centre x 490 + origin 480"
+        );
+        assert_eq!(
+            presentation.anchor_y, 1040.0,
+            "bar-local y 500 + window origin 540"
+        );
+        assert!(
+            (popup.bottom_dip - (1040.0 - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.51,
+            "the popup sits above the hovered app: {}",
+            popup.bottom_dip
+        );
+        assert!(
+            popup.top_dip > 540.0,
+            "the live popup is not clamped near the display top: {}",
+            popup.top_dip
+        );
+        assert!(popup.bottom_dip <= 1080.0 && popup.top_dip >= 0.0);
+        assert_eq!(presentation.spec.origin.y_dip, popup.top_dip);
+        assert!((presentation.spec.origin.x_dip - popup.left_dip).abs() <= 0.01);
+
+        // Replacing the surface with a different display placement updates the
+        // origin, display bounds and dismisses a stale preview.
+        let moved = SurfaceSpec {
+            display_height: 1200.0,
+            placement: geometry::Rect::new(0.0, 300.0, 1920.0, 540.0),
+            ..spec.clone()
+        };
+        state.preview_state = PreviewState::Shown {
+            app: AppId::new("fixture-app"),
+            windows: PreviewWindows::Loading,
+            pointer: PreviewPointer::Icon,
+            hover_target: None,
+            scale_percent: 100,
+        };
+        state.window_origin_x = 0.0;
+        state.bar_width = 1920.0;
+        apply_surface(&mut state, prefs(), &moved, &workers);
+        assert_eq!(state.window_origin_y, 300.0);
+        assert_eq!(state.display_height, 1200.0);
+        assert!(
+            matches!(state.preview_state, PreviewState::Hidden { .. }),
+            "a moved surface dismisses its preview"
+        );
+    }
+
+    #[test]
+    fn state_for_and_apply_surface_sync_engine_overlay_and_shell_channels_live() {
+        use openotch_shell::search::SearchOverlayCommand;
+        let (workers, rx) = bare_workers();
+        let spec = SurfaceSpec {
+            name: String::from("\\\\.\\display1"),
+            target: DisplayTarget::Primary,
+            primary: true,
+            width: 1920.0,
+            height: 744.0,
+            display_width: 1920.0,
+            display_height: 1080.0,
+            placement: geometry::Rect::new(0.0, 336.0, 1920.0, 744.0),
+            follow_pointer: false,
+        };
+        let mut state = state_for(&spec, &workers, prefs());
+        assert_eq!(state.search_engine, SearchEngine::Windows);
+        assert!(state.search_overlay_tx.is_some());
+        assert!(state.shell_tx.is_some());
+        assert!(state.app_menu_tx.is_some());
+        assert_eq!(state.display, spec.name);
+        assert_eq!(state.window_origin_y, 336.0);
+
+        // A live settings change stores the new engine atomically; the next
+        // surface apply picks it up and routes the search entry accordingly.
+        workers.search_engine.store(SearchEngine::HyperSearch);
+        apply_surface(&mut state, prefs(), &spec, &workers);
+        assert_eq!(state.search_engine, SearchEngine::HyperSearch);
+        state.search_text = String::from("note");
+        assert!(state.open_search_entry(Some(String::from("note"))));
+        assert_eq!(
+            rx.overlay_rx.try_recv(),
+            Ok(SearchOverlayCommand::Open {
+                display: String::from("\\\\.\\display1"),
+                seed: String::from("note"),
+            }),
+            "HyperSearch queues one overlay open for this surface's display"
+        );
+        assert!(rx.shell_rx.try_recv().is_err());
+
+        workers.search_engine.store(SearchEngine::Windows);
+        apply_surface(&mut state, prefs(), &spec, &workers);
+        assert_eq!(state.search_engine, SearchEngine::Windows);
+        assert!(state.open_search_entry(None));
+        assert_eq!(
+            rx.shell_rx.try_recv(),
+            Ok(bar::ShellAction::Search),
+            "the Windows engine queues one Win+S shell action"
+        );
+        assert!(rx.overlay_rx.try_recv().is_err());
+
+        // A moved surface updates the origin and display fields together.
+        let moved = SurfaceSpec {
+            display_width: 1280.0,
+            display_height: 720.0,
+            placement: geometry::Rect::new(0.0, 0.0, 1280.0, 720.0),
+            ..spec.clone()
+        };
+        apply_surface(&mut state, prefs(), &moved, &workers);
+        assert_eq!(state.display_width, 1280.0);
+        assert_eq!(state.display_height, 720.0);
+        assert_eq!(state.window_origin_y, 0.0);
+    }
+
+    struct BareRx {
+        shell_rx: Receiver<bar::ShellAction>,
+        overlay_rx: Receiver<openotch_shell::search::SearchOverlayCommand>,
+        _app_menu_rx: Receiver<openotch_platform::taskbar::AppMenuCommand>,
+    }
+
+    fn bare_workers() -> (BarWorkers, BareRx) {
+        let (shell_tx, shell_rx) = mpsc::channel();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        let (app_menu_tx, app_menu_rx) = mpsc::sync_channel(4);
+        (
+            BarWorkers {
+                apps_tx: None,
+                catalog_tx: None,
+                icon_book: Default::default(),
+                recent_tx: None,
+                pins: None,
+                pin_values: Arc::new(Mutex::new(Vec::new())),
+                start_pins_tx: None,
+                start_pin_values: Arc::new(Mutex::new(Vec::new())),
+                shell_tx,
+                audio_tx: None,
+                radios_tx: None,
+                notifications_tx: None,
+                brightness_tx: None,
+                media_tx: None,
+                network_tx: None,
+                wifi_tx: None,
+                bluetooth_tx: None,
+                tray_overflow_tx: None,
+                power_tx: None,
+                focus_tx: None,
+                search_tx: None,
+                search_action_tx: None,
+                search_overlay_tx: Some(overlay_tx),
+                query_ids: None,
+                search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
+                search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
+                clipboard_tx: None,
+                preview_host_tx: None,
+                preview_overlay: None,
+                app_menu_tx: Some(app_menu_tx),
+            },
+            BareRx {
+                shell_rx,
+                overlay_rx,
+                _app_menu_rx: app_menu_rx,
+            },
+        )
     }
 }

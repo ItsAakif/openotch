@@ -644,3 +644,110 @@ fn bar_state_dispatches_query_show_hide_and_resets_on_hidden() {
     assert!(!poll_preview(&mut state, 100.0, &mut t));
     assert!(state.preview_state.active_timer().is_none());
 }
+
+#[test]
+fn live_bottom_pinned_bar_translates_hover_targets_into_display_points() {
+    use openotch_ui::theme::Theme;
+
+    use super::State;
+    use super::geometry::Rect;
+    let a = app("fixture-app");
+    // A 1920x1080 DIP display with a 960x540 bottom-pinned bar overlay at
+    // (480, 540): the theme view records the hover target in bar-window
+    // points, far below the display top.
+    let mut state = BarState {
+        theme: Theme::Ios,
+        visibility: State::Shown,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        display_width: 1920.0,
+        display_height: 1080.0,
+        window_origin_x: 480.0,
+        window_origin_y: 540.0,
+        preview_hover: Some(PreviewHoverTarget {
+            app: a.clone(),
+            rect: Rect::new(470.0, 500.0, 40.0, 40.0),
+        }),
+        preview_state: PreviewState::Shown {
+            app: a.clone(),
+            windows: PreviewWindows::Ready {
+                windows: vec![PreviewWindow::fixture(a.clone(), 21, "Document")],
+                overflow: 0,
+            },
+            pointer: PreviewPointer::Icon,
+            hover_target: Some(a.clone()),
+            scale_percent: 100,
+        },
+        preview_settings: PreviewSettings::default(),
+        ..BarState::default()
+    };
+    let bounds = display_bounds(&state);
+    assert_eq!(
+        (bounds.x, bounds.y, bounds.width, bounds.height),
+        (0.0, 0.0, 1920.0, 1080.0)
+    );
+    let presentation = presentation_for(&state).expect("presentation");
+    assert_eq!(
+        presentation.anchor_x,
+        480.0 + 490.0,
+        "the target centre is translated to display-local x"
+    );
+    assert_eq!(
+        presentation.anchor_y,
+        540.0 + 500.0,
+        "the target top is translated to display-local y"
+    );
+    let popup = presentation.layout.popup;
+    let popup_height = popup.bottom_dip - popup.top_dip;
+    assert_eq!(presentation.spec.origin.y_dip, popup.top_dip);
+    assert!(
+        (popup.bottom_dip - (1040.0 - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.51,
+        "the popup bottom sits one anchor gap above the hovered app: {}",
+        popup.bottom_dip
+    );
+    assert!(
+        (popup.top_dip - (1040.0 - tokens::BAR_PANEL_ANCHOR_GAP - popup_height)).abs() <= 0.51,
+        "the popup opens directly above the app at display y, not near the top: {}",
+        popup.top_dip
+    );
+    assert!(
+        popup.top_dip > 540.0,
+        "the live popup is never clamped to the display top: {}",
+        popup.top_dip
+    );
+    assert!(popup.bottom_dip <= 1032.0 + 0.51);
+    assert!(popup.left_dip >= 0.0 && popup.right_dip <= 1920.0 + 0.01);
+
+    // Moving the bar window to the bottom of a 1920x1080 display with a
+    // 960x540 window: its local top lands at 540, so a target near the bottom
+    // of the window still anchors near 1080 minus its offset.
+    state.window_origin_y = 540.0;
+    state.preview_hover = Some(PreviewHoverTarget {
+        app: a.clone(),
+        rect: Rect::new(470.0, 500.0, 40.0, 40.0),
+    });
+    let moved = presentation_for(&state).expect("moved presentation");
+    assert!((moved.anchor_y - 1040.0).abs() <= 0.01);
+    assert!((moved.spec.origin.y_dip - moved.layout.popup.top_dip).abs() <= 0.01);
+}
+
+#[test]
+fn missing_display_fields_keep_the_headless_canvas_as_the_clamp_bounds() {
+    use super::State;
+    use super::geometry::Rect;
+    let state = BarState {
+        visibility: State::Shown,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        ..BarState::default()
+    };
+    let bounds = display_bounds(&state);
+    assert_eq!(
+        (bounds.width, bounds.height),
+        (960.0, 540.0),
+        "headless scenes clamp inside their full canvas"
+    );
+    let target = Rect::new(300.0, 320.0, 40.0, 40.0);
+    assert_eq!(display_target_rect(&state, target), target);
+    assert_eq!(anchor_for(target, bounds), (320.0, 320.0));
+}

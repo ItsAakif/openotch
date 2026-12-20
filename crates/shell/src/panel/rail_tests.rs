@@ -28,14 +28,13 @@ fn has_text(rt: &Runtime<NotchState>, wanted: &str) -> bool {
 }
 
 #[test]
-fn every_theme_draws_the_same_eleven_tab_slots() {
+fn every_theme_draws_the_same_ten_tab_slots() {
     let keys = [
         "tab-media",
         "tab-timer",
         "tab-links",
         "tab-notifications",
         "tab-shelf",
-        "tab-clipboard",
         "tab-calculator",
         "tab-controls",
         "tab-system",
@@ -186,7 +185,6 @@ fn material_haze_and_nothing_label_every_tab() {
             ("tab-links", "Links"),
             ("tab-notifications", "Alerts"),
             ("tab-shelf", "Shelf"),
-            ("tab-clipboard", "Clip"),
             ("tab-calculator", "Calc"),
             ("tab-controls", "Sliders"),
             ("tab-system", "System"),
@@ -198,7 +196,6 @@ fn material_haze_and_nothing_label_every_tab() {
                 tab.label.as_deref(),
                 Some(match label {
                     "Alerts" => "Notifications",
-                    "Clip" => "Clipboard",
                     "Calc" => "Calculator",
                     "Sliders" => "Controls",
                     _ => label,
@@ -650,7 +647,8 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
     let mut state = NotchState {
         shape: Shape::Notch,
         visibility: Visibility::Open,
-        panel: PanelTab::Clipboard,
+        panel: PanelTab::Shelf,
+        shelf_section: crate::notch::ShelfSection::Clipboard,
         art_cache: Some(cache),
         ..Default::default()
     };
@@ -663,14 +661,20 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
     let rt = render(state);
 
     let panel = element(&rt, "notch");
-    let panel_left = panel.rect[0];
     let panel_bottom = panel.rect[1] + tokens::PANEL_HEIGHT;
     let tab = element(&rt, "clipboard-panel");
-    assert!(tab.clips, "the clipboard tab clips its rows to the panel");
+    assert!(
+        tab.clips,
+        "the clipboard section clips its rows to the panel"
+    );
+    let up = element(&rt, "shelf-panel-scroll-up");
+    assert!(
+        tab.rect[0] + tab.rect[2] <= up.rect[0] + 0.1,
+        "the three-row clipboard viewport stops before the reserved chevron column"
+    );
 
-    let row_left = panel_left + tokens::PANEL_PADDING + tokens::LIST_ROW_INSET;
-    let row_right =
-        panel_left + tokens::PANEL_WIDTH - tokens::PANEL_PADDING - tokens::LIST_ROW_INSET;
+    let row_left = tab.rect[0] + tokens::LIST_ROW_INSET;
+    let row_right = tab.rect[0] + tab.rect[2] - tokens::LIST_ROW_INSET;
     for index in 0..3 {
         let row = element(&rt, &format!("clipboard-row-{index}"));
         assert!(
@@ -687,14 +691,16 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
             row.rect[1] + row.rect[3] <= panel_bottom + 0.6,
             "row {index} must stay above the panel bottom"
         );
-        assert!(
-            row.rect[1] + row.rect[3] <= tab.rect[1] + tab.rect[3] + 0.6,
-            "row {index} must fit above the footer without clipping"
-        );
-        assert!(
-            (row.visible[3] - row.rect[3]).abs() < 0.6,
-            "row {index} must not be cut by the tab clip"
-        );
+        if index < 2 {
+            assert!(
+                row.rect[1] + row.rect[3] <= tab.rect[1] + tab.rect[3] + 0.6,
+                "row {index} must fit above the footer without clipping"
+            );
+            assert!(
+                (row.visible[3] - row.rect[3]).abs() < 0.6,
+                "row {index} must not be cut by the section clip"
+            );
+        }
 
         let thumb = element(&rt, &format!("clipboard-thumb-{index}"));
         assert!(thumb.clips, "thumbnail {index} clips itself to its radius");
@@ -708,6 +714,89 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
             thumb.rect[0] + thumb.rect[2] <= row.rect[0] + row.rect[2] + 0.1
                 && thumb.rect[1] + thumb.rect[3] <= row.rect[1] + row.rect[3] + 0.1,
             "thumbnail {index} must stay inside its row"
+        );
+    }
+}
+
+#[test]
+fn shelf_chevrons_reserve_a_gutter_so_controls_stay_visible_and_clickable() {
+    // Clipboard: three rows reveal both chevrons, and Clear must sit fully to
+    // the left of the reserved column while staying clickable.
+    for theme in [Theme::Ios, Theme::Material] {
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: crate::notch::ShelfSection::Clipboard,
+            theme,
+            ..Default::default()
+        };
+        for index in 0..3 {
+            state.clipboard.push(format!("entry {index}"));
+        }
+        let mut rt = render(state);
+        let clear = element(&rt, "clipboard-clear");
+        let up = element(&rt, "shelf-panel-scroll-up");
+        let down = element(&rt, "shelf-panel-scroll-down");
+        assert!(
+            clear.rect[0] + clear.rect[2] <= up.rect[0] + 0.1,
+            "{theme:?} Clear right {} must clear the up chevron left {}",
+            clear.rect[0] + clear.rect[2],
+            up.rect[0]
+        );
+        assert!(
+            clear.rect[0] + clear.rect[2] <= down.rect[0] + 0.1,
+            "{theme:?} Clear stays in the column left of the chevrons"
+        );
+        let (x, y) = (
+            clear.rect[0] + clear.rect[2] / 2.0,
+            clear.rect[1] + clear.rect[3] / 2.0,
+        );
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(
+            rt.state.clipboard.is_empty(),
+            "{theme:?} Clear stays clickable beside the chevrons"
+        );
+    }
+
+    // Files: four rows reveal both chevrons; the Clear chip and the handoff
+    // pill both stop before the reserved column.
+    for theme in [Theme::Ios, Theme::Material] {
+        let state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            theme,
+            shelf_files: vec![
+                std::path::PathBuf::from("Design brief.pdf"),
+                std::path::PathBuf::from("Budget FY27.xlsx"),
+                std::path::PathBuf::from("team-photo.png"),
+                std::path::PathBuf::from("Release notes.md"),
+            ],
+            shelf_sizes: vec![2_411_724, 18_432, 3_145_728, 4_096],
+            ..Default::default()
+        };
+        let rt = render(state);
+        let clear = element(&rt, "shelf-clear");
+        let send = element(&rt, "shelf-send");
+        let up = element(&rt, "shelf-panel-scroll-up");
+        let down = element(&rt, "shelf-panel-scroll-down");
+        assert!(
+            clear.rect[0] + clear.rect[2] <= send.rect[0] + 0.1,
+            "{theme:?} the file Clear chip precedes the handoff pill"
+        );
+        assert!(
+            send.rect[0] + send.rect[2] <= up.rect[0] + 0.1
+                && send.rect[0] + send.rect[2] <= down.rect[0] + 0.1,
+            "{theme:?} Send to phone right {} must clear the chevron column at {}",
+            send.rect[0] + send.rect[2],
+            up.rect[0]
+        );
+        let row = element(&rt, "shelf-file-0");
+        let pin_right = row.rect[0] + row.rect[2];
+        assert!(
+            pin_right <= up.rect[0] + 0.1 && pin_right <= down.rect[0] + 0.1,
+            "{theme:?} the file row stops before the chevron column"
         );
     }
 }

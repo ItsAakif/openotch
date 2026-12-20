@@ -693,17 +693,124 @@ fn nothing_overflow_roster_and_centres_follow_the_split_capsule_capacity() {
 }
 
 #[test]
-fn nothing_never_magnifies_on_hover() {
+fn nothing_hover_uses_the_persistent_wash_and_smooth_magnify() {
     let mut rt = runtime(nothing_state(960.0, 540.0));
     rt.frame(0.0);
     let (x, y) = rt.find("bar-app-1").expect("first app");
+    // The hover wash exists before the pointer arrives, fully transparent.
+    let idle = element(&rt, "bar-app-hover-1");
+    assert_eq!(idle.opacity, 0.0, "the idle hover wash is transparent");
+    assert!((element(&rt, "bar-app-1").scale - 1.0).abs() < 0.001);
+
     rt.pointer_move(x, y);
     rt.frame(0.0);
-    let plate = element(&rt, "bar-app-1");
+    assert_eq!(rt.state.hovered, Some(1), "the pointer hovers Notepad");
+    let start_opacity = element(&rt, "bar-app-hover-1").opacity;
+    let start_scale = element(&rt, "bar-app-1").scale;
     assert!(
-        (plate.scale - 1.0).abs() < 0.001,
-        "no magnify: {}",
-        plate.scale
+        start_opacity < 1.0,
+        "the hover wash fades in: {start_opacity}"
+    );
+    assert!(
+        start_scale < tokens::BAR_MAGNIFY,
+        "the plate grows: {start_scale}"
+    );
+    let mut previous_opacity = start_opacity;
+    let mut previous_scale = start_scale;
+    for _ in 0..30 {
+        rt.frame(1.0 / 120.0);
+        let opacity = element(&rt, "bar-app-hover-1").opacity;
+        let scale = element(&rt, "bar-app-1").scale;
+        assert!(
+            (0.0..=1.0).contains(&opacity),
+            "the hover wash never overshoots: {opacity}"
+        );
+        assert!(
+            opacity + 1e-4 >= previous_opacity,
+            "the hover wash fades monotonically: {previous_opacity} -> {opacity}"
+        );
+        assert!(
+            scale + 1e-4 >= previous_scale,
+            "Nothing magnification rises monotonically without a spring: {previous_scale} -> {scale}"
+        );
+        assert!(
+            scale <= tokens::BAR_MAGNIFY + 1e-3,
+            "Nothing magnification never overshoots BAR_MAGNIFY: {scale}"
+        );
+        previous_opacity = opacity;
+        previous_scale = scale;
+    }
+    assert!((previous_opacity - 1.0).abs() <= 0.01, "wash lands on 1.0");
+    assert!(
+        (previous_scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+        "plate lands on BAR_MAGNIFY: {previous_scale}"
+    );
+    let plate = element(&rt, "bar-app-1");
+    let capsule = element(&rt, "bar-body").rect;
+    let painted_h = plate.rect[3] * plate.scale;
+    assert!(
+        painted_h <= capsule[3] + 0.5,
+        "the magnified Nothing plate stays inside the capsule clip: {painted_h} <= {}",
+        capsule[3]
+    );
+
+    // Leaving the plate fades the same persistent layer out and shrinks back.
+    rt.pointer_move(4.0, 4.0);
+    rt.frame(0.0);
+    assert_eq!(rt.state.hovered, None);
+    let leaving = element(&rt, "bar-app-hover-1").opacity;
+    assert!(leaving <= previous_opacity + 1e-3, "leaving never pops");
+    for _ in 0..30 {
+        rt.frame(1.0 / 120.0);
+        let opacity = element(&rt, "bar-app-hover-1").opacity;
+        assert!(
+            (0.0..=leaving + 1e-3).contains(&opacity),
+            "the fade-out never jumps: {opacity}"
+        );
+    }
+    assert!(
+        element(&rt, "bar-app-hover-1").opacity <= 0.01,
+        "the wash returns to transparent"
+    );
+    assert!(
+        (element(&rt, "bar-app-1").scale - 1.0).abs() <= 0.01,
+        "the plate returns to rest"
+    );
+}
+
+#[test]
+fn nothing_search_field_row_is_a_hit_region_covering_its_magnifier() {
+    use openotch_platform::search::SearchEngine;
+    let mut state = nothing_state(960.0, 540.0);
+    state.search_affordance = SearchAffordance::Field;
+    state.search_engine = SearchEngine::HyperSearch;
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    state.search_overlay_tx = Some(overlay_tx);
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let rect = element(&rt, "bar-search-field").rect;
+    let regions = rt.hit_regions().to_vec();
+    assert!(
+        regions
+            .iter()
+            .any(|region| (region[0] - rect[0]).abs() <= 0.6
+                && (region[1] - rect[1]).abs() <= 0.6
+                && (region[2] - (rect[0] + rect[2])).abs() <= 0.6
+                && (region[3] - (rect[1] + rect[3])).abs() <= 0.6),
+        "the Nothing search field row owns a native hit region: {rect:?} vs {regions:?}"
+    );
+    let x = rect[0] + rect[3] * 0.35;
+    let y = rect[1] + rect[3] * 0.5;
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(
+        overlay_rx.try_recv(),
+        Ok(crate::search::SearchOverlayCommand::Open {
+            display: String::new(),
+            seed: String::new(),
+        }),
+        "pressing the Nothing field's leading magnifier opens HyperSearch"
     );
 }
 

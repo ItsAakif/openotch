@@ -10,6 +10,7 @@ use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::media::MediaSnapshot;
 use openotch_platform::network::NetworkSnapshot;
 use openotch_platform::notifications::NotificationCommand;
+use openotch_platform::taskbar::AppJumpList;
 use openotch_platform::wifi::WifiIssue;
 use openotch_ui::fonts;
 use openotch_ui::rune::AppSpec;
@@ -87,6 +88,7 @@ pub fn app_spec() -> AppSpec<BarState> {
                 state.search_affordance = SearchAffordance::Hide;
             }),
             ("taskbar-material-preview", material_preview_scene),
+            ("taskbar-material-menu", legacy_menu_scene),
             (
                 "taskbar-material-tray-overflow",
                 tray_overflow::material_tray_overflow,
@@ -280,6 +282,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-menu", |state| {
                 islands_scene(state, IslandsScene::Menu, Theme::Ios)
             }),
+            ("taskbar-islands-app-menu-disabled", |state| {
+                islands_scene(state, IslandsScene::MenuDisabled, Theme::Ios)
+            }),
             ("taskbar-islands-secondary", |state| {
                 islands_scene(state, IslandsScene::Secondary, Theme::Ios)
             }),
@@ -312,6 +317,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-material-islands-menu", |state| {
                 islands_scene(state, IslandsScene::Menu, Theme::Material)
+            }),
+            ("taskbar-material-islands-menu-long", |state| {
+                islands_scene(state, IslandsScene::MenuLong, Theme::Material)
             }),
             ("taskbar-material-islands-secondary", |state| {
                 islands_scene(state, IslandsScene::Secondary, Theme::Material)
@@ -628,6 +636,8 @@ enum IslandsScene {
     Calendar,
     Preview,
     Menu,
+    MenuDisabled,
+    MenuLong,
     Secondary,
     Peek,
     Overflow,
@@ -938,20 +948,35 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
         IslandsScene::Menu => {
             // Anchor the menu on the slot of the app it belongs to, not on the
             // island's centre: the fixture's first app is File Explorer, which
-            // sits two slots into the visible order.
-            let visible = state.apps.ordered();
-            let index = 0;
-            if let Some(app) = state.apps.snapshot.apps.get(index) {
-                let slot = visible
-                    .iter()
-                    .position(|&candidate| candidate == index)
-                    .unwrap_or(0);
-                state.menu = Some(MenuState {
-                    x: super::islands::middle_slot_center(state, frame.middle, slot, visible.len()),
-                    y: frame.middle.y,
-                    app: Some(app.id.clone()),
-                });
+            // sits two slots into the visible order. The iOS menu shows the
+            // full fixture jump list; the taller-row themes show the compact
+            // fixture so every standard row fits the 744 pt overlay.
+            let (index, jump) = match theme {
+                Theme::Ios => (0, super::app_menu::fixture_jump_list()),
+                // Material's 48 pt rows fit one window plus one section; the
+                // scene anchors on Notepad, whose single window is that row.
+                Theme::Material => (1, super::app_menu::fixture_single_jump_list()),
+                _ => (0, super::app_menu::fixture_compact_jump_list()),
+            };
+            seed_fixture_app_menu(state, theme, index, jump);
+        }
+        IslandsScene::MenuDisabled => {
+            // Calculator is packaged and has no window: every file-backed and
+            // window-backed row is honestly disabled, pins stay enabled.
+            state.catalog = BarCatalog::fixture();
+            let index = 2;
+            if let Some(app) = state.apps.snapshot.apps.get_mut(index) {
+                app.windows.clear();
+                app.running = false;
+                app.foreground = false;
             }
+            seed_fixture_app_menu(state, theme, index, AppJumpList::default());
+        }
+        IslandsScene::MenuLong => {
+            // The long fixture list overflows the bounded menu on tall-row
+            // themes and proves scroll capping stays inside the overlay.
+            state.catalog = BarCatalog::fixture();
+            seed_fixture_app_menu(state, theme, 0, super::app_menu::fixture_long_jump_list());
         }
         IslandsScene::Secondary => {
             state.is_primary = false;
@@ -1029,6 +1054,56 @@ fn scene(state: &mut BarState, theme: Theme) {
     state.clipboard_tx = None;
     state.set_search_text("");
     state.sync_app_icons();
+}
+
+/// Seed the deterministic app menu for one fixture app and jump list.
+fn seed_fixture_app_menu(state: &mut BarState, _theme: Theme, index: usize, jump: AppJumpList) {
+    let visible = state.apps.ordered();
+    let frame = super::islands::frame(state);
+    let Some(app) = state.apps.snapshot.apps.get(index) else {
+        return;
+    };
+    let id = app.id.clone();
+    let slot = visible
+        .iter()
+        .position(|&candidate| candidate == index)
+        .unwrap_or(0);
+    state.catalog = BarCatalog::fixture();
+    state.app_menu = super::app_menu::AppMenuUi {
+        jump_app: Some(id.clone()),
+        jump,
+        requested: true,
+    };
+    state.menu = Some(MenuState {
+        x: super::islands::middle_slot_center(state, frame.middle, slot, visible.len()),
+        y: frame.middle.y,
+        app: Some(id),
+    });
+}
+
+/// Legacy Material app menu above the app strip on the full-display canvas.
+fn legacy_menu_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    state.catalog = BarCatalog::fixture();
+    let bar = state.tokens().bar();
+    let index = 1usize;
+    let Some(app) = state.apps.snapshot.apps.get(index) else {
+        return;
+    };
+    let id = app.id.clone();
+    let x = super::view::app_slot_rect(state, &bar, index)
+        .map_or(state.bar_width * 0.5, |rect| rect.x + rect.width * 0.5);
+    let body_top = (state.bar_height - state.edge_inset - bar.height).max(0.0);
+    state.app_menu = super::app_menu::AppMenuUi {
+        jump_app: Some(id.clone()),
+        jump: super::app_menu::fixture_single_jump_list(),
+        requested: true,
+    };
+    state.menu = Some(MenuState {
+        x,
+        y: body_top,
+        app: Some(id),
+    });
 }
 
 /// Pin the base fixture's two apps explicitly through the persisted list.
@@ -1444,8 +1519,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            106,
-            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity and preview fixtures"
+            108,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity and preview fixtures, plus the round-4 app-menu scenes"
         );
     }
 

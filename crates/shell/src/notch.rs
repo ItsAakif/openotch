@@ -49,8 +49,6 @@ pub enum PanelTab {
     /// The configurable focus countdown, 25 minutes by default.
     #[default]
     Timer,
-    /// Recently copied text.
-    Clipboard,
     /// The current Windows media session.
     Media,
     /// CPU, memory and battery for this machine.
@@ -63,7 +61,8 @@ pub enum PanelTab {
     Links,
     /// The iOS notification history: bounded, currently no port.
     Notifications,
-    /// The Shelf: real dropped files with open, reveal and remove actions.
+    /// The Shelf: dropped files plus the clipboard history, with open, reveal,
+    /// remove, copy, pin and drag-out actions.
     Shelf,
     /// The iOS Calls tab: the mic test and device checks.
     Calls,
@@ -76,7 +75,6 @@ impl PanelTab {
     pub const fn key(self) -> &'static str {
         match self {
             PanelTab::Timer => "timer",
-            PanelTab::Clipboard => "clipboard",
             PanelTab::Media => "media",
             PanelTab::System => "system",
             PanelTab::Controls => "controls",
@@ -93,7 +91,6 @@ impl PanelTab {
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "timer" => Some(PanelTab::Timer),
-            "clipboard" => Some(PanelTab::Clipboard),
             "media" => Some(PanelTab::Media),
             "system" => Some(PanelTab::System),
             "controls" => Some(PanelTab::Controls),
@@ -103,7 +100,9 @@ impl PanelTab {
             // last-tool choice survives the rename.
             "links" | "globe" => Some(PanelTab::Links),
             "notifications" => Some(PanelTab::Notifications),
-            "shelf" | "folder" => Some(PanelTab::Shelf),
+            // Clipboard merged into the Shelf; a persisted clipboard choice
+            // opens the Shelf, where the clipboard history now lives.
+            "shelf" | "folder" | "clipboard" => Some(PanelTab::Shelf),
             "calls" => Some(PanelTab::Calls),
             "apps" => Some(PanelTab::Apps),
             _ => None,
@@ -114,7 +113,6 @@ impl PanelTab {
     const fn code(self) -> u8 {
         match self {
             PanelTab::Timer => 0,
-            PanelTab::Clipboard => 1,
             PanelTab::Media => 2,
             PanelTab::System => 3,
             PanelTab::Controls => 4,
@@ -131,7 +129,6 @@ impl PanelTab {
     fn from_code(code: u8) -> Option<Self> {
         match code {
             0 => Some(PanelTab::Timer),
-            1 => Some(PanelTab::Clipboard),
             2 => Some(PanelTab::Media),
             3 => Some(PanelTab::System),
             4 => Some(PanelTab::Controls),
@@ -156,6 +153,20 @@ impl PanelTab {
             Theme::Material | Theme::Haze | Theme::Nthing => PanelTab::Timer,
         }
     }
+}
+
+/// Which section of the merged Shelf tab is showing.
+///
+/// The Shelf hosts the dropped files and the clipboard history; the segmented
+/// switch remembers the last section only in memory, while `last_tool` keeps
+/// persisting the single `"shelf"` tab name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShelfSection {
+    /// Dropped files, the drop target and the phone handoff.
+    #[default]
+    Files,
+    /// The bounded clipboard history with copy, pin and drag-out.
+    Clipboard,
 }
 
 /// The remembered tool shared by the notch and the settings window.
@@ -374,10 +385,12 @@ pub struct NotchState {
     pub clock_second: u8,
     /// The configurable focus countdown shown in the open panel and collapsed bar.
     pub timer: TimerState,
-    /// The text clipboard history shown in the Clipboard tab.
+    /// The text clipboard history shown in the Shelf's Clipboard section.
     pub clipboard: ClipboardHistory,
-    /// Which clipboard filter the Clipboard tab shows.
+    /// Which clipboard filter the Shelf's Clipboard section shows.
     pub clipboard_filter: ClipboardFilter,
+    /// Which Shelf section shows: dropped files or clipboard history.
+    pub shelf_section: ShelfSection,
     /// The current Windows media session shown in the Media tab.
     pub media: MediaState,
     /// How the Media tab draws its progress bar.
@@ -516,6 +529,7 @@ impl Default for NotchState {
             timer: TimerState::default(),
             clipboard: ClipboardHistory::default(),
             clipboard_filter: ClipboardFilter::default(),
+            shelf_section: ShelfSection::default(),
             media: MediaState::default(),
             media_progress: ProgressStyle::Line,
             media_scrub: None,
@@ -718,7 +732,8 @@ impl NotchState {
         // The persisted default name is "timer". Mapping that default through
         // the theme gives Material Timer and iOS Music; any explicit non-default
         // tool still wins, so a remembered choice is never overridden. The
-        // removed "more" tool falls back to Clock/Timer.
+        // removed "more" tool falls back to Clock/Timer, and the persisted
+        // "clipboard" tool resolves to the Shelf where clipboard history lives.
         let tab = match PanelTab::from_key(&settings.last_tool) {
             Some(PanelTab::Timer) => PanelTab::default_for(settings.theme),
             Some(tab) => tab,
@@ -1498,7 +1513,7 @@ fn collapsed_content(state: &NotchState) -> El {
                 row()
                     .gap(6.0)
                     .items_center()
-                    .child(el().size(5.0, 5.0).radius(2.5).fill(tokens::NOTHING_ACCENT))
+                    .child(el().size(5.0, 5.0).radius(2.5).fill(theme.accent))
                     .child(clock_el)
             } else {
                 clock_el
@@ -1563,7 +1578,8 @@ fn ios_collapsed_bar(state: &NotchState) -> El {
 }
 
 /// The MinimalLine collapsed style: one small centered line at the top edge
-/// with a transparent hover target for the usual open/leave delays.
+/// with a transparent hover target. The target is deliberately small, so hover
+/// opens immediately while the configured leave delay still governs closing.
 fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let reduce_motion = state.reduce_motion;
     cx.reduced_motion(reduce_motion);
@@ -1584,7 +1600,7 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .items_center()
         .justify_start()
         .hover_delays(
-            Duration::from_millis(u64::from(state.hover_open_delay_ms)),
+            Duration::ZERO,
             Duration::from_millis(u64::from(state.hover_leave_delay_ms)),
         )
         .on_hover_change(move |s: &mut NotchState, inside, tx| {
@@ -1941,21 +1957,42 @@ fn media_scene(state: &mut NotchState, shape: Shape, visibility: Visibility) {
     state.art_cache = Some(cache);
 }
 
-/// Configure one headless clipboard scene with three image entries.
-///
-/// The DIB bytes are opaque fixtures; the panel only reads dimensions and the
-/// uploaded 32x32 thumbnail, while a live row press would send the exact bytes.
-/// Three rows is the panel maximum, so the scene also proves the list fits above
-/// the footer without painting past the silhouette.
-fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
+/// Configure the Shelf's Clipboard section for a headless scene.
+fn shelf_clipboard_scene(state: &mut NotchState, shape: Shape, theme: Theme) {
     state.shape = shape;
     state.visibility = Visibility::Open;
     state.pinned = false;
-    state.panel = PanelTab::Clipboard;
+    state.theme = theme;
+    state.surface = Surface::Black;
+    state.panel = PanelTab::Shelf;
+    state.shelf_section = ShelfSection::Clipboard;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.material_dynamic = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure one headless Shelf Clipboard scene with three text entries.
+fn shelf_clipboard_text_scene(state: &mut NotchState, shape: Shape, theme: Theme) {
+    shelf_clipboard_scene(state, shape, theme);
     state.clipboard.clear();
     state.clipboard_filter = ClipboardFilter::All;
-    state.clock_label = "9:41".to_string();
-    state.clock_hhmm = u16::MAX;
+    state.clipboard.push(String::from("Design tokens"));
+    state.clipboard.push(String::from("Ship round four"));
+    state
+        .clipboard
+        .push(String::from("https://doc.rust-lang.org"));
+}
+
+/// Configure one headless Shelf Clipboard scene with three image entries.
+///
+/// The DIB bytes are opaque fixtures; the panel only reads dimensions and the
+/// uploaded 32x32 thumbnail, while a live row press would send the exact bytes.
+fn shelf_clipboard_images_scene(state: &mut NotchState, shape: Shape, theme: Theme) {
+    shelf_clipboard_scene(state, shape, theme);
+    state.clipboard.clear();
+    state.clipboard_filter = ClipboardFilter::All;
 
     let cache = ArtworkCache::detached();
     let (width, height, rgba, _accent) = media_fixture_rgba();
@@ -1975,17 +2012,12 @@ fn clipboard_images_scene(state: &mut NotchState, shape: Shape) {
     state.art_cache = Some(cache);
 }
 
-/// Configure one headless clipboard scene with a pinned image and two text
-/// entries, showing only the pinned image under the Pinned filter.
-fn clipboard_pinned_scene(state: &mut NotchState, shape: Shape) {
-    state.shape = shape;
-    state.visibility = Visibility::Open;
-    state.pinned = false;
-    state.panel = PanelTab::Clipboard;
+/// Configure one headless Shelf Clipboard scene with a pinned image and two
+/// text entries, showing only the pinned image under the Pinned filter.
+fn shelf_clipboard_pinned_scene(state: &mut NotchState, shape: Shape, theme: Theme) {
+    shelf_clipboard_scene(state, shape, theme);
     state.clipboard.clear();
     state.clipboard_filter = ClipboardFilter::Pinned;
-    state.clock_label = "9:41".to_string();
-    state.clock_hhmm = u16::MAX;
 
     let cache = ArtworkCache::detached();
     let (width, height, rgba, _accent) = media_fixture_rgba();
@@ -2296,37 +2328,17 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-clipboard", |s| {
-                s.shape = Shape::Notch;
-                s.visibility = Visibility::Open;
-                s.pinned = false;
-                s.panel = PanelTab::Clipboard;
-                s.clipboard.clear();
-                s.clipboard_filter = ClipboardFilter::All;
-                s.clock_label = "9:41".to_string();
-                s.clock_hhmm = u16::MAX;
+            ("notch-shelf-clipboard", |s| {
+                shelf_clipboard_text_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("island-clipboard", |s| {
-                s.shape = Shape::Island;
-                s.visibility = Visibility::Open;
-                s.pinned = false;
-                s.panel = PanelTab::Clipboard;
-                s.clipboard.clear();
-                s.clipboard_filter = ClipboardFilter::All;
-                s.clock_label = "9:41".to_string();
-                s.clock_hhmm = u16::MAX;
+            ("island-shelf-clipboard", |s| {
+                shelf_clipboard_text_scene(s, Shape::Island, Theme::Ios);
             }),
-            ("notch-clipboard-images", |s| {
-                clipboard_images_scene(s, Shape::Notch);
+            ("notch-shelf-clipboard-images", |s| {
+                shelf_clipboard_images_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("island-clipboard-images", |s| {
-                clipboard_images_scene(s, Shape::Island);
-            }),
-            ("notch-clipboard-pinned", |s| {
-                clipboard_pinned_scene(s, Shape::Notch);
-            }),
-            ("island-clipboard-pinned", |s| {
-                clipboard_pinned_scene(s, Shape::Island);
+            ("notch-shelf-clipboard-pinned", |s| {
+                shelf_clipboard_pinned_scene(s, Shape::Notch, Theme::Ios);
             }),
             ("notch-media", |s| {
                 s.shape = Shape::Notch;
@@ -2586,16 +2598,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-timer-material", |s| {
                 material_scene(s, PanelTab::Timer);
             }),
-            ("notch-clipboard-material", |s| {
-                material_scene(s, PanelTab::Clipboard);
-                s.clipboard.clear();
-                s.clipboard_filter = ClipboardFilter::All;
-            }),
-            ("notch-clipboard-images-material", |s| {
-                clipboard_images_scene(s, Shape::Notch);
-                s.theme = Theme::Material;
-                s.surface = Surface::Black;
-                s.settings.material_dynamic = false;
+            ("notch-shelf-clipboard-material", |s| {
+                shelf_clipboard_text_scene(s, Shape::Notch, Theme::Material);
             }),
             ("notch-media-material", |s| {
                 material_scene(s, PanelTab::Media);
@@ -2664,17 +2668,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-timer-haze", |s| {
                 haze_scene(s, PanelTab::Timer);
             }),
-            ("notch-clipboard-haze", |s| {
-                haze_scene(s, PanelTab::Clipboard);
-                s.clipboard.clear();
-                s.clipboard_filter = ClipboardFilter::All;
-            }),
-            ("notch-clipboard-images-haze", |s| {
-                clipboard_images_scene(s, Shape::Notch);
-                s.theme = Theme::Haze;
-                s.surface = Surface::Black;
-                s.settings.material_dynamic = false;
-                s.settings.accent_source = AccentSource::Windows;
+            ("notch-shelf-clipboard-haze", |s| {
+                shelf_clipboard_text_scene(s, Shape::Notch, Theme::Haze);
             }),
             ("notch-media-haze", |s| {
                 haze_scene(s, PanelTab::Media);
@@ -2771,17 +2766,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-timer-nothing", |s| {
                 nothing_scene(s, PanelTab::Timer);
             }),
-            ("notch-clipboard-nothing", |s| {
-                nothing_scene(s, PanelTab::Clipboard);
-                s.clipboard.clear();
-                s.clipboard_filter = ClipboardFilter::All;
-            }),
-            ("notch-clipboard-images-nothing", |s| {
-                clipboard_images_scene(s, Shape::Notch);
-                s.theme = Theme::Nthing;
-                s.surface = Surface::Black;
-                s.settings.material_dynamic = false;
-                s.settings.accent_source = AccentSource::Windows;
+            ("notch-shelf-clipboard-nothing", |s| {
+                shelf_clipboard_text_scene(s, Shape::Notch, Theme::Nthing);
             }),
             ("notch-media-nothing", |s| {
                 nothing_scene(s, PanelTab::Media);
@@ -3617,8 +3603,12 @@ mod tests {
             "open scene must contain the Timer tab"
         );
         assert!(
-            rt.find("tab-clipboard").is_some(),
-            "open scene must contain the Clipboard tab"
+            rt.find("tab-clipboard").is_none(),
+            "the Clipboard tab merged into the Shelf"
+        );
+        assert!(
+            rt.find("tab-shelf").is_some(),
+            "open scene must contain the Shelf tab"
         );
         assert!(
             rt.find("tab-media").is_some(),
@@ -3705,10 +3695,63 @@ mod tests {
             .find(|element| element.key.as_deref() == Some("timer-ring"))
             .expect("the timer ring lays out");
         assert!(
-            (ring.rect[2] - 88.0).abs() < 0.5 && (ring.rect[3] - 88.0).abs() < 0.5,
-            "the ring must be the compact 88 pt box, got {:?}",
+            (ring.rect[2] - tokens::TIMER_DIAL_SIZE).abs() < 0.5
+                && (ring.rect[3] - tokens::TIMER_DIAL_SIZE).abs() < 0.5,
+            "the ring must be the compact {} pt dial, got {:?}",
+            tokens::TIMER_DIAL_SIZE,
             ring.rect
         );
+    }
+
+    #[test]
+    fn timer_ring_follows_the_resolved_custom_accent_for_every_theme() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let custom = [0x7A, 0x9B, 0xFF];
+        let expected = openotch_ui::srgb8(custom[0], custom[1], custom[2]);
+        // The iOS Clock tab draws the 72 pt ring; the Nothing timer colours its
+        // primary Start action with the accent instead of drawing a ring.
+        let accent_mark = |rt: &Runtime<NotchState>| -> Option<Color> {
+            if rt.state.theme == Theme::Nthing {
+                rt.elements()
+                    .into_iter()
+                    .find(|element| element.text.as_deref() == Some("START") && !element.exiting)
+                    .and_then(|element| element.text_color)
+            } else {
+                element(rt, "timer-ring").and_then(|ring| ring.border_color)
+            }
+        };
+        for (theme, default_accent) in [
+            (Theme::Ios, tokens::ACCENT_CYAN),
+            (Theme::Nthing, tokens::NOTHING_ACCENT),
+        ] {
+            let mut state = NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Timer,
+                theme,
+                ..Default::default()
+            };
+            state.settings.accent_source = AccentSource::Custom;
+            state.settings.material_secondary = custom;
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert_eq!(rt.state.resolved_accent(), expected, "{theme:?}");
+            assert_eq!(
+                accent_mark(&rt),
+                Some(expected),
+                "{theme:?} timer takes the resolved custom accent"
+            );
+
+            let mut plain = rt.state.clone();
+            plain.settings.accent_source = AccentSource::Windows;
+            plain.accent = default_accent;
+            let mut plain_rt = Runtime::new(plain, view, viewport, Env::new(true, 1.0));
+            plain_rt.frame(0.0);
+            assert_eq!(
+                accent_mark(&plain_rt),
+                Some(default_accent),
+                "{theme:?} default timer keeps its authored accent"
+            );
+        }
     }
 
     #[test]
@@ -4060,7 +4103,6 @@ mod tests {
             ("tab-links", "Links"),
             ("tab-notifications", "Notifications"),
             ("tab-shelf", "Shelf"),
-            ("tab-clipboard", "Clipboard"),
             ("tab-calculator", "Calculator"),
             ("tab-controls", "Controls"),
             ("tab-system", "System"),
@@ -4168,7 +4210,7 @@ mod tests {
     }
 
     #[test]
-    fn clipboard_tab_switches_from_empty_state_to_rows_and_clears() {
+    fn shelf_tab_hosts_the_clipboard_section_and_clears() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
@@ -4183,15 +4225,52 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("timer-value").is_some(), "Timer is the default tab");
 
-        let (x, y) = rt.find("tab-clipboard").expect("clipboard tab");
+        let (x, y) = rt.find("tab-shelf").expect("shelf tab");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
-        assert_eq!(rt.state.panel, PanelTab::Clipboard);
+        assert_eq!(rt.state.panel, PanelTab::Shelf);
+        assert_eq!(
+            rt.state.shelf_section,
+            ShelfSection::Files,
+            "the Shelf opens on its Files section"
+        );
         assert!(!rt.state.pinned, "a tab press must not pin the shape");
         assert!(
             rt.find("timer-value").is_none(),
             "the Timer pane is unmounted"
+        );
+        assert!(
+            rt.find("shelf-drop").is_some(),
+            "Files shows the drop target"
+        );
+        let palette = rt.state.palette();
+        assert_eq!(
+            element(&rt, "shelf-section-files").map(|chip| chip.fill),
+            Some(palette.selected),
+            "the Files chip starts on the selected fill"
+        );
+        assert_eq!(
+            element(&rt, "shelf-section-clipboard").map(|chip| chip.fill),
+            Some(palette.hover),
+            "the Clipboard chip starts idle"
+        );
+
+        press(&mut rt, "shelf-section-clipboard");
+        assert_eq!(rt.state.shelf_section, ShelfSection::Clipboard);
+        // A fresh runtime with the switched state renders the chips without the
+        // press pointer's hover layer masking the selected fill.
+        let mut switched = Runtime::new(rt.state.clone(), view, viewport, Env::new(true, 1.0));
+        switched.frame(0.0);
+        assert_eq!(
+            element(&switched, "shelf-section-clipboard").map(|chip| chip.fill),
+            Some(palette.selected),
+            "the Clipboard chip becomes selected"
+        );
+        assert_eq!(
+            element(&switched, "shelf-section-files").map(|chip| chip.fill),
+            Some(palette.hover),
+            "the Files chip becomes idle"
         );
         assert!(has_text(&rt, "Nothing copied yet"));
         assert!(has_text(&rt, "Copy text in any app"));
@@ -4222,7 +4301,8 @@ mod tests {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut state = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             clipboard_copy_tx: Some(tx),
             ..Default::default()
         };
@@ -4245,7 +4325,8 @@ mod tests {
         }
         assert!(rx.try_recv().is_err(), "one press sends one message");
         assert!(!rt.state.pinned, "a row press must not pin the shape");
-        assert_eq!(rt.state.panel, PanelTab::Clipboard);
+        assert_eq!(rt.state.panel, PanelTab::Shelf);
+        assert_eq!(rt.state.shelf_section, ShelfSection::Clipboard);
     }
 
     #[test]
@@ -4256,7 +4337,8 @@ mod tests {
         let dib: Arc<[u8]> = Arc::from(vec![7u8; 96]);
         let mut state = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             art_cache: Some(cache),
             clipboard_copy_tx: Some(tx),
             ..Default::default()
@@ -4301,7 +4383,8 @@ mod tests {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut state = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             clipboard_copy_tx: Some(tx),
             ..Default::default()
         };
@@ -4360,7 +4443,8 @@ mod tests {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut state = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             ..Default::default()
         };
         state.clipboard.push(String::from("only text"));
@@ -5258,13 +5342,22 @@ mod tests {
             "Material maps the default to Timer"
         );
 
-        // A remembered non-default tool is never overridden.
+        // A remembered non-default tool is never overridden; the removed
+        // Clipboard tool loads into the Shelf where clipboard history lives.
         let mut remembered = NotchState::default();
         remembered.apply_settings(&Settings {
             last_tool: String::from("clipboard"),
             ..Settings::default()
         });
-        assert_eq!(remembered.panel, PanelTab::Clipboard);
+        assert_eq!(remembered.panel, PanelTab::Shelf);
+        assert_eq!(remembered.last_tool.get(), PanelTab::Shelf);
+
+        let mut media = NotchState::default();
+        media.apply_settings(&Settings {
+            last_tool: String::from("media"),
+            ..Settings::default()
+        });
+        assert_eq!(media.panel, PanelTab::Media);
     }
 
     #[test]
@@ -5275,16 +5368,16 @@ mod tests {
             settings_tx: Some(tx),
             ..NotchState::default()
         };
-        state.panel = PanelTab::Clipboard;
+        state.panel = PanelTab::Shelf;
         state.record_last_tool();
         assert!(
             rx.try_recv().is_err(),
             "off stops the disk write and leaves the tab"
         );
-        assert_eq!(state.panel, PanelTab::Clipboard);
+        assert_eq!(state.panel, PanelTab::Shelf);
         assert_eq!(
             state.last_tool.get(),
-            PanelTab::Clipboard,
+            PanelTab::Shelf,
             "the in-memory tool still follows the tab so a later write is correct"
         );
 
@@ -5731,9 +5824,11 @@ mod tests {
     }
 
     #[test]
-    fn minimal_line_draws_only_a_small_top_line_and_opens_on_hover() {
+    fn minimal_line_draws_only_a_small_top_line_and_opens_immediately() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        let delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0 + 0.01;
+        // The standard hover-open delay is 120 ms; the minimal line ignores it
+        // so a 400 ms configured delay still opens on the first hover frame.
+        let configured_open_delay_ms = 400;
         for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
             for shape in [Shape::Notch, Shape::Island] {
                 let state = NotchState {
@@ -5741,6 +5836,7 @@ mod tests {
                     theme,
                     visibility: Visibility::Collapsed,
                     collapsed_style: CollapsedStyle::MinimalLine,
+                    hover_open_delay_ms: configured_open_delay_ms,
                     battery_percent: Some(80),
                     battery_charging: Some(true),
                     ..Default::default()
@@ -5792,11 +5888,12 @@ mod tests {
 
                 let (x, y) = (line_center, hit.rect[1] + hit.rect[3] - 2.0);
                 rt.pointer_move(x, y);
-                rt.frame(delay);
+                rt.frame(0.0);
+                rt.frame(0.01);
                 assert_eq!(
                     rt.state.visibility,
                     Visibility::Open,
-                    "{theme:?} {shape:?} hovering the transparent target opens after the delay"
+                    "{theme:?} {shape:?} hovering the minimal line opens without waiting the {configured_open_delay_ms} ms hover delay"
                 );
             }
         }
@@ -6303,7 +6400,8 @@ mod tests {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut state = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             clipboard_copy_tx: Some(tx),
             ..Default::default()
         };
@@ -6332,7 +6430,8 @@ mod tests {
         // fresh, unhovered render isolates the row's state fill.
         let mut dragged = NotchState {
             visibility: Visibility::Open,
-            panel: PanelTab::Clipboard,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
             clipboard_dragging: Some(newest_id),
             ..Default::default()
         };

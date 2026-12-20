@@ -1,6 +1,10 @@
-//! The Clipboard tab: filter chips, rows, pin buttons and the copy target.
+//! The clipboard history section embedded in the Shelf panel: filter chips,
+//! rows, pin buttons and the copy target.
+//!
+//! The section owns no viewport of its own; it renders inside the Shelf's
+//! shared scroll region so files and clipboard history scroll together.
 
-use openotch_ui::rune::tok::motion;
+use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{DragItem, El, col, el, icon, row, text};
 use openotch_ui::{components, icons, icons_material, tokens};
 
@@ -10,8 +14,6 @@ use openotch_platform::clipboard::ClipboardWrite;
 
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
 use crate::notch::NotchState;
-
-use super::{empty_state, footer_hint};
 
 /// Maximum clipboard rows mounted in the panel. Three 32 pt tiles fit the
 /// header and footer; the shared scroll region handles any extra rows and
@@ -52,23 +54,26 @@ pub(super) fn drag_ended(state: &mut NotchState, id: u64) {
     }
 }
 
-/// The Clipboard tab: four filter chips plus Clear, then the newest matching
-/// entries as tiles.
+/// The clipboard history section: four filter chips plus Clear, then the
+/// newest matching entries as rows, or a compact honest empty block.
 pub(super) fn panel(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
-        return empty_state(
-            state,
-            themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD),
-            tokens::ACCENT_BLUE,
-            "Nothing copied yet",
-            "Copy text in any app",
-        );
+        return col()
+            .key("clipboard-panel")
+            .w_full()
+            .gap(tokens::CARD_GAP)
+            .clip_rounded(0.0)
+            .child(clipboard_empty(
+                state,
+                "Nothing copied yet",
+                "Copy text in any app",
+            ));
     }
 
     let header = clipboard_header(state);
     // Insetting the row fill keeps its rounded hit and hover surface inside the
-    // content width; the tab root also clips, so a row can never paint past the
-    // 500 x 250 panel silhouette.
+    // content width; the section root also clips, so a row can never paint past
+    // the 500 x 250 panel silhouette.
     let mut rows = col()
         .gap(tokens::LIST_ROW_GAP)
         .w_full()
@@ -86,24 +91,52 @@ pub(super) fn panel(state: &NotchState) -> El {
     let body = if matched {
         rows
     } else {
-        empty_state(
-            state,
-            themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD),
-            tokens::ACCENT_BLUE,
-            "Nothing in this filter",
-            "Try another filter",
-        )
+        clipboard_empty(state, "Nothing in this filter", "Try another filter")
     };
 
     col()
         .key("clipboard-panel")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
         .gap(tokens::CARD_GAP)
         .clip_rounded(0.0)
         .child(header)
         .child(body)
+}
+
+/// A compact honest empty block inside the clipboard section.
+///
+/// It keeps a fixed minimum height instead of growing, so the combined Shelf
+/// scroll content stays measurable in both empty and populated states.
+fn clipboard_empty(state: &NotchState, title: &'static str, hint: &'static str) -> El {
+    let palette = state.palette();
+    let glyph = themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD);
+    let block = if palette.no_border {
+        el().w_full()
+            .min_h(tokens::SHELF_DROP_HEIGHT)
+            .radius(tokens::MATERIAL_CARD_RADIUS)
+            .fill(palette.raised)
+            .padding(tokens::CARD_PADDING)
+    } else {
+        components::dashed_card()
+            .w_full()
+            .min_h(tokens::SHELF_DROP_HEIGHT)
+    };
+    block.center().child(
+        row()
+            .gap(tokens::CARD_GAP)
+            .items_center()
+            .child(components::empty_plate(glyph, tokens::ACCENT_BLUE))
+            .child(
+                col()
+                    .gap(tokens::TAB_DOT_GAP)
+                    .child(text(title).font(tokens::TITLE_TEXT).color(palette.outline))
+                    .child(
+                        text(hint)
+                            .font(type_::BODY)
+                            .color(palette.outline_secondary),
+                    ),
+            ),
+    )
 }
 
 /// The Clipboard header: four neutral filter chips on the left and Clear on the
@@ -348,16 +381,7 @@ fn clipboard_pin_button(state: &NotchState, index: usize, entry: &ClipboardEntry
         .child(icon(&icons::PIN, tokens::ICON_CHIP_GLYPH).color(color))
 }
 
-/// The Clipboard footer hint.
-pub(super) fn footer() -> El {
-    footer_hint().child(
-        text("Click a row to copy")
-            .font(tokens::STATUS_TEXT)
-            .color(tokens::TEXT_SECONDARY),
-    )
-}
-
-/// The Clear chip for the Clipboard tab.
+/// The Clear chip for the clipboard section.
 fn clipboard_clear_button(state: &NotchState) -> El {
     let palette = state.palette();
     let height = if palette.no_border {

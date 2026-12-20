@@ -208,7 +208,7 @@ fn nothing_never_falls_back_to_a_letter_monogram() {
 }
 
 #[test]
-fn the_legacy_bar_never_magnifies_outside_the_ios_dock() {
+fn every_legacy_theme_magnifies_the_hovered_app_on_bar_magnify_motion() {
     for theme in [Theme::Material, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
@@ -218,13 +218,36 @@ fn the_legacy_bar_never_magnifies_outside_the_ios_dock() {
         assert_eq!(
             rt.state.hovered,
             Some(1),
-            "{theme:?} still tracks the hovered app"
+            "{theme:?} tracks the hovered app"
         );
-        let tile = element(&rt, "bar-app-1");
+        let start = element(&rt, "bar-app-1").scale;
         assert!(
-            (tile.scale - 1.0).abs() < 0.001,
-            "{theme:?} must not magnify on hover, got scale {}",
-            tile.scale
+            start < tokens::BAR_MAGNIFY,
+            "{theme:?} starts below the magnified scale: {start}"
+        );
+        for _ in 0..90 {
+            rt.frame(1.0 / 120.0);
+        }
+        let settled = element(&rt, "bar-app-1").scale;
+        assert!(
+            (settled - tokens::BAR_MAGNIFY).abs() <= 0.005,
+            "{theme:?} lands on BAR_MAGNIFY, got {settled}"
+        );
+        let other = rt
+            .elements()
+            .into_iter()
+            .find(|element| {
+                element.key.as_deref().is_some_and(|key| {
+                    key.starts_with("bar-app-")
+                        && !key.starts_with("bar-app-hover-")
+                        && key != "bar-app-1"
+                })
+            })
+            .unwrap_or_else(|| panic!("{theme:?} draws another app target"));
+        assert!(
+            (other.scale - 1.0).abs() <= 0.001,
+            "{theme:?} keeps unhovered targets at rest: {}",
+            other.scale
         );
     }
 }
@@ -730,6 +753,7 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-material",
             "taskbar-material-search-hidden",
             "taskbar-material-preview",
+            "taskbar-material-menu",
             "taskbar-material-tray-overflow",
             "taskbar-material-tray-overflow-unavailable",
             "taskbar-overflow"

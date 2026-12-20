@@ -1,11 +1,13 @@
-//! The Shelf tab: real dropped files, the drop target and the disabled phone
-//! handoff.
+//! The Shelf tab: real dropped files, the drop target, the disabled phone
+//! handoff and the clipboard history section.
 //!
 //! Dropping files reads each existing file's name and size once, keeps at most
 //! [`MAX_SHELF_FILES`] paths and never moves or copies the file itself. Rows
 //! open through Rune's `open_path`, reveal in Explorer through `reveal_path`
 //! and can be removed one by one. The `Send to phone` pill stays visibly
 //! disabled with its honest reason because this build has no phone handoff.
+//! The clipboard history shares the same bounded scroll region so the separate
+//! Clipboard rail tab is gone; both sections stay reachable in one page.
 
 use std::path::{Path, PathBuf};
 
@@ -13,9 +15,9 @@ use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{El, col, el, icon, row, text};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
-use crate::notch::NotchState;
+use crate::notch::{NotchState, ShelfSection};
 
-use super::{footer_hint, themed_glyph};
+use super::{clipboard, footer_hint, themed_glyph};
 
 /// Most files the Shelf keeps at once.
 pub const MAX_SHELF_FILES: usize = 64;
@@ -83,8 +85,95 @@ pub(super) fn drop_target(zone: El) -> El {
         })
 }
 
-/// The Shelf tab: its title and honest handoff above the drop zone or list.
+/// The Shelf tab: the Files/Clipboard segment row above the active section,
+/// both inside the shared bounded scroll region. Files is the default section
+/// so the drop target is always one press away.
 pub(super) fn panel(state: &NotchState) -> El {
+    let palette = state.palette();
+    let body = match state.shelf_section {
+        ShelfSection::Files => files_section(state),
+        ShelfSection::Clipboard => clipboard::panel(state),
+    };
+    col()
+        .key("shelf-panel")
+        .w_full()
+        .gap(if palette.no_border {
+            tokens::MATERIAL_PANEL_GAP
+        } else {
+            tokens::CARD_GAP
+        })
+        .child(section_row(state))
+        .child(body)
+}
+
+/// The shared Files/Clipboard segment row inside the Shelf tab.
+///
+/// Every theme draws the same two neutral chips: the active section uses the
+/// palette's selected fill (raised for themes whose selection is transparent),
+/// the idle section a plain raised chip. Both chips are keyboard focusable.
+pub(super) fn section_row(state: &NotchState) -> El {
+    let palette = state.palette();
+    let height = if palette.no_border {
+        tokens::MATERIAL_CHIP_HEIGHT
+    } else {
+        tokens::CHIP_LABEL_HEIGHT
+    };
+    let radius = if palette.no_border {
+        height / 2.0
+    } else {
+        palette.chip_radius
+    };
+    let chip = |key: &'static str, label: &'static str, section: ShelfSection, selected: bool| {
+        let (fill, color) = if selected {
+            if palette.selected == tokens::TRANSPARENT {
+                (palette.hover, palette.outline)
+            } else {
+                (palette.selected, palette.on_selected)
+            }
+        } else if palette.selected == tokens::TRANSPARENT {
+            (tokens::TRANSPARENT, palette.outline_secondary)
+        } else {
+            (palette.hover, palette.outline_secondary)
+        };
+        el().key(key)
+            .min_h(height)
+            .px(tokens::CONTROL_PADDING)
+            .radius(radius)
+            .fill(fill)
+            .hover(tokens::TILE_HOVER)
+            .hover_motion(motion::SNAPPY, motion::SNAPPY)
+            .center()
+            .role("button")
+            .label_static(label)
+            .checked(selected)
+            .focusable(true)
+            .on_press(move |state: &mut NotchState| state.shelf_section = section)
+            .press_motion(motion::SNAPPY, motion::SNAPPY)
+            .press_scale(tokens::PRESS_SCALE)
+            .child(text(label).font(tokens::PILL_TEXT).color(color))
+    };
+    row()
+        .key("shelf-sections")
+        .w_full()
+        .gap(tokens::CHIP_LABEL_GAP)
+        .items_center()
+        .child(chip(
+            "shelf-section-files",
+            "Files",
+            ShelfSection::Files,
+            state.shelf_section == ShelfSection::Files,
+        ))
+        .child(chip(
+            "shelf-section-clipboard",
+            "Clipboard",
+            ShelfSection::Clipboard,
+            state.shelf_section == ShelfSection::Clipboard,
+        ))
+}
+
+/// The dropped-file section: its title and honest handoff above the compact
+/// drop zone or the bounded file list.
+fn files_section(state: &NotchState) -> El {
     let palette = state.palette();
     let empty = state.shelf_files.is_empty();
     let header = row()
@@ -128,10 +217,8 @@ pub(super) fn panel(state: &NotchState) -> El {
         file_list(state)
     };
     col()
-        .key("shelf-panel")
+        .key("shelf-files-section")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
         .gap(if palette.no_border {
             tokens::MATERIAL_PANEL_GAP
         } else {
@@ -209,7 +296,9 @@ fn send_to_phone(state: &NotchState) -> El {
         )
 }
 
-/// The empty drop target with the folder illustration and the reference copy.
+/// The compact drop target with the folder illustration and the reference
+/// copy. It keeps a fixed minimum height so the clipboard section below stays
+/// visible in the same viewport.
 fn drop_zone(state: &NotchState) -> El {
     let palette = state.palette();
     let hovered = state.shelf_hover;
@@ -222,37 +311,33 @@ fn drop_zone(state: &NotchState) -> El {
         components::dashed_card()
             .fill(fill)
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(tokens::CONTROL_PADDING)
+            .min_h(tokens::SHELF_DROP_HEIGHT)
             .center()
             .child(
-                col()
-                    .items_center()
-                    .justify_center()
+                row()
                     .gap(tokens::CARD_GAP)
+                    .items_center()
+                    .child(components::empty_plate(
+                        &icons_ios::FOLDER_ICON,
+                        tokens::ACCENT_BLUE,
+                    ))
                     .child(
-                        row()
-                            .gap(tokens::CARD_GAP)
-                            .items_center()
-                            .child(components::empty_plate(
-                                &icons_ios::FOLDER_ICON,
-                                tokens::ACCENT_BLUE,
-                            ))
+                        icon(&icons_ios::DOWNLOAD_ICON, tokens::ICON_CHIP_GLYPH)
+                            .color(tokens::TEXT_FAINT),
+                    )
+                    .child(
+                        col()
+                            .gap(tokens::TAB_DOT_GAP)
                             .child(
-                                icon(&icons_ios::DOWNLOAD_ICON, tokens::ICON_CHIP_GLYPH)
-                                    .color(tokens::TEXT_FAINT),
+                                text("Drop files here")
+                                    .font(tokens::TITLE_TEXT)
+                                    .color(tokens::TEXT_PRIMARY),
+                            )
+                            .child(
+                                text("They wait here until you need them")
+                                    .font(type_::BODY)
+                                    .color(tokens::TEXT_SECONDARY),
                             ),
-                    )
-                    .child(
-                        text("Drop files here")
-                            .font(tokens::PANEL_TITLE_TEXT)
-                            .color(tokens::TEXT_PRIMARY),
-                    )
-                    .child(
-                        text("They wait here until you need them")
-                            .font(type_::BODY)
-                            .color(tokens::TEXT_SECONDARY),
                     ),
             )
     } else {
@@ -264,36 +349,36 @@ fn drop_zone(state: &NotchState) -> El {
         el().radius(tokens::MATERIAL_CARD_RADIUS)
             .fill(fill)
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(tokens::CONTROL_PADDING)
+            .min_h(tokens::SHELF_DROP_HEIGHT)
+            .padding(tokens::CARD_PADDING)
             .center()
             .child(
-                col()
-                    .items_center()
-                    .justify_center()
+                row()
                     .gap(tokens::CARD_GAP)
+                    .items_center()
                     .child(
-                        row().gap(tokens::CARD_GAP).items_center().child(
-                            el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                                .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                                .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
-                                .center()
-                                .child(
-                                    icon(&icons_material::FOLDER, tokens::EMPTY_PLATE_GLYPH)
-                                        .color(tokens::ACCENT_BLUE),
-                                ),
-                        ),
+                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                            .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
+                            .center()
+                            .child(
+                                icon(&icons_material::FOLDER, tokens::EMPTY_PLATE_GLYPH)
+                                    .color(tokens::ACCENT_BLUE),
+                            ),
                     )
                     .child(
-                        text("Drop files here")
-                            .font(tokens::PANEL_TITLE_TEXT)
-                            .color(palette.outline),
-                    )
-                    .child(
-                        text("They wait here until you need them")
-                            .font(type_::BODY)
-                            .color(palette.outline_secondary),
+                        col()
+                            .gap(tokens::TAB_DOT_GAP)
+                            .child(
+                                text("Drop files here")
+                                    .font(tokens::TITLE_TEXT)
+                                    .color(palette.outline),
+                            )
+                            .child(
+                                text("They wait here until you need them")
+                                    .font(type_::BODY)
+                                    .color(palette.outline_secondary),
+                            ),
                     ),
             )
     };
@@ -301,6 +386,7 @@ fn drop_zone(state: &NotchState) -> El {
 }
 
 /// The dropped-file list, itself a drop target so more files can be added.
+/// It sizes to its rows; the shared Shelf scroll region bounds the viewport.
 fn file_list(state: &NotchState) -> El {
     let palette = state.palette();
     let fill = if state.shelf_hover {
@@ -326,8 +412,6 @@ fn file_list(state: &NotchState) -> El {
         .radius(radius)
         .fill(fill)
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
         .padding(tokens::LIST_ROW_INSET);
     let card = if palette.no_border {
         card
@@ -469,19 +553,32 @@ fn row_action(
         )
 }
 
-/// The Shelf footer: honest lifetime and handoff reason.
-pub(super) fn footer() -> El {
-    footer_hint()
-        .child(
-            text("Files stay until you remove them")
-                .font(tokens::STATUS_TEXT)
-                .color(tokens::TEXT_SECONDARY),
-        )
-        .child(
-            text("Send to phone unavailable")
-                .font(tokens::CAPTION_TEXT)
-                .color(tokens::TEXT_FAINT),
-        )
+/// The Shelf footer: honest hints for the active section.
+pub(super) fn footer(state: &NotchState) -> El {
+    match state.shelf_section {
+        ShelfSection::Files => footer_hint()
+            .child(
+                text("Files stay until you remove them")
+                    .font(tokens::STATUS_TEXT)
+                    .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                text("Send to phone unavailable")
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_FAINT),
+            ),
+        ShelfSection::Clipboard => footer_hint()
+            .child(
+                text("Click a row to copy")
+                    .font(tokens::STATUS_TEXT)
+                    .color(tokens::TEXT_SECONDARY),
+            )
+            .child(
+                text("Drag a row out to another app")
+                    .font(tokens::CAPTION_TEXT)
+                    .color(tokens::TEXT_FAINT),
+            ),
+    }
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ pub use popover::{
 /// The shell drawn by the open panel and collapsed bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
-    /// The iOS shell: the eleven-icon rail, glass body and clock/battery bar.
+    /// The iOS shell: the ten-icon rail, glass body and clock/battery bar.
     #[default]
     Ios,
     /// The historical material shell: the seven-tab rail and the plain clock.
@@ -244,9 +244,9 @@ pub struct BarTokens {
     pub text_secondary: Color,
     /// Ink drawn on the live accent or the selected circle.
     pub on_accent: Color,
-    /// Live accent: active underline, Start glyph and custom Nothing red.
+    /// Live accent: active underline, Start glyph and Nothing's state mark.
     pub accent: Color,
-    /// Running-state dot.
+    /// Running-state dot and live indicator: the resolved state accent.
     pub live: Color,
     /// Whether the body paints as glass (tint plus rim) by default.
     pub glass: bool,
@@ -254,12 +254,12 @@ pub struct BarTokens {
     pub grain: bool,
     /// Floating contact shadow.
     pub shadow: Shadow,
-    /// Hover and press spring.
-    pub hover_motion: Spring,
-    /// Press-release spring.
-    pub press_motion: Spring,
-    /// Selected/magnified spring.
-    pub magnify_motion: Spring,
+    /// Hover and press motion curve.
+    pub hover_motion: Curve,
+    /// Press-release motion curve.
+    pub press_motion: Curve,
+    /// Selected/magnified motion curve.
+    pub magnify_motion: Curve,
     /// Clock face type.
     pub clock_text: TextStyle,
     /// Date line under the clock.
@@ -289,8 +289,14 @@ pub struct BarTokens {
     /// Width of the trailing show-desktop sliver.
     pub show_desktop_width: f32,
     /// Ink of a present battery glyph.
+    ///
+    /// Semantic, never the state accent: green on the legacy trays and bone on
+    /// Nothing's monochrome capsule.
     pub battery_live: Color,
     /// Fill of the unread notification dot.
+    ///
+    /// Semantic alert red: `ACCENT_RED` on the legacy trays and Nothing's
+    /// signature red on its capsule, kept red under a custom accent.
     pub unread_dot: Color,
     /// Diameter of the unread notification dot.
     pub unread_size: f32,
@@ -305,8 +311,9 @@ pub struct BarTokens {
 impl BarTokens {
     /// The bar value for the theme those theme tokens belong to.
     ///
-    /// The live accent flows into the accent field; the fixed palettes keep
-    /// every other fill stable, so no bar element matches on the theme.
+    /// The live accent flows into the accent and live fields; charging green,
+    /// the unread alert red and the fixed surface palettes stay semantic, so no
+    /// bar element matches on the theme.
     #[must_use]
     pub fn from_theme_tokens(tokens: &ThemeTokens) -> Self {
         match tokens.icon_set {
@@ -330,13 +337,13 @@ impl BarTokens {
                 text_secondary: tokens::TEXT_SECONDARY,
                 on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
-                live: tokens::ACCENT_GREEN,
+                live: tokens.accent,
                 glass: true,
                 grain: false,
                 shadow: tokens::BAR_DROP_SHADOW,
-                hover_motion: rune::tok::motion::SNAPPY,
-                press_motion: rune::tok::motion::SNAPPY,
-                magnify_motion: rune::tok::motion::POP,
+                hover_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                press_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                magnify_motion: Curve::Spring(rune::tok::motion::POP),
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 date_text: tokens::BAR_DATE_TEXT,
                 date_style: BarDateStyle::Full,
@@ -378,13 +385,13 @@ impl BarTokens {
                 text_secondary: tokens::MATERIAL_TEXT_SECONDARY,
                 on_accent: tokens::MATERIAL_ON_PRIMARY,
                 accent: tokens.accent,
-                live: tokens::ACCENT_GREEN,
+                live: tokens.accent,
                 glass: false,
                 grain: false,
                 shadow: tokens::BAR_DROP_SHADOW,
-                hover_motion: tokens::M3E_EFFECTS_FAST,
-                press_motion: tokens::M3E_EFFECTS_FAST,
-                magnify_motion: tokens::M3E_SPATIAL_FAST,
+                hover_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
+                press_motion: Curve::Spring(tokens::M3E_EFFECTS_FAST),
+                magnify_motion: Curve::Spring(tokens::M3E_SPATIAL_FAST),
                 // The legacy Material bar keeps the same sans clock and date
                 // as the Material islands; the mono face belongs to iOS.
                 clock_text: tokens::M3E_LABEL_LARGE,
@@ -428,13 +435,13 @@ impl BarTokens {
                 text_secondary: tokens::TEXT_SECONDARY,
                 on_accent: tokens::TEXT_PRIMARY,
                 accent: tokens.accent,
-                live: tokens::HAZE_ACCENT,
+                live: tokens.accent,
                 glass: false,
                 grain: true,
                 shadow: tokens::BAR_DROP_SHADOW,
-                hover_motion: rune::tok::motion::SNAPPY,
-                press_motion: rune::tok::motion::SNAPPY,
-                magnify_motion: rune::tok::motion::POP,
+                hover_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                press_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                magnify_motion: Curve::Spring(rune::tok::motion::POP),
                 clock_text: tokens::BAR_CLOCK_TEXT,
                 date_text: tokens::BAR_DATE_TEXT,
                 date_style: BarDateStyle::Full,
@@ -476,13 +483,15 @@ impl BarTokens {
                 text_secondary: tokens::NOTHING_TEXT_SECONDARY,
                 on_accent: tokens::NOTHING_TEXT,
                 accent: tokens.accent,
-                live: tokens::NOTHING_ACCENT,
+                live: tokens.accent,
                 glass: false,
                 grain: false,
                 shadow: tokens::BAR_DROP_SHADOW,
-                hover_motion: tokens::NOTHING_MOTION,
-                press_motion: tokens::NOTHING_MOTION,
-                magnify_motion: tokens::NOTHING_MOTION,
+                // Nothing is springless: hover, press and magnification share
+                // the 120 ms ease-out fade instead of a bouncy spring.
+                hover_motion: tokens::NOTHING_FADE,
+                press_motion: tokens::NOTHING_FADE,
+                magnify_motion: tokens::NOTHING_FADE,
                 clock_text: tokens::NOTHING_BAR_CLOCK_TEXT,
                 date_text: tokens::NOTHING_DATE_TEXT,
                 date_style: BarDateStyle::CompactUpper,
@@ -562,6 +571,8 @@ pub struct IslandTokens {
     pub indicator_width: f32,
     /// Height of the active nav indicator.
     pub indicator_height: f32,
+    /// The live state accent for accent-coloured island marks and focus states.
+    pub accent: Color,
     /// Active nav indicator fill.
     pub indicator: Color,
     /// Ink drawn on the active nav indicator.
@@ -611,12 +622,22 @@ pub struct IslandTokens {
 }
 
 impl IslandTokens {
-    /// The measured iOS glass island anatomy.
+    /// The measured iOS glass island anatomy at the default accent.
     ///
     /// Every value is the constant the island view painted before the token
     /// struct existed, so the move to tokens is provably free of visual change.
     #[must_use]
     pub const fn ios() -> Self {
+        Self::ios_with_accent(tokens::ACCENT_CYAN)
+    }
+
+    /// The iOS glass island anatomy carrying the live state accent.
+    ///
+    /// The glass plates, state layers and dots are measured neutral chrome, so
+    /// only the accent field moves; Nothing uses this anatomy with its own red
+    /// default when no custom accent is selected.
+    #[must_use]
+    pub const fn ios_with_accent(accent: Color) -> Self {
         Self {
             plate: tokens::BAR_DOCK_GLASS_BOTTOM,
             plate_radius: tokens::BAR_ISLAND_RADIUS,
@@ -630,6 +651,7 @@ impl IslandTokens {
             start_width: tokens::BAR_ISLAND_TARGET,
             slot_height: tokens::BAR_ISLAND_TILE,
             slot_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            accent,
             // The iOS tile carries a selection ring, never a filled indicator:
             // the indicator's box is the tile and its fill is clear.
             indicator_width: tokens::BAR_ISLAND_TILE,
@@ -658,13 +680,32 @@ impl IslandTokens {
         }
     }
 
-    /// The Material tonal island anatomy: three 52 pt plates with 16 pt
-    /// corners, a 56 x 52 nav slot, a filled 56 x 32 indicator and an 84 pt clock.
+    /// The Material tonal island anatomy at the default accent.
     ///
     /// Every value is the measured Material 3 Expressive island geometry. The
     /// plate is a flat tonal container, so it carries no rim, shadow or glass.
     #[must_use]
     pub fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The Material tonal island anatomy carrying the live accent.
+    ///
+    /// The filled nav indicator and its ink keep the measured container tone
+    /// (dark fill, light ink) while taking a custom accent's hue, so the
+    /// default teal returns the authored tokens exactly.
+    #[must_use]
+    pub fn material_with_accent(accent: Color) -> Self {
+        let container = tokens::accent_tone(
+            accent,
+            tokens::MATERIAL_SECONDARY,
+            tokens::MATERIAL_PRIMARY_CONTAINER,
+        );
+        let on_container = tokens::accent_tone(
+            accent,
+            tokens::MATERIAL_SECONDARY,
+            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+        );
         Self {
             plate: tokens::MATERIAL_SURFACE_CONTAINER_LOW,
             plate_radius: tokens::M3E_SHAPE_LG,
@@ -679,10 +720,11 @@ impl IslandTokens {
             start_width: tokens::M3E_ICON_BUTTON,
             slot_height: tokens::M3E_ISLAND_HEIGHT,
             slot_radius: tokens::M3E_SHAPE_MD,
+            accent,
             indicator_width: tokens::M3E_NAV_INDICATOR_W,
             indicator_height: tokens::M3E_NAV_INDICATOR_H,
-            indicator: tokens::MATERIAL_PRIMARY_CONTAINER,
-            indicator_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            indicator: container,
+            indicator_ink: on_container,
             state_hover: tokens::state_layer(
                 tokens::MATERIAL_SURFACE_CONTAINER_LOW,
                 tokens::MATERIAL_TEXT,
@@ -725,9 +767,12 @@ impl IslandTokens {
     /// r12 slots, a 14 x 2 accent underline and an 84 pt clock.
     ///
     /// Every value comes from the Haze island tokens; `accent` is the live
-    /// accent (the bright cyan floor by default) that paints the underline.
+    /// accent (the bright cyan floor by default) that paints the underline and
+    /// hues the selected wash.
     #[must_use]
     pub fn haze(accent: Color) -> Self {
+        let teal = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
+        let teal_hover = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL_HOVER);
         Self {
             plate: tokens::HAZE_PAGE,
             plate_radius: tokens::HAZE_ISLAND_RADIUS,
@@ -741,19 +786,20 @@ impl IslandTokens {
             start_width: tokens::HAZE_ISLAND_SLOT,
             slot_height: tokens::HAZE_ISLAND_SLOT_HEIGHT,
             slot_radius: tokens::HAZE_ISLAND_SLOT_RADIUS,
+            accent,
             indicator_width: tokens::HAZE_ISLAND_INDICATOR_WIDTH,
             indicator_height: tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
             indicator: accent,
             indicator_ink: tokens::TEXT_PRIMARY,
             state_hover: tokens::HAZE_HOVER,
-            state_focus: tokens::HAZE_TEAL,
-            state_press: tokens::HAZE_TEAL_HOVER,
+            state_focus: teal,
+            state_press: teal_hover,
             state_drag: tokens::HAZE_HOVER,
             icon: tokens::HAZE_ISLAND_ICON,
             dot: tokens::HAZE_ISLAND_DOT,
             dot_inset: tokens::HAZE_ISLAND_DOT_INSET,
             clock_width: tokens::HAZE_ISLAND_CLOCK_WIDTH,
-            clock_text: tokens::HAZE_CLOCK_TEXT,
+            clock_text: tokens::HAZE_ISLAND_CLOCK_TEXT,
             date_text: tokens::HAZE_CAPTION_TEXT,
             tray_target: tokens::HAZE_ISLAND_TRAY_TARGET,
             tray_gap: tokens::HAZE_ISLAND_TRAY_GAP,
@@ -1131,9 +1177,15 @@ pub struct DevicePageTokens {
 }
 
 impl DevicePageTokens {
-    /// The iOS device page: glass raised card, bone pills and 10 pt rows.
+    /// The iOS device page at the default accent: glass raised card, bone pills and 10 pt rows.
     #[must_use]
     pub const fn ios() -> Self {
+        Self::ios_with_accent(tokens::ACCENT_CYAN)
+    }
+
+    /// The iOS device page carrying the live accent on connected glyphs.
+    #[must_use]
+    pub const fn ios_with_accent(accent: Color) -> Self {
         Self {
             header: tokens::DEVICE_HEADER,
             back: tokens::DEVICE_TARGET,
@@ -1176,13 +1228,19 @@ impl DevicePageTokens {
             notice_h: tokens::DEVICE_NOTICE_H,
             note_text: tokens::BAR_PANEL_BODY_TEXT,
             section_gap: tokens::BAR_PANEL_GAP,
-            active_ink: tokens::ACCENT_CYAN,
+            active_ink: accent,
         }
     }
 
-    /// The Material device page: tonal raised card, 12 pt rows and primary buttons.
+    /// The Material device page at the default accent: tonal raised card, 12 pt rows and primary buttons.
     #[must_use]
     pub fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The Material device page carrying the live accent on toggles, buttons and connected glyphs.
+    #[must_use]
+    pub fn material_with_accent(accent: Color) -> Self {
         Self {
             header: tokens::DEVICE_HEADER,
             back: tokens::M3E_BACK_TARGET,
@@ -1209,14 +1267,14 @@ impl DevicePageTokens {
             toggle_w: tokens::DEVICE_TOGGLE_W,
             toggle_h: tokens::DEVICE_TOGGLE_H,
             toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
-            toggle_on_fill: tokens::MATERIAL_PRIMARY,
+            toggle_on_fill: accent,
             toggle_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
             toggle_knob_on: tokens::MATERIAL_ON_PRIMARY,
             toggle_knob_off: tokens::MATERIAL_TEXT,
             button_h: tokens::DEVICE_BUTTON_H,
             button_padding: tokens::M3E_CONTROL_TILE_PAD,
             button_radius: tokens::DEVICE_BUTTON_H / 2.0,
-            button_fill: tokens::MATERIAL_PRIMARY,
+            button_fill: accent,
             button_ink: tokens::MATERIAL_ON_PRIMARY,
             button_secondary_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
             button_disabled_ink: tokens::state_layer(
@@ -1229,13 +1287,19 @@ impl DevicePageTokens {
             notice_h: tokens::DEVICE_NOTICE_H,
             note_text: tokens::M3E_LABEL_LARGE,
             section_gap: tokens::M3E_PANEL_GAP,
-            active_ink: tokens::MATERIAL_PRIMARY,
+            active_ink: accent,
         }
     }
 
-    /// The Nothing device page: mono captions, hairline raised card and bone buttons.
+    /// The Nothing device page at the default accent: mono captions, hairline raised card and bone buttons.
     #[must_use]
     pub const fn nothing() -> Self {
+        Self::nothing_with_accent(tokens::NOTHING_ACCENT)
+    }
+
+    /// The Nothing device page carrying the live accent on connected glyphs.
+    #[must_use]
+    pub const fn nothing_with_accent(accent: Color) -> Self {
         Self {
             header: tokens::DEVICE_HEADER,
             back: tokens::DEVICE_TARGET,
@@ -1278,13 +1342,14 @@ impl DevicePageTokens {
             notice_h: tokens::DEVICE_NOTICE_H,
             note_text: tokens::NOTHING_BODY_TEXT,
             section_gap: tokens::NOTHING_PANEL_GAP,
-            active_ink: tokens::NOTHING_ACCENT,
+            active_ink: accent,
         }
     }
 
-    /// The Haze device page: opaque raised card, teal primary button and sheet rows.
+    /// The Haze device page: opaque raised card, accent-toned primary button and sheet rows.
     #[must_use]
-    pub const fn haze(accent: Color) -> Self {
+    pub fn haze(accent: Color) -> Self {
+        let teal = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
         Self {
             header: tokens::DEVICE_HEADER,
             back: tokens::DEVICE_TARGET,
@@ -1311,14 +1376,14 @@ impl DevicePageTokens {
             toggle_w: tokens::DEVICE_TOGGLE_W,
             toggle_h: tokens::DEVICE_TOGGLE_H,
             toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
-            toggle_on_fill: tokens::HAZE_TEAL,
+            toggle_on_fill: teal,
             toggle_off_fill: tokens::HAZE_HOVER,
             toggle_knob_on: tokens::TEXT_PRIMARY,
             toggle_knob_off: tokens::TEXT_PRIMARY,
             button_h: tokens::DEVICE_BUTTON_H,
             button_padding: tokens::HAZE_PANEL_ROW_PADDING,
             button_radius: tokens::DEVICE_BUTTON_H / 2.0,
-            button_fill: tokens::HAZE_TEAL,
+            button_fill: teal,
             button_ink: tokens::TEXT_PRIMARY,
             button_secondary_fill: tokens::HAZE_RAISED,
             button_disabled_ink: tokens::TEXT_SECONDARY,
@@ -1508,9 +1573,15 @@ impl SearchTokens {
         }
     }
 
-    /// The Material surface: tonal state layers, M3E type and 12 pt rows.
+    /// The Material surface at the default accent: tonal state layers, M3E type and 12 pt rows.
     #[must_use]
     pub fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The Material surface with the live accent focus ring.
+    #[must_use]
+    pub fn material_with_accent(accent: Color) -> Self {
         Self {
             pane_width: tokens::SEARCH_ACTIONS_WIDTH,
             result_row: tokens::SEARCH_RESULT_ROW,
@@ -1580,11 +1651,13 @@ impl SearchTokens {
             empty_text: tokens::M3E_LABEL_LARGE,
             disabled_alpha: tokens::BAR_DISABLED_ALPHA,
             focus_ring: tokens::M3E_FOCUS_RING,
-            focus_ring_color: Some(tokens::MATERIAL_PRIMARY),
+            focus_ring_color: Some(accent),
         }
     }
 
-    /// The Nothing surface: hairline rows, mono captions and 12 pt squircles.
+    /// The Nothing surface: hairline rows, mono captions and a bone focus ring.
+    ///
+    /// The focus ring stays the measured monochrome ink regardless of accent.
     #[must_use]
     pub const fn nothing() -> Self {
         Self {
@@ -2136,12 +2209,19 @@ impl PanelTokens {
         }
     }
 
-    /// The measured iOS panel chrome: radius 18, padding 12 and the glass body.
+    /// The measured iOS panel chrome at the default accent.
     ///
     /// Every value is the constant the shared panel painted before the token
     /// struct existed, so reading it is provably free of visual change.
     #[must_use]
-    pub const fn ios() -> Self {
+    pub fn ios() -> Self {
+        Self::ios_with_accent(tokens::ACCENT_CYAN)
+    }
+
+    /// The measured iOS panel chrome carrying the live accent on state ink,
+    /// slider fills, the on-tile wash, the chip wash and the focus ring.
+    #[must_use]
+    pub fn ios_with_accent(accent: Color) -> Self {
         Self {
             surface: tokens::BAR_GLASS_BODY,
             rim: tokens::BAR_ISLAND_RIM_WIDTH,
@@ -2280,8 +2360,8 @@ impl PanelTokens {
             chip_r: tokens::BAR_CHIP_RADIUS,
             chip_pad: tokens::BAR_PANEL_GAP,
             chip_text: tokens::BAR_PANEL_META_TEXT,
-            chip_fill: tokens::BAR_CHIP_FILL,
-            chip_ink: tokens::BAR_CHIP_INK,
+            chip_fill: accent.alpha(tokens::BAR_CHIP_FILL.a),
+            chip_ink: accent,
             user_name_text: tokens::BAR_PANEL_TITLE_TEXT,
             media_title_text: tokens::BAR_PANEL_TITLE_TEXT,
             overflow_bar_plan: false,
@@ -2351,7 +2431,7 @@ impl PanelTokens {
                 tile_title_text: tokens::BAR_PANEL_TITLE_TEXT,
                 tile_detail_text: tokens::BAR_PANEL_META_TEXT,
                 tile_off_ink: tokens::TEXT_PRIMARY,
-                tile_circle_on_fill: tokens::BAR_QS_TILE_CIRCLE_ON_FILL,
+                tile_circle_on_fill: accent.alpha(tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA),
                 tile_h: tokens::BAR_QS_TILE_HEIGHT,
                 tile_icon: tokens::BAR_QS_TILE_GLYPH,
                 tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
@@ -2373,8 +2453,8 @@ impl PanelTokens {
                 tile_circle: tokens::BAR_CONTROL_CIRCLE,
                 tile_circle_wash_alpha: tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA,
                 tile_on_wash_alpha: tokens::BAR_CONTROL_ON_WASH_ALPHA,
-                tile_on_fill: Some(tokens::BAR_QS_TILE_ON_FILL),
-                tile_on_ink: Some(tokens::ACCENT_CYAN),
+                tile_on_fill: Some(accent.alpha(tokens::BAR_CONTROL_ON_WASH_ALPHA)),
+                tile_on_ink: Some(accent),
                 tile_off_fill: tokens::BAR_GLASS_RAISED,
                 tile_border: 0.0,
                 tile_border_color: tokens::TRANSPARENT,
@@ -2391,8 +2471,8 @@ impl PanelTokens {
                 slider_track_h: tokens::BAR_CONTROL_TRACK_HEIGHT,
                 slider_thumb_ring: tokens::BAR_CONTROL_HANDLE_RING,
                 slider_thumb_ring_ink: tokens::SURFACE_BASE,
-                slider_fill: tokens::ACCENT_CYAN,
-                slider_thumb_fill: tokens::ACCENT_CYAN,
+                slider_fill: accent,
+                slider_thumb_fill: accent,
                 slider_track: tokens::BAR_GLASS_RIM,
                 slider_step_target: tokens::BAR_CONTROL_STEP,
                 slider_gap: tokens::BAR_ISLAND_GAP,
@@ -2419,28 +2499,51 @@ impl PanelTokens {
                 status_strip_label_text: tokens::BAR_QS_STATUS_LABEL_TEXT,
                 status_strip_value_text: tokens::BAR_QS_STATUS_VALUE_TEXT,
                 status_strip_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
-                status_strip_active_ink: tokens::ACCENT_CYAN,
+                status_strip_active_ink: accent,
                 status_strip_known_ink: tokens::TEXT_SECONDARY,
                 status_strip_unavailable_ink: tokens::BAR_QS_DISABLED_INK,
             },
             jump: MenuTokens::jump_ios(),
             bar_menu: MenuTokens::bar_ios(),
-            preview: PreviewTokens::ios(),
+            preview: PreviewTokens::ios_with_accent(accent),
             power_menu: PowerMenuTokens::ios(),
             account_menu: AccountMenuTokens::ios(),
-            device: DevicePageTokens::ios(),
+            device: DevicePageTokens::ios_with_accent(accent),
             tray_overflow: TrayOverflowTokens::ios(),
             search: SearchTokens::ios(),
         }
     }
 
-    /// The Material panel chrome: radius 28, padding 16 and no rim or shadow.
+    /// The Material panel chrome at the default accent: radius 28, padding 16
+    /// and no rim or shadow.
     ///
     /// Every number is a named M3E token. The rim and the shadow are absent by
     /// design, so `rim` stays zero and the shell paints one flat surface with no
     /// border, gradient or elevation tint.
     #[must_use]
     pub fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The Material panel chrome carrying the live accent.
+    ///
+    /// Solid accent roles (focus ring, sliders, active ink, charging glyph, text
+    /// actions) take `accent` directly. Tonal container pairs (on tiles, today
+    /// disc, active weekday, chips, island indicator) keep their measured dark
+    /// tone and light ink while taking a custom accent's hue, so the default teal
+    /// returns the authored values byte for byte.
+    #[must_use]
+    pub fn material_with_accent(accent: Color) -> Self {
+        let container = tokens::accent_tone(
+            accent,
+            tokens::MATERIAL_SECONDARY,
+            tokens::MATERIAL_PRIMARY_CONTAINER,
+        );
+        let on_container = tokens::accent_tone(
+            accent,
+            tokens::MATERIAL_SECONDARY,
+            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+        );
         Self {
             surface: tokens::MATERIAL_SURFACE_CONTAINER,
             // No rim and no shadow are the Material design, not a missing value.
@@ -2455,7 +2558,7 @@ impl PanelTokens {
             drop_shadow: tokens::BAR_DROP_SHADOW,
             crown: false,
             grain: false,
-            focus_ring_color: Some(tokens::MATERIAL_PRIMARY),
+            focus_ring_color: Some(accent),
             panel_motion: PanelMotionKind::Rise,
             state_hover: tokens::state_layer(
                 tokens::MATERIAL_SURFACE_CONTAINER,
@@ -2575,7 +2678,7 @@ impl PanelTokens {
             clear_radius: tokens::M3E_ROW_RADIUS,
             clear_fill: tokens::TRANSPARENT,
             clear_text: tokens::M3E_LABEL_LARGE,
-            clear_ink: tokens::MATERIAL_PRIMARY,
+            clear_ink: accent,
             clear_motion: true,
             footer_target: tokens::M3E_FOOTER_TARGET,
             footer_gear: true,
@@ -2592,8 +2695,8 @@ impl PanelTokens {
             chip_r: tokens::M3E_CHIP_RADIUS,
             chip_pad: tokens::M3E_CHIP_PAD,
             chip_text: tokens::M3E_LABEL_MEDIUM,
-            chip_fill: tokens::MATERIAL_CHIP_FILL,
-            chip_ink: tokens::MATERIAL_CHIP_INK,
+            chip_fill: container,
+            chip_ink: on_container,
             user_name_text: tokens::M3E_LABEL_LARGE,
             media_title_text: tokens::M3E_LABEL_LARGE,
             overflow_bar_plan: false,
@@ -2617,8 +2720,8 @@ impl PanelTokens {
                 selected_ring: tokens::M3E_FOCUS_RING,
                 selected_ring_ink: tokens::TRANSPARENT,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
-                today_disc_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
-                today_disc_ink: tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+                today_disc_fill: Some(container),
+                today_disc_ink: on_container,
                 header: tokens::M3E_CAL_HEADER,
                 weekday: tokens::M3E_CAL_WEEKDAY,
                 weeks: tokens::M3E_CAL_WEEKS,
@@ -2633,8 +2736,8 @@ impl PanelTokens {
                 today_row: tokens::M3E_DAY_NUMBER,
                 week_gap: tokens::M3E_NAV_GAP,
                 week_radius: tokens::M3E_WEEK_ROW / 2.0,
-                active_fill: tokens::MATERIAL_PRIMARY_CONTAINER,
-                active_ink: Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
+                active_fill: container,
+                active_ink: Some(on_container),
                 day_text: tokens::M3E_HEADLINE_SMALL,
                 today_fill: tokens::TRANSPARENT,
                 today_padding: tokens::M3E_PANEL_GAP,
@@ -2685,8 +2788,8 @@ impl PanelTokens {
                 tile_circle: 0.0,
                 tile_circle_wash_alpha: 0.0,
                 tile_on_wash_alpha: 0.0,
-                tile_on_fill: Some(tokens::MATERIAL_PRIMARY_CONTAINER),
-                tile_on_ink: Some(tokens::MATERIAL_ON_PRIMARY_CONTAINER),
+                tile_on_fill: Some(container),
+                tile_on_ink: Some(on_container),
                 tile_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
                 tile_border: 0.0,
                 tile_border_color: tokens::TRANSPARENT,
@@ -2701,8 +2804,8 @@ impl PanelTokens {
                     tokens::MATERIAL_STATE_DISABLED,
                 ),
                 tile_hover_on: tokens::state_layer(
-                    tokens::MATERIAL_PRIMARY_CONTAINER,
-                    tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+                    container,
+                    on_container,
                     tokens::MATERIAL_STATE_HOVER,
                 ),
                 tile_hover_off: tokens::state_layer(
@@ -2719,8 +2822,8 @@ impl PanelTokens {
                 slider_track_h: tokens::M3E_SLIDER_TRACK,
                 slider_thumb_ring: 0.0,
                 slider_thumb_ring_ink: tokens::TRANSPARENT,
-                slider_fill: tokens::MATERIAL_PRIMARY,
-                slider_thumb_fill: tokens::MATERIAL_PRIMARY,
+                slider_fill: accent,
+                slider_thumb_fill: accent,
                 slider_track: tokens::MATERIAL_TRACK,
                 slider_step_target: 0.0,
                 slider_gap: tokens::M3E_QS_SLIDER_GAP,
@@ -2732,7 +2835,7 @@ impl PanelTokens {
                 battery_padding: 0.0,
                 battery_gap: tokens::M3E_PANEL_GAP,
                 battery_icon: tokens::M3E_ICON,
-                battery_charging_ink: tokens::MATERIAL_PRIMARY,
+                battery_charging_ink: accent,
                 battery_known_ink: tokens::MATERIAL_TEXT_SECONDARY,
                 battery_unavailable_icon_ink: tokens::state_layer(
                     tokens::MATERIAL_SURFACE_CONTAINER,
@@ -2755,7 +2858,7 @@ impl PanelTokens {
                 status_strip_label_text: tokens::M3E_QS_STATUS_LABEL_TEXT,
                 status_strip_value_text: tokens::M3E_QS_STATUS_VALUE_TEXT,
                 status_strip_glyph: tokens::M3E_QS_STATUS_GLYPH,
-                status_strip_active_ink: tokens::MATERIAL_PRIMARY,
+                status_strip_active_ink: accent,
                 status_strip_known_ink: tokens::MATERIAL_TEXT_SECONDARY,
                 status_strip_unavailable_ink: tokens::state_layer(
                     tokens::MATERIAL_SURFACE_CONTAINER,
@@ -2765,22 +2868,35 @@ impl PanelTokens {
             },
             jump: MenuTokens::jump_material(),
             bar_menu: MenuTokens::bar_material(),
-            preview: PreviewTokens::material(),
+            preview: PreviewTokens::material_with_accent(accent),
             power_menu: PowerMenuTokens::material(),
             account_menu: AccountMenuTokens::material(),
-            device: DevicePageTokens::material(),
+            device: DevicePageTokens::material_with_accent(accent),
             tray_overflow: TrayOverflowTokens::material(),
-            search: SearchTokens::material(),
+            search: SearchTokens::material_with_accent(accent),
         }
     }
 
-    /// The Nothing hairline panel: opaque near-black, 1 pt hairline, 22 pt corners.
+    /// The Nothing hairline panel at the default accent: opaque near-black,
+    /// 1 pt hairline and 22 pt corners.
     ///
     /// Every value comes from the Nothing tokens: Hairline style, a solid
     /// hairline rim, zero travel fade motion, white focus ring, 6 x 76 grid
     /// and the 2 x 48 recommended list.
     #[must_use]
     pub fn nothing() -> Self {
+        Self::nothing_with_accent(tokens::NOTHING_ACCENT)
+    }
+
+    /// The Nothing hairline panel carrying the live accent.
+    ///
+    /// The accent fills the chip, today disc, active weekday and slider; the
+    /// ink on those accent fills is chosen by contrast so a pale custom accent
+    /// flips to the dark body ink. Surfaces, hairlines and the focus ring stay
+    /// monochrome.
+    #[must_use]
+    pub fn nothing_with_accent(accent: Color) -> Self {
+        let on_accent = tokens::accent_ink(accent, tokens::NOTHING_BODY, tokens::NOTHING_TEXT);
         Self {
             surface: tokens::NOTHING_BODY,
             rim: tokens::NOTHING_HAIRLINE_WIDTH,
@@ -2919,8 +3035,8 @@ impl PanelTokens {
             chip_r: tokens::NOTHING_CHIP_R,
             chip_pad: tokens::NOTHING_PANEL_GAP,
             chip_text: tokens::NOTHING_CHIP_TEXT,
-            chip_fill: tokens::NOTHING_ACCENT,
-            chip_ink: tokens::NOTHING_TEXT,
+            chip_fill: accent,
+            chip_ink: on_accent,
             user_name_text: tokens::NOTHING_NAME_TEXT,
             media_title_text: tokens::NOTHING_STRONG_TITLE_TEXT,
             overflow_bar_plan: true,
@@ -2944,8 +3060,8 @@ impl PanelTokens {
                 selected_ring: tokens::BAR_CAL_SELECTED_RING,
                 selected_ring_ink: tokens::NOTHING_TEXT,
                 adjacent_ink: tokens::NOTHING_ADJACENT_INK,
-                today_disc_fill: Some(tokens::NOTHING_ACCENT),
-                today_disc_ink: tokens::NOTHING_TEXT,
+                today_disc_fill: Some(accent),
+                today_disc_ink: on_accent,
                 header: tokens::NOTHING_CAL_HEADER,
                 weekday: tokens::NOTHING_CAL_WEEKDAY,
                 weeks: tokens::NOTHING_CAL_WEEKS,
@@ -2960,8 +3076,8 @@ impl PanelTokens {
                 today_row: tokens::NOTHING_CAL_TODAY,
                 week_gap: tokens::BAR_LABEL_GAP,
                 week_radius: tokens::NOTHING_CAL_TODAY / 2.0,
-                active_fill: tokens::NOTHING_ACCENT,
-                active_ink: Some(tokens::NOTHING_TEXT),
+                active_fill: accent,
+                active_ink: Some(on_accent),
                 day_text: tokens::NOTHING_TITLE_TEXT,
                 today_fill: tokens::NOTHING_RAISED,
                 today_padding: tokens::NOTHING_PANEL_GAP,
@@ -3030,7 +3146,7 @@ impl PanelTokens {
                 slider_track_h: tokens::NOTHING_QS_SLIDER_TRACK_H,
                 slider_thumb_ring: 0.0,
                 slider_thumb_ring_ink: tokens::TRANSPARENT,
-                slider_fill: tokens::NOTHING_ACCENT,
+                slider_fill: accent,
                 slider_thumb_fill: tokens::NOTHING_TEXT,
                 slider_track: tokens::NOTHING_TRACK,
                 slider_step_target: 0.0,
@@ -3064,10 +3180,10 @@ impl PanelTokens {
             },
             jump: MenuTokens::jump_nothing(),
             bar_menu: MenuTokens::bar_nothing(),
-            preview: PreviewTokens::nothing(),
+            preview: PreviewTokens::nothing_with_accent(accent),
             power_menu: PowerMenuTokens::nothing(),
             account_menu: AccountMenuTokens::nothing(),
-            device: DevicePageTokens::nothing(),
+            device: DevicePageTokens::nothing_with_accent(accent),
             tray_overflow: TrayOverflowTokens::nothing(),
             search: SearchTokens::nothing(),
         }
@@ -3077,10 +3193,15 @@ impl PanelTokens {
     /// contact shadow, with the 560 pt Start, 380 pt control centre and the
     /// shared sheet rows.
     ///
-    /// `accent` is the live Haze accent; it paints the 2 pt focus ring and
-    /// the charging glyph. Selected controls keep the teal wash.
+    /// `accent` is the live Haze accent; it paints the focus ring, sliders,
+    /// charging glyph, status strip, today disc and rail selection. Selected
+    /// washes (chips, on tiles, focus/press layers, active weekday) keep their
+    /// measured dark tone and take a custom accent's hue, so the authored teal
+    /// is returned exactly for the default accent.
     #[must_use]
     pub fn haze(accent: Color) -> Self {
+        let teal = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
+        let teal_hover = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL_HOVER);
         Self {
             surface: tokens::HAZE_PAGE,
             rim: tokens::PANEL_EDGE_WIDTH,
@@ -3097,8 +3218,8 @@ impl PanelTokens {
             focus_ring_color: Some(accent),
             panel_motion: PanelMotionKind::Rise,
             state_hover: tokens::HAZE_HOVER,
-            state_focus: tokens::HAZE_TEAL,
-            state_press: tokens::HAZE_TEAL_HOVER,
+            state_focus: teal,
+            state_press: teal_hover,
             radius: tokens::HAZE_PANEL_RADIUS,
             padding: tokens::HAZE_PANEL_PADDING,
             gap: tokens::HAZE_PANEL_GAP,
@@ -3219,7 +3340,7 @@ impl PanelTokens {
             chip_r: tokens::HAZE_PANEL_CHIP_RADIUS,
             chip_pad: tokens::HAZE_PANEL_GAP,
             chip_text: tokens::HAZE_CAPTION_TEXT,
-            chip_fill: tokens::HAZE_TEAL,
+            chip_fill: teal,
             chip_ink: tokens::TEXT_PRIMARY,
             user_name_text: tokens::HAZE_PANEL_LABEL_TEXT,
             media_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
@@ -3244,7 +3365,7 @@ impl PanelTokens {
                 selected_ring: tokens::HAZE_PANEL_FOCUS_RING,
                 selected_ring_ink: accent,
                 adjacent_ink: tokens::BAR_CAL_ADJACENT_INK,
-                today_disc_fill: Some(tokens::HAZE_ACCENT),
+                today_disc_fill: Some(accent),
                 today_disc_ink: tokens::HAZE_PAGE,
                 header: tokens::HAZE_PANEL_CAL_HEADER,
                 weekday: tokens::HAZE_PANEL_CAL_WEEKDAY,
@@ -3260,7 +3381,7 @@ impl PanelTokens {
                 today_row: tokens::HAZE_PANEL_TODAY_HEIGHT,
                 week_gap: tokens::BAR_LABEL_GAP,
                 week_radius: tokens::HAZE_PANEL_CAL_TODAY / 2.0,
-                active_fill: tokens::HAZE_TEAL,
+                active_fill: teal,
                 active_ink: Some(tokens::TEXT_PRIMARY),
                 day_text: tokens::HAZE_PANEL_CAL_CELL_TEXT,
                 today_fill: tokens::HAZE_RAISED,
@@ -3290,7 +3411,7 @@ impl PanelTokens {
                 tile_title_text: tokens::HAZE_PANEL_LABEL_TEXT,
                 tile_detail_text: tokens::HAZE_CAPTION_TEXT,
                 tile_off_ink: tokens::TEXT_PRIMARY,
-                tile_circle_on_fill: tokens::HAZE_TEAL,
+                tile_circle_on_fill: teal,
                 tile_h: tokens::HAZE_PANEL_QS_TILE_H,
                 tile_icon: tokens::HAZE_PANEL_QS_TILE_GLYPH,
                 tile_icon_action: tokens::QUICK_TILE_ICON_ACTION,
@@ -3312,14 +3433,14 @@ impl PanelTokens {
                 tile_circle: 0.0,
                 tile_circle_wash_alpha: 0.0,
                 tile_on_wash_alpha: 0.0,
-                tile_on_fill: Some(tokens::HAZE_TEAL),
+                tile_on_fill: Some(teal),
                 tile_on_ink: Some(tokens::TEXT_PRIMARY),
                 tile_off_fill: tokens::HAZE_RAISED,
                 tile_border: 0.0,
                 tile_border_color: tokens::TRANSPARENT,
                 tile_disabled_fill: tokens::HAZE_RAISED,
                 tile_disabled_ink: tokens::TEXT_SECONDARY,
-                tile_hover_on: tokens::HAZE_TEAL_HOVER,
+                tile_hover_on: teal_hover,
                 tile_hover_off: tokens::HAZE_HOVER,
                 tile_disable_unavailable: true,
                 tile_detail_secondary: true,
@@ -3364,7 +3485,7 @@ impl PanelTokens {
             },
             jump: MenuTokens::jump_haze(),
             bar_menu: MenuTokens::bar_haze(),
-            preview: PreviewTokens::haze(),
+            preview: PreviewTokens::haze_with_accent(accent),
             power_menu: PowerMenuTokens::haze(),
             account_menu: AccountMenuTokens::haze(),
             device: DevicePageTokens::haze(accent),
@@ -3381,31 +3502,34 @@ impl ThemeTokens {
         BarTokens::from_theme_tokens(self)
     }
 
-    /// The floating island values for this theme.
+    /// The floating island values for this theme, carrying the live accent.
     ///
-    /// Material draws its flat tonal plates, Haze its sheet plates with the
-    /// live accent underline, and every other theme keeps the measured iOS
-    /// glass anatomy (see [`Theme::uses_islands`]).
+    /// Material draws its flat tonal plates with the accent-toned indicator,
+    /// Haze its sheet plates with the live accent underline and washed selection,
+    /// and every other theme keeps the measured iOS glass anatomy (see
+    /// [`Theme::uses_islands`]) with the live accent field.
     #[must_use]
     pub fn islands(&self) -> IslandTokens {
         match self.icon_set {
-            IconSet::Material => IslandTokens::material(),
+            IconSet::Material => IslandTokens::material_with_accent(self.accent),
             IconSet::Haze => IslandTokens::haze(self.accent),
-            IconSet::Ios | IconSet::Nothing => IslandTokens::ios(),
+            IconSet::Ios | IconSet::Nothing => IslandTokens::ios_with_accent(self.accent),
         }
     }
 
-    /// The flyout panel values for this theme.
+    /// The flyout panel values for this theme, carrying the live accent.
     ///
     /// Material draws the flat tonal panel chrome, Haze the opaque sheet panel
-    /// and Nothing the hairline panel; iOS keeps the measured glass panel.
+    /// and Nothing the hairline panel; iOS keeps the measured glass panel. Every
+    /// accent role reads `self.accent` while the authored default accent returns
+    /// the measured values unchanged.
     #[must_use]
     pub fn panel(&self) -> PanelTokens {
         match self.icon_set {
-            IconSet::Material => PanelTokens::material(),
-            IconSet::Nothing => PanelTokens::nothing(),
+            IconSet::Material => PanelTokens::material_with_accent(self.accent),
+            IconSet::Nothing => PanelTokens::nothing_with_accent(self.accent),
             IconSet::Haze => PanelTokens::haze(self.accent),
-            IconSet::Ios => PanelTokens::ios(),
+            IconSet::Ios => PanelTokens::ios_with_accent(self.accent),
         }
     }
 }
@@ -4189,12 +4313,207 @@ mod tests {
         assert_ne!(haze.accent, crate::tokens::HAZE_ACCENT);
 
         let nothing = ThemeTokens::for_accent(Theme::Nthing, accent, false).bar();
-        assert_eq!(nothing.accent, accent, "a custom red drives Nothing");
+        assert_eq!(nothing.accent, accent, "a custom accent drives Nothing");
         assert_eq!(
-            nothing.live,
-            crate::tokens::NOTHING_ACCENT,
-            "the live dot keeps the signature red"
+            nothing.live, accent,
+            "the live mark follows the custom accent"
         );
+        let default_nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
+        assert_eq!(
+            default_nothing.live,
+            crate::tokens::NOTHING_ACCENT,
+            "the default Nothing bar keeps its signature red live mark"
+        );
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let tokens = ThemeTokens::for_accent(theme, accent, false);
+            let bar = tokens.bar();
+            assert_eq!(bar.accent, tokens.accent, "{theme:?} bar accent");
+            assert_eq!(bar.live, tokens.accent, "{theme:?} bar live mark");
+        }
+    }
+
+    #[test]
+    fn nothing_bar_motion_is_a_springless_fade() {
+        use crate::tokens;
+        let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
+        assert_eq!(nothing.hover_motion, tokens::NOTHING_FADE);
+        assert_eq!(nothing.press_motion, tokens::NOTHING_FADE);
+        assert_eq!(nothing.magnify_motion, tokens::NOTHING_FADE);
+        let ios = ThemeTokens::for_theme(Theme::Ios).bar();
+        assert_ne!(ios.magnify_motion, tokens::NOTHING_FADE);
+    }
+
+    #[test]
+    fn custom_accent_propagates_through_every_token_family_for_all_themes() {
+        use crate::tokens;
+        let rose = crate::srgb8(0xF4, 0x3F, 0x5E);
+        for custom in [rose, tokens::ACCENT_BLUE] {
+            // iOS takes the resolved accent unchanged on every accent role.
+            let plain = ThemeTokens::for_theme(Theme::Ios);
+            let ios = ThemeTokens::for_accent(Theme::Ios, custom, false);
+            assert_eq!(ios.accent, custom);
+            let bar = ios.bar();
+            assert_eq!(bar.live, custom);
+            assert_eq!(
+                bar.battery_live,
+                tokens::ACCENT_GREEN,
+                "charging stays semantic green"
+            );
+            assert_eq!(bar.unread_dot, tokens::ACCENT_RED, "unread stays alert red");
+            let island = ios.islands();
+            assert_eq!(island.accent, custom);
+            assert_eq!(
+                island.indicator,
+                tokens::TRANSPARENT,
+                "the iOS glass tile keeps its clear indicator box"
+            );
+            assert_eq!(island.plate, plain.islands().plate);
+            let panel = ios.panel();
+            assert_eq!(panel.quick.slider_fill, custom);
+            assert_eq!(panel.quick.slider_thumb_fill, custom);
+            assert_eq!(panel.quick.tile_on_ink, Some(custom));
+            assert_eq!(
+                panel.quick.tile_on_fill,
+                Some(custom.alpha(tokens::BAR_CONTROL_ON_WASH_ALPHA))
+            );
+            assert_eq!(
+                panel.quick.tile_circle_on_fill,
+                custom.alpha(tokens::BAR_CONTROL_CIRCLE_WASH_ALPHA)
+            );
+            assert_eq!(panel.quick.status_strip_active_ink, custom);
+            assert_eq!(
+                panel.quick.battery_charging_ink,
+                tokens::ACCENT_GREEN,
+                "iOS charging stays semantic green"
+            );
+            assert_eq!(panel.chip_fill, custom.alpha(tokens::BAR_CHIP_FILL.a));
+            assert_eq!(panel.chip_ink, custom);
+            assert_eq!(panel.device.active_ink, custom);
+            assert_eq!(panel.preview.focus, custom);
+            assert_eq!(panel.focus_ring_color, None, "iOS keeps Rune's live ring");
+            assert_eq!(panel.surface, plain.panel().surface);
+
+            // Material keeps its bright floor; solid roles read the resolved
+            // accent and tonal containers rotate their measured hue.
+            let plain = ThemeTokens::for_theme(Theme::Material);
+            let mat = ThemeTokens::for_accent(Theme::Material, custom, false);
+            let expected = mat.accent;
+            assert_ne!(expected, tokens::MATERIAL_SECONDARY);
+            let container = tokens::accent_tone(
+                expected,
+                tokens::MATERIAL_SECONDARY,
+                tokens::MATERIAL_PRIMARY_CONTAINER,
+            );
+            let on_container = tokens::accent_tone(
+                expected,
+                tokens::MATERIAL_SECONDARY,
+                tokens::MATERIAL_ON_PRIMARY_CONTAINER,
+            );
+            assert_ne!(container, tokens::MATERIAL_PRIMARY_CONTAINER);
+            let bar = mat.bar();
+            assert_eq!(bar.live, expected);
+            assert_eq!(bar.battery_live, tokens::ACCENT_GREEN);
+            assert_eq!(bar.unread_dot, tokens::ACCENT_RED);
+            let island = mat.islands();
+            assert_eq!(island.accent, expected);
+            assert_eq!(island.indicator, container);
+            assert_eq!(island.indicator_ink, on_container);
+            let panel = mat.panel();
+            assert_eq!(panel.focus_ring_color, Some(expected));
+            assert_eq!(panel.clear_ink, expected);
+            assert_eq!(panel.quick.slider_fill, expected);
+            assert_eq!(panel.quick.slider_thumb_fill, expected);
+            assert_eq!(panel.quick.status_strip_active_ink, expected);
+            assert_eq!(panel.quick.battery_charging_ink, expected);
+            assert_eq!(panel.quick.tile_on_fill, Some(container));
+            assert_eq!(panel.quick.tile_on_ink, Some(on_container));
+            assert_eq!(
+                panel.quick.tile_hover_on,
+                tokens::state_layer(container, on_container, tokens::MATERIAL_STATE_HOVER)
+            );
+            assert_eq!(panel.chip_fill, container);
+            assert_eq!(panel.chip_ink, on_container);
+            assert_eq!(panel.calendar.today_disc_fill, Some(container));
+            assert_eq!(panel.calendar.today_disc_ink, on_container);
+            assert_eq!(panel.calendar.active_fill, container);
+            assert_eq!(panel.calendar.active_ink, Some(on_container));
+            assert_eq!(panel.preview.focus, expected);
+            assert_eq!(panel.device.toggle_on_fill, expected);
+            assert_eq!(panel.device.button_fill, expected);
+            assert_eq!(panel.device.active_ink, expected);
+            assert_eq!(panel.search.focus_ring_color, Some(expected));
+            assert_eq!(panel.surface, plain.panel().surface, "the page stays fixed");
+            assert_ne!(panel.chip_fill, plain.panel().chip_fill);
+
+            // Nothing takes the custom accent raw and flips accent ink by contrast.
+            let plain = ThemeTokens::for_theme(Theme::Nthing);
+            let nothing = ThemeTokens::for_accent(Theme::Nthing, custom, true);
+            assert_eq!(nothing.accent, custom);
+            let on_accent = tokens::accent_ink(custom, tokens::NOTHING_BODY, tokens::NOTHING_TEXT);
+            let bar = nothing.bar();
+            assert_eq!(bar.live, custom);
+            assert_eq!(bar.battery_live, tokens::NOTHING_TEXT);
+            assert_eq!(bar.unread_dot, tokens::NOTHING_ACCENT);
+            let island = nothing.islands();
+            assert_eq!(island.accent, custom);
+            assert_eq!(island.plate, plain.islands().plate);
+            let panel = nothing.panel();
+            assert_eq!(panel.chip_fill, custom);
+            assert_eq!(panel.chip_ink, on_accent);
+            assert_eq!(panel.calendar.today_disc_fill, Some(custom));
+            assert_eq!(panel.calendar.today_disc_ink, on_accent);
+            assert_eq!(panel.calendar.active_fill, custom);
+            assert_eq!(panel.calendar.active_ink, Some(on_accent));
+            assert_eq!(panel.quick.slider_fill, custom);
+            assert_eq!(panel.quick.slider_thumb_fill, tokens::NOTHING_TEXT);
+            assert_eq!(panel.device.active_ink, custom);
+            assert_eq!(panel.preview.focus, custom);
+            assert_eq!(panel.surface, plain.panel().surface);
+            assert_eq!(panel.surface, tokens::NOTHING_BODY);
+            assert_eq!(panel.focus_ring_color, Some(tokens::NOTHING_TEXT));
+            assert_eq!(panel.state_hover, plain.panel().state_hover);
+
+            // Haze keeps its bright floor; washes rotate hue from the teal tone.
+            let plain = ThemeTokens::for_theme(Theme::Haze);
+            let haze = ThemeTokens::for_accent(Theme::Haze, custom, false);
+            let expected = haze.accent;
+            assert_ne!(expected, tokens::HAZE_ACCENT);
+            let teal = tokens::accent_tone(expected, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
+            let teal_hover =
+                tokens::accent_tone(expected, tokens::HAZE_ACCENT, tokens::HAZE_TEAL_HOVER);
+            assert_ne!(teal, tokens::HAZE_TEAL);
+            let bar = haze.bar();
+            assert_eq!(bar.live, expected);
+            assert_eq!(bar.battery_live, tokens::ACCENT_GREEN);
+            assert_eq!(bar.unread_dot, tokens::ACCENT_RED);
+            let island = haze.islands();
+            assert_eq!(island.accent, expected);
+            assert_eq!(island.indicator, expected);
+            assert_eq!(island.state_focus, teal);
+            assert_eq!(island.state_press, teal_hover);
+            let panel = haze.panel();
+            assert_eq!(panel.focus_ring_color, Some(expected));
+            assert_eq!(panel.state_focus, teal);
+            assert_eq!(panel.state_press, teal_hover);
+            assert_eq!(panel.quick.slider_fill, expected);
+            assert_eq!(panel.quick.slider_thumb_fill, expected);
+            assert_eq!(panel.quick.battery_charging_ink, expected);
+            assert_eq!(panel.quick.status_strip_active_ink, expected);
+            assert_eq!(panel.quick.tile_on_fill, Some(teal));
+            assert_eq!(panel.quick.tile_circle_on_fill, teal);
+            assert_eq!(panel.quick.tile_hover_on, teal_hover);
+            assert_eq!(panel.chip_fill, teal);
+            assert_eq!(panel.calendar.today_disc_fill, Some(expected));
+            assert_eq!(panel.calendar.active_fill, teal);
+            assert_eq!(panel.calendar.selected_ring_ink, expected);
+            assert_eq!(panel.preview.focus, expected);
+            assert_eq!(panel.search.focus_ring_color, Some(expected));
+            assert_eq!(panel.device.active_ink, expected);
+            assert_eq!(panel.device.button_fill, teal);
+            assert_eq!(panel.device.toggle_on_fill, teal);
+            assert_eq!(panel.surface, plain.panel().surface, "the page stays fixed");
+            assert_ne!(panel.chip_fill, plain.panel().chip_fill);
+        }
     }
 
     #[test]
@@ -4241,13 +4560,17 @@ mod tests {
         assert_eq!(island.middle_max, tokens::BAR_ISLAND_MIDDLE_MAX);
         assert_eq!(island.app_gap, tokens::BAR_ISLAND_APP_GAP);
         assert_eq!(island.capacity, tokens::BAR_ISLAND_APP_CAPACITY);
-        for theme in [Theme::Ios, Theme::Nthing] {
-            assert_eq!(
-                ThemeTokens::for_theme(theme).islands(),
-                island,
-                "{theme:?} keeps the measured iOS glass anatomy"
-            );
-        }
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Ios).islands(),
+            island,
+            "iOS keeps the measured iOS glass anatomy at its default accent"
+        );
+        assert_eq!(
+            ThemeTokens::for_theme(Theme::Nthing).islands(),
+            IslandTokens::ios_with_accent(tokens::NOTHING_ACCENT),
+            "Nothing keeps the iOS glass anatomy with its signature red accent"
+        );
+        assert_eq!(island.accent, tokens::ACCENT_CYAN);
         assert_ne!(
             ThemeTokens::for_theme(Theme::Material).islands(),
             island,
@@ -4312,7 +4635,7 @@ mod tests {
         assert_eq!(island.clock_width, 84.0);
         assert_eq!(island.right_width, 284.0);
         assert_eq!(island.right_secondary_width, 140.0);
-        assert_eq!(island.clock_text, tokens::HAZE_CLOCK_TEXT);
+        assert_eq!(island.clock_text, tokens::HAZE_ISLAND_CLOCK_TEXT);
         assert_eq!(island.date_text, tokens::HAZE_CAPTION_TEXT);
         assert_eq!(island.tray_target, tokens::HAZE_ISLAND_TRAY_TARGET);
         assert_eq!(island.tray_target, 32.0);
@@ -4540,6 +4863,8 @@ mod tests {
         use crate::tokens;
         let accent = crate::srgb8(0xF2, 0xB4, 0x4C);
         let panel = PanelTokens::haze(accent);
+        let teal = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
+        let teal_hover = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL_HOVER);
         assert_eq!(panel.surface, tokens::HAZE_PAGE);
         assert_eq!(panel.rim, tokens::PANEL_EDGE_WIDTH);
         assert_eq!(panel.rim, 1.0);
@@ -4556,8 +4881,8 @@ mod tests {
         assert_eq!(panel.focus_ring_color, Some(accent));
         assert_eq!(panel.panel_motion, PanelMotionKind::Rise);
         assert_eq!(panel.state_hover, tokens::HAZE_HOVER);
-        assert_eq!(panel.state_focus, tokens::HAZE_TEAL);
-        assert_eq!(panel.state_press, tokens::HAZE_TEAL_HOVER);
+        assert_eq!(panel.state_focus, teal);
+        assert_eq!(panel.state_press, teal_hover);
         assert_eq!(panel.radius, tokens::HAZE_PANEL_RADIUS);
         assert_eq!(panel.radius, 16.0);
         assert_eq!(panel.padding, tokens::HAZE_PANEL_PADDING);
@@ -4719,7 +5044,7 @@ mod tests {
         assert_eq!(panel.chip_h, 20.0);
         assert_eq!(panel.chip_r, tokens::HAZE_PANEL_CHIP_RADIUS);
         assert_eq!(panel.chip_r, 10.0);
-        assert_eq!(panel.chip_fill, tokens::HAZE_TEAL);
+        assert_eq!(panel.chip_fill, teal);
         assert_eq!(panel.chip_ink, tokens::TEXT_PRIMARY);
         assert_eq!(panel.menu_surface, tokens::HAZE_PAGE);
         assert_eq!(panel.disabled_alpha, tokens::HAZE_PANEL_DISABLED_ALPHA);
@@ -4768,12 +5093,12 @@ mod tests {
         assert_eq!(panel.quick.tile_padding, 12.0);
         assert_eq!(panel.quick.tile_glyph, 20.0);
         assert_eq!(panel.quick.tile_circle, 0.0);
-        assert_eq!(panel.quick.tile_on_fill, Some(tokens::HAZE_TEAL));
+        assert_eq!(panel.quick.tile_on_fill, Some(teal));
         assert_eq!(panel.quick.tile_on_ink, Some(tokens::TEXT_PRIMARY));
         assert_eq!(panel.quick.tile_off_fill, tokens::HAZE_RAISED);
         assert_eq!(panel.quick.tile_disabled_fill, tokens::HAZE_RAISED);
         assert_eq!(panel.quick.tile_disabled_ink, tokens::TEXT_SECONDARY);
-        assert_eq!(panel.quick.tile_hover_on, tokens::HAZE_TEAL_HOVER);
+        assert_eq!(panel.quick.tile_hover_on, teal_hover);
         assert_eq!(panel.quick.tile_hover_off, tokens::HAZE_HOVER);
         assert!(panel.quick.tile_disable_unavailable);
         assert!(panel.quick.tile_detail_secondary);
@@ -4782,7 +5107,7 @@ mod tests {
         assert_eq!(panel.quick.tile_title_text, tokens::HAZE_PANEL_LABEL_TEXT);
         assert_eq!(panel.quick.tile_detail_text, tokens::HAZE_CAPTION_TEXT);
         assert_eq!(panel.quick.tile_off_ink, tokens::TEXT_PRIMARY);
-        assert_eq!(panel.quick.tile_circle_on_fill, tokens::HAZE_TEAL);
+        assert_eq!(panel.quick.tile_circle_on_fill, teal);
         assert_eq!(panel.quick.row_gap, tokens::HAZE_PANEL_GAP);
         assert!(!panel.quick.combine_battery_gear);
         assert_eq!(panel.quick.slider_row, 68.0);
@@ -4893,9 +5218,9 @@ mod tests {
         assert_eq!(panel.calendar.today_text, tokens::HAZE_PANEL_CAL_CELL_TEXT);
         assert_eq!(panel.calendar.selected_ring, 2.0);
         assert_eq!(panel.calendar.selected_ring_ink, accent);
-        assert_eq!(panel.calendar.today_disc_fill, Some(tokens::HAZE_ACCENT));
+        assert_eq!(panel.calendar.today_disc_fill, Some(accent));
         assert_eq!(panel.calendar.today_disc_ink, tokens::HAZE_PAGE);
-        assert_eq!(panel.calendar.active_fill, tokens::HAZE_TEAL);
+        assert_eq!(panel.calendar.active_fill, teal);
         assert_eq!(panel.calendar.active_ink, Some(tokens::TEXT_PRIMARY));
         assert_eq!(panel.calendar.day_text, tokens::HAZE_PANEL_CAL_CELL_TEXT);
         assert_eq!(panel.calendar.today_fill, tokens::HAZE_RAISED);
@@ -4946,7 +5271,12 @@ mod tests {
         assert_eq!(preview.body_text, tokens::HAZE_PANEL_BODY_TEXT);
         assert_eq!(preview.surface, Some(tokens::HAZE_PAGE));
         assert_eq!(preview.rim, tokens::HAZE_BORDER);
-        assert_eq!(preview.focus, tokens::HAZE_ACCENT);
+        assert_eq!(
+            preview.focus,
+            tokens::HAZE_ACCENT,
+            "the zero-arg default keeps the authored accent"
+        );
+        assert_eq!(PreviewTokens::haze_with_accent(accent).focus, accent);
         assert_eq!(preview.scale_min_percent, 60);
         assert_eq!(preview.scale_max_percent, 200);
         assert_eq!(preview.dwell_ms, 80);
@@ -4956,7 +5286,7 @@ mod tests {
         assert!(preview.animated);
         assert_eq!(preview.enter_motion, tokens::HAZE_PANEL_ENTER);
         assert_eq!(preview.exit_motion, tokens::HAZE_PANEL_EXIT);
-        assert_eq!(panel.preview, preview);
+        assert_eq!(panel.preview, PreviewTokens::haze_with_accent(accent));
         assert_eq!(
             ThemeTokens::for_theme(Theme::Haze).panel(),
             PanelTokens::haze(tokens::HAZE_ACCENT)

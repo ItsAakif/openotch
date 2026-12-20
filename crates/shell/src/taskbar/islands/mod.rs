@@ -30,7 +30,7 @@ use super::geometry::{
     DockMetrics, DockSlot, IslandFrame, IslandMetrics, Rect, dock_edge, dock_hit_test,
     dock_overflow_margin, dock_peak_width, dock_span, island_layout,
 };
-use super::model::{DockDrag, MenuState};
+use super::model::DockDrag;
 pub(super) use super::panels::open_panel;
 use super::panels::{PanelAlign, PanelHost};
 use super::panels::{context_menu, jump_menu, preview};
@@ -639,6 +639,7 @@ fn start_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor
 fn search_target(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
     let field_width =
         (island.left_width - island.pad * 2.0 - island.start_width - island.gap).max(0.0);
+    let (label, accessible) = super::view::search_entry_labels(state);
     row()
         .key("island-search")
         .w(field_width)
@@ -649,6 +650,10 @@ fn search_target(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El
         .px(island.pad)
         .gap(island.gap)
         .items_center()
+        .hit()
+        .role("button")
+        .label(accessible)
+        .help(label)
         .on_press(|s: &mut BarState| {
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
@@ -1363,18 +1368,9 @@ fn overflow_tile(
         .child(mark)
 }
 
-/// Open the app jump menu at the press point.
+/// Open the app menu at the press point.
 fn open_jump(state: &mut BarState, app: AppId, press: PointerPress) {
-    state.menu = Some(MenuState {
-        x: press.x,
-        y: press.y,
-        app: Some(app),
-    });
-    state.hovered = None;
-    state.flyout.close();
-    state.close_power_menu();
-    state.close_account_menu();
-    state.arm_focus();
+    let _ = state.open_app_menu(app, press.x, press.y);
 }
 
 /// The app's name from the current roster.

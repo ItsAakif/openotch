@@ -368,6 +368,12 @@ fn dip_to_px(value: f32, dpi: u32) -> i32 {
 }
 
 /// The popup rectangle on the desktop in physical pixels.
+///
+/// `spec.origin` is display-local DIPs from the host monitor's top-left, the
+/// same coordinate space as the Rune preview overlay's `OverlayPlacement::Rect`
+/// on the primary display. The host popup lives on that monitor, so scaling by
+/// its DPI yields desktop pixels without adding a monitor offset; bars on a
+/// secondary display remain the documented single-popup limitation.
 pub(super) fn popup_pixels(spec: &PreviewCardSpec, dpi: u32) -> (i32, i32, i32, i32) {
     let x = dip_to_px(spec.origin.x_dip, dpi);
     let y = dip_to_px(spec.origin.y_dip, dpi);

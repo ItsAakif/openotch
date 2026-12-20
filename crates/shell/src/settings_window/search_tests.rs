@@ -731,3 +731,45 @@ fn preserved_start_pins_preview_and_affordance_survive_r3_saves() {
         Ok(SearchAffordance::Field)
     );
 }
+
+#[test]
+fn appearance_accent_keywords_reach_the_hex_and_preset_rows() {
+    let index = SearchIndex::default();
+    for (query, row) in [
+        ("hex", "accent-hex"),
+        ("hex picker", "accent-hex"),
+        ("custom accent", "accent-hex"),
+        ("custom colour", "accent-hex"),
+        ("custom color", "accent-hex"),
+        ("#rrggbb", "accent-hex"),
+        ("accent swatches", "secondary"),
+        ("preset accent", "secondary"),
+        ("accent colour", "secondary"),
+        ("secondary colour", "secondary"),
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == Page::Appearance && hit.row == row),
+            "{query} ranked {hits:?}, expected Appearance/{row}"
+        );
+    }
+    let entries = super::search_entries();
+    let presets = entries
+        .iter()
+        .find(|entry| entry.page == "appearance" && entry.row == "secondary")
+        .expect("accent preset row is indexed");
+    assert_eq!(presets.title, "Accent colour");
+    let hex = entries
+        .iter()
+        .find(|entry| entry.page == "appearance" && entry.row == "accent-hex")
+        .expect("accent hex row is indexed");
+    assert_eq!(hex.title, "Custom accent hex");
+    for word in ["hex", "custom", "accent", "colour", "color"] {
+        assert!(
+            hex.keywords.iter().any(|keyword| keyword == word),
+            "accent hex keywords cover {word:?}: {:?}",
+            hex.keywords
+        );
+    }
+}

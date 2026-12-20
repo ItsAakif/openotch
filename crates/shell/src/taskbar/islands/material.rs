@@ -72,7 +72,8 @@ pub(super) fn plate(
 /// indicator is a 56 x 32 pill centred in it. An idle slot is transparent, a running app carries the
 /// 4 pt on-surface-variant dot, and the foreground app carries the filled
 /// primary-container pill with a 24 pt on-primary-container icon and a 4 pt
-/// primary dot. Nothing magnifies: the strip passes `peak = tile`.
+/// primary dot. The hovered slot scales by `BAR_MAGNIFY` on the bar's
+/// `magnify_motion` curve, matching the iOS dock's hover magnification.
 ///
 /// The eight parameters are the slot's whole input on purpose: the strip calls
 /// the iOS or the Material painter with one expression.
@@ -106,11 +107,7 @@ pub(super) fn slot(
     // on-primary-container layer on top. Every layer composites in sRGB, so a
     // 16% drag on the near-black plate is a tonal lift, never an iOS grey.
     let fill = if foreground {
-        tokens::state_layer(
-            tokens::MATERIAL_PRIMARY_CONTAINER,
-            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
-            layer,
-        )
+        tokens::state_layer(island.indicator, island.indicator_ink, layer)
     } else {
         tokens::state_layer(
             tokens::MATERIAL_SURFACE_CONTAINER_LOW,
@@ -128,7 +125,9 @@ pub(super) fn slot(
         .key(format!("island-app-{slot}"))
         .role("button")
         .label(super::super::view::app_label(app))
-        .help(super::super::view::app_label(app));
+        .help(super::super::view::app_label(app))
+        .scale(if hovered { tokens::BAR_MAGNIFY } else { 1.0 })
+        .scale_motion(bar.magnify_motion);
     if foreground {
         // The running/foreground indicator keeps its spatial spring motion.
         body = body.child(
@@ -169,7 +168,7 @@ pub(super) fn slot(
     );
     if running {
         let dot = if foreground {
-            tokens::MATERIAL_PRIMARY
+            island.accent
         } else {
             tokens::MATERIAL_ON_SURFACE_VARIANT
         };
@@ -224,6 +223,7 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, an
 /// The search field: a 236 x 48 field with a 24 pt magnifier and body-large
 /// text. Submitting or pressing routes the typed seed through `open_search_entry`.
 pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
+    let (label, accessible) = super::super::view::search_entry_labels(state);
     row()
         .key("island-search")
         .w(tokens::M3E_SEARCH_WIDTH)
@@ -234,6 +234,10 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
         .px(tokens::M3E_CONTROL_TILE_PAD)
         .gap(tokens::BAR_PANEL_GAP)
         .items_center()
+        .hit()
+        .role("button")
+        .label(accessible)
+        .help(label)
         .on_press(|s: &mut BarState| {
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
@@ -402,7 +406,7 @@ fn bell(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) ->
         target = target.child(
             el().size(tokens::BAR_UNREAD_BADGE, tokens::BAR_UNREAD_BADGE)
                 .radius(tokens::BAR_UNREAD_BADGE / 2.0)
-                .fill(tokens::MATERIAL_PRIMARY)
+                .fill(island.accent)
                 .absolute(
                     island.tray_target - tokens::BAR_UNREAD_BADGE
                         + tokens::BAR_UNREAD_BADGE_OVERHANG,
@@ -412,7 +416,7 @@ fn bell(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) ->
                 .child(
                     text(badge)
                         .font(tokens::BAR_UNREAD_BADGE_FONT)
-                        .color(tokens::MATERIAL_ON_PRIMARY),
+                        .color(bar.on_accent),
                 ),
         );
     }

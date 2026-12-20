@@ -215,11 +215,9 @@ fn content(state: &NotchState) -> El {
             calculator::view::<NotchState>(&state.calculator, state.palette().accent)
         }
         PanelTab::Apps => super::apps::panel(state),
-        PanelTab::Clipboard
-        | PanelTab::Links
-        | PanelTab::Notifications
-        | PanelTab::Shelf
-        | PanelTab::Calls => haze_extra::content(state, state.panel),
+        PanelTab::Links | PanelTab::Notifications | PanelTab::Shelf | PanelTab::Calls => {
+            haze_extra::content(state, state.panel)
+        }
     }
 }
 
@@ -267,7 +265,7 @@ fn timer(state: &NotchState) -> El {
         col()
             .items_center()
             .justify_center()
-            .gap(tokens::CARD_GAP)
+            .gap(tokens::TIMER_STACK_GAP)
             .child(
                 text(state.timer.label())
                     .key("timer-value")
@@ -689,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_eleven_tab_rail_fits_the_464_pt_band() {
+    fn the_shared_ten_tab_rail_fits_the_464_pt_band() {
         let width = 11.0 * tokens::HAZE_NAV_WIDTH + 10.0 * tokens::HAZE_NAV_GAP;
         let gear = tokens::RAIL_DIVIDER_WIDTH + tokens::HAZE_NAV_GAP + tokens::HAZE_GEAR_WIDTH;
         assert!(
@@ -894,7 +892,6 @@ mod tests {
     fn every_tab_builds_a_haze_panel_with_the_shared_rail() {
         for panel in [
             PanelTab::Timer,
-            PanelTab::Clipboard,
             PanelTab::Media,
             PanelTab::System,
             PanelTab::Controls,

@@ -1,6 +1,6 @@
-//! The long-form Nothing tabs: Clipboard, Quick links, Notifications, Shelf,
-//! Calls. Every tab is a hairline row list or a single hairline frame; no row
-//! takes a fill.
+//! The long-form Nothing tabs: Quick links, Notifications, the merged Shelf
+//! (Files and Clipboard) and Calls. Every tab is a hairline row list or a single
+//! hairline frame; no row takes a fill.
 
 use openotch_ui::rune::{Align, El, Key, ScrollSpec, col, el, icon, row, text, text_input};
 use openotch_ui::{icons_nothing, tokens};
@@ -8,7 +8,7 @@ use openotch_ui::{icons_nothing, tokens};
 use openotch_platform::clipboard::ClipboardWrite;
 
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
-use crate::notch::{NotchState, PanelTab};
+use crate::notch::{NotchState, PanelTab, ShelfSection};
 
 use super::nothing::{control, dot, empty, squircle};
 
@@ -18,7 +18,6 @@ const CLIPBOARD_ROWS: usize = 3;
 /// The content of one long-form Nothing tab.
 pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
     match panel {
-        PanelTab::Clipboard => clipboard(state),
         PanelTab::Links => links(state),
         PanelTab::Notifications => notifications(state),
         PanelTab::Shelf => shelf(state),
@@ -54,8 +53,30 @@ fn text_action(state: &NotchState, key: &'static str, label: &'static str, selec
         )
 }
 
-/// The Clipboard tab: filter actions over three hairline rows.
+/// The Shelf tab: the Files section (dropped files, hairline drop frame and
+/// honest disabled phone handoff) or the Clipboard section, chosen by the Shelf
+/// segment row.
+fn shelf(state: &NotchState) -> El {
+    match state.shelf_section {
+        ShelfSection::Files => shelf_files(state),
+        ShelfSection::Clipboard => clipboard(state),
+    }
+}
+
+/// The Shelf's Clipboard section: the segment row above the filter actions and
+/// three hairline rows.
 fn clipboard(state: &NotchState) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(tokens::NOTHING_GAP)
+        .child(super::shelf::section_row(state))
+        .child(clipboard_body(state))
+}
+
+/// The Clipboard section body: filter actions over three hairline rows.
+fn clipboard_body(state: &NotchState) -> El {
     if state.clipboard.is_empty() {
         return empty(
             state,
@@ -89,7 +110,11 @@ fn clipboard(state: &NotchState) -> El {
             text_action(state, "clipboard-clear", "CLEAR", false)
                 .on_press(|s: &mut NotchState| s.clipboard.clear()),
         );
-    let mut list = col().w_full().grow(1.0).min_h(0.0);
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
     let mut matched = false;
     for (index, entry) in state
         .clipboard
@@ -105,6 +130,7 @@ fn clipboard(state: &NotchState) -> El {
         squircle("nothing-clipboard-empty", tokens::NOTHING_TILE_HEIGHT)
             .w_full()
             .grow(1.0)
+            .min_h(0.0)
             .center()
             .child(
                 text("NOTHING IN THIS FILTER")
@@ -114,7 +140,8 @@ fn clipboard(state: &NotchState) -> El {
     };
     col()
         .w_full()
-        .h_full()
+        .grow(1.0)
+        .min_h(0.0)
         .gap(tokens::NOTHING_GAP)
         .child(header)
         .child(body)
@@ -633,9 +660,9 @@ fn notification_row(
         )
 }
 
-/// The Shelf tab: real dropped files in a hairline frame, or the drop frame,
-/// with the honest disabled phone handoff.
-fn shelf(state: &NotchState) -> El {
+/// The Shelf's Files section: real dropped files in a hairline frame, or the
+/// compact drop frame, with the honest disabled phone handoff.
+fn shelf_files(state: &NotchState) -> El {
     let palette = state.palette();
     let frame = if state.shelf_files.is_empty() {
         squircle("shelf-drop", tokens::NOTHING_TILE_HEIGHT)
@@ -652,30 +679,33 @@ fn shelf(state: &NotchState) -> El {
             )
             .center()
             .child(
-                col()
-                    .items_center()
-                    .justify_center()
+                row()
                     .gap(tokens::NOTHING_GAP)
+                    .items_center()
                     .child(
-                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                        el().size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
+                            .radius(tokens::NOTHING_RADIUS / 2.0)
                             .fill(tokens::TRANSPARENT)
                             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                             .center()
                             .child(
-                                icon(&icons_nothing::FOLDER, tokens::EMPTY_PLATE_GLYPH)
+                                icon(&icons_nothing::FOLDER, tokens::SMALL_CHIP_GLYPH)
                                     .color(palette.outline),
                             ),
                     )
                     .child(
-                        text("DROP FILES HERE")
-                            .font(tokens::NOTHING_TITLE_TEXT)
-                            .color(palette.outline),
-                    )
-                    .child(
-                        text("THEY WAIT HERE UNTIL YOU NEED THEM")
-                            .font(tokens::NOTHING_CAPTION_TEXT)
-                            .color(palette.outline_secondary),
+                        col()
+                            .gap(tokens::TAB_DOT_GAP)
+                            .child(
+                                text("DROP FILES HERE")
+                                    .font(tokens::NOTHING_TITLE_TEXT)
+                                    .color(palette.outline),
+                            )
+                            .child(
+                                text("THEY WAIT HERE UNTIL YOU NEED THEM")
+                                    .font(tokens::NOTHING_CAPTION_TEXT)
+                                    .color(palette.outline_secondary),
+                            ),
                     ),
             )
     } else {
@@ -729,7 +759,9 @@ fn shelf(state: &NotchState) -> El {
     col()
         .w_full()
         .h_full()
+        .min_h(0.0)
         .gap(tokens::NOTHING_GAP)
+        .child(super::shelf::section_row(state))
         .child(super::shelf::drop_target(frame))
         .child(
             row()

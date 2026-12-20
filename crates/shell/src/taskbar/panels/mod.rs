@@ -26,6 +26,8 @@ pub(crate) use host::{
 pub(crate) use overflow::notice_banner;
 #[cfg(test)]
 pub(crate) use overflow::overflow_plan;
+#[cfg(test)]
+pub(crate) use popovers::app_menu_geometry;
 pub(crate) use popovers::{account_menu, context_menu, jump_menu, preview};
 pub(crate) use shell::{PopoverClip, popover_surface};
 

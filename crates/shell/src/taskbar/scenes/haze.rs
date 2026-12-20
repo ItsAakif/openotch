@@ -87,7 +87,7 @@ pub(super) fn power_menu(state: &mut BarState) {
     islands_scene(state, IslandsScene::PowerMenu, Theme::Haze);
 }
 
-/// The app jump menu anchored over the first app slot.
+/// The app menu anchored over the first app slot.
 pub(super) fn menu(state: &mut BarState) {
     islands_scene(state, IslandsScene::Menu, Theme::Haze);
 }

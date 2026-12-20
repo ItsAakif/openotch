@@ -32,11 +32,12 @@ use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
 use openotch_platform::recent::RecentService;
 use openotch_platform::recent::{RecentCommand, RecentEvent};
 use openotch_platform::search::{SearchActionCommand, SearchCommand};
-#[cfg(not(test))]
-use openotch_platform::taskbar::CatalogService;
 use openotch_platform::taskbar::{
-    self, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand, CatalogEvent,
+    self, AppMenuCommand, AppMenuEvent, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand,
+    CatalogEvent,
 };
+#[cfg(not(test))]
+use openotch_platform::taskbar::{AppMenuService, CatalogService};
 #[cfg(not(test))]
 use openotch_platform::tray_overflow::TrayOverflowService;
 use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
@@ -82,6 +83,7 @@ pub(crate) struct BarWorkers {
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
     pub(crate) preview_host_tx: Option<SyncSender<openotch_platform::preview::PreviewCommand>>,
     pub(crate) preview_overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
+    pub(crate) app_menu_tx: Option<SyncSender<AppMenuCommand>>,
 }
 
 impl BarWorkers {
@@ -396,6 +398,24 @@ impl BarWorkers {
                 },
             );
         }
+        // Unit tests install fake app-menu channels on surfaces, so the live
+        // app-menu worker never spawns from the test binary.
+        #[cfg(not(test))]
+        let (app_menu_tx, app_menu_rx) = match AppMenuService::start() {
+            Ok((tx, rx)) => (Some(tx), Some(rx)),
+            Err(error) => {
+                eprintln!("openotch: bar app-menu worker unavailable: {error}");
+                (None, None)
+            }
+        };
+        #[cfg(test)]
+        let (app_menu_tx, app_menu_rx): (
+            Option<SyncSender<AppMenuCommand>>,
+            Option<Receiver<AppMenuEvent>>,
+        ) = (None, None);
+        if let Some(events) = app_menu_rx {
+            spawn_app_menu_fanout(events, Arc::clone(&surfaces));
+        }
         // The shared FocusService is started once by the search host at
         // launch; tests install fake channels on surfaces and never start it.
         let focus_tx = search_host.focus_tx.clone();
@@ -429,6 +449,7 @@ impl BarWorkers {
             clipboard_tx,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx,
         }
     }
 }
@@ -634,6 +655,28 @@ pub(crate) fn spawn_start_pins_worker(
         });
     if let Err(error) = spawned {
         eprintln!("openotch: bar Start pin worker unavailable: {error}");
+    }
+}
+
+/// Deliver app-menu worker events (jump lists and action results) to every
+/// open bar surface; each surface ignores events for its closed menus.
+fn spawn_app_menu_fanout(events: Receiver<AppMenuEvent>, surfaces: Arc<Mutex<Vec<SurfaceEntry>>>) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-bar-app-menu"))
+        .spawn(move || {
+            for event in events {
+                for entry in lock(&surfaces).iter() {
+                    let event = event.clone();
+                    entry.update_state(Box::new(move |state| {
+                        // update_state marks the overlay dirty itself; the
+                        // event's own changed flag is not needed here.
+                        let _ = state.apply_app_menu_event(event);
+                    }));
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("openotch: bar app-menu events unavailable: {error}");
     }
 }
 
@@ -1005,6 +1048,7 @@ mod tests {
             clipboard_tx: None,
             preview_host_tx: None,
             preview_overlay: None,
+            app_menu_tx: None,
         };
         let host = SearchHost::default();
         workers.install_search_host(&host);
@@ -1081,6 +1125,28 @@ mod tests {
         dispatch(bar::ShellAction::Start, &surfaces, &mut backend);
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::SettingsWindow));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::Start));
+        assert!(seen_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn shell_channel_routes_windows_search_actions_to_the_shell_backend() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let mut backend = FakeShellBackend {
+            recorded: seen_tx,
+            fail: None,
+        };
+        dispatch(bar::ShellAction::Search, &surfaces, &mut backend);
+        dispatch(
+            bar::ShellAction::SearchText(String::from("notepad")),
+            &surfaces,
+            &mut backend,
+        );
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::Search));
+        assert_eq!(
+            seen_rx.try_recv(),
+            Ok(Recorded::SearchText(String::from("notepad")))
+        );
         assert!(seen_rx.try_recv().is_err());
     }
 }

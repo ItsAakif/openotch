@@ -655,8 +655,9 @@ pub const CARD_GAP: f32 = 8.0;
 
 /// The large countdown value in the open panel: 24 pt Geist Mono at 600 weight.
 ///
-/// The ring is 88 pt across with a 3 pt stroke, so the `25:00` line keeps a
-/// clear margin inside the ring at the 500 x 250 panel size.
+/// The legacy ring is 88 pt across with a 3 pt stroke; the redesigned dial uses
+/// the smaller ::TIMER_DIAL_TEXT so the `25:00` line keeps a clear margin inside
+/// ::TIMER_DIAL_SIZE at the 500 x 250 panel size.
 pub const TIMER_TEXT: TextStyle = TextStyle::new(24.0, 600.0).mono();
 
 /// The large calculator value: 34 pt Geist Mono at 600 weight, so the keypad
@@ -889,6 +890,26 @@ pub const SEPARATOR_HEIGHT: f32 = 1.0;
 pub const TIMER_RING_SIZE: f32 = 88.0;
 /// Stroke width of the timer ring in points.
 pub const TIMER_RING_WIDTH: f32 = 3.0;
+
+/// Diameter of the redesigned timer dial in points.
+///
+/// The 72 pt dial keeps the ring compact under the moderate clock header so the
+/// stepper and the action row both fit the 500 x 250 panel on every theme.
+pub const TIMER_DIAL_SIZE: f32 = 72.0;
+/// Countdown type inside the 72 pt timer dial: 18 pt Geist Mono at 600 weight.
+pub const TIMER_DIAL_TEXT: TextStyle = TextStyle::new(18.0, 600.0).mono();
+/// Moderate iOS clock header on the Clock tab: 18 pt Geist Mono at 600 weight.
+pub const TIMER_CLOCK_TEXT: TextStyle = TextStyle::new(18.0, 600.0).mono();
+/// Vertical rhythm between the timer header, dial, stepper and actions, in points.
+pub const TIMER_STACK_GAP: f32 = 6.0;
+/// Fixed width of the duration label between the stepper buttons, in points.
+///
+/// The label keeps the 32 pt minus and plus targets aligned while the minute
+/// count changes, so the stepper never shifts under the pointer.
+pub const TIMER_DURATION_WIDTH: f32 = 112.0;
+
+/// Height of the compact Shelf drop target above the clipboard section, in points.
+pub const SHELF_DROP_HEIGHT: f32 = 64.0;
 
 /// Width of the media progress track in points (the card's text column).
 pub const MEDIA_PROGRESS_WIDTH: f32 = 360.0;
@@ -1553,8 +1574,10 @@ pub const HAZE_CAPTION_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
 pub const HAZE_TILE_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 600.0);
 /// Haze tile value: 16 pt / 650.
 pub const HAZE_TILE_VALUE_TEXT: TextStyle = TextStyle::new(16.0, 650.0);
-/// Haze collapsed clock: 14 pt / 650 mono.
+/// Haze collapsed notch clock: 14 pt / 650 mono.
 pub const HAZE_CLOCK_TEXT: TextStyle = TextStyle::new(14.0, 650.0).mono();
+/// Haze taskbar island clock: 12 pt / 650 mono, one step down from the notch.
+pub const HAZE_ISLAND_CLOCK_TEXT: TextStyle = TextStyle::new(12.0, 650.0).mono();
 /// Haze large numeric value: 22 pt / 650 mono.
 pub const HAZE_VALUE_TEXT: TextStyle = TextStyle::new(22.0, 650.0).mono();
 /// Haze compact numeric value: 13 pt / 650 mono.
@@ -2058,10 +2081,10 @@ pub const NOTHING_CALC_KEYPAD_WIDTH: f32 = 220.0;
 /// The Nothing 120 ms eased fade, used instead of a spring.
 pub const NOTHING_FADE: Curve = Curve::tween(0.12, Easing::EASE_OUT);
 
-/// Nothing collapsed clock: 22 pt dot-matrix at 500 weight.
-pub const NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(22.0, 500.0)
+/// Nothing collapsed clock: 16 pt dot-matrix at 500 weight.
+pub const NOTHING_CLOCK_TEXT: TextStyle = TextStyle::new(16.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(24.0);
+    .lh(18.0);
 /// Nothing large clock face: 54 pt dot-matrix at 500 weight.
 pub const NOTHING_CLOCK_FACE_TEXT: TextStyle = TextStyle::new(54.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
@@ -2132,7 +2155,7 @@ pub const NOTHING_FOCUS_RING: f32 = 1.5;
 pub const NOTHING_DATE_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 /// Nothing bar clock face: 20 pt dot-matrix at 500 weight.
 ///
-/// Distinct from the 22 pt notch clock NOTHING_CLOCK_TEXT, so the bar restyle
+/// Distinct from the 16 pt notch clock NOTHING_CLOCK_TEXT, so the bar restyle
 /// never moves the notch output.
 pub const NOTHING_BAR_CLOCK_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
@@ -4022,6 +4045,67 @@ pub fn bright_accent(accent: Color, base: Color) -> Color {
     }
 }
 
+/// The WCAG relative luminance of a colour from its linear channels.
+#[must_use]
+pub const fn relative_luminance(color: Color) -> f32 {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+}
+
+/// The WCAG contrast ratio between two colours.
+#[must_use]
+pub const fn contrast_ratio(a: Color, b: Color) -> f32 {
+    let la = relative_luminance(a);
+    let lb = relative_luminance(b);
+    let (high, low) = if la >= lb { (la, lb) } else { (lb, la) };
+    (high + 0.05) / (low + 0.05)
+}
+
+/// The ink among `dark` and `light` that has the stronger contrast on `fill`.
+///
+/// Accent-filled controls use this so a custom accent that is lighter or darker
+/// than the theme default keeps readable ink instead of a fixed on-accent role.
+#[must_use]
+pub const fn accent_ink(fill: Color, dark: Color, light: Color) -> Color {
+    if contrast_ratio(fill, dark) >= contrast_ratio(fill, light) {
+        dark
+    } else {
+        light
+    }
+}
+
+/// Swap `template`'s hue for `accent`'s hue, keeping its saturation and lightness.
+///
+/// Material and Haze selected/on containers are measured tones of their default
+/// accent. A custom accent keeps the tone's lightness and saturation so the
+/// paired on-ink stays legible, while `default_accent` returns `template`
+/// unchanged so default scenes stay byte-identical.
+#[must_use]
+pub fn accent_tone(accent: Color, default_accent: Color, template: Color) -> Color {
+    if accent == default_accent {
+        return template;
+    }
+    let (hue, saturation, _) = rgb_to_hsl(
+        linear_to_srgb(accent.r),
+        linear_to_srgb(accent.g),
+        linear_to_srgb(accent.b),
+    );
+    if !saturation.is_finite() || saturation <= 0.0 {
+        return template;
+    }
+    let (_, template_saturation, template_lightness) = rgb_to_hsl(
+        linear_to_srgb(template.r),
+        linear_to_srgb(template.g),
+        linear_to_srgb(template.b),
+    );
+    let (r, g, b) = hsl_to_rgb(hue, template_saturation, template_lightness);
+    Color {
+        r: srgb_to_linear(r),
+        g: srgb_to_linear(g),
+        b: srgb_to_linear(b),
+        a: template.a,
+    }
+}
+
 /// Convert one linear sRGB channel to its gamma-encoded sRGB value.
 fn linear_to_srgb(channel: f32) -> f32 {
     if channel <= 0.003_130_8 {
@@ -4662,9 +4746,11 @@ mod tests {
             Family::Named(crate::fonts::DISPLAY_FAMILY)
         );
         assert_eq!(
-            NOTHING_CLOCK_TEXT.size, 22.0,
-            "the notch clock stays at its 22 pt face"
+            NOTHING_CLOCK_TEXT.size, 16.0,
+            "the notch clock uses the moderate 16 pt face"
         );
+        assert_eq!(NOTHING_CLOCK_TEXT.line_height, 18.0);
+        assert_eq!(NOTHING_CLOCK_TEXT.weight, 500.0);
         assert_eq!(NOTHING_DATE_TEXT.size, 9.0);
         assert_eq!(NOTHING_DATE_TEXT.weight, 500.0);
         assert_eq!(NOTHING_DATE_TEXT.family, NOTHING_CAPTION_TEXT.family);
@@ -4832,6 +4918,12 @@ mod tests {
         assert_eq!(HAZE_BORDER_WIDTH, 1.0);
         assert_eq!(HAZE_CLOCK_TEXT.size, 14.0);
         assert_eq!(HAZE_CLOCK_TEXT.weight, 650.0);
+        assert_eq!(
+            HAZE_ISLAND_CLOCK_TEXT.size, 12.0,
+            "the taskbar island clock steps down to 12 pt"
+        );
+        assert_eq!(HAZE_ISLAND_CLOCK_TEXT.weight, 650.0);
+        assert_eq!(HAZE_ISLAND_CLOCK_TEXT.family, HAZE_CLOCK_TEXT.family);
         assert_eq!(HAZE_CAPTION_TEXT.size, 11.0);
         assert_eq!(HAZE_CAPTION_TEXT.weight, 500.0);
 
@@ -5007,5 +5099,79 @@ mod tests {
         assert_eq!(SEARCH_OVERLAY_FIELD_GAP % 4.0, 0.0);
         assert_eq!(SEARCH_OVERLAY_FIELD_HEIGHT % 4.0, 0.0);
         assert_eq!(SEARCH_OVERLAY_FIELD_PADDING % 4.0, 0.0);
+    }
+
+    #[test]
+    fn timer_redesign_tokens_pin_the_compact_dial_and_stack() {
+        assert_eq!(TIMER_DIAL_SIZE, 72.0);
+        assert_eq!(TIMER_DIAL_TEXT.size, 18.0);
+        assert_eq!(TIMER_DIAL_TEXT.weight, 600.0);
+        assert_eq!(TIMER_DIAL_TEXT.family, TIMER_TEXT.family);
+        assert_eq!(TIMER_CLOCK_TEXT.size, 18.0);
+        assert_eq!(TIMER_CLOCK_TEXT.family, TIMER_TEXT.family);
+        assert_eq!(TIMER_STACK_GAP, 6.0);
+        assert_eq!(TIMER_DURATION_WIDTH, 112.0);
+        assert_eq!(SHELF_DROP_HEIGHT, 64.0);
+    }
+
+    /// A pale custom accent (warm yellow) for ink-selection checks.
+    const PALE_CUSTOM_ACCENT: Color = Color {
+        r: 0.95,
+        g: 0.86,
+        b: 0.35,
+        a: 1.0,
+    };
+
+    #[test]
+    fn accent_ink_picks_the_more_legible_ink_for_light_and_dark_fills() {
+        let dark = NOTHING_BODY;
+        let light = NOTHING_TEXT;
+        assert_eq!(
+            accent_ink(NOTHING_ACCENT, dark, light),
+            light,
+            "the authored red keeps its light ink"
+        );
+        assert_eq!(
+            accent_ink(PALE_CUSTOM_ACCENT, dark, light),
+            dark,
+            "a pale custom accent flips to dark ink"
+        );
+        assert!(contrast_ratio(light, dark) > 15.0);
+        assert!((contrast_ratio(NOTHING_ACCENT, NOTHING_ACCENT) - 1.0).abs() < 1e-6);
+        assert!(contrast_ratio(light, dark) >= contrast_ratio(dark, light));
+    }
+
+    #[test]
+    fn accent_tone_keeps_the_default_exact_and_rotates_a_custom_hue() {
+        let custom = crate::srgb8(0xF4, 0x3F, 0x5E);
+        for (template, default) in [
+            (HAZE_TEAL, HAZE_ACCENT),
+            (HAZE_TEAL_HOVER, HAZE_ACCENT),
+            (MATERIAL_PRIMARY_CONTAINER, MATERIAL_SECONDARY),
+            (MATERIAL_ON_PRIMARY_CONTAINER, MATERIAL_SECONDARY),
+        ] {
+            assert_eq!(
+                accent_tone(default, default, template),
+                template,
+                "the authored default accent returns the measured tone unchanged"
+            );
+            let rotated = accent_tone(custom, default, template);
+            assert_ne!(rotated, template, "a custom hue moves the tone");
+            assert_eq!(rotated.a, template.a, "alpha is preserved");
+            let (_, _, template_l) = rgb_to_hsl(
+                linear_to_srgb(template.r),
+                linear_to_srgb(template.g),
+                linear_to_srgb(template.b),
+            );
+            let (_, _, rotated_l) = rgb_to_hsl(
+                linear_to_srgb(rotated.r),
+                linear_to_srgb(rotated.g),
+                linear_to_srgb(rotated.b),
+            );
+            assert!(
+                (rotated_l - template_l).abs() < 0.02,
+                "the tone keeps its lightness: {rotated_l} vs {template_l}"
+            );
+        }
     }
 }

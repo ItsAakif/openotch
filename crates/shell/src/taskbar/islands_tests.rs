@@ -351,31 +351,37 @@ fn hovering_a_running_app_shows_a_labelled_window_preview() {
 }
 
 #[test]
-fn the_jump_menu_offers_open_pin_and_close_and_posts_a_close() {
+fn the_app_menu_draws_windows_standard_rows_and_pin_toggles() {
     let mut state = islands();
     let frame = super::islands::frame(&state);
     let id = state.apps.snapshot.apps[0].id.clone();
     state.menu = Some(MenuState {
         x: frame.middle.center_x(),
         y: frame.middle.y,
-        app: Some(id),
+        app: Some(id.clone()),
     });
-    let (tx, rx) = mpsc::sync_channel(4);
-    state.apps_tx = Some(tx);
     let mut rt = runtime(state);
-    for key in ["island-jump-menu", "jump-open", "jump-pin", "jump-close"] {
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|element| element.key.as_deref() == Some(key)),
-            "the jump menu draws {key}"
-        );
+    for key in [
+        "app-menu",
+        "app-menu-header",
+        "app-menu-section-0",
+        "app-menu-jump-0",
+        "app-menu-runas",
+        "app-menu-location",
+        "app-menu-pin-dock",
+        "app-menu-pin-start",
+        "app-menu-properties",
+        "app-menu-fit",
+        "app-menu-close",
+        "app-menu-endtask",
+    ] {
+        assert!(rt.find(key).is_some(), "the app menu draws {key}");
     }
-    press(&mut rt, "jump-close");
-    match rx.try_recv() {
-        Ok(AppsCommand::Close { hwnd, .. }) => assert_eq!(hwnd, 102),
-        other => panic!("expected one close, got {other:?}"),
-    }
+    assert!(!rt.state.apps.is_pinned(&id));
+    press(&mut rt, "app-menu-pin-dock");
+    assert!(rt.state.apps.is_pinned(&id));
+    assert!(rt.state.menu.is_none(), "a pin action closes the menu");
+    assert!(rt.find("app-menu").is_none());
 }
 
 #[test]
@@ -1316,29 +1322,68 @@ fn narrow_display_drops_the_search_field() {
 }
 
 #[test]
-fn material_has_no_magnification() {
+fn material_hovered_slot_scales_by_bar_magnify_without_moving_layout() {
     let mut state = material_islands();
     let visible = state.apps.ordered();
     let slot = 1.min(visible.len().saturating_sub(1));
-    state.hovered = visible.get(slot).copied();
+    let index = visible.get(slot).copied().expect("a visible Material app");
+    state.hovered = Some(index);
     state.pointer_x = Some(super::islands::middle_slot_pointer(
         &state,
         slot,
         visible.len(),
     ));
-    let rt = runtime(state);
+    let mut rt = runtime(state);
+    // The layout box stays at rest while the hovered slot scales, so sibling
+    // slots and the preview anchor never move.
+    for _ in 0..90 {
+        rt.frame(1.0 / 120.0);
+    }
     let tiles = keyed(&rt, "island-app-");
     assert!(!tiles.is_empty(), "the strip paints its slots");
-    for tile in tiles {
+    let hovered_key = format!("island-app-{slot}");
+    let hovered = element(&rt, &hovered_key);
+    assert!(
+        (hovered.scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+        "the hovered Material slot magnifies by BAR_MAGNIFY: {}",
+        hovered.scale
+    );
+    assert!(
+        (hovered.rect[2] - 56.0 * tokens::BAR_MAGNIFY).abs() <= 0.5,
+        "the hovered slot paints 1.12x its 56 pt box: {:?}",
+        hovered.rect
+    );
+    for other in tiles
+        .iter()
+        .filter(|tile| tile.key.as_deref() != Some(hovered_key.as_str()))
+    {
         assert!(
-            (tile.rect[2] - 56.0).abs() <= 0.5,
-            "every Material slot is its resting 56 wide: {:?}",
-            tile.rect
+            (other.scale - 1.0).abs() <= 0.001,
+            "unhovered Material slots stay at rest: {}",
+            other.scale
         );
         assert!(
-            (tile.rect[3] - 52.0).abs() <= 0.5,
-            "every Material slot fills its 52 pt plate: {:?}",
-            tile.rect
+            (other.rect[2] - 56.0).abs() <= 0.5 && (other.rect[3] - 52.0).abs() <= 0.5,
+            "unhovered slots keep their resting 56 x 52 box: {:?}",
+            other.rect
+        );
+    }
+    // The resting pitch is unchanged: the next slot keeps its layout origin,
+    // so the hovered slot's painted centre stays the preview anchor.
+    let next_key = format!("island-app-{}", slot + 1);
+    if let Some(next) = rt
+        .elements()
+        .into_iter()
+        .find(|tile| tile.key.as_deref() == Some(next_key.as_str()))
+    {
+        let mut frame_state = rt.state.clone();
+        frame_state.hovered = None;
+        let frame = super::islands::frame(&frame_state);
+        let resting_centre =
+            super::islands::middle_slot_center(&frame_state, frame.middle, slot + 1, visible.len());
+        assert!(
+            (next.rect[0] + next.rect[2] / 2.0 - resting_centre).abs() <= 0.6,
+            "the next slot stays at its resting centre: {next:?} vs {resting_centre}"
         );
     }
 }
@@ -2776,5 +2821,148 @@ fn taskbar_tray_off_hides_the_island_tray_without_leaving_a_gap() {
             !keyed(&rt, "island-app-").is_empty(),
             "{theme:?}: apps remain"
         );
+    }
+}
+
+#[test]
+fn haze_hovered_slot_scales_by_bar_magnify_and_stays_inside_the_plate() {
+    use crate::config::SearchAffordance;
+
+    let mut state = islands();
+    state.theme = Theme::Haze;
+    state.accent = tokens::HAZE_ACCENT;
+    state.search_affordance = SearchAffordance::Field;
+    state.taskbar_tray = true;
+    let visible = state.apps.ordered();
+    let slot = 1.min(visible.len().saturating_sub(1));
+    let index = visible[slot];
+    state.hovered = Some(index);
+    state.pointer_x = Some(super::islands::middle_slot_pointer(
+        &state,
+        slot,
+        visible.len(),
+    ));
+    let mut rt = runtime(state);
+    for _ in 0..90 {
+        rt.frame(1.0 / 120.0);
+    }
+    let hovered = element(&rt, &format!("island-app-{slot}"));
+    assert!(
+        (hovered.scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+        "the hovered Haze slot magnifies by BAR_MAGNIFY: {}",
+        hovered.scale
+    );
+    let plate = element(&rt, "island-middle").rect;
+    let painted = 40.0 * tokens::BAR_MAGNIFY;
+    assert!(
+        (hovered.rect[2] - painted).abs() <= 0.5,
+        "the Haze slot paints 1.12x its 40 pt box: {:?}",
+        hovered.rect
+    );
+    assert!(
+        painted <= plate[3] + 0.5,
+        "the magnified Haze slot fits the plate height: {painted} <= {}",
+        plate[3]
+    );
+    assert!(
+        hovered.rect[1] >= plate[1] - 0.5
+            && hovered.rect[1] + hovered.rect[3] <= plate[1] + plate[3] + 0.5,
+        "the magnified Haze slot stays inside the plate: slot {:?} vs plate {:?}",
+        hovered.rect,
+        plate
+    );
+    let hovered_key = format!("island-app-{slot}");
+    for other in keyed(&rt, "island-app-")
+        .iter()
+        .filter(|tile| tile.key.as_deref() != Some(hovered_key.as_str()))
+    {
+        assert!(
+            (other.scale - 1.0).abs() <= 0.001,
+            "unhovered Haze slots stay at rest: {}",
+            other.scale
+        );
+    }
+}
+
+#[test]
+fn island_search_field_rows_are_hit_regions_covering_the_magnifier() {
+    use crate::config::SearchAffordance;
+    use openotch_platform::search::SearchEngine;
+
+    use super::ShellAction;
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        for engine in [SearchEngine::Windows, SearchEngine::HyperSearch] {
+            let mut state = islands();
+            state.theme = theme;
+            state.accent = match theme {
+                Theme::Material => tokens::MATERIAL_SECONDARY,
+                Theme::Haze => tokens::HAZE_ACCENT,
+                _ => tokens::ACCENT_CYAN,
+            };
+            state.search_affordance = SearchAffordance::Field;
+            state.search_engine = engine;
+            state.display = String::from(r"\\.\DISPLAY1");
+            let (shell_tx, shell_rx) = mpsc::channel();
+            let (overlay_tx, overlay_rx) = mpsc::channel();
+            state.shell_tx = Some(shell_tx);
+            state.search_overlay_tx = Some(overlay_tx);
+            let mut rt = runtime(state);
+            rt.frame(0.0);
+            let rect = element(&rt, "island-search").rect;
+            let regions = rt.hit_regions().to_vec();
+            // Hit regions are [left, top, right, bottom] in window points.
+            assert!(
+                regions
+                    .iter()
+                    .any(|region| (region[0] - rect[0]).abs() <= 0.6
+                        && (region[1] - rect[1]).abs() <= 0.6
+                        && (region[2] - (rect[0] + rect[2])).abs() <= 0.6
+                        && (region[3] - (rect[1] + rect[3])).abs() <= 0.6),
+                "{theme:?} {engine:?}: the island-search field row owns its hit region: {rect:?} vs {regions:?}"
+            );
+            let x = rect[0] + rect[3] * 0.35;
+            let y = rect[1] + rect[3] * 0.5;
+            assert!(
+                regions.iter().any(|region| {
+                    x >= region[0] && x <= region[2] && y >= region[1] && y <= region[3]
+                }),
+                "{theme:?}: the leading magnifier point is clickable"
+            );
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            match engine {
+                SearchEngine::Windows => {
+                    assert_eq!(
+                        shell_rx.try_recv(),
+                        Ok(ShellAction::Search),
+                        "{theme:?}: the Windows engine sends one search action"
+                    );
+                    assert!(
+                        overlay_rx.try_recv().is_err(),
+                        "{theme:?}: Windows never opens HyperSearch"
+                    );
+                }
+                SearchEngine::HyperSearch => {
+                    assert_eq!(
+                        overlay_rx.try_recv(),
+                        Ok(crate::search::SearchOverlayCommand::Open {
+                            display: String::from(r"\\.\DISPLAY1"),
+                            seed: String::new(),
+                        }),
+                        "{theme:?}: HyperSearch opens the overlay"
+                    );
+                    assert!(
+                        shell_rx.try_recv().is_err(),
+                        "{theme:?}: HyperSearch never injects Win+S"
+                    );
+                }
+            }
+            assert_eq!(
+                rt.state.flyout.kind(),
+                None,
+                "{theme:?}: no internal Spotlight panel opens"
+            );
+        }
     }
 }

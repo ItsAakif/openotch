@@ -649,7 +649,11 @@ impl Settings {
         // still loads, but its surface maps to glass in memory; the Material
         // shell keeps the saved preset.
         self.surface = self.effective_surface();
-        if PanelTab::from_key(&self.last_tool).is_none() {
+        // Clipboard merged into the Shelf tab; a persisted clipboard choice
+        // rewrites to its new name, while any unknown tool falls back to Timer.
+        if self.last_tool == "clipboard" {
+            self.last_tool = String::from("shelf");
+        } else if PanelTab::from_key(&self.last_tool).is_none() {
             self.last_tool = default_last_tool();
         }
         // Older files predate the replacement decision. A schema before the
@@ -858,6 +862,7 @@ where
 {
     let raw = Option::<String>::deserialize(deserializer)?;
     Ok(match raw.as_deref() {
+        Some("clipboard") => String::from("shelf"),
         Some(name) if PanelTab::from_key(name).is_some() => String::from(name),
         _ => default_last_tool(),
     })
@@ -1201,7 +1206,6 @@ mod tests {
     fn last_tool_accepts_the_shipped_tools_and_falls_back_to_timer() {
         for tool in [
             "timer",
-            "clipboard",
             "media",
             "system",
             "controls",
@@ -1216,6 +1220,23 @@ mod tests {
             let settings: Settings = serde_json::from_str(&json).expect("a known tool loads");
             assert_eq!(settings.last_tool, tool);
         }
+
+        let clipboard: Settings = serde_json::from_str(r#"{"schema":3,"last_tool":"clipboard"}"#)
+            .expect("the merged clipboard tool must load");
+        assert_eq!(
+            clipboard.last_tool, "shelf",
+            "a persisted clipboard tool rewrites to Shelf on load"
+        );
+        let hand_clipboard = Settings {
+            last_tool: String::from("clipboard"),
+            ..Settings::default()
+        };
+        assert_eq!(
+            hand_clipboard.normalize().last_tool,
+            "shelf",
+            "normalize rewrites a persisted clipboard tool to Shelf"
+        );
+        assert_eq!(PanelTab::from_key("clipboard"), Some(PanelTab::Shelf));
 
         assert!(
             PanelTab::from_key("more").is_none(),

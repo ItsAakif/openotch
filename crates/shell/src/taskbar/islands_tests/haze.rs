@@ -285,7 +285,13 @@ fn haze_right_island_has_status_bell_and_clock_with_no_divider() {
         .find(|element| element.text.as_deref() == Some("9:41 AM"))
         .expect("the Haze clock shows the fixture time");
     let style = time.text_style.expect("the clock text has a style");
-    assert_eq!((style.size, style.weight), (14.0, 650.0));
+    assert_eq!(
+        (style.size, style.weight),
+        (
+            tokens::HAZE_ISLAND_CLOCK_TEXT.size,
+            tokens::HAZE_ISLAND_CLOCK_TEXT.weight
+        )
+    );
     assert!(
         rt.elements()
             .iter()

@@ -16,7 +16,11 @@ use super::model::{PreviewSettings, PreviewWindows};
 pub struct PreviewHoverTarget {
     /// The hovered app group.
     pub app: AppId,
-    /// Display-local target rectangle whose centre and top anchor the popup.
+    /// Bar-window-local target rectangle whose centre and top anchor the popup.
+    ///
+    /// Live bar overlays are bottom-pinned windows whose origin is far below
+    /// the display top; the presentation adds `window_origin_x/y` to reach
+    /// display-local points. Headless scenes keep a zero origin.
     pub rect: Rect,
 }
 
@@ -62,20 +66,61 @@ pub fn proxy_preview_allowed(state: &BarState) -> bool {
     state.preview_overlay.is_none()
 }
 
-/// The display-local bounds previews clamp inside for this bar state.
-#[must_use]
-pub fn display_bounds(state: &BarState) -> Rect {
-    let width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+/// The logical display width in DIPs, falling back to the bar canvas.
+fn display_width(state: &BarState) -> f32 {
+    if state.display_width.is_finite() && state.display_width > 0.0 {
+        state.display_width
+    } else if state.bar_width.is_finite() && state.bar_width > 0.0 {
         state.bar_width
     } else {
         tokens::BAR_WIDTH
-    };
-    let height = if state.bar_height.is_finite() && state.bar_height > 0.0 {
+    }
+}
+
+/// The logical display height in DIPs, falling back to the bar canvas.
+fn display_height(state: &BarState) -> f32 {
+    if state.display_height.is_finite() && state.display_height > 0.0 {
+        state.display_height
+    } else if state.bar_height.is_finite() && state.bar_height > 0.0 {
         state.bar_height
     } else {
         tokens::BAR_ISLAND_WINDOW_HEIGHT
+    }
+}
+
+/// The display-local bounds previews clamp inside for this bar state.
+///
+/// Live surfaces carry the host display's logical size; headless scenes leave
+/// the display fields zero so their full canvas is the clamp rectangle.
+#[must_use]
+pub fn display_bounds(state: &BarState) -> Rect {
+    Rect::new(0.0, 0.0, display_width(state), display_height(state))
+}
+
+/// Translate one bar-window-local rectangle into display-local DIPs.
+///
+/// The bar overlay is a bottom-pinned window: its local origin sits at
+/// `(window_origin_x, window_origin_y)` on the display, so a target recorded by
+/// a theme view needs that origin added before the popup clamps against
+/// [`display_bounds`].
+#[must_use]
+pub fn display_target_rect(state: &BarState, target: Rect) -> Rect {
+    let origin_x = if state.window_origin_x.is_finite() {
+        state.window_origin_x
+    } else {
+        0.0
     };
-    Rect::new(0.0, 0.0, width, height)
+    let origin_y = if state.window_origin_y.is_finite() {
+        state.window_origin_y
+    } else {
+        0.0
+    };
+    Rect::new(
+        target.x + origin_x,
+        target.y + origin_y,
+        target.width,
+        target.height,
+    )
 }
 
 /// Resolve the popup anchor above one hovered target, clamped to the display.
@@ -119,7 +164,7 @@ pub fn presentation_for(state: &BarState) -> Option<PreviewPresentation> {
         .or(state.preview_hover.as_ref())
         .map_or_else(
             || Rect::new(bounds.center_x(), bounds.bottom(), 0.0, 0.0),
-            |hover| hover.rect,
+            |hover| display_target_rect(state, hover.rect),
         );
     let (anchor_x, anchor_y) = anchor_for(target, bounds);
     let (card_windows, overflow): (&[PreviewWindow], usize) = match &windows {
