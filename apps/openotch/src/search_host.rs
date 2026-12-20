@@ -176,6 +176,90 @@ impl CatalogRefresh {
     }
 }
 
+/// Resolved live theme and accent shared by the bar and HyperSearch.
+///
+/// The settings window pushes the resolved bar appearance here on every accent
+/// or theme change. The live host reads the current values when it builds an
+/// overlay and installs an observer that refreshes every open overlay in place,
+/// so HyperSearch follows the bar without a restart. Clones share one value;
+/// without an installed observer (tests, headless runs, bar off) updates stay
+/// a safe no-op and never block the UI thread.
+#[derive(Clone)]
+pub(crate) struct SearchAppearance {
+    inner: Arc<SearchAppearanceInner>,
+}
+
+/// Callback invoked when the resolved appearance changes.
+type AppearanceObserver = Arc<dyn Fn(Theme, Color) + Send + Sync>;
+
+/// Shared appearance values and the optional live host observer.
+struct SearchAppearanceInner {
+    values: Mutex<SearchAppearanceValues>,
+    observer: Mutex<Option<AppearanceObserver>>,
+}
+
+/// One resolved theme and accent pair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SearchAppearanceValues {
+    theme: Theme,
+    accent: Color,
+}
+
+impl Default for SearchAppearance {
+    fn default() -> Self {
+        Self::new(Theme::Ios, openotch_ui::tokens::ACCENT_CYAN)
+    }
+}
+
+impl SearchAppearance {
+    /// Create a shared appearance handle seeded with the launch values.
+    #[must_use]
+    pub(crate) fn new(theme: Theme, accent: Color) -> Self {
+        Self {
+            inner: Arc::new(SearchAppearanceInner {
+                values: Mutex::new(SearchAppearanceValues { theme, accent }),
+                observer: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// The current resolved theme and accent.
+    #[must_use]
+    pub(crate) fn load(&self) -> (Theme, Color) {
+        let values = lock(&self.inner.values);
+        (values.theme, values.accent)
+    }
+
+    /// Install the live host callback that refreshes open overlays.
+    pub(crate) fn set_observer(&self, observer: AppearanceObserver) {
+        *lock(&self.inner.observer) = Some(observer);
+    }
+
+    /// Store a resolved theme and accent; returns whether either changed.
+    pub(crate) fn set(&self, theme: Theme, accent: Color) -> bool {
+        let changed = {
+            let mut values = lock(&self.inner.values);
+            let changed = values.theme != theme || values.accent != accent;
+            if changed {
+                *values = SearchAppearanceValues { theme, accent };
+            }
+            changed
+        };
+        if changed {
+            self.notify(theme, accent);
+        }
+        changed
+    }
+
+    /// Call the installed observer outside every value lock.
+    fn notify(&self, theme: Theme, accent: Color) {
+        let observer = lock(&self.inner.observer).clone();
+        if let Some(observer) = observer {
+            observer(theme, accent);
+        }
+    }
+}
+
 /// The channels one live bar set shares with the search host.
 #[derive(Clone)]
 pub(crate) struct SearchHost {
@@ -199,6 +283,8 @@ pub(crate) struct SearchHost {
     pub(crate) icon_book: SharedAppIconBook,
     /// Shared catalog sender for one-shot post-uninstall refreshes.
     pub(crate) catalog_refresh: CatalogRefresh,
+    /// Live resolved theme and accent shared with HyperSearch overlays.
+    pub(crate) appearance: SearchAppearance,
 }
 
 impl Default for SearchHost {
@@ -214,6 +300,7 @@ impl Default for SearchHost {
             focus_tx: None,
             icon_book: SharedAppIconBook::default(),
             catalog_refresh: CatalogRefresh::default(),
+            appearance: SearchAppearance::default(),
         }
     }
 }
@@ -649,8 +736,7 @@ struct LiveSearch {
     focus_tx: Option<Sender<FocusCommand>>,
     channels: HyperSearchChannels,
     catalog_refresh: CatalogRefresh,
-    theme: Theme,
-    accent: Color,
+    appearance: SearchAppearance,
     exclude_from_capture: bool,
 }
 
@@ -807,11 +893,13 @@ impl LiveSearch {
         let size = overlay_size(display);
         let display_target = display_target(display);
         let owner = target.owner;
-        let theme = self.theme;
-        let accent = self.accent;
+        let appearance = self.appearance.clone();
         let exclude_from_capture = self.exclude_from_capture;
         let channels = self.channels.clone();
         let handle = self.app.overlay(move || {
+            // Read at creation so a hot-plugged display follows the latest
+            // resolved bar theme and accent, not the launch values.
+            let (theme, accent) = appearance.load();
             let mut state = HyperSearchSurface::fixture(HyperSearchState::closed(), theme, accent);
             state.overlay_id = owner;
             state.channels = channels;
@@ -889,6 +977,20 @@ impl LiveSearch {
             .iter()
             .map(|overlay| overlay.handle.clone())
             .collect()
+    }
+
+    /// Push a resolved theme and accent into every open overlay.
+    ///
+    /// Handles queue the update on the UI thread without blocking; each
+    /// overlay repaints with the new tokens while keeping its open search.
+    fn apply_appearance(&self, theme: Theme, accent: Color) {
+        for handle in self.overlay_handles() {
+            handle.update(move |surface, _tx| {
+                // The handle update already marks the overlay dirty; the
+                // changed flag is not needed here.
+                let _ = surface.set_appearance(theme, accent);
+            });
+        }
     }
 
     fn send_event(&self, owner: OverlayFocusId, event: HyperSearchEvent) {
@@ -1213,6 +1315,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         icon_book: Some(Arc::clone(&icon_book)),
     };
     let catalog_refresh = CatalogRefresh::default();
+    let appearance = SearchAppearance::new(theme, accent);
     let live_search = Arc::new(LiveSearch {
         app,
         shared: Arc::clone(&shared),
@@ -1221,10 +1324,15 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         focus_tx: focus_tx.clone(),
         channels,
         catalog_refresh: catalog_refresh.clone(),
-        theme,
-        accent,
+        appearance: appearance.clone(),
         exclude_from_capture: settings.exclude_from_capture,
     });
+    // The live host refreshes every open overlay whenever the settings window
+    // pushes a new resolved theme or accent; nothing runs while it is unchanged.
+    let appearance_live = Arc::clone(&live_search);
+    appearance.set_observer(Arc::new(move |theme, accent| {
+        appearance_live.apply_appearance(theme, accent);
+    }));
     live_search.sync_displays(displays);
 
     let signal_live = Arc::clone(&live_search);
@@ -1325,6 +1433,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         focus_tx,
         icon_book,
         catalog_refresh,
+        appearance,
     };
     SearchRuntime {
         host,
@@ -2479,5 +2588,109 @@ mod tests {
             );
             assert!(overlay.machine.is_visible());
         }
+    }
+
+    #[test]
+    fn live_appearance_reaches_open_and_future_hypersearch_overlays() {
+        use openotch_shell::search::{HyperSearchState, HyperSearchSurface};
+        use openotch_ui::tokens;
+
+        // The shared handle starts with the launch values and preserves the
+        // default (Ios, cyan) behavior when nothing pushes a change.
+        let appearance = SearchAppearance::new(Theme::Ios, tokens::ACCENT_CYAN);
+        assert_eq!(appearance.load(), (Theme::Ios, tokens::ACCENT_CYAN));
+
+        // Future overlays: the factory closure reads the handle when the
+        // overlay is built, exactly like LiveSearch::create_overlay.
+        let factory = {
+            let appearance = appearance.clone();
+            move || {
+                let (theme, accent) = appearance.load();
+                HyperSearchSurface::fixture(HyperSearchState::closed(), theme, accent)
+            }
+        };
+        let initial = factory();
+        assert_eq!(
+            (initial.theme, initial.accent),
+            (Theme::Ios, tokens::ACCENT_CYAN)
+        );
+
+        // Open overlay: the observer refreshes its surface through the same
+        // set_appearance call the live overlay handle update runs.
+        let open = Arc::new(Mutex::new(HyperSearchSurface::fixture(
+            HyperSearchState::closed(),
+            Theme::Ios,
+            tokens::ACCENT_CYAN,
+        )));
+        let updates = Arc::new(Mutex::new(Vec::new()));
+        {
+            let open = Arc::clone(&open);
+            let updates = Arc::clone(&updates);
+            appearance.set_observer(Arc::new(move |theme, accent| {
+                let changed = lock(&open).set_appearance(theme, accent);
+                lock(&updates).push((theme, accent, changed));
+            }));
+        }
+        let open_pair = |open: &Arc<Mutex<HyperSearchSurface>>| {
+            let surface = lock(open);
+            (surface.theme, surface.accent)
+        };
+
+        // Re-storing the current values is a silent no-op.
+        assert!(!appearance.set(Theme::Ios, tokens::ACCENT_CYAN));
+        assert!(lock(&updates).is_empty());
+        assert_eq!(open_pair(&open), (Theme::Ios, tokens::ACCENT_CYAN));
+
+        // An accent change reaches the open overlay and every future overlay.
+        let accent = tokens::HAZE_ACCENT;
+        assert!(appearance.set(Theme::Ios, accent));
+        assert_eq!(appearance.load(), (Theme::Ios, accent));
+        assert_eq!(open_pair(&open), (Theme::Ios, accent));
+        assert_eq!(lock(&updates).as_slice(), &[(Theme::Ios, accent, true)]);
+        let future = factory();
+        assert_eq!((future.theme, future.accent), (Theme::Ios, accent));
+
+        // A theme change with the same accent also refreshes once.
+        assert!(appearance.set(Theme::Nthing, accent));
+        assert_eq!(appearance.load(), (Theme::Nthing, accent));
+        assert_eq!(open_pair(&open), (Theme::Nthing, accent));
+        assert_eq!(
+            lock(&updates).as_slice(),
+            &[(Theme::Ios, accent, true), (Theme::Nthing, accent, true)]
+        );
+        let future = factory();
+        assert_eq!((future.theme, future.accent), (Theme::Nthing, accent));
+        assert!(
+            !appearance.set(Theme::Nthing, accent),
+            "an identical appearance does not repaint"
+        );
+        assert_eq!(lock(&updates).len(), 2);
+    }
+
+    #[test]
+    fn appearance_updates_without_a_host_or_overlay_are_safe_no_ops() {
+        use openotch_ui::tokens;
+
+        // Default host values are unchanged and no observer is installed.
+        let host = SearchHost::default();
+        assert_eq!(host.appearance.load(), (Theme::Ios, tokens::ACCENT_CYAN));
+        assert!(host.appearance.set(Theme::Nthing, tokens::HAZE_ACCENT));
+        assert_eq!(host.appearance.load(), (Theme::Nthing, tokens::HAZE_ACCENT));
+        assert!(host.appearance.set(Theme::Haze, tokens::HAZE_ACCENT));
+        assert_eq!(host.appearance.load(), (Theme::Haze, tokens::HAZE_ACCENT));
+
+        // A runtime with no live host (tests/headless) still accepts pushes
+        // safely; nothing is spawned or repainted.
+        let runtime = SearchRuntime::disabled();
+        assert!(
+            runtime
+                .host
+                .appearance
+                .set(Theme::Nthing, tokens::NOTHING_ACCENT)
+        );
+        assert_eq!(
+            runtime.host.appearance.load(),
+            (Theme::Nthing, tokens::NOTHING_ACCENT)
+        );
     }
 }

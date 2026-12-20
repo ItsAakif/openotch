@@ -1525,3 +1525,68 @@ fn reopened_hypersearch_allocates_a_new_increasing_action_id() {
         "reopening HyperSearch allocates a strictly newer action id: {ids:?}"
     );
 }
+
+#[test]
+fn set_appearance_repaints_an_open_surface_with_new_theme_and_accent() {
+    let (opening, _) = open_hotkey();
+    let (open, _) = step(opening, HyperSearchEvent::FocusGained);
+    let mut actual = surface_with(open.clone(), HyperSearchChannels::default());
+    assert!(
+        !actual.set_appearance(Theme::Ios, tokens::ACCENT_CYAN),
+        "storing the current appearance is a no-op"
+    );
+    let accent = tokens::HAZE_ACCENT;
+    assert!(
+        actual.set_appearance(Theme::Haze, accent),
+        "a theme or accent change is reported"
+    );
+    assert!(!actual.set_appearance(Theme::Haze, accent));
+    assert_eq!(actual.theme, Theme::Haze);
+    assert_eq!(actual.accent, accent);
+    assert_eq!(
+        actual.machine, open,
+        "changing the appearance never resets the open search"
+    );
+    assert_eq!(
+        actual.input.text,
+        HyperSearchSurface::fixture(open.clone(), Theme::Ios, tokens::ACCENT_CYAN)
+            .input
+            .text,
+        "the query field keeps its text"
+    );
+
+    let mut expected = HyperSearchSurface::fixture(open.clone(), Theme::Haze, accent);
+    expected.overlay_id = actual.overlay_id;
+    let style = |surface: HyperSearchSurface| {
+        let rt = runtime(surface);
+        rt.elements()
+            .into_iter()
+            .map(|element| {
+                (
+                    element.key,
+                    element.role,
+                    element.text,
+                    [
+                        element.rect[0].round() as i32,
+                        element.rect[1].round() as i32,
+                        element.rect[2].round() as i32,
+                        element.rect[3].round() as i32,
+                    ],
+                    element.fill,
+                    element.text_color,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let actual_style = style(actual);
+    let expected_style = style(expected);
+    assert_eq!(
+        actual_style, expected_style,
+        "the updated surface paints exactly the new theme and accent tokens"
+    );
+    let old_style = style(surface_with(open, HyperSearchChannels::default()));
+    assert_ne!(
+        actual_style, old_style,
+        "the old theme and accent render differently, so the update is visible"
+    );
+}

@@ -632,6 +632,15 @@ impl LiveBarSet {
         self.update_all(move |state| state.search_affordance = affordance);
     }
 
+    /// Push the resolved bar theme and accent to HyperSearch.
+    ///
+    /// Runs even while the bar is off and never blocks: the shared appearance
+    /// refreshes open overlays through the live host observer, and future
+    /// overlay factories read the new values when they are created.
+    pub(crate) fn set_search_appearance(&self, theme: Theme, accent: Color) {
+        self.search_host.appearance.set(theme, accent);
+    }
+
     /// Reapply the whole-window acrylic backdrop on every open surface.
     pub(crate) fn set_acrylic(&self, enabled: bool) {
         for entry in lock(&self.surfaces).iter() {
@@ -3602,5 +3611,31 @@ mod tests {
                 _app_menu_rx: app_menu_rx,
             },
         )
+    }
+
+    #[test]
+    fn set_search_appearance_reaches_the_shared_host_even_without_surfaces() {
+        let set = FakeFactory::new().make();
+        assert_eq!(
+            set.search_host.appearance.load(),
+            (Theme::Ios, tokens::ACCENT_CYAN)
+        );
+        set.set_search_appearance(Theme::Haze, tokens::HAZE_ACCENT);
+        assert_eq!(
+            set.search_host.appearance.load(),
+            (Theme::Haze, tokens::HAZE_ACCENT)
+        );
+        // The live host holds a clone of the same handle, so it observes the
+        // pushed appearance without the bar having to rebuild any surface.
+        let host = set.search_host.clone();
+        set.set_search_appearance(Theme::Nthing, tokens::NOTHING_ACCENT);
+        assert_eq!(
+            host.appearance.load(),
+            (Theme::Nthing, tokens::NOTHING_ACCENT)
+        );
+        assert!(
+            lock(&set.surfaces).is_empty(),
+            "no bar surface is created or updated by the appearance push"
+        );
     }
 }

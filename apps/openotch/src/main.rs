@@ -849,6 +849,9 @@ impl TaskbarWriter for LiveTaskbarWriter {
             prefs.resolved = resolved;
             *prefs
         };
+        // HyperSearch follows the resolved bar theme even while the bar is off.
+        self.bars()
+            .set_search_appearance(resolved, bar_set::accent_for(&prefs));
         if prefs.mode == openotch_shell::config::BarMode::Off {
             // No surface exists while the bar is off; the pref is applied on show.
             return;
@@ -918,6 +921,8 @@ impl TaskbarWriter for LiveTaskbarWriter {
             *prefs
         };
         let accent = bar_set::accent_for(&prefs);
+        // Keep HyperSearch's open and future overlays on the resolved appearance.
+        self.bars().set_search_appearance(resolved, accent);
         let material_dynamic = prefs.material_dynamic;
         self.bars().update_all(move |state| {
             state.theme = resolved;

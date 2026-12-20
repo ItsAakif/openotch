@@ -139,6 +139,19 @@ impl HyperSearchSurface {
         }
     }
 
+    /// Replace the live theme and accent without resetting the open search.
+    ///
+    /// Returns `true` when either value changed. The view derives its tokens
+    /// from these fields on every frame, so the next commit repaints the
+    /// overlay with the resolved bar appearance while query, results and focus
+    /// stay untouched.
+    pub fn set_appearance(&mut self, theme: Theme, accent: Color) -> bool {
+        let changed = self.theme != theme || self.accent != accent;
+        self.theme = theme;
+        self.accent = accent;
+        changed
+    }
+
     fn send_focus(&self, command: FocusCommand) {
         if let Some(tx) = &self.channels.focus_tx {
             // A stopped focus worker cannot ack; the caller finishes the close.
