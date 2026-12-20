@@ -74,6 +74,9 @@ fn overflow_fixture() -> BarApps {
 /// One deterministic Nothing scene: the capsule plus one shared panel state.
 pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
     scene(state, Theme::Nthing);
+    // Existing Nothing scenes keep the tray cluster visible; the hidden-tray
+    // layout is covered by geometry/unit tests.
+    state.taskbar_tray = true;
     let bar = state.tokens().bar();
     let layout = super::super::view::nothing::anchors(state, &bar);
     let anchor = |rect: Rect| Rect::new(rect.x, layout.capsule.y, rect.width, rect.height);

@@ -9,14 +9,15 @@ use std::time::Duration;
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{SearchEngine, UninstallMode};
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, Key, col, el, row, text, text_input};
+use openotch_ui::rune::{Align, El, Key, col, el, row, text, text_input};
 use openotch_ui::{components, icons, tokens};
 
 use crate::config::{
     AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Theme,
 };
-use crate::notch::{DisplayChoice, Shape};
+use crate::notch::{CollapsedStyle, DisplayChoice, Shape};
 
+use super::state::parse_hex_color;
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
 
 /// The window header: wordmark, title and the search field.
@@ -49,7 +50,7 @@ pub(super) fn header(state: &SettingsWindowState) -> El {
         .child(search_field(state))
 }
 
-/// The 240 x 32 search field.
+/// The 240 x 32 search field, with its placeholder and caret vertically centred.
 fn search_field(state: &SettingsWindowState) -> El {
     text_input(&state.search, tokens::SETTINGS_SEARCH_TEXT)
         .key("settings-search")
@@ -62,6 +63,7 @@ fn search_field(state: &SettingsWindowState) -> El {
         .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
         .px(tokens::SETTINGS_SEARCH_PADDING)
         .single_line()
+        .align_y(Align::Center)
         .placeholder("Search settings", tokens::TEXT_FAINT)
         .label_static("Search settings")
         .on_edit(|s: &mut SettingsWindowState| &mut s.search)
@@ -215,25 +217,53 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The secondary colour picker: six measured swatches, teal first.
+/// The collapsed-style row: the full bar or the minimal line.
+///
+/// The minimal line is a thin centred line at the top edge that keeps the
+/// hover target and still opens on hover.
+pub(super) fn collapsed_style_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "collapsed-style",
+        "Collapsed style",
+        "The full bar, or a thin line that opens on hover",
+        components::segmented(
+            &[
+                components::Segment {
+                    key: "settings-collapsed-bar",
+                    label: "Bar",
+                    selected: state.collapsed_style == CollapsedStyle::Bar,
+                    enabled: true,
+                },
+                components::Segment {
+                    key: "settings-collapsed-minimal",
+                    label: "Minimal line",
+                    selected: state.collapsed_style == CollapsedStyle::MinimalLine,
+                    enabled: true,
+                },
+            ],
+            |s: &mut SettingsWindowState, index| {
+                s.set_collapsed_style(if index == 0 {
+                    CollapsedStyle::Bar
+                } else {
+                    CollapsedStyle::MinimalLine
+                });
+            },
+        ),
+    )
+}
+
+/// The accent swatch picker: six measured swatches, teal first.
 ///
 /// A pick also selects the custom accent source, so the swatch and the live
-/// notch agree. iOS and Nothing keep a fixed identity, so every swatch is
-/// disabled for those shells instead of offering a choice that does nothing.
+/// notch agree. Every shell accepts the live accent.
 pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
-    let enabled = state.theme.uses_accent_controls();
-    let description = if enabled {
-        "Pick the Material and Haze accent"
-    } else {
-        "Fixed by the iOS and Nthing shells"
-    };
     let mut swatches = row()
         .gap(tokens::CHIP_LABEL_GAP)
         .items_center()
         .key("secondary-swatches");
     for (index, preset) in tokens::SECONDARY_PRESETS.into_iter().enumerate() {
         let selected = state.material_secondary == preset;
-        let mut swatch = el()
+        let swatch = el()
             .key(format!("secondary-{index}"))
             .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
             .radius(tokens::ACCENT_SWATCH_RADIUS)
@@ -249,21 +279,20 @@ pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
             .role("button")
             .label_static(SECONDARY_NAMES[index])
             .checked(selected)
-            .focusable(enabled)
+            .focusable(true)
             .press_motion(motion::SNAPPY, motion::SNAPPY)
             .press_scale(tokens::PRESS_SCALE)
             .on_press(move |s: &mut SettingsWindowState| {
                 s.set_material_secondary(preset);
             });
-        if !enabled {
-            swatch = swatch.disabled(true).focusable(false);
-        }
         swatches = swatches.child(swatch);
     }
-    if !enabled {
-        swatches = swatches.opacity(0.5);
-    }
-    row_with_key("secondary", "Secondary colour", description, swatches)
+    row_with_key(
+        "secondary",
+        "Secondary colour",
+        "Pick a custom accent colour; every shell follows it",
+        swatches,
+    )
 }
 
 /// The visible names of the six secondary presets, in picker order.
@@ -271,16 +300,9 @@ const SECONDARY_NAMES: [&str; 6] = ["Teal", "Cyan", "Mint", "Blue", "Lilac", "Ro
 
 /// The accent source row: Windows or a custom colour, then the swatch.
 ///
-/// iOS and Nothing keep a fixed identity, so every control here is disabled for
-/// those shells instead of offering a choice that does nothing.
+/// Every shell accepts the accent, so the controls are always enabled.
 pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
-    let enabled = state.theme.uses_accent_controls();
-    let description = if enabled {
-        "Follow Windows or use a custom colour"
-    } else {
-        "Fixed by the iOS and Nthing shells"
-    };
-    let mut control = row()
+    let control = row()
         .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
         .items_center()
         .child(components::segmented(
@@ -289,13 +311,13 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
                     key: "accent-windows",
                     label: "Windows",
                     selected: state.accent_source == AccentSource::Windows,
-                    enabled,
+                    enabled: true,
                 },
                 components::Segment {
                     key: "accent-custom",
                     label: "Custom",
                     selected: state.accent_source == AccentSource::Custom,
-                    enabled,
+                    enabled: true,
                 },
             ],
             |s: &mut SettingsWindowState, index| {
@@ -315,10 +337,91 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
                 .role("image")
                 .label_static("Accent colour"),
         );
-    if !enabled {
-        control = control.opacity(0.5);
+    row_with_key(
+        "accent",
+        "Accent source",
+        "Follow Windows or use a custom colour",
+        control,
+    )
+}
+
+/// The custom accent hex row: a `#RRGGBB` field, Apply button and inline error.
+///
+/// Enter or Apply parses the value; a valid colour selects the custom accent
+/// source and applies live. An invalid value shows an inline error and changes
+/// nothing.
+pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
+    let show_error =
+        state.accent_hex_error.is_some() && parse_hex_color(&state.accent_hex.text).is_none();
+    let input = text_input(&state.accent_hex, tokens::SETTINGS_SEARCH_TEXT)
+        .key("accent-hex-input")
+        .size(
+            tokens::SETTINGS_ACCENT_INPUT_WIDTH,
+            tokens::SETTINGS_SEARCH_HEIGHT,
+        )
+        .radius(tokens::SETTINGS_SEARCH_RADIUS)
+        .fill(tokens::SURFACE_BASE)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .px(tokens::SETTINGS_SEARCH_PADDING)
+        .single_line()
+        .align_y(Align::Center)
+        .placeholder("#RRGGBB", tokens::TEXT_FAINT)
+        .label_static("Custom accent hex colour")
+        .on_edit(|s: &mut SettingsWindowState| &mut s.accent_hex)
+        .on_input_key(|s: &mut SettingsWindowState, event, _tx| {
+            if event.key != Key::Enter {
+                return false;
+            }
+            s.apply_accent_hex();
+            true
+        });
+    let apply = el()
+        .key("accent-hex-apply")
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::BUTTON_PILL_PADDING)
+        .radius(tokens::BUTTON_PILL_RADIUS)
+        .fill(tokens::SURFACE_BASE)
+        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .hover(tokens::RAIL_HOVER)
+        .role("button")
+        .label_static("Apply custom accent")
+        .focusable(true)
+        .on_press(|s: &mut SettingsWindowState| {
+            s.apply_accent_hex();
+        })
+        .child(
+            text("Apply")
+                .font(tokens::PILL_TEXT)
+                .color(tokens::TEXT_PRIMARY),
+        );
+    let control = row()
+        .gap(tokens::CHIP_LABEL_GAP)
+        .items_center()
+        .child(input)
+        .child(apply);
+    let mut stack = col()
+        .items_end()
+        .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+        .child(control);
+    if show_error {
+        let message = state
+            .accent_hex_error
+            .as_deref()
+            .unwrap_or("Enter a colour as #RRGGBB");
+        stack = stack.child(
+            text(message)
+                .key("accent-hex-error")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::ACCENT_RED)
+                .role("status"),
+        );
     }
-    row_with_key("accent", "Accent source", description, control)
+    row_with_key(
+        "accent-hex",
+        "Custom accent hex",
+        "Set a custom accent from a #RRGGBB colour",
+        stack,
+    )
 }
 
 /// The dynamic colour row, enabled only on Material and Haze.
@@ -584,21 +687,6 @@ pub(super) fn status_row(key: &str, title: &str, description: &str, value: &str)
     )
 }
 
-/// A row whose feature has no port yet. The value reads `Unavailable` and the
-/// description states the missing piece instead of pretending it works.
-pub(super) fn unavailable_row(key: &str, title: &str, reason: &str) -> El {
-    row_with_key(
-        key,
-        title,
-        reason,
-        text("Unavailable")
-            .key(format!("settings-value-{key}"))
-            .font(tokens::SETTINGS_STATUS_TEXT)
-            .color(tokens::TEXT_FAINT)
-            .role("status"),
-    )
-}
-
 /// The Remember-last-tool switch.
 pub(super) fn remember_last_tool_row(state: &SettingsWindowState) -> El {
     row_with_key(
@@ -837,12 +925,16 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
 }
 
 /// The dock size row: small, medium or large resting tiles.
+///
+/// iOS, Haze and Nothing scale with the chosen size; Material scales its three
+/// floating islands and keeps its legacy fixed-height bar.
 pub(super) fn taskbar_dock_size_row(state: &SettingsWindowState) -> El {
-    let enabled = state.resolved_bar_theme() == Theme::Ios;
+    let theme = state.resolved_bar_theme();
+    let enabled = theme != Theme::Material || state.taskbar_islands;
     let description = if enabled {
         "Small, Medium or Large dock tiles; the peak stays under 96 pt"
     } else {
-        "The dock tile size applies to the iOS dock theme"
+        "Turn on Three floating islands to resize the Material dock plates"
     };
     let mut control = components::segmented(
         &[
@@ -880,12 +972,18 @@ pub(super) fn taskbar_dock_size_row(state: &SettingsWindowState) -> El {
 }
 
 /// The three-island row: the split dock, or the legacy single pill.
+///
+/// iOS and Material honour the switch; Haze always draws the islands and
+/// Nothing keeps its own split capsules, so those rows say so and stay inert.
 pub(super) fn taskbar_islands_row(state: &SettingsWindowState) -> El {
-    let enabled = state.resolved_bar_theme() == Theme::Ios;
-    let description = if enabled {
-        "Start and search, the apps and the tray as three floating islands"
-    } else {
-        "The three-island dock applies to the iOS dock theme"
+    let theme = state.resolved_bar_theme();
+    let enabled = matches!(theme, Theme::Ios | Theme::Material);
+    let description = match theme {
+        Theme::Ios | Theme::Material => {
+            "Start and search, the apps and the tray as three floating islands"
+        }
+        Theme::Haze => "Haze always draws the three floating islands",
+        Theme::Nthing => "Nothing keeps its split app and tray capsules",
     };
     let mut control = components::switch(
         "taskbar-islands-toggle",
@@ -907,13 +1005,17 @@ pub(super) fn taskbar_islands_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// The Windows tray row: dock-only, or the dock plus the quick-settings cluster.
+/// The Windows tray row: keep or drop the tray, clock and battery cluster.
+///
+/// iOS (dock and islands), Haze, Nothing and Material islands honour the
+/// switch; the legacy Material bar has no tray cluster, so it says so.
 pub(super) fn taskbar_tray_row(state: &SettingsWindowState) -> El {
-    let enabled = state.resolved_bar_theme() == Theme::Ios;
+    let theme = state.resolved_bar_theme();
+    let enabled = theme != Theme::Material || state.taskbar_islands;
     let description = if enabled {
         "Keep Wi-Fi, volume, battery, clock and notifications beside the dock"
     } else {
-        "The Windows tray cluster is available on the iOS dock theme"
+        "Turn on Three floating islands to show the tray with the Material bar"
     };
     let mut control = components::switch(
         "taskbar-tray-toggle",
@@ -1014,7 +1116,7 @@ pub(super) fn clipboard_limit_row(state: &SettingsWindowState) -> El {
     row_with_key(
         "clipboard-limit",
         "Keep entries",
-        "How much text history stays in memory",
+        "How much history stays in memory",
         count_stepper(
             "clipboard-limit",
             "Keep entries, decrease",
@@ -1255,29 +1357,53 @@ pub(super) fn search_uninstall_mode_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Honest disabled status for capturing Win+S and Win+Q while the bar runs.
+/// Capture the Windows key, Win+S and Win+Q while Openotch takeover is active.
 ///
-/// The low-level keyboard hook is intentionally not part of this version, so
-/// the row says what is missing instead of offering a switch that does nothing.
-pub(super) fn search_capture_row() -> El {
+/// The switch persists the preference; the hook only runs while Openotch
+/// replaces the Windows taskbar, and a failed hook install is reported in the
+/// row description instead of being hidden.
+pub(super) fn search_capture_row(state: &SettingsWindowState) -> El {
+    let description = if !state.capture_windows_key {
+        String::from(
+            "Works while Openotch replaces the Windows taskbar; captures Win, Win+S and Win+Q when on",
+        )
+    } else {
+        match state.win_key_status() {
+            HotkeyRegistration::Unavailable(reason) => format!(
+                "Capture unavailable: {reason}. Works only while Openotch replaces the Windows taskbar"
+            ),
+            HotkeyRegistration::Conflict => String::from(
+                "Capture unavailable: another app owns the keys. Works only while Openotch replaces the Windows taskbar",
+            ),
+            HotkeyRegistration::Registered => String::from(
+                "Captures the Windows key, Win+S and Win+Q while Openotch replaces the Windows taskbar",
+            ),
+            HotkeyRegistration::Disabled => String::from(
+                "Takes effect while Openotch replaces the Windows taskbar; turn on the taskbar takeover",
+            ),
+        }
+    };
     row_with_key(
         "search-capture",
-        "Capture Win+S and Win+Q",
-        "Not available in this version: requires a low-level keyboard hook",
-        text("Unavailable")
-            .key("settings-value-search-capture")
-            .font(tokens::SETTINGS_STATUS_TEXT)
-            .color(tokens::TEXT_FAINT)
-            .role("status"),
+        "Capture Windows key and Win+S",
+        &description,
+        components::switch(
+            "search-capture-toggle",
+            "Capture Windows key and Win+S",
+            state.capture_windows_key,
+            |s: &mut SettingsWindowState, _tx| {
+                let next = !s.capture_windows_key;
+                s.set_capture_windows_key(next);
+            },
+        ),
     )
-    .disabled(true)
 }
 
 /// The Clear-history row. Empty history disables the button and says so.
 pub(super) fn clipboard_clear_row(state: &SettingsWindowState) -> El {
     let enabled = state.clipboard_items() > 0;
     let description = if enabled {
-        "Empty the in-memory text history"
+        "Empty the in-memory clipboard history"
     } else {
         "Nothing copied yet"
     };

@@ -13,6 +13,7 @@ fn haze_islands() -> BarState {
         islands: true,
         apps: BarApps::fixture(),
         tray: BarTray::fixture(),
+        taskbar_tray: true,
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         ..BarState::default()
@@ -92,7 +93,14 @@ fn haze_full_and_narrow_thresholds_are_760_and_460() {
         narrow.find("island-wifi").is_none(),
         "the narrow right plate drops the status symbols"
     );
-    assert!(narrow.find("island-bell").is_some());
+    assert!(
+        narrow.find("island-bell").is_none(),
+        "the narrow primary plate keeps battery + clock only"
+    );
+    assert!(
+        narrow.find("island-battery").is_some(),
+        "the narrow primary plate keeps the battery glyph"
+    );
     assert!(narrow.find("island-clock").is_some());
     assert!(narrow.find("island-middle").is_some());
 

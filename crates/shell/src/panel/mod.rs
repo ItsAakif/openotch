@@ -6,19 +6,19 @@
 //! surfaces in `openotch_ui::components`. The view is pure: it reads
 //! [`NotchState`] and returns an element tree.
 //!
-//! Every theme draws the same ten-tab rail in the iOS order: Music, Clock,
-//! Links, Notifications, Shelf, Clipboard, Calculator, Controls, More and Calls,
-//! then a divider and the gear. Material, Haze and Nothing add a short label
-//! under each glyph; iOS stays icon-only. Those tabs never invent data: each
-//! shows only the real in-memory or endpoint state and renders a disabled
-//! treatment, with no explanatory copy, when its port is missing.
+//! Every theme draws the same eleven-tab rail in the iOS order: Music, Clock,
+//! Links, Notifications, Shelf, Clipboard, Calculator, Controls, System, Apps
+//! and Calls, then a divider and the gear. Material, Haze and Nothing add a
+//! short label under each glyph; iOS stays icon-only. Those tabs never invent
+//! data: each shows only the real in-memory or endpoint state and renders a
+//! disabled treatment, with no explanatory copy, when its port is missing.
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
     Color, El, Icon, Orientation, ScrollSpec, TextStyle, col, el, icon, row, text,
 };
 use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
-use openotch_ui::{components, icons_ios, icons_material, tokens};
+use openotch_ui::{components, icons, icons_ios, icons_material, tokens};
 
 use crate::calculator;
 use crate::notch::{NotchState, PanelTab, metrics};
@@ -33,7 +33,6 @@ mod haze_extra;
 pub mod links;
 mod material_controls;
 mod media;
-mod more;
 mod nothing;
 mod nothing_calc;
 mod nothing_controls;
@@ -172,7 +171,6 @@ pub(crate) fn view(state: &NotchState) -> El {
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
         PanelTab::System => with_footer(system::panel(state), system::footer(state)),
         PanelTab::Controls => with_footer(controls::panel(state), controls::footer(state)),
-        PanelTab::More => with_footer(more::panel(state), more::footer()),
         // The keypad needs every point of the body, so it carries no footer.
         PanelTab::Calculator => calculator::view::<NotchState>(&state.calculator, state.accent),
         PanelTab::Links => with_footer(
@@ -325,12 +323,15 @@ pub(super) fn scroll_region(state: &NotchState, key: &'static str, content: El) 
 ///
 /// The viewport and its edge fade are always present, so wheel input works the
 /// moment a list grows. The buttons only appear when the bounded lists actually
-/// overflow: more than three clipboard rows or notification rows. The fixed
-/// Calls, Links and Shelf layouts fit their band, so they do not draw buttons.
+/// overflow: more than three clipboard rows, more than three notifications,
+/// more than two saved links or more than two Shelf files. The fixed Calls layout
+/// fits its band, so it does not draw buttons.
 fn scroll_buttons(state: &NotchState) -> bool {
     match state.panel {
         PanelTab::Clipboard => state.clipboard.filtered(state.clipboard_filter, 4).count() > 3,
         PanelTab::Notifications => state.notifications.entries().len() > 3,
+        PanelTab::Links => state.links.links.len() > 2,
+        PanelTab::Shelf => state.shelf_files.len() > 2,
         _ => false,
     }
 }
@@ -396,8 +397,9 @@ fn with_footer(content: El, footer: El) -> El {
 }
 
 /// The rail order every theme shares with iOS. Each entry carries the stable
-/// key, the accessible name and the tab it selects.
-const RAIL_SLOTS: [(&str, &str, PanelTab); 10] = [
+/// key, the accessible name and the tab it selects. System and Apps arrive
+/// directly on the rail now that the More drawer is gone.
+const RAIL_SLOTS: [(&str, &str, PanelTab); 11] = [
     ("tab-media", "Music", PanelTab::Media),
     ("tab-timer", "Clock", PanelTab::Timer),
     ("tab-links", "Links", PanelTab::Links),
@@ -410,18 +412,20 @@ const RAIL_SLOTS: [(&str, &str, PanelTab); 10] = [
     ("tab-clipboard", "Clipboard", PanelTab::Clipboard),
     ("tab-calculator", "Calculator", PanelTab::Calculator),
     ("tab-controls", "Controls", PanelTab::Controls),
-    ("tab-more", "More", PanelTab::More),
+    ("tab-system", "System", PanelTab::System),
+    ("tab-apps", "Apps", PanelTab::Apps),
     ("tab-calls", "Calls", PanelTab::Calls),
 ];
 
 /// Short visible labels for the three labelled rails. They sit under a 30 pt
 /// slot, so the long tab names would not fit at 8 pt.
-const RAIL_SHORT: [&str; 10] = [
-    "Music", "Clock", "Links", "Alerts", "Shelf", "Clip", "Calc", "Sliders", "More", "Calls",
+const RAIL_SHORT: [&str; 11] = [
+    "Music", "Clock", "Links", "Alerts", "Shelf", "Clip", "Calc", "Sliders", "System", "Apps",
+    "Calls",
 ];
 
 /// The glyphs each skin draws in the shared slot order.
-fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
+fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 11] {
     match icon_set {
         IconSet::Ios => [
             &icons_ios::MUSIC_ICON,
@@ -432,7 +436,8 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
             &icons_ios::CLIPBOARD_ICON,
             &icons_ios::GRID_ICON,
             &icons_ios::SLIDERS_ICON,
-            &icons_ios::DOTS_ICON,
+            &icons::ACTIVITY,
+            &icons::GRID,
             &icons_ios::PHONE_ICON,
         ],
         IconSet::Material => [
@@ -444,7 +449,8 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
             &icons_material::CLIPBOARD,
             &icons_material::CALCULATOR,
             &icons_material::SLIDERS,
-            &icons_material::MORE,
+            &icons::ACTIVITY,
+            &icons::GRID,
             &icons_material::PHONE,
         ],
         IconSet::Haze => [
@@ -456,7 +462,8 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
             &openotch_ui::icons_haze::CLIPBOARD,
             &openotch_ui::icons_haze::CALCULATOR,
             &openotch_ui::icons_haze::SLIDERS,
-            &openotch_ui::icons_haze::MORE,
+            &icons::ACTIVITY,
+            &icons::GRID,
             &openotch_ui::icons_haze::PHONE,
         ],
         IconSet::Nothing => [
@@ -468,7 +475,8 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
             &openotch_ui::icons_nothing::CLIPBOARD,
             &openotch_ui::icons_nothing::CALCULATOR,
             &openotch_ui::icons_nothing::SLIDERS,
-            &openotch_ui::icons_nothing::MORE,
+            &icons::ACTIVITY,
+            &icons::GRID,
             &openotch_ui::icons_nothing::PHONE,
         ],
     }
@@ -520,8 +528,12 @@ pub(super) fn shared_rail(
     padding: f32,
 ) -> El {
     let glyphs = rail_glyphs(icon_set);
+    // Reserve the gear group's width on the trailing side so all eleven tabs
+    // stay centred in the remaining band and never overlap the divider or gear.
+    let reserved = padding + tokens::RAIL_DIVIDER_WIDTH + style.gap + style.width;
     let mut tabs = row()
         .w_full()
+        .pr(reserved)
         .h(style.height)
         .items_center()
         .justify_center()

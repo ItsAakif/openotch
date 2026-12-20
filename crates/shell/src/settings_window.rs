@@ -1,9 +1,9 @@
 //! The separate settings window: an ordinary, focusable 720 x 560 window.
 //!
 //! The frame is a fixed header with a search field, a 188 pt text-only nav and
-//! a scrolling content column. Thirteen pages ship: General, Appearance,
+//! a scrolling content column. Twelve pages ship: General, Appearance,
 //! Motion, Media, Panels, Taskbar, Search, Search index, Clipboard,
-//! Accessibility, Shortcuts, Advanced and About.
+//! Accessibility, Advanced and About.
 //! Search is a pure function over a static index built from the same page
 //! registry.
 //!

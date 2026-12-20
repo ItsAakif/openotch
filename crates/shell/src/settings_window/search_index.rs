@@ -47,33 +47,6 @@ pub(super) const ROWS: &[RowSpec] = &[
         keywords: &["search", "index", "drives"],
     },
     RowSpec {
-        key: "windows-content",
-        title: "Use Windows Search index for content and filters",
-        description: "Not built in this round; only file names are indexed",
-        synonyms: &[
-            "windows search",
-            "content search",
-            "filters",
-            "full text",
-            "content",
-        ],
-        keywords: &["search", "index", "windows"],
-    },
-    RowSpec {
-        key: "network-cloud",
-        title: "Network and cloud folders",
-        description: "Deferred: network, removable and cloud folders are not indexed yet",
-        synonyms: &[
-            "network",
-            "cloud",
-            "onedrive",
-            "share",
-            "deferred",
-            "removable",
-        ],
-        keywords: &["search", "index", "folders"],
-    },
-    RowSpec {
         key: "excluded-names",
         title: "Excluded names",
         description: "Folder names skipped everywhere during indexing",
@@ -257,10 +230,6 @@ pub(super) fn view(state: &SettingsWindowState) -> El {
             vec![index_status_row(state), rebuild_row(state)],
         ))
         .child(exclusions_section(state))
-        .child(section(
-            "Boundaries",
-            vec![windows_content_row(), network_cloud_row()],
-        ))
 }
 
 /// The fast filename index toggle.
@@ -463,35 +432,6 @@ fn drive_row(state: &SettingsWindowState, drive: &FixedDrive) -> El {
             .opacity(tokens::SETTINGS_DISABLED_OPACITY);
     }
     item
-}
-
-/// A disabled switch for a row that is not built in this round.
-fn disabled_switch(key: &'static str, label: &'static str) -> El {
-    components::switch(key, label, false, |_s: &mut SettingsWindowState, _tx| {})
-        .disabled(true)
-        .focusable(false)
-        .opacity(tokens::SETTINGS_DISABLED_OPACITY)
-}
-
-fn windows_content_row() -> El {
-    row_with_key(
-        "windows-content",
-        "Use Windows Search index for content and filters",
-        "Not built in this round; only file names are indexed",
-        disabled_switch(
-            "search-windows-content-toggle",
-            "Use Windows Search index for content and filters",
-        ),
-    )
-}
-
-fn network_cloud_row() -> El {
-    row_with_key(
-        "network-cloud",
-        "Network and cloud folders",
-        "Deferred: network, removable and cloud folders are not indexed yet",
-        disabled_switch("search-network-cloud-toggle", "Network and cloud folders"),
-    )
 }
 
 fn index_status_row(state: &SettingsWindowState) -> El {

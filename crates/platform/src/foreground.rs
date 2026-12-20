@@ -1,11 +1,20 @@
-//! Event-driven foreground fullscreen detection.
+//! Event-driven foreground fullscreen detection with a fullscreen-only watchdog.
 //!
 //! One background thread installs Win32 accessibility event hooks for
-//! `EVENT_SYSTEM_FOREGROUND` and `EVENT_OBJECT_LOCATIONCHANGE`, then pumps a
-//! message loop. The system calls the hook callback on that thread while it
-//! waits, so the callback re-evaluates the foreground window and sends a
-//! boolean on the caller's channel only when the answer flips. There is no
-//! polling timer: the thread blocks in `GetMessageW` while nothing happens.
+//! `EVENT_SYSTEM_FOREGROUND`, `EVENT_OBJECT_LOCATIONCHANGE` and
+//! `EVENT_SYSTEM_DESKTOPSWITCH`, then pumps a message loop. The system calls
+//! the hook callback on that thread while it waits, so the callback
+//! re-evaluates the foreground window and sends a boolean on the caller's
+//! channel only when the answer flips.
+//!
+//! Events alone can miss an exit: a null foreground target (desktop, lock
+//! screen, secure desktop, UAC), a window that disappears without a usable
+//! location event, or a display change. While the last reported answer is
+//! `true` (the overlay is hidden), a thread timer wakes the same worker every
+//! 1.5 s and re-probes the foreground; when the fullscreen window is gone it
+//! sends the `false` correction and kills the timer. While the last answer is
+//! `false` no timer is armed and the thread blocks in `GetMessageW`, so the
+//! idle path stays quiet.
 //!
 //! A foreground window counts as fullscreen when its window rect covers the
 //! monitor it sits on within a few physical pixels. The notch's own process,
@@ -21,6 +30,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::mem::size_of;
 use std::sync::mpsc::{self, Sender};
+use std::time::Instant;
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -30,10 +40,11 @@ use windows_sys::Win32::UI::Accessibility::{
     HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, GWL_STYLE,
-    GetClassNameW, GetForegroundWindow, GetMessageW, GetShellWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsWindowVisible, IsZoomed, MSG, PM_NOREMOVE, PeekMessageW,
-    PostQuitMessage, TranslateMessage, WINEVENT_OUTOFCONTEXT, WS_MAXIMIZE,
+    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH,
+    EVENT_SYSTEM_FOREGROUND, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetMessageW,
+    GetShellWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    IsZoomed, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostQuitMessage, SetTimer,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_TIMER, WS_MAXIMIZE,
 };
 
 /// Slack, in physical pixels, allowed between a window rect and its monitor.
@@ -46,7 +57,12 @@ const FULLSCREEN_TOLERANCE_PX: i32 = 2;
 const CLASS_NAME_CHARS: usize = 256;
 
 /// Desktop, wallpaper and taskbar window classes; never fullscreen apps.
-const SHELL_CLASSES: [&str; 3] = ["Progman", "WorkerW", "Shell_TrayWnd"];
+const SHELL_CLASSES: [&str; 4] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
 
 /// `OBJID_WINDOW`: the event target is a top-level window itself.
 const OBJID_WINDOW: i32 = 0;
@@ -54,15 +70,123 @@ const OBJID_WINDOW: i32 = 0;
 /// `CHILDID_SELF`: the event target is not a child element.
 const CHILDID_SELF: i32 = 0;
 
-/// The watcher thread's channel and last answer, used by the hook callback.
+/// Watchdog period while the overlay is hidden for fullscreen, in milliseconds.
+///
+/// Long enough to stay quiet, short enough that a missed fullscreen exit heals
+/// in about a second and a half instead of waiting for an unrelated event.
+const WATCHDOG_INTERVAL_MS: u32 = 1_500;
+
+/// The watchdog period on the pure state machine's millisecond clock.
+const WATCHDOG_INTERVAL: u64 = WATCHDOG_INTERVAL_MS as u64;
+
+/// What one foreground probe found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Foreground {
+    /// The foreground window covers its monitor: hide the notch.
+    Fullscreen,
+    /// The foreground is a normal, hidden, maximized, shell or own window.
+    NotFullscreen,
+    /// No foreground window (desktop switch, lock screen, secure desktop) or a
+    /// failed query; treated as not fullscreen so a stale hide heals.
+    Unavailable,
+}
+
+impl Foreground {
+    /// Whether this observation should hide the notch.
+    const fn fullscreen(self) -> bool {
+        matches!(self, Self::Fullscreen)
+    }
+}
+
+/// What the pure watcher decided after a probe or a watchdog tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchOutcome {
+    /// The reported state is unchanged; send nothing.
+    Unchanged,
+    /// The reported state changed to this value; send it once.
+    Changed(bool),
+}
+
+/// Pure fullscreen watcher state with the watchdog deadline on a fake clock.
+///
+/// Invariant: `due_ms` is `Some` exactly when `last` is `true`. The watchdog
+/// exists only while the overlay is hidden, so a non-fullscreen state has no
+/// deadline and the worker arms no timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WatchState {
+    last: bool,
+    due_ms: Option<u64>,
+}
+
+impl WatchState {
+    /// Start from an initial probe taken at `now_ms`.
+    const fn new(initial: Foreground, now_ms: u64) -> Self {
+        let last = initial.fullscreen();
+        Self {
+            last,
+            due_ms: if last {
+                Some(now_ms.saturating_add(WATCHDOG_INTERVAL))
+            } else {
+                None
+            },
+        }
+    }
+
+    /// The fullscreen state last reported to the apply thread.
+    const fn last(&self) -> bool {
+        self.last
+    }
+
+    /// Whether the watchdog timer must be armed. Only fullscreen hides need it.
+    const fn watchdog_armed(&self) -> bool {
+        self.due_ms.is_some()
+    }
+
+    /// Apply an event-driven probe: emit only on a real state change.
+    fn on_probe(&mut self, probe: Foreground, now_ms: u64) -> WatchOutcome {
+        let fullscreen = probe.fullscreen();
+        // Every fresh observation anchors or clears the watchdog deadline.
+        self.due_ms = fullscreen.then(|| now_ms.saturating_add(WATCHDOG_INTERVAL));
+        if fullscreen == self.last {
+            return WatchOutcome::Unchanged;
+        }
+        self.last = fullscreen;
+        WatchOutcome::Changed(fullscreen)
+    }
+
+    /// Apply one watchdog tick at `now_ms` with a fresh probe.
+    ///
+    /// A tick while disarmed is stale and changes nothing: without a reported
+    /// fullscreen state there is no watchdog. While armed, a still-fullscreen
+    /// probe emits nothing and pushes the next due time out; any other probe
+    /// emits the correction to `false` and disarms the watchdog.
+    fn on_tick(&mut self, probe: Foreground, now_ms: u64) -> WatchOutcome {
+        if !self.watchdog_armed() {
+            return WatchOutcome::Unchanged;
+        }
+        if probe.fullscreen() {
+            self.due_ms = Some(now_ms.saturating_add(WATCHDOG_INTERVAL));
+            return WatchOutcome::Unchanged;
+        }
+        // Armed implies the last report was fullscreen, so this is the heal.
+        self.last = false;
+        self.due_ms = None;
+        WatchOutcome::Changed(false)
+    }
+}
+
+/// The watcher thread's channel, watchdog state, clock and timer, used by the
+/// hook callback and timer ticks on that thread.
 struct WatcherState {
     sender: Sender<bool>,
-    last: bool,
+    watch: WatchState,
+    started: Instant,
+    timer_id: usize,
 }
 
 thread_local! {
-    /// Set on the watcher thread before the hooks are installed, then read by
-    /// the callback when the system delivers a foreground or rect event.
+    /// Set on the watcher thread before the message loop runs, then read by the
+    /// hook callback and watchdog timer on the thread that owns it.
     static STATE: RefCell<Option<WatcherState>> = const { RefCell::new(None) };
 }
 
@@ -128,9 +252,11 @@ pub fn covers_monitor(window: Rect, monitor: Rect, tolerance: i32) -> bool {
 /// Start the fullscreen watcher and return once the event hooks are installed.
 ///
 /// The watcher sends the initial fullscreen state immediately and then one
-/// value per real change. The channel buffers the initial value, so the
-/// receiver may be created before or after this call. The thread lives for the
-/// rest of the process and stops if the receiver is dropped.
+/// value per real change, including the watchdog's `false` correction when a
+/// reported fullscreen foreground disappears without a usable event. The
+/// channel buffers the initial value, so the receiver may be created before or
+/// after this call. The thread lives for the rest of the process and stops if
+/// the receiver is dropped.
 ///
 /// # Errors
 ///
@@ -152,7 +278,7 @@ pub fn watch(sender: Sender<bool>) -> Result<(), WatchError> {
     }
 }
 
-/// Install both hooks, send the initial state, and pump messages until stopped.
+/// Install the hooks, send the initial state, and pump messages until stopped.
 fn run(sender: Sender<bool>, ready: Sender<Result<(), WatchError>>) {
     // Force creation of this thread's message queue before installing the
     // out-of-context hooks; the events are queued there.
@@ -189,40 +315,68 @@ fn run(sender: Sender<bool>, ready: Sender<Result<(), WatchError>>) {
             WINEVENT_OUTOFCONTEXT,
         )
     };
-    if foreground_hook.is_null() || location_hook.is_null() {
+    // SAFETY: same contract as the foreground hook above.
+    let desktop_hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_DESKTOPSWITCH,
+            EVENT_SYSTEM_DESKTOPSWITCH,
+            std::ptr::null_mut(),
+            callback,
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if foreground_hook.is_null() || location_hook.is_null() || desktop_hook.is_null() {
         unhook(foreground_hook);
         unhook(location_hook);
+        unhook(desktop_hook);
         // Ignored on purpose: `watch` waits on this channel and reports the
         // failure; a closed channel means the caller already gave up.
         let _ = ready.send(Err(WatchError::Hook));
         return;
     }
 
-    let last = detect_fullscreen();
-    let initial_delivered = sender.send(last).is_ok();
-    // Publish the channel and last answer before the loop; the callback runs on
-    // this thread while `GetMessageW` waits.
+    let started = Instant::now();
+    let watch = WatchState::new(detect_fullscreen(), 0);
+    let initial_delivered = sender.send(watch.last()).is_ok();
+    // Publish the channel, watchdog state and clock before the loop; the
+    // callback runs on this thread while `GetMessageW` waits.
     STATE.with(|cell| {
-        *cell.borrow_mut() = Some(WatcherState { sender, last });
+        *cell.borrow_mut() = Some(WatcherState {
+            sender,
+            watch,
+            started,
+            timer_id: 0,
+        });
     });
     let _ = ready.send(Ok(()));
     if !initial_delivered {
         STATE.with(|cell| *cell.borrow_mut() = None);
         unhook(foreground_hook);
         unhook(location_hook);
+        unhook(desktop_hook);
         return;
     }
     // Catch an event that arrived between installing the hooks and publishing
-    // the state. After this, every real change goes through the callback.
+    // the state, and arm the watchdog when the initial answer is fullscreen.
+    // After this, every change goes through the callback or the timer tick.
     evaluate_foreground();
 
     loop {
         // SAFETY: `message` is writable, and a null window handle requests the
-        // calling thread's queue, where the out-of-context hooks deliver.
+        // calling thread's queue, where the out-of-context hooks and the
+        // windowless thread timer deliver.
         let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
         // 0 is WM_QUIT and -1 is a queue error; both end the watcher.
         if result <= 0 {
             break;
+        }
+        // The watchdog uses a windowless thread timer, so its `WM_TIMER` has a
+        // null window handle. It only exists while fullscreen was last reported.
+        if message.hwnd.is_null() && message.message == WM_TIMER {
+            watchdog_tick();
+            continue;
         }
         // SAFETY: `GetMessageW` filled `message` for this thread. The callback
         // runs while the thread waits, so dispatching is only for other queued
@@ -232,9 +386,23 @@ fn run(sender: Sender<bool>, ready: Sender<Result<(), WatchError>>) {
             DispatchMessageW(&message);
         }
     }
-    STATE.with(|cell| *cell.borrow_mut() = None);
+    STATE.with(|cell| {
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return;
+        };
+        if let Some(state) = slot.as_mut()
+            && state.timer_id != 0
+        {
+            // SAFETY: `timer_id` was returned by `SetTimer` on this thread.
+            unsafe {
+                let _ = KillTimer(std::ptr::null_mut(), state.timer_id);
+            }
+        }
+        *slot = None;
+    });
     unhook(foreground_hook);
     unhook(location_hook);
+    unhook(desktop_hook);
 }
 
 /// Release an event hook when it was installed.
@@ -251,67 +419,137 @@ fn unhook(hook: HWINEVENTHOOK) {
 /// Re-read the foreground window and send only a real change.
 fn evaluate_foreground() {
     STATE.with(|cell| {
-        let mut slot = match cell.try_borrow_mut() {
-            Ok(slot) => slot,
-            Err(_) => return,
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return;
         };
         let Some(state) = slot.as_mut() else {
             return;
         };
-        let now = detect_fullscreen();
-        if now == state.last {
-            return;
-        }
-        state.last = now;
-        if state.sender.send(now).is_err() {
-            // SAFETY: this runs on the watcher thread; WM_QUIT wakes its loop.
-            unsafe { PostQuitMessage(0) };
-        }
+        let now = elapsed_ms(state.started);
+        let outcome = state.watch.on_probe(detect_fullscreen(), now);
+        commit(state, outcome);
     });
 }
 
-/// The hook callback: re-evaluate on a top-level foreground or rect change.
+/// The watchdog wake: while fullscreen was last reported, re-probe and send the
+/// `false` correction as soon as the foreground no longer covers its monitor.
+fn watchdog_tick() {
+    STATE.with(|cell| {
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return;
+        };
+        let Some(state) = slot.as_mut() else {
+            return;
+        };
+        if !state.watch.watchdog_armed() {
+            // A queued tick can race with a disarm caused by an event; make
+            // sure the OS timer is off and do not probe while not fullscreen.
+            sync_watchdog(state);
+            return;
+        }
+        let now = elapsed_ms(state.started);
+        let outcome = state.watch.on_tick(detect_fullscreen(), now);
+        commit(state, outcome);
+    });
+}
+
+/// Send a changed answer, then arm or kill the watchdog to match the state.
+fn commit(state: &mut WatcherState, outcome: WatchOutcome) {
+    if let WatchOutcome::Changed(fullscreen) = outcome
+        && state.sender.send(fullscreen).is_err()
+    {
+        // The apply thread is gone; wake the loop so it exits and unhooks.
+        // SAFETY: this runs on the watcher thread; WM_QUIT wakes its loop.
+        unsafe { PostQuitMessage(0) };
+    }
+    sync_watchdog(state);
+}
+
+/// Match the windowless thread timer to the pure state: armed only while fullscreen.
+fn sync_watchdog(state: &mut WatcherState) {
+    match (state.watch.watchdog_armed(), state.timer_id) {
+        (true, 0) => {
+            // SAFETY: a null window creates a thread timer that posts `WM_TIMER`
+            // to this thread's queue, and a null callback is never invoked.
+            state.timer_id =
+                unsafe { SetTimer(std::ptr::null_mut(), 0, WATCHDOG_INTERVAL_MS, None) };
+        }
+        (false, timer_id) if timer_id != 0 => {
+            // SAFETY: `timer_id` was returned by `SetTimer` on this thread and
+            // has not been killed yet.
+            unsafe {
+                let _ = KillTimer(std::ptr::null_mut(), timer_id);
+            }
+            state.timer_id = 0;
+        }
+        _ => {}
+    }
+}
+
+/// Milliseconds elapsed on the watcher clock, saturating instead of wrapping.
+fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Whether a WinEvent can change the fullscreen answer.
+///
+/// A desktop switch names no window and always re-evaluates. Window events
+/// matter only for top-level window targets; a null target on a foreground
+/// event still evaluates so a move to the desktop, lock screen or secure
+/// desktop clears a stale fullscreen state instead of waiting for the watchdog.
+const fn event_needs_evaluation(event: u32, id_object: i32, id_child: i32) -> bool {
+    if event == EVENT_SYSTEM_DESKTOPSWITCH {
+        return true;
+    }
+    id_object == OBJID_WINDOW && id_child == CHILDID_SELF
+}
+
+/// The hook callback: re-evaluate on top-level foreground, rect or desktop changes.
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
-    _event: u32,
-    window: HWND,
+    event: u32,
+    _window: HWND,
     id_object: i32,
     id_child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    // Child elements and null targets cannot change the fullscreen answer.
-    if window.is_null() || id_object != OBJID_WINDOW || id_child != CHILDID_SELF {
-        return;
+    if event_needs_evaluation(event, id_object, id_child) {
+        evaluate_foreground();
     }
-    evaluate_foreground();
 }
 
 /// Evaluate whether the current foreground window is a fullscreen surface.
-fn detect_fullscreen() -> bool {
-    // SAFETY: every call below is a read-only query on an OS handle with
-    // pointer arguments that point to initialized local buffers.
+///
+/// A null foreground target (desktop switch, lock screen, secure desktop, UAC)
+/// and a failed query return [`Foreground::Unavailable`], which never hides the
+/// notch. The watchdog re-probes while hidden, so the state heals after the
+/// secure desktop or UAC is dismissed instead of sticking on a stale handle.
+fn detect_fullscreen() -> Foreground {
+    // SAFETY: `GetForegroundWindow` takes no arguments and returns an OS handle
+    // or null.
     let foreground = unsafe { GetForegroundWindow() };
     if foreground.is_null() {
-        return false;
+        return Foreground::Unavailable;
     }
     if is_our_process(foreground) || is_shell_window(foreground) {
-        return false;
+        return Foreground::NotFullscreen;
     }
-    // SAFETY: `foreground` is a window handle returned by the OS.
+    // SAFETY: `foreground` is a window handle returned by the OS; a stale or
+    // destroyed handle makes this return 0.
     if unsafe { IsWindowVisible(foreground) } == 0 {
-        return false;
+        return Foreground::NotFullscreen;
     }
     if is_maximized(foreground) {
-        return false;
+        return Foreground::NotFullscreen;
     }
     let Some(window) = window_rect(foreground) else {
-        return false;
+        return Foreground::Unavailable;
     };
     // SAFETY: `foreground` is a window handle returned by the OS.
     let monitor = unsafe { MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST) };
     if monitor.is_null() {
-        return false;
+        return Foreground::Unavailable;
     }
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
@@ -319,13 +557,17 @@ fn detect_fullscreen() -> bool {
     };
     // SAFETY: `info` is writable and its size field is set as the API requires.
     if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
-        return false;
+        return Foreground::Unavailable;
     }
-    covers_monitor(
+    if covers_monitor(
         window,
         rect_from_win32(info.rcMonitor),
         FULLSCREEN_TOLERANCE_PX,
-    )
+    ) {
+        Foreground::Fullscreen
+    } else {
+        Foreground::NotFullscreen
+    }
 }
 
 /// Whether the window belongs to this process, including the notch and settings.
@@ -443,5 +685,172 @@ mod tests {
         assert!(covers_monitor(exact, monitor, 2));
         assert!(covers_monitor(one_pixel_in, monitor, 2));
         assert!(!covers_monitor(too_small, monitor, 2));
+    }
+
+    #[test]
+    fn only_the_fullscreen_observation_hides_the_notch() {
+        assert!(Foreground::Fullscreen.fullscreen());
+        assert!(!Foreground::NotFullscreen.fullscreen());
+        assert!(!Foreground::Unavailable.fullscreen());
+    }
+
+    #[test]
+    fn event_filter_accepts_top_level_and_desktop_switches() {
+        assert!(
+            event_needs_evaluation(EVENT_SYSTEM_FOREGROUND, OBJID_WINDOW, CHILDID_SELF),
+            "top-level foreground events evaluate, including null targets"
+        );
+        assert!(event_needs_evaluation(
+            EVENT_OBJECT_LOCATIONCHANGE,
+            OBJID_WINDOW,
+            CHILDID_SELF
+        ));
+        assert!(
+            event_needs_evaluation(EVENT_SYSTEM_DESKTOPSWITCH, -1, -1),
+            "desktop switches name no window and always evaluate"
+        );
+        assert!(
+            !event_needs_evaluation(EVENT_OBJECT_LOCATIONCHANGE, OBJID_WINDOW, 1),
+            "child elements cannot change the fullscreen answer"
+        );
+        assert!(
+            !event_needs_evaluation(EVENT_SYSTEM_FOREGROUND, 3, CHILDID_SELF),
+            "non-window objects are ignored"
+        );
+    }
+
+    #[test]
+    fn fullscreen_watchdog_ticks_keep_true_without_emitting_duplicates() {
+        let mut watch = WatchState::new(Foreground::Fullscreen, 0);
+        assert!(watch.last(), "the initial fullscreen answer stays reported");
+        assert!(watch.watchdog_armed(), "fullscreen arms the watchdog");
+        assert_eq!(watch.due_ms, Some(WATCHDOG_INTERVAL));
+
+        assert_eq!(
+            watch.on_tick(Foreground::Fullscreen, WATCHDOG_INTERVAL),
+            WatchOutcome::Unchanged,
+            "a still-fullscreen tick sends nothing"
+        );
+        assert!(watch.last());
+        assert_eq!(watch.due_ms, Some(WATCHDOG_INTERVAL * 2));
+
+        assert_eq!(
+            watch.on_tick(Foreground::Fullscreen, WATCHDOG_INTERVAL * 2),
+            WatchOutcome::Unchanged
+        );
+        assert!(watch.last());
+        assert_eq!(watch.due_ms, Some(WATCHDOG_INTERVAL * 3));
+    }
+
+    #[test]
+    fn watchdog_heals_on_the_first_tick_after_the_app_exits() {
+        let mut watch = WatchState::new(Foreground::Fullscreen, 0);
+        let outcome = watch.on_tick(Foreground::NotFullscreen, WATCHDOG_INTERVAL);
+        assert_eq!(
+            outcome,
+            WatchOutcome::Changed(false),
+            "an app that exited between events emits a false correction"
+        );
+        assert!(!watch.last());
+        assert!(!watch.watchdog_armed(), "a healed watch disarms the timer");
+        assert_eq!(watch.due_ms, None);
+    }
+
+    #[test]
+    fn unavailable_foreground_heals_a_stale_fullscreen_hide() {
+        let mut watch = WatchState::new(Foreground::Fullscreen, 0);
+        assert_eq!(
+            watch.on_tick(Foreground::Unavailable, WATCHDOG_INTERVAL),
+            WatchOutcome::Changed(false),
+            "null or failed foreground probes never keep the notch hidden"
+        );
+        assert!(!watch.watchdog_armed());
+
+        let mut watch = WatchState::new(Foreground::Fullscreen, 0);
+        assert_eq!(
+            watch.on_probe(Foreground::Unavailable, 10),
+            WatchOutcome::Changed(false),
+            "a desktop or secure-desktop event clears a stale hide at once"
+        );
+        assert!(!watch.last());
+        assert!(!watch.watchdog_armed());
+    }
+
+    #[test]
+    fn no_watchdog_runs_or_polls_while_not_fullscreen() {
+        let mut watch = WatchState::new(Foreground::NotFullscreen, 0);
+        assert!(!watch.last());
+        assert!(!watch.watchdog_armed());
+        assert_eq!(watch.due_ms, None);
+
+        assert_eq!(
+            watch.on_probe(Foreground::NotFullscreen, 500),
+            WatchOutcome::Unchanged
+        );
+        assert_eq!(
+            watch.on_probe(Foreground::Unavailable, 900),
+            WatchOutcome::Unchanged
+        );
+        assert!(!watch.watchdog_armed());
+
+        assert_eq!(
+            watch.on_tick(Foreground::Fullscreen, WATCHDOG_INTERVAL * 10),
+            WatchOutcome::Unchanged,
+            "a stale timer tick while disarmed must not emit or re-arm"
+        );
+        assert!(!watch.last());
+        assert!(!watch.watchdog_armed());
+
+        let unavailable = WatchState::new(Foreground::Unavailable, 0);
+        assert!(!unavailable.last());
+        assert!(!unavailable.watchdog_armed());
+        assert_eq!(unavailable.due_ms, None);
+    }
+
+    #[test]
+    fn probes_emit_only_on_real_changes_and_rearm_the_watchdog() {
+        let mut watch = WatchState::new(Foreground::NotFullscreen, 0);
+        assert_eq!(
+            watch.on_probe(Foreground::Fullscreen, 100),
+            WatchOutcome::Changed(true)
+        );
+        assert!(watch.last());
+        assert!(watch.watchdog_armed());
+        assert_eq!(watch.due_ms, Some(100 + WATCHDOG_INTERVAL));
+
+        assert_eq!(
+            watch.on_probe(Foreground::Fullscreen, 200),
+            WatchOutcome::Unchanged,
+            "repeated fullscreen probes do not emit duplicates"
+        );
+        assert_eq!(watch.due_ms, Some(200 + WATCHDOG_INTERVAL));
+
+        assert_eq!(
+            watch.on_probe(Foreground::NotFullscreen, 300),
+            WatchOutcome::Changed(false)
+        );
+        assert!(!watch.last());
+        assert!(!watch.watchdog_armed());
+
+        assert_eq!(
+            watch.on_probe(Foreground::NotFullscreen, 400),
+            WatchOutcome::Unchanged
+        );
+    }
+
+    #[test]
+    fn event_driven_exit_disarms_the_watchdog_immediately() {
+        let mut watch = WatchState::new(Foreground::Fullscreen, 0);
+        assert_eq!(
+            watch.on_probe(Foreground::NotFullscreen, 50),
+            WatchOutcome::Changed(false)
+        );
+        assert!(!watch.watchdog_armed());
+        assert_eq!(
+            watch.on_tick(Foreground::Fullscreen, WATCHDOG_INTERVAL),
+            WatchOutcome::Unchanged,
+            "no watchdog remains after an event-driven exit"
+        );
+        assert!(!watch.last());
     }
 }

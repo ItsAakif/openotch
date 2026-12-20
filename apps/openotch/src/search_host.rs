@@ -22,7 +22,7 @@ use openotch_platform::hotkey::{HotkeyChord, HotkeyCommand, HotkeyError, HotkeyR
 use openotch_platform::recent::RecentEntry;
 use openotch_platform::search::{
     AppId, DEFAULT_FILE_LIMIT, IndexStatus, RecentFile, SearchActionCommand, SearchActionEvent,
-    SearchApp, SearchCommand, SearchEngine, SearchEvent, SearchSettings,
+    SearchApp, SearchCommand, SearchEngine, SearchEvent, SearchSettings, UninstallModeCell,
 };
 use openotch_platform::taskbar::{CatalogCommand, CatalogEntry};
 use openotch_shell::config::{SearchAffordance, Settings};
@@ -37,7 +37,7 @@ use openotch_platform::focus::FocusEvent;
 #[cfg(not(test))]
 use openotch_platform::hotkey::{HotkeyEvent, HotkeyService};
 #[cfg(not(test))]
-use openotch_platform::search::{SearchActionService, SearchService};
+use openotch_platform::search::{SearchActionService, SearchService, SystemActionBackend};
 #[cfg(not(test))]
 use openotch_shell::search::{
     HyperSearchChannels, HyperSearchHostSignal, HyperSearchState, HyperSearchSurface,
@@ -218,42 +218,39 @@ impl Default for SearchHost {
     }
 }
 
-/// Deliver the persisted uninstall mode to a freshly started action worker.
+/// Apply the persisted uninstall mode through the shared atomic cell.
 ///
-/// `SearchActionService` starts in Direct; without this handshake a persisted
-/// Windows Settings mode would only reach the worker after a settings change.
+/// `SearchActionService` reads the cell on every Execute, so neither a full
+/// bounded command queue nor a reopened overlay can leave the worker on a
+/// stale mode. Storing the initial value on startup and every live settings
+/// snapshot uses this one path.
 pub(crate) fn send_initial_uninstall_mode(
-    action_tx: Option<&SyncSender<SearchActionCommand>>,
+    mode_cell: Option<&UninstallModeCell>,
     settings: &SearchSettings,
 ) {
-    if let Some(tx) = action_tx {
-        let _ = tx.try_send(SearchActionCommand::SetUninstallMode(
-            settings.uninstall_mode,
-        ));
+    if let Some(cell) = mode_cell {
+        cell.store(settings.uninstall_mode);
     }
 }
 
 /// Apply one normalized search settings snapshot to the shared bar atomics,
-/// the action worker's uninstall mode and every open bar surface.
+/// the atomic uninstall mode and every open bar surface.
 ///
-/// A full or stopped action channel keeps the worker's previous mode without
-/// blocking the settings window; the engine and limit atomics still update.
+/// The uninstall mode is stored in the shared cell before any surface update,
+/// so it reaches the worker on its next Execute even when the bounded action
+/// queue is full.
 pub(crate) fn apply_search_settings_to_bars(
     settings: &SearchSettings,
     engine_atomic: &AtomicSearchEngine,
     file_limit_atomic: &AtomicU8,
-    action_tx: Option<&SyncSender<SearchActionCommand>>,
+    mode_cell: Option<&UninstallModeCell>,
     surfaces: &Arc<Mutex<Vec<SurfaceEntry>>>,
 ) {
     engine_atomic.store(settings.bar_search_engine);
     let file_limit = settings.file_limit;
     file_limit_atomic.store(file_limit, Ordering::Release);
-    if let Some(tx) = action_tx {
-        // A full or stopped action queue keeps the worker's previous mode
-        // without blocking the settings window.
-        let _ = tx.try_send(SearchActionCommand::SetUninstallMode(
-            settings.uninstall_mode,
-        ));
+    if let Some(cell) = mode_cell {
+        cell.store(settings.uninstall_mode);
     }
     let engine = settings.bar_search_engine;
     for entry in lock(surfaces).iter() {
@@ -1017,7 +1014,7 @@ struct LiveSearchApplier {
     live: Arc<LiveSearch>,
     hotkey_tx: Option<Sender<HotkeyCommand>>,
     search_tx: Option<Sender<SearchCommand>>,
-    action_tx: Option<SyncSender<SearchActionCommand>>,
+    uninstall_mode: UninstallModeCell,
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     search_engine: Arc<AtomicSearchEngine>,
     search_file_limit: Arc<AtomicU8>,
@@ -1046,7 +1043,7 @@ impl SearchSettingsApplier for LiveSearchApplier {
             &settings,
             &self.search_engine,
             &self.search_file_limit,
-            self.action_tx.as_ref(),
+            Some(&self.uninstall_mode),
             &self.surfaces,
         );
         let hypersearch_enabled = settings.hypersearch_enabled;
@@ -1149,14 +1146,21 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         crate::file_index_host::IndexBridge::new(feed.clone(), Some(status_hub.status_sink()));
     index_bridge.apply(&settings.search);
 
-    let (action_tx, action_events) = match SearchActionService::start() {
-        Ok((tx, rx)) => (Some(tx), Some(rx)),
+    let (action_tx, action_events, uninstall_mode) = match SearchActionService::start_with_mode(
+        Box::new(SystemActionBackend),
+        settings.search.uninstall_mode,
+    ) {
+        Ok((tx, rx, mode)) => (Some(tx), Some(rx), mode),
         Err(error) => {
             eprintln!("openotch: bar search action worker unavailable: {error}");
-            (None, None)
+            (
+                None,
+                None,
+                UninstallModeCell::new(settings.search.uninstall_mode),
+            )
         }
     };
-    send_initial_uninstall_mode(action_tx.as_ref(), &settings.search);
+    send_initial_uninstall_mode(Some(&uninstall_mode), &settings.search);
 
     let shared = Arc::new(Mutex::new(LiveHostState {
         router: HyperSearchRouter::new(settings.search.clone()),
@@ -1303,7 +1307,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         live: Arc::clone(&live_search),
         hotkey_tx: hotkey_tx.clone(),
         search_tx: search_tx.clone(),
-        action_tx: action_tx.clone(),
+        uninstall_mode: uninstall_mode.clone(),
         surfaces: Arc::clone(&surfaces),
         search_engine: Arc::clone(&search_engine),
         search_file_limit: Arc::clone(&search_file_limit),
@@ -1392,9 +1396,9 @@ mod tests {
     use openotch_platform::hotkey::{HotkeyEvent, HotkeyRegistration};
     use openotch_platform::recent::RecentEntry;
     use openotch_platform::search::{
-        ActionId, ActionResult, ActionTarget, FIXTURE_NOW_UNIX_SECS, QueryId, Revision,
-        SearchAction, SearchActionCommand, SearchActionEvent, SearchActionKind, SearchCommand,
-        SearchEvent, SearchScope, SearchSnapshot, fixture_snapshot,
+        ActionResult, ActionTarget, FIXTURE_NOW_UNIX_SECS, QueryId, Revision, SearchAction,
+        SearchActionCommand, SearchActionEvent, SearchActionKind, SearchCommand, SearchEvent,
+        SearchScope, SearchSnapshot, fixture_snapshot,
     };
     use openotch_platform::taskbar::{AppId, CatalogEntry, CatalogLauncher};
     use openotch_shell::search::{SearchUiEvent, SearchUiState};
@@ -1719,7 +1723,10 @@ mod tests {
             other => panic!("expected Execute, got {other:?}"),
         };
         assert_eq!(request.action, SearchAction::Open);
-        assert_eq!(request.id, ActionId(1));
+        assert!(
+            request.id.0 > 0,
+            "action ids are process-global and monotonic"
+        );
         assert!(!state.flyout.is_open());
         let event = SearchActionEvent::Finished {
             id: request.id,
@@ -2167,7 +2174,7 @@ mod tests {
 
         let engine = AtomicSearchEngine::new(SearchEngine::Windows);
         let limit = AtomicU8::new(DEFAULT_FILE_LIMIT);
-        let (action_tx, action_rx) = mpsc::sync_channel(4);
+        let mode = UninstallModeCell::new(UninstallMode::Direct);
         let surface_state = Arc::new(Mutex::new(BarState::default()));
         let surfaces = Arc::new(Mutex::new(vec![SurfaceEntry::test_entry(
             r"\\.\display1",
@@ -2182,15 +2189,13 @@ mod tests {
         .normalize();
         assert!(settings.bar_search_opens_hypersearch);
 
-        apply_search_settings_to_bars(&settings, &engine, &limit, Some(&action_tx), &surfaces);
+        apply_search_settings_to_bars(&settings, &engine, &limit, Some(&mode), &surfaces);
         assert_eq!(engine.load(), SearchEngine::HyperSearch);
         assert_eq!(limit.load(Ordering::Acquire), 9);
         assert_eq!(
-            action_rx.try_recv(),
-            Ok(SearchActionCommand::SetUninstallMode(
-                UninstallMode::WindowsSettings
-            )),
-            "the action worker receives the uninstall mode"
+            mode.load(),
+            UninstallMode::WindowsSettings,
+            "the shared mode cell reaches the worker on its next Execute"
         );
         {
             let state = lock(&surface_state);
@@ -2198,8 +2203,8 @@ mod tests {
             assert_eq!(state.search.file_limit, 9);
         }
 
-        // Switching back with no action channel still updates the atomic and
-        // every bar state without blocking.
+        // Switching back updates the atomic, mode cell and every bar state
+        // without any action channel send that a full queue could drop.
         let windows = SearchSettings {
             bar_search_engine: SearchEngine::Windows,
             uninstall_mode: UninstallMode::Direct,
@@ -2207,45 +2212,78 @@ mod tests {
             ..SearchSettings::default()
         }
         .normalize();
-        apply_search_settings_to_bars(&windows, &engine, &limit, None, &surfaces);
+        apply_search_settings_to_bars(&windows, &engine, &limit, Some(&mode), &surfaces);
         assert_eq!(engine.load(), SearchEngine::Windows);
         assert_eq!(limit.load(Ordering::Acquire), 4);
+        assert_eq!(mode.load(), UninstallMode::Direct);
         {
             let state = lock(&surface_state);
             assert_eq!(state.search_engine, SearchEngine::Windows);
             assert_eq!(state.search.file_limit, 4);
         }
+        apply_search_settings_to_bars(&windows, &engine, &limit, None, &surfaces);
+        assert_eq!(engine.load(), SearchEngine::Windows);
     }
 
     #[test]
     fn live_start_delivers_persisted_uninstall_mode_to_the_action_worker() {
         use openotch_platform::search::UninstallMode;
 
-        let (tx, rx) = mpsc::sync_channel(2);
+        let cell = UninstallModeCell::new(UninstallMode::Direct);
         let persisted = SearchSettings {
             uninstall_mode: UninstallMode::WindowsSettings,
             ..SearchSettings::default()
         };
-        send_initial_uninstall_mode(Some(&tx), &persisted);
+        send_initial_uninstall_mode(Some(&cell), &persisted);
         assert_eq!(
-            rx.try_recv(),
-            Ok(SearchActionCommand::SetUninstallMode(
-                UninstallMode::WindowsSettings
-            )),
+            cell.load(),
+            UninstallMode::WindowsSettings,
             "a persisted Windows Settings mode reaches the fresh worker"
         );
         let direct = SearchSettings {
             uninstall_mode: UninstallMode::Direct,
             ..SearchSettings::default()
         };
-        send_initial_uninstall_mode(Some(&tx), &direct);
+        send_initial_uninstall_mode(Some(&cell), &direct);
         assert_eq!(
-            rx.try_recv(),
-            Ok(SearchActionCommand::SetUninstallMode(UninstallMode::Direct)),
-            "Direct is delivered explicitly too"
+            cell.load(),
+            UninstallMode::Direct,
+            "Direct is applied explicitly too"
         );
         send_initial_uninstall_mode(None, &direct);
-        assert!(rx.try_recv().is_err(), "a missing worker is a no-op");
+    }
+
+    #[test]
+    fn full_action_queue_still_applies_a_live_uninstall_mode_change() {
+        use openotch_platform::search::UninstallMode;
+
+        let (action_tx, _action_rx) = mpsc::sync_channel(1);
+        assert!(
+            action_tx
+                .try_send(SearchActionCommand::SetUninstallMode(UninstallMode::Direct))
+                .is_ok()
+        );
+        assert!(
+            action_tx
+                .try_send(SearchActionCommand::SetUninstallMode(UninstallMode::Direct))
+                .is_err(),
+            "the bounded action queue is full"
+        );
+        let mode = UninstallModeCell::new(UninstallMode::Direct);
+        let engine = AtomicSearchEngine::new(SearchEngine::Windows);
+        let limit = AtomicU8::new(DEFAULT_FILE_LIMIT);
+        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let settings = SearchSettings {
+            uninstall_mode: UninstallMode::WindowsSettings,
+            ..SearchSettings::default()
+        }
+        .normalize();
+        apply_search_settings_to_bars(&settings, &engine, &limit, Some(&mode), &surfaces);
+        assert_eq!(
+            mode.load(),
+            UninstallMode::WindowsSettings,
+            "the atomic mode cell bypasses a full command queue"
+        );
     }
 
     #[test]
@@ -2290,10 +2328,10 @@ mod tests {
         bar.search_action_tx = Some(bar_action_tx);
         assert!(bar.apply_search_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall)));
         assert!(bar.apply_search_event(SearchUiEvent::ConfirmYes));
-        assert!(matches!(
-            bar_action_rx.try_recv(),
-            Ok(SearchActionCommand::Execute(_))
-        ));
+        let bar_action_id = match bar_action_rx.try_recv() {
+            Ok(SearchActionCommand::Execute(request)) => request.id,
+            other => panic!("expected Execute, got {other:?}"),
+        };
 
         let snapshot = fixture_snapshot(SearchScope::Global, "cobalt", FIXTURE_NOW_UNIX_SECS);
         let mut ui = SearchUiState::fixture("cobalt", snapshot);
@@ -2312,10 +2350,14 @@ mod tests {
         };
         overlay.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
         overlay.apply_surface_event(SearchUiEvent::ConfirmYes);
-        assert!(matches!(
-            overlay_action_rx.try_recv(),
-            Ok(SearchActionCommand::Execute(_))
-        ));
+        let overlay_action_id = match overlay_action_rx.try_recv() {
+            Ok(SearchActionCommand::Execute(request)) => request.id,
+            other => panic!("expected Execute, got {other:?}"),
+        };
+        assert_ne!(
+            bar_action_id, overlay_action_id,
+            "Start and HyperSearch share one monotonic action id sequence"
+        );
 
         let bar_state = Arc::new(Mutex::new(bar));
         let overlay_state = Arc::new(Mutex::new(overlay));
@@ -2335,7 +2377,7 @@ mod tests {
         ));
         events_tx
             .send(SearchActionEvent::Progress {
-                id: ActionId(1),
+                id: bar_action_id,
                 action: SearchAction::Uninstall,
                 progress: ActionProgress::Uninstall { percent: Some(42) },
             })
@@ -2363,22 +2405,44 @@ mod tests {
                     .pending_action
                     .as_ref()
                     .and_then(|pending| pending.progress),
-                Some(42),
-                "the HyperSearch overlay receives the progress event"
+                None,
+                "the overlay ignores another surface's action id"
+            );
+        }
+        events_tx
+            .send(SearchActionEvent::Progress {
+                id: overlay_action_id,
+                action: SearchAction::Uninstall,
+                progress: ActionProgress::Uninstall { percent: Some(55) },
+            })
+            .expect("send overlay progress");
+        assert!(matches!(
+            ack_rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(SearchActionEvent::Progress { .. })
+        ));
+        {
+            let overlay = lock(&overlay_state);
+            assert_eq!(
+                overlay
+                    .search_ui()
+                    .pending_action
+                    .as_ref()
+                    .and_then(|pending| pending.progress),
+                Some(55),
+                "the HyperSearch overlay receives its own progress event"
             );
         }
         events_tx
             .send(SearchActionEvent::Finished {
-                id: ActionId(1),
+                id: bar_action_id,
                 action: SearchAction::Uninstall,
                 result: ActionResult::DoneUninstall(UninstallVia::Msix),
             })
-            .expect("send fake finish");
+            .expect("send bar finish");
         assert!(matches!(
             ack_rx.recv_timeout(std::time::Duration::from_secs(5)),
             Ok(SearchActionEvent::Finished { .. })
         ));
-        drop(events_tx);
         {
             let bar = lock(&bar_state);
             assert!(bar.search.pending_action.is_none());
@@ -2387,6 +2451,25 @@ mod tests {
                 Some("Windows finished removing Cobalt Mail.")
             );
         }
+        {
+            let overlay = lock(&overlay_state);
+            assert!(
+                overlay.search_ui().pending_action.is_some(),
+                "the overlay stays pending until its own id finishes"
+            );
+        }
+        events_tx
+            .send(SearchActionEvent::Finished {
+                id: overlay_action_id,
+                action: SearchAction::Uninstall,
+                result: ActionResult::DoneUninstall(UninstallVia::Msix),
+            })
+            .expect("send overlay finish");
+        assert!(matches!(
+            ack_rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(SearchActionEvent::Finished { .. })
+        ));
+        drop(events_tx);
         {
             let overlay = lock(&overlay_state);
             assert!(overlay.search_ui().pending_action.is_none());

@@ -28,6 +28,7 @@ fn ios_state() -> BarState {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: WIDTH,
         bar_height: HEIGHT,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());

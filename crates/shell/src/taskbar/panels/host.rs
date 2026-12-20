@@ -17,6 +17,8 @@ use super::overflow;
 pub(crate) enum PanelAlign {
     /// Centre the flyout over its anchor target.
     Center,
+    /// Centre the flyout on the safe display instead of its anchor target.
+    DisplayCentered,
     /// Align the flyout's right edge to the safe display's trailing edge.
     Trailing,
 }
@@ -84,7 +86,12 @@ pub(crate) fn anchor_for_kind(
     );
     match kind {
         FlyoutKind::Start | FlyoutKind::Spotlight => {
-            let x = (anchor.x + host.inset_x).clamp(
+            let requested = if host.align == PanelAlign::DisplayCentered {
+                safe_display.center_x() - size.width / 2.0
+            } else {
+                anchor.x + host.inset_x
+            };
+            let x = requested.clamp(
                 safe_display.x,
                 (safe_display.right() - size.width).max(safe_display.x),
             );

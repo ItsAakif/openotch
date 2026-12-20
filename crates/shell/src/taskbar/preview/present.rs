@@ -51,6 +51,17 @@ pub fn preview_fill(bar: &BarTokens, tokens: &PreviewTokens) -> Color {
     tokens.surface.unwrap_or(fallback)
 }
 
+/// Whether the legacy in-bar preview proxy may paint for this state.
+///
+/// A live preview overlay controller owns the single live representation:
+/// the native thumbnails stay transparent behind the Rune overlay, so the
+/// in-bar proxy is suppressed while the controller is attached. Headless
+/// scenes and tests without a controller keep the proxy unchanged.
+#[must_use]
+pub fn proxy_preview_allowed(state: &BarState) -> bool {
+    state.preview_overlay.is_none()
+}
+
 /// The display-local bounds previews clamp inside for this bar state.
 #[must_use]
 pub fn display_bounds(state: &BarState) -> Rect {

@@ -46,21 +46,11 @@ impl Theme {
         }
     }
 
-    /// Whether this shell exposes a user-selectable accent source.
-    ///
-    /// iOS keeps a fixed glass identity, so its accent controls stay disabled.
-    /// Nothing lets the accent picker drive its single live red; it ignores the
-    /// dynamic surface tint.
-    #[must_use]
-    pub const fn uses_accent_controls(self) -> bool {
-        matches!(self, Theme::Material | Theme::Haze | Theme::Nthing)
-    }
-
     /// Whether this shell can lift its body with the dynamic secondary tint.
     ///
-    /// Material and Haze own a tonal body. iOS keeps measured glass and
-    /// Nothing keeps its monochrome page, so neither takes the persisted
-    /// dynamic flag.
+    /// Every shell takes the live accent, but only Material and Haze own a
+    /// tonal body. iOS keeps measured glass and Nothing keeps its monochrome
+    /// page, so neither takes the persisted dynamic flag.
     #[must_use]
     pub const fn uses_dynamic_color(self) -> bool {
         matches!(self, Theme::Material | Theme::Haze)
@@ -3432,16 +3422,20 @@ impl ThemeTokens {
         }
     }
 
-    /// The token value for `theme` with the live secondary and dynamic tint.
+    /// The token value for `theme` with the live accent and dynamic tint.
     ///
-    /// The iOS shell ignores both arguments so its glass tokens never move. The
-    /// Material and Haze shells blend the secondary into their body and cards
-    /// only when the dynamic tint is on. Nothing takes the live secondary but
-    /// always ignores the dynamic tint, keeping its body monochrome.
+    /// iOS takes the live accent for its state ink and rings while its glass
+    /// surfaces ignore the dynamic tint. Material and Haze blend the accent
+    /// into their body and cards only when the dynamic tint is on. Nothing
+    /// takes the live accent but always ignores the dynamic tint, keeping its
+    /// body monochrome.
     #[must_use]
     pub fn for_accent(theme: Theme, accent: Color, dynamic_color: bool) -> Self {
         match theme {
-            Theme::Ios => Self::ios(),
+            Theme::Ios => Self {
+                accent,
+                ..Self::ios()
+            },
             Theme::Haze => Self::haze_tinted(accent, dynamic_color),
             Theme::Nthing => Self::nothing_accent(accent),
             Theme::Material => Self::material_tinted(accent, dynamic_color),
@@ -3842,6 +3836,17 @@ mod tests {
         let ios = ThemeTokens::for_accent(Theme::Ios, accent, true);
         assert_eq!(ios.surface, crate::tokens::GLASS_BASE);
         assert_eq!(ios.selected, crate::tokens::RAIL_HOVER);
+        assert_eq!(
+            ios.accent, accent,
+            "iOS takes the live accent while its glass surfaces stay fixed"
+        );
+        let ios_plain = ThemeTokens::for_accent(Theme::Ios, accent, false);
+        assert_eq!(ios_plain.accent, accent);
+        assert_eq!(
+            ios_plain.surface, ios.surface,
+            "iOS ignores the dynamic tint"
+        );
+        assert_eq!(ios_plain.raised, ios.raised);
     }
 
     #[test]
@@ -3993,10 +3998,6 @@ mod tests {
         assert_eq!(Theme::Material.key(), "material");
         assert_eq!(Theme::Haze.key(), "haze");
         assert_eq!(Theme::Nthing.key(), "nthing");
-        assert!(Theme::Material.uses_accent_controls());
-        assert!(Theme::Haze.uses_accent_controls());
-        assert!(!Theme::Ios.uses_accent_controls());
-        assert!(Theme::Nthing.uses_accent_controls());
         assert!(Theme::Material.uses_dynamic_color());
         assert!(Theme::Haze.uses_dynamic_color());
         assert!(!Theme::Ios.uses_dynamic_color());

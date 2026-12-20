@@ -276,6 +276,7 @@ fn poll_drains_inbox_rechecks_only_open_and_dismisses_fullscreen() {
         bar_height: 540.0,
         preview_host_tx: Some(tx),
         preview_overlay: Some(controller),
+        taskbar_tray: true,
         ..BarState::default()
     };
     let mut rune_tx = Tx::default();
@@ -355,12 +356,18 @@ fn preview_hover_defers_auto_hide_peek_until_the_preview_closes() {
         preview_state: ready_state(&a, vec![PreviewWindow::fixture(a.clone(), 1, "Doc")], 0),
         ..BarState::default()
     };
-    assert!(!bar_hover_change(&mut state, false));
+    assert!(bar_hover_change(&mut state, false, 0));
     assert_eq!(state.visibility, super::State::Shown);
     assert!(state.preview_deferred_peek);
-    assert!(!bar_hover_change(&mut state, true));
+    assert!(
+        matches!(state.preview_state, PreviewState::PendingClose { .. }),
+        "leaving the bar body starts the close grace instead of keeping a stale hover"
+    );
+    assert_eq!(state.preview_hover_app, None);
+    assert!(!bar_hover_change(&mut state, true, 10));
     assert!(!state.preview_deferred_peek);
-    assert!(!bar_hover_change(&mut state, false));
+    assert!(!bar_hover_change(&mut state, false, 20));
+    assert!(state.preview_deferred_peek);
     let mut rune_tx = Tx::default();
     assert!(apply_preview_event(
         &mut state,
@@ -377,7 +384,7 @@ fn preview_hover_defers_auto_hide_peek_until_the_preview_closes() {
         auto_hide: true,
         ..BarState::default()
     };
-    assert!(bar_hover_change(&mut other, false));
+    assert!(bar_hover_change(&mut other, false, 0));
     assert_eq!(other.visibility, super::State::Peek);
 }
 
@@ -594,4 +601,290 @@ fn hover_gates_non_running_apps_and_click_suppresses_until_leave() {
             .map(|timer| timer.deadline_ms()),
         Some(1110)
     );
+}
+
+#[test]
+fn bar_leave_starts_close_grace_and_hides_host_and_overlay_after_timeout() {
+    let a = app("fixture-app");
+    let window = PreviewWindow::fixture(a.clone(), 1, "Doc");
+    let (tx, rx) = fake_tx(8);
+    let (fake, controller) = fake_overlay();
+    let mut state = BarState {
+        visibility: super::State::Shown,
+        theme: Theme::Ios,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        preview_host_tx: Some(tx),
+        preview_overlay: Some(controller),
+        preview_hover: Some(hover(Rect::new(100.0, 300.0, 40.0, 40.0))),
+        preview_state: ready_state(&a, vec![window], 0),
+        ..BarState::default()
+    };
+    let _ = hover_app(&mut state, &a, Rect::new(100.0, 300.0, 40.0, 40.0), true, 0);
+    assert!(bar_hover_change(&mut state, false, 1000));
+    assert_eq!(
+        state.preview_hover_app, None,
+        "leaving clears the live hover"
+    );
+    assert!(matches!(
+        state.preview_state,
+        PreviewState::PendingClose { .. }
+    ));
+    let timer = state
+        .preview_state
+        .active_timer()
+        .cloned()
+        .expect("close grace timer");
+    assert_eq!(timer.deadline_ms(), 1300);
+    let mut rune_tx = Tx::default();
+    assert!(!poll_preview(&mut state, 1.2, &mut rune_tx));
+    assert_eq!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+    assert!(poll_preview(&mut state, 1.3, &mut rune_tx));
+    assert!(matches!(state.preview_state, PreviewState::Hidden { .. }));
+    assert_eq!(rx.try_recv(), Ok(PreviewCommand::Hide));
+    assert_eq!(*fake.hides.lock().expect("hides lock"), 1);
+}
+
+#[test]
+fn stale_recheck_after_leave_cannot_restore_the_preview() {
+    let a = app("fixture-app");
+    let window = PreviewWindow::fixture(a.clone(), 2, "Doc");
+    let (tx, rx) = fake_tx(8);
+    let (fake, controller) = fake_overlay();
+    let mut state = BarState {
+        visibility: super::State::Shown,
+        theme: Theme::Ios,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        preview_host_tx: Some(tx),
+        preview_overlay: Some(controller),
+        preview_hover: Some(hover(Rect::new(100.0, 300.0, 40.0, 40.0))),
+        preview_state: ready_state(&a, vec![window], 0),
+        ..BarState::default()
+    };
+    assert!(bar_hover_change(&mut state, false, 1000));
+    push_preview_event(
+        &mut state,
+        PreviewEvent::PointerRecheck {
+            over_app: Some(a.clone()),
+            over_popup: false,
+        },
+    );
+    let mut rune_tx = Tx::default();
+    assert!(!poll_preview(&mut state, 1.05, &mut rune_tx));
+    assert!(
+        matches!(state.preview_state, PreviewState::PendingClose { .. }),
+        "a stale icon recheck never revives a closing preview"
+    );
+    // Even a direct recheck naming the shown app leaves it closing.
+    assert!(!apply_preview_event(
+        &mut state,
+        PreviewEvent::PointerRecheck {
+            over_app: Some(a.clone()),
+            over_popup: false,
+        },
+        1100,
+    ));
+    assert!(matches!(
+        state.preview_state,
+        PreviewState::PendingClose { .. }
+    ));
+    assert!(rx.try_recv().is_err());
+    assert_eq!(*fake.hides.lock().expect("hides lock"), 0);
+    // The popup itself still revives inside the grace.
+    push_preview_event(
+        &mut state,
+        PreviewEvent::PointerRecheck {
+            over_app: None,
+            over_popup: true,
+        },
+    );
+    assert!(poll_preview(&mut state, 1.15, &mut rune_tx));
+    assert!(matches!(state.preview_state, PreviewState::Shown { .. }));
+}
+
+#[test]
+fn full_host_channel_queues_and_retries_hide_without_dropping_it() {
+    let a = app("fixture-app");
+    let window = PreviewWindow::fixture(a.clone(), 3, "Doc");
+    let (tx, rx) = fake_tx(1);
+    tx.try_send(PreviewCommand::QueryWindows { app: a.clone() })
+        .expect("filler command fills the one-slot channel");
+    let (fake, controller) = fake_overlay();
+    let mut state = BarState {
+        visibility: super::State::Shown,
+        theme: Theme::Ios,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        preview_host_tx: Some(tx),
+        preview_overlay: Some(controller),
+        preview_hover: Some(hover(Rect::new(100.0, 300.0, 40.0, 40.0))),
+        preview_state: ready_state(&a, vec![window], 0),
+        ..BarState::default()
+    };
+    assert!(apply_preview_event(
+        &mut state,
+        PreviewEvent::Dismiss(PreviewDismiss::DisplayChanged),
+        1000
+    ));
+    assert!(matches!(state.preview_state, PreviewState::Hidden { .. }));
+    assert_eq!(
+        *fake.hides.lock().expect("hides lock"),
+        1,
+        "the overlay hides immediately"
+    );
+    assert!(
+        state.notice.is_none(),
+        "a full channel queues the Hide instead of reporting the host down"
+    );
+    assert_eq!(state.preview_host_outbox.len(), 1);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(PreviewCommand::QueryWindows { app: a.clone() })
+    );
+    let mut rune_tx = Tx::default();
+    poll_preview(&mut state, 0.0, &mut rune_tx);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(PreviewCommand::Hide),
+        "the queued Hide is delivered as soon as the channel has room"
+    );
+    assert!(state.preview_host_outbox.is_empty());
+    assert!(state.notice.is_none());
+}
+
+#[test]
+fn leave_and_reopen_shows_one_overlay_per_open_without_afterimage() {
+    let a = app("fixture-app");
+    let window = PreviewWindow::fixture(a.clone(), 4, "Doc");
+    let (tx, rx) = fake_tx(8);
+    let (fake, controller) = fake_overlay();
+    let mut state = BarState {
+        visibility: super::State::Shown,
+        theme: Theme::Ios,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        preview_host_tx: Some(tx),
+        preview_overlay: Some(controller),
+        ..BarState::default()
+    };
+    let rect = Rect::new(100.0, 300.0, 40.0, 40.0);
+    assert!(hover_app(&mut state, &a, rect, true, 0));
+    let dwell = state.preview_state.active_timer().cloned().expect("dwell");
+    assert!(apply_preview_event(
+        &mut state,
+        PreviewEvent::TimerElapsed { token: dwell.token },
+        80
+    ));
+    assert!(apply_preview_event(
+        &mut state,
+        PreviewEvent::Windows {
+            app: a.clone(),
+            windows: vec![window.clone()],
+            overflow: 0,
+        },
+        90
+    ));
+    assert!(matches!(state.preview_state, PreviewState::Shown { .. }));
+    assert_eq!(fake.shown.lock().expect("shown lock").len(), 1);
+    assert!(bar_hover_change(&mut state, false, 1000));
+    let mut rune_tx = Tx::default();
+    assert!(poll_preview(&mut state, 1.3, &mut rune_tx));
+    assert!(matches!(state.preview_state, PreviewState::Hidden { .. }));
+    assert_eq!(*fake.hides.lock().expect("hides lock"), 1);
+    assert!(hover_app(&mut state, &a, rect, true, 2000));
+    let dwell = state.preview_state.active_timer().cloned().expect("dwell");
+    assert!(apply_preview_event(
+        &mut state,
+        PreviewEvent::TimerElapsed { token: dwell.token },
+        2080
+    ));
+    assert!(apply_preview_event(
+        &mut state,
+        PreviewEvent::Windows {
+            app: a.clone(),
+            windows: vec![window],
+            overflow: 0,
+        },
+        2090
+    ));
+    assert!(matches!(state.preview_state, PreviewState::Shown { .. }));
+    assert_eq!(
+        fake.shown.lock().expect("shown lock").len(),
+        2,
+        "the reopened preview shows exactly once more"
+    );
+    let mut commands = Vec::new();
+    while let Ok(command) = rx.try_recv() {
+        commands.push(command);
+    }
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, PreviewCommand::Show(_)))
+            .count(),
+        2
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, PreviewCommand::Hide))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn proxy_preview_renders_only_without_a_live_overlay_controller() {
+    use openotch_ui::rune::{Env, Runtime};
+
+    for (theme, islands) in [
+        (Theme::Material, false),
+        (Theme::Ios, true),
+        (Theme::Material, true),
+        (Theme::Haze, false),
+        (Theme::Nthing, false),
+    ] {
+        for live in [false, true] {
+            let mut state = BarState {
+                visibility: super::State::Shown,
+                theme,
+                islands,
+                edge_inset: if islands || theme == Theme::Haze {
+                    openotch_ui::tokens::BAR_ISLAND_MARGIN
+                } else {
+                    0.0
+                },
+                bar_width: 1920.0,
+                bar_height: 540.0,
+                apps: BarApps::fixture(),
+                tray: super::BarTray::fixture(),
+                ..BarState::default()
+            };
+            state.taskbar_tray = true;
+            let index = state.apps.ordered()[0];
+            let app_id = state.apps.snapshot.apps[index].id.clone();
+            state.hovered = Some(index);
+            state.preview_state = ready_state(
+                &app_id,
+                vec![PreviewWindow::fixture(app_id.clone(), 9, "Doc")],
+                0,
+            );
+            if live {
+                let (fake, controller) = fake_overlay();
+                let _keep = fake;
+                state.preview_overlay = Some(controller);
+            }
+            let mut rt = Runtime::new(state, super::view, (1920.0, 540.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            let has_proxy = rt
+                .elements()
+                .iter()
+                .any(|element| element.key.as_deref() == Some("island-preview"));
+            assert_eq!(
+                has_proxy, !live,
+                "{theme:?} islands={islands}: the in-bar proxy paints only when no live overlay owns the preview"
+            );
+        }
+    }
 }

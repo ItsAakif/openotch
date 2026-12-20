@@ -10,12 +10,15 @@
 //! only and never call `RegisterHotKey`.
 #![allow(unsafe_code)]
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
+use std::mem::size_of;
 use std::ops::BitOr;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, ERROR_HOTKEY_ALREADY_REGISTERED, GetLastError, HWND, LPARAM,
@@ -24,13 +27,14 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
-    VK_SPACE,
+    GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL,
+    MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, SendInput, UnregisterHotKey, VK_SPACE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
-    MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassW, TranslateMessage, WM_APP,
-    WM_HOTKEY, WNDCLASSW,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    HWND_MESSAGE, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_LOWER_IL_INJECTED, MSG, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, RegisterClassW, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYUP, WM_SYSKEYUP, WNDCLASSW,
 };
 
 /// Message posted by the relay when hotkey commands are queued.
@@ -383,6 +387,458 @@ pub mod fake {
         pub fn inject(&self, event: HotkeyEvent) -> bool {
             self.event_tx.send(event).is_ok()
         }
+    }
+}
+
+/// One Openotch action requested by the Win-key hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WinKeyAction {
+    /// The lone Windows key was released: open Openotch Start.
+    WindowsKey,
+    /// Win+S or Win+Q: open Openotch's own search route.
+    SystemSearch,
+}
+
+/// Virtual-key codes the Win-key hook state machine observes.
+const VK_LWIN_CODE: u32 = 0x5B;
+const VK_RWIN_CODE: u32 = 0x5C;
+const VK_S_CODE: u32 = 0x53;
+const VK_Q_CODE: u32 = 0x51;
+const VK_LSHIFT_CODE: u32 = 0xA0;
+const VK_RSHIFT_CODE: u32 = 0xA1;
+const VK_LCONTROL_CODE: u32 = 0xA2;
+const VK_RCONTROL_CODE: u32 = 0xA3;
+const VK_LMENU_CODE: u32 = 0xA4;
+const VK_RMENU_CODE: u32 = 0xA5;
+/// Message posted to the hook worker thread to stop and uninstall the hook.
+const WM_WIN_KEY_STOP: u32 = WM_APP + 0x71;
+/// Most time `start` waits for the worker to report hook installation.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(2);
+/// Extra info value stamped on injected Win keys (never read by the hook).
+const INJECTED_WIN_EXTRA: usize = 0x4F54_574B;
+
+/// One raw keyboard event observed by the low-level hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WinKeyInput {
+    /// Virtual-key code from `KBDLLHOOKSTRUCT`.
+    pub virtual_key: u32,
+    /// Whether this is a key-up event.
+    pub up: bool,
+    /// Whether Windows flagged the event as injected or lower-integrity.
+    pub injected: bool,
+}
+
+/// What the hook does with one event and any synthetic Win key to inject.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WinKeyEffects {
+    /// Swallow the event instead of passing it to the next hook.
+    pub suppress: bool,
+    /// Inject a synthetic Win key down (`true`) or up (`false`).
+    pub inject_win: Option<bool>,
+    /// Openotch action to emit for this event.
+    pub action: Option<WinKeyAction>,
+}
+
+/// Pure Win-key hook state machine.
+///
+/// The real Windows key never reaches the OS: its key-down is swallowed so a
+/// lone press can never open the native Start menu. When a non-intercepted
+/// combo key (Win+E, Win+Shift+S, ...) arrives, a synthetic Win-down is injected
+/// so that combo still works, and a matching synthetic Win-up is injected when
+/// the physical Win key is released. If the physical Win release is lost (for
+/// example across Win+L), the next key event notices the physical key is up and
+/// releases the synthetic modifier, so Win can never stick. Injected events are
+/// ignored.
+#[derive(Clone, Debug, Default)]
+pub struct WinKeyMachine {
+    /// Physical Win key whose down event was swallowed.
+    win_down: Option<u32>,
+    /// Whether a synthetic Win-down was injected for a passed-through combo.
+    synthetic_down: bool,
+    /// Whether Win+S or Win+Q was consumed for this Win press.
+    consumed: bool,
+    /// Physical modifier keys currently held.
+    shift: bool,
+    control: bool,
+    alt: bool,
+}
+
+impl WinKeyMachine {
+    /// A machine with no Win key held.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether any Win key state is currently held.
+    #[must_use]
+    pub fn is_holding_win(&self) -> bool {
+        self.win_down.is_some()
+    }
+
+    /// Release any held Win state, returning a synthetic Win-up when needed.
+    #[must_use]
+    pub fn reset(&mut self) -> WinKeyEffects {
+        let inject_win = self.synthetic_down.then_some(false);
+        *self = Self::new();
+        WinKeyEffects {
+            suppress: false,
+            inject_win,
+            action: None,
+        }
+    }
+
+    /// Apply one non-injected key event; `physical_win_down` guards stuck Win.
+    pub fn handle(&mut self, input: WinKeyInput, physical_win_down: bool) -> WinKeyEffects {
+        if input.injected {
+            return WinKeyEffects::default();
+        }
+        let key = input.virtual_key;
+        match key {
+            VK_LSHIFT_CODE | VK_RSHIFT_CODE => self.shift = !input.up,
+            VK_LCONTROL_CODE | VK_RCONTROL_CODE => self.control = !input.up,
+            VK_LMENU_CODE | VK_RMENU_CODE => self.alt = !input.up,
+            _ => {}
+        }
+        if is_win_key(key) {
+            return self.handle_win(key, input.up);
+        }
+        if self.win_down.is_some() && !physical_win_down {
+            // The physical Win key is no longer held (e.g. Win+L swallowed or
+            // never delivered the release): drop our state and release any
+            // synthetic Win before processing this key as a plain key.
+            let mut effects = self.reset();
+            effects.suppress = false;
+            return effects;
+        }
+        if self.win_down.is_none() {
+            return WinKeyEffects::default();
+        }
+        let is_search_key = matches!(key, VK_S_CODE | VK_Q_CODE);
+        if is_search_key && !self.shift && !self.control && !self.alt {
+            if input.up {
+                return WinKeyEffects {
+                    suppress: self.consumed,
+                    ..WinKeyEffects::default()
+                };
+            }
+            if self.consumed {
+                return WinKeyEffects {
+                    suppress: true,
+                    ..WinKeyEffects::default()
+                };
+            }
+            self.consumed = true;
+            return WinKeyEffects {
+                suppress: true,
+                inject_win: None,
+                action: Some(WinKeyAction::SystemSearch),
+            };
+        }
+        if !self.consumed && !self.synthetic_down && !input.up {
+            // Pass the combo through with a synthetic Win modifier so Win+E,
+            // Win+Shift+S and every other native combo still works.
+            self.synthetic_down = true;
+            return WinKeyEffects {
+                suppress: false,
+                inject_win: Some(true),
+                action: None,
+            };
+        }
+        WinKeyEffects::default()
+    }
+
+    fn handle_win(&mut self, key: u32, up: bool) -> WinKeyEffects {
+        if up {
+            if self.win_down.is_none() {
+                // A release for a Win key we never swallowed: pass it through.
+                return WinKeyEffects::default();
+            }
+            let synthetic = self.synthetic_down;
+            let action = if synthetic || self.consumed {
+                None
+            } else {
+                Some(WinKeyAction::WindowsKey)
+            };
+            let inject_win = synthetic.then_some(false);
+            let shift = self.shift;
+            let control = self.control;
+            let alt = self.alt;
+            *self = Self {
+                shift,
+                control,
+                alt,
+                ..Self::default()
+            };
+            return WinKeyEffects {
+                suppress: true,
+                inject_win,
+                action,
+            };
+        }
+        if self.win_down.is_none() {
+            self.win_down = Some(key);
+            self.synthetic_down = false;
+            self.consumed = false;
+        }
+        WinKeyEffects {
+            suppress: true,
+            ..WinKeyEffects::default()
+        }
+    }
+}
+
+fn is_win_key(key: u32) -> bool {
+    matches!(key, VK_LWIN_CODE | VK_RWIN_CODE)
+}
+
+/// Apply one hook input through the machine, performing injections and actions.
+///
+/// Returns whether the event must be suppressed (not passed to the next hook).
+/// Injected events are ignored and never reach the machine.
+pub fn apply_win_key_event(
+    machine: &mut WinKeyMachine,
+    input: WinKeyInput,
+    physical_win_down: bool,
+    inject: &mut dyn FnMut(bool),
+    emit: &mut dyn FnMut(WinKeyAction),
+) -> bool {
+    if input.injected {
+        return false;
+    }
+    let effects = machine.handle(input, physical_win_down);
+    if let Some(down) = effects.inject_win {
+        inject(down);
+    }
+    if let Some(action) = effects.action {
+        emit(action);
+    }
+    effects.suppress
+}
+
+/// Handle to a running Win-key hook worker.
+///
+/// Dropping the handle uninstalls the low-level hook. If a synthetic Win-down
+/// was injected for a pass-through combo, the worker injects the matching Win
+/// release before it exits, so the Windows key can never stick.
+pub struct WinKeyHook {
+    thread_id: Option<u32>,
+}
+
+impl WinKeyHook {
+    /// Stop the hook worker now; idempotent and also done on drop.
+    pub fn stop(mut self) {
+        self.stop_inner();
+    }
+
+    fn stop_inner(&mut self) {
+        if let Some(thread_id) = self.thread_id.take() {
+            // SAFETY: the id belongs to our hook worker thread whose message
+            // queue exists; a failed post means the worker already exited.
+            let _ = unsafe { PostThreadMessageW(thread_id, WM_WIN_KEY_STOP, 0, 0) };
+        }
+    }
+}
+
+impl Drop for WinKeyHook {
+    fn drop(&mut self) {
+        self.stop_inner();
+    }
+}
+
+impl fmt::Debug for WinKeyHook {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("WinKeyHook")
+            .field("running", &self.thread_id.is_some())
+            .finish()
+    }
+}
+
+/// Starts the global Win / Win+S low-level keyboard hook worker.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WinKeyHookService;
+
+impl WinKeyHookService {
+    /// Install the WH_KEYBOARD_LL hook on a dedicated message-loop thread.
+    ///
+    /// `on_action` runs on the hook worker thread for each Openotch action
+    /// (lone Win, Win+S/Win+Q) and should only marshal a cheap command to the
+    /// UI thread. Win+E, Win+Shift+S and every other Win combo pass through with
+    /// a synthesized Win modifier. A hook that cannot be installed returns a
+    /// typed error and leaves the system keyboard untouched.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HotkeyError::Spawn`] when the worker thread cannot start and
+    /// [`HotkeyError::Unavailable`] with the Win32 reason when the hook fails
+    /// to install.
+    pub fn start(
+        on_action: impl Fn(WinKeyAction) + Send + 'static,
+    ) -> Result<WinKeyHook, HotkeyError> {
+        let (installed_tx, installed_rx) = mpsc::channel();
+        let spawned = thread::Builder::new()
+            .name(String::from("openotch-winkey-hook"))
+            .spawn(move || run_win_key_hook(Box::new(on_action), installed_tx));
+        if spawned.is_err() {
+            return Err(HotkeyError::Spawn);
+        }
+        match installed_rx.recv_timeout(INSTALL_TIMEOUT) {
+            Ok(Ok(thread_id)) => Ok(WinKeyHook {
+                thread_id: Some(thread_id),
+            }),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(HotkeyError::Unavailable(String::from(
+                "the Win-key hook worker did not report installation",
+            ))),
+        }
+    }
+}
+
+/// Worker-thread state read by the low-level hook callback.
+struct WinKeyRuntime {
+    machine: WinKeyMachine,
+    actions: Box<dyn Fn(WinKeyAction) + Send>,
+}
+
+thread_local! {
+    /// Hook worker state; only the worker thread's hook callback reads it.
+    static WIN_KEY_RUNTIME: RefCell<Option<WinKeyRuntime>> = const { RefCell::new(None) };
+}
+
+/// Inject one synthetic left-Windows key transition.
+fn inject_win_key(down: bool) {
+    let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: windows_sys::Win32::UI::Input::KeyboardAndMouse::INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_LWIN_CODE as u16,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: INJECTED_WIN_EXTRA,
+            },
+        },
+    };
+    // SAFETY: `input` is a live INPUT for the duration of the call; SendInput
+    // copies the array before returning.
+    unsafe {
+        let _ = SendInput(1, &input, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Swallow the real Win key and keep it from reaching Windows.
+unsafe extern "system" fn win_key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && lparam != 0 {
+        // SAFETY: for HC_ACTION the OS passes a valid KBDLLHOOKSTRUCT pointer
+        // that lives for the duration of this callback; only fields are read.
+        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let injected = info.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0;
+        if !injected {
+            let up = matches!(u32::try_from(wparam).unwrap_or(0), WM_KEYUP | WM_SYSKEYUP);
+            let suppress = WIN_KEY_RUNTIME.with(|cell| {
+                let Ok(mut slot) = cell.try_borrow_mut() else {
+                    return false;
+                };
+                let Some(runtime) = slot.as_mut() else {
+                    return false;
+                };
+                // SAFETY: GetAsyncKeyState is a read-only key-state query.
+                let physical_win_down = unsafe {
+                    (GetAsyncKeyState(VK_LWIN_CODE as i32) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(VK_RWIN_CODE as i32) as u16 & 0x8000) != 0
+                };
+                let WinKeyRuntime { machine, actions } = runtime;
+                apply_win_key_event(
+                    machine,
+                    WinKeyInput {
+                        virtual_key: info.vkCode,
+                        up,
+                        injected,
+                    },
+                    physical_win_down,
+                    &mut inject_win_key,
+                    &mut |action| actions(action),
+                )
+            });
+            if suppress {
+                return 1;
+            }
+        }
+    }
+    // SAFETY: every argument is supplied by the OS for this hook callback.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+/// Hook worker: install the low-level hook, pump messages, clean up on stop.
+fn run_win_key_hook(
+    actions: Box<dyn Fn(WinKeyAction) + Send>,
+    installed: Sender<Result<u32, HotkeyError>>,
+) {
+    let mut message = MSG::default();
+    // SAFETY: `message` is writable and PM_NOREMOVE only creates this
+    // thread's message queue for the hook and the stop post.
+    unsafe {
+        let _ = PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+    }
+    // SAFETY: no arguments; returns the calling thread's id.
+    let thread_id = unsafe { GetCurrentThreadId() };
+    WIN_KEY_RUNTIME.with(|cell| {
+        *cell.borrow_mut() = Some(WinKeyRuntime {
+            machine: WinKeyMachine::new(),
+            actions,
+        });
+    });
+    // SAFETY: null requests this process's module handle.
+    let module = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if module.is_null() {
+        WIN_KEY_RUNTIME.with(|cell| {
+            let _ = cell.borrow_mut().take();
+        });
+        let _ = installed.send(Err(HotkeyError::Unavailable(String::from(
+            "the keyboard hook module handle is unavailable",
+        ))));
+        return;
+    }
+    // SAFETY: the module handle is live, `win_key_proc` is a valid callback
+    // and thread id zero installs a global low-level keyboard hook.
+    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(win_key_proc), module, 0) };
+    if hook.is_null() {
+        // SAFETY: reads this thread's last error set by the failed call above.
+        let code = unsafe { GetLastError() };
+        WIN_KEY_RUNTIME.with(|cell| {
+            let _ = cell.borrow_mut().take();
+        });
+        let _ = installed.send(Err(HotkeyError::from_win32_code(code)));
+        return;
+    }
+    let _ = installed.send(Ok(thread_id));
+    loop {
+        // SAFETY: `message` is writable; a null window requests this thread's
+        // queue, where the hook callback and the stop post arrive.
+        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        if result <= 0 || message.message == WM_WIN_KEY_STOP {
+            break;
+        }
+        // SAFETY: GetMessageW filled `message` for this thread.
+        unsafe {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    WIN_KEY_RUNTIME.with(|cell| {
+        if let Some(mut runtime) = cell.borrow_mut().take() {
+            let effects = runtime.machine.reset();
+            if effects.inject_win == Some(false) {
+                inject_win_key(false);
+            }
+        }
+    });
+    // SAFETY: `hook` was installed by this thread; best-effort removal as the
+    // worker exits, and the OS also drops the hook when the thread ends.
+    unsafe {
+        let _ = UnhookWindowsHookEx(hook);
     }
 }
 
@@ -796,5 +1252,308 @@ mod tests {
             })
         );
         assert!(fake.take_events().is_none(), "the receiver is taken once");
+    }
+
+    fn drive(
+        machine: &mut WinKeyMachine,
+        vk: u32,
+        up: bool,
+        physical_win: bool,
+        injections: &mut Vec<bool>,
+        actions: &mut Vec<WinKeyAction>,
+    ) -> bool {
+        apply_win_key_event(
+            machine,
+            WinKeyInput {
+                virtual_key: vk,
+                up,
+                injected: false,
+            },
+            physical_win,
+            &mut |down| injections.push(down),
+            &mut |action| actions.push(action),
+        )
+    }
+
+    #[test]
+    fn winkey_machine_lone_windows_key_opens_start_without_injection() {
+        let mut machine = WinKeyMachine::new();
+        let mut injections = Vec::new();
+        let mut actions = Vec::new();
+        assert!(drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions
+        ));
+        assert!(super::WinKeyMachine::is_holding_win(&machine));
+        assert!(actions.is_empty());
+        assert!(drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            true,
+            true,
+            &mut injections,
+            &mut actions
+        ));
+        assert_eq!(actions, vec![WinKeyAction::WindowsKey]);
+        assert!(injections.is_empty(), "lone Win never reaches the OS");
+        assert!(!machine.is_holding_win());
+    }
+
+    #[test]
+    fn winkey_machine_intercepts_win_s_and_win_q_once() {
+        for search_key in [VK_S_CODE, VK_Q_CODE] {
+            let mut machine = WinKeyMachine::new();
+            let mut injections = Vec::new();
+            let mut actions = Vec::new();
+            drive(
+                &mut machine,
+                VK_LWIN_CODE,
+                false,
+                true,
+                &mut injections,
+                &mut actions,
+            );
+            assert!(drive(
+                &mut machine,
+                search_key,
+                false,
+                true,
+                &mut injections,
+                &mut actions,
+            ));
+            assert_eq!(actions, vec![WinKeyAction::SystemSearch]);
+            // Auto-repeat is swallowed without a second action.
+            assert!(drive(
+                &mut machine,
+                search_key,
+                false,
+                true,
+                &mut injections,
+                &mut actions,
+            ));
+            assert_eq!(actions, vec![WinKeyAction::SystemSearch]);
+            assert!(drive(
+                &mut machine,
+                search_key,
+                true,
+                true,
+                &mut injections,
+                &mut actions,
+            ));
+            assert!(drive(
+                &mut machine,
+                VK_LWIN_CODE,
+                true,
+                true,
+                &mut injections,
+                &mut actions,
+            ));
+            assert_eq!(actions, vec![WinKeyAction::SystemSearch]);
+            assert!(injections.is_empty(), "Win+S/Q leaves native search shut");
+            assert!(!machine.is_holding_win());
+        }
+    }
+
+    #[test]
+    fn winkey_machine_win_shift_s_stays_snipping() {
+        let mut machine = WinKeyMachine::new();
+        let mut injections = Vec::new();
+        let mut actions = Vec::new();
+        assert!(drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(!drive(
+            &mut machine,
+            VK_LSHIFT_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert_eq!(
+            injections,
+            vec![true],
+            "Win down is synthesized for the combo"
+        );
+        assert!(!drive(
+            &mut machine,
+            VK_S_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(!drive(
+            &mut machine,
+            VK_S_CODE,
+            true,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(!drive(
+            &mut machine,
+            VK_LSHIFT_CODE,
+            true,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            true,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(
+            actions.is_empty(),
+            "Win+Shift+S never opens Openotch search"
+        );
+        assert_eq!(
+            injections,
+            vec![true, false],
+            "the synthesized Win is released on Win-up"
+        );
+    }
+
+    #[test]
+    fn winkey_machine_win_e_passes_through_with_synthesized_modifier() {
+        const VK_E: u32 = 0x45;
+        let mut machine = WinKeyMachine::new();
+        let mut injections = Vec::new();
+        let mut actions = Vec::new();
+        drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        );
+        assert!(!drive(
+            &mut machine,
+            VK_E,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(!drive(
+            &mut machine,
+            VK_E,
+            true,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            true,
+            true,
+            &mut injections,
+            &mut actions,
+        ));
+        assert!(actions.is_empty());
+        assert_eq!(injections, vec![true, false]);
+    }
+
+    #[test]
+    fn winkey_machine_ignores_injected_events_and_releases_stuck_win() {
+        let mut machine = WinKeyMachine::new();
+        let mut injections = Vec::new();
+        let mut actions = Vec::new();
+        for up in [false, true] {
+            assert!(!apply_win_key_event(
+                &mut machine,
+                WinKeyInput {
+                    virtual_key: VK_LWIN_CODE,
+                    up,
+                    injected: true,
+                },
+                true,
+                &mut |down| injections.push(down),
+                &mut |action| actions.push(action),
+            ));
+        }
+        assert!(!machine.is_holding_win());
+        assert!(injections.is_empty() && actions.is_empty());
+
+        // Win down followed by a passed-through combo leaves a synthetic Win
+        // down; if the physical release is lost the next key releases it.
+        drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        );
+        drive(
+            &mut machine,
+            VK_S_CODE - 1,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        );
+        assert_eq!(injections, vec![true]);
+        let mut released = Vec::new();
+        assert!(!drive(
+            &mut machine,
+            VK_S_CODE,
+            false,
+            false,
+            &mut released,
+            &mut actions,
+        ));
+        assert_eq!(
+            released,
+            vec![false],
+            "a lost Win release injects the matching Win-up"
+        );
+        assert!(!machine.is_holding_win());
+        assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn winkey_machine_reset_releases_synthetic_win_on_stop() {
+        let mut machine = WinKeyMachine::new();
+        let mut injections = Vec::new();
+        let mut actions = Vec::new();
+        drive(
+            &mut machine,
+            VK_LWIN_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        );
+        drive(
+            &mut machine,
+            VK_LSHIFT_CODE,
+            false,
+            true,
+            &mut injections,
+            &mut actions,
+        );
+        assert_eq!(injections, vec![true]);
+        let effects = machine.reset();
+        assert_eq!(effects.inject_win, Some(false));
+        assert!(!effects.suppress);
+        assert_eq!(effects.action, None);
+        assert!(!machine.is_holding_win());
+        assert_eq!(machine.reset().inject_win, None, "reset is idempotent");
     }
 }

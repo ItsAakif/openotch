@@ -24,6 +24,7 @@ use openotch_ui::tokens;
 use super::BarState;
 use super::SearchAffordance;
 use super::State as Visibility;
+use super::dock_scale;
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::geometry::{
     DockMetrics, DockSlot, IslandFrame, IslandMetrics, Rect, dock_edge, dock_hit_test,
@@ -52,7 +53,9 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .key("island-root")
         .on_key_preview(super::input::key_preview)
         .on_hover_change(|s: &mut BarState, inside, tx| {
-            if hover_preview::bar_hover_change(s, inside) && !s.reduce_motion {
+            if hover_preview::bar_hover_change(s, inside, hover_preview::now_ms(tx.clock()))
+                && !s.reduce_motion
+            {
                 tx.animated();
             }
         });
@@ -61,7 +64,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     if slid {
         return root.child(edge_trigger(display));
     }
-    let island = state.tokens().islands();
+    let island = dock_scale::island_tokens_for(state);
     let plate = IslandPlate::of(state.theme);
     let strip = Strip::of(&island, plate);
     let frame = frame_with(state, &island);
@@ -69,9 +72,14 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     // app strip to paint, hit or hover, so no label, preview or drop feedback
     // may survive either. The bridge keeps the hover state across the gap.
     let middle_painted = frame.middle.width > 0.0;
+    let right_edge = if frame.right.width > 0.0 {
+        frame.right.right()
+    } else {
+        display.right()
+    };
     let bridge = el()
         .absolute(frame.left.x, frame.middle.y)
-        .w((frame.right.right() - frame.left.x).max(0.0))
+        .w((right_edge - frame.left.x).max(0.0))
         .h(island.middle_height)
         .key("island-hover-band")
         .hit();
@@ -95,15 +103,17 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             frame.middle,
         ));
     }
-    root = root.child(side_island(
-        state,
-        bar,
-        &island,
-        plate,
-        native_material,
-        frame.right,
-        Kind::Right,
-    ));
+    if frame.right.width > 0.0 {
+        root = root.child(side_island(
+            state,
+            bar,
+            &island,
+            plate,
+            native_material,
+            frame.right,
+            Kind::Right,
+        ));
+    }
     if middle_painted {
         if let Some(label) = magnify_label(state, bar, &island, &strip, frame.middle) {
             root = root.child(label);
@@ -113,7 +123,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         }
     }
     let panel_tokens = state.tokens().panel();
-    if let Some(host) = panel_host(state, &frame, plate, display) {
+    if let Some(host) = panel_host(state, &frame, display) {
         if let Some(panel) = super::panels::panel(state, bar, &host) {
             root = root.child(panel);
         }
@@ -133,6 +143,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         }
     }
     if middle_painted
+        && hover_preview::proxy_preview_allowed(state)
         && let Some((anchor_x, anchor_y)) = preview_anchor(state, &island, &strip, frame.middle)
         && let Some(preview) = preview(state, bar, &panel_tokens, anchor_x, anchor_y)
     {
@@ -241,7 +252,9 @@ pub(super) fn metrics(
         } else {
             desired.clamp(island.middle_min, island.middle_max)
         },
-        right_width: if narrow || !state.is_primary {
+        right_width: if !state.taskbar_tray {
+            0.0
+        } else if narrow || !state.is_primary {
             island.right_secondary_width
         } else {
             island.right_width
@@ -255,7 +268,7 @@ pub(super) fn metrics(
 
 /// The three laid-out island rectangles.
 pub(super) fn frame(state: &BarState) -> IslandFrame {
-    frame_with(state, &state.tokens().islands())
+    frame_with(state, &dock_scale::island_tokens_for(state))
 }
 
 /// The three laid-out island rectangles for an explicit island value.
@@ -379,7 +392,10 @@ impl Strip {
 
 /// The middle strip for the current state.
 pub(super) fn strip_of(state: &BarState) -> Strip {
-    Strip::of(&state.tokens().islands(), IslandPlate::of(state.theme))
+    Strip::of(
+        &dock_scale::island_tokens_for(state),
+        IslandPlate::of(state.theme),
+    )
 }
 
 /// How one Material nav slot draws its icon.
@@ -521,13 +537,15 @@ fn side_island(
     match (kind, painter) {
         (Kind::Left, IslandPlate::Glass) => {
             let anchor = rect;
-            body = body.px(island.pad).child(start_target(state, bar, anchor));
+            body = body
+                .px(island.pad)
+                .child(start_target(state, bar, island, anchor));
             match affordance {
                 SearchAffordance::Field => {
-                    body = body.child(search_target(state, bar, anchor));
+                    body = body.child(search_target(state, bar, island));
                 }
                 SearchAffordance::Icon => {
-                    body = body.child(search_icon_target(bar));
+                    body = body.child(search_icon_target(bar, island));
                 }
                 SearchAffordance::Hide => {}
             }
@@ -591,11 +609,11 @@ fn side_island(
 ///
 /// The logo is a bare mark on the plate at rest; a hover or press fill is the
 /// only chrome, so it never reads as a permanently pressed button.
-fn start_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
+fn start_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Start { .. });
-    el().size(tokens::BAR_ISLAND_TARGET, tokens::BAR_ISLAND_TARGET)
+    el().size(island.start_width, island.start_width)
         .key("island-start")
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .radius(island.slot_radius)
         .fill(if open { bar.hover } else { tokens::TRANSPARENT })
         .center()
         .hit()
@@ -618,16 +636,18 @@ fn start_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
 ///
 /// Submitting (or pressing) the field routes through `open_search_entry` with
 /// the typed seed; the typed engine decides Windows Search or HyperSearch.
-fn search_target(state: &BarState, bar: &BarTokens, _anchor: Rect) -> El {
+fn search_target(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
+    let field_width =
+        (island.left_width - island.pad * 2.0 - island.start_width - island.gap).max(0.0);
     row()
         .key("island-search")
-        .w(tokens::BAR_ISLAND_SEARCH_WIDTH)
-        .h(tokens::BAR_ISLAND_TILE)
-        .ml(tokens::BAR_ISLAND_GAP)
-        .radius(tokens::BAR_ISLAND_TILE / 2.0)
+        .w(field_width)
+        .h(island.slot)
+        .ml(island.gap)
+        .radius(island.slot / 2.0)
         .fill(bar.segment)
-        .px(tokens::BAR_ISLAND_PAD)
-        .gap(tokens::BAR_ISLAND_GAP)
+        .px(island.pad)
+        .gap(island.gap)
         .items_center()
         .on_press(|s: &mut BarState| {
             let seed = s.search_text.clone();
@@ -652,11 +672,11 @@ fn search_target(state: &BarState, bar: &BarTokens, _anchor: Rect) -> El {
 }
 
 /// The compact glass search target: one 40 pt tile routing an empty seed.
-fn search_icon_target(bar: &BarTokens) -> El {
-    el().size(tokens::BAR_ISLAND_TARGET, tokens::BAR_ISLAND_TARGET)
+fn search_icon_target(bar: &BarTokens, island: &IslandTokens) -> El {
+    el().size(island.start_width, island.start_width)
         .key("island-search")
-        .ml(tokens::BAR_ISLAND_GAP)
-        .radius(tokens::BAR_ISLAND_TILE_RADIUS)
+        .ml(island.gap)
+        .radius(island.slot_radius)
         .fill(tokens::TRANSPARENT)
         .center()
         .hit()
@@ -680,12 +700,7 @@ fn search_icon_target(bar: &BarTokens) -> El {
 /// search field's left edge for Spotlight; the right and middle plates anchor
 /// their own bodies. Start keeps zero inset so its measured left edge does not
 /// move while Spotlight lands on the real field.
-fn panel_host(
-    state: &BarState,
-    frame: &IslandFrame,
-    plate: IslandPlate,
-    display: Rect,
-) -> Option<PanelHost> {
+fn panel_host(state: &BarState, frame: &IslandFrame, display: Rect) -> Option<PanelHost> {
     let kind = state.flyout.kind()?;
     let anchor = match kind {
         FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => frame.right,
@@ -694,7 +709,7 @@ fn panel_host(
         FlyoutKind::Start | FlyoutKind::Spotlight | FlyoutKind::Clipboard => frame.left,
     };
     let inset_x = if kind == FlyoutKind::Spotlight {
-        search_field_left(anchor, plate) - anchor.x
+        search_field_left(anchor, &dock_scale::island_tokens_for(state)) - anchor.x
     } else {
         0.0
     };
@@ -721,19 +736,8 @@ fn panel_host(
 /// iOS places its field after the 40 pt Start target; Material after its 48 pt
 /// target on the 8 pt Start-to-field gap, so the Search panel lands on the real
 /// field in either theme.
-fn search_field_left(island: Rect, plate: IslandPlate) -> f32 {
-    let offset = match plate {
-        IslandPlate::Glass => {
-            tokens::BAR_ISLAND_PAD + tokens::BAR_ISLAND_TARGET + tokens::BAR_ISLAND_GAP
-        }
-        IslandPlate::Tonal => {
-            tokens::M3E_ISLAND_PAD + tokens::M3E_ICON_BUTTON + tokens::BAR_PANEL_GAP
-        }
-        IslandPlate::Sheet => {
-            tokens::HAZE_ISLAND_PAD + tokens::HAZE_ISLAND_SLOT + tokens::HAZE_ISLAND_GAP
-        }
-    };
-    island.x + offset
+fn search_field_left(island: Rect, tokens: &IslandTokens) -> f32 {
+    island.x + tokens.pad + tokens.start_width + tokens.gap
 }
 
 /// The display-local hover target rectangle for one visible island app slot.
@@ -749,7 +753,7 @@ pub fn preview_target_rect(
     index: usize,
     visible_len: usize,
 ) -> Option<Rect> {
-    let island = state.tokens().islands();
+    let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
     let capacity = app_capacity(&strip, &island, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
@@ -831,7 +835,7 @@ pub(super) fn middle_slot_center(
     index: usize,
     visible_len: usize,
 ) -> f32 {
-    let island = state.tokens().islands();
+    let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
     let capacity = app_capacity(&strip, &island, middle.width);
     let overflow = state.apps.ordered().len() > capacity;
@@ -1074,7 +1078,7 @@ fn app_capacity(strip: &Strip, island: &IslandTokens, width: f32) -> usize {
 
 /// The visible and overflow app indices for a middle plate of the given width.
 pub(crate) fn island_split(state: &BarState, width: f32) -> (Vec<usize>, Vec<usize>) {
-    let island = state.tokens().islands();
+    let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
     let capacity = app_capacity(&strip, &island, width);
     split_order(state.apps.ordered(), capacity)

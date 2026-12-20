@@ -28,7 +28,7 @@ fn has_text(rt: &Runtime<NotchState>, wanted: &str) -> bool {
 }
 
 #[test]
-fn every_theme_draws_the_same_ten_tab_slots() {
+fn every_theme_draws_the_same_eleven_tab_slots() {
     let keys = [
         "tab-media",
         "tab-timer",
@@ -38,7 +38,8 @@ fn every_theme_draws_the_same_ten_tab_slots() {
         "tab-clipboard",
         "tab-calculator",
         "tab-controls",
-        "tab-more",
+        "tab-system",
+        "tab-apps",
         "tab-calls",
     ];
     for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
@@ -66,6 +67,42 @@ fn every_theme_draws_the_same_ten_tab_slots() {
             rt.find("tab-headphones").is_none(),
             "{theme:?} has no headphones tab"
         );
+        assert!(
+            rt.find("tab-more").is_none(),
+            "{theme:?} has no More tab after its removal"
+        );
+        let divider = element(&rt, "rail-divider");
+        let gear = element(&rt, "open-settings");
+        let previous_right = keys
+            .iter()
+            .map(|key| {
+                let rect = element(&rt, key).rect;
+                rect[0] + rect[2]
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            previous_right <= divider.rect[0] + 0.1,
+            "{theme:?} tabs end at {previous_right}, before divider {}",
+            divider.rect[0]
+        );
+        assert!(
+            divider.rect[0] + divider.rect[2] <= gear.rect[0] + 0.1,
+            "{theme:?} divider {:?} stays before gear {:?}",
+            divider.rect,
+            gear.rect
+        );
+        for pair in keys.windows(2) {
+            let left = element(&rt, pair[0]).rect;
+            let right = element(&rt, pair[1]).rect;
+            assert!(
+                left[0] + left[2] <= right[0] + 0.1,
+                "{theme:?} {} {:?} must not overlap {} {:?}",
+                pair[0],
+                left,
+                pair[1],
+                right
+            );
+        }
         let rail = rt
             .elements()
             .into_iter()
@@ -99,11 +136,21 @@ fn ios_rail_keeps_the_measured_target_and_centres_the_group() {
         .into_iter()
         .find(|element| element.role == "tablist")
         .expect("the rail lays out");
+    let reserved = tokens::PANEL_PADDING
+        + tokens::RAIL_DIVIDER_WIDTH
+        + tokens::IOS_TAB_GAP
+        + tokens::IOS_TAB_BUTTON_WIDTH;
+    let free = rail.rect[2] - reserved;
     let left_gap = first.rect[0] - rail.rect[0];
-    let right_gap = rail.rect[0] + rail.rect[2] - (last.rect[0] + last.rect[2]);
+    let right_gap = rail.rect[0] + free - (last.rect[0] + last.rect[2]);
     assert!(
-        (left_gap - right_gap).abs() < 1.0,
-        "the tab group is centred: left {left_gap}, right {right_gap}"
+        left_gap >= 0.0 && (left_gap - right_gap).abs() < 1.0,
+        "the tab group is centred before the reserved gear: left {left_gap}, right {right_gap}"
+    );
+    let divider = element(&rt, "rail-divider");
+    assert!(
+        last.rect[0] + last.rect[2] <= divider.rect[0] + 0.1,
+        "the last tab must not overlap the rail divider"
     );
 
     // The gear is right-aligned to the same gutter as the panel padding.
@@ -142,7 +189,8 @@ fn material_haze_and_nothing_label_every_tab() {
             ("tab-clipboard", "Clip"),
             ("tab-calculator", "Calc"),
             ("tab-controls", "Sliders"),
-            ("tab-more", "More"),
+            ("tab-system", "System"),
+            ("tab-apps", "Apps"),
             ("tab-calls", "Calls"),
         ] {
             let tab = element(&rt, key);
@@ -303,11 +351,15 @@ fn ios_links_tab_shows_the_add_tile_and_footer() {
     for index in 0..3 {
         let card = element(&rt, &format!("link-card-{index}"));
         assert!(
-            card.rect[1] + card.rect[3] <= add.rect[1] + 0.6,
-            "card {index} must sit above the add tile, got {:?}",
+            card.rect[1] >= add.rect[1] + add.rect[3] - 0.6,
+            "card {index} must sit below the add tile, got {:?}",
             card.rect
         );
     }
+    assert!(
+        rt.find("links-panel-scroll-down").is_some(),
+        "three saved links overflow the two visible rows and reveal the chevrons"
+    );
 }
 
 #[test]
@@ -531,24 +583,64 @@ fn ios_collapsed_bar_hides_the_pill_without_a_battery() {
 }
 
 #[test]
-fn material_collapsed_bar_is_the_plain_clock() {
-    let rt = render(NotchState {
-        shape: crate::notch::Shape::Notch,
-        visibility: Visibility::Collapsed,
-        theme: Theme::Material,
-        battery_percent: Some(100),
-        battery_charging: Some(true),
-        ..Default::default()
-    });
-    assert_eq!(
-        element(&rt, "clock").text.as_deref(),
-        Some("9:41"),
-        "the Material bar keeps the plain clock"
-    );
-    assert!(
-        rt.find("battery").is_none(),
-        "the Material bar has no battery pill"
-    );
+fn material_haze_and_nothing_collapsed_bars_show_the_battery_and_charging() {
+    for (theme, clock) in [
+        (Theme::Material, "9:41"),
+        (Theme::Haze, "9:41"),
+        (Theme::Nthing, "9:41"),
+    ] {
+        let rt = render(NotchState {
+            shape: Shape::Notch,
+            visibility: Visibility::Collapsed,
+            theme,
+            battery_percent: Some(80),
+            battery_charging: Some(true),
+            ..Default::default()
+        });
+        assert_eq!(
+            element(&rt, "clock").text.as_deref(),
+            Some(clock),
+            "{theme:?} keeps its clock"
+        );
+        assert_eq!(
+            element(&rt, "battery").text.as_deref(),
+            Some("80%"),
+            "{theme:?} shows the battery percentage"
+        );
+        let battery_icon = element(&rt, "battery-icon");
+        assert_eq!(
+            battery_icon.text_style, None,
+            "the battery glyph is an icon, not text"
+        );
+        assert!(
+            (battery_icon.rect[2] - tokens::IOS_BATTERY_GLYPH).abs() < 0.5,
+            "{theme:?} battery glyph uses the 18 pt collapsed size, got {:?}",
+            battery_icon.rect
+        );
+    }
+}
+
+#[test]
+fn material_haze_and_nothing_collapsed_bars_fall_back_to_the_clock_without_battery() {
+    for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+        let rt = render(NotchState {
+            shape: Shape::Notch,
+            visibility: Visibility::Collapsed,
+            theme,
+            battery_percent: None,
+            battery_charging: None,
+            ..Default::default()
+        });
+        assert_eq!(
+            element(&rt, "clock").text.as_deref(),
+            Some("9:41"),
+            "{theme:?} keeps the clock"
+        );
+        assert!(
+            rt.find("battery-group").is_none() && rt.find("battery-icon").is_none(),
+            "{theme:?} hides the battery group without a battery"
+        );
+    }
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //! the local mic test and the honest missing-port rows.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
+use openotch_ui::rune::{Align, El, Key, ScrollSpec, col, el, icon, row, text, text_input};
 use openotch_ui::{components, icons_haze, tokens};
 
 use openotch_platform::clipboard::ClipboardWrite;
@@ -163,6 +163,8 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
     };
     let palette = state.palette();
+    let id = entry.id();
+    let dragging = state.clipboard_dragging == Some(id);
     row()
         .key(format!("clipboard-row-{index}"))
         .w_full()
@@ -170,7 +172,11 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::CARD_GAP)
         .radius(tokens::CONTROL_RADIUS)
-        .fill(palette.hover)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
         .hover(tokens::HAZE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -181,6 +187,11 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
             if let Some(tx) = &s.clipboard_copy_tx {
                 let _ = tx.send(write.clone());
             }
+        })
+        .drag_out(move |s: &NotchState| super::clipboard::drag_item(s, id))
+        .on_drag_start(move |s: &mut NotchState, _tx| super::clipboard::drag_started(s, id))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| {
+            super::clipboard::drag_ended(s, id);
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
@@ -296,83 +307,129 @@ fn inline_empty(
         )
 }
 
-/// The Quick links tab: three 1 x 2 cards and the add tile, or the inline
-/// editor when it is open.
+/// The Quick links tab: every saved page in a scrollable list, or the inline
+/// address editor.
 fn links(state: &NotchState) -> El {
     if state.links.editing {
         return link_editor(state);
     }
+    let palette = state.palette();
     if state.links.links.is_empty() {
-        let palette = state.palette();
-        return bento(state, "links-add", 4, 2)
-            .center()
-            .role("button")
-            .label_static("Add a site")
-            .focusable(true)
-            .hover(tokens::HAZE_HOVER)
-            .hover_motion(motion::SNAPPY, motion::SNAPPY)
-            .press_motion(motion::SNAPPY, motion::SNAPPY)
-            .press_scale(tokens::PRESS_SCALE)
-            .on_press_tx(|s: &mut NotchState, tx| {
+        return bento(state, "haze-links-empty", 4, 2).center().child(
+            col()
+                .items_center()
+                .justify_center()
+                .gap(tokens::CARD_GAP)
+                .child(
+                    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                        .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                        .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA))
+                        .center()
+                        .child(
+                            icon(&icons_haze::PLUS, tokens::EMPTY_PLATE_GLYPH)
+                                .color(palette.accent),
+                        ),
+                )
+                .child(
+                    text("No saved pages")
+                        .font(tokens::HAZE_TILE_TITLE_TEXT)
+                        .color(palette.outline),
+                )
+                .child(
+                    text("Add a site to keep it close")
+                        .font(tokens::HAZE_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                )
+                .child(
+                    text_chip(state, "links-add", "Add a site", false).on_press_tx(
+                        |s: &mut NotchState, tx| {
+                            s.links.begin();
+                            tx.focus_when_shown("links-input", true);
+                        },
+                    ),
+                ),
+        );
+    }
+    let header = row()
+        .w_full()
+        .h(tokens::HAZE_CHIP_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(
+            text(format!("{} SAVED", state.links.links.len()))
+                .font(tokens::HAZE_CAPTION_TEXT)
+                .color(palette.outline_faint),
+        )
+        .child(text_chip(state, "links-add", "ADD", false).on_press_tx(
+            |s: &mut NotchState, tx| {
                 s.links.begin();
                 tx.focus_when_shown("links-input", true);
-            })
-            .child(
-                col()
-                    .items_center()
-                    .justify_center()
-                    .gap(tokens::CARD_GAP)
-                    .child(
-                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                            .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA))
-                            .center()
-                            .child(
-                                icon(&icons_haze::PLUS, tokens::EMPTY_PLATE_GLYPH)
-                                    .color(palette.accent),
-                            ),
-                    )
-                    .child(
-                        text("No saved pages")
-                            .font(tokens::HAZE_TILE_TITLE_TEXT)
-                            .color(palette.outline),
-                    )
-                    .child(
-                        text("Add a site to keep it close")
-                            .font(tokens::HAZE_CAPTION_TEXT)
-                            .color(palette.outline_secondary),
-                    ),
-            );
+            },
+        ));
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::TAB_DOT_GAP)
+        .scroll(ScrollSpec::default());
+    for (index, link) in state.links.links.iter().enumerate() {
+        list = list.child(link_row(state, index, link));
     }
-    let mut cards = row().w_full().h_full().gap(tokens::HAZE_GAP);
-    for (index, link) in state.links.links.iter().take(3).enumerate() {
-        cards = cards.child(link_card(state, index, link));
-    }
-    cards.child(link_add_tile(state))
-}
-
-/// One 1 x 2 saved-page card.
-fn link_card(state: &NotchState, index: usize, link: &crate::panel::links::QuickLink) -> El {
-    let palette = state.palette();
-    let tint = link_tint(index);
-    bento(state, format!("link-card-{index}"), 1, 2)
+    bento(state, "haze-links", 4, 2)
         .padding(tokens::HAZE_TILE_PADDING)
         .child(
             col()
                 .w_full()
                 .h_full()
-                .gap(tokens::CARD_GAP)
+                .gap(tokens::TAB_DOT_GAP)
+                .child(header)
+                .child(list),
+        )
+}
+
+/// One compact saved-page row: mark, title and address, then Remove.
+///
+/// Pressing the row opens the validated address in the system browser.
+fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickLink) -> El {
+    let palette = state.palette();
+    let tint = link_tint(index);
+    row()
+        .key(format!("link-card-{index}"))
+        .w_full()
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(palette.hover)
+        .hover(tokens::HAZE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .label(format!("Open {}", link.title))
+        .focusable(true)
+        .on_press_tx(move |s: &mut NotchState, tx| {
+            if let Some(link) = s.links.links.get(index) {
+                // Saved addresses are validated http/https; a rejection opens nothing.
+                let _ = tx.open_url(&link.url);
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            el().size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
+                .radius(tokens::CONTROL_RADIUS)
+                .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+                .center()
                 .child(
-                    el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
-                        .radius(tokens::CONTROL_RADIUS)
-                        .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
-                        .center()
-                        .child(
-                            text(link.mark.clone())
-                                .font(tokens::HAZE_TILE_TITLE_TEXT)
-                                .color(tint),
-                        ),
-                )
+                    text(link.mark.clone())
+                        .font(tokens::HAZE_CAPTION_TEXT)
+                        .color(tint),
+                ),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
                 .child(
                     text(link.title.clone())
                         .key(format!("link-title-{index}"))
@@ -383,39 +440,33 @@ fn link_card(state: &NotchState, index: usize, link: &crate::panel::links::Quick
                 .child(
                     text(link.url.clone())
                         .key(format!("link-url-{index}"))
-                        .font(tokens::HAZE_CAPTION_TEXT)
+                        .font(tokens::HAZE_TILE_CAPTION_TEXT)
                         .color(palette.outline_secondary)
                         .truncate(),
                 ),
         )
-}
-
-/// The 1 x 2 add tile at the end of a populated link row.
-fn link_add_tile(state: &NotchState) -> El {
-    let palette = state.palette();
-    bento(state, "links-add", 1, 2)
-        .center()
-        .role("button")
-        .label_static("Add a site")
-        .focusable(true)
-        .hover(tokens::HAZE_HOVER)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .on_press_tx(|s: &mut NotchState, tx| {
-            s.links.begin();
-            tx.focus_when_shown("links-input", true);
-        })
         .child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::TAB_DOT_GAP)
-                .child(icon(&icons_haze::PLUS, tokens::HAZE_TILE_GLYPH).color(palette.outline))
+            el().key(format!("link-remove-{index}"))
+                .h(tokens::HAZE_CHIP_HEIGHT)
+                .px(tokens::CONTROL_PADDING)
+                .radius(tokens::CONTROL_RADIUS)
+                .fill(palette.hover)
+                .hover(tokens::HAZE_HOVER)
+                .hover_motion(motion::SNAPPY, motion::SNAPPY)
+                .center()
+                .role("button")
+                .label_static("Remove link")
+                .focusable(true)
+                .on_press(move |s: &mut NotchState| {
+                    // A stale index removes nothing; the visible list is the result.
+                    let _ = s.remove_link(index);
+                })
+                .press_motion(motion::SNAPPY, motion::SNAPPY)
+                .press_scale(tokens::PRESS_SCALE)
                 .child(
-                    text("Add")
+                    text("REMOVE")
                         .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline),
+                        .color(palette.outline_secondary),
                 ),
         )
 }
@@ -441,6 +492,7 @@ fn link_editor(state: &NotchState) -> El {
                         .key("links-input")
                         .w_full()
                         .h(tokens::CONTROL_HEIGHT)
+                        .align_y(Align::Center)
                         .radius(tokens::CONTROL_RADIUS)
                         .fill(palette.hover)
                         .px(tokens::CONTROL_PADDING)
@@ -478,7 +530,6 @@ fn link_editor(state: &NotchState) -> El {
                 ),
         )
 }
-
 /// The three mark tints keep neighbouring cards distinct with existing accents.
 fn link_tint(index: usize) -> openotch_ui::rune::Color {
     match index % 3 {
@@ -585,59 +636,220 @@ fn notification_row(
         )
 }
 
-/// The Shelf tab: the honest drop zone and the disabled phone handoff.
+/// The Shelf tab: real dropped files in a scrollable list, or the drop zone,
+/// with the visibly disabled phone handoff and its honest reason.
 fn shelf(state: &NotchState) -> El {
     let palette = state.palette();
-    bento(state, "haze-shelf", 4, 2).center().child(
+    if state.shelf_files.is_empty() {
+        let mut zone = bento(state, "shelf-drop", 4, 2);
+        if state.shelf_hover {
+            zone = zone.child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
+            );
+        }
+        let zone = zone.center().child(
+            col()
+                .items_center()
+                .justify_center()
+                .gap(tokens::TAB_DOT_GAP)
+                .child(
+                    el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+                        .radius(tokens::ICON_CHIP_SIZE / 2.0)
+                        .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
+                        .center()
+                        .child(
+                            icon(&icons_haze::FOLDER, tokens::ICON_CHIP_GLYPH)
+                                .color(tokens::ACCENT_BLUE),
+                        ),
+                )
+                .child(
+                    text("Drop files here")
+                        .font(tokens::HAZE_TILE_TITLE_TEXT)
+                        .color(palette.outline),
+                )
+                .child(
+                    text("They wait here until you need them")
+                        .font(tokens::HAZE_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                )
+                .child(
+                    row()
+                        .h(tokens::HAZE_CHIP_HEIGHT)
+                        .px(tokens::CONTROL_PADDING)
+                        .gap(tokens::TAB_DOT_GAP)
+                        .radius(tokens::CONTROL_RADIUS)
+                        .fill(palette.hover)
+                        .items_center()
+                        .role("button")
+                        .label_static("Send to phone (unavailable)")
+                        .focusable(false)
+                        .disabled(true)
+                        .child(
+                            icon(&icons_haze::PHONE, tokens::HAZE_NAV_GLYPH)
+                                .color(palette.outline_faint),
+                        )
+                        .child(
+                            text("Send to phone")
+                                .font(tokens::HAZE_CAPTION_TEXT)
+                                .color(palette.outline_faint),
+                        )
+                        .child(
+                            text("unavailable")
+                                .font(tokens::HAZE_CAPTION_TEXT)
+                                .color(palette.outline_faint),
+                        ),
+                ),
+        );
+        return super::shelf::drop_target(zone);
+    }
+    let header = row()
+        .w_full()
+        .h(tokens::HAZE_CHIP_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(
+            text(format!("{} FILES", state.shelf_files.len()))
+                .font(tokens::HAZE_CAPTION_TEXT)
+                .color(palette.outline_faint),
+        )
+        .child(
+            text("Send to phone unavailable")
+                .font(tokens::HAZE_CAPTION_TEXT)
+                .color(palette.outline_faint),
+        );
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(tokens::TAB_DOT_GAP)
+        .scroll(ScrollSpec::default());
+    for index in 0..state.shelf_files.len() {
+        list = list.child(shelf_row(state, index));
+    }
+    let mut zone = bento(state, "shelf-drop-list", 4, 2);
+    if state.shelf_hover {
+        zone = zone.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
+        );
+    }
+    let zone = zone.padding(tokens::HAZE_TILE_PADDING).child(
         col()
-            .items_center()
-            .justify_center()
+            .w_full()
+            .h_full()
             .gap(tokens::TAB_DOT_GAP)
-            .child(
-                el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
-                    .radius(tokens::ICON_CHIP_SIZE / 2.0)
-                    .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
-                    .center()
-                    .child(
-                        icon(&icons_haze::FOLDER, tokens::ICON_CHIP_GLYPH)
-                            .color(tokens::ACCENT_BLUE),
-                    ),
-            )
-            .child(
-                text("Drop files here")
-                    .font(tokens::HAZE_TILE_TITLE_TEXT)
-                    .color(palette.outline),
-            )
-            .child(
-                text("They wait here until you need them")
-                    .font(tokens::HAZE_CAPTION_TEXT)
-                    .color(palette.outline_secondary),
-            )
-            .child(
-                row()
-                    .h(tokens::HAZE_CHIP_HEIGHT)
-                    .px(tokens::CONTROL_PADDING)
-                    .gap(tokens::TAB_DOT_GAP)
-                    .radius(tokens::CONTROL_RADIUS)
-                    .fill(palette.hover)
-                    .items_center()
-                    .role("button")
-                    .label_static("Send to phone (unavailable)")
-                    .focusable(false)
-                    .disabled(true)
-                    .child(
-                        icon(&icons_haze::PHONE, tokens::HAZE_NAV_GLYPH)
-                            .color(palette.outline_faint),
-                    )
-                    .child(
-                        text("Send to phone")
-                            .font(tokens::HAZE_CAPTION_TEXT)
-                            .color(palette.outline_faint),
-                    ),
-            ),
-    )
+            .child(header)
+            .child(list),
+    );
+    super::shelf::drop_target(zone)
 }
 
+/// One compact Shelf file row: glyph, name and size, Reveal and Remove.
+fn shelf_row(state: &NotchState, index: usize) -> El {
+    let palette = state.palette();
+    let Some(path) = state.shelf_files.get(index) else {
+        return el();
+    };
+    let name = super::shelf::display_name(path);
+    let size = state
+        .shelf_sizes
+        .get(index)
+        .copied()
+        .map_or_else(|| String::from("File"), super::shelf::format_file_size);
+    row()
+        .key(format!("shelf-file-{index}"))
+        .w_full()
+        .min_h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(palette.hover)
+        .hover(tokens::HAZE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .label(format!("Open {name}"))
+        .focusable(true)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            super::shelf::open_file(state, index, tx);
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(icon(&icons_haze::FILES, tokens::HAZE_TILE_GLYPH).color(palette.outline_secondary))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(name)
+                        .key(format!("shelf-name-{index}"))
+                        .font(tokens::HAZE_TILE_TITLE_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(size)
+                        .key(format!("shelf-size-{index}"))
+                        .font(tokens::HAZE_TILE_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                ),
+        )
+        .child(shelf_action(
+            state,
+            "shelf-reveal",
+            index,
+            "REVEAL",
+            "Reveal in Explorer",
+            true,
+        ))
+        .child(shelf_action(
+            state,
+            "shelf-remove",
+            index,
+            "REMOVE",
+            "Remove from Shelf",
+            false,
+        ))
+}
+
+/// One compact Shelf action chip; \`reveal\` selects the Explorer reveal path.
+fn shelf_action(
+    state: &NotchState,
+    key: &'static str,
+    index: usize,
+    label: &'static str,
+    accessible: &'static str,
+    reveal: bool,
+) -> El {
+    let palette = state.palette();
+    el().key(format!("{key}-{index}"))
+        .h(tokens::HAZE_CHIP_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(palette.hover)
+        .hover(tokens::HAZE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(accessible)
+        .focusable(true)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            if reveal {
+                super::shelf::reveal_file(state, index, tx);
+            } else {
+                // A stale index removes nothing; the visible list is the result.
+                let _ = state.remove_shelf_file(index);
+            }
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            text(label)
+                .font(tokens::HAZE_CAPTION_TEXT)
+                .color(palette.outline_secondary),
+        )
+}
 /// The Calls tab: the local mic test and the two device rows.
 fn calls(state: &NotchState) -> El {
     row()

@@ -641,7 +641,9 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
     state.search_affordance = SearchAffordance::Field;
     state.islands = true;
     state.edge_inset = tokens::BAR_ISLAND_MARGIN;
-    state.taskbar_tray = false;
+    // Island scenes keep the measured tray fixture visible; the hidden-tray
+    // layout is covered by geometry/unit tests.
+    state.taskbar_tray = true;
     let frame = super::islands::frame(state);
     match kind {
         IslandsScene::Rest => {}
@@ -1468,7 +1470,10 @@ mod tests {
             assert!(state.islands, "Haze island scenes force the islands on");
             assert_eq!(state.edge_inset, tokens::BAR_ISLAND_MARGIN);
             assert_eq!(state.accent, tokens::HAZE_ACCENT);
-            assert!(!state.taskbar_tray);
+            assert!(
+                state.taskbar_tray,
+                "island scenes keep the tray fixture visible"
+            );
             let frame = super::super::islands::frame(&state);
             assert_eq!(frame.left.height, 48.0);
             assert_eq!(frame.middle.height, 48.0);

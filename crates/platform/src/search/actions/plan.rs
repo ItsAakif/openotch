@@ -224,7 +224,7 @@ fn plan_uninstall(
     backend: &dyn ActionBackend,
     mode: UninstallMode,
 ) -> Result<PlannedAction, ActionResult> {
-    let ActionTarget::App { id, launcher, .. } = target else {
+    let ActionTarget::App { id, name, launcher } = target else {
         return Err(unavailable(
             "Only registered applications can be uninstalled",
         ));
@@ -232,30 +232,37 @@ fn plan_uninstall(
     if mode == UninstallMode::WindowsSettings {
         return Ok(settings_fallback());
     }
-    let candidate = match launcher {
+    let (candidate, shortcut_name) = match launcher {
         CatalogLauncher::Aumid(aumid) => {
             return Ok(plan_packaged_uninstall(id, aumid, backend));
         }
-        CatalogLauncher::Exe(path) => match validate_candidate_path(path) {
-            Ok(path) => path,
-            Err(_) => return Ok(settings_fallback()),
-        },
+        CatalogLauncher::Exe(path) => (
+            validate_candidate_path(path)
+                .ok()
+                .map(|path| path.to_string_lossy().to_lowercase()),
+            None,
+        ),
         CatalogLauncher::Shortcut(path) => {
-            let Ok(shortcut) = validate_candidate_path(path) else {
-                return Ok(settings_fallback());
-            };
-            let Some(resolved) = backend.resolve_shortcut_target(&shortcut) else {
-                return Ok(settings_fallback());
-            };
-            match validate_candidate_path(&resolved) {
-                Ok(path) => path,
-                Err(_) => return Ok(settings_fallback()),
-            }
+            let shortcut_name = Path::new(path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_owned);
+            let candidate = validate_candidate_path(path)
+                .ok()
+                .and_then(|shortcut| backend.resolve_shortcut_target(&shortcut))
+                .and_then(|resolved| validate_candidate_path(&resolved).ok())
+                .map(|path| path.to_string_lossy().to_lowercase());
+            (candidate, shortcut_name)
         }
     };
-    let candidate_lower = candidate.to_string_lossy().to_lowercase();
     let entries = backend.uninstall_entries();
-    match match_uninstall_entries(&entries, &candidate_lower, backend) {
+    let matcher = UninstallMatcher {
+        name: name.trim(),
+        shortcut_name: shortcut_name.as_deref(),
+        candidate: candidate.as_deref(),
+        backend,
+    };
+    match match_uninstall_entries(&entries, &matcher) {
         Ok(plan) => Ok(PlannedAction::Uninstall(plan)),
         Err(_) => Ok(settings_fallback()),
     }
@@ -555,18 +562,34 @@ fn percent_encode_query(value: &str) -> String {
     out
 }
 
-/// Match one normalized candidate path against fixture or registry entries.
+/// Match context for one uninstall target.
+struct UninstallMatcher<'a> {
+    /// Catalog display name of the app target.
+    name: &'a str,
+    /// Shortcut file stem (without `.lnk`) when the target is a shortcut.
+    shortcut_name: Option<&'a str>,
+    /// Normalized lower-case resolved executable path, when resolvable.
+    candidate: Option<&'a str>,
+    /// Backend used for the bounded registry and shortcut reads.
+    backend: &'a dyn ActionBackend,
+}
+
+/// Match one app target against fixture or registry entries.
 ///
-/// Hidden, update, system and parent entries are skipped. Ambiguity, a missing
-/// command, an invalid GUID or an uninstalled MSI product is an error the
-/// caller turns into an Apps settings fallback.
+/// Path-based matches (install location, display icon, uninstaller directory
+/// or normalized shortcut/exe path) win over a case-insensitive exact app name
+/// or shortcut-name match, so an unrelated entry that happens to share a name
+/// never makes a real path match ambiguous. Hidden, update, system and parent
+/// entries are skipped. Ambiguity, a missing command, an invalid GUID or an
+/// uninstalled MSI product is an error the caller turns into an Apps settings
+/// fallback.
 fn match_uninstall_entries(
     entries: &[UninstallEntry],
-    candidate_lower: &str,
-    backend: &dyn ActionBackend,
+    matcher: &UninstallMatcher<'_>,
 ) -> Result<UninstallPlan, String> {
     let mut seen = BTreeSet::new();
-    let mut matched: Option<&UninstallEntry> = None;
+    let mut path_matches: Vec<&UninstallEntry> = Vec::new();
+    let mut name_matches: Vec<&UninstallEntry> = Vec::new();
     for entry in entries {
         if entry_is_hidden(entry) {
             continue;
@@ -582,22 +605,40 @@ fn match_uninstall_entries(
         if !seen.insert(identity) {
             continue;
         }
-        if !uninstall_entry_matches(entry, candidate_lower) {
-            continue;
+        if uninstall_entry_matches_path(entry, matcher) {
+            path_matches.push(entry);
+        } else if uninstall_entry_matches_name(entry, matcher) {
+            name_matches.push(entry);
         }
-        if matched.is_some() {
+    }
+    let entry = match (path_matches.as_slice(), name_matches.as_slice()) {
+        ([entry], _) => *entry,
+        ([], [entry]) => *entry,
+        ([], []) => {
+            return Err(String::from(
+                "No registered uninstall entry matches this app",
+            ));
+        }
+        _ => {
             return Err(String::from(
                 "More than one registered uninstall entry matches this app",
             ));
         }
-        matched = Some(entry);
-    }
-    let Some(entry) = matched else {
-        return Err(String::from(
-            "No registered uninstall entry matches this app",
-        ));
     };
-    if entry.windows_installer {
+    resolve_uninstall_entry(entry, matcher.backend)
+}
+
+/// Plan the matched entry: MSI removal when flagged or invoking msiexec,
+/// otherwise the parsed direct uninstaller command.
+fn resolve_uninstall_entry(
+    entry: &UninstallEntry,
+    backend: &dyn ActionBackend,
+) -> Result<UninstallPlan, String> {
+    let msi_command = entry
+        .uninstall_string
+        .as_deref()
+        .is_some_and(command_is_msiexec);
+    if entry.windows_installer || msi_command {
         let Some(product_code) = extract_product_code(entry) else {
             return Err(String::from("The MSI product code is invalid"));
         };
@@ -612,7 +653,7 @@ fn match_uninstall_entries(
     let Some(raw_command) = entry.uninstall_string.as_deref() else {
         return Err(String::from("The matched uninstall entry has no command"));
     };
-    let Some((program, arguments)) = parse_uninstall_command(raw_command) else {
+    let Some((program, arguments)) = parse_uninstall_command(raw_command, backend) else {
         return Err(String::from(
             "The matched uninstall entry has no safe uninstall executable",
         ));
@@ -686,38 +727,74 @@ pub(super) fn msi_uninstall_arguments(product_code: &str) -> String {
     format!("/x {product_code}")
 }
 
-/// Whether one registry entry matches a candidate executable path.
-fn uninstall_entry_matches(entry: &UninstallEntry, candidate_lower: &str) -> bool {
+/// Whether one registry entry matches the target by exact app or shortcut name.
+fn uninstall_entry_matches_name(entry: &UninstallEntry, matcher: &UninstallMatcher<'_>) -> bool {
+    let display = entry.display_name.trim();
+    if display.is_empty() {
+        return false;
+    }
+    (!matcher.name.is_empty() && display.eq_ignore_ascii_case(matcher.name))
+        || matcher.shortcut_name.is_some_and(|shortcut| {
+            !shortcut.trim().is_empty() && display.eq_ignore_ascii_case(shortcut.trim())
+        })
+}
+
+/// Whether one registry entry matches a candidate path by directory or file.
+fn uninstall_entry_matches_path(entry: &UninstallEntry, matcher: &UninstallMatcher<'_>) -> bool {
+    let Some(candidate) = matcher.candidate else {
+        return false;
+    };
+    let candidate_dir = parent_directory(candidate);
     if let Some(location) = entry
         .install_location
         .as_deref()
         .and_then(install_location_prefix)
-        && path_is_inside(candidate_lower, &location)
     {
-        return true;
+        if path_is_inside(candidate, &location) {
+            return true;
+        }
+        if candidate_dir.is_some_and(|dir| directories_related(dir, &location)) {
+            return true;
+        }
     }
-    if let Some(icon_path) = entry.display_icon.as_deref().and_then(registry_icon_path)
-        && icon_path == candidate_lower
-    {
-        return true;
+    if let Some(icon_path) = entry.display_icon.as_deref().and_then(registry_icon_path) {
+        if icon_path == candidate {
+            return true;
+        }
+        if let (Some(dir), Some(icon_dir)) = (candidate_dir, parent_directory(&icon_path))
+            && directories_related(dir, icon_dir)
+        {
+            return true;
+        }
     }
     if let Some((program, _)) = entry
         .uninstall_string
         .as_deref()
-        .and_then(parse_uninstall_command)
-        && program.to_string_lossy().to_lowercase() == candidate_lower
+        .and_then(|raw| parse_uninstall_command(raw, matcher.backend))
     {
-        return true;
+        let program_lower = program.to_string_lossy().to_lowercase();
+        if program_lower == candidate {
+            return true;
+        }
+        if let (Some(dir), Some(program_dir)) = (candidate_dir, parent_directory(&program_lower))
+            && directories_related(dir, program_dir)
+        {
+            return true;
+        }
     }
     false
 }
 
-/// Normalize a registry install location when it is a narrow directory prefix.
-fn install_location_prefix(raw: &str) -> Option<String> {
-    let trimmed = raw.trim().trim_matches('"');
-    let path = normalize_path(trimmed).ok()?;
-    let text = path.to_string_lossy().to_lowercase();
-    let depth = if text.as_bytes().starts_with(b"\\\\") {
+/// Lowercased parent directory of a normalized lower-case absolute path.
+fn parent_directory(path_lower: &str) -> Option<&str> {
+    let index = path_lower.rfind('\\')?;
+    let directory = path_lower.get(..index)?;
+    (directory.len() > 3).then_some(directory)
+}
+
+/// Number of directory components below the drive or UNC share root.
+fn path_depth(text: &str) -> usize {
+    if text.as_bytes().starts_with(b"\\\\") {
         text.trim_start_matches('\\')
             .split('\\')
             .filter(|part| !part.is_empty())
@@ -729,8 +806,37 @@ fn install_location_prefix(raw: &str) -> Option<String> {
             .split('\\')
             .filter(|part| !part.is_empty())
             .count()
+    }
+}
+
+/// Normalize a directory path when it is at least `min_depth` deep.
+fn guarded_directory(raw: &str, min_depth: usize) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    let path = normalize_path(trimmed).ok()?;
+    let text = path.to_string_lossy().to_lowercase();
+    (path_depth(&text) >= min_depth).then_some(text)
+}
+
+/// Whether two directories are the same or one lies inside the other.
+fn directories_related(candidate_dir: &str, entry_dir: &str) -> bool {
+    let Some(candidate_dir) = guarded_directory(candidate_dir, 1) else {
+        return false;
     };
-    (depth >= MIN_INSTALL_LOCATION_DEPTH).then_some(text)
+    let Some(entry_dir) = guarded_directory(entry_dir, 1) else {
+        return false;
+    };
+    if candidate_dir == entry_dir {
+        return true;
+    }
+    (path_depth(&candidate_dir) >= MIN_INSTALL_LOCATION_DEPTH
+        && path_is_inside(&candidate_dir, &entry_dir))
+        || (path_depth(&entry_dir) >= MIN_INSTALL_LOCATION_DEPTH
+            && path_is_inside(&entry_dir, &candidate_dir))
+}
+
+/// Normalize a registry install location when it is a narrow directory prefix.
+fn install_location_prefix(raw: &str) -> Option<String> {
+    guarded_directory(raw, MIN_INSTALL_LOCATION_DEPTH)
 }
 
 /// Whether `candidate` lies strictly below `location` on a component boundary.
@@ -764,8 +870,33 @@ fn registry_icon_path(raw: &str) -> Option<String> {
     Some(path.to_string_lossy().to_lowercase())
 }
 
+/// First executable-like token of a command line, unquoted when quoted.
+fn command_program_token(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        return rest.get(..end);
+    }
+    trimmed.split_whitespace().next()
+}
+
+/// Whether one uninstall command invokes the system Windows Installer.
+fn command_is_msiexec(raw: &str) -> bool {
+    let Some(token) = command_program_token(raw) else {
+        return false;
+    };
+    let lower = token.to_ascii_lowercase();
+    let file = lower.rsplit(['\\', '/']).next().unwrap_or(&lower);
+    file == "msiexec" || file == "msiexec.exe"
+}
+
 /// Parse one registry uninstall command into an absolute executable and args.
-fn parse_uninstall_command(raw: &str) -> Option<(PathBuf, String)> {
+///
+/// Quoted paths may contain spaces. Unquoted paths with spaces are split at
+/// every whitespace boundary that ends an executable extension; when several
+/// prefixes look valid, the first existing uninstaller on disk wins, otherwise
+/// the first valid command line is kept.
+fn parse_uninstall_command(raw: &str, backend: &dyn ActionBackend) -> Option<(PathBuf, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.chars().count() > MAX_UNINSTALL_COMMAND_CHARS
@@ -773,18 +904,48 @@ fn parse_uninstall_command(raw: &str) -> Option<(PathBuf, String)> {
     {
         return None;
     }
-    let (program_text, arguments) = if let Some(rest) = trimmed.strip_prefix('"') {
+    if let Some(rest) = trimmed.strip_prefix('"') {
         let end = rest.find('"')?;
-        (rest.get(..end)?, rest.get(end + 1..).unwrap_or("").trim())
-    } else {
-        match trimmed.find(|ch: char| ch.is_whitespace()) {
-            Some(index) => (
-                trimmed.get(..index)?,
-                trimmed.get(index..).unwrap_or("").trim(),
-            ),
-            None => (trimmed, ""),
+        let program_text = rest.get(..end)?;
+        let arguments = rest.get(end + 1..).unwrap_or("").trim();
+        return finish_uninstall_command(program_text, arguments);
+    }
+    let mut candidates = Vec::new();
+    for (index, ch) in trimmed.char_indices() {
+        if !ch.is_whitespace() {
+            continue;
         }
-    };
+        let program_text = trimmed.get(..index)?;
+        if !has_uninstaller_extension(program_text) {
+            continue;
+        }
+        let arguments = trimmed.get(index..).unwrap_or("").trim();
+        if let Some(command) = finish_uninstall_command(program_text, arguments) {
+            candidates.push(command);
+        }
+    }
+    if has_uninstaller_extension(trimmed)
+        && let Some(command) = finish_uninstall_command(trimmed, "")
+    {
+        candidates.push(command);
+    }
+    if candidates.len() <= 1 {
+        return candidates.into_iter().next();
+    }
+    let existing = candidates
+        .iter()
+        .position(|(program, _)| backend.path_exists(program));
+    let index = existing.unwrap_or(0);
+    candidates.into_iter().nth(index)
+}
+
+/// Whether a program token carries an uninstaller executable extension.
+fn has_uninstaller_extension(program_text: &str) -> bool {
+    is_uninstaller_executable(Path::new(program_text))
+}
+
+/// Validate and normalize one parsed executable and its verbatim arguments.
+fn finish_uninstall_command(program_text: &str, arguments: &str) -> Option<(PathBuf, String)> {
     if program_text.is_empty()
         || arguments.chars().count() > MAX_UNINSTALL_ARGUMENTS_CHARS
         || arguments.chars().any(char::is_control)

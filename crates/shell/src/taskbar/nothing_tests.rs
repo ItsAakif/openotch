@@ -32,6 +32,7 @@ fn nothing_state(width: f32, height: f32) -> BarState {
         clock_label: String::from("9:41"),
         date_label: String::from("Sunday, December 6"),
         clock_hhmm: u16::MAX,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());
@@ -1011,4 +1012,109 @@ fn nothing_app_plate_centre_tracks_visible_slots_for_every_affordance() {
             plate.rect
         );
     }
+}
+
+#[test]
+fn nothing_dock_size_scales_capsule_plates_and_reservation() {
+    for (size, delta) in [
+        (crate::config::DockSize::Small, -4.0_f32),
+        (crate::config::DockSize::Medium, 0.0_f32),
+        (crate::config::DockSize::Large, 6.0_f32),
+    ] {
+        let mut state = nothing_state(960.0, 540.0);
+        state.dock_size = size;
+        let bar = state.tokens().bar();
+        let layout = anchors(&state, &bar);
+        let height = (tokens::BAR_NOTHING_HEIGHT + delta).max(32.0);
+        let plate = (tokens::NOTHING_PLATE + delta).max(32.0);
+        assert!(
+            (layout.capsule.height - height).abs() <= 0.01,
+            "{size:?}: capsule height {} vs {height}",
+            layout.capsule.height
+        );
+        assert!(
+            (layout.start.width - plate).abs() <= 0.01
+                && (layout.start.height - plate).abs() <= 0.01,
+            "{size:?}: Start plate scales with the capsule: {:?}",
+            layout.start
+        );
+        assert!(
+            layout.start.width >= 32.0 && layout.start.height >= 32.0,
+            "{size:?}: Start hit target stays >= 32"
+        );
+        let expected_rest = height + tokens::BAR_THEME_BOTTOM_MARGIN;
+        assert!(
+            (super::view::resting_height(Theme::Nthing, size) - expected_rest).abs() <= 0.01,
+            "{size:?}: reservation follows the chosen capsule height"
+        );
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let capsule = element(&rt, "bar-body").rect;
+        assert!(
+            (capsule[3] - height).abs() <= 0.5,
+            "{size:?}: rendered capsule height {} vs {height}",
+            capsule[3]
+        );
+        let start = element(&rt, "bar-start").rect;
+        assert!(
+            (start[2] - plate).abs() <= 0.5 && (start[3] - plate).abs() <= 0.5,
+            "{size:?}: rendered Start plate {:?} vs {plate}",
+            start
+        );
+    }
+}
+
+#[test]
+fn nothing_tray_off_hides_the_tray_capsule_and_keeps_start_and_apps() {
+    let mut state = nothing_state(960.0, 540.0);
+    state.taskbar_tray = false;
+    let bar = state.tokens().bar();
+    let layout = anchors(&state, &bar);
+    assert_eq!(
+        layout.tray_capsule.width, 0.0,
+        "no tray capsule claims space"
+    );
+    assert_eq!(layout.tray.width, 0.0);
+    for (name, rect) in [
+        ("chevron", layout.chevron),
+        ("wifi", layout.wifi),
+        ("volume", layout.volume),
+        ("battery", layout.battery),
+        ("bell", layout.bell),
+        ("clock", layout.clock),
+        ("show_desktop", layout.show_desktop),
+    ] {
+        assert_eq!(
+            rect.width, 0.0,
+            "{name} has no tray target when the tray is off"
+        );
+        assert_eq!(
+            rect.height, 0.0,
+            "{name} has no tray height when the tray is off"
+        );
+    }
+    assert!(
+        (layout.capsule.center_x() - 480.0).abs() <= 1.0,
+        "the app capsule recentres with no empty tray gap: {:?}",
+        layout.capsule
+    );
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let elements = rt.elements();
+    assert!(
+        key_index(&elements, "bar-tray-capsule").is_none(),
+        "the hidden tray capsule does not paint"
+    );
+    assert!(
+        key_index(&elements, "bar-body").is_some(),
+        "the app capsule remains"
+    );
+    assert!(key_index(&elements, "bar-start").is_some(), "Start remains");
+    assert!(
+        elements.iter().any(|element| element
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("bar-app-"))),
+        "apps remain"
+    );
 }

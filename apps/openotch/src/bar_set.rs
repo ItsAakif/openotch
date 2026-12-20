@@ -40,6 +40,7 @@ use crate::bar_workers::{
     spawn_start_pins_worker,
 };
 use crate::search_host::SearchHost;
+
 #[cfg(test)]
 use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine};
 
@@ -80,6 +81,10 @@ pub(crate) struct BarPrefs {
     pub(crate) accent_source: AccentSource,
     /// The custom accent bytes.
     pub(crate) material_secondary: [u8; 3],
+    /// Whether Material and Haze lift their surfaces with a dynamic tint.
+    pub(crate) material_dynamic: bool,
+    /// Whether Win-key capture is enabled for the active takeover.
+    pub(crate) capture_windows_key: bool,
     /// Whether hover window previews are enabled.
     pub(crate) preview_enabled: bool,
     /// Hover-preview card scale percent (60..=200).
@@ -110,6 +115,8 @@ impl Default for BarPrefs {
             accent: tokens::ACCENT_CYAN,
             accent_source: AccentSource::Windows,
             material_secondary: tokens::MATERIAL_SECONDARY_RGB,
+            material_dynamic: false,
+            capture_windows_key: true,
             preview_enabled: true,
             preview_size_percent: openotch_shell::config::DEFAULT_PREVIEW_SIZE_PERCENT,
             preview_middle_click_close: false,
@@ -375,6 +382,8 @@ pub(crate) trait BarSurface: Send + Sync {
     fn show(&self);
     /// Close the overlay.
     fn close(&self);
+    /// Reapply the whole-window acrylic backdrop on a live surface.
+    fn set_backdrop(&self, _acrylic: bool) {}
 }
 
 /// The production surface: Rune's overlay handle.
@@ -400,6 +409,16 @@ impl BarSurface for OverlaySurface {
 
     fn close(&self) {
         self.0.close();
+    }
+
+    fn set_backdrop(&self, acrylic: bool) {
+        // Rune applies the backdrop at runtime and retains it across hide/show
+        // and native recreation; None returns to the painted glass tint.
+        self.0.set_window_backdrop(if acrylic {
+            WindowBackdrop::Acrylic
+        } else {
+            WindowBackdrop::None
+        });
     }
 }
 
@@ -584,6 +603,13 @@ impl LiveBarSet {
     pub(crate) fn set_search_affordance(&self, affordance: SearchAffordance) {
         self.search_host.search_affordance.store(affordance);
         self.update_all(move |state| state.search_affordance = affordance);
+    }
+
+    /// Reapply the whole-window acrylic backdrop on every open surface.
+    pub(crate) fn set_acrylic(&self, enabled: bool) {
+        for entry in lock(&self.surfaces).iter() {
+            entry.surface.set_backdrop(enabled);
+        }
     }
 
     /// The production set: each surface is a Rune overlay.
@@ -872,6 +898,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         dock_size: prefs.dock_size,
         taskbar_tray: prefs.tray,
         accent: accent_for(&prefs),
+        material_dynamic: prefs.material_dynamic,
         auto_hide: prefs.auto_hide,
         search_affordance: prefs.search_affordance,
         search_engine: prefs.search_engine,
@@ -959,6 +986,7 @@ fn apply_surface(
     state.dock_size = prefs.dock_size;
     state.taskbar_tray = prefs.tray;
     state.accent = accent_for(&prefs);
+    state.material_dynamic = prefs.material_dynamic;
     state.auto_hide = prefs.auto_hide;
     state.reduce_motion = prefs.reduce_motion;
     state.acrylic = prefs.acrylic;

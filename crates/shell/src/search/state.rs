@@ -131,8 +131,6 @@ pub struct SearchUiState {
     pub scope: SearchScope,
     /// Requested files limit.
     pub file_limit: u8,
-    /// Next monotonic action id.
-    pub next_action_id: u64,
     /// Dock-pinned app ids mirrored for the pinned indicator.
     pub pinned: Vec<AppId>,
     /// Openotch Start-pinned app ids mirrored from the persisted list.
@@ -155,7 +153,6 @@ impl Default for SearchUiState {
             last_revision: Revision(0),
             scope: SearchScope::Start,
             file_limit: DEFAULT_FILE_LIMIT,
-            next_action_id: 0,
             pinned: Vec::new(),
             start_pinned: Vec::new(),
         }
@@ -950,11 +947,7 @@ fn send_worker_action(
         state.notice = Some(actions::action_reason(hit, action));
         return;
     };
-    state.next_action_id = state.next_action_id.saturating_add(1);
-    if state.next_action_id == 0 {
-        state.next_action_id = 1;
-    }
-    let id = ActionId(state.next_action_id);
+    let id = actions::next_action_id();
     state.pending_action = Some(PendingAction {
         hit_id: hit.id.clone(),
         action,

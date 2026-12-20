@@ -214,7 +214,6 @@ fn content(state: &NotchState) -> El {
         PanelTab::Calculator => {
             calculator::view::<NotchState>(&state.calculator, state.palette().accent)
         }
-        PanelTab::More => more(state),
         PanelTab::Apps => super::apps::panel(state),
         PanelTab::Clipboard
         | PanelTab::Links
@@ -251,14 +250,18 @@ fn action_tile(
         .child(text(label).font(tokens::HAZE_TILE_TITLE_TEXT).color(color))
 }
 
-/// The Timer tab: a 2 x 2 countdown and two 2 x 1 actions.
+/// The Timer tab: a 2 x 2 countdown with the duration stepper and two 2 x 1
+/// actions.
 fn timer(state: &NotchState) -> El {
     let palette = state.palette();
     let running = state.timer.is_running();
+    let finished = state.timer.is_finished();
     let (label, hint) = if running {
         ("Pause", "Focus running")
+    } else if finished {
+        ("Start", "Time's up")
     } else {
-        ("Start", "25 minute focus")
+        ("Start", "Focus timer")
     };
     let countdown = bento(state, "haze-timer-value-tile", 2, 2).center().child(
         col()
@@ -269,13 +272,27 @@ fn timer(state: &NotchState) -> El {
                 text(state.timer.label())
                     .key("timer-value")
                     .font(tokens::HAZE_VALUE_TEXT)
-                    .color(palette.outline),
+                    .color(if finished {
+                        palette.accent
+                    } else {
+                        palette.outline
+                    }),
             )
             .child(
                 text(hint)
+                    .key("timer-notice")
                     .font(tokens::HAZE_CAPTION_TEXT)
-                    .color(palette.outline_secondary),
-            ),
+                    .color(if finished {
+                        palette.accent
+                    } else {
+                        palette.outline_secondary
+                    }),
+            )
+            .child(super::timer::duration_stepper(
+                state,
+                tokens::HAZE_CAPTION_TEXT,
+                palette.outline_secondary,
+            )),
     );
     let toggle = action_tile(state, "timer-toggle", 2, 1, label, true).on_press_tx(
         |s: &mut NotchState, tx| {
@@ -652,84 +669,6 @@ fn live_tile(state: &NotchState) -> El {
         )
 }
 
-/// The More drawer: eight 1 x 1 tool tiles in two 4-column rows.
-fn more(state: &NotchState) -> El {
-    let mut rows = col().w_full().h_full().gap(tokens::HAZE_GAP);
-    for chunk in [
-        ("more-timer", &icons_haze::TIMER, "Timer", PanelTab::Timer),
-        (
-            "more-clipboard",
-            &icons_haze::CLIPBOARD,
-            "Clipboard",
-            PanelTab::Clipboard,
-        ),
-        ("more-media", &icons_haze::MUSIC, "Media", PanelTab::Media),
-        (
-            "more-system",
-            &icons_haze::ACTIVITY,
-            "System",
-            PanelTab::System,
-        ),
-        (
-            "more-controls",
-            &icons_haze::SLIDERS,
-            "Controls",
-            PanelTab::Controls,
-        ),
-        (
-            "more-calculator",
-            &icons_haze::CALCULATOR,
-            "Calculator",
-            PanelTab::Calculator,
-        ),
-        ("more-links", &icons_haze::GLOBE, "Links", PanelTab::Links),
-        ("more-apps", &icons_haze::MORE, "Apps", PanelTab::Apps),
-    ]
-    .chunks(4)
-    {
-        let mut row = row().w_full().gap(tokens::HAZE_GAP);
-        for &(key, glyph, label, tab) in chunk {
-            row = row.child(more_tile(state, key, glyph, label, tab));
-        }
-        rows = rows.child(row);
-    }
-    rows
-}
-
-/// One 1 x 1 tool tile that switches to its tab.
-fn more_tile(
-    state: &NotchState,
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    tab: PanelTab,
-) -> El {
-    let palette = state.palette();
-    bento(state, key, 1, 1)
-        .hover(tokens::HAZE_HOVER)
-        .hover_motion(motion::SNAPPY, motion::SNAPPY)
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| s.panel = tab)
-        .press_motion(motion::SNAPPY, motion::SNAPPY)
-        .press_scale(tokens::PRESS_SCALE)
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .items_center()
-                .justify_center()
-                .gap(tokens::TAB_DOT_GAP)
-                .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(palette.outline))
-                .child(
-                    text(label)
-                        .font(tokens::HAZE_TILE_TITLE_TEXT)
-                        .color(palette.outline),
-                ),
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,9 +689,12 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_ten_tab_rail_fits_the_464_pt_band() {
-        let width = 10.0 * tokens::HAZE_NAV_WIDTH + 9.0 * tokens::HAZE_NAV_GAP;
-        assert!(width <= 500.0 - 2.0 * tokens::HAZE_PANEL_PADDING);
+    fn the_shared_eleven_tab_rail_fits_the_464_pt_band() {
+        let width = 11.0 * tokens::HAZE_NAV_WIDTH + 10.0 * tokens::HAZE_NAV_GAP;
+        let gear = tokens::RAIL_DIVIDER_WIDTH + tokens::HAZE_NAV_GAP + tokens::HAZE_GEAR_WIDTH;
+        assert!(
+            width + gear + tokens::HAZE_PANEL_PADDING <= 500.0 - 2.0 * tokens::HAZE_PANEL_PADDING
+        );
     }
 
     #[test]
@@ -957,7 +899,6 @@ mod tests {
             PanelTab::System,
             PanelTab::Controls,
             PanelTab::Calculator,
-            PanelTab::More,
             PanelTab::Links,
             PanelTab::Notifications,
             PanelTab::Shelf,

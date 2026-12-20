@@ -1,10 +1,15 @@
-//! The iOS Shelf tab: the dashed drop zone and the disabled phone handoff.
+//! The Shelf tab: real dropped files, the drop target and the disabled phone
+//! handoff.
 //!
-//! There is no file-transfer or LAN port in this build, so the shelf cannot
-//! receive a drop yet. It shows no fake files. The `Send to phone` pill keeps
-//! its reference position but is disabled with no explanatory copy.
+//! Dropping files reads each existing file's name and size once, keeps at most
+//! [`MAX_SHELF_FILES`] paths and never moves or copies the file itself. Rows
+//! open through Rune's `open_path`, reveal in Explorer through `reveal_path`
+//! and can be removed one by one. The `Send to phone` pill stays visibly
+//! disabled with its honest reason because this build has no phone handoff.
 
-use openotch_ui::rune::tok::type_;
+use std::path::{Path, PathBuf};
+
+use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{El, col, el, icon, row, text};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
@@ -12,9 +17,116 @@ use crate::notch::NotchState;
 
 use super::{footer_hint, themed_glyph};
 
-/// The Shelf tab: its title and disabled handoff above the drop zone.
+/// Most files the Shelf keeps at once.
+pub const MAX_SHELF_FILES: usize = 64;
+
+/// Read one dropped path's file name and size, or reject missing paths and
+/// directories.
+///
+/// This is the single bounded metadata read performed when files are dropped
+/// or restored, never in the frame loop.
+#[must_use]
+pub fn inspect_file(path: &Path) -> Option<(PathBuf, String, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    if name.is_empty() {
+        return None;
+    }
+    Some((path.to_path_buf(), name, metadata.len()))
+}
+
+/// Format a byte count for a Shelf row, e.g. `12.4 KB` or `3.0 MB`.
+#[must_use]
+pub fn format_file_size(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = KIB * 1024;
+    const GIB: u64 = MIB * 1024;
+    if bytes < KIB {
+        return format!("{bytes} B");
+    }
+    let (value, unit) = if bytes < MIB {
+        (bytes as f64 / KIB as f64, "KB")
+    } else if bytes < GIB {
+        (bytes as f64 / MIB as f64, "MB")
+    } else {
+        (bytes as f64 / GIB as f64, "GB")
+    };
+    format!("{value:.1} {unit}")
+}
+
+/// The file name shown on a row, falling back to the full path.
+#[must_use]
+pub(super) fn display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+/// Attach the Rune file-drop contract to a Shelf surface.
+///
+/// Only existing files are accepted by the drop handler; `accepts_drag` lets
+/// any non-empty drag reach it so the drop hover can highlight the zone and an
+/// unsupported drop is rejected silently by the file inspection.
+pub(super) fn drop_target(zone: El) -> El {
+    zone.accepts_drag(|_: &NotchState, paths| !paths.is_empty())
+        .on_drop_files(|state: &mut NotchState, files, _tx| {
+            state.shelf_hover = false;
+            // The added count is not shown; the list and dirty flag carry the result.
+            let _ = state.add_shelf_files(files);
+        })
+        .on_drop_hover(|state: &mut NotchState, over, _tx| {
+            state.shelf_hover = over;
+        })
+}
+
+/// The Shelf tab: its title and honest handoff above the drop zone or list.
 pub(super) fn panel(state: &NotchState) -> El {
     let palette = state.palette();
+    let empty = state.shelf_files.is_empty();
+    let header = row()
+        .w_full()
+        .min_h(tokens::BUTTON_PILL_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(
+            row()
+                .gap(tokens::CARD_GAP)
+                .items_center()
+                .child(
+                    text("Shelf")
+                        .font(tokens::PANEL_TITLE_TEXT)
+                        .color(palette.outline),
+                )
+                .child(
+                    text(format!(
+                        "{} {}",
+                        state.shelf_files.len(),
+                        if state.shelf_files.len() == 1 {
+                            "file"
+                        } else {
+                            "files"
+                        }
+                    ))
+                    .font(tokens::CAPTION_TEXT)
+                    .color(palette.outline_faint),
+                ),
+        )
+        .child(
+            row()
+                .gap(tokens::CARD_GAP)
+                .items_center()
+                .child(if empty { el() } else { clear_button(state) })
+                .child(send_to_phone(state)),
+        );
+    let body = if empty {
+        drop_zone(state)
+    } else {
+        file_list(state)
+    };
     col()
         .key("shelf-panel")
         .w_full()
@@ -25,24 +137,42 @@ pub(super) fn panel(state: &NotchState) -> El {
         } else {
             tokens::CARD_GAP
         })
+        .child(header)
+        .child(body)
+}
+
+/// The small Clear chip shown when the Shelf holds files.
+fn clear_button(state: &NotchState) -> El {
+    let palette = state.palette();
+    el().key("shelf-clear")
+        .h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            palette.chip_radius
+        })
+        .fill(palette.hover)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static("Clear shelf")
+        .focusable(true)
+        .on_press(|state: &mut NotchState| {
+            state.clear_shelf_files();
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
         .child(
-            row()
-                .w_full()
-                .min_h(tokens::BUTTON_PILL_HEIGHT)
-                .items_center()
-                .justify_between()
-                .child(
-                    text("Shelf")
-                        .font(tokens::PANEL_TITLE_TEXT)
-                        .color(palette.outline),
-                )
-                .child(send_to_phone(state)),
+            text("Clear")
+                .font(tokens::CAPTION_TEXT)
+                .color(palette.outline_secondary),
         )
-        .child(drop_zone(state))
 }
 
 /// The disabled `Send to phone` pill. The visible label stays exact; the
-/// accessible name carries the LAN reason.
+/// accessible name carries the unavailable handoff reason.
 fn send_to_phone(state: &NotchState) -> El {
     let palette = state.palette();
     row()
@@ -79,12 +209,18 @@ fn send_to_phone(state: &NotchState) -> El {
         )
 }
 
-/// The drop target with the folder illustration and the reference copy.
+/// The empty drop target with the folder illustration and the reference copy.
 fn drop_zone(state: &NotchState) -> El {
     let palette = state.palette();
-    if !palette.no_border {
-        return components::dashed_card()
-            .key("shelf-drop")
+    let hovered = state.shelf_hover;
+    let zone = if !palette.no_border {
+        let fill = if hovered {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            tokens::TRANSPARENT
+        };
+        components::dashed_card()
+            .fill(fill)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -118,28 +254,27 @@ fn drop_zone(state: &NotchState) -> El {
                             .font(type_::BODY)
                             .color(tokens::TEXT_SECONDARY),
                     ),
-            );
-    }
-    let mut zone = el()
-        .radius(tokens::MATERIAL_CARD_RADIUS)
-        .fill(palette.raised);
-    zone = zone
-        .key("shelf-drop")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .padding(tokens::CONTROL_PADDING)
-        .center()
-        .child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::CARD_GAP)
-                .child(
-                    row()
-                        .gap(tokens::CARD_GAP)
-                        .items_center()
-                        .child(if palette.no_border {
+            )
+    } else {
+        let fill = if hovered {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.raised
+        };
+        el().radius(tokens::MATERIAL_CARD_RADIUS)
+            .fill(fill)
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(tokens::CONTROL_PADDING)
+            .center()
+            .child(
+                col()
+                    .items_center()
+                    .justify_center()
+                    .gap(tokens::CARD_GAP)
+                    .child(
+                        row().gap(tokens::CARD_GAP).items_center().child(
                             el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
                                 .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
                                 .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
@@ -147,30 +282,226 @@ fn drop_zone(state: &NotchState) -> El {
                                 .child(
                                     icon(&icons_material::FOLDER, tokens::EMPTY_PLATE_GLYPH)
                                         .color(tokens::ACCENT_BLUE),
-                                )
-                        } else {
-                            components::empty_plate(&icons_material::FOLDER, tokens::ACCENT_BLUE)
-                        }),
-                )
-                .child(
-                    text("Drop files here")
-                        .font(tokens::PANEL_TITLE_TEXT)
-                        .color(palette.outline),
-                )
-                .child(
-                    text("They wait here until you need them")
-                        .font(type_::BODY)
-                        .color(palette.outline_secondary),
-                ),
-        );
-    zone
+                                ),
+                        ),
+                    )
+                    .child(
+                        text("Drop files here")
+                            .font(tokens::PANEL_TITLE_TEXT)
+                            .color(palette.outline),
+                    )
+                    .child(
+                        text("They wait here until you need them")
+                            .font(type_::BODY)
+                            .color(palette.outline_secondary),
+                    ),
+            )
+    };
+    drop_target(zone.key("shelf-drop"))
 }
 
-/// The Shelf footer: the honest handoff and lifetime note.
+/// The dropped-file list, itself a drop target so more files can be added.
+fn file_list(state: &NotchState) -> El {
+    let palette = state.palette();
+    let fill = if state.shelf_hover {
+        palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+    } else if palette.no_border {
+        palette.raised
+    } else {
+        tokens::TRANSPARENT
+    };
+    let radius = if palette.no_border {
+        tokens::MATERIAL_CARD_RADIUS
+    } else {
+        tokens::TILE_RADIUS
+    };
+    let mut list = col()
+        .w_full()
+        .gap(tokens::LIST_ROW_GAP)
+        .padding(tokens::LIST_ROW_INSET);
+    for index in 0..state.shelf_files.len() {
+        list = list.child(file_row(state, index));
+    }
+    let card = el()
+        .radius(radius)
+        .fill(fill)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(tokens::LIST_ROW_INSET);
+    let card = if palette.no_border {
+        card
+    } else {
+        card.border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+    };
+    drop_target(card.key("shelf-drop-list").child(list))
+}
+
+/// One dropped file: glyph, name, size, Reveal and Remove actions.
+fn file_row(state: &NotchState, index: usize) -> El {
+    let palette = state.palette();
+    let Some(path) = state.shelf_files.get(index) else {
+        return el();
+    };
+    let name = display_name(path);
+    let size = state
+        .shelf_sizes
+        .get(index)
+        .copied()
+        .map_or_else(|| String::from("File"), format_file_size);
+    let radius = if palette.no_border {
+        tokens::MATERIAL_CHIP_RADIUS
+    } else {
+        tokens::LIST_ROW_RADIUS
+    };
+    row()
+        .key(format!("shelf-file-{index}"))
+        .w_full()
+        .min_h(tokens::LIST_ROW_HEIGHT + tokens::CONTROL_PADDING)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(radius)
+        .fill(palette.hover)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .label(format!("Open {name}"))
+        .focusable(true)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            open_file(state, index, tx);
+        })
+        .child(components::small_icon_chip(
+            themed_glyph(state, &icons_material::FILE, &icons_ios::FILE_ICON),
+            tokens::ACCENT_BLUE,
+        ))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+                .child(
+                    text(name)
+                        .key(format!("shelf-name-{index}"))
+                        .font(tokens::CARD_TITLE_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(size)
+                        .key(format!("shelf-size-{index}"))
+                        .font(tokens::CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                ),
+        )
+        .child(row_action(
+            state,
+            format!("shelf-reveal-{index}"),
+            "Reveal",
+            "Reveal in Explorer",
+            move |state: &mut NotchState, tx: &mut openotch_ui::rune::Tx| {
+                reveal_file(state, index, tx);
+            },
+        ))
+        .child(row_action(
+            state,
+            format!("shelf-remove-{index}"),
+            "Remove",
+            "Remove from Shelf",
+            move |state: &mut NotchState, _tx: &mut openotch_ui::rune::Tx| {
+                // A stale row index after a newer edit removes nothing; the list stands.
+                let _ = state.remove_shelf_file(index);
+            },
+        ))
+}
+
+/// Open the saved file at `index` in its default application.
+pub(super) fn open_file(state: &NotchState, index: usize, tx: &mut openotch_ui::rune::Tx) {
+    let Some(path) = state.shelf_files.get(index) else {
+        return;
+    };
+    // The file was inspected when added; a path rejected by Rune opens nothing.
+    let _ = tx.open_path(path);
+}
+
+/// Reveal the saved file at `index` selected in Explorer.
+pub(super) fn reveal_file(state: &NotchState, index: usize, tx: &mut openotch_ui::rune::Tx) {
+    let Some(path) = state.shelf_files.get(index) else {
+        return;
+    };
+    // The file was inspected when added; a rejection by Rune reveals nothing.
+    let _ = tx.reveal_path(path);
+}
+
+/// One compact trailing action chip on a Shelf row.
+fn row_action(
+    state: &NotchState,
+    key: String,
+    label: &'static str,
+    accessible: &'static str,
+    action: impl Fn(&mut NotchState, &mut openotch_ui::rune::Tx) + 'static,
+) -> El {
+    let palette = state.palette();
+    el().key(key)
+        .h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            palette.chip_radius
+        })
+        .fill(palette.raised)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(accessible)
+        .focusable(true)
+        .on_press_tx(action)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(
+            text(label)
+                .font(tokens::CAPTION_TEXT)
+                .color(palette.outline_secondary),
+        )
+}
+
+/// The Shelf footer: honest lifetime and handoff reason.
 pub(super) fn footer() -> El {
-    footer_hint().child(
-        text("Files clear on quit")
-            .font(tokens::STATUS_TEXT)
-            .color(tokens::TEXT_SECONDARY),
-    )
+    footer_hint()
+        .child(
+            text("Files stay until you remove them")
+                .font(tokens::STATUS_TEXT)
+                .color(tokens::TEXT_SECONDARY),
+        )
+        .child(
+            text("Send to phone unavailable")
+                .font(tokens::CAPTION_TEXT)
+                .color(tokens::TEXT_FAINT),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_sizes_are_formatted_with_binary_units() {
+        assert_eq!(format_file_size(0), "0 B");
+        assert_eq!(format_file_size(999), "999 B");
+        assert_eq!(format_file_size(1024), "1.0 KB");
+        assert_eq!(format_file_size(12_800), "12.5 KB");
+        assert_eq!(format_file_size(3 * 1024 * 1024), "3.0 MB");
+        assert_eq!(format_file_size(2 * 1024 * 1024 * 1024), "2.0 GB");
+    }
+
+    #[test]
+    fn inspect_file_requires_an_existing_regular_file() {
+        let missing = std::env::temp_dir().join("openotch-shelf-missing-file.tmp");
+        assert!(inspect_file(&missing).is_none());
+        assert!(inspect_file(&std::env::temp_dir()).is_none());
+    }
 }

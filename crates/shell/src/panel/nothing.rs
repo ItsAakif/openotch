@@ -280,8 +280,10 @@ fn status(state: &NotchState) -> &'static str {
         PanelTab::Timer => {
             if state.timer.is_running() {
                 "RUNNING"
+            } else if state.timer.is_finished() {
+                "DONE"
             } else {
-                "25 MIN"
+                "TIMER"
             }
         }
         PanelTab::Clipboard => "RECENT",
@@ -297,7 +299,6 @@ fn status(state: &NotchState) -> &'static str {
         PanelTab::System => "LIVE",
         PanelTab::Controls => "LIVE",
         PanelTab::Calculator => "IMMEDIATE",
-        PanelTab::More => "11 TOOLS",
         PanelTab::Links => "SAVED",
         PanelTab::Notifications => "BOUNDED",
         PanelTab::Shelf => "DROP",
@@ -314,7 +315,6 @@ fn content(state: &NotchState) -> El {
         PanelTab::System => system(state),
         PanelTab::Controls => nothing_controls::controls(state),
         PanelTab::Calculator => nothing_calc::calculator(state),
-        PanelTab::More => more(state),
         PanelTab::Apps => super::apps::panel(state),
         PanelTab::Clipboard
         | PanelTab::Links
@@ -324,14 +324,18 @@ fn content(state: &NotchState) -> El {
     }
 }
 
-/// The Timer tab: a large dot-matrix clock beside the countdown, then actions.
+/// The Timer tab: a large dot-matrix clock beside the countdown and duration
+/// stepper, then actions.
 fn timer(state: &NotchState) -> El {
     let palette = state.palette();
     let running = state.timer.is_running();
+    let finished = state.timer.is_finished();
     let (label, hint) = if running {
         ("PAUSE", "FOCUS RUNNING")
+    } else if finished {
+        ("START", "TIME'S UP")
     } else {
-        ("START", "25 MINUTE FOCUS")
+        ("START", "FOCUS TIMER")
     };
     let clock = col()
         .grow(1.0)
@@ -365,9 +369,19 @@ fn timer(state: &NotchState) -> El {
         )
         .child(
             text(if running { "REMAINING" } else { hint })
+                .key("timer-notice")
                 .font(tokens::NOTHING_CAPTION_TEXT)
-                .color(palette.outline_faint),
-        );
+                .color(if finished {
+                    palette.accent
+                } else {
+                    palette.outline_faint
+                }),
+        )
+        .child(super::timer::duration_stepper(
+            state,
+            tokens::NOTHING_CAPTION_TEXT,
+            palette.outline_secondary,
+        ));
     let actions = row()
         .w_full()
         .h(tokens::NOTHING_TILE_HEIGHT)
@@ -769,118 +783,6 @@ fn live_tile(state: &NotchState) -> El {
     )
 }
 
-/// The More drawer: every tab in a 4 x 3 squircle grid.
-fn more(state: &NotchState) -> El {
-    let tools = [
-        (
-            "more-timer",
-            &icons_nothing::TIMER,
-            "TIMER",
-            PanelTab::Timer,
-        ),
-        (
-            "more-clipboard",
-            &icons_nothing::CLIPBOARD,
-            "CLIP",
-            PanelTab::Clipboard,
-        ),
-        (
-            "more-media",
-            &icons_nothing::MUSIC,
-            "MEDIA",
-            PanelTab::Media,
-        ),
-        (
-            "more-system",
-            &icons_nothing::ACTIVITY,
-            "SYSTEM",
-            PanelTab::System,
-        ),
-        (
-            "more-controls",
-            &icons_nothing::SLIDERS,
-            "CTRL",
-            PanelTab::Controls,
-        ),
-        (
-            "more-calculator",
-            &icons_nothing::CALCULATOR,
-            "CALC",
-            PanelTab::Calculator,
-        ),
-        (
-            "more-links",
-            &icons_nothing::GLOBE,
-            "LINKS",
-            PanelTab::Links,
-        ),
-        (
-            "more-notifications",
-            &icons_nothing::BELL,
-            "ALERTS",
-            PanelTab::Notifications,
-        ),
-        (
-            "more-shelf",
-            &icons_nothing::FOLDER,
-            "SHELF",
-            PanelTab::Shelf,
-        ),
-        (
-            "more-calls",
-            &icons_nothing::PHONE,
-            "CALLS",
-            PanelTab::Calls,
-        ),
-        ("more-apps", &icons_nothing::MORE, "APPS", PanelTab::Apps),
-        ("more-more", &icons_nothing::MORE, "TOOLS", PanelTab::More),
-    ];
-    let mut rows = col()
-        .w_full()
-        .h_full()
-        .gap(tokens::NOTHING_GAP)
-        .justify_between();
-    for chunk in tools.chunks(4) {
-        let mut line = row().w_full().gap(tokens::NOTHING_GAP);
-        for &(key, glyph, label, tab) in chunk {
-            line = line.child(more_tile(state, key, glyph, label, tab));
-        }
-        rows = rows.child(line);
-    }
-    rows
-}
-
-/// One 40 pt More tile.
-fn more_tile(
-    state: &NotchState,
-    key: &'static str,
-    glyph: &'static Icon,
-    label: &'static str,
-    tab: PanelTab,
-) -> El {
-    let palette = state.palette();
-    control(key, tokens::NOTHING_TILE_HEIGHT)
-        .grow(1.0)
-        .min_w(0.0)
-        .center()
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .on_press(move |s: &mut NotchState| s.panel = tab)
-        .child(
-            row()
-                .items_center()
-                .justify_center()
-                .gap(6.0)
-                .child(icon(glyph, 14.0).color(palette.outline_secondary))
-                .child(
-                    text(label)
-                        .font(tokens::NOTHING_CAPTION_TEXT)
-                        .color(palette.outline),
-                ),
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1017,7 +919,6 @@ mod tests {
             PanelTab::System,
             PanelTab::Controls,
             PanelTab::Calculator,
-            PanelTab::More,
             PanelTab::Links,
             PanelTab::Notifications,
             PanelTab::Shelf,

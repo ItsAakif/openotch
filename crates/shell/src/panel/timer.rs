@@ -1,22 +1,22 @@
 //! The Timer tab and the iOS Clock tab.
 //!
-//! The Material Timer tab is the compact 25:00 ring plus its footer. The iOS
-//! Clock tab keeps the real timer keys but adds the large local time and date
-//! above the same ring, with Start/Pause and Reset beside it.
+//! The Material Timer tab is the compact 88 pt accent ring and duration stepper
+//! inside a tonal card, with Start/Pause and Reset in the footer. The iOS Clock
+//! tab keeps the real timer keys but adds the large local time and date, the
+//! same stepper beside the clock, and Start/Pause and Reset beside the ring.
 
 use std::time::Duration;
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, col, el, row, text};
+use openotch_ui::rune::{Color, El, TextStyle, col, el, row, text};
 use openotch_ui::{components, tokens};
 
 use crate::notch::NotchState;
 
 use super::footer_tray;
 
-/// The Material Timer tab: a compact 88 pt accent ring around 25:00 inside a
-/// tonal card, so the clock reads as one Material surface rather than a floating
-/// ring. iOS keeps the bare ring.
+/// The Material Timer tab: the compact 88 pt accent ring and the duration
+/// stepper inside a tonal card, so the clock reads as one Material surface.
 pub(super) fn panel(state: &NotchState) -> El {
     let palette = state.palette();
     let card = el()
@@ -26,19 +26,35 @@ pub(super) fn panel(state: &NotchState) -> El {
         .radius(palette.card_radius)
         .fill(palette.raised)
         .center()
-        .child(timer_ring(state));
-    let mut column = col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .justify_center();
-    column = if palette.no_border {
-        column.child(card)
+        .child(
+            col()
+                .items_center()
+                .justify_center()
+                .gap(tokens::CARD_GAP)
+                .child(timer_ring(state))
+                .child(duration_stepper(
+                    state,
+                    tokens::CAPTION_TEXT,
+                    palette.outline_secondary,
+                )),
+        );
+    if palette.no_border {
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .items_center()
+            .justify_center()
+            .child(card)
     } else {
-        column.child(timer_ring(state))
-    };
-    column
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .items_center()
+            .justify_center()
+            .child(timer_ring(state))
+    }
 }
 
 /// The iOS Clock tab: local time, date, then the timer ring and its controls.
@@ -56,10 +72,20 @@ pub(super) fn ios_clock_panel(state: &NotchState) -> El {
         .justify_center()
         .gap(tokens::CARD_GAP)
         .child(
-            text(state.clock_label.clone())
-                .key("clock-face")
-                .font(tokens::CLOCK_FACE_TEXT)
-                .color(tokens::TEXT_PRIMARY),
+            row()
+                .gap(tokens::PANEL_GAP)
+                .items_center()
+                .child(
+                    text(state.clock_label.clone())
+                        .key("clock-face")
+                        .font(tokens::CLOCK_FACE_TEXT)
+                        .color(tokens::TEXT_PRIMARY),
+                )
+                .child(duration_stepper(
+                    state,
+                    tokens::CAPTION_TEXT,
+                    tokens::TEXT_SECONDARY,
+                )),
         )
         .child(
             text(state.date_label.clone())
@@ -83,19 +109,105 @@ pub(super) fn ios_clock_panel(state: &NotchState) -> El {
 }
 
 /// The 88 pt accent ring around the countdown.
+///
+/// When the last run reached zero the ring also carries the visible
+/// `Time's up` completion notice under the countdown.
 fn timer_ring(state: &NotchState) -> El {
     let palette = state.palette();
-    el().key("timer-ring")
-        .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
-        .radius(tokens::TIMER_RING_SIZE / 2.0)
-        .border(tokens::TIMER_RING_WIDTH, palette.accent)
-        .center()
+    let mut face = col()
+        .items_center()
+        .justify_center()
+        .gap(tokens::TAB_DOT_GAP)
         .child(
             text(state.timer.label())
                 .key("timer-value")
                 .font(tokens::TIMER_TEXT)
                 .color(palette.outline),
+        );
+    if state.timer.is_finished() {
+        face = face.child(
+            text("Time's up")
+                .key("timer-notice")
+                .font(tokens::CAPTION_TEXT)
+                .color(palette.accent),
+        );
+    }
+    el().key("timer-ring")
+        .size(tokens::TIMER_RING_SIZE, tokens::TIMER_RING_SIZE)
+        .radius(tokens::TIMER_RING_SIZE / 2.0)
+        .border(tokens::TIMER_RING_WIDTH, palette.accent)
+        .center()
+        .child(face)
+}
+
+/// The duration label shown between the minus and plus buttons.
+#[must_use]
+pub(super) fn duration_label(state: &NotchState) -> String {
+    format!(
+        "Duration {} min",
+        state.timer.duration_secs() / crate::timer::TIMER_DURATION_STEP_SECS
+    )
+}
+
+/// The shared duration stepper: minus, the visible `Duration N min` label and
+/// plus. Both buttons are keyboard-focusable and clamp to 1..=180 minutes.
+pub(super) fn duration_stepper(state: &NotchState, font: TextStyle, ink: Color) -> El {
+    row()
+        .key("timer-duration-row")
+        .gap(tokens::CHIP_LABEL_GAP)
+        .items_center()
+        .child(stepper_button(
+            state,
+            "timer-duration-minus",
+            "-",
+            "Decrease duration",
+            -1,
+        ))
+        .child(
+            text(duration_label(state))
+                .key("timer-duration")
+                .font(font)
+                .color(ink),
         )
+        .child(stepper_button(
+            state,
+            "timer-duration-plus",
+            "+",
+            "Increase duration",
+            1,
+        ))
+}
+
+/// One 32 pt stepper button that adjusts the configured duration by a minute.
+fn stepper_button(
+    state: &NotchState,
+    key: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    delta: i32,
+) -> El {
+    let palette = state.palette();
+    el().key(key)
+        .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
+        .radius(if palette.no_border {
+            tokens::MATERIAL_CHIP_RADIUS
+        } else {
+            palette.chip_radius
+        })
+        .fill(palette.hover)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(label)
+        .focusable(true)
+        .on_press(move |state: &mut NotchState| {
+            // The clamped result is reflected by the duration label; a bound press is inert.
+            let _ = state.add_timer_minutes(delta);
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(text(glyph).font(tokens::PILL_TEXT).color(palette.outline))
 }
 
 /// The Material Timer footer tray: compact Start/Pause and Reset pills.

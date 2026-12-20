@@ -675,7 +675,12 @@ pub fn island_layout(display: Rect, metrics: IslandMetrics) -> IslandFrame {
         side_height,
     );
     let inner_left = left.right() + gap;
-    let inner_right = (right.x - gap).max(inner_left);
+    // A hidden tray island (zero width) leaves no phantom gap on the right.
+    let inner_right = if right_width > 0.0 {
+        (right.x - gap).max(inner_left)
+    } else {
+        (display.right() - margin).max(inner_left)
+    };
     let available = (inner_right - inner_left).max(0.0);
     let middle_width = non_negative(metrics.middle_width)
         .min(available)

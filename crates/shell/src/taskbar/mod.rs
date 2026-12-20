@@ -52,6 +52,7 @@ mod control_media_tests;
 mod control_status_tests;
 #[cfg(test)]
 mod control_test_support;
+mod dock_scale;
 mod fixture_icons;
 pub(crate) use fixture_icons::fixture_app_art;
 pub mod flyout;
@@ -118,6 +119,7 @@ pub use control_centre::{
     BluetoothFocus, QuickFeature, QuickPage, RadioEffects, RadioKind, RadioPending,
     RadioPendingEvent, RadioTarget, WifiConnecting, WifiFocus, WifiPasswordUi,
 };
+pub use dock_scale::islands_rest_height;
 pub use flyout::{FlyoutEvent, FlyoutKind, FlyoutState};
 pub use input::{DismissReason, dismiss_transient, key_preview, overlay_focus};
 pub use model::{
@@ -231,6 +233,8 @@ pub struct BarState {
     pub islands: bool,
     /// The live accent for underlines and Start glyphs.
     pub accent: Color,
+    /// Whether the theme's dynamic surface tint is on (Material and Haze only).
+    pub material_dynamic: bool,
     /// Whether the bar slides away on leave and returns on a bottom-edge hover.
     pub auto_hide: bool,
     /// How the bar draws its search entry: field, compact icon or hidden.
@@ -368,6 +372,12 @@ pub struct BarState {
     pub preview_hover_app: Option<AppId>,
     /// Bounded queue of host and overlay events pumped for the next poll.
     pub preview_inbox: VecDeque<preview::PreviewEvent>,
+    /// Host commands waiting for space in the bounded host channel.
+    ///
+    /// Commands are retried on the next poll and while the queue is non-empty
+    /// a short one-shot wake is armed, so a full channel can never drop a
+    /// Hide and leave a stale topmost thumbnail or overlay behind.
+    pub preview_host_outbox: VecDeque<openotch_platform::preview::PreviewCommand>,
     /// Whether the pointer left the bar body while a preview was visible.
     ///
     /// Auto-hide waits for the preview to close before sliding to peek, so the
@@ -428,6 +438,7 @@ impl Default for BarState {
             taskbar_tray: false,
             islands: false,
             accent: tokens::ACCENT_CYAN,
+            material_dynamic: false,
             auto_hide: false,
             search_affordance: SearchAffordance::Field,
             search_engine: SearchEngine::Windows,
@@ -487,6 +498,7 @@ impl Default for BarState {
             preview_hover: None,
             preview_hover_app: None,
             preview_inbox: VecDeque::new(),
+            preview_host_outbox: VecDeque::new(),
             preview_deferred_peek: false,
             fullscreen: false,
             pointer_x: None,
@@ -556,10 +568,14 @@ impl BarState {
         }
     }
 
-    /// The theme tokens for the bar's live accent.
+    /// The theme tokens for the bar's live accent and dynamic-tint preference.
+    ///
+    /// Only Material and Haze honour the dynamic tint; every theme takes the
+    /// live accent, including iOS and Nothing.
     #[must_use]
     pub fn tokens(&self) -> ThemeTokens {
-        ThemeTokens::for_accent(self.theme, self.accent, false)
+        let dynamic = self.material_dynamic && self.theme.uses_dynamic_color();
+        ThemeTokens::for_accent(self.theme, self.accent, dynamic)
     }
 
     /// Apply one radio snapshot through the optimistic radio state machine.
@@ -861,6 +877,44 @@ impl BarState {
             self.notice = Some(String::from("HyperSearch is unavailable in this run"));
         }
         opened
+    }
+
+    /// Route a lone Windows key press to Openotch's own Start panel.
+    ///
+    /// Only active while Openotch replaces the Windows taskbar in takeover
+    /// mode. An already open Start closes so repeated presses toggle it, and a
+    /// non-takeover surface ignores the press (the native taskbar handles it).
+    pub fn open_windows_key_entry(&mut self) -> bool {
+        if self.mode != BarMode::Takeover {
+            return false;
+        }
+        if self.flyout.kind() == Some(FlyoutKind::Start) {
+            return dismiss_transient(self, DismissReason::Action);
+        }
+        let bar = self.tokens().bar();
+        let anchor = view::start_anchor(self, &bar);
+        panels::open_panel(self, FlyoutKind::Start, anchor);
+        true
+    }
+
+    /// Route Win+S / Win+Q to Openotch's search path without native Win+S.
+    ///
+    /// HyperSearch opens the dedicated overlay; every other engine opens
+    /// Openotch's own Start search page and never injects a Windows key chord,
+    /// so the low-level hook can never recurse into the native taskbar search.
+    pub fn open_system_search_entry(&mut self) -> bool {
+        if self.mode != BarMode::Takeover {
+            return false;
+        }
+        match self.search_engine {
+            SearchEngine::HyperSearch => self.open_hypersearch_from_bar(String::new()),
+            SearchEngine::Windows => {
+                let bar = self.tokens().bar();
+                let anchor = view::start_anchor(self, &bar);
+                panels::open_panel(self, FlyoutKind::Start, anchor);
+                true
+            }
+        }
     }
 
     /// Toggle one app's pin on the dock and persist the new list.
@@ -1264,6 +1318,14 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         state.flyout.close();
         state.close_power_menu();
         state.close_account_menu();
+        if !state.preview_host_outbox.is_empty() {
+            let _ = preview::flush_outbox(state);
+            if !state.preview_host_outbox.is_empty() {
+                // A full host channel retries shortly; the wake ends as soon
+                // as the queued Hide reaches the worker.
+                tx.wake_after(std::time::Duration::from_millis(20));
+            }
+        }
         return false;
     }
     let first_clock = state.clock_hhmm == u16::MAX;

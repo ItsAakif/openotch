@@ -576,7 +576,10 @@ fn split_layout_pins_start_and_search_to_the_leading_edge() {
 #[test]
 fn every_theme_draws_windows_controls_and_the_tray_cluster() {
     for theme in [Theme::Material, Theme::Nthing] {
-        let mut rt = runtime(bar(theme));
+        let mut state = bar(theme);
+        // Nothing honours the tray toggle; this fixture keeps the tray on.
+        state.taskbar_tray = true;
+        let mut rt = runtime(state);
         rt.frame(0.0);
         for key in [
             "bar-start",
@@ -1440,6 +1443,7 @@ fn matrix_state(theme: Theme, islands: bool) -> BarState {
         bar_width: 1920.0,
         bar_height: height,
         display: String::from(r"\\.\DISPLAY1"),
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
@@ -1612,5 +1616,126 @@ fn every_theme_routes_every_affordance_by_engine_with_fake_channels() {
             );
         }
         assert!(shell_rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn win_key_routes_open_openotch_start_and_never_native_start_menu() {
+    use super::flyout::FlyoutKind;
+
+    let mut state = bar(Theme::Material);
+    let (shell_tx, shell_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    assert!(state.open_windows_key_entry());
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(
+        shell_rx.try_recv().is_err(),
+        "the lone Windows key never opens the native Start menu"
+    );
+    assert!(state.open_windows_key_entry());
+    assert_eq!(
+        state.flyout.kind(),
+        None,
+        "a repeated Windows key toggles Openotch Start closed"
+    );
+    state.mode = BarMode::Off;
+    assert!(
+        !state.open_windows_key_entry(),
+        "a non-takeover bar ignores the Windows key"
+    );
+    assert_eq!(state.flyout.kind(), None);
+}
+
+#[test]
+fn system_search_entry_routes_hypersearch_or_openotch_start_without_native_win_s() {
+    use super::SearchEngine;
+    use super::flyout::FlyoutKind;
+
+    let mut state = bar(Theme::Material);
+    let (shell_tx, shell_rx) = mpsc::channel();
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    state.shell_tx = Some(shell_tx);
+    state.search_overlay_tx = Some(overlay_tx);
+    state.search_engine = SearchEngine::HyperSearch;
+    state.display = String::from(r"\\.\DISPLAY1");
+    assert!(state.open_system_search_entry());
+    assert_eq!(
+        overlay_rx.try_recv(),
+        Ok(crate::search::SearchOverlayCommand::Open {
+            display: String::from(r"\\.\DISPLAY1"),
+            seed: String::new(),
+        }),
+        "Win+S/Win+Q opens HyperSearch when that engine is selected"
+    );
+    assert!(
+        shell_rx.try_recv().is_err(),
+        "the intercepted chord never reaches native Win+S or Start"
+    );
+    assert_eq!(state.flyout.kind(), None);
+
+    for theme in [Theme::Material, Theme::Nthing] {
+        let mut state = bar(theme);
+        let (shell_tx, shell_rx) = mpsc::channel();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        state.shell_tx = Some(shell_tx);
+        state.search_overlay_tx = Some(overlay_tx);
+        state.search_engine = SearchEngine::Windows;
+        assert!(state.open_system_search_entry());
+        assert_eq!(
+            state.flyout.kind(),
+            Some(FlyoutKind::Start),
+            "{theme:?}: the Windows engine opens Openotch's own Start search"
+        );
+        assert!(
+            shell_rx.try_recv().is_err(),
+            "{theme:?}: intercepted Win+S must never recurse into a native Search shell action"
+        );
+        assert!(overlay_rx.try_recv().is_err());
+    }
+
+    let mut off = bar(Theme::Material);
+    off.mode = BarMode::Off;
+    assert!(!off.open_system_search_entry());
+    assert_eq!(off.flyout.kind(), None);
+}
+
+#[test]
+fn bar_tokens_follow_the_live_accent_and_dynamic_flag_for_every_theme() {
+    use openotch_ui::tokens;
+
+    let accent = tokens::ACCENT_AMBER;
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+        let mut state = BarState {
+            theme,
+            accent,
+            material_dynamic: false,
+            ..BarState::default()
+        };
+        let plain = state.tokens();
+        if theme == Theme::Nthing {
+            assert_eq!(plain.accent, accent, "Nothing takes the live accent");
+        } else if theme == Theme::Ios {
+            assert_eq!(plain.accent, accent, "iOS takes the live accent");
+        } else {
+            assert_ne!(
+                plain.accent,
+                tokens::ACCENT_CYAN,
+                "accent reaches {theme:?}"
+            );
+        }
+        state.material_dynamic = true;
+        let tinted = state.tokens();
+        assert_eq!(tinted.accent, plain.accent);
+        if theme.uses_dynamic_color() {
+            assert_ne!(
+                tinted.surface, plain.surface,
+                "{theme:?}: dynamic tint lifts the surface"
+            );
+        } else {
+            assert_eq!(
+                tinted.surface, plain.surface,
+                "{theme:?}: dynamic tint is ignored"
+            );
+        }
     }
 }

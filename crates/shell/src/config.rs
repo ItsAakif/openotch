@@ -4,16 +4,20 @@
 //! (`Shape`, `Surface`, `DisplayChoice`) stay beside the notch state; this
 //! module owns the stable field names, defaults and the schema 2 migration.
 
+use std::path::PathBuf;
+
 use openotch_platform::search::{SearchEngine, SearchSettings, UninstallMode};
 use openotch_ui::tokens;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::notch::{DisplayChoice, PanelTab, Shape, Surface};
+use crate::notch::{CollapsedStyle, DisplayChoice, PanelTab, Shape, Surface};
+use crate::panel::links::{MAX_LINKS, QuickLink, SavedLink};
+use crate::panel::shelf::MAX_SHELF_FILES;
 
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 14;
+pub const CURRENT_SCHEMA: u32 = 15;
 
 /// The smallest persisted hover-preview scale percent.
 pub const MIN_PREVIEW_SIZE_PERCENT: u8 = 60;
@@ -64,7 +68,7 @@ pub enum ProgressStyle {
     Slim,
 }
 
-/// Where the Material and Haze shells take their accent from.
+/// Where the shell takes its accent from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AccentSource {
@@ -332,7 +336,10 @@ pub struct Settings {
     /// Which shell the open panel and collapsed bar draw.
     #[serde(default, with = "theme_serde")]
     pub theme: Theme,
-    /// Where the Material and Haze shells take their accent from.
+    /// How the collapsed silhouette is drawn (schema 15).
+    #[serde(default, deserialize_with = "deserialize_collapsed_style")]
+    pub collapsed_style: CollapsedStyle,
+    /// Where the shell takes its accent from.
     #[serde(default, deserialize_with = "deserialize_accent_source")]
     pub accent_source: AccentSource,
     /// The user-picked Material secondary as straight sRGB bytes.
@@ -345,11 +352,11 @@ pub struct Settings {
         alias = "custom_accent"
     )]
     pub material_secondary: [u8; 3],
-    /// Whether Material and Haze lift their surfaces with a secondary tint.
+    /// Whether Material and Haze lift their surfaces with a dynamic tint.
     ///
-    /// When on, the resolved secondary (the Windows accent or the picker colour)
-    /// is blended into the near-black page. Older files that stored
-    /// `wallpaper_tint` still load through the alias.
+    /// When on, the resolved accent (the Windows accent or the picker colour)
+    /// is blended into the near-black page on the shells that honour it. Older
+    /// files that stored `wallpaper_tint` still load through the alias.
     #[serde(default, rename = "material_dynamic", alias = "wallpaper_tint")]
     pub material_dynamic: bool,
     /// Which monitor the notch overlay is placed on.
@@ -389,8 +396,8 @@ pub struct Settings {
     /// The iOS dock's resting tile size.
     #[serde(default, deserialize_with = "deserialize_dock_size")]
     pub taskbar_dock_size: DockSize,
-    /// Whether the iOS dock keeps the Windows tray cluster beside it.
-    #[serde(default)]
+    /// Whether the dock keeps the Windows tray cluster beside it.
+    #[serde(default = "default_true")]
     pub taskbar_tray: bool,
     /// Whether the dock splits into three floating islands (Start/search, apps,
     /// tray/clock) instead of one unified pill. On by default; the legacy pill
@@ -456,6 +463,15 @@ pub struct Settings {
     /// Whether the collapsed clock shows seconds.
     #[serde(default)]
     pub clock_seconds: bool,
+    /// The configured focus timer duration in whole seconds (schema 15).
+    #[serde(default = "default_timer_duration_secs")]
+    pub timer_duration_secs: u32,
+    /// The persisted Shelf file paths (schema 15).
+    #[serde(default)]
+    pub shelf_files: Vec<PathBuf>,
+    /// The persisted Quick links (schema 15).
+    #[serde(default)]
+    pub links: Vec<SavedLink>,
     /// How the Media tab draws its progress bar.
     #[serde(default, deserialize_with = "deserialize_media_progress")]
     pub media_progress: ProgressStyle,
@@ -481,6 +497,10 @@ pub struct Settings {
     /// Whether middle-clicking a preview card closes its window (schema 14).
     #[serde(default)]
     pub preview_middle_click_close: bool,
+    /// Whether the Win-key hook captures Win, Win+S and Win+Q during
+    /// Openotch taskbar takeover (schema 15).
+    #[serde(default = "default_true")]
+    pub capture_windows_key: bool,
     /// Search and HyperSearch preferences (D8 defaults; schema 14).
     #[serde(default)]
     pub search: SearchSettings,
@@ -493,6 +513,7 @@ impl Default for Settings {
             shape: Shape::Notch,
             surface: Surface::Black,
             theme: Theme::Ios,
+            collapsed_style: default_collapsed_style(),
             accent_source: AccentSource::Windows,
             material_secondary: default_material_secondary(),
             material_dynamic: false,
@@ -507,7 +528,7 @@ impl Default for Settings {
             taskbar_theme: BarTheme::FollowNotch,
             taskbar_layout: TaskbarLayout::Centered,
             taskbar_dock_size: DockSize::Medium,
-            taskbar_tray: false,
+            taskbar_tray: true,
             taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
@@ -523,12 +544,16 @@ impl Default for Settings {
             remember_last_tool: true,
             last_tool: default_last_tool(),
             clock_seconds: false,
+            timer_duration_secs: default_timer_duration_secs(),
+            shelf_files: Vec::new(),
+            links: Vec::new(),
             media_progress: ProgressStyle::Line,
             clipboard_limit: default_clipboard_limit(),
             nothing_name: String::new(),
             preview_enabled: true,
             preview_size_percent: DEFAULT_PREVIEW_SIZE_PERCENT,
             preview_middle_click_close: false,
+            capture_windows_key: true,
             search: SearchSettings::default(),
         }
     }
@@ -589,6 +614,10 @@ impl Settings {
         self.clipboard_limit = clamp_clipboard_limit(self.clipboard_limit);
         self.nothing_name = clamp_nothing_name(&self.nothing_name);
         self.taskbar_pins = sanitize_taskbar_pins(&self.taskbar_pins);
+        self.timer_duration_secs =
+            crate::timer::clamp_timer_duration_secs(self.timer_duration_secs);
+        self.shelf_files = sanitize_shelf_files(&self.shelf_files);
+        self.links = sanitize_saved_links(&self.links);
         // Schema 13 and older files predate the typed search engine, the
         // three-way affordance and the preserved preview/Start-pin fields.
         // The old `bar_search_opens_hypersearch` default was the defect:
@@ -605,6 +634,13 @@ impl Settings {
             self.preview_enabled = true;
             self.preview_size_percent = DEFAULT_PREVIEW_SIZE_PERCENT;
             self.preview_middle_click_close = false;
+        }
+        // Schema 14 and older files had a tray switch that did nothing, so
+        // the tray/clock/battery capsule becomes the default once. The Win-key
+        // capture preference is new and starts enabled.
+        if previous_schema < 15 {
+            self.taskbar_tray = true;
+            self.capture_windows_key = true;
         }
         self.start_pins = sanitize_taskbar_pins(&self.start_pins);
         self.preview_size_percent = clamp_preview_size_percent(self.preview_size_percent);
@@ -683,6 +719,30 @@ pub const fn default_material_secondary() -> [u8; 3] {
     tokens::MATERIAL_SECONDARY_RGB
 }
 
+/// The default focus timer duration in seconds (25 minutes).
+#[must_use]
+pub const fn default_timer_duration_secs() -> u32 {
+    crate::timer::DEFAULT_TIMER_DURATION_SECS
+}
+
+/// The default collapsed silhouette: the full bar.
+#[must_use]
+pub const fn default_collapsed_style() -> CollapsedStyle {
+    CollapsedStyle::Bar
+}
+
+/// The default tray choice: the tray/clock/battery capsule is kept.
+#[must_use]
+pub const fn default_taskbar_tray() -> bool {
+    true
+}
+
+/// The default Win-key capture choice: enabled.
+#[must_use]
+pub const fn default_capture_windows_key() -> bool {
+    true
+}
+
 /// Clamp a clipboard history limit into the supported 10..=200 range.
 #[must_use]
 pub fn clamp_clipboard_limit(value: u16) -> u16 {
@@ -726,6 +786,58 @@ pub fn sanitize_taskbar_pins(pins: &[String]) -> Vec<String> {
         out.push(trimmed.to_owned());
     }
     out
+}
+
+/// Clean a persisted Shelf file list: dedupe first-wins and cap at 64 paths.
+///
+/// Filesystem checks belong to `NotchState::set_shelf_files`; this only keeps
+/// the persisted shape bounded before the live restore validates each file.
+#[must_use]
+pub fn sanitize_shelf_files(files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::with_capacity(files.len().min(MAX_SHELF_FILES));
+    for path in files {
+        if out.len() >= MAX_SHELF_FILES {
+            break;
+        }
+        if out.iter().any(|existing| existing == path) {
+            continue;
+        }
+        out.push(path.clone());
+    }
+    out
+}
+
+/// Clean persisted Quick links: validate http/https, sanitise titles, dedupe
+/// first-wins and cap at 32 entries.
+#[must_use]
+pub fn sanitize_saved_links(links: &[SavedLink]) -> Vec<SavedLink> {
+    let mut out: Vec<SavedLink> = Vec::with_capacity(links.len().min(MAX_LINKS));
+    for entry in links {
+        if out.len() >= MAX_LINKS {
+            break;
+        }
+        let Some(link) = QuickLink::from_parts(&entry.url, Some(&entry.title)) else {
+            continue;
+        };
+        let saved = link.to_saved();
+        if out.iter().any(|existing| existing.url == saved.url) {
+            continue;
+        }
+        out.push(saved);
+    }
+    out
+}
+
+/// Read a collapsed style, falling back to the full bar for an unknown value.
+fn deserialize_collapsed_style<'de, D>(deserializer: D) -> Result<CollapsedStyle, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref() {
+        Some("minimalline" | "minimal-line" | "minimal_line") => CollapsedStyle::MinimalLine,
+        _ => CollapsedStyle::Bar,
+    })
 }
 
 /// Trim control characters and cap a Nothing name plate at its visible limit.
@@ -1086,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn last_tool_accepts_the_seven_tools_and_falls_back_to_timer() {
+    fn last_tool_accepts_the_shipped_tools_and_falls_back_to_timer() {
         for tool in [
             "timer",
             "clipboard",
@@ -1094,12 +1206,24 @@ mod tests {
             "system",
             "controls",
             "calculator",
-            "more",
+            "links",
+            "notifications",
+            "shelf",
+            "calls",
+            "apps",
         ] {
             let json = format!(r#"{{"schema":3,"last_tool":"{tool}"}}"#);
             let settings: Settings = serde_json::from_str(&json).expect("a known tool loads");
             assert_eq!(settings.last_tool, tool);
         }
+
+        assert!(
+            PanelTab::from_key("more").is_none(),
+            "the removed More drawer has no tab"
+        );
+        let more: Settings = serde_json::from_str(r#"{"schema":3,"last_tool":"more"}"#)
+            .expect("the stale More name must load");
+        assert_eq!(more.last_tool, "timer", "More falls back to Timer on load");
 
         let unknown: Settings = serde_json::from_str(r#"{"schema":3,"last_tool":"files"}"#)
             .expect("an unknown tool must not fail the file");
@@ -1110,6 +1234,16 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(hand_edited.normalize().last_tool, "timer");
+
+        let hand_more = Settings {
+            last_tool: String::from("more"),
+            ..Settings::default()
+        };
+        assert_eq!(
+            hand_more.normalize().last_tool,
+            "timer",
+            "normalize rewrites a persisted More to Timer"
+        );
     }
 
     #[test]
@@ -1220,10 +1354,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 15,
+            schema: 16,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 15);
+        assert_eq!(settings.normalize().schema, 16);
     }
 
     #[test]
@@ -1311,7 +1445,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 14);
+        assert_eq!(CURRENT_SCHEMA, 15);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -1437,7 +1571,7 @@ mod tests {
 
     #[test]
     fn schema_eleven_round_trips_off_and_replacement_and_rejects_two_bars() {
-        assert_eq!(CURRENT_SCHEMA, 14);
+        assert_eq!(CURRENT_SCHEMA, 15);
         for (mode, key) in [(BarMode::Off, "off"), (BarMode::Takeover, "takeover")] {
             let settings = Settings {
                 taskbar_mode: mode,
@@ -1489,7 +1623,10 @@ mod tests {
         assert!(!old.taskbar_acrylic);
         assert_eq!(old.taskbar_layout, TaskbarLayout::Centered);
         assert_eq!(old.taskbar_dock_size, DockSize::Medium);
-        assert!(!old.taskbar_tray, "the dock is dock-only by default");
+        assert!(
+            old.taskbar_tray,
+            "a missing tray value defaults on for the capsule"
+        );
         assert_eq!(old.normalize().schema, CURRENT_SCHEMA);
 
         for (theme, key, resolved) in [
@@ -1609,7 +1746,11 @@ mod tests {
         let missing: Settings =
             serde_json::from_str(r#"{"schema":12}"#).expect("missing dock settings default");
         assert_eq!(missing.taskbar_dock_size, DockSize::Medium);
-        assert!(!missing.taskbar_tray);
+        assert!(missing.taskbar_tray, "missing tray defaults on");
+        assert!(
+            missing.normalize().taskbar_tray,
+            "old files migrate the tray on"
+        );
     }
 
     #[test]
@@ -1700,14 +1841,14 @@ mod tests {
     }
 
     #[test]
-    fn schema_twelve_loads_search_defaults_and_normalizes_to_fourteen() {
+    fn schema_twelve_loads_search_defaults_and_normalizes_to_fifteen() {
         use openotch_platform::search::{SearchSettings, SearchShortcut, WebEngine};
 
         let old: Settings = serde_json::from_str(r#"{"schema":12,"shape":"island"}"#)
             .expect("a schema-12 file must still load");
         assert_eq!(old.search, SearchSettings::default());
         let normalized = old.normalize();
-        assert_eq!(normalized.schema, 14);
+        assert_eq!(normalized.schema, 15);
         assert_eq!(normalized.schema, CURRENT_SCHEMA);
         assert_eq!(normalized.search, SearchSettings::default());
         assert!(normalized.search.hypersearch_enabled);
@@ -1727,7 +1868,7 @@ mod tests {
         )
         .expect("a hand-edited search block loads and normalizes");
         let normalized = edited.normalize();
-        assert_eq!(normalized.schema, 14);
+        assert_eq!(normalized.schema, 15);
         assert_eq!(normalized.search.file_limit, 14);
         assert!(!normalized.search.hypersearch_enabled);
         assert!(!normalized.search.windows_search_content);
@@ -1737,10 +1878,10 @@ mod tests {
             "schema 13 and older always migrate the old engine to Windows Search"
         );
         assert!(!normalized.search.bar_search_opens_hypersearch);
-        let json = serde_json::to_string(&normalized).expect("schema 14 serialises");
-        assert!(json.contains(r#""schema":14"#), "{json}");
+        let json = serde_json::to_string(&normalized).expect("schema 15 serialises");
+        assert!(json.contains(r#""schema":15"#), "{json}");
         assert!(json.contains(r#""search":{"#), "{json}");
-        let back: Settings = serde_json::from_str(&json).expect("schema 14 round-trips");
+        let back: Settings = serde_json::from_str(&json).expect("schema 15 round-trips");
         assert_eq!(back, normalized);
     }
 
@@ -1833,7 +1974,7 @@ mod tests {
         )
         .expect("a schema-14 file loads");
         let normalized = canonical.normalize();
-        assert_eq!(normalized.schema, 14);
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
         assert_eq!(normalized.taskbar_search_affordance, SearchAffordance::Hide);
         assert!(!normalized.taskbar_search_bar, "mirror rewrites from Hide");
         assert_eq!(normalized.taskbar_pins, vec![String::from("notepad")]);
@@ -1914,13 +2055,167 @@ mod tests {
     }
 
     #[test]
-    fn schema_fifteen_keeps_higher_schema_and_canonical_fields() {
+    fn schema_fifteen_round_trips_new_fields_and_sanitizes_lists() {
+        use crate::notch::CollapsedStyle;
+
+        let defaults = Settings::default();
+        assert_eq!(defaults.schema, 15);
+        assert_eq!(defaults.timer_duration_secs, 25 * 60);
+        assert_eq!(defaults.collapsed_style, CollapsedStyle::Bar);
+        assert!(defaults.shelf_files.is_empty());
+        assert!(defaults.links.is_empty());
+        assert!(defaults.capture_windows_key);
+        assert!(defaults.taskbar_tray);
+        assert_eq!(
+            default_collapsed_style(),
+            CollapsedStyle::Bar,
+            "the default style is the full bar"
+        );
+
+        let settings = Settings {
+            schema: CURRENT_SCHEMA,
+            timer_duration_secs: 30 * 60,
+            collapsed_style: CollapsedStyle::MinimalLine,
+            shelf_files: vec![
+                PathBuf::from(r"C:\Openotch\brief.pdf"),
+                PathBuf::from(r"C:\Openotch\brief.pdf"),
+                PathBuf::from(r"C:\Openotch\notes.md"),
+            ],
+            links: vec![
+                SavedLink {
+                    title: String::from("Docs"),
+                    url: String::from("https://example.com/docs"),
+                },
+                SavedLink {
+                    title: String::from("Duplicate"),
+                    url: String::from("https://example.com/docs"),
+                },
+                SavedLink {
+                    title: String::from("Bad"),
+                    url: String::from("file:///C:/secret"),
+                },
+            ],
+            capture_windows_key: false,
+            taskbar_tray: false,
+            ..Settings::default()
+        };
+        let encoded = serde_json::to_string(&settings).expect("schema 15 serialises");
+        assert!(encoded.contains(r#""schema":15"#), "{encoded}");
+        assert!(
+            encoded.contains(r#""collapsed_style":"minimalline""#),
+            "{encoded}"
+        );
+        assert!(
+            encoded.contains(r#""capture_windows_key":false"#),
+            "{encoded}"
+        );
+        let back: Settings = serde_json::from_str(&encoded).expect("schema 15 round-trips");
+        assert_eq!(back.timer_duration_secs, 30 * 60);
+        assert_eq!(back.collapsed_style, CollapsedStyle::MinimalLine);
+        assert!(!back.capture_windows_key);
+        assert!(!back.taskbar_tray);
+
+        let normalized = back.normalize();
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
+        assert_eq!(
+            normalized.shelf_files.len(),
+            2,
+            "the duplicate path is dropped on normalize"
+        );
+        assert_eq!(
+            normalized.links.len(),
+            1,
+            "invalid and duplicate links drop on normalize"
+        );
+        assert_eq!(normalized.links[0].url, "https://example.com/docs");
+        assert!(
+            !normalized.taskbar_tray,
+            "schema 15 keeps an explicit tray off"
+        );
+        assert!(
+            !normalized.capture_windows_key,
+            "schema 15 keeps an explicit capture choice"
+        );
+        assert_eq!(normalized.collapsed_style, CollapsedStyle::MinimalLine);
+    }
+
+    #[test]
+    fn schema_fourteen_migrates_tray_and_capture_and_clamps_timer_and_lists() {
+        use crate::notch::CollapsedStyle;
+
+        let old: Settings = serde_json::from_str(
+            r#"{"schema":14,"taskbar_tray":false,"capture_windows_key":false,"timer_duration_secs":99999,"collapsed_style":"minimal-line"}"#,
+        )
+        .expect("a schema-14 file loads");
+        assert_eq!(old.collapsed_style, CollapsedStyle::MinimalLine);
+        let normalized = old.normalize();
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
+        assert!(
+            normalized.taskbar_tray,
+            "schema 14 migrates the tray capsule on"
+        );
+        assert!(
+            normalized.capture_windows_key,
+            "schema 14 migrates Win-key capture on"
+        );
+        assert_eq!(
+            normalized.timer_duration_secs,
+            crate::timer::MAX_TIMER_DURATION_SECS
+        );
+        assert_eq!(normalized.collapsed_style, CollapsedStyle::MinimalLine);
+
+        let unknown: Settings =
+            serde_json::from_str(r#"{"schema":14,"collapsed_style":"sideways"}"#)
+                .expect("an unknown collapsed style falls back");
+        assert_eq!(unknown.collapsed_style, CollapsedStyle::Bar);
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":14}"#).expect("missing schema 15 fields default");
+        assert_eq!(missing.timer_duration_secs, 25 * 60);
+        assert_eq!(missing.collapsed_style, CollapsedStyle::Bar);
+        assert!(missing.capture_windows_key);
+        assert!(missing.taskbar_tray);
+        assert!(missing.shelf_files.is_empty());
+        assert!(missing.links.is_empty());
+
+        let low = Settings {
+            timer_duration_secs: 1,
+            ..Settings::default()
+        };
+        assert_eq!(
+            low.normalize().timer_duration_secs,
+            crate::timer::MIN_TIMER_DURATION_SECS
+        );
+
+        let many_paths: Vec<PathBuf> = (0..80)
+            .map(|index| PathBuf::from(format!(r"C:\Openotch\file-{index}.txt")))
+            .collect();
+        let many_links: Vec<SavedLink> = (0..40)
+            .map(|index| SavedLink {
+                title: format!("Site {index}"),
+                url: format!("https://example.com/{index}"),
+            })
+            .collect();
+        let bounded = Settings {
+            shelf_files: many_paths,
+            links: many_links,
+            ..Settings::default()
+        }
+        .normalize();
+        assert_eq!(bounded.shelf_files.len(), MAX_SHELF_FILES);
+        assert_eq!(bounded.links.len(), MAX_LINKS);
+    }
+
+    #[test]
+    fn schema_sixteen_is_left_untouched_with_canonical_fields() {
         let higher: Settings = serde_json::from_str(
-            r#"{"schema":15,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"start_pins":["calc"],"preview_enabled":false,"preview_size_percent":250,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"direct"}}"#,
+            r#"{"schema":16,"taskbar_tray":false,"capture_windows_key":false,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"start_pins":["calc"],"preview_enabled":false,"preview_size_percent":250,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"direct"}}"#,
         )
         .expect("a future schema loads");
         let normalized = higher.normalize();
-        assert_eq!(normalized.schema, 15, "a higher schema stays untouched");
+        assert_eq!(normalized.schema, 16, "a higher schema stays untouched");
+        assert!(!normalized.taskbar_tray, "a future schema keeps its tray");
+        assert!(!normalized.capture_windows_key);
         assert_eq!(normalized.taskbar_search_affordance, SearchAffordance::Icon);
         assert!(
             !normalized.taskbar_search_bar,

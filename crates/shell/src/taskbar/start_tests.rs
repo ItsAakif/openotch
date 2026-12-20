@@ -35,6 +35,7 @@ fn ios_state() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());
@@ -581,6 +582,7 @@ fn start_search_up_down_crosses_sections_in_the_ui() {
 
 #[test]
 fn start_search_enter_ctrl_enter_and_ctrl_shift_enter_route_actions() {
+    let mut previous_id = 0u64;
     for (mods, expected) in [
         (
             Mods::default(),
@@ -607,7 +609,12 @@ fn start_search_enter_ctrl_enter_and_ctrl_shift_enter_route_actions() {
         match rx.try_recv() {
             Ok(SearchActionCommand::Execute(request)) => {
                 assert_eq!(request.action, expected);
-                assert_eq!(request.id.0, 1);
+                assert!(
+                    request.id.0 > previous_id,
+                    "each new action id increases globally: {} after {previous_id}",
+                    request.id.0
+                );
+                previous_id = request.id.0;
             }
             other => panic!("expected {expected:?}, got {other:?}"),
         }
@@ -963,7 +970,7 @@ fn spotlight_narrow_panel_toggles_results_and_actions_in_place() {
 fn start_msix_finish_sends_one_catalog_and_search_refresh() {
     use crate::search::SearchUiEvent;
     use openotch_platform::search::{
-        ActionId, ActionProgress, ActionResult, SearchAction, SearchActionEvent, SearchActionKind,
+        ActionProgress, ActionResult, SearchAction, SearchActionEvent, SearchActionKind,
         SearchCommand, UninstallVia,
     };
     use openotch_platform::taskbar::CatalogCommand;
@@ -1033,15 +1040,17 @@ fn start_msix_finish_sends_one_catalog_and_search_refresh() {
     assert!(catalog_rx.try_recv().is_err());
     assert!(search_rx.try_recv().is_err());
     assert!(action_rx.try_recv().is_err());
-    assert_eq!(ActionId(1), request.id);
+    assert!(
+        request.id.0 > 0,
+        "action ids are process-global and monotonic"
+    );
 }
 
 #[test]
 fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_notice() {
     use crate::search::SearchUiEvent;
     use openotch_platform::search::{
-        ActionId, ActionResult, ActionTarget, SearchAction, SearchActionEvent, SearchActionKind,
-        UninstallVia,
+        ActionResult, ActionTarget, SearchAction, SearchActionEvent, SearchActionKind, UninstallVia,
     };
 
     let mut state = ios_state();
@@ -1093,13 +1102,17 @@ fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_n
     rt.pointer_up(x, y);
     rt.frame(0.0);
     assert!(rt.state.search.confirm_uninstall.is_none());
-    match action_rx.try_recv() {
+    let action_id = match action_rx.try_recv() {
         Ok(SearchActionCommand::Execute(request)) => {
             assert_eq!(request.action, SearchAction::Uninstall);
-            assert_eq!(request.id, ActionId(1));
+            assert!(
+                request.id.0 > 0,
+                "action ids are process-global and monotonic"
+            );
+            request.id
         }
         other => panic!("expected Execute uninstall, got {other:?}"),
-    }
+    };
     assert!(rt.state.search.pending_action.is_some());
     let pending_label = format!("Removing {name}...");
     assert_eq!(
@@ -1110,7 +1123,7 @@ fn start_confirm_dialog_is_modal_with_no_default_and_shows_opening_then_honest_n
 
     rt.update(|state, _| {
         state.apply_search_event(crate::search::action_event(SearchActionEvent::Finished {
-            id: ActionId(1),
+            id: action_id,
             action: SearchAction::Uninstall,
             result: ActionResult::DoneUninstall(UninstallVia::Direct),
         }));

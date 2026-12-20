@@ -1,7 +1,7 @@
 //! The Clipboard tab: filter chips, rows, pin buttons and the copy target.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{El, col, el, icon, row, text};
+use openotch_ui::rune::{DragItem, El, col, el, icon, row, text};
 use openotch_ui::{components, icons, icons_material, tokens};
 
 use super::themed_glyph;
@@ -17,6 +17,40 @@ use super::{empty_state, footer_hint};
 /// header and footer; the shared scroll region handles any extra rows and
 /// reveals its chevrons once more than three match.
 const CLIPBOARD_ROWS: usize = 64;
+
+/// The drag payload for the clipboard entry with stable `id`.
+///
+/// Text carries its string; an image is decoded from its bounded original DIB
+/// into straight RGBA and encoded as PNG by Rune's `DragItem::rgba`. The lookup
+/// runs only when a drag actually starts, never while building the view.
+pub(super) fn drag_item(state: &NotchState, id: u64) -> Option<DragItem> {
+    let entry = state
+        .clipboard
+        .filtered(ClipboardFilter::All, state.clipboard.len())
+        .find(|entry| entry.id() == id)?;
+    match entry {
+        ClipboardEntry::Text { text, .. } if !text.is_empty() => {
+            Some(DragItem::new().text(text.clone()))
+        }
+        ClipboardEntry::Text { .. } => None,
+        ClipboardEntry::Image { dib, .. } => {
+            let (width, height, rgba) = openotch_platform::clipboard::dib_rgba(dib)?;
+            Some(DragItem::new().rgba(width, height, &rgba))
+        }
+    }
+}
+
+/// Mark the clipboard row with stable `id` as the active drag source.
+pub(super) fn drag_started(state: &mut NotchState, id: u64) {
+    state.clipboard_dragging = Some(id);
+}
+
+/// Clear the drag source marker once its session ends.
+pub(super) fn drag_ended(state: &mut NotchState, id: u64) {
+    if state.clipboard_dragging == Some(id) {
+        state.clipboard_dragging = None;
+    }
+}
 
 /// The Clipboard tab: four filter chips plus Clear, then the newest matching
 /// entries as tiles.
@@ -156,6 +190,8 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
     };
     let palette = state.palette();
+    let id = entry.id();
+    let dragging = state.clipboard_dragging == Some(id);
     let radius = if palette.no_border {
         tokens::MATERIAL_CHIP_RADIUS
     } else {
@@ -173,7 +209,11 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         })
         .gap(tokens::CARD_GAP)
         .radius(radius)
-        .fill(palette.hover)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -186,6 +226,9 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
                 let _ = tx.send(write.clone());
             }
         })
+        .drag_out(move |s: &NotchState| drag_item(s, id))
+        .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, id))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, id))
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .child(
@@ -347,4 +390,68 @@ fn clipboard_clear_button(state: &NotchState) -> El {
                 .font(tokens::CAPTION_TEXT)
                 .color(palette.outline),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// A 40-byte BITMAPINFOHEADER plus a 2 x 1 24 bpp BGR row (red, red).
+    fn red_dib() -> Vec<u8> {
+        let mut dib = vec![0u8; 40];
+        dib[0..4].copy_from_slice(&40u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&2i32.to_le_bytes());
+        dib[8..12].copy_from_slice(&1i32.to_le_bytes());
+        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&24u16.to_le_bytes());
+        dib.extend_from_slice(&[0x00, 0x00, 0xFF, 0x00, 0x00, 0xFF, 0x00, 0x00]);
+        dib
+    }
+
+    #[test]
+    fn text_entries_drag_as_plain_text_and_images_as_png() {
+        let mut state = NotchState::default();
+        state.clipboard.push(String::from("drag me"));
+        let text_id = state.clipboard.recent(1).next().expect("text entry").id();
+        let item = drag_item(&state, text_id).expect("text drag item");
+        assert_eq!(item.plain_text(), Some("drag me"));
+        assert!(item.png_data().is_none());
+
+        let _ = state.clipboard.push_image(2, 1, Arc::from(red_dib()));
+        let image = state.clipboard.recent(1).next().expect("image entry");
+        let image_id = image.id();
+        let png = drag_item(&state, image_id).expect("image drag item");
+        let bytes = png.png_data().expect("the image drag carries PNG bytes");
+        assert!(
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "the DIB is encoded as PNG for other apps"
+        );
+        assert!(png.plain_text().is_none());
+
+        // An opaque fixture DIB that cannot decode still yields no drag payload.
+        let _ = state
+            .clipboard
+            .push_image(640, 480, Arc::from(vec![0x33u8; 80]));
+        let broken = state
+            .clipboard
+            .recent(1)
+            .next()
+            .expect("fixture image")
+            .id();
+        assert!(drag_item(&state, broken).is_none());
+        assert!(drag_item(&state, 9_999).is_none());
+    }
+
+    #[test]
+    fn drag_start_and_end_track_the_source_row_once() {
+        let mut state = NotchState::default();
+        assert_eq!(state.clipboard_dragging, None);
+        drag_started(&mut state, 7);
+        assert_eq!(state.clipboard_dragging, Some(7));
+        drag_ended(&mut state, 8);
+        assert_eq!(state.clipboard_dragging, Some(7), "a stale end is ignored");
+        drag_ended(&mut state, 7);
+        assert_eq!(state.clipboard_dragging, None);
+    }
 }

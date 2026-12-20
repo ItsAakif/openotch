@@ -495,6 +495,8 @@ pub const SETTINGS_SEARCH_RADIUS: f32 = 16.0;
 pub const SETTINGS_SEARCH_PADDING: f32 = 10.0;
 /// Settings search field text: 13 pt at 450 weight.
 pub const SETTINGS_SEARCH_TEXT: TextStyle = TextStyle::new(13.0, 450.0);
+/// Width of the custom accent hex input in points.
+pub const SETTINGS_ACCENT_INPUT_WIDTH: f32 = 96.0;
 /// Padding inside the settings content column in points.
 pub const SETTINGS_CONTENT_PADDING: f32 = 24.0;
 /// Maximum width of the settings content body in points.
@@ -3793,6 +3795,12 @@ pub const M3E_SPATIAL_DEFAULT: Spring = Spring::new(0.238, 0.10);
 /// Material 3 Expressive effects spring: 3800 stiffness, critically damped
 /// (response 0.102 s, bounce 0). Hover, focus, dot and press.
 pub const M3E_EFFECTS_FAST: Spring = Spring::new(0.102, 0.0);
+
+/// Material app-slot hover layer fade: 130 ms standard ease-out tween.
+///
+/// The hover layer is a persistent element whose opacity tweens on this curve,
+/// so entering, moving and leaving a slot never pop in, overshoot or jump.
+pub const M3E_HOVER_LAYER_FADE: Curve = Curve::tween(0.13, Easing::cubic(0.2, 0.0, 0.0, 1.0));
 
 /// M3E emphasised decelerate for a panel: 250 ms.
 pub const M3E_PANEL_ENTER: Curve = Curve::tween(0.25, Easing::cubic(0.05, 0.7, 0.1, 1.0));

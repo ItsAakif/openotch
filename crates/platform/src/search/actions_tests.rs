@@ -526,7 +526,7 @@ fn action_backend_defaults_msi_state_to_not_installed() {
             Vec::new()
         }
 
-        fn execute(&mut self, _plan: &PlannedAction) -> Result<(), String> {
+        fn execute(&self, _plan: &PlannedAction) -> Result<(), String> {
             Ok(())
         }
     }

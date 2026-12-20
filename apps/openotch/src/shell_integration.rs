@@ -91,6 +91,9 @@ impl Visibility {
     }
 
     /// Record the foreground fullscreen state.
+    ///
+    /// `false` is either a live exit or the watcher's watchdog correction
+    /// after a missed exit; both re-show a user-visible overlay.
     fn set_fullscreen(&self, fullscreen: bool) {
         self.fullscreen.store(fullscreen, Ordering::Relaxed);
     }
@@ -299,8 +302,10 @@ fn report_shortcut_failure(
 
 /// Start the fullscreen watcher and pump its changes into the policy.
 ///
-/// A failure leaves the tray and hotkey paths untouched: the notch just never
-/// hides for a fullscreen foreground window.
+/// The watcher self-heals a missed exit with its fullscreen-only watchdog, and
+/// every value it sends is applied here. A watcher failure leaves the tray and
+/// hotkey paths untouched: the notch just never hides for a fullscreen
+/// foreground window.
 fn install_fullscreen_watcher(
     overlay: &OverlayHandle<NotchState>,
     visibility: &Arc<Visibility>,
@@ -702,5 +707,91 @@ mod tests {
             "the white notch bar must be drawn"
         );
         assert_eq!(pixels[3], 0, "the icon's top-left corner stays transparent");
+    }
+
+    #[test]
+    fn corrected_fullscreen_transition_restores_the_overlay() {
+        let visibility = Visibility::new();
+        visibility.set_fullscreen(true);
+        assert!(
+            !visibility.effective(),
+            "a reported fullscreen hides the overlay"
+        );
+
+        visibility.set_fullscreen(false);
+        assert!(
+            visibility.effective(),
+            "the watchdog correction must show the overlay again"
+        );
+        assert!(
+            visibility.user_visible(),
+            "the correction never flips the tray intent"
+        );
+
+        visibility.set_fullscreen(false);
+        assert!(
+            visibility.effective(),
+            "a repeated false keeps the overlay visible"
+        );
+    }
+
+    #[test]
+    fn corrected_transition_never_overrides_a_user_hide() {
+        let visibility = Visibility::new();
+        visibility.set_user_visible(false);
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective());
+
+        visibility.set_fullscreen(false);
+        assert!(!visibility.user_visible(), "the user hide is preserved");
+        assert!(
+            !visibility.effective(),
+            "fullscreen exit honours an explicit hide"
+        );
+    }
+
+    #[test]
+    fn hotkey_show_recovers_from_a_stale_fullscreen_hide_and_then_follows_the_watcher() {
+        let visibility = Visibility::new();
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective(), "the stale watcher bit hides it");
+
+        // The global shortcut calls set_user_visible(true) (see `hotkey`).
+        assert!(
+            visibility.set_user_visible(true),
+            "the hotkey asks for the overlay"
+        );
+        assert!(
+            visibility.effective(),
+            "a stale fullscreen bit cannot block the hotkey"
+        );
+        assert!(visibility.user_visible());
+
+        // The watcher still owns later real transitions.
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective(), "a live fullscreen hides again");
+        visibility.set_fullscreen(false);
+        assert!(
+            visibility.effective(),
+            "the corrected transition restores it after the hotkey show"
+        );
+    }
+
+    #[test]
+    fn tray_toggle_shows_the_overlay_after_a_stale_fullscreen_hide() {
+        let visibility = Visibility::new();
+        visibility.set_fullscreen(true);
+        assert!(!visibility.effective());
+
+        assert!(!visibility.toggle_user(), "first tray click hides intent");
+        assert!(!visibility.effective());
+        assert!(
+            visibility.toggle_user(),
+            "second tray click is an explicit show"
+        );
+        assert!(
+            visibility.effective(),
+            "the tray show clears the stale fullscreen bit"
+        );
     }
 }

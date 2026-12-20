@@ -22,6 +22,7 @@ fn ios_state() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: tokens::BAR_WIDTH * 2.0,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
@@ -327,6 +328,7 @@ fn shared_power_menu_surface_follows_the_panel_rim_style() {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: tokens::BAR_WIDTH * 2.0,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.tray.power_tx = Some(tx);

@@ -16,6 +16,10 @@ use crate::config::{
 };
 use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
+/// One recorded live accent call: source, custom bytes, dynamic flag, Windows
+/// bytes and the resolved bar theme.
+type AccentCall = (AccentSource, [u8; 3], bool, [u8; 3], Theme);
+
 /// The two iOS shapes and their visible preview captions. iOS always renders
 /// glass, so the caption never names Black or Graphite.
 const PREVIEW_COMBOS: [(Shape, &str); 2] = [
@@ -39,6 +43,12 @@ fn has_text(rt: &Runtime<SettingsWindowState>, wanted: &str) -> bool {
     rt.elements()
         .iter()
         .any(|element| element.text.as_deref() == Some(wanted))
+}
+
+fn search_entry_exists(page: &str, row: &str) -> bool {
+    super::pages::search_entries()
+        .iter()
+        .any(|entry| entry.page == page && entry.row == row)
 }
 
 fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
@@ -165,7 +175,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_thirteen_shipped_pages_in_order() {
+fn nav_mounts_the_twelve_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -178,7 +188,6 @@ fn nav_mounts_the_thirteen_shipped_pages_in_order() {
         ("settings-nav-search-index", "Search index"),
         ("settings-nav-clipboard", "Clipboard"),
         ("settings-nav-accessibility", "Accessibility"),
-        ("settings-nav-shortcuts", "Shortcuts"),
         ("settings-nav-advanced", "Advanced"),
         ("settings-nav-about", "About"),
     ] {
@@ -227,8 +236,12 @@ fn nav_mounts_the_thirteen_shipped_pages_in_order() {
         "the Search index row is visible without scrolling"
     );
     assert!(
+        rt.find("settings-nav-shortcuts").is_none(),
+        "the static Shortcuts page is removed"
+    );
+    assert!(
         nav.scroll_axes[1],
-        "thirteen nav rows make the navigation column scroll"
+        "twelve nav rows make the navigation column scroll"
     );
 }
 
@@ -271,10 +284,14 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
         "theme-material",
         "theme-haze",
         "theme-nothing",
+        "settings-collapsed-bar",
+        "settings-collapsed-minimal",
         "secondary-0",
         "accent-windows",
         "accent-custom",
         "accent-swatch",
+        "accent-hex-input",
+        "accent-hex-apply",
         "material-dynamic-toggle",
     ] {
         assert!(rt.find(key).is_some(), "Appearance has {key}");
@@ -285,7 +302,10 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
             "iOS removes the surface picker: {key} must be gone"
         );
     }
-    assert!(has_text(&rt, "Fixed by the iOS and Nthing shells"));
+    assert!(has_text(
+        &rt,
+        "The full bar, or a thin line that opens on hover"
+    ));
     assert!(has_text(
         &rt,
         "The shell drawn by the open panel and collapsed bar"
@@ -298,23 +318,23 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
 }
 
 #[test]
-fn accent_controls_are_enabled_only_for_the_live_accent_shells() {
-    for (theme, enabled) in [
-        (Theme::Ios, false),
-        (Theme::Material, true),
-        (Theme::Haze, true),
-        (Theme::Nthing, true),
-    ] {
+fn accent_controls_are_enabled_for_every_shell() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
         let rt = render(SettingsWindowState {
             page: Page::Appearance,
             theme,
             ..SettingsWindowState::default()
         });
-        for key in ["secondary-0", "accent-windows", "accent-custom"] {
-            assert_eq!(
+        for key in [
+            "secondary-0",
+            "accent-windows",
+            "accent-custom",
+            "accent-hex-input",
+            "accent-hex-apply",
+        ] {
+            assert!(
                 element(&rt, key).focusable,
-                enabled,
-                "{theme:?}: {key} focusable state"
+                "{theme:?}: {key} is focusable for every shell"
             );
         }
         assert_eq!(
@@ -350,6 +370,10 @@ fn accent_source_press_persists_and_follows_the_shell() {
     );
     assert!(rx.try_recv().is_err(), "one press sends one Settings");
 
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("material-dynamic-toggle");
+    });
+    rt.frame(0.5);
     let (x, y) = rt
         .find("material-dynamic-toggle")
         .expect("dynamic colour switch");
@@ -370,9 +394,10 @@ fn accent_source_press_persists_and_follows_the_shell() {
 
     rt.state.theme = Theme::Ios;
     assert!(
-        !rt.state.set_accent_source(AccentSource::Windows),
-        "iOS does not accept an accent change"
+        rt.state.set_accent_source(AccentSource::Windows),
+        "iOS accepts an accent source change"
     );
+    assert_eq!(rt.state.accent_source, AccentSource::Windows);
     assert!(
         !rt.state.set_material_dynamic(false),
         "iOS does not accept a dynamic tint"
@@ -416,10 +441,11 @@ fn secondary_swatch_pick_persists_the_colour_and_selects_custom() {
 
     rt.state.theme = Theme::Ios;
     assert!(
-        !rt.state
+        rt.state
             .set_material_secondary(tokens::SECONDARY_PRESETS[0]),
-        "iOS keeps its fixed identity"
+        "iOS accepts a custom accent"
     );
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
 }
 
 #[test]
@@ -619,7 +645,7 @@ fn open_on_copy_says_click_opens_without_pinning() {
 }
 
 #[test]
-fn media_page_has_the_progress_style_and_honest_unavailable_rows() {
+fn media_page_has_the_progress_style_without_dead_rows() {
     let rt = render(SettingsWindowState {
         page: Page::Media,
         ..SettingsWindowState::default()
@@ -641,11 +667,14 @@ fn media_page_has_the_progress_style_and_honest_unavailable_rows() {
         Some("Segments")
     );
     assert!(has_text(&rt, "Progress style"));
-    assert!(has_text(&rt, "Source allow list"));
-    assert!(has_text(&rt, "Volume in the media card"));
-    assert!(has_text(&rt, "Per-app media filter not built"));
-    assert!(has_text(&rt, "Lives in Controls"));
-    assert!(has_text(&rt, "Unavailable"));
+    for removed in ["settings-row-media-source", "settings-row-media-volume"] {
+        assert!(rt.find(removed).is_none(), "Media no longer has {removed}");
+    }
+    assert!(!has_text(&rt, "Source allow list"));
+    assert!(!has_text(&rt, "Volume in the media card"));
+    assert!(!has_text(&rt, "Per-app media filter not built"));
+    assert!(!has_text(&rt, "Lives in Controls"));
+    assert!(!has_text(&rt, "Unavailable"));
 }
 
 #[test]
@@ -680,15 +709,20 @@ fn media_progress_segment_press_persists_one_settings() {
 }
 
 #[test]
-fn search_finds_the_media_progress_and_source_rows() {
+fn search_finds_the_media_progress_rows_only() {
     let index = SearchIndex::default();
-    for query in [
-        "progress", "style", "line", "segments", "slim", "media", "source",
-    ] {
+    for query in ["progress", "style", "line", "segments", "slim", "media"] {
         let hits = search(query, &index);
         assert!(
-            hits.iter().any(|hit| hit.page == Page::Media),
-            "{query} ranked {hits:?}, expected a Media row"
+            hits.iter()
+                .any(|hit| hit.page == Page::Media && hit.row == "media-progress"),
+            "{query} ranked {hits:?}, expected the Media progress row"
+        );
+    }
+    for removed in ["media-source", "media-volume"] {
+        assert!(
+            !search_entry_exists("media", removed),
+            "removed Media row {removed} is not indexed"
         );
     }
 }
@@ -716,7 +750,7 @@ fn search_finds_the_taskbar_rows_and_their_theme_words() {
 }
 
 #[test]
-fn panels_page_has_remember_clock_and_the_files_unavailable_row() {
+fn panels_page_has_remember_clock_and_preview_rows_without_the_files_row() {
     let rt = render(SettingsWindowState {
         page: Page::Panels,
         ..SettingsWindowState::default()
@@ -734,8 +768,13 @@ fn panels_page_has_remember_clock_and_the_files_unavailable_row() {
         element(&rt, "clock-seconds-toggle").label.as_deref(),
         Some("Clock seconds")
     );
-    assert!(has_text(&rt, "File shelf port not built"));
-    assert!(has_text(&rt, "Unavailable"));
+    assert!(
+        rt.find("settings-row-files").is_none(),
+        "the static Files tab row is removed"
+    );
+    assert!(!has_text(&rt, "Files tab"));
+    assert!(!has_text(&rt, "File shelf port not built"));
+    assert!(!has_text(&rt, "Unavailable"));
 }
 
 #[test]
@@ -906,12 +945,23 @@ fn clipboard_page_has_a_ten_to_two_hundred_stepper_and_disabled_clear() {
         !element(&rt, "settings-clear-history").focusable,
         "Clear is disabled while the history is empty"
     );
-    assert!(has_text(
+    for removed in [
+        "settings-row-clipboard-images",
+        "settings-row-clipboard-pins",
+    ] {
+        assert!(
+            rt.find(removed).is_none(),
+            "Clipboard no longer has the static {removed} row"
+        );
+    }
+    assert!(!has_text(&rt, "Images"));
+    assert!(!has_text(&rt, "Pinned snippets"));
+    assert!(!has_text(&rt, "Available"));
+    assert!(!has_text(
         &rt,
         "Captured with bounded thumbnails; copy keeps the original pixels"
     ));
-    assert!(has_text(&rt, "Pinned snippets"));
-    assert!(has_text(&rt, "Kept in memory until the app exits"));
+    assert!(!has_text(&rt, "Kept in memory until the app exits"));
 }
 
 #[test]
@@ -925,7 +975,7 @@ fn clipboard_clear_enables_with_entries_and_empties_them() {
     };
     let rt = render(state);
     assert!(element(&rt, "settings-clear-history").focusable);
-    assert!(has_text(&rt, "Empty the in-memory text history"));
+    assert!(has_text(&rt, "Empty the in-memory clipboard history"));
 
     state = SettingsWindowState {
         page: Page::Clipboard,
@@ -941,7 +991,7 @@ fn clipboard_clear_enables_with_entries_and_empties_them() {
 }
 
 #[test]
-fn accessibility_page_has_reduce_motion_and_honest_unavailable_rows() {
+fn accessibility_page_has_only_the_reduce_motion_switch() {
     let rt = render(SettingsWindowState {
         page: Page::Accessibility,
         ..SettingsWindowState::default()
@@ -949,21 +999,28 @@ fn accessibility_page_has_reduce_motion_and_honest_unavailable_rows() {
     let reduce = element(&rt, "reduce-motion-toggle");
     assert_eq!(reduce.role, "switch");
     assert_eq!(reduce.label.as_deref(), Some("Reduce motion"));
-    assert!(has_text(&rt, "High-contrast token set not built"));
-    assert!(has_text(&rt, "Density setting not built"));
-    assert!(has_text(&rt, "Unavailable"));
+    for removed in ["settings-row-contrast", "settings-row-text-size"] {
+        assert!(
+            rt.find(removed).is_none(),
+            "Accessibility no longer has the static {removed} row"
+        );
+    }
+    assert!(!has_text(&rt, "Higher contrast"));
+    assert!(!has_text(&rt, "Larger text"));
+    assert!(!has_text(&rt, "High-contrast token set not built"));
+    assert!(!has_text(&rt, "Density setting not built"));
+    assert!(!has_text(&rt, "Unavailable"));
 }
 
 #[test]
-fn search_indexes_the_new_rows_by_tab_seconds_clipboard_history_contrast_text_and_motion() {
+fn search_indexes_the_panels_clipboard_and_motion_rows_without_removed_rows() {
     let index = SearchIndex::default();
     for (query, pages) in [
         ("tab", &[Page::Panels][..]),
         ("seconds", &[Page::Panels][..]),
         ("clipboard", &[Page::Clipboard][..]),
         ("history", &[Page::Clipboard][..]),
-        ("contrast", &[Page::Accessibility][..]),
-        ("text", &[Page::Accessibility][..]),
+        ("reduce", &[Page::Accessibility][..]),
         ("motion", &[Page::Motion, Page::Accessibility][..]),
     ] {
         let hits = search(query, &index);
@@ -974,29 +1031,55 @@ fn search_indexes_the_new_rows_by_tab_seconds_clipboard_history_contrast_text_an
             hits[0].page
         );
     }
+    for query in ["contrast", "text size", "larger text", "font scale"] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter()
+                .all(|hit| hit.row != "contrast" && hit.row != "text-size"),
+            "{query} does not rank a removed Accessibility row: {hits:?}"
+        );
+    }
 }
 
 #[test]
-fn shortcuts_page_names_the_live_chord_and_the_missing_rebinding_port() {
-    let rt = render(SettingsWindowState {
-        page: Page::Shortcuts,
-        ..SettingsWindowState::default()
-    });
-    for key in ["settings-row-toggle-notch", "settings-row-change-shortcut"] {
-        assert!(rt.find(key).is_some(), "Shortcuts has {key}");
+fn removed_static_rows_and_the_shortcuts_page_stay_out_of_the_registry() {
+    let entries = super::pages::search_entries();
+    assert!(
+        entries.iter().all(|entry| entry.page != "shortcuts"),
+        "the removed Shortcuts page is not indexed"
+    );
+    for (page, row) in [
+        ("shortcuts", "toggle-notch"),
+        ("shortcuts", "change-shortcut"),
+        ("media", "media-source"),
+        ("media", "media-volume"),
+        ("panels", "files"),
+        ("clipboard", "clipboard-images"),
+        ("clipboard", "clipboard-pins"),
+        ("accessibility", "contrast"),
+        ("accessibility", "text-size"),
+    ] {
+        assert!(
+            !search_entry_exists(page, row),
+            "removed row {page}/{row} is not indexed"
+        );
     }
-    assert!(has_text(&rt, "HyperSearch shortcut"));
-    assert!(has_text(
-        &rt,
-        "Alt+Space toggles HyperSearch; configure it on the Search page"
-    ));
-    assert!(has_text(&rt, "Alt + Space"));
-    assert!(has_text(&rt, "Rebind shortcuts"));
-    assert!(has_text(
-        &rt,
-        "General rebinding is not built; the HyperSearch shortcut lives on the Search page"
-    ));
-    assert!(has_text(&rt, "Unavailable"));
+    let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    assert!(
+        !names.contains(&"settings-shortcuts"),
+        "the removed Shortcuts scene is not registered"
+    );
+    let index = SearchIndex::default();
+    for query in ["rebind", "allow list", "high-contrast", "density"] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter().all(|hit| hit.row != "change-shortcut"
+                && hit.row != "media-source"
+                && hit.row != "contrast"
+                && hit.row != "text-size"),
+            "{query} does not rank a removed static row: {hits:?}"
+        );
+    }
 }
 
 #[test]
@@ -1013,7 +1096,23 @@ fn advanced_page_has_the_settings_file_copy_and_reset_rows() {
         assert!(rt.find(key).is_some(), "Advanced has {key}");
     }
     assert!(has_text(&rt, "Settings file"));
-    assert!(has_text(&rt, "Schema 5, stored in the app data folder"));
+    let schema = format!("Schema {}", crate::config::CURRENT_SCHEMA);
+    let schema_description = format!(
+        "Schema {}, stored in the app data folder",
+        crate::config::CURRENT_SCHEMA
+    );
+    assert!(
+        has_text(&rt, &schema_description),
+        "the settings file row names the live schema"
+    );
+    assert!(
+        has_text(&rt, &schema),
+        "the settings file value shows the live schema"
+    );
+    assert!(
+        !has_text(&rt, "Schema 5") && !has_text(&rt, "Schema 5, stored in the app data folder"),
+        "the stale hard-coded Schema 5 copy is gone"
+    );
     assert!(has_text(&rt, "Reset settings"));
     assert!(has_text(&rt, "Restore every setting to its default"));
     let copy = element(&rt, "settings-copy-diagnostics");
@@ -1203,13 +1302,14 @@ fn escape_cancels_an_armed_reset() {
 }
 
 #[test]
-fn search_finds_shortcuts_diagnostics_and_reset_keywords() {
+fn search_finds_the_live_shortcut_diagnostics_and_reset_keywords() {
     let index = SearchIndex::default();
     for (query, page) in [
-        ("shortcut", Page::Shortcuts),
-        ("hotkey", Page::Shortcuts),
+        ("shortcut", Page::Search),
+        ("hotkey", Page::Search),
         ("diagnostics", Page::Advanced),
         ("reset", Page::Advanced),
+        ("schema", Page::Advanced),
     ] {
         let hits = search(query, &index);
         assert!(!hits.is_empty(), "{query} must return a hit");
@@ -1218,6 +1318,10 @@ fn search_finds_shortcuts_diagnostics_and_reset_keywords() {
             "{query} ranked {hits:?}, expected {page:?}"
         );
     }
+    assert!(
+        search("rebind", &index).is_empty(),
+        "the removed rebind row is not searchable"
+    );
 }
 
 #[test]
@@ -1378,6 +1482,8 @@ struct FakeTaskbar {
     acrylic: std::sync::Mutex<Vec<bool>>,
     dock_sizes: std::sync::Mutex<Vec<DockSize>>,
     trays: std::sync::Mutex<Vec<bool>>,
+    accents: std::sync::Mutex<Vec<AccentCall>>,
+    captures: std::sync::Mutex<Vec<bool>>,
     pins: std::sync::Mutex<Vec<Vec<String>>>,
     preview_enabled: std::sync::Mutex<Vec<bool>>,
     preview_sizes: std::sync::Mutex<Vec<u8>>,
@@ -1395,6 +1501,8 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
+            accents: std::sync::Mutex::new(Vec::new()),
+            captures: std::sync::Mutex::new(Vec::new()),
             pins: std::sync::Mutex::new(Vec::new()),
             preview_enabled: std::sync::Mutex::new(Vec::new()),
             preview_sizes: std::sync::Mutex::new(Vec::new()),
@@ -1412,6 +1520,8 @@ impl FakeTaskbar {
             acrylic: std::sync::Mutex::new(Vec::new()),
             dock_sizes: std::sync::Mutex::new(Vec::new()),
             trays: std::sync::Mutex::new(Vec::new()),
+            accents: std::sync::Mutex::new(Vec::new()),
+            captures: std::sync::Mutex::new(Vec::new()),
             pins: std::sync::Mutex::new(Vec::new()),
             preview_enabled: std::sync::Mutex::new(Vec::new()),
             preview_sizes: std::sync::Mutex::new(Vec::new()),
@@ -1457,6 +1567,20 @@ impl FakeTaskbar {
 
     fn tray_calls(&self) -> Vec<bool> {
         self.trays
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn accent_calls(&self) -> Vec<AccentCall> {
+        self.accents
+            .lock()
+            .map(|calls| calls.clone())
+            .unwrap_or_default()
+    }
+
+    fn capture_calls(&self) -> Vec<bool> {
+        self.captures
             .lock()
             .map(|calls| calls.clone())
             .unwrap_or_default()
@@ -1522,6 +1646,25 @@ impl TaskbarWriter for FakeTaskbar {
 
     fn set_acrylic(&self, enabled: bool) {
         if let Ok(mut calls) = self.acrylic.lock() {
+            calls.push(enabled);
+        }
+    }
+
+    fn set_accent(
+        &self,
+        source: AccentSource,
+        secondary: [u8; 3],
+        dynamic: bool,
+        windows: [u8; 3],
+        resolved: Theme,
+    ) {
+        if let Ok(mut calls) = self.accents.lock() {
+            calls.push((source, secondary, dynamic, windows, resolved));
+        }
+    }
+
+    fn set_capture_windows_key(&self, enabled: bool) {
+        if let Ok(mut calls) = self.captures.lock() {
             calls.push(enabled);
         }
     }
@@ -1680,6 +1823,7 @@ fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
     let writer: Arc<dyn TaskbarWriter> = fake.clone();
     let mut state = SettingsWindowState {
         theme: Theme::Ios,
+        taskbar_tray: false,
         settings_tx: Some(tx),
         taskbar: Some(writer),
         ..SettingsWindowState::default()
@@ -1691,6 +1835,7 @@ fn taskbar_dock_size_and_tray_live_apply_and_persist_once() {
         rx.try_recv(),
         Ok(Settings {
             taskbar_dock_size: DockSize::Large,
+            taskbar_tray: false,
             ..Settings::default()
         })
     );
@@ -2241,7 +2386,7 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 13] = [
+const ALL_PAGES: [Page; 12] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
@@ -2252,7 +2397,6 @@ const ALL_PAGES: [Page; 13] = [
     Page::SearchIndex,
     Page::Clipboard,
     Page::Accessibility,
-    Page::Shortcuts,
     Page::Advanced,
     Page::About,
 ];
@@ -2261,16 +2405,15 @@ const ALL_PAGES: [Page; 13] = [
 fn every_page_content_is_a_scrolling_bounded_column() {
     for (page, last_row) in [
         (Page::General, "settings-row-capture"),
-        (Page::Appearance, "settings-row-dynamic"),
+        (Page::Appearance, "settings-row-secondary"),
         (Page::Motion, "settings-row-close-delay"),
-        (Page::Media, "settings-row-media-volume"),
-        (Page::Panels, "settings-row-files"),
+        (Page::Media, "settings-row-media-progress"),
+        (Page::Panels, "settings-row-preview-middle-click"),
         (Page::Taskbar, "settings-row-taskbar-acrylic"),
         (Page::Search, "settings-row-search-capture"),
-        (Page::SearchIndex, "settings-row-network-cloud"),
-        (Page::Clipboard, "settings-row-clipboard-pins"),
-        (Page::Accessibility, "settings-row-text-size"),
-        (Page::Shortcuts, "settings-row-change-shortcut"),
+        (Page::SearchIndex, "settings-row-excluded-folders"),
+        (Page::Clipboard, "settings-row-clipboard-clear"),
+        (Page::Accessibility, "settings-row-reduce-motion"),
         (Page::Advanced, "settings-row-reset-settings"),
         (Page::About, "settings-row-local-only"),
     ] {
@@ -2975,4 +3118,256 @@ fn settings_reset_clears_taskbar_pins_and_persists_defaults() {
         Some(&Vec::<String>::new()),
         "reset clears pins through the live writer"
     );
+}
+
+#[test]
+fn collapsed_style_press_persists_and_mirrors() {
+    use crate::notch::CollapsedStyle;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    let (x, y) = rt.find("settings-collapsed-minimal").expect("minimal line");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.collapsed_style, CollapsedStyle::MinimalLine);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(Settings {
+            collapsed_style: CollapsedStyle::MinimalLine,
+            ..Settings::default()
+        })
+    );
+    assert!(rx.try_recv().is_err(), "one press writes one Settings");
+    assert!(rt.state.set_collapsed_style(CollapsedStyle::Bar));
+    let _ = rx.try_recv();
+    assert!(!rt.state.set_collapsed_style(CollapsedStyle::Bar));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn accent_hex_accepts_hash_and_bare_forms_and_rejects_invalid() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Appearance,
+        theme: Theme::Ios,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    });
+    rt.update(|state, tx| {
+        state.set_accent_hex_input(String::from("12ab34"));
+        tx.scroll_into_view("accent-hex-apply");
+    });
+    rt.frame(1.0);
+    let (x, y) = rt.find("accent-hex-apply").expect("apply button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.material_secondary, [0x12, 0xAB, 0x34]);
+    assert_eq!(rt.state.accent_source, AccentSource::Custom);
+    assert!(rt.state.accent_hex_error.is_none());
+    let written: Settings = rx.try_recv().expect("valid hex persists");
+    assert_eq!(written.material_secondary, [0x12, 0xAB, 0x34]);
+    assert_eq!(written.accent_source, AccentSource::Custom);
+    assert_eq!(
+        fake.accent_calls().last().copied(),
+        Some((
+            AccentSource::Custom,
+            [0x12, 0xAB, 0x34],
+            false,
+            tokens::ACCENT_CYAN_RGB,
+            Theme::Ios,
+        )),
+        "iOS hex accents reach the taskbar writer live"
+    );
+
+    rt.update(|state, _| {
+        state.set_accent_hex_input(String::from("#F2B44C"));
+    });
+    rt.frame(0.0);
+    assert!(rt.state.apply_accent_hex());
+    assert_eq!(rt.state.material_secondary, [0xF2, 0xB4, 0x4C]);
+
+    rt.update(|state, _| {
+        state.set_accent_hex_input(String::from("nope"));
+    });
+    rt.frame(0.0);
+    rt.update(|state, _| {
+        assert!(!state.apply_accent_hex());
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.material_secondary, [0xF2, 0xB4, 0x4C]);
+    assert!(rt.state.accent_hex_error.is_some());
+    assert!(rt.find("accent-hex-error").is_some());
+    assert!(has_text(&rt, "Enter a colour as #RRGGBB"));
+}
+
+#[test]
+fn windows_accent_drives_the_swatch_when_following_windows() {
+    let state = SettingsWindowState {
+        accent_source: AccentSource::Windows,
+        windows_accent: [0x11, 0x22, 0x33],
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(state.accent_color(), openotch_ui::srgb8(0x11, 0x22, 0x33));
+    let custom = SettingsWindowState {
+        accent_source: AccentSource::Custom,
+        material_secondary: [0xAA, 0xBB, 0xCC],
+        windows_accent: [0x11, 0x22, 0x33],
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(custom.accent_color(), openotch_ui::srgb8(0xAA, 0xBB, 0xCC));
+}
+
+#[test]
+fn accent_setters_reach_the_taskbar_writer_and_every_shell_accepts_them() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut state = SettingsWindowState {
+        theme: Theme::Material,
+        windows_accent: [0x10, 0x20, 0x30],
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    };
+    assert!(state.set_accent_source(AccentSource::Custom));
+    assert_eq!(
+        fake.accent_calls().last().copied(),
+        Some((
+            AccentSource::Custom,
+            tokens::MATERIAL_SECONDARY_RGB,
+            false,
+            [0x10, 0x20, 0x30],
+            Theme::Material,
+        ))
+    );
+    assert!(state.set_material_secondary([0xAA, 0xBB, 0xCC]));
+    assert!(state.set_material_dynamic(true));
+    assert_eq!(
+        fake.accent_calls().last().copied(),
+        Some((
+            AccentSource::Custom,
+            [0xAA, 0xBB, 0xCC],
+            true,
+            [0x10, 0x20, 0x30],
+            Theme::Material,
+        ))
+    );
+    let _ = rx.try_recv();
+    let _ = rx.try_recv();
+    let written: Settings = rx.try_recv().expect("each accent change persists");
+    assert!(written.material_dynamic);
+
+    state.theme = Theme::Ios;
+    state.taskbar_theme = BarTheme::FollowNotch;
+    assert!(state.set_accent_source(AccentSource::Windows));
+    assert_eq!(
+        fake.accent_calls().last().copied().map(|call| call.4),
+        Some(Theme::Ios),
+        "an iOS notch passes its resolved bar theme"
+    );
+    assert!(
+        !state.set_material_dynamic(false),
+        "iOS ignores dynamic tint"
+    );
+    state.theme = Theme::Nthing;
+    assert!(state.set_material_secondary([0x44, 0x55, 0x66]));
+}
+
+#[test]
+fn capture_windows_key_toggle_persists_mirrors_and_notifies_writer() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fake = FakeTaskbar::new();
+    let writer: Arc<dyn TaskbarWriter> = fake.clone();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Search,
+        settings_tx: Some(tx),
+        taskbar: Some(writer),
+        ..SettingsWindowState::default()
+    });
+    assert!(rt.state.capture_windows_key, "capture ships on");
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("search-capture-toggle");
+    });
+    rt.frame(0.5);
+    let (x, y) = rt.find("search-capture-toggle").expect("capture switch");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(!rt.state.capture_windows_key);
+    assert_eq!(fake.capture_calls(), vec![false]);
+    assert_eq!(
+        rx.try_recv().map(|settings| settings.capture_windows_key),
+        Ok(false)
+    );
+    assert!(rx.try_recv().is_err(), "one write per toggle");
+    assert_eq!(
+        element(&rt, "settings-row-search-capture").label.as_deref(),
+        Some("Capture Windows key and Win+S")
+    );
+    assert_eq!(element(&rt, "search-capture-toggle").role, "switch");
+    assert!(element(&rt, "search-capture-toggle").focusable);
+    assert!(has_text(
+        &rt,
+        "Works while Openotch replaces the Windows taskbar; captures Win, Win+S and Win+Q when on"
+    ));
+}
+
+#[test]
+fn taskbar_dock_tray_and_island_rows_reflect_theme_capability() {
+    for (theme, dock, islands, tray) in [
+        (Theme::Ios, true, true, true),
+        (Theme::Material, true, true, true),
+        (Theme::Haze, true, false, true),
+        (Theme::Nthing, true, false, true),
+    ] {
+        let rt = render(SettingsWindowState {
+            page: Page::Taskbar,
+            theme,
+            taskbar_mode: crate::config::BarMode::Takeover,
+            takeover_ack: true,
+            taskbar_islands: true,
+            ..SettingsWindowState::default()
+        });
+        assert_eq!(
+            element(&rt, "taskbar-dock-large").focusable,
+            dock,
+            "{theme:?}: dock size"
+        );
+        assert_eq!(
+            element(&rt, "taskbar-islands-toggle").focusable,
+            islands,
+            "{theme:?}: islands"
+        );
+        assert_eq!(
+            element(&rt, "taskbar-tray-toggle").focusable,
+            tray,
+            "{theme:?}: tray"
+        );
+    }
+    let legacy = render(SettingsWindowState {
+        page: Page::Taskbar,
+        theme: Theme::Material,
+        taskbar_mode: crate::config::BarMode::Takeover,
+        takeover_ack: true,
+        taskbar_islands: false,
+        ..SettingsWindowState::default()
+    });
+    assert!(
+        !element(&legacy, "taskbar-dock-large").focusable,
+        "the legacy Material bar keeps its fixed height"
+    );
+    assert!(!element(&legacy, "taskbar-tray-toggle").focusable);
+    assert!(element(&legacy, "taskbar-islands-toggle").focusable);
+    assert!(has_text(
+        &legacy,
+        "Turn on Three floating islands to resize the Material dock plates"
+    ));
 }

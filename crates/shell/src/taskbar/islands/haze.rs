@@ -144,7 +144,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
     row()
         .key("island-search")
         .w(tokens::HAZE_ISLAND_SEARCH_WIDTH)
-        .h(tokens::HAZE_ISLAND_SEARCH_HEIGHT)
+        .h(island.slot)
         .ml(island.gap)
         .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
         .fill(tokens::HAZE_RAISED)
@@ -176,31 +176,28 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
 
 /// The compact search target: a 40 pt r12 raised tile matching the field.
 pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
-    el().size(
-        tokens::HAZE_ISLAND_SEARCH_HEIGHT,
-        tokens::HAZE_ISLAND_SEARCH_HEIGHT,
-    )
-    .key("island-search")
-    .ml(island.gap)
-    .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
-    .fill(tokens::HAZE_RAISED)
-    .border(tokens::HAZE_BORDER_WIDTH, tokens::HAZE_BORDER)
-    .center()
-    .hit()
-    .role("button")
-    .label_static("Search")
-    .help("Search")
-    .focusable(true)
-    .hover(island.state_hover)
-    .hover_motion(bar.hover_motion, bar.hover_motion)
-    .press(island.state_press)
-    .press_scale(tokens::PRESS_SCALE)
-    .press_motion(bar.press_motion, bar.press_motion)
-    .focus_fill(island.state_focus)
-    .on_press(|s: &mut BarState| {
-        s.open_search_entry(None);
-    })
-    .child(icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON).color(bar.text_secondary))
+    el().size(island.slot, island.slot)
+        .key("island-search")
+        .ml(island.gap)
+        .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
+        .fill(tokens::HAZE_RAISED)
+        .border(tokens::HAZE_BORDER_WIDTH, tokens::HAZE_BORDER)
+        .center()
+        .hit()
+        .role("button")
+        .label_static("Search")
+        .help("Search")
+        .focusable(true)
+        .hover(island.state_hover)
+        .hover_motion(bar.hover_motion, bar.hover_motion)
+        .press(island.state_press)
+        .press_scale(tokens::PRESS_SCALE)
+        .press_motion(bar.press_motion, bar.press_motion)
+        .focus_fill(island.state_focus)
+        .on_press(|s: &mut BarState| {
+            s.open_search_entry(None);
+        })
+        .child(icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON).color(bar.text_secondary))
 }
 
 /// One Haze app slot: a 40 x 40 r12 target with untinted 26 pt artwork.
@@ -304,9 +301,14 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
             .child(wifi(state, bar, island, rect))
             .child(bluetooth(state, bar, island, rect))
             .child(volume(state, bar, island, rect))
-            .child(battery(state, bar, island, rect));
+            .child(battery(state, bar, island, rect))
+            .child(bell(state, bar, island, rect));
+    } else if state.is_primary {
+        // A narrow primary plate still keeps the battery beside the clock.
+        status = status.child(battery(state, bar, island, rect));
+    } else {
+        status = status.child(bell(state, bar, island, rect));
     }
-    status = status.child(bell(state, bar, island, rect));
     row()
         .gap(island.space)
         .items_center()
@@ -447,7 +449,7 @@ fn tray_target(
     label: String,
     glyph: El,
 ) -> El {
-    el().size(island.tray_target, tokens::HAZE_ISLAND_TRAY_HEIGHT)
+    el().size(island.tray_target, island.slot)
         .key(key)
         .radius(island.slot_radius)
         .center()
@@ -476,7 +478,7 @@ fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
     let column = col()
         .w(island.clock_width)
-        .h(tokens::HAZE_ISLAND_TRAY_HEIGHT)
+        .h(island.slot)
         .key("island-clock")
         .radius(island.slot_radius)
         .fill(if open {

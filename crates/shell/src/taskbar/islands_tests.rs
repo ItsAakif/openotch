@@ -20,7 +20,7 @@ use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
 use super::panels::{
     PanelAlign, PanelHost, PanelRoom, anchor_for_kind, panel_display, panel_room, panel_size,
 };
-use super::{BarState, StartPage, State};
+use super::{BarState, DockSize, StartPage, State};
 
 mod haze;
 mod material_surfaces;
@@ -45,6 +45,7 @@ fn islands() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());
@@ -1008,7 +1009,10 @@ fn start_search_enter_runs_the_selected_primary_action_once() {
                 request.action,
                 openotch_platform::search::SearchAction::Open
             );
-            assert_eq!(request.id.0, 1);
+            assert!(
+                request.id.0 > 0,
+                "action ids are process-global and monotonic"
+            );
         }
         other => panic!("expected one Open action request, got {other:?}"),
     }
@@ -1182,6 +1186,7 @@ fn material_islands() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());
@@ -1291,18 +1296,18 @@ fn narrow_display_drops_the_search_field() {
         "the dropped middle plate paints no strip"
     );
     assert_eq!(element(&rt, "island-start").rect[2], 48.0);
-    for key in ["island-wifi", "island-volume", "island-battery"] {
+    for key in ["island-wifi", "island-volume", "island-bell"] {
         assert!(
             keyed(&rt, key).is_empty(),
             "the narrow right plate drops the status target {key}"
         );
     }
     let right = element(&rt, "island-right").rect;
-    let bell = element(&rt, "island-bell").rect;
+    let battery = element(&rt, "island-battery").rect;
     let clock = element(&rt, "island-clock").rect;
     assert!(
-        bell[0] >= right[0] + 4.0,
-        "the bell stays inside the narrow right plate: {bell:?} vs {right:?}"
+        battery[0] >= right[0] + 4.0,
+        "the battery stays inside the narrow right plate: {battery:?} vs {right:?}"
     );
     assert!(
         clock[0] + clock[2] <= right[0] + right[2] - 4.0,
@@ -1336,6 +1341,84 @@ fn material_has_no_magnification() {
             tile.rect
         );
     }
+}
+
+#[test]
+fn material_hover_layer_is_persistent_and_tweens_without_overshoot() {
+    let state = material_islands();
+    let frame = super::islands::frame(&state);
+    let visible = state.apps.ordered();
+    let foreground = state.apps.foreground().expect("foreground app");
+    let slot = visible
+        .iter()
+        .position(|&candidate| candidate != foreground)
+        .expect("a non-foreground slot");
+    let index = visible[slot];
+    let centre_x = super::islands::middle_slot_center(&state, frame.middle, slot, visible.len());
+    let y = frame.middle.y + frame.middle.height / 2.0;
+    let mut rt = runtime(state);
+
+    // Every non-foreground slot owns its hover layer even while idle.
+    let idle = keyed(&rt, "island-slot-layer-");
+    assert_eq!(
+        idle.len(),
+        visible.len().saturating_sub(1),
+        "one persistent hover layer per non-foreground slot"
+    );
+    for layer in &idle {
+        assert_eq!(
+            layer.opacity, 0.0,
+            "idle hover layers are fully transparent"
+        );
+    }
+
+    let key = format!("island-slot-layer-{slot}");
+    rt.pointer_move(centre_x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.hovered, Some(index), "pointer hovers the slot");
+    let start = element(&rt, &key).opacity;
+    assert!(start < 1.0, "the layer starts transparent: {start}");
+    let mut previous = start;
+    for _ in 0..18 {
+        rt.frame(1.0 / 120.0);
+        let opacity = element(&rt, &key).opacity;
+        assert!(
+            (0.0..=1.0).contains(&opacity),
+            "no spring overshoot above 1.0: {opacity}"
+        );
+        assert!(
+            opacity + 1e-4 >= previous,
+            "hover fade is monotonic: {previous} -> {opacity}"
+        );
+        previous = opacity;
+    }
+    assert!(
+        (previous - 1.0).abs() <= 0.01,
+        "the 130 ms tween lands on 1.0: {previous}"
+    );
+    let settled = element(&rt, &key).opacity;
+
+    // Leaving the slot fades the same persistent element out with no jump.
+    rt.pointer_move(4.0, 4.0);
+    rt.frame(0.0);
+    assert_eq!(rt.state.hovered, None);
+    let leaving = element(&rt, &key).opacity;
+    assert!(
+        leaving <= settled + 1e-3,
+        "leaving never pops above the settled opacity"
+    );
+    for _ in 0..18 {
+        rt.frame(1.0 / 120.0);
+        let opacity = element(&rt, &key).opacity;
+        assert!(
+            (0.0..=leaving + 1e-3).contains(&opacity),
+            "fade out never jumps above its start: {opacity}"
+        );
+    }
+    assert!(
+        element(&rt, &key).opacity <= 0.01,
+        "the layer fades back to transparent"
+    );
 }
 
 #[test]
@@ -1451,6 +1534,7 @@ fn island_clock_state(theme: Theme) -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
@@ -2556,4 +2640,141 @@ fn ios_island_field_click_focuses_and_keeps_inline_editing_before_submit() {
         "Enter submits the typed seed through the router"
     );
     assert_eq!(rt.state.flyout.kind(), None);
+}
+
+/// A three-island fixture state for one theme.
+fn themed_islands(theme: Theme) -> BarState {
+    let mut state = match theme {
+        Theme::Material => material_islands(),
+        _ => islands(),
+    };
+    if theme == Theme::Haze {
+        state.theme = Theme::Haze;
+        state.accent = tokens::HAZE_ACCENT;
+    }
+    state
+}
+
+#[test]
+fn island_dock_size_scales_heights_widths_hit_targets_and_reservation() {
+    use openotch_ui::theme::ThemeTokens;
+
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let base = ThemeTokens::for_theme(theme).islands();
+        for (size, delta) in [
+            (DockSize::Small, -4.0_f32),
+            (DockSize::Medium, 0.0_f32),
+            (DockSize::Large, 6.0_f32),
+        ] {
+            let mut state = themed_islands(theme);
+            state.dock_size = size;
+            let frame = super::islands::frame(&state);
+            assert!(
+                (frame.left.height - (base.plate_height + delta)).abs() <= 0.01,
+                "{theme:?} {size:?}: left plate height {} vs {}",
+                frame.left.height,
+                base.plate_height + delta
+            );
+            assert!(
+                (frame.middle.height - (base.middle_height + delta)).abs() <= 0.01,
+                "{theme:?} {size:?}: middle plate height"
+            );
+            assert!(
+                (frame.left.width - (base.left_width + delta)).abs() <= 0.01,
+                "{theme:?} {size:?}: the search field keeps its measured width"
+            );
+            assert!(
+                (frame.right.height - (base.plate_height + delta)).abs() <= 0.01,
+                "{theme:?} {size:?}: right plate height"
+            );
+            let rt = runtime(state);
+            for key in ["island-start", "island-search", "island-apps"] {
+                let rect = element(&rt, key).rect;
+                assert!(
+                    rect[2] >= 32.0 && rect[3] >= 32.0,
+                    "{theme:?} {size:?}: {key} hit target stays >= 32: {rect:?}"
+                );
+            }
+            let tile = element(&rt, "island-app-0").rect;
+            assert!(
+                tile[3] >= 32.0,
+                "{theme:?} {size:?}: app slot height stays >= 32: {tile:?}"
+            );
+            let reservation = super::view::islands_resting_height_for(theme, size);
+            assert!(
+                (reservation - (frame.left.height.max(frame.middle.height) + base.margin)).abs()
+                    <= 0.01,
+                "{theme:?} {size:?}: reservation follows the chosen height"
+            );
+            if theme == Theme::Ios {
+                let peak = (base.slot + delta) * tokens::BAR_ISLAND_PEAK_FACTOR;
+                assert!(
+                    peak < tokens::BAR_DOCK_PEAK_MAX,
+                    "{size:?}: magnify peak {peak} stays under 96"
+                );
+            }
+        }
+        assert_eq!(
+            super::view::islands_resting_height(theme),
+            super::view::islands_resting_height_for(theme, DockSize::Medium),
+            "{theme:?}: the legacy one-argument helper is the Medium baseline"
+        );
+        let mut medium = themed_islands(theme);
+        medium.dock_size = DockSize::Medium;
+        let medium_frame = super::islands::frame(&medium);
+        assert!(
+            (medium_frame.left.height - base.plate_height).abs() <= 0.01
+                && (medium_frame.middle.height - base.middle_height).abs() <= 0.01
+                && (medium_frame.left.width - base.left_width).abs() <= 0.01,
+            "{theme:?}: Medium is the approved baseline"
+        );
+    }
+}
+
+#[test]
+fn taskbar_tray_off_hides_the_island_tray_without_leaving_a_gap() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let mut state = themed_islands(theme);
+        state.taskbar_tray = false;
+        state.bar_width = TEST_WIDTH;
+        let frame = super::islands::frame(&state);
+        assert_eq!(
+            frame.right.width, 0.0,
+            "{theme:?}: a hidden tray island claims no width"
+        );
+        assert!(
+            (frame.middle.center_x() - TEST_WIDTH / 2.0).abs() <= 1.0,
+            "{theme:?}: the app island stays centred with no empty tray gap: {:?}",
+            frame.middle
+        );
+        let rt = runtime(state);
+        assert!(
+            keyed(&rt, "island-right").is_empty(),
+            "{theme:?}: no tray island paints"
+        );
+        for key in [
+            "island-wifi",
+            "island-volume",
+            "island-battery",
+            "island-bell",
+            "island-clock",
+        ] {
+            assert!(
+                keyed(&rt, key).is_empty(),
+                "{theme:?}: hidden tray omits {key}"
+            );
+        }
+        assert!(
+            !keyed(&rt, "island-left").is_empty(),
+            "{theme:?}: Start remains"
+        );
+        assert!(
+            !keyed(&rt, "island-start").is_empty(),
+            "{theme:?}: Start target remains"
+        );
+        assert!(
+            !keyed(&rt, "island-app-").is_empty(),
+            "{theme:?}: apps remain"
+        );
+    }
 }

@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::sync::mpsc::{Receiver, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 use windows_sys::Win32::Foundation::{
@@ -62,8 +62,70 @@ const WM_PREVIEW_STOP: u32 = WM_APP + 2;
 const POINTER_TIMER_ID: usize = 1;
 /// Pointer/focus recheck interval while the popup is shown, in milliseconds.
 const POINTER_CHECK_MS: u32 = 100;
-/// Most commands the relay queues before waking the worker; bounds memory.
+/// Most commands the relay queues before waiting for the worker; bounds memory.
 const COMMAND_BACKLOG: usize = 64;
+
+/// Bounded relay queue with backpressure: the relay waits for room instead of
+/// dropping commands, so a Hide can never be lost behind a burst of moves.
+struct CommandQueue {
+    state: Mutex<CommandQueueState>,
+    space: Condvar,
+}
+
+/// Shared queue fields guarded by the relay mutex.
+struct CommandQueueState {
+    /// Commands accepted from the shell channel but not yet run.
+    items: VecDeque<PreviewCommand>,
+    /// Set when the worker stops; waiting relay pushes return immediately.
+    closed: bool,
+}
+
+impl CommandQueue {
+    /// Create an empty open queue.
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(CommandQueueState {
+                items: VecDeque::new(),
+                closed: false,
+            }),
+            space: Condvar::new(),
+        }
+    }
+
+    /// Push one command, waiting for room while the backlog is full.
+    fn push(&self, command: PreviewCommand) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        while state.items.len() >= COMMAND_BACKLOG && !state.closed {
+            let Ok(next) = self.space.wait(state) else {
+                return false;
+            };
+            state = next;
+        }
+        if state.closed {
+            return false;
+        }
+        state.items.push_back(command);
+        true
+    }
+
+    /// Drain every queued command for the worker and wake waiting pushes.
+    fn drain(&self) -> Option<Vec<PreviewCommand>> {
+        let mut state = self.state.lock().ok()?;
+        let drained: Vec<PreviewCommand> = state.items.drain(..).collect();
+        self.space.notify_all();
+        Some(drained)
+    }
+
+    /// Stop accepting commands and wake any relay thread waiting for room.
+    fn close(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.closed = true;
+            self.space.notify_all();
+        }
+    }
+}
 
 /// Metadata remembered for one window of the last queried app.
 struct KnownWindow {
@@ -564,7 +626,7 @@ pub(crate) fn run(commands: Receiver<PreviewCommand>, events: SyncSender<Preview
             return;
         }
     };
-    let queue: Arc<Mutex<VecDeque<PreviewCommand>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let queue = Arc::new(CommandQueue::new());
     if !spawn_relay(commands, thread_id, Arc::clone(&queue)) {
         let mut backend = backend;
         backend.shutdown();
@@ -584,9 +646,8 @@ pub(crate) fn run(commands: Receiver<PreviewCommand>, events: SyncSender<Preview
             break;
         }
         if message.message == WM_PREVIEW_COMMAND {
-            let drained = match queue.lock() {
-                Ok(mut queue) => queue.drain(..).collect::<Vec<_>>(),
-                Err(_) => break,
+            let Some(drained) = queue.drain() else {
+                break;
             };
             let mut stop = false;
             RUNTIME.with(|cell| {
@@ -623,6 +684,7 @@ pub(crate) fn run(commands: Receiver<PreviewCommand>, events: SyncSender<Preview
             DispatchMessageW(&message);
         }
     }
+    queue.close();
     let runtime = RUNTIME.with(|cell| cell.borrow_mut().take());
     if let Some(mut runtime) = runtime {
         runtime.controller.shutdown();
@@ -633,19 +695,14 @@ pub(crate) fn run(commands: Receiver<PreviewCommand>, events: SyncSender<Preview
 fn spawn_relay(
     commands: Receiver<PreviewCommand>,
     thread_id: u32,
-    queue: Arc<Mutex<VecDeque<PreviewCommand>>>,
+    queue: Arc<CommandQueue>,
 ) -> bool {
     let spawned = thread::Builder::new()
         .name(String::from("openotch-preview-cmd"))
         .spawn(move || {
             for command in commands {
-                match queue.lock() {
-                    Ok(mut queue) => {
-                        if queue.len() < COMMAND_BACKLOG {
-                            queue.push_back(command);
-                        }
-                    }
-                    Err(_) => return,
+                if !queue.push(command) {
+                    return;
                 }
                 // SAFETY: `thread_id` belongs to the worker thread whose queue
                 // exists; a failed post means the worker already exited.

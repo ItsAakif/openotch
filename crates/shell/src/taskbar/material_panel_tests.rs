@@ -36,6 +36,7 @@ fn material_state() -> BarState {
         bar_width: TEST_WIDTH,
         today_ymd: (2026, 12, 6),
         centre_month: (2026, 12),
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());

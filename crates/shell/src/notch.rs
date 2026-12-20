@@ -7,6 +7,7 @@
 //! pure: it reads state and returns an element tree, with no I/O and no direct
 //! platform access.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
@@ -25,7 +26,7 @@ use openotch_ui::rune::{
     AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, icon, is_headless, row, text,
 };
 use openotch_ui::theme::{IconSet, ThemeTokens};
-use openotch_ui::{components, fonts, grain, icons_ios, tokens};
+use openotch_ui::{components, fonts, grain, icons_ios, icons_material, icons_nothing, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -34,6 +35,7 @@ use crate::clipboard::{ClipboardCount, ClipboardFilter, ClipboardHistory};
 use crate::config::AccentSource;
 use crate::config::{OpenTrigger, ProgressStyle, Theme};
 use crate::media::MediaState;
+use crate::panel::links::SavedLink;
 use crate::system::SystemState;
 use crate::timer::TimerState;
 
@@ -44,7 +46,7 @@ pub use crate::config::Settings;
 /// Which open-panel tab is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelTab {
-    /// The 25 minute countdown.
+    /// The configurable focus countdown, 25 minutes by default.
     #[default]
     Timer,
     /// Recently copied text.
@@ -57,13 +59,11 @@ pub enum PanelTab {
     Controls,
     /// The immediate-execution calculator.
     Calculator,
-    /// The More drawer: every shipped and planned tool in a 3 x 3 grid.
-    More,
     /// The iOS Quick links tab: saved pages in memory.
     Links,
     /// The iOS notification history: bounded, currently no port.
     Notifications,
-    /// The iOS Shelf: the drop target, currently no file or LAN port.
+    /// The Shelf: real dropped files with open, reveal and remove actions.
     Shelf,
     /// The iOS Calls tab: the mic test and device checks.
     Calls,
@@ -81,7 +81,6 @@ impl PanelTab {
             PanelTab::System => "system",
             PanelTab::Controls => "controls",
             PanelTab::Calculator => "calculator",
-            PanelTab::More => "more",
             PanelTab::Links => "links",
             PanelTab::Notifications => "notifications",
             PanelTab::Shelf => "shelf",
@@ -99,7 +98,7 @@ impl PanelTab {
             "system" => Some(PanelTab::System),
             "controls" => Some(PanelTab::Controls),
             "calculator" => Some(PanelTab::Calculator),
-            "more" => Some(PanelTab::More),
+            // The removed More drawer name is stale; callers fall back to Timer.
             // The old iOS names load into their implemented tabs so a saved
             // last-tool choice survives the rename.
             "links" | "globe" => Some(PanelTab::Links),
@@ -120,7 +119,6 @@ impl PanelTab {
             PanelTab::System => 3,
             PanelTab::Controls => 4,
             PanelTab::Calculator => 5,
-            PanelTab::More => 6,
             PanelTab::Links => 7,
             PanelTab::Notifications => 8,
             PanelTab::Shelf => 9,
@@ -138,7 +136,6 @@ impl PanelTab {
             3 => Some(PanelTab::System),
             4 => Some(PanelTab::Controls),
             5 => Some(PanelTab::Calculator),
-            6 => Some(PanelTab::More),
             7 => Some(PanelTab::Links),
             8 => Some(PanelTab::Notifications),
             9 => Some(PanelTab::Shelf),
@@ -306,6 +303,17 @@ pub enum Visibility {
     Open,
 }
 
+/// How the collapsed silhouette is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CollapsedStyle {
+    /// The full collapsed bar: clock, battery and the running countdown.
+    #[default]
+    Bar,
+    /// Only a small centered line at the top edge with a transparent hover target.
+    MinimalLine,
+}
+
 /// What the shape reacts to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotchEvent {
@@ -364,7 +372,7 @@ pub struct NotchState {
     pub clock_hhmm: u16,
     /// The last second rendered when [`Self::clock_seconds`] is on.
     pub clock_second: u8,
-    /// The 25 minute countdown shown in the open panel.
+    /// The configurable focus countdown shown in the open panel and collapsed bar.
     pub timer: TimerState,
     /// The text clipboard history shown in the Clipboard tab.
     pub clipboard: ClipboardHistory,
@@ -401,10 +409,16 @@ pub struct NotchState {
     pub glass_spike: Option<Arc<openotch_platform::glass::GlassSpike>>,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
-    /// The battery charge shown in the iOS collapsed bar, or `None` when absent.
+    /// How the collapsed silhouette is drawn: the full bar or the minimal line.
+    pub collapsed_style: CollapsedStyle,
+    /// The battery charge shown in the collapsed bar, or `None` when absent.
     pub battery_percent: Option<u8>,
-    /// Whether the iOS collapsed bar's battery is charging, when known.
+    /// Whether the collapsed bar's battery is charging, when known.
     pub battery_charging: Option<bool>,
+    /// The visibility last sampled for battery; a change re-reads the battery.
+    pub battery_last_visibility: Option<Visibility>,
+    /// Whether the configured timer duration changed and awaits persistence.
+    pub timer_duration_dirty: bool,
     /// The output mute state shown in the Controls tab.
     pub audio: AudioState,
     /// The display brightness shown in the Controls tab.
@@ -415,8 +429,18 @@ pub struct NotchState {
     pub calculator: CalculatorState,
     /// Which open-panel tab is showing.
     pub panel: PanelTab,
-    /// The in-memory Quick links cards and their inline address field.
+    /// The saved Quick links, validated and bounded by the link book.
     pub links: crate::panel::links::LinkBook,
+    /// The files dropped on the Shelf, oldest to newest.
+    pub shelf_files: Vec<PathBuf>,
+    /// The cached size in bytes for each entry of [`Self::shelf_files`].
+    pub shelf_sizes: Vec<u64>,
+    /// Whether a file drag is hovering a Shelf drop target.
+    pub shelf_hover: bool,
+    /// Whether a Shelf user edit awaits persistence.
+    pub shelf_dirty: bool,
+    /// The stable id of the clipboard row currently being dragged out.
+    pub clipboard_dragging: Option<u64>,
     /// The local Calls tab mic-test state.
     pub calls: crate::panel::calls::CallsState,
     /// The bounded notification history shown in the Notifications tab.
@@ -505,14 +529,22 @@ impl Default for NotchState {
             #[cfg(all(feature = "glass-spike", target_os = "windows"))]
             glass_spike: None,
             system: SystemState::default(),
+            collapsed_style: CollapsedStyle::default(),
             battery_percent: None,
             battery_charging: None,
+            battery_last_visibility: None,
+            timer_duration_dirty: false,
             audio: AudioState::default(),
             brightness: BrightnessSnapshot::empty(),
             radios: RadioSnapshot::empty(),
             calculator: CalculatorState::default(),
             panel: PanelTab::default_for(Theme::default()),
             links: crate::panel::links::LinkBook::default(),
+            shelf_files: Vec::new(),
+            shelf_sizes: Vec::new(),
+            shelf_hover: false,
+            shelf_dirty: false,
+            clipboard_dragging: None,
             calls: crate::panel::calls::CallsState::default(),
             notifications: crate::panel::notifications::NotificationFeed::default(),
             notifications_clock_times: false,
@@ -616,7 +648,7 @@ impl NotchState {
                 hover: self.surface.hover(),
                 selected: tokens::PILL_BONE,
                 on_selected: tokens::PILL_INK,
-                accent: self.accent,
+                accent: self.resolved_accent(),
                 outline: tokens::TEXT_PRIMARY,
                 outline_secondary: tokens::TEXT_SECONDARY,
                 outline_faint: tokens::TEXT_FAINT,
@@ -685,15 +717,20 @@ impl NotchState {
         self.media_progress = settings.media_progress;
         // The persisted default name is "timer". Mapping that default through
         // the theme gives Material Timer and iOS Music; any explicit non-default
-        // tool still wins, so a remembered choice is never overridden.
-        let stored = PanelTab::from_key(&settings.last_tool).unwrap_or_default();
-        let tab = if stored == PanelTab::Timer {
-            PanelTab::default_for(settings.theme)
-        } else {
-            stored
+        // tool still wins, so a remembered choice is never overridden. The
+        // removed "more" tool falls back to Clock/Timer.
+        let tab = match PanelTab::from_key(&settings.last_tool) {
+            Some(PanelTab::Timer) => PanelTab::default_for(settings.theme),
+            Some(tab) => tab,
+            None if settings.last_tool == "more" => PanelTab::Timer,
+            None => PanelTab::default_for(settings.theme),
         };
         self.last_tool.set(tab);
         self.clipboard.set_limit(settings.clipboard_limit);
+        self.set_collapsed_style(settings.collapsed_style);
+        self.set_timer_duration_secs(settings.timer_duration_secs);
+        self.set_links(settings.links.clone());
+        self.set_shelf_files(settings.shelf_files.clone());
         if !self.nothing_name_editing {
             self.nothing_name = TextEdit::new(settings.nothing_name.clone());
         }
@@ -783,10 +820,11 @@ impl NotchState {
         self.notifications.apply(snapshot, self.art_cache.as_ref())
     }
 
-    /// Record the system battery for the iOS collapsed bar.
+    /// Record the system battery for the collapsed bar.
     ///
-    /// Called on the clock's minute wake, so the bar never samples the battery
-    /// on its own. Returns whether the visible pill changed.
+    /// Called on the clock's minute wake, on a visibility transition and when
+    /// collapsing, so the bar never samples the battery on its own. Returns
+    /// whether the visible pill changed.
     pub fn set_battery(&mut self, percent: Option<u8>, charging: Option<bool>) -> bool {
         if self.battery_percent == percent && self.battery_charging == charging {
             return false;
@@ -794,6 +832,184 @@ impl NotchState {
         self.battery_percent = percent;
         self.battery_charging = charging;
         true
+    }
+
+    /// How the collapsed silhouette is drawn.
+    #[must_use]
+    pub fn collapsed_style(&self) -> CollapsedStyle {
+        self.collapsed_style
+    }
+
+    /// Choose the collapsed silhouette; returns whether the visible style changed.
+    pub fn set_collapsed_style(&mut self, style: CollapsedStyle) -> bool {
+        if self.collapsed_style == style {
+            return false;
+        }
+        self.collapsed_style = style;
+        true
+    }
+
+    /// The silhouette metrics for this state, including the minimal-line style.
+    #[must_use]
+    pub fn metrics(&self) -> NotchMetrics {
+        metrics_for_style(self.collapsed_style, self.shape, self.visibility)
+    }
+
+    /// The configured timer duration in whole seconds (60..=10800).
+    #[must_use]
+    pub fn timer_duration_secs(&self) -> u32 {
+        self.timer.duration_secs()
+    }
+
+    /// Change the configured timer duration, clamped to 1..=180 whole minutes.
+    ///
+    /// The countdown resets to the new paused duration. This is the restore and
+    /// settings-apply entry point, so it never marks the duration dirty; the
+    /// panel stepper's [`Self::add_timer_minutes`] arms persistence.
+    pub fn set_timer_duration_secs(&mut self, secs: u32) -> bool {
+        self.timer.set_duration(secs)
+    }
+
+    /// Add `delta` minutes to the configured duration, clamped to 1..=180.
+    ///
+    /// Used by the panel stepper; a visible change arms the duration dirty hook.
+    pub fn add_timer_minutes(&mut self, delta: i32) -> bool {
+        let changed = self.timer.add_minutes(delta);
+        if changed {
+            self.timer_duration_dirty = true;
+        }
+        changed
+    }
+
+    /// Take the pending timer-duration edit signal once, for persistence.
+    pub fn take_timer_duration_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.timer_duration_dirty)
+    }
+
+    /// The saved links as persisted `(title, url)` data, newest first.
+    #[must_use]
+    pub fn links_snapshot(&self) -> Vec<SavedLink> {
+        self.links.snapshot()
+    }
+
+    /// Restore saved links from persistence, sanitising and bounding them.
+    ///
+    /// Restoring is not a user edit; invalid URLs and duplicates are dropped.
+    pub fn set_links(&mut self, links: Vec<SavedLink>) -> bool {
+        self.links.restore(links)
+    }
+
+    /// Add one validated link from the runtime API.
+    pub fn add_link(&mut self, url: &str, title: Option<&str>) -> bool {
+        self.links.add(url, title)
+    }
+
+    /// Edit one saved link's address and title; invalid URLs are rejected.
+    pub fn edit_link(&mut self, index: usize, url: &str, title: Option<&str>) -> bool {
+        self.links.edit(index, url, title)
+    }
+
+    /// Change one saved link's title; an empty title falls back to the host.
+    pub fn set_link_title(&mut self, index: usize, title: &str) -> bool {
+        self.links.set_title(index, title)
+    }
+
+    /// Remove the saved link at `index`.
+    pub fn remove_link(&mut self, index: usize) -> bool {
+        self.links.remove(index)
+    }
+
+    /// Take the pending links edit signal once, for persistence.
+    pub fn take_links_dirty(&mut self) -> bool {
+        self.links.take_dirty()
+    }
+
+    /// The Shelf file paths in drop order.
+    #[must_use]
+    pub fn shelf_files(&self) -> Vec<PathBuf> {
+        self.shelf_files.clone()
+    }
+
+    /// Restore the Shelf from persisted paths, dropping missing files,
+    /// directories and duplicates and bounding the list.
+    ///
+    /// Restoring is not a user edit and never marks the Shelf dirty.
+    pub fn set_shelf_files(&mut self, files: Vec<PathBuf>) -> bool {
+        let mut paths = Vec::new();
+        let mut sizes = Vec::new();
+        for path in files {
+            if paths.len() >= crate::panel::shelf::MAX_SHELF_FILES {
+                break;
+            }
+            if paths.iter().any(|existing| existing == &path) {
+                continue;
+            }
+            let Some((path, _name, size)) = crate::panel::shelf::inspect_file(&path) else {
+                continue;
+            };
+            paths.push(path);
+            sizes.push(size);
+        }
+        if paths == self.shelf_files && sizes == self.shelf_sizes {
+            return false;
+        }
+        self.shelf_files = paths;
+        self.shelf_sizes = sizes;
+        true
+    }
+
+    /// Add dropped files, keeping existing regular files, deduplicating and
+    /// bounding the list. Returns how many files were added and marks the Shelf
+    /// dirty when at least one was added.
+    pub fn add_shelf_files(&mut self, files: &[PathBuf]) -> usize {
+        let mut added = 0;
+        for path in files {
+            if self.shelf_files.len() >= crate::panel::shelf::MAX_SHELF_FILES {
+                break;
+            }
+            if self.shelf_files.iter().any(|existing| existing == path) {
+                continue;
+            }
+            let Some((path, _name, size)) = crate::panel::shelf::inspect_file(path) else {
+                continue;
+            };
+            self.shelf_files.push(path);
+            self.shelf_sizes.push(size);
+            added += 1;
+        }
+        if added > 0 {
+            self.shelf_dirty = true;
+        }
+        added
+    }
+
+    /// Remove the Shelf file at `index`, returning whether one was removed.
+    pub fn remove_shelf_file(&mut self, index: usize) -> bool {
+        if index >= self.shelf_files.len() {
+            return false;
+        }
+        self.shelf_files.remove(index);
+        if index < self.shelf_sizes.len() {
+            self.shelf_sizes.remove(index);
+        }
+        self.shelf_dirty = true;
+        true
+    }
+
+    /// Remove every Shelf file, returning whether the Shelf had any.
+    pub fn clear_shelf_files(&mut self) -> bool {
+        if self.shelf_files.is_empty() {
+            return false;
+        }
+        self.shelf_files.clear();
+        self.shelf_sizes.clear();
+        self.shelf_dirty = true;
+        true
+    }
+
+    /// Take the pending Shelf edit signal once, for persistence.
+    pub fn take_shelf_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.shelf_dirty)
     }
 }
 
@@ -919,9 +1135,12 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 ///
 /// Headless runs render fixed snapshots, so they stay on the deterministic
 /// `9:41` clock and a paused 25:00 timer and schedule nothing. A running timer
-/// wakes at its next whole-second boundary; a paused one arms no timer wake, so
-/// the only remaining wake is the clock's minute. Seconds `0` waits a full 60
-/// seconds rather than spinning on the boundary.
+/// wakes at its next whole-second boundary while open or collapsed, and
+/// reaching zero opens the notch once on the Timer tab with its notice; a
+/// paused timer arms no wake, so the only remaining wake is the clock's minute.
+/// Seconds `0` waits a full 60 seconds rather than spinning on the boundary.
+/// The collapsed bar's battery is sampled on the minute wake and whenever the
+/// visibility changes, including collapsing.
 ///
 /// While the Media tab is open and a worker is connected, a `Refresh` is sent at
 /// most once per second and the next second is armed. A pending scrub suppresses
@@ -949,14 +1168,29 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     let clock_changed = set_clock_hms(state, hour, minute, second);
     let mut changed = clock_changed;
     if clock_changed {
-        // The date and the iOS battery ride the minute wake; no extra timer.
         state.date_label = clock::today_label();
-        if matches!(state.theme, Theme::Ios) {
-            let (percent, charging) = openotch_platform::system::battery();
-            changed |= state.set_battery(percent, charging);
-        }
+    }
+    // The battery rides the minute wake and every visibility transition, so
+    // collapsing re-reads it without adding a polling timer. A machine without
+    // a battery stores None and every collapsed bar falls back to its clock.
+    let visibility_changed = state.battery_last_visibility != Some(state.visibility);
+    if clock_changed || visibility_changed {
+        let (percent, charging) = openotch_platform::system::battery();
+        changed |= state.set_battery(percent, charging);
+        state.battery_last_visibility = Some(state.visibility);
     }
     changed |= state.timer.tick(t);
+    if state.timer.take_just_finished() {
+        // Completion opens the notch once and shows the Timer's notice. A
+        // pinned or already-open surface keeps its open state.
+        if state.panel != PanelTab::Timer {
+            state.panel = PanelTab::Timer;
+        }
+        if state.visibility == Visibility::Collapsed {
+            state.visibility = Visibility::Open;
+        }
+        changed = true;
+    }
     // A committed tab change is recorded once here, never from hover or view.
     state.record_last_tool();
     // The Apps tab asks the worker once per open. There is no refresh timer:
@@ -984,18 +1218,10 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     } else if state.apps.requested {
         state.apps.requested = false;
     }
-    if let Some(started_at) = state.timer.started_at
-        && state.timer.is_running()
-    {
-        // The label rounds up, so it changes when the fraction crosses an
-        // integer: wake then, not on a fixed one-second grid.
-        let remaining = (state.timer.remaining_at_start - (t - started_at)).max(0.0);
-        let seconds = if remaining > 0.0 {
-            remaining - (remaining.ceil() - 1.0)
-        } else {
-            0.0
-        };
-        tx.wake_after(Duration::from_secs_f64(seconds.max(0.001)));
+    if let Some(wait) = state.timer.next_tick_in(t) {
+        // The countdown arms its next whole-second boundary while running,
+        // whether the notch is open or collapsed.
+        tx.wake_after(wait);
     }
     if state.visibility == Visibility::Open
         && state.panel == PanelTab::Media
@@ -1118,82 +1344,279 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
     }
 }
 
-/// The collapsed bar's content: the plain clock for Material and Haze, the
-/// clock and battery pill for iOS.
+/// Size, radius and top gap for `style` when collapsed; open metrics are the
+/// same panel for both styles.
+pub fn metrics_for_style(
+    style: CollapsedStyle,
+    shape: Shape,
+    visibility: Visibility,
+) -> NotchMetrics {
+    if visibility == Visibility::Collapsed && style == CollapsedStyle::MinimalLine {
+        return NotchMetrics {
+            width: tokens::NOTCH_COLLAPSED_WIDTH,
+            height: tokens::PILL_HEIGHT,
+            radius: 0.0,
+            top_gap: tokens::NOTCH_TOP_GAP,
+        };
+    }
+    metrics(shape, visibility)
+}
+
+/// Whether the collapsed bar shows the countdown.
+fn collapsed_timer_visible(state: &NotchState) -> bool {
+    state.timer.is_running()
+}
+
+/// The collapsed countdown text while the timer runs.
+fn collapsed_timer(
+    state: &NotchState,
+    font: openotch_ui::rune::TextStyle,
+    color: Color,
+) -> Option<El> {
+    if !collapsed_timer_visible(state) {
+        return None;
+    }
+    Some(
+        text(state.timer.label())
+            .key("collapsed-timer")
+            .font(font)
+            .color(color),
+    )
+}
+
+/// The collapsed battery glyph and percentage, or `None` without a battery.
+///
+/// `compact` keeps only the glyph (with its charging bolt) so a narrow Island
+/// bar with a running countdown never clips; the glyph still carries charge and
+/// charging state.
+fn collapsed_battery(
+    state: &NotchState,
+    glyph_charging: &'static openotch_ui::rune::Icon,
+    glyph_idle: &'static openotch_ui::rune::Icon,
+    icon_color: Color,
+    text_font: openotch_ui::rune::TextStyle,
+    text_color: Color,
+    compact: bool,
+) -> Option<El> {
+    let percent = state.battery_percent?;
+    let glyph = if state.battery_charging == Some(true) {
+        glyph_charging
+    } else {
+        glyph_idle
+    };
+    let mut group = row()
+        .key("battery-group")
+        .gap(tokens::IOS_BAR_GAP)
+        .items_center()
+        .child(
+            icon(glyph, tokens::IOS_BATTERY_GLYPH)
+                .key("battery-icon")
+                .color(icon_color),
+        );
+    if !compact {
+        group = group.child(
+            text(format!("{percent}%"))
+                .key("battery")
+                .font(text_font)
+                .color(text_color),
+        );
+    }
+    Some(group)
+}
+
+/// Lay out the collapsed bar: a lone centred clock, or clock plus the running
+/// countdown and battery distributed across the bar.
+fn collapsed_bar_row(clock: El, timer: Option<El>, battery: Option<El>, padding: f32) -> El {
+    if timer.is_none() && battery.is_none() {
+        return col()
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_center()
+            .child(clock);
+    }
+    let mut bar = row()
+        .w_full()
+        .h_full()
+        .px(padding)
+        .gap(tokens::IOS_BAR_GAP)
+        .items_center()
+        .justify_between()
+        .child(clock);
+    if let Some(timer) = timer {
+        bar = bar.child(timer);
+    }
+    if let Some(battery) = battery {
+        bar = bar.child(battery);
+    }
+    bar
+}
+
+/// The collapsed bar's content for every theme: clock, running countdown and
+/// battery, falling back to the clock alone when there is no battery.
 fn collapsed_content(state: &NotchState) -> El {
     let theme = state.theme_tokens();
     match theme.icon_set {
-        IconSet::Material | IconSet::Haze => col().child(
-            text(state.clock_label.clone())
+        IconSet::Material | IconSet::Haze => {
+            let clock = text(state.clock_label.clone())
                 .key("clock")
                 .font(theme.type_scale.clock)
-                .color(theme.outline),
-        ),
+                .color(theme.outline);
+            let timer_shown = collapsed_timer_visible(state);
+            let compact = state.shape == Shape::Island && timer_shown;
+            let timer = collapsed_timer(state, tokens::MEDIA_TIME_TEXT, theme.outline_secondary);
+            let battery = collapsed_battery(
+                state,
+                &icons_material::BATTERY_CHARGING,
+                &icons_material::BATTERY,
+                if state.battery_charging == Some(true) {
+                    tokens::ACCENT_GREEN
+                } else {
+                    theme.outline_secondary
+                },
+                tokens::IOS_BATTERY_TEXT,
+                theme.outline_secondary,
+                compact,
+            );
+            collapsed_bar_row(
+                clock,
+                timer,
+                battery,
+                if compact {
+                    tokens::IOS_BAR_GAP
+                } else {
+                    tokens::IOS_BAR_PADDING
+                },
+            )
+        }
         IconSet::Nothing => {
-            let clock = text(state.clock_label.clone())
+            let clock_el = text(state.clock_label.clone())
                 .key("clock")
                 .font(tokens::NOTHING_CLOCK_TEXT)
                 .color(tokens::NOTHING_TEXT);
-            if state.media.available && state.media.playing {
+            let clock = if state.media.available && state.media.playing {
                 row()
                     .gap(6.0)
                     .items_center()
                     .child(el().size(5.0, 5.0).radius(2.5).fill(tokens::NOTHING_ACCENT))
-                    .child(clock)
+                    .child(clock_el)
             } else {
-                col().child(clock)
-            }
+                clock_el
+            };
+            let timer_shown = collapsed_timer_visible(state);
+            let compact = state.shape == Shape::Island && timer_shown;
+            let timer = collapsed_timer(state, tokens::NOTHING_BODY_TEXT, tokens::NOTHING_TEXT);
+            let battery = collapsed_battery(
+                state,
+                &icons_nothing::BATTERY_CHARGING,
+                &icons_nothing::BATTERY,
+                tokens::NOTHING_TEXT,
+                tokens::NOTHING_BODY_TEXT,
+                tokens::NOTHING_TEXT_SECONDARY,
+                compact,
+            );
+            collapsed_bar_row(
+                clock,
+                timer,
+                battery,
+                if compact {
+                    tokens::IOS_BAR_GAP
+                } else {
+                    tokens::IOS_BAR_PADDING
+                },
+            )
         }
         IconSet::Ios => ios_collapsed_bar(state),
     }
 }
 
-/// The iOS collapsed bar: `h:mm AM/PM` on the left and a green battery pill on
-/// the right. With no battery the clock stays alone and centred.
+/// The iOS collapsed bar: `h:mm AM/PM` on the left, the running countdown in
+/// the middle and a green battery pill on the right. With no battery or timer
+/// the remaining items keep their place and a lone clock stays centred.
 fn ios_collapsed_bar(state: &NotchState) -> El {
     let clock = text(state.clock_ampm.clone())
         .key("clock")
         .font(tokens::IOS_CLOCK_TEXT)
         .color(tokens::TEXT_PRIMARY);
-    let Some(percent) = state.battery_percent else {
-        return col().child(clock);
-    };
-    let glyph = if state.battery_charging == Some(true) {
-        &icons_ios::BATTERY_CHARGING_ICON
-    } else {
-        &icons_ios::BATTERY_ICON
-    };
-    row()
+    let timer_shown = collapsed_timer_visible(state);
+    let compact = state.shape == Shape::Island && timer_shown;
+    let timer = collapsed_timer(state, tokens::IOS_BATTERY_TEXT, tokens::TEXT_PRIMARY);
+    let battery = collapsed_battery(
+        state,
+        &icons_ios::BATTERY_CHARGING_ICON,
+        &icons_ios::BATTERY_ICON,
+        tokens::ACCENT_GREEN,
+        tokens::IOS_BATTERY_TEXT,
+        tokens::TEXT_SECONDARY,
+        compact,
+    );
+    collapsed_bar_row(
+        clock,
+        timer,
+        battery,
+        if compact {
+            tokens::IOS_BAR_GAP
+        } else {
+            tokens::IOS_BAR_PADDING
+        },
+    )
+}
+
+/// The MinimalLine collapsed style: one small centered line at the top edge
+/// with a transparent hover target for the usual open/leave delays.
+fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
+    let reduce_motion = state.reduce_motion;
+    cx.reduced_motion(reduce_motion);
+    let metrics = state.metrics();
+    let line = el()
+        .key("minimal-line")
+        .size(
+            tokens::HAZE_ISLAND_INDICATOR_WIDTH,
+            tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
+        )
+        .radius(tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0)
+        .fill(tokens::TEXT_SECONDARY);
+    let hit = col()
+        .key("notch")
+        .w(metrics.width)
+        .h(metrics.height)
+        .hit()
+        .items_center()
+        .justify_start()
+        .hover_delays(
+            Duration::from_millis(u64::from(state.hover_open_delay_ms)),
+            Duration::from_millis(u64::from(state.hover_leave_delay_ms)),
+        )
+        .on_hover_change(move |s: &mut NotchState, inside, tx| {
+            if step(s, NotchEvent::Hover(inside)) && !reduce_motion {
+                tx.animated();
+            }
+        })
+        .on_press_tx(move |s: &mut NotchState, tx| {
+            if step(s, NotchEvent::Press) && !reduce_motion {
+                tx.animated();
+            }
+        })
+        .child(line);
+    col()
         .w_full()
         .h_full()
-        .px(tokens::IOS_BAR_PADDING)
-        .gap(tokens::IOS_BAR_GAP)
         .items_center()
-        .justify_between()
-        .child(clock)
-        .child(
-            row()
-                .gap(tokens::IOS_BAR_GAP)
-                .items_center()
-                .child(
-                    icon(glyph, tokens::IOS_BATTERY_GLYPH)
-                        .key("battery-icon")
-                        .color(tokens::ACCENT_GREEN),
-                )
-                .child(
-                    text(format!("{percent}%"))
-                        .key("battery")
-                        .font(tokens::IOS_BATTERY_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
-        )
+        .justify_start()
+        .pt(metrics.top_gap)
+        .child(hit)
 }
 
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
+    if state.visibility == Visibility::Collapsed
+        && state.collapsed_style == CollapsedStyle::MinimalLine
+    {
+        return minimal_line_view(state, cx);
+    }
     let reduce_motion = state.reduce_motion;
     cx.reduced_motion(reduce_motion);
-    let metrics = metrics(state.shape, state.visibility);
+    let metrics = state.metrics();
     let content = match state.visibility {
         Visibility::Open => crate::panel::view(state),
         Visibility::Collapsed => collapsed_content(state),
@@ -1417,7 +1840,7 @@ fn collapsed_progress(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
                 el().w(fill_width)
                     .h_full()
                     .radius(tokens::COLLAPSED_PROGRESS_HEIGHT / 2.0)
-                    .fill(state.accent),
+                    .fill(state.resolved_accent()),
             ),
     )
 }
@@ -1653,6 +2076,8 @@ fn haze_collapsed(state: &mut NotchState) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
+    state.battery_percent = Some(100);
+    state.battery_charging = Some(true);
     state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
 }
@@ -1686,8 +2111,100 @@ fn nothing_collapsed(state: &mut NotchState) {
     state.clock_label = "9:41".to_string();
     state.clock_ampm = "9:41 AM".to_string();
     state.clock_hhmm = u16::MAX;
+    state.battery_percent = Some(100);
+    state.battery_charging = Some(true);
     state.settings.material_dynamic = false;
     state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure a collapsed bar with a running countdown and a charging battery.
+fn timer_collapsed_scene(state: &mut NotchState, shape: Shape, theme: Theme) {
+    state.shape = shape;
+    state.visibility = Visibility::Collapsed;
+    state.pinned = false;
+    state.theme = theme;
+    state.surface = Surface::Black;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.collapsed_style = CollapsedStyle::Bar;
+    state.battery_percent = Some(80);
+    state.battery_charging = Some(true);
+    state.timer = TimerState::default();
+    state.timer.toggle(0.0);
+    state.timer.tick(1.0);
+    state.settings.material_dynamic = false;
+    state.settings.accent_source = AccentSource::Windows;
+}
+
+/// Configure the collapsed MinimalLine scene.
+fn minimal_scene(state: &mut NotchState, shape: Shape) {
+    state.shape = shape;
+    state.visibility = Visibility::Collapsed;
+    state.pinned = false;
+    state.collapsed_style = CollapsedStyle::MinimalLine;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.battery_percent = Some(80);
+    state.battery_charging = Some(true);
+}
+
+/// Configure an open Shelf scene holding four fixture files.
+fn shelf_files_scene(state: &mut NotchState, theme: Theme) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = theme;
+    state.surface = Surface::Black;
+    state.panel = PanelTab::Shelf;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.material_dynamic = false;
+    state.settings.accent_source = AccentSource::Windows;
+    state.shelf_files = vec![
+        PathBuf::from("Design brief.pdf"),
+        PathBuf::from("Budget FY27.xlsx"),
+        PathBuf::from("team-photo.png"),
+        PathBuf::from("Release notes.md"),
+    ];
+    state.shelf_sizes = vec![2_411_724, 18_432, 3_145_728, 4_096];
+    state.shelf_hover = false;
+}
+
+/// Configure an open Links scene with four saved pages.
+fn saved_links_scene(state: &mut NotchState, theme: Theme) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = theme;
+    state.surface = Surface::Black;
+    state.panel = PanelTab::Links;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.material_dynamic = false;
+    state.settings.accent_source = AccentSource::Windows;
+    // The fixture list validates; the restored rows are the visible result.
+    let _ = state.set_links(vec![
+        SavedLink {
+            title: String::from("Rust Docs"),
+            url: String::from("https://doc.rust-lang.org"),
+        },
+        SavedLink {
+            title: String::from("Example"),
+            url: String::from("https://example.com/guides"),
+        },
+        SavedLink {
+            title: String::from("MDN Web Docs"),
+            url: String::from("https://developer.mozilla.org"),
+        },
+        SavedLink {
+            title: String::from("Rust Playground"),
+            url: String::from("https://play.rust-lang.org"),
+        },
+    ]);
 }
 
 /// The honest reason shown by the headless notification scenes.
@@ -1975,24 +2492,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-more", |s| {
-                s.shape = Shape::Notch;
-                s.visibility = Visibility::Open;
-                s.pinned = false;
-                s.panel = PanelTab::More;
-                s.clipboard.clear();
-                s.clock_label = "9:41".to_string();
-                s.clock_hhmm = u16::MAX;
-            }),
-            ("island-more", |s| {
-                s.shape = Shape::Island;
-                s.visibility = Visibility::Open;
-                s.pinned = false;
-                s.panel = PanelTab::More;
-                s.clipboard.clear();
-                s.clock_label = "9:41".to_string();
-                s.clock_hhmm = u16::MAX;
-            }),
             ("notch-links", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
@@ -2081,6 +2580,8 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.surface = Surface::Black;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
+                s.battery_percent = Some(100);
+                s.battery_charging = Some(true);
             }),
             ("notch-timer-material", |s| {
                 material_scene(s, PanelTab::Timer);
@@ -2130,10 +2631,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-calc-material", |s| {
                 material_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
-            }),
-            ("notch-more-material", |s| {
-                material_scene(s, PanelTab::More);
-                s.clipboard.clear();
             }),
             ("notch-links-material", |s| {
                 material_scene(s, PanelTab::Links);
@@ -2241,10 +2738,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-calc-haze", |s| {
                 haze_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
-            }),
-            ("notch-more-haze", |s| {
-                haze_scene(s, PanelTab::More);
-                s.clipboard.clear();
             }),
             ("notch-links-haze", |s| {
                 haze_scene(s, PanelTab::Links);
@@ -2354,10 +2847,6 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 nothing_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
             }),
-            ("notch-more-nothing", |s| {
-                nothing_scene(s, PanelTab::More);
-                s.clipboard.clear();
-            }),
             ("notch-links-nothing", |s| {
                 nothing_scene(s, PanelTab::Links);
             }),
@@ -2407,6 +2896,52 @@ pub fn app_spec() -> AppSpec<NotchState> {
             ("notch-apps-nothing", |s| {
                 nothing_scene(s, PanelTab::Apps);
                 s.apps = crate::panel::apps::AppsState::fixture();
+            }),
+            // Round-3 collapsed styles, running countdowns, Shelf files and saved links.
+            ("notch-minimal", |s| {
+                minimal_scene(s, Shape::Notch);
+            }),
+            ("island-minimal", |s| {
+                minimal_scene(s, Shape::Island);
+            }),
+            ("notch-collapsed-timer", |s| {
+                timer_collapsed_scene(s, Shape::Notch, Theme::Ios);
+            }),
+            ("island-collapsed-timer", |s| {
+                timer_collapsed_scene(s, Shape::Island, Theme::Ios);
+            }),
+            ("notch-collapsed-timer-material", |s| {
+                timer_collapsed_scene(s, Shape::Notch, Theme::Material);
+            }),
+            ("notch-collapsed-timer-haze", |s| {
+                timer_collapsed_scene(s, Shape::Notch, Theme::Haze);
+            }),
+            ("notch-collapsed-timer-nothing", |s| {
+                timer_collapsed_scene(s, Shape::Notch, Theme::Nthing);
+            }),
+            ("notch-shelf-files", |s| {
+                shelf_files_scene(s, Theme::Ios);
+            }),
+            ("notch-shelf-files-material", |s| {
+                shelf_files_scene(s, Theme::Material);
+            }),
+            ("notch-shelf-files-haze", |s| {
+                shelf_files_scene(s, Theme::Haze);
+            }),
+            ("notch-shelf-files-nothing", |s| {
+                shelf_files_scene(s, Theme::Nthing);
+            }),
+            ("notch-links-saved", |s| {
+                saved_links_scene(s, Theme::Ios);
+            }),
+            ("notch-links-saved-material", |s| {
+                saved_links_scene(s, Theme::Material);
+            }),
+            ("notch-links-saved-haze", |s| {
+                saved_links_scene(s, Theme::Haze);
+            }),
+            ("notch-links-saved-nothing", |s| {
+                saved_links_scene(s, Theme::Nthing);
             }),
             // Older scene names keep working as Notch aliases.
             ("collapsed", |s| {
@@ -2607,6 +3142,7 @@ mod tests {
                 shape: Shape::Notch,
                 surface: Surface::Black,
                 theme: Theme::Ios,
+                collapsed_style: crate::notch::CollapsedStyle::Bar,
                 accent_source: crate::config::AccentSource::Windows,
                 material_secondary: tokens::MATERIAL_SECONDARY_RGB,
                 material_dynamic: false,
@@ -2621,6 +3157,9 @@ mod tests {
                 remember_last_tool: true,
                 last_tool: String::from("timer"),
                 clock_seconds: false,
+                timer_duration_secs: crate::timer::DEFAULT_TIMER_DURATION_SECS,
+                shelf_files: Vec::new(),
+                links: Vec::new(),
                 media_progress: ProgressStyle::Line,
                 clipboard_limit: crate::config::DEFAULT_CLIPBOARD_LIMIT,
                 nothing_name: String::new(),
@@ -2632,7 +3171,7 @@ mod tests {
                 taskbar_theme: crate::config::BarTheme::FollowNotch,
                 taskbar_layout: crate::config::TaskbarLayout::Centered,
                 taskbar_dock_size: crate::config::DockSize::Medium,
-                taskbar_tray: false,
+                taskbar_tray: true,
                 taskbar_islands: true,
                 taskbar_reserve_space: false,
                 taskbar_auto_hide: true,
@@ -2644,6 +3183,7 @@ mod tests {
                 preview_enabled: true,
                 preview_size_percent: crate::config::DEFAULT_PREVIEW_SIZE_PERCENT,
                 preview_middle_click_close: false,
+                capture_windows_key: true,
             }
         );
         assert_eq!(
@@ -3523,7 +4063,8 @@ mod tests {
             ("tab-clipboard", "Clipboard"),
             ("tab-calculator", "Calculator"),
             ("tab-controls", "Controls"),
-            ("tab-more", "More"),
+            ("tab-system", "System"),
+            ("tab-apps", "Apps"),
             ("tab-calls", "Calls"),
         ] {
             let tab = rt
@@ -3563,12 +4104,12 @@ mod tests {
     }
 
     #[test]
-    fn more_tab_grid_fits_six_tools_and_three_planned_tiles() {
+    fn system_and_apps_live_on_the_rail_after_more_is_removed() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let mut rt = Runtime::new(
             NotchState {
                 visibility: Visibility::Open,
-                panel: PanelTab::More,
+                theme: Theme::Material,
                 ..Default::default()
             },
             view,
@@ -3576,123 +4117,44 @@ mod tests {
             Env::new(true, 1.0),
         );
         rt.frame(0.0);
+        assert!(
+            rt.find("tab-more").is_none(),
+            "the More tab and its drawer are gone"
+        );
+        let controls = rt.find("tab-controls").expect("controls tab");
+        let system = element(&rt, "tab-system").expect("system tab");
+        let apps = element(&rt, "tab-apps").expect("apps tab");
+        let calls = element(&rt, "tab-calls").expect("calls tab");
+        let gear = rt.find("open-settings").expect("settings gear");
+        for (tab, label) in [(&system, "System"), (&apps, "Apps")] {
+            assert_eq!(tab.role, "tab");
+            assert_eq!(tab.label.as_deref(), Some(label));
+            assert!(tab.focusable, "{label} takes focus");
+            assert!(tab.rect[2] > 0.0 && tab.rect[3] > 0.0);
+        }
+        assert!(
+            controls.0 < system.rect[0]
+                && system.rect[0] < apps.rect[0]
+                && apps.rect[0] < calls.rect[0]
+                && apps.rect[0] + apps.rect[2] <= gear.0,
+            "rail order is Controls < System < Apps < Calls < gear"
+        );
 
-        // The seven shipped tools are pressable buttons, 148 x 40 each.
-        for (key, label) in [
-            ("more-timer", "Timer"),
-            ("more-clipboard", "Clipboard"),
-            ("more-media", "Media"),
-            ("more-system", "System"),
-            ("more-controls", "Controls"),
-            ("more-calculator", "Calculator"),
-            ("more-apps", "Apps"),
-        ] {
-            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
-            assert_eq!(tile.role, "button", "{key} must be a button");
-            assert_eq!(tile.label.as_deref(), Some(label), "{key} accessible name");
-            assert!(tile.focusable, "{key} must be keyboard focusable");
-            assert!(
-                (tile.rect[2] - 148.0).abs() < 0.5 && (tile.rect[3] - 40.0).abs() < 0.5,
-                "{key} must be a 148 x 40 tile, got {:?}",
-                tile.rect
-            );
-            let text = rt
-                .elements()
-                .into_iter()
-                .find(|candidate| candidate.text.as_deref() == Some(label))
-                .unwrap_or_else(|| panic!("{key} must draw its label"));
-            assert!(!text.text_cut, "{key} label must not be clipped");
+        press(&mut rt, "tab-system");
+        assert_eq!(rt.state.panel, PanelTab::System);
+        for key in ["system-cpu", "system-memory", "system-battery"] {
+            assert!(rt.find(key).is_some(), "the System pane mounts {key}");
         }
 
-        // The two planned tools are muted, keep their accessible name and
-        // show no explanatory copy.
-        for (key, label) in [("more-files", "Files"), ("more-calendar", "Calendar")] {
-            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
-            assert_eq!(tile.role, "button", "{key} keeps an accessible role");
-            assert_eq!(tile.label.as_deref(), Some(label));
-            assert!(!tile.focusable, "{key} must take no focus");
-            assert!(has_text(&rt, label), "{key} must show {label}");
-            assert!(
-                !rt.elements()
-                    .iter()
-                    .any(|candidate| candidate.text.as_deref() == Some("not built")),
-                "{key} must carry no explanatory copy"
-            );
-        }
-
-        // A planned tile press is inert and never pins the notch.
-        press(&mut rt, "more-files");
-        assert_eq!(rt.state.panel, PanelTab::More);
-        assert!(!rt.state.pinned, "a planned tile press must not pin");
-
-        // A shipped tile switches the panel to that tab.
-        press(&mut rt, "more-timer");
-        assert_eq!(rt.state.panel, PanelTab::Timer);
-        assert!(rt.find("timer-value").is_some());
-
-        // Apps is reachable from the More grid, not from the ten-tab rail.
-        press(&mut rt, "tab-more");
-        press(&mut rt, "more-apps");
+        press(&mut rt, "tab-apps");
         assert_eq!(rt.state.panel, PanelTab::Apps);
         assert!(rt.find("apps-empty").is_some());
-    }
-
-    #[test]
-    fn more_planned_tiles_stay_40_pt_at_150_percent() {
-        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        let mut rt = Runtime::new(
-            NotchState {
-                visibility: Visibility::Open,
-                panel: PanelTab::More,
-                ..Default::default()
-            },
-            view,
-            viewport,
-            Env::new(true, 1.5),
-        );
-        rt.frame(0.0);
-
-        for key in ["more-files", "more-calendar"] {
-            let tile = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
-            assert!(
-                (tile.rect[3] - 40.0).abs() < 0.5,
-                "{key} stays 40 pt tall at 150%, got {}",
-                tile.rect[3]
-            );
-        }
-    }
-
-    #[test]
-    fn more_tab_sits_between_calculator_and_the_gear() {
-        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        let mut rt = Runtime::new(
-            NotchState {
-                visibility: Visibility::Open,
-                panel: PanelTab::More,
-                ..Default::default()
-            },
-            view,
-            viewport,
-            Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-
-        let more_tab = element(&rt, "tab-more").expect("the rail must draw the More tab");
-        assert_eq!(more_tab.role, "tab");
-        assert_eq!(more_tab.label.as_deref(), Some("More"));
-        assert!(more_tab.focusable);
-
-        let calculator = rt.find("tab-calculator").expect("calculator tab");
-        let more = rt.find("tab-more").expect("more tab");
-        let gear = rt.find("open-settings").expect("settings gear");
         assert!(
-            calculator.0 < more.0 && more.0 < gear.0,
-            "rail order must be Calculator < More < gear, got {calculator:?} {more:?} {gear:?}"
-        );
-        assert_eq!(rt.state.panel, PanelTab::More);
-        assert!(
-            rt.find("more-timer").is_some() && rt.find("timer-value").is_none(),
-            "the More tab must be the mounted pane"
+            rt.elements().iter().all(|candidate| {
+                candidate.key.as_deref() != Some("more-timer")
+                    && candidate.key.as_deref() != Some("more-apps")
+            }),
+            "no More tiles remain in any pane"
         );
     }
 
@@ -4188,12 +4650,8 @@ mod tests {
         );
         rt.frame(0.0);
 
-        // System is no longer a rail slot; it opens from the More drawer.
-        let (x, y) = rt.find("tab-more").expect("more tab");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
-        let (x, y) = rt.find("more-system").expect("system tile");
+        // System now has its own rail slot directly.
+        let (x, y) = rt.find("tab-system").expect("system tab");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
@@ -5177,6 +5635,719 @@ mod tests {
         assert_eq!(
             state.media_next_refresh, 0.0,
             "the suppressed refresh arms no deadline"
+        );
+    }
+
+    /// Write a small temp file for Shelf tests and return its path.
+    fn temp_shelf_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("openotch-r3-shelf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp shelf dir");
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).expect("write temp shelf fixture");
+        path
+    }
+
+    /// A collapsed state with a running timer and a charging battery.
+    fn running_collapsed_state(theme: Theme, shape: Shape) -> NotchState {
+        let mut timer = TimerState::default();
+        timer.toggle(0.0);
+        let _ = timer.tick(1.0);
+        NotchState {
+            shape,
+            theme,
+            visibility: Visibility::Collapsed,
+            timer,
+            battery_percent: Some(80),
+            battery_charging: Some(true),
+            clock_label: "9:41".to_string(),
+            clock_ampm: "9:41 AM".to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_removed_more_tool_falls_back_to_clock() {
+        assert_eq!(PanelTab::from_key("more"), None);
+        assert_eq!(LastTool::from_name("more").get(), PanelTab::Timer);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let mut state = NotchState::default();
+            state.apply_settings(&Settings {
+                theme,
+                last_tool: String::from("more"),
+                remember_last_tool: true,
+                ..Settings::default()
+            });
+            assert_eq!(
+                state.panel,
+                PanelTab::Timer,
+                "{theme:?} more falls back to Clock"
+            );
+            assert_eq!(state.last_tool.get(), PanelTab::Timer);
+        }
+
+        // The persisted "timer" default still maps through the theme.
+        let mut ios = NotchState::default();
+        ios.apply_settings(&Settings::default());
+        assert_eq!(ios.panel, PanelTab::Media);
+    }
+
+    #[test]
+    fn collapsed_style_swaps_between_bar_and_minimal_line_metrics() {
+        let mut state = NotchState::default();
+        assert_eq!(state.collapsed_style(), CollapsedStyle::Bar);
+        assert_eq!(
+            state.metrics(),
+            metrics(Shape::Notch, Visibility::Collapsed)
+        );
+        assert!(state.set_collapsed_style(CollapsedStyle::MinimalLine));
+        assert!(!state.set_collapsed_style(CollapsedStyle::MinimalLine));
+        assert_eq!(state.collapsed_style(), CollapsedStyle::MinimalLine);
+        for shape in [Shape::Notch, Shape::Island] {
+            state.shape = shape;
+            let minimal = state.metrics();
+            assert_eq!(minimal.width, tokens::NOTCH_COLLAPSED_WIDTH);
+            assert_eq!(minimal.height, tokens::PILL_HEIGHT);
+            assert!(
+                minimal.height >= 24.0,
+                "the hover target is at least 24 pt tall"
+            );
+            assert_eq!(minimal.radius, 0.0);
+            assert_eq!(minimal.top_gap, tokens::NOTCH_TOP_GAP);
+            assert_eq!(
+                minimal,
+                metrics_for_style(CollapsedStyle::MinimalLine, shape, Visibility::Collapsed)
+            );
+        }
+        state.visibility = Visibility::Open;
+        assert_eq!(state.metrics(), metrics(Shape::Island, Visibility::Open));
+        assert_eq!(
+            serde_json::to_string(&CollapsedStyle::MinimalLine).expect("serialises"),
+            "\"minimalline\""
+        );
+        assert_eq!(
+            serde_json::from_str::<CollapsedStyle>("\"bar\"").expect("loads"),
+            CollapsedStyle::Bar
+        );
+    }
+
+    #[test]
+    fn minimal_line_draws_only_a_small_top_line_and_opens_on_hover() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0 + 0.01;
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                let state = NotchState {
+                    shape,
+                    theme,
+                    visibility: Visibility::Collapsed,
+                    collapsed_style: CollapsedStyle::MinimalLine,
+                    battery_percent: Some(80),
+                    battery_charging: Some(true),
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                for forbidden in [
+                    "clock",
+                    "collapsed-timer",
+                    "battery",
+                    "battery-icon",
+                    "battery-group",
+                ] {
+                    assert!(
+                        rt.find(forbidden).is_none(),
+                        "{theme:?} {shape:?} minimal line draws no {forbidden}"
+                    );
+                }
+                let hit = element(&rt, "notch").expect("the hover target lays out");
+                assert_eq!(hit.fill, Color::TRANSPARENT);
+                assert_eq!(hit.border_color, None);
+                assert_eq!(hit.radius, 0.0);
+                assert!((hit.rect[2] - tokens::NOTCH_COLLAPSED_WIDTH).abs() < 0.5);
+                assert!(
+                    (hit.rect[3] - tokens::PILL_HEIGHT).abs() < 0.5 && hit.rect[3] >= 24.0,
+                    "{theme:?} {shape:?} hit height {}",
+                    hit.rect[3]
+                );
+                let line = element(&rt, "minimal-line").expect("the line lays out");
+                assert!(
+                    (line.rect[2] - tokens::HAZE_ISLAND_INDICATOR_WIDTH).abs() < 0.5
+                        && (line.rect[3] - tokens::HAZE_ISLAND_INDICATOR_HEIGHT).abs() < 0.5,
+                    "{theme:?} {shape:?} line must be the small indicator, got {:?}",
+                    line.rect
+                );
+                assert_eq!(line.fill, tokens::TEXT_SECONDARY);
+                let line_center = line.rect[0] + line.rect[2] / 2.0;
+                assert!(
+                    (line_center - viewport.0 / 2.0).abs() < 0.6,
+                    "{theme:?} {shape:?} line is centred"
+                );
+                assert!(
+                    (line.rect[1] - hit.rect[1]).abs() < 0.1,
+                    "the line sits at the top edge of its hit target"
+                );
+                if let Some(pose) = rt.presented_pose("notch") {
+                    assert!(pose.shadows().is_empty(), "no shadow on the minimal line");
+                }
+
+                let (x, y) = (line_center, hit.rect[1] + hit.rect[3] - 2.0);
+                rt.pointer_move(x, y);
+                rt.frame(delay);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{theme:?} {shape:?} hovering the transparent target opens after the delay"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn collapsed_bar_shows_the_running_timer_for_every_theme_and_shape() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                let state = running_collapsed_state(theme, shape);
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                let bar = element(&rt, "notch").expect("collapsed bar").rect;
+                let timer = element(&rt, "collapsed-timer").expect("collapsed timer");
+                assert_eq!(
+                    timer.text.as_deref(),
+                    Some("24:59"),
+                    "{theme:?} {shape:?} shows the running countdown"
+                );
+                let clock = element(&rt, "clock").expect("clock").rect;
+                let timer_rect = timer.rect;
+                let icon = element(&rt, "battery-icon").expect("battery icon").rect;
+                for (key, rect) in [
+                    ("clock", clock),
+                    ("collapsed-timer", timer_rect),
+                    ("battery-icon", icon),
+                ] {
+                    assert!(
+                        rect[0] >= bar[0] - 0.1 && rect[0] + rect[2] <= bar[0] + bar[2] + 0.1,
+                        "{theme:?} {shape:?} {key} {:?} must stay inside the bar {:?}",
+                        rect,
+                        bar
+                    );
+                    assert!(
+                        rect[1] >= bar[1] - 0.1 && rect[1] + rect[3] <= bar[1] + bar[3] + 0.1,
+                        "{theme:?} {shape:?} {key} {:?} must stay inside the bar height {:?}",
+                        rect,
+                        bar
+                    );
+                }
+                assert!(
+                    clock[0] + clock[2] <= timer_rect[0] + 0.6,
+                    "{theme:?} {shape:?} clock {:?} overlaps timer {:?}",
+                    clock,
+                    timer_rect
+                );
+                assert!(
+                    timer_rect[0] + timer_rect[2] <= icon[0] + 0.6,
+                    "{theme:?} {shape:?} timer {:?} overlaps battery {:?}",
+                    timer_rect,
+                    icon
+                );
+                if shape == Shape::Island {
+                    assert!(
+                        rt.find("battery").is_none(),
+                        "{theme:?} island drops the percent label to fit the timer"
+                    );
+                } else {
+                    assert!(
+                        rt.find("battery").is_some(),
+                        "{theme:?} notch keeps the percent label beside the timer"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn notch_collapsed_bar_keeps_battery_percent_with_the_running_timer() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let state = running_collapsed_state(theme, Shape::Notch);
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert_eq!(
+                element(&rt, "battery")
+                    .and_then(|element| element.text)
+                    .as_deref(),
+                Some("80%"),
+                "{theme:?} notch shows percent beside the running timer"
+            );
+            assert!(
+                element(&rt, "collapsed-timer")
+                    .expect("collapsed timer")
+                    .text
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn timer_completion_opens_the_notch_once_on_the_timer_panel() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut timer = TimerState::default();
+        timer.set_duration(2 * 60);
+        timer.toggle(0.0);
+        let state = NotchState {
+            visibility: Visibility::Collapsed,
+            panel: PanelTab::Media,
+            theme: Theme::Material,
+            timer,
+            battery_percent: None,
+            battery_charging: None,
+            ..Default::default()
+        };
+        let mut rt = App::new(app_spec())
+            .init(move || state.clone())
+            .headless_runtime(viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert_eq!(rt.state.timer.label(), "02:00");
+        assert!(rt.state.timer.next_tick_in(0.0).is_some());
+        rt.frame(1.01);
+        assert_eq!(
+            element(&rt, "collapsed-timer")
+                .and_then(|element| element.text)
+                .as_deref(),
+            Some("01:59")
+        );
+        rt.frame(59.0);
+        assert_eq!(
+            element(&rt, "collapsed-timer")
+                .and_then(|element| element.text)
+                .as_deref(),
+            Some("01:00")
+        );
+        assert_eq!(rt.state.visibility, Visibility::Collapsed);
+        rt.frame(59.0);
+        assert_eq!(
+            element(&rt, "collapsed-timer")
+                .and_then(|element| element.text)
+                .as_deref(),
+            Some("00:01")
+        );
+        rt.frame(1.5);
+        assert_eq!(rt.state.timer.remaining_secs(), 0);
+        assert!(rt.state.timer.is_finished());
+        assert_eq!(rt.state.visibility, Visibility::Open);
+        assert_eq!(rt.state.panel, PanelTab::Timer);
+        assert_eq!(timer_text(&rt).as_deref(), Some("00:00"));
+        assert_eq!(
+            key_text(&rt, "timer-notice").as_deref(),
+            Some("Time's up"),
+            "the open Timer tab carries the visible completion notice"
+        );
+
+        // Collapsing after completion must not pop the notch open again.
+        rt.state.visibility = Visibility::Collapsed;
+        rt.state.panel = PanelTab::Media;
+        rt.invalidate();
+        rt.frame(1.0);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Collapsed,
+            "completion opens once, not on every later tick"
+        );
+        assert_eq!(rt.state.panel, PanelTab::Media);
+    }
+
+    #[test]
+    fn timer_completion_respects_a_pinned_open_notch() {
+        let mut timer = TimerState::default();
+        timer.set_duration(60);
+        timer.toggle(0.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            pinned: true,
+            panel: PanelTab::System,
+            timer,
+            ..Default::default()
+        };
+        let mut tx = Tx::default();
+        poll(&mut state, 60.0, &mut tx);
+        assert!(state.timer.is_finished());
+        assert!(state.pinned, "a pin survives timer completion");
+        assert_eq!(state.visibility, Visibility::Open);
+        assert_eq!(state.panel, PanelTab::Timer, "the notice is shown on Timer");
+
+        // Once finished, a later poll neither reopens nor changes the panel.
+        state.visibility = Visibility::Collapsed;
+        state.panel = PanelTab::Media;
+        poll(&mut state, 61.0, &mut tx);
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        assert_eq!(state.panel, PanelTab::Media);
+    }
+
+    #[test]
+    fn timer_duration_stepper_edits_clamps_and_reset_returns_to_it() {
+        let mut rt = timer_runtime();
+        rt.frame(0.0);
+        assert_eq!(
+            key_text(&rt, "timer-duration").as_deref(),
+            Some("Duration 25 min")
+        );
+        let minus = element(&rt, "timer-duration-minus").expect("minus button");
+        let plus = element(&rt, "timer-duration-plus").expect("plus button");
+        assert_eq!(minus.label.as_deref(), Some("Decrease duration"));
+        assert_eq!(plus.label.as_deref(), Some("Increase duration"));
+        assert!(
+            minus.focusable && plus.focusable,
+            "stepper buttons take focus"
+        );
+
+        press(&mut rt, "timer-duration-plus");
+        assert_eq!(
+            key_text(&rt, "timer-duration").as_deref(),
+            Some("Duration 26 min")
+        );
+        assert_eq!(timer_text(&rt).as_deref(), Some("26:00"));
+        assert_eq!(rt.state.timer_duration_secs(), 26 * 60);
+        assert!(rt.state.take_timer_duration_dirty());
+        assert!(!rt.state.take_timer_duration_dirty());
+
+        press(&mut rt, "timer-duration-minus");
+        press(&mut rt, "timer-duration-minus");
+        assert_eq!(
+            key_text(&rt, "timer-duration").as_deref(),
+            Some("Duration 24 min")
+        );
+        assert_eq!(timer_text(&rt).as_deref(), Some("24:00"));
+
+        press(&mut rt, "timer-toggle");
+        rt.frame(30.0);
+        assert_eq!(timer_text(&rt).as_deref(), Some("23:30"));
+        press(&mut rt, "timer-reset");
+        assert_eq!(
+            timer_text(&rt).as_deref(),
+            Some("24:00"),
+            "Reset returns to the configured duration, not 25:00"
+        );
+        assert!(!rt.state.timer.is_running());
+
+        let mut state = NotchState::default();
+        assert!(state.set_timer_duration_secs(1));
+        assert_eq!(state.timer_duration_secs(), 60);
+        assert!(
+            !state.take_timer_duration_dirty(),
+            "restoring the duration is not a panel edit"
+        );
+        assert!(
+            !state.set_timer_duration_secs(0),
+            "already at the lower bound"
+        );
+        assert!(state.add_timer_minutes(1));
+        assert_eq!(state.timer_duration_secs(), 120);
+        assert!(
+            state.take_timer_duration_dirty(),
+            "the panel stepper marks the duration dirty"
+        );
+        assert!(state.set_timer_duration_secs(u32::MAX));
+        assert_eq!(state.timer_duration_secs(), 180 * 60);
+        assert!(!state.take_timer_duration_dirty());
+        assert!(!state.add_timer_minutes(1), "clamped at 180 minutes");
+        assert!(!state.take_timer_duration_dirty());
+    }
+
+    #[test]
+    fn shelf_state_adds_existing_files_dedupes_restores_and_marks_dirty() {
+        let first = temp_shelf_file("notes-one.txt", b"hello shelf");
+        let second = temp_shelf_file("report-two.bin", &vec![7u8; 2048]);
+        let missing = std::env::temp_dir().join("openotch-r3-shelf-missing.tmp");
+        let dir = std::env::temp_dir();
+
+        let mut state = NotchState::default();
+        assert_eq!(
+            state.add_shelf_files(&[
+                missing.clone(),
+                dir.clone(),
+                first.clone(),
+                second.clone(),
+                first.clone()
+            ]),
+            2
+        );
+        assert_eq!(state.shelf_files(), vec![first.clone(), second.clone()]);
+        assert_eq!(state.shelf_sizes, vec![11, 2048]);
+        assert!(state.shelf_dirty && state.take_shelf_dirty());
+        assert!(!state.take_shelf_dirty());
+        assert_eq!(state.add_shelf_files(&[first.clone(), missing.clone()]), 0);
+        assert!(!state.take_shelf_dirty(), "a duplicate is not an edit");
+
+        assert!(state.remove_shelf_file(0));
+        assert_eq!(state.shelf_files(), vec![second.clone()]);
+        assert!(state.take_shelf_dirty());
+        assert!(!state.remove_shelf_file(9));
+        assert!(state.clear_shelf_files());
+        assert!(state.shelf_files.is_empty());
+        assert!(state.take_shelf_dirty());
+        assert!(!state.clear_shelf_files());
+
+        assert!(state.set_shelf_files(vec![
+            first.clone(),
+            missing.clone(),
+            dir.clone(),
+            first.clone()
+        ]));
+        assert_eq!(state.shelf_files(), vec![first.clone()]);
+        assert_eq!(state.shelf_sizes, vec![11]);
+        assert!(
+            !state.take_shelf_dirty(),
+            "restoring persisted paths is not a user edit"
+        );
+        assert!(!state.set_shelf_files(vec![first.clone()]));
+        let _ = std::fs::remove_file(first);
+        let _ = std::fs::remove_file(second);
+    }
+
+    #[test]
+    fn shelf_caps_the_list_at_64_files() {
+        let dir =
+            std::env::temp_dir().join(format!("openotch-r3-shelf-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp cap dir");
+        let mut paths = Vec::new();
+        for index in 0..(crate::panel::shelf::MAX_SHELF_FILES + 3) {
+            let path = dir.join(format!("file-{index}.txt"));
+            std::fs::write(&path, [index as u8; 1]).expect("write temp cap file");
+            paths.push(path);
+        }
+        let mut state = NotchState::default();
+        let added = state.add_shelf_files(&paths);
+        assert_eq!(added, crate::panel::shelf::MAX_SHELF_FILES);
+        assert_eq!(
+            state.shelf_files().len(),
+            crate::panel::shelf::MAX_SHELF_FILES
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shelf_drop_adds_files_renders_rows_and_opens_reveals_and_removes() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let file = temp_shelf_file(&format!("drop-{theme:?}.txt"), b"shelf payload");
+            let state = NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Shelf,
+                theme,
+                ..Default::default()
+            };
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert!(has_text(&rt, "Drop files here") || has_text(&rt, "DROP FILES HERE"));
+            assert!(
+                rt.elements().iter().any(|element| {
+                    element
+                        .label
+                        .as_deref()
+                        .is_some_and(|label| label.contains("unavailable"))
+                }),
+                "{theme:?} keeps the honest disabled phone handoff"
+            );
+            assert!(
+                has_text(&rt, "Send to phone unavailable")
+                    || has_text(&rt, "UNAVAILABLE")
+                    || has_text(&rt, "unavailable")
+            );
+
+            let (x, y) = rt.find("shelf-drop").expect("shelf drop target");
+            rt.drag_files(vec![file.clone()], Some((x, y)));
+            rt.frame(0.1);
+            assert!(
+                rt.state.shelf_hover,
+                "{theme:?} drop hover highlights the shelf"
+            );
+            rt.drop_files(vec![file.clone()], Some((x, y)));
+            rt.frame(0.2);
+            assert_eq!(
+                rt.state.shelf_files(),
+                vec![file.clone()],
+                "{theme:?} drop adds the file"
+            );
+            assert!(rt.state.take_shelf_dirty());
+            assert!(!rt.state.shelf_hover);
+            assert_eq!(
+                element(&rt, "shelf-name-0")
+                    .and_then(|element| element.text)
+                    .as_deref(),
+                file.file_name().and_then(|name| name.to_str()),
+                "{theme:?} row shows the file name"
+            );
+            assert_eq!(
+                element(&rt, "shelf-size-0")
+                    .and_then(|element| element.text)
+                    .as_deref(),
+                Some("13 B"),
+                "{theme:?} row shows the file size"
+            );
+
+            press(&mut rt, "shelf-file-0");
+            let requests = rt.take_path_requests();
+            assert!(
+                requests.iter().any(|request| request.path == file
+                    && request.action == openotch_ui::rune::PathAction::Open),
+                "{theme:?} row press opens the file: {requests:?}"
+            );
+
+            press(&mut rt, "shelf-reveal-0");
+            let requests = rt.take_path_requests();
+            assert!(
+                requests.iter().any(|request| request.path == file
+                    && request.action == openotch_ui::rune::PathAction::Reveal),
+                "{theme:?} Reveal asks Explorer to select the file: {requests:?}"
+            );
+
+            let _ = rt.state.take_shelf_dirty();
+            press(&mut rt, "shelf-remove-0");
+            assert!(
+                rt.state.shelf_files.is_empty(),
+                "{theme:?} Remove drops the row"
+            );
+            assert!(rt.state.take_shelf_dirty());
+            assert!(has_text(&rt, "Drop files here") || has_text(&rt, "DROP FILES HERE"));
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn saved_links_restore_sanitise_and_ui_opens_and_removes() {
+        let mut state = NotchState::default();
+        let initial = vec![
+            SavedLink {
+                title: String::from("Bad"),
+                url: String::from("ftp://example.com"),
+            },
+            SavedLink {
+                title: String::from("Docs"),
+                url: String::from("https://docs.rs"),
+            },
+            SavedLink {
+                title: String::from("Duplicate"),
+                url: String::from("https://docs.rs"),
+            },
+        ];
+        assert!(state.set_links(initial));
+        assert_eq!(
+            state.links_snapshot(),
+            vec![SavedLink {
+                title: String::from("Docs"),
+                url: String::from("https://docs.rs"),
+            }]
+        );
+        assert!(!state.take_links_dirty(), "restoring is not a user edit");
+
+        assert!(state.add_link("example.com/guide", Some("Example Guide")));
+        assert!(state.take_links_dirty());
+        assert!(!state.add_link("javascript:alert(1)", None));
+        assert!(!state.take_links_dirty());
+        assert!(state.edit_link(0, "https://example.org/a", Some("Edited")));
+        assert_eq!(state.links_snapshot()[0].title, "Edited");
+        assert!(state.set_link_title(0, "Renamed"));
+        assert_eq!(state.links_snapshot()[0].title, "Renamed");
+        assert!(state.take_links_dirty());
+
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let mut rt = Runtime::new(
+                NotchState {
+                    visibility: Visibility::Open,
+                    panel: PanelTab::Links,
+                    theme,
+                    ..Default::default()
+                },
+                view,
+                viewport,
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            press(&mut rt, "links-add");
+            assert!(rt.state.links.editing, "{theme:?} opens the inline editor");
+            let input = element(&rt, "links-input").expect("links input");
+            assert!(input.rect[3] > 0.0, "{theme:?} address input lays out");
+            rt.state.links.draft = TextEdit::new("https://example.com/new");
+            rt.invalidate();
+            rt.frame(0.0);
+            press(&mut rt, "links-add-site");
+            assert_eq!(
+                rt.state.links_snapshot()[0].url,
+                "https://example.com/new",
+                "{theme:?} editor adds the link"
+            );
+            assert!(rt.state.take_links_dirty());
+            assert!(rt.find("link-card-0").is_some());
+
+            press(&mut rt, "link-card-0");
+            let urls = rt.take_url_requests();
+            assert!(
+                urls.iter().any(|url| url == "https://example.com/new"),
+                "{theme:?} row press opens the saved URL: {urls:?}"
+            );
+            press(&mut rt, "link-remove-0");
+            assert_eq!(
+                rt.state.links_snapshot().len(),
+                0,
+                "{theme:?} Remove drops the row"
+            );
+            assert!(rt.state.take_links_dirty());
+            assert!(rt.find("links-add").is_some());
+        }
+    }
+
+    #[test]
+    fn clipboard_rows_expose_drag_out_and_keep_click_to_copy() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            clipboard_copy_tx: Some(tx),
+            ..Default::default()
+        };
+        state.clipboard.push(String::from("older"));
+        state.clipboard.push(String::from("newest"));
+        let newest_id = state.clipboard.recent(1).next().expect("newest entry").id();
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        for index in 0..2 {
+            let row = element(&rt, &format!("clipboard-row-{index}")).expect("clipboard row");
+            assert!(row.drag_out, "clipboard row {index} is a drag-out source");
+        }
+        assert!(
+            !element(&rt, "clipboard-pin-0")
+                .expect("pin button")
+                .drag_out,
+            "the pin button stays a click target, not a drag source"
+        );
+        press(&mut rt, "clipboard-row-0");
+        match rx.try_recv() {
+            Ok(ClipboardWrite::Text(text)) => assert_eq!(text, "newest"),
+            other => panic!("click-to-copy still sends the text, got {other:?}"),
+        }
+
+        // The dragged source row is tinted while its drag is active, while a
+        // fresh, unhovered render isolates the row's state fill.
+        let mut dragged = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Clipboard,
+            clipboard_dragging: Some(newest_id),
+            ..Default::default()
+        };
+        dragged.clipboard.push(String::from("older"));
+        dragged.clipboard.push(String::from("newest"));
+        let mut rt = Runtime::new(dragged, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let palette = rt.state.palette();
+        assert_eq!(
+            element(&rt, "clipboard-row-0").expect("row 0").fill,
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        );
+        assert_eq!(
+            element(&rt, "clipboard-row-1").expect("row 1").fill,
+            palette.hover
         );
     }
 }

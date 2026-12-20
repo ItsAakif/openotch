@@ -29,10 +29,10 @@ pub use model::{
 };
 pub use poll::{
     MAX_PREVIEW_INBOX, PreviewOverlayController, apply_effects, apply_preview_event,
-    apply_settings, clear_preview, poll_preview, push_preview_event,
+    apply_settings, clear_preview, flush_outbox, poll_preview, push_preview_event,
 };
 pub use present::{
     PreviewHoverTarget, PreviewPresentation, anchor_for, display_bounds, presentation_for,
-    preview_fill,
+    preview_fill, proxy_preview_allowed,
 };
 pub use step::step;

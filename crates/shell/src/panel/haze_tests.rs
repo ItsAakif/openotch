@@ -44,7 +44,6 @@ fn the_power_row_is_controls_only() {
         PanelTab::System,
         PanelTab::Controls,
         PanelTab::Calculator,
-        PanelTab::More,
         PanelTab::Links,
         PanelTab::Notifications,
         PanelTab::Shelf,

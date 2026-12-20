@@ -329,11 +329,10 @@ pub(super) fn close_step(
             over_app,
             over_popup,
         } => {
-            if over_app.as_ref() == Some(&shown.app) || over_popup {
-                let mut restored = shown.clone();
-                restored.pointer = PreviewPointer::None
-                    .with_icon(over_app.as_ref() == Some(&shown.app))
-                    .with_overlay(over_popup);
+            if over_popup {
+                // The pointer returned to the popup inside the grace: revive it.
+                let mut restored =
+                    snapshot_with_pointer(shown, PreviewPointer::None.with_overlay(true));
                 restored.hover_target = over_app;
                 (
                     restored.into_shown(),
@@ -342,6 +341,10 @@ pub(super) fn close_step(
                         ..PreviewEffects::default()
                     },
                 )
+            } else if over_app.as_ref() == Some(&shown.app) {
+                // An icon re-entry is delivered as AppHover/PointerEnterIcon;
+                // a bare recheck never revives a closing preview by itself.
+                keep(shown, false)
             } else if let Some(other) = over_app {
                 let previous = snapshot_with_pointer(shown, PreviewPointer::None);
                 let swap = super::model::timer(PreviewTimerKind::Swap, now_ms, &other);

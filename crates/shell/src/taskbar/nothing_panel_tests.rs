@@ -44,6 +44,7 @@ fn nothing_state(width: f32, height: f32) -> BarState {
         clock_label: String::from("9:41"),
         date_label: String::from("Sunday, December 6"),
         clock_hhmm: u16::MAX,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());
@@ -125,7 +126,11 @@ fn nothing_panel_host_anchors_at_the_capsule_top_for_every_room() {
     let start = element(&rt, "island-panel-start");
     assert_eq!(start.rect[2], 560.0);
     assert!((panel_bottom(start.rect) - 478.0).abs() <= 0.6);
-    assert!((start.rect[0] - layout.start.x).abs() <= 0.6);
+    assert!(
+        (start.rect[0] - (720.0 - 560.0) / 2.0).abs() <= 0.6,
+        "Start centres on the display: {:?}",
+        start.rect
+    );
 
     // 150%: the adaptive overlay is 720 tall, the capsule sits at 666 and the
     // room above it is 658.
@@ -230,16 +235,20 @@ fn nothing_trailing_popups_right_anchor_while_start_and_overflow_stay_put() {
         );
     }
 
-    // Start keeps its left anchor on the Start plate.
+    // Start centres on the display, not on its left-hand plate.
     let mut start_rt = runtime(nothing_state(display, 540.0));
     start_rt.frame(0.0);
     let layout = anchors(&start_rt.state, &start_rt.state.tokens().bar());
     press(&mut start_rt, "bar-start");
     let start = element(&start_rt, "island-panel-start").rect;
     assert!(
-        (start[0] - layout.start.x).abs() <= 0.6,
-        "Start stays left-anchored on its plate: {start:?} vs {:?}",
+        (start[0] + start[2] / 2.0 - display / 2.0).abs() <= 0.6,
+        "Start centres on the display: {start:?} with plate {:?}",
         layout.start
+    );
+    assert!(
+        (start[0] - layout.start.x).abs() > 1.0,
+        "Start does not left-anchor on its plate"
     );
 
     // Overflow still centres on its overflow plate, not the right edge.
@@ -1069,8 +1078,9 @@ fn nothing_rest_layer_has_no_unopened_panels() {
     press(&mut rt, "bar-start");
     let panel = element(&rt, "island-panel-start");
     assert!(
-        (panel.rect[0] - 8.0).abs() <= 0.6,
-        "clamped into the safe display"
+        (panel.rect[0] + panel.rect[2] / 2.0 - 360.0).abs() <= 0.6,
+        "the split Start panel still centres on the display: {:?}",
+        panel.rect
     );
 }
 

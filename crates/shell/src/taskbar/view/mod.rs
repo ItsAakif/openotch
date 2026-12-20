@@ -12,7 +12,7 @@ use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
-use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme, ThemeTokens};
+use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme};
 use openotch_ui::{icons, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::flyout::{FlyoutEvent, FlyoutState, step};
@@ -51,7 +51,11 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     if let Some(color) = panel.focus_ring_color {
         cx.focus_ring(panel.focus_ring, 0.0, color);
     }
-    let bar = state.tokens().bar();
+    let bar = if state.theme == Theme::Nthing {
+        super::dock_scale::nothing_bar_tokens(state)
+    } else {
+        state.tokens().bar()
+    };
     // The iOS dock asks for Rune's per-element system material only when the
     // platform can draw glass behind a transparent overlay. Windows 11 reports
     // that through the Acrylic capability; Wayland reports it through Blur.
@@ -100,7 +104,8 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .offset_motion(motion::SMOOTH)
         .hover_delays(Duration::ZERO, leave_delay)
         .on_hover_change(move |s: &mut BarState, inside, tx| {
-            if preview::bar_hover_change(s, inside) && !s.reduce_motion {
+            if preview::bar_hover_change(s, inside, preview::now_ms(tx.clock())) && !s.reduce_motion
+            {
                 tx.animated();
             }
         });
@@ -200,6 +205,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         root = root.child(menu);
     }
     if state.theme != Theme::Nthing
+        && preview::proxy_preview_allowed(state)
         && let Some(target) = legacy_preview_rect(state, &bar)
         && let Some(preview) =
             super::panels::preview(state, &bar, &panel, target.x + target.width * 0.5, target.y)
@@ -212,6 +218,25 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         }
     }
     root
+}
+
+/// The display-local anchor rectangle for an Openotch Start panel opened
+/// outside a theme target (for example the Win-key router).
+pub(super) fn start_anchor(state: &BarState, bar: &BarTokens) -> Rect {
+    if (state.islands && state.theme.uses_islands()) || state.theme == Theme::Haze {
+        return super::islands::frame(state).left;
+    }
+    if state.theme == Theme::Nthing {
+        let layout = nothing::anchors(state, bar);
+        return Rect::new(
+            layout.start.x,
+            layout.capsule.y,
+            layout.start.width,
+            layout.start.height,
+        );
+    }
+    let body_top = (state.bar_height - state.edge_inset - bar.height).max(0.0);
+    Rect::new(0.0, body_top, bar.tile_size, bar.height)
 }
 
 /// The display-local hovered target that anchors a legacy bar preview.
@@ -393,9 +418,12 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
             let tile = dock_size.tile();
             tile * tokens::BAR_DOCK_ARTWORK_FACTOR + tokens::BAR_DOCK_ARTWORK_PAD * 2.0
         }
-        Theme::Nthing => tokens::BAR_NOTHING_HEIGHT + tokens::BAR_THEME_BOTTOM_MARGIN,
+        Theme::Nthing => {
+            (tokens::BAR_NOTHING_HEIGHT + super::dock_scale::height_delta(dock_size)).max(32.0)
+                + tokens::BAR_THEME_BOTTOM_MARGIN
+        }
         Theme::Material => tokens::BAR_MATERIAL_HEIGHT + tokens::BAR_BOTTOM_MARGIN,
-        Theme::Haze => islands_resting_height(Theme::Haze),
+        Theme::Haze => islands_resting_height_for(Theme::Haze, dock_size),
     }
 }
 
@@ -406,8 +434,16 @@ pub fn resting_height(theme: Theme, dock_size: DockSize) -> f32 {
 /// Material plates 60 (52 + 8) and the Haze plates 56 (48 + 8).
 #[must_use]
 pub fn islands_resting_height(theme: Theme) -> f32 {
-    let island = ThemeTokens::for_theme(theme).islands();
-    island.middle_height.max(island.plate_height) + island.margin
+    islands_resting_height_for(theme, DockSize::Medium)
+}
+
+/// The visible height the three islands claim at one dock size.
+///
+/// Small subtracts 4 DIP and Large adds 6 DIP about the approved Medium
+/// height; Medium matches [`islands_resting_height`] exactly.
+#[must_use]
+pub fn islands_resting_height_for(theme: Theme, dock_size: DockSize) -> f32 {
+    super::dock_scale::islands_rest_height(theme, dock_size)
 }
 
 /// The distance the body has slid below the bottom edge.

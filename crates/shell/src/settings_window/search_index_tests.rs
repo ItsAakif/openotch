@@ -287,8 +287,6 @@ fn search_index_page_has_every_row_and_control() {
         "settings-row-drive-c",
         "settings-row-drive-d",
         "settings-row-drive-e",
-        "settings-row-windows-content",
-        "settings-row-network-cloud",
         "settings-row-excluded-names",
         "settings-row-excluded-folders",
         "settings-row-exclusion-0",
@@ -338,18 +336,19 @@ fn search_index_page_has_every_row_and_control() {
     assert_eq!(rebuild.label.as_deref(), Some("Rebuild index"));
     assert!(rebuild.focusable);
 
-    let content = element(&rt, "search-windows-content-toggle");
-    assert_eq!(content.role, "switch");
-    assert!(content.label.as_deref() == Some("Use Windows Search index for content and filters"));
-    assert!(!content.focusable, "Windows Search content is disabled");
-    assert!(has_text_containing(&rt, "Not built in this round"));
-    let cloud = element(&rt, "search-network-cloud-toggle");
-    assert_eq!(cloud.label.as_deref(), Some("Network and cloud folders"));
-    assert!(
-        !cloud.focusable,
-        "network and cloud is deferred and disabled"
-    );
-    assert!(has_text_containing(&rt, "Deferred:"));
+    for removed in [
+        "settings-row-windows-content",
+        "settings-row-network-cloud",
+        "search-windows-content-toggle",
+        "search-network-cloud-toggle",
+    ] {
+        assert!(
+            rt.find(removed).is_none(),
+            "the dead disabled row {removed} is removed"
+        );
+    }
+    assert!(!has_text_containing(&rt, "Not built in this round"));
+    assert!(!has_text_containing(&rt, "Deferred:"));
 
     let status = element(&rt, "settings-value-index-status");
     assert_eq!(status.text.as_deref(), Some("Up to date"));
@@ -753,28 +752,36 @@ fn rebuild_action_reaches_the_applier_without_persisting_settings() {
 }
 
 #[test]
-fn disabled_content_and_network_rows_cannot_toggle_or_persist_true() {
-    let (tx, rx) = mpsc::channel();
-    let fake = FakeIndexApplier::new();
-    let mut state = index_state(&fake);
-    state.settings_tx = Some(tx);
-    let mut rt = app_render(state);
-    let before = rt.state.current_settings();
-
-    press(&mut rt, "search-windows-content-toggle");
-    press(&mut rt, "search-network-cloud-toggle");
-    assert_eq!(rt.state.current_settings(), before);
-    assert!(!rt.state.search_settings.windows_search_content);
-    assert!(rx.try_recv().is_err(), "disabled rows persist nothing");
-    assert_eq!(fake.applied_count(), 0, "disabled rows apply nothing");
-
+fn removed_content_and_network_rows_are_not_rendered_or_indexed() {
+    let rt = render(index_state(&FakeIndexApplier::new()));
+    for key in [
+        "settings-row-windows-content",
+        "settings-row-network-cloud",
+        "search-windows-content-toggle",
+        "search-network-cloud-toggle",
+    ] {
+        assert!(rt.find(key).is_none(), "{key} is removed");
+    }
+    let index = SearchIndex::default();
+    for query in [
+        "content and filters",
+        "network and cloud",
+        "network",
+        "cloud",
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter().all(|hit| hit.page != Page::SearchIndex),
+            "{query} does not rank a removed Search index row: {hits:?}"
+        );
+    }
     let forced = SearchSettings {
         windows_search_content: true,
         ..SearchSettings::default()
     };
     assert!(
         !forced.normalize().windows_search_content,
-        "normalize forces the reserved content flag off"
+        "normalize still forces the reserved content flag off"
     );
     let state_forced = SettingsWindowState {
         search_settings: SearchSettings {
@@ -1053,7 +1060,7 @@ fn index_status_copy_covers_every_phase() {
 
 #[test]
 fn search_index_nav_entries_and_scenes_are_registered() {
-    assert_eq!(pages::PAGE_SPECS.len(), 13, "thirteen mounted pages");
+    assert_eq!(pages::PAGE_SPECS.len(), 12, "twelve mounted pages");
     let entries = pages::search_entries();
     let index_entries: Vec<_> = entries
         .iter()
@@ -1072,9 +1079,9 @@ fn search_index_nav_entries_and_scenes_are_registered() {
         "hard drives",
         "exclusions",
         "rebuild",
-        "windows search",
-        "network",
         "add folder",
+        "fast file",
+        "drives",
     ] {
         let hits = search(query, &index);
         assert!(

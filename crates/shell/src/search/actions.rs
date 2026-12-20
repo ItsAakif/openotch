@@ -4,12 +4,30 @@
 //! display order and the exact user-facing reasons from spec D2 while keeping
 //! the pure action rows usable by Start and HyperSearch.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use openotch_platform::search::{
-    ActionEntry, ActionTarget, CatalogLauncher, HitKind, SearchActionKind, SearchHit,
+    ActionEntry, ActionId, ActionTarget, CatalogLauncher, HitKind, SearchActionKind, SearchHit,
 };
 
 /// Reason used when an action row has no capability reason at all.
 pub const GENERIC_UNAVAILABLE_REASON: &str = "This action is unavailable";
+
+/// Process-global action id sequence shared by every search surface.
+///
+/// Start search, HyperSearch and every reopened overlay allocate from this one
+/// counter, so the action worker's stale-id guard never rejects a fresh action
+/// after an overlay closes and opens again.
+static NEXT_ACTION_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Allocate the next process-global monotonic action id, never zero.
+#[must_use]
+pub fn next_action_id() -> ActionId {
+    let value = NEXT_ACTION_ID
+        .fetch_add(1, Ordering::Relaxed)
+        .saturating_add(1);
+    ActionId(if value == 0 { 1 } else { value })
+}
 
 /// The human-readable kind label shown in the action pane.
 #[must_use]

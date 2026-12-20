@@ -23,8 +23,9 @@ pub use actions::{
     ActionBackend, ActionCapability, ActionId, ActionProgress, ActionResult,
     GOOGLE_SEARCH_TEMPLATE, MAX_PENDING_ACTION_COMMANDS, MsixTarget, PackageBackend, PackageLookup,
     PlannedAction, SearchAction, SearchActionCommand, SearchActionError, SearchActionEvent,
-    SearchActionRequest, SearchActionService, SystemActionBackend, UninstallEntry, UninstallPlan,
-    UninstallVia, action_capability, plan_action, plan_action_with_mode,
+    SearchActionRequest, SearchActionService, SystemActionBackend, UninstallEntry,
+    UninstallModeCell, UninstallPlan, UninstallVia, action_capability, plan_action,
+    plan_action_with_mode,
 };
 pub use bookmarks::{
     BookmarkReadResult, BookmarkRoots, BookmarkSource, FileBookmarkSource, MAX_BOOKMARK_FILE_BYTES,

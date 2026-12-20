@@ -43,13 +43,19 @@ fn display_rect(state: &BarState) -> Rect {
 /// capsule; Quick Settings, notifications, calendar and tray overflow anchor
 /// to the tray capsule and mark the host trailing so they align to the display
 /// right edge.
-pub(crate) fn panel_host(state: &BarState, bar: &BarTokens) -> Option<PanelHost> {
+pub(crate) fn panel_host(state: &BarState, _bar: &BarTokens) -> Option<PanelHost> {
     let kind = state.flyout.kind()?;
     let display = display_rect(state);
-    let layout = anchors(state, bar);
+    let bar = crate::taskbar::dock_scale::nothing_bar_tokens(state);
+    let layout = anchors(state, &bar);
     let capsule_y = layout.capsule.y;
     let (anchor, align) = match kind {
-        FlyoutKind::Start => (panel_anchor(layout.start, capsule_y), PanelAlign::Center),
+        // Nothing's Start panel centres on the display instead of the Start
+        // plate; Spotlight and Overflow keep their target anchors.
+        FlyoutKind::Start => (
+            panel_anchor(layout.start, capsule_y),
+            PanelAlign::DisplayCentered,
+        ),
         FlyoutKind::Spotlight => (panel_anchor(layout.search, capsule_y), PanelAlign::Center),
         FlyoutKind::Overflow => (
             panel_anchor(layout.overflow.unwrap_or(layout.capsule), capsule_y),
@@ -74,10 +80,11 @@ pub(crate) fn panel_host(state: &BarState, bar: &BarTokens) -> Option<PanelHost>
 
 /// The display-local x centre of one visible app plate, when it is on the bar.
 #[must_use]
-pub(crate) fn app_plate_centre(state: &BarState, bar: &BarTokens, index: usize) -> Option<f32> {
+pub(crate) fn app_plate_centre(state: &BarState, _bar: &BarTokens, index: usize) -> Option<f32> {
+    let bar = crate::taskbar::dock_scale::nothing_bar_tokens(state);
     let (visible, _) = app_plan(state);
     let slot = visible.iter().position(|&candidate| candidate == index)?;
-    let layout = anchors(state, bar);
+    let layout = anchors(state, &bar);
     let search_advance = if layout.search.width > 0.0 {
         bar.gap + layout.search.width
     } else {
@@ -99,13 +106,14 @@ pub(crate) fn app_plate_centre(state: &BarState, bar: &BarTokens, index: usize) 
 /// right-hand tray capsule.
 #[must_use]
 pub(crate) fn app_plate_rect(state: &BarState, bar: &BarTokens, index: usize) -> Option<Rect> {
+    let scaled = crate::taskbar::dock_scale::nothing_bar_tokens(state);
     let centre = app_plate_centre(state, bar, index)?;
-    let layout = anchors(state, bar);
+    let layout = anchors(state, &scaled);
     Some(Rect::new(
-        centre - bar.tile_size * 0.5,
+        centre - scaled.tile_size * 0.5,
         layout.capsule.y,
-        bar.tile_size,
-        bar.height,
+        scaled.tile_size,
+        scaled.height,
     ))
 }
 
@@ -138,7 +146,8 @@ pub(crate) fn layers(state: &BarState, bar: &BarTokens) -> Vec<El> {
     {
         layers.push(menu);
     }
-    if let Some((x, y)) = preview_anchor(state, bar)
+    if crate::taskbar::preview::proxy_preview_allowed(state)
+        && let Some((x, y)) = preview_anchor(state, bar)
         && let Some(preview) = panels::preview(state, bar, &panel_tokens, x, y)
     {
         layers.push(preview);

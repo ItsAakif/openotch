@@ -40,6 +40,7 @@ fn haze_state(width: f32, height: f32) -> BarState {
         today_ymd: (2026, 12, 6),
         centre_month: (2026, 12),
         clock_hhmm: u16::MAX,
+        taskbar_tray: true,
         ..BarState::default()
     };
     state.sync_start_pins(&BarApps::fixture_base_start_pins());

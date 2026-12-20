@@ -802,8 +802,15 @@ mod tests {
         state.hide();
         assert!(!state.visible);
         assert!(state.presentation.is_none());
+        state.hide();
+        assert!(
+            !state.visible && state.presentation.is_none(),
+            "repeated hide is idempotent"
+        );
         state.set_presentation(presentation.clone());
         assert!(state.visible);
+        state.set_presentation(presentation.clone());
+        assert!(state.visible && state.presentation.is_some());
     }
 
     #[test]

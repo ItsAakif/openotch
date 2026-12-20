@@ -111,14 +111,16 @@ pub(super) fn slot(
             tokens::MATERIAL_ON_PRIMARY_CONTAINER,
             layer,
         )
-    } else if layer > 0.0 {
+    } else {
         tokens::state_layer(
             tokens::MATERIAL_SURFACE_CONTAINER_LOW,
             tokens::MATERIAL_TEXT,
-            layer,
+            if layer > 0.0 {
+                layer
+            } else {
+                tokens::MATERIAL_STATE_HOVER
+            },
         )
-    } else {
-        tokens::TRANSPARENT
     };
     let mut body = el()
         .w(width)
@@ -127,27 +129,30 @@ pub(super) fn slot(
         .role("button")
         .label(super::super::view::app_label(app))
         .help(super::super::view::app_label(app));
-    if foreground || layer > 0.0 {
-        // The indicator appears and changes slots on the spatial spring; a
-        // hover or drag layer fades on the effects spring. Presence is the
-        // only motion a fresh box has, so each box carries the one token its
-        // role names and Rune runs the same track under Reduced Motion.
-        let (key, motion) = if foreground {
-            (format!("island-indicator-{slot}"), tokens::M3E_SPATIAL_FAST)
-        } else {
-            (
-                format!("island-slot-layer-{slot}"),
-                tokens::M3E_EFFECTS_FAST,
-            )
-        };
+    if foreground {
+        // The running/foreground indicator keeps its spatial spring motion.
         body = body.child(
             el().size(indicator_w, indicator_h)
                 .radius(indicator_h / 2.0)
                 .fill(fill)
                 .absolute((width - indicator_w) / 2.0, (height - indicator_h) / 2.0)
-                .key(key)
+                .key(format!("island-indicator-{slot}"))
                 .transition(Transition::opacity())
-                .transition_motion(motion, motion),
+                .transition_motion(tokens::M3E_SPATIAL_FAST, tokens::M3E_SPATIAL_FAST),
+        );
+    } else {
+        // A persistent hover/drag layer whose opacity tweens on a short
+        // ease-out curve: no spring overshoot, no mount pop-in and no exit
+        // jump when the pointer moves between slots.
+        let opacity = if layer > 0.0 { 1.0 } else { 0.0 };
+        body = body.child(
+            el().size(indicator_w, indicator_h)
+                .radius(indicator_h / 2.0)
+                .fill(fill)
+                .absolute((width - indicator_w) / 2.0, (height - indicator_h) / 2.0)
+                .key(format!("island-slot-layer-{slot}"))
+                .opacity(opacity)
+                .opacity_motion(tokens::M3E_HOVER_LAYER_FADE),
         );
     }
     let icon = match super::slot_icon(state, island, bar, &app.id, foreground) {
@@ -189,7 +194,7 @@ fn neutral_glyph(size: f32, ink: Color) -> El {
 /// The Start target: a 48 pt square with a 24 pt Windows mark.
 pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Start { .. });
-    el().size(tokens::M3E_ICON_BUTTON, tokens::M3E_ICON_BUTTON)
+    el().size(island.start_width, island.start_width)
         .key("island-start")
         .radius(tokens::M3E_SHAPE_MD)
         .fill(if open {
@@ -222,7 +227,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
     row()
         .key("island-search")
         .w(tokens::M3E_SEARCH_WIDTH)
-        .h(tokens::M3E_FIELD_HEIGHT)
+        .h(island.start_width)
         .ml(island.gap)
         .radius(tokens::M3E_SHAPE_MD)
         .fill(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
@@ -253,7 +258,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
 
 /// The compact search target: a 48 pt tile on the field's tonal fill.
 pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
-    el().size(tokens::M3E_ICON_BUTTON, tokens::M3E_FIELD_HEIGHT)
+    el().size(island.start_width, island.start_width)
         .key("island-search")
         .ml(island.gap)
         .radius(tokens::M3E_SHAPE_MD)
@@ -291,9 +296,14 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
         status = status
             .child(wifi(state, bar, island, rect))
             .child(volume(state, bar, island, rect))
-            .child(battery(state, bar, island, rect));
+            .child(battery(state, bar, island, rect))
+            .child(bell(state, bar, island, rect));
+    } else if state.is_primary {
+        // A narrow primary plate still keeps the battery beside the clock.
+        status = status.child(battery(state, bar, island, rect));
+    } else {
+        status = status.child(bell(state, bar, island, rect));
     }
-    status = status.child(bell(state, bar, island, rect));
     row()
         .gap(island.space)
         .items_center()
@@ -451,7 +461,7 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
     let open = matches!(state.flyout, FlyoutState::Calendar { .. });
     let column = col()
         .w(island.clock_width)
-        .h(tokens::M3E_FIELD_HEIGHT)
+        .h(island.start_width)
         .key("island-clock")
         .radius(island.slot_radius)
         .fill(if open {

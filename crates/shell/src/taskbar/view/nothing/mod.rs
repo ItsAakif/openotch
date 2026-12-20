@@ -86,10 +86,12 @@ struct Plan {
 
 /// The display-local rectangles of the Nothing bar's targets.
 ///
-/// Pure: it reads `state` and `bar` and never touches layout or I/O.
+/// Pure: it reads `state` and the dock-size scaled bar tokens and never
+/// touches layout or I/O.
 #[must_use]
-pub(crate) fn anchors(state: &BarState, bar: &BarTokens) -> Anchors {
-    plan(state, bar).anchors
+pub(crate) fn anchors(state: &BarState, _bar: &BarTokens) -> Anchors {
+    let bar = crate::taskbar::dock_scale::nothing_bar_tokens(state);
+    plan(state, &bar).anchors
 }
 
 /// A panel anchor rectangle at the capsule top edge.
@@ -119,17 +121,18 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
     let pad = bar.padding;
     let gap = bar.gap;
     let capsule_y = (state.bar_height - state.edge_inset - bar.height).max(0.0);
-    let tray_content = if state.is_primary {
+    let tray_shown = state.is_primary && state.taskbar_tray;
+    let tray_content = if tray_shown {
         super::tray_width(bar)
     } else {
         0.0
     };
-    let tray_capsule_w = if state.is_primary {
+    let tray_capsule_w = if tray_shown {
         tray_content + pad * 2.0
     } else {
         0.0
     };
-    let tray_capsule = if state.is_primary {
+    let tray_capsule = if tray_shown {
         Rect::new(
             (display_width - tokens::NOTHING_BAR_EDGE_MARGIN - tray_capsule_w).max(0.0),
             capsule_y,
@@ -255,7 +258,7 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
 /// overflow panel and plate centres follow the capsule capacity instead of the
 /// legacy whole-bar capacity.
 pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
-    let bar = state.tokens().bar();
+    let bar = crate::taskbar::dock_scale::nothing_bar_tokens(state);
     let plan = plan(state, &bar);
     let hidden = if plan.anchors.overflow.is_some() {
         super::ordered(state)

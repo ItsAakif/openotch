@@ -673,26 +673,36 @@ fn bounded_command_queue_reports_full_and_drains_in_order() {
     started_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("worker reached the fake backend");
-    for offset in 0..MAX_PENDING_ACTION_COMMANDS {
-        let id = 2 + offset as u64;
-        let result = tx.try_send(SearchActionCommand::Execute(request(
+    let mut accepted = Vec::new();
+    let mut overflow_seen = false;
+    for offset in 0..64u64 {
+        let id = 2 + offset;
+        match tx.try_send(SearchActionCommand::Execute(request(
             id,
             file_target(FILE_PATH),
             SearchAction::Open,
-        )));
-        assert!(result.is_ok(), "queue slot {offset} accepts the command");
+        ))) {
+            Ok(()) => accepted.push(id),
+            Err(TrySendError::Full(_)) => {
+                overflow_seen = true;
+                break;
+            }
+            Err(TrySendError::Disconnected(_)) => panic!("worker stopped while queued"),
+        }
     }
-    let overflow = tx.try_send(SearchActionCommand::Execute(request(
-        2 + MAX_PENDING_ACTION_COMMANDS as u64,
-        file_target(FILE_PATH),
-        SearchAction::Open,
-    )));
+    assert!(overflow_seen, "the bounded queue eventually reports full");
     assert!(
-        matches!(overflow, Err(TrySendError::Full(_))),
-        "a full bounded queue rejects the extra command"
+        accepted.len() >= MAX_PENDING_ACTION_COMMANDS,
+        "the public channel alone accepts the documented bound: {} accepted",
+        accepted.len()
+    );
+    assert!(
+        accepted.len() <= MAX_PENDING_ACTION_COMMANDS + 12,
+        "the slow queue and channel keep the pending total bounded: {} accepted",
+        accepted.len()
     );
     release_tx.send(()).expect("release the blocked backend");
-    let expected_events = MAX_PENDING_ACTION_COMMANDS + 1;
+    let expected_events = accepted.len() + 1;
     for offset in 0..expected_events {
         let id = 1 + offset as u64;
         assert_eq!(
@@ -702,6 +712,159 @@ fn bounded_command_queue_reports_full_and_drains_in_order() {
         );
     }
     assert_eq!(state.executed().len(), expected_events);
+    tx.send(SearchActionCommand::Shutdown).expect("shutdown");
+    wait_closed(&rx);
+}
+
+#[test]
+fn uninstall_mode_cell_applies_to_queued_requests_when_the_queue_is_full() {
+    let (state, backend) = fake();
+    state.set_entries(uninstall_fixture());
+    let target = r"C:\Openotch\Apps\Aurora Notes\AuroraNotes.exe";
+    let (started_rx, release_tx) = state.block();
+    let (tx, rx, mode) =
+        SearchActionService::start_with_mode(Box::new(backend), UninstallMode::Direct)
+            .expect("worker with shared mode starts");
+    assert_eq!(mode.load(), UninstallMode::Direct);
+    tx.send(SearchActionCommand::Execute(request(
+        1,
+        exe_target(target),
+        SearchAction::Uninstall,
+    )))
+    .expect("send blocking direct uninstall");
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("direct uninstall reached the fake backend");
+    for offset in 0..MAX_PENDING_ACTION_COMMANDS as u64 {
+        tx.try_send(SearchActionCommand::Execute(request(
+            2 + offset,
+            exe_target(target),
+            SearchAction::Uninstall,
+        )))
+        .expect("queue slot accepts one uninstall");
+    }
+    // The live settings path stores the mode atomically, bypassing the queue.
+    mode.store(UninstallMode::WindowsSettings);
+    release_tx.send(()).expect("release the blocked backend");
+    assert_eq!(
+        recv_event(&rx),
+        finished(
+            1,
+            SearchAction::Uninstall,
+            ActionResult::DoneUninstall(UninstallVia::Direct),
+        )
+    );
+    for offset in 0..MAX_PENDING_ACTION_COMMANDS as u64 {
+        assert_eq!(
+            recv_event(&rx),
+            finished(
+                2 + offset,
+                SearchAction::Uninstall,
+                ActionResult::DoneUninstall(UninstallVia::AppsSettings),
+            ),
+            "queued request {} reads the shared mode when it executes",
+            offset
+        );
+    }
+    assert_eq!(
+        state.entry_reads(),
+        1,
+        "queued requests use the atomically updated mode without registry reads"
+    );
+    tx.send(SearchActionCommand::Shutdown).expect("shutdown");
+    wait_closed(&rx);
+}
+
+#[test]
+fn fast_app_open_runs_while_a_slow_action_is_blocked() {
+    let (state, backend) = fake();
+    state.set_entries(uninstall_fixture());
+    state.add_existing(EXE_PATH);
+    state.add_shortcut(SHORTCUT_PATH, EXE_PATH);
+    let aumid = "Openotch.Synthetic.CobaltMail!App";
+    let (started_rx, release_tx) = state.block();
+    let (tx, rx, _mode) =
+        SearchActionService::start_with_mode(Box::new(backend), UninstallMode::Direct)
+            .expect("worker starts");
+    tx.send(SearchActionCommand::Execute(request(
+        1,
+        exe_target(r"C:\Openotch\Apps\Aurora Notes\AuroraNotes.exe"),
+        SearchAction::Uninstall,
+    )))
+    .expect("send slow uninstall");
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("slow uninstall blocks in the backend");
+    tx.send(SearchActionCommand::Execute(request(
+        2,
+        aumid_target(aumid),
+        SearchAction::Open,
+    )))
+    .expect("send fast aumid open");
+    assert_eq!(
+        recv_event(&rx),
+        finished(2, SearchAction::Open, ActionResult::Done),
+        "the aumid app opens while the slow uninstall is still blocked"
+    );
+    tx.send(SearchActionCommand::Execute(request(
+        3,
+        exe_target(EXE_PATH),
+        SearchAction::Open,
+    )))
+    .expect("send fast exe open");
+    assert_eq!(
+        recv_event(&rx),
+        finished(3, SearchAction::Open, ActionResult::Done),
+        "the exe app opens while the slow uninstall is still blocked"
+    );
+    tx.send(SearchActionCommand::Execute(request(
+        4,
+        shortcut_target(SHORTCUT_PATH),
+        SearchAction::Open,
+    )))
+    .expect("send fast shortcut open");
+    assert_eq!(
+        recv_event(&rx),
+        finished(4, SearchAction::Open, ActionResult::Done),
+        "the shortcut app opens while the slow uninstall is still blocked"
+    );
+    release_tx.send(()).expect("release the blocked backend");
+    assert_eq!(
+        recv_event(&rx),
+        finished(
+            1,
+            SearchAction::Uninstall,
+            ActionResult::DoneUninstall(UninstallVia::Direct),
+        )
+    );
+    let executed = state.executed();
+    assert!(
+        executed.iter().any(|plan| matches!(
+            plan,
+            PlannedAction::LaunchApp {
+                launcher: CatalogLauncher::Aumid(_)
+            }
+        )),
+        "aumid open launched: {executed:?}"
+    );
+    assert!(
+        executed.iter().any(|plan| matches!(
+            plan,
+            PlannedAction::LaunchApp {
+                launcher: CatalogLauncher::Exe(_)
+            }
+        )),
+        "exe open launched: {executed:?}"
+    );
+    assert!(
+        executed.iter().any(|plan| matches!(
+            plan,
+            PlannedAction::LaunchApp {
+                launcher: CatalogLauncher::Shortcut(_)
+            }
+        )),
+        "shortcut open launched: {executed:?}"
+    );
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
 }
@@ -920,6 +1083,243 @@ fn msix_removal_failure_keeps_reason_and_never_claims_success() {
     assert_eq!(state.msix_removed(), vec![String::from(full)]);
     tx.send(SearchActionCommand::Shutdown).expect("shutdown");
     wait_closed(&rx);
+}
+
+#[test]
+fn uninstall_parses_unquoted_and_quoted_paths_with_spaces_and_directories() {
+    let (state, backend) = fake();
+    let mut quoted = entry(
+        r"HKLM\Software\QuotedSpaces",
+        Some(r"C:\Program Files\Quoted App"),
+        Some(r#""C:\Program Files\Quoted App\unins 000.exe" /VERYSILENT /NORESTART"#),
+        None,
+    );
+    quoted.windows_installer = false;
+    let mut unquoted = entry(
+        r"HKLM\Software\UnquotedSpaces",
+        None,
+        Some(r"C:\Program Files\Fancy App\uninstall.exe /S"),
+        None,
+    );
+    unquoted.windows_installer = false;
+    let mut icon_dir = entry(
+        r"HKLM\Software\IconDir",
+        None,
+        Some(r"C:\Program Files\Icon App\unins.exe"),
+        Some(r"C:\Program Files\Icon App\app.ico,0"),
+    );
+    icon_dir.windows_installer = false;
+    let mut uninstaller_dir = entry(
+        r"HKLM\Software\UninstallerDir",
+        None,
+        Some(r"C:\Program Files\Uni App\unins.exe /X"),
+        None,
+    );
+    uninstaller_dir.windows_installer = false;
+    state.set_entries(vec![quoted, unquoted, icon_dir, uninstaller_dir]);
+
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Program Files\Quoted App\bin\App.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("quoted install-location match"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Quoted App\unins 000.exe"),
+            arguments: String::from("/VERYSILENT /NORESTART"),
+            registry_key: String::from(r"HKLM\Software\QuotedSpaces"),
+        })
+    );
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Program Files\Fancy App\app.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("unquoted path with spaces matches by uninstaller directory"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Fancy App\uninstall.exe"),
+            arguments: String::from("/S"),
+            registry_key: String::from(r"HKLM\Software\UnquotedSpaces"),
+        })
+    );
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Program Files\Icon App\bin\app.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("display icon directory match"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Icon App\unins.exe"),
+            arguments: String::new(),
+            registry_key: String::from(r"HKLM\Software\IconDir"),
+        })
+    );
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Program Files\Uni App\sub\app.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("uninstaller directory match"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Uni App\unins.exe"),
+            arguments: String::from("/X"),
+            registry_key: String::from(r"HKLM\Software\UninstallerDir"),
+        })
+    );
+}
+
+#[test]
+fn uninstall_matches_by_app_or_shortcut_display_name() {
+    let (state, backend) = fake();
+    let mut named = entry(
+        r"HKLM\Software\Named",
+        None,
+        Some(r"C:\Program Files\Aurora\unins000.exe /S"),
+        None,
+    );
+    named.display_name = String::from("Aurora Notes");
+    state.set_entries(vec![named]);
+
+    let by_exe_name = exe_target(r"C:\Somewhere\Else\Aurora.exe");
+    assert_eq!(
+        plan_action(&by_exe_name, SearchAction::Uninstall, &backend)
+            .expect("exact case-insensitive display name match"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Aurora\unins000.exe"),
+            arguments: String::from("/S"),
+            registry_key: String::from(r"HKLM\Software\Named"),
+        })
+    );
+    // An unresolved shortcut still matches by its own shortcut name.
+    state.add_existing(r"C:\Openotch\Shortcuts\aurora notes.lnk");
+    let shortcut = shortcut_target(r"C:\Openotch\Shortcuts\aurora notes.lnk");
+    assert_eq!(
+        plan_action(&shortcut, SearchAction::Uninstall, &backend)
+            .expect("case-insensitive shortcut name match"),
+        PlannedAction::Uninstall(UninstallPlan::Direct {
+            program: PathBuf::from(r"C:\Program Files\Aurora\unins000.exe"),
+            arguments: String::from("/S"),
+            registry_key: String::from(r"HKLM\Software\Named"),
+        })
+    );
+    // Two entries sharing one exact name are ambiguous and fall back honestly.
+    let mut named_conflict = entry(
+        r"HKLM\Software\TwinOne",
+        None,
+        Some(r"C:\Program Files\TwinOne\unins.exe"),
+        None,
+    );
+    named_conflict.display_name = String::from("Twin");
+    let mut named_conflict_two = entry(
+        r"HKLM\Software\TwinTwo",
+        None,
+        Some(r"C:\Program Files\TwinTwo\unins.exe"),
+        None,
+    );
+    named_conflict_two.display_name = String::from("Twin");
+    state.set_entries(vec![named_conflict, named_conflict_two]);
+    let mut twin = exe_target(r"C:\Elsewhere\Twin.exe");
+    if let ActionTarget::App { name, .. } = &mut twin {
+        *name = String::from("Twin");
+    }
+    assert_eq!(
+        plan_action(&twin, SearchAction::Uninstall, &backend)
+            .expect("ambiguous name-only matches fall back to Apps settings"),
+        settings_plan()
+    );
+}
+
+#[test]
+fn msiexec_commands_route_to_msi_with_or_without_the_windows_installer_flag() {
+    const CODE_A: &str = "{11111111-2222-3333-4444-555555555555}";
+    const CODE_B: &str = "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}";
+    let (state, backend) = fake();
+    let mut without_flag = entry(
+        r"HKLM\Software\MsiA",
+        Some(r"C:\Openotch\MsiA"),
+        Some(&format!("MsiExec.exe /I{CODE_A}")),
+        None,
+    );
+    without_flag.windows_installer = false;
+    let mut with_flag = entry(
+        r"HKLM\Software\MsiB",
+        Some(r"C:\Openotch\MsiB"),
+        Some(&format!("MsiExec.exe /X{CODE_B}")),
+        None,
+    );
+    with_flag.windows_installer = true;
+    state.set_entries(vec![without_flag, with_flag.clone()]);
+    state.set_msi_installed(CODE_A);
+    state.set_msi_installed(CODE_B);
+
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Openotch\MsiA\App.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("msiexec /I without the WindowsInstaller flag is MSI"),
+        PlannedAction::Uninstall(UninstallPlan::Msi {
+            product_code: String::from(CODE_A),
+            registry_key: String::from(r"HKLM\Software\MsiA"),
+        })
+    );
+    let queries = state.msi_queries();
+    assert_eq!(queries.last().map(String::as_str), Some(CODE_A));
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Openotch\MsiB\App.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("msiexec /X with the WindowsInstaller flag is MSI"),
+        PlannedAction::Uninstall(UninstallPlan::Msi {
+            product_code: String::from(CODE_B),
+            registry_key: String::from(r"HKLM\Software\MsiB"),
+        })
+    );
+
+    // msiexec with an invalid GUID never queries product state.
+    let mut invalid = entry(
+        r"HKLM\Software\MsiInvalid",
+        Some(r"C:\Openotch\MsiBad"),
+        Some("MsiExec.exe /I{not-a-guid}"),
+        None,
+    );
+    invalid.windows_installer = false;
+    state.set_entries(vec![invalid]);
+    let queries_before = state.msi_queries().len();
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Openotch\MsiBad\App.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("invalid msiexec GUID falls back to Apps settings"),
+        settings_plan()
+    );
+    assert_eq!(state.msi_queries().len(), queries_before);
+
+    // An uninstalled MSI product falls back after the state query.
+    const CODE_C: &str = "{12345678-1234-1234-1234-123456789ABC}";
+    let mut uninstalled = with_flag;
+    uninstalled.install_location = Some(String::from(r"C:\Openotch\MsiC"));
+    uninstalled.uninstall_string = Some(format!("MsiExec.exe /I{CODE_C}"));
+    state.set_entries(vec![uninstalled]);
+    assert_eq!(
+        plan_action(
+            &exe_target(r"C:\Openotch\MsiC\App.exe"),
+            SearchAction::Uninstall,
+            &backend,
+        )
+        .expect("uninstalled MSI product falls back to Apps settings"),
+        settings_plan()
+    );
+    assert_eq!(state.msi_queries().last().map(String::as_str), Some(CODE_C));
 }
 
 #[test]

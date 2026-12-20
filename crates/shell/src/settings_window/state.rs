@@ -4,6 +4,7 @@
 //! startup workers are handed off from the setters so the window never blocks
 //! on the registry or the work area.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration;
@@ -23,7 +24,8 @@ use crate::config::{
     AccentSource, BarTheme, MAX_HOVER_LEAVE_DELAY_MS, MAX_HOVER_OPEN_DELAY_MS, OpenTrigger,
     ProgressStyle, SearchAffordance, Settings, Theme, clamp_clipboard_limit,
 };
-use crate::notch::{DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
+use crate::notch::{CollapsedStyle, DisplayChoice, LastTool, NotchState, PanelTab, Shape, Surface};
+use crate::panel::links::SavedLink;
 
 use super::pages::Page;
 use super::rows::nav_key;
@@ -188,6 +190,23 @@ pub trait TaskbarWriter: Send + Sync {
     fn set_takeover_ack(&self, ack: bool);
     /// Turn the beta acrylic opt-in on or off.
     fn set_acrylic(&self, enabled: bool);
+    /// Apply the live accent source, custom bytes and dynamic-tint preference
+    /// to every bar surface for the resolved bar theme.
+    fn set_accent(
+        &self,
+        _source: AccentSource,
+        _secondary: [u8; 3],
+        _dynamic: bool,
+        _windows: [u8; 3],
+        _resolved: Theme,
+    ) {
+    }
+    /// Start or stop Win-key capture for an active takeover.
+    fn set_capture_windows_key(&self, _enabled: bool) {}
+    /// The Win-key hook status shown on the Search page; Disabled by default.
+    fn win_key_status(&self) -> HotkeyRegistration {
+        HotkeyRegistration::Disabled
+    }
     /// Turn hover window previews on or off.
     fn set_preview_enabled(&self, _enabled: bool) {}
     /// Set the hover-preview card scale percent (60..=200).
@@ -210,7 +229,9 @@ pub trait TaskbarWriter: Send + Sync {
         self.set_theme(BarTheme::default(), Theme::default());
         self.set_layout(crate::config::TaskbarLayout::default());
         self.set_dock_size(crate::config::DockSize::default());
-        self.set_tray(false);
+        self.set_islands(true);
+        self.set_tray(crate::config::default_taskbar_tray());
+        self.set_capture_windows_key(crate::config::default_capture_windows_key());
         self.set_all_displays(true);
         self.set_takeover_ack(false);
         self.set_auto_hide(crate::config::default_taskbar_auto_hide());
@@ -311,12 +332,32 @@ pub struct SettingsWindowState {
     pub surface: Surface,
     /// The shell theme selected in this window.
     pub theme: Theme,
-    /// Where the Material and Haze shells take their accent from.
+    /// How the collapsed silhouette is drawn.
+    pub collapsed_style: CollapsedStyle,
+    /// The configured focus timer duration in whole seconds.
+    pub timer_duration_secs: u32,
+    /// The persisted Shelf file paths, preserved across settings writes.
+    pub shelf_files: Vec<PathBuf>,
+    /// The persisted Quick links, preserved across settings writes.
+    pub links: Vec<SavedLink>,
+    /// Where the shell takes its accent from.
     pub accent_source: AccentSource,
     /// The custom accent as straight sRGB bytes.
     pub material_secondary: [u8; 3],
-    /// Whether the Material and Haze surface takes a wallpaper tint.
+    /// The live Windows accent read at startup, shown by the swatch when the
+    /// source follows Windows.
+    pub windows_accent: [u8; 3],
+    /// The custom accent hex field model.
+    pub accent_hex: TextEdit,
+    /// The inline invalid-colour message, when the last Apply was rejected.
+    pub accent_hex_error: Option<String>,
+    /// Whether the surface takes a dynamic tint where the theme supports it.
     pub material_dynamic: bool,
+    /// Whether the Win-key hook should capture Win, Win+S and Win+Q during
+    /// taskbar takeover.
+    pub capture_windows_key: bool,
+    /// The last known Win-key hook status shown on the Search page.
+    pub capture_status: HotkeyRegistration,
     /// The monitor choice selected in this window.
     pub display: DisplayChoice,
     /// Whether hovering or a press opens the notch.
@@ -450,9 +491,18 @@ impl Default for SettingsWindowState {
             shape: Shape::default(),
             surface: Surface::default(),
             theme: Theme::default(),
+            collapsed_style: crate::config::default_collapsed_style(),
+            timer_duration_secs: crate::config::default_timer_duration_secs(),
+            shelf_files: Vec::new(),
+            links: Vec::new(),
             accent_source: AccentSource::default(),
             material_secondary: crate::config::default_material_secondary(),
+            windows_accent: tokens::ACCENT_CYAN_RGB,
+            accent_hex: TextEdit::default(),
+            accent_hex_error: None,
             material_dynamic: false,
+            capture_windows_key: crate::config::default_capture_windows_key(),
+            capture_status: HotkeyRegistration::Disabled,
             display: DisplayChoice::default(),
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: crate::config::default_hover_open_delay_ms(),
@@ -483,7 +533,7 @@ impl Default for SettingsWindowState {
             taskbar_theme: crate::config::BarTheme::default(),
             taskbar_layout: crate::config::TaskbarLayout::default(),
             taskbar_dock_size: crate::config::DockSize::Medium,
-            taskbar_tray: false,
+            taskbar_tray: crate::config::default_taskbar_tray(),
             taskbar_islands: true,
             taskbar_reserve_space: false,
             taskbar_auto_hide: true,
@@ -525,6 +575,7 @@ impl SettingsWindowState {
             shape: self.shape,
             surface: self.surface,
             theme: self.theme,
+            collapsed_style: self.collapsed_style,
             accent_source: self.accent_source,
             material_secondary: self.material_secondary,
             material_dynamic: self.material_dynamic,
@@ -539,6 +590,9 @@ impl SettingsWindowState {
             remember_last_tool: self.remember_last_tool,
             last_tool: String::from(self.last_tool.get().key()),
             clock_seconds: self.clock_seconds,
+            timer_duration_secs: self.timer_duration_secs,
+            shelf_files: self.shelf_files.clone(),
+            links: self.links.clone(),
             media_progress: self.media_progress,
             clipboard_limit: self.clipboard_limit,
             nothing_name: self.nothing_name.clone(),
@@ -566,6 +620,7 @@ impl SettingsWindowState {
             preview_enabled: self.preview_enabled,
             preview_size_percent: self.preview_size_percent,
             preview_middle_click_close: self.preview_middle_click_close,
+            capture_windows_key: self.capture_windows_key,
         }
     }
 
@@ -584,20 +639,16 @@ impl SettingsWindowState {
 
     /// The accent colour shown by the Appearance swatch.
     ///
-    /// Windows runs read the live DWM accent at startup; this window keeps the
-    /// foundation deterministic and uses the built-in cyan until the accent port
-    /// is wired into the appearance slice.
+    /// A custom pick shows its stored bytes; following Windows shows the live
+    /// DWM accent read at startup (the deterministic cyan in headless runs).
     #[must_use]
     pub fn accent_color(&self) -> openotch_ui::rune::Color {
-        if self.accent_source == AccentSource::Custom {
-            openotch_ui::srgb8(
-                self.material_secondary[0],
-                self.material_secondary[1],
-                self.material_secondary[2],
-            )
+        let rgb = if self.accent_source == AccentSource::Custom {
+            self.material_secondary
         } else {
-            tokens::MATERIAL_SECONDARY
-        }
+            self.windows_accent
+        };
+        openotch_ui::srgb8(rgb[0], rgb[1], rgb[2])
     }
 
     /// The trimmed search query.
@@ -697,12 +748,29 @@ impl SettingsWindowState {
         true
     }
 
-    /// Select where the Material and Haze shells take their accent from.
+    /// Select the collapsed silhouette, persist it once and mirror it onto
+    /// the live notch.
+    pub fn set_collapsed_style(&mut self, style: CollapsedStyle) -> bool {
+        if self.collapsed_style == style {
+            return false;
+        }
+        self.collapsed_style = style;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.set_collapsed_style(style);
+                state.settings.collapsed_style = style;
+            });
+        }
+        true
+    }
+
+    /// Select where the shell takes its accent from.
     ///
-    /// The two fixed shells keep their identity, so a press there changes
-    /// nothing and persists nothing.
+    /// Every shell accepts the accent, so a press only changes nothing when it
+    /// repeats the current source.
     pub fn set_accent_source(&mut self, source: AccentSource) -> bool {
-        if !self.theme.uses_accent_controls() || self.accent_source == source {
+        if self.accent_source == source {
             return false;
         }
         self.accent_source = source;
@@ -710,20 +778,21 @@ impl SettingsWindowState {
         if let Some(overlay) = &self.overlay {
             overlay.update(move |state, _| state.settings.accent_source = source);
         }
+        self.sync_taskbar_accent();
         true
     }
 
-    /// Pick the Material and Haze secondary colour.
+    /// Pick a custom accent colour for any shell.
     ///
     /// A pick also selects the custom accent source, so the swatch and the live
-    /// notch agree on the colour the user just chose. The fixed shells keep
-    /// their identity and persist nothing.
+    /// notch agree on the colour the user just chose.
     pub fn set_material_secondary(&mut self, rgb: [u8; 3]) -> bool {
-        if !self.theme.uses_accent_controls() || self.material_secondary == rgb {
+        if self.material_secondary == rgb && self.accent_source == AccentSource::Custom {
             return false;
         }
         self.material_secondary = rgb;
         self.accent_source = AccentSource::Custom;
+        self.accent_hex_error = None;
         self.persist();
         if let Some(overlay) = &self.overlay {
             overlay.update(move |state, _| {
@@ -731,12 +800,16 @@ impl SettingsWindowState {
                 state.settings.accent_source = AccentSource::Custom;
             });
         }
+        self.sync_taskbar_accent();
         true
     }
 
-    /// Toggle the Material and Haze dynamic surface tint.
+    /// Toggle the dynamic surface tint where the theme honours it.
+    ///
+    /// Material and Haze own a tonal body; iOS and Nothing ignore the flag, so
+    /// a press there changes nothing and persists nothing.
     pub fn set_material_dynamic(&mut self, tint: bool) -> bool {
-        if !self.theme.uses_accent_controls() || self.material_dynamic == tint {
+        if !self.theme.uses_dynamic_color() || self.material_dynamic == tint {
             return false;
         }
         self.material_dynamic = tint;
@@ -744,7 +817,83 @@ impl SettingsWindowState {
         if let Some(overlay) = &self.overlay {
             overlay.update(move |state, _| state.settings.material_dynamic = tint);
         }
+        self.sync_taskbar_accent();
         true
+    }
+
+    /// Replace the custom accent hex field text and clear any old error.
+    pub fn set_accent_hex_input(&mut self, value: String) -> bool {
+        if self.accent_hex.text == value {
+            return false;
+        }
+        self.accent_hex = TextEdit::new(value);
+        self.accent_hex_error = None;
+        true
+    }
+
+    /// Apply the hex field as a custom accent.
+    ///
+    /// Accepts `#RRGGBB` or `RRGGBB`; an invalid value leaves the accent
+    /// untouched and stores an honest inline error. Returns whether the text
+    /// was a valid colour and was applied.
+    pub fn apply_accent_hex(&mut self) -> bool {
+        let Some(rgb) = parse_hex_color(&self.accent_hex.text) else {
+            self.accent_hex_error = Some(String::from("Enter a colour as #RRGGBB"));
+            return false;
+        };
+        self.accent_hex_error = None;
+        self.set_material_secondary(rgb);
+        true
+    }
+
+    /// Toggle Win-key capture for Openotch taskbar takeover.
+    ///
+    /// Persists the choice, mirrors it onto the live notch and asks the taskbar
+    /// writer to start or stop the hook immediately.
+    pub fn set_capture_windows_key(&mut self, enabled: bool) -> bool {
+        if self.capture_windows_key == enabled {
+            return false;
+        }
+        self.capture_windows_key = enabled;
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| state.settings.capture_windows_key = enabled);
+        }
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_capture_windows_key(enabled);
+            self.capture_status = taskbar.win_key_status();
+        } else {
+            self.capture_status = HotkeyRegistration::Disabled;
+        }
+        true
+    }
+
+    /// Push the current accent preference to the live bar surfaces.
+    fn sync_taskbar_accent(&self) {
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_accent(
+                self.accent_source,
+                self.material_secondary,
+                self.material_dynamic,
+                self.windows_accent,
+                self.resolved_bar_theme(),
+            );
+        }
+    }
+
+    /// Re-read the taskbar writer's Win-key hook status after a mode change.
+    fn refresh_capture_status(&mut self) {
+        self.capture_status = self.win_key_status();
+    }
+
+    /// The current Win-key hook status: the live writer when attached, else
+    /// the last known status (Disabled in headless runs).
+    #[must_use]
+    pub fn win_key_status(&self) -> HotkeyRegistration {
+        self.taskbar.as_ref().map_or_else(
+            || self.capture_status.clone(),
+            |taskbar| taskbar.win_key_status(),
+        )
     }
 
     /// Select a monitor, persist it once, and point the live overlay at it.
@@ -1045,9 +1194,16 @@ impl SettingsWindowState {
         self.shape = defaults.shape;
         self.surface = defaults.surface;
         self.theme = defaults.theme;
+        self.collapsed_style = defaults.collapsed_style;
+        self.timer_duration_secs = defaults.timer_duration_secs;
+        self.shelf_files = defaults.shelf_files.clone();
+        self.links = defaults.links.clone();
         self.accent_source = defaults.accent_source;
         self.material_secondary = defaults.material_secondary;
         self.material_dynamic = defaults.material_dynamic;
+        self.accent_hex = TextEdit::default();
+        self.accent_hex_error = None;
+        self.capture_windows_key = defaults.capture_windows_key;
         self.display = defaults.display;
         self.open_on = defaults.open_on;
         self.hover_open_delay_ms = defaults.hover_open_delay_ms;
@@ -1086,6 +1242,12 @@ impl SettingsWindowState {
         self.taskbar_pins = defaults.taskbar_pins.clone();
         self.taskbar_error = None;
         self.persist();
+        let default_accent = (
+            defaults.accent_source,
+            defaults.material_secondary,
+            defaults.material_dynamic,
+            defaults.resolved_bar_theme(),
+        );
         if let Some(overlay) = &self.overlay {
             overlay.set_display(self.monitors.target_for(defaults.display));
             overlay.set_follow_pointer(false);
@@ -1094,7 +1256,15 @@ impl SettingsWindowState {
         }
         if let Some(taskbar) = &self.taskbar {
             taskbar.reset();
+            taskbar.set_accent(
+                default_accent.0,
+                default_accent.1,
+                default_accent.2,
+                self.windows_accent,
+                default_accent.3,
+            );
         }
+        self.refresh_capture_status();
         self.hotkey_status = match &self.search_applier {
             Some(applier) => applier.apply(&self.search_settings),
             None => HotkeyRegistration::Disabled,
@@ -1215,6 +1385,7 @@ impl SettingsWindowState {
             self.taskbar_mode = BarMode::Takeover;
             self.takeover_ack = true;
             self.taskbar_error = None;
+            self.refresh_capture_status();
             self.persist();
             true
         } else {
@@ -1235,6 +1406,7 @@ impl SettingsWindowState {
             self.taskbar_mode = BarMode::Off;
             self.takeover_ack = false;
             self.taskbar_error = None;
+            self.refresh_capture_status();
             self.persist();
             true
         }
@@ -1588,6 +1760,21 @@ impl SettingsWindowState {
         self.hotkey_status = applier.retry_hotkey(&self.search_settings);
         self.hotkey_status.clone()
     }
+}
+
+/// Parse a `#RRGGBB` or `RRGGBB` hex colour into straight sRGB bytes.
+pub(super) fn parse_hex_color(raw: &str) -> Option<[u8; 3]> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut rgb = [0u8; 3];
+    for (index, slot) in rgb.iter_mut().enumerate() {
+        let start = index * 2;
+        *slot = u8::from_str_radix(&hex[start..start + 2], 16).ok()?;
+    }
+    Some(rgb)
 }
 
 /// The persisted lower-case shape name used in diagnostics.

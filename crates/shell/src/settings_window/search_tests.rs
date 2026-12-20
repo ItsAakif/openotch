@@ -187,18 +187,19 @@ fn search_page_has_every_row_and_only_real_controls() {
     ));
     assert_eq!(
         element(&rt, "settings-row-search-capture").label.as_deref(),
-        Some("Capture Win+S and Win+Q")
+        Some("Capture Windows key and Win+S")
     );
+    let capture = element(&rt, "search-capture-toggle");
+    assert_eq!(capture.role, "switch", "capture is a real toggle");
     assert_eq!(
-        element(&rt, "settings-value-search-capture")
-            .text
-            .as_deref(),
-        Some("Unavailable")
+        capture.label.as_deref(),
+        Some("Capture Windows key and Win+S")
     );
-    assert!(has_text(&rt, "Capture Win+S and Win+Q"));
+    assert!(capture.focusable);
+    assert!(has_text(&rt, "Capture Windows key and Win+S"));
     assert!(has_text_containing(
         &rt,
-        "Not available in this version: requires a low-level keyboard hook"
+        "Takes effect while Openotch replaces the Windows taskbar"
     ));
     for key in [
         "settings-search-file-limit-decrease",
@@ -556,7 +557,8 @@ fn search_index_and_scenes_cover_the_new_page() {
         ("appsfeatures", Page::Search, "uninstall-mode"),
         ("windows settings", Page::Search, "uninstall-mode"),
         ("capture win", Page::Search, "search-capture"),
-        ("low-level hook", Page::Search, "search-capture"),
+        ("windows key", Page::Search, "search-capture"),
+        ("win q", Page::Search, "search-capture"),
         ("search control", Page::Taskbar, "taskbar-search"),
         ("hide search", Page::Taskbar, "taskbar-search"),
     ] {
@@ -575,6 +577,10 @@ fn search_index_and_scenes_cover_the_new_page() {
     ] {
         assert!(names.contains(&expected), "scene {expected} exists");
     }
+    assert!(
+        !names.contains(&"settings-shortcuts"),
+        "the removed Shortcuts scene is gone"
+    );
     let mut alt = SettingsWindowState::default();
     for (name, scene) in SCENES {
         if *name == "settings-search-uninstall-settings" {

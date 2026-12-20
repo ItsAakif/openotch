@@ -22,6 +22,12 @@ use super::step::step;
 
 /// Most host or overlay events queued for one poll before the oldest is dropped.
 pub const MAX_PREVIEW_INBOX: usize = 32;
+/// Most host commands kept in the retry outbox while the host channel is full.
+const MAX_PREVIEW_OUTBOX: usize = 32;
+/// Delay before retrying a queued host command, in seconds.
+const RETRY_SECS: f64 = 0.02;
+/// Honest notice shown when the host channel closed.
+const HOST_UNAVAILABLE_NOTICE: &str = "The preview host is unavailable";
 
 /// Rune preview overlay controller hook implemented by the live host.
 pub trait PreviewOverlayController: Send + Sync {
@@ -81,6 +87,7 @@ pub fn apply_effects(state: &mut BarState, effects: PreviewEffects) -> bool {
                 let (flag, _) = dispatch_host(state, PreviewCommand::Hide);
                 changed |= flag;
             }
+            // Show and Move dispatch below with the overlay handshake.
             PreviewAction::CloseWindow { hwnd } => {
                 let (flag, _) = dispatch_host(state, PreviewCommand::CloseWindow { hwnd });
                 changed |= flag;
@@ -127,17 +134,105 @@ fn relayout_presentation(state: &mut BarState, app: &AppId) -> bool {
 }
 
 /// Send one command to the host; returns (notice changed, accepted or absent).
+///
+/// A full bounded channel never drops a command. The command is queued in the
+/// state's outbox and retried on the short preview poll wake; Hide stays the
+/// last command so the native popup can never outlive a closed preview. When
+/// the command is queued the caller must not show the overlay yet: flushing
+/// the queue drives it once the host actually accepted Show or Move.
 fn dispatch_host(state: &mut BarState, command: PreviewCommand) -> (bool, bool) {
-    let Some(tx) = &state.preview_host_tx else {
+    let Some(tx) = state.preview_host_tx.clone() else {
         return (false, true);
     };
+    if !state.preview_host_outbox.is_empty() {
+        enqueue_host(state, command);
+        return (false, false);
+    }
     match tx.try_send(command) {
         Ok(()) => (false, true),
-        Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
-            let notice = String::from("The preview host is unavailable");
-            (set_notice_once(state, notice), false)
+        Err(TrySendError::Full(command)) => {
+            enqueue_host(state, command);
+            (false, false)
+        }
+        Err(TrySendError::Disconnected(_)) => {
+            state.preview_host_outbox.clear();
+            (
+                set_notice_once(state, String::from(HOST_UNAVAILABLE_NOTICE)),
+                false,
+            )
         }
     }
+}
+
+/// Queue one host command when the channel is full, coalescing stale shows.
+fn enqueue_host(state: &mut BarState, command: PreviewCommand) {
+    if matches!(command, PreviewCommand::Hide) {
+        // A Hide supersedes any undelivered Show or Move.
+        state
+            .preview_host_outbox
+            .retain(|queued| !matches!(queued, PreviewCommand::Show(_) | PreviewCommand::Move(_)));
+    }
+    state.preview_host_outbox.push_back(command);
+    while state.preview_host_outbox.len() > MAX_PREVIEW_OUTBOX {
+        let stale = state.preview_host_outbox.iter().position(|queued| {
+            matches!(
+                queued,
+                PreviewCommand::Show(_)
+                    | PreviewCommand::Move(_)
+                    | PreviewCommand::QueryWindows { .. }
+            )
+        });
+        if let Some(index) = stale {
+            state.preview_host_outbox.remove(index);
+        } else {
+            state.preview_host_outbox.pop_front();
+        }
+    }
+}
+
+/// Retry queued host commands in order; returns whether the overlay changed.
+///
+/// A queued Show or Move drives the overlay controller once the host accepts
+/// it, preserving the host-before-overlay ordering of a direct send.
+pub fn flush_outbox(state: &mut BarState) -> bool {
+    let mut changed = false;
+    while let Some(command) = state.preview_host_outbox.front().cloned() {
+        let Some(tx) = state.preview_host_tx.clone() else {
+            state.preview_host_outbox.clear();
+            break;
+        };
+        match tx.try_send(command.clone()) {
+            Ok(()) => {
+                state.preview_host_outbox.pop_front();
+                match &command {
+                    PreviewCommand::Show(_) => {
+                        if let Some(presentation) = presentation_for(state)
+                            && let Some(controller) = &state.preview_overlay
+                        {
+                            controller.show(&presentation);
+                            changed = true;
+                        }
+                    }
+                    PreviewCommand::Move(_) => {
+                        if let Some(presentation) = presentation_for(state)
+                            && let Some(controller) = &state.preview_overlay
+                        {
+                            controller.relayout(&presentation);
+                            changed = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Err(TrySendError::Full(_)) => break,
+            Err(TrySendError::Disconnected(_)) => {
+                state.preview_host_outbox.clear();
+                changed |= set_notice_once(state, String::from(HOST_UNAVAILABLE_NOTICE));
+                break;
+            }
+        }
+    }
+    changed
 }
 
 fn set_notice_once(state: &mut BarState, notice: String) -> bool {
@@ -190,17 +285,16 @@ pub fn clear_preview(state: &mut BarState) -> bool {
 /// applied with this poll's clock so timers stay on one clock.
 pub fn poll_preview(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
     let now_ms = clock_ms(t);
-    let mut changed = false;
+    let mut changed = flush_outbox(state);
     let queued = std::mem::take(&mut state.preview_inbox);
     for event in queued {
-        // The host recheck cannot see bar icons, so the live view hover is
-        // authoritative while the pointer rests on a target.
+        // The host recheck reports desktop windows and the popup, never bar
+        // icons. Only the live bar hover may mark an icon as hovered, so a
+        // stale host sample or desktop-window hover can never revive a closed
+        // or closing preview.
         let event = match event {
-            PreviewEvent::PointerRecheck {
-                over_app,
-                over_popup,
-            } => PreviewEvent::PointerRecheck {
-                over_app: state.preview_hover_app.clone().or(over_app),
+            PreviewEvent::PointerRecheck { over_popup, .. } => PreviewEvent::PointerRecheck {
+                over_app: state.preview_hover_app.clone(),
                 over_popup,
             },
             other => other,
@@ -212,6 +306,7 @@ pub fn poll_preview(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
     {
         changed |= apply_preview_event(state, PreviewEvent::Dismiss(cause), now_ms);
         state.preview_hover = None;
+        state.preview_hover_app = None;
     }
     if let Some(timer) = state.preview_state.active_timer().cloned()
         && now_ms >= timer.deadline_ms()
@@ -238,9 +333,15 @@ pub fn poll_preview(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
             state.preview_deferred_peek = false;
         }
     }
+    changed |= flush_outbox(state);
     if let Some(timer) = state.preview_state.active_timer() {
         let due = timer.deadline_ms() as f64 / 1000.0;
         tx.wake_at(due);
+    }
+    if !state.preview_host_outbox.is_empty() {
+        // One short retry wake while a queued host command waits for space;
+        // it is not armed once the outbox drains.
+        tx.wake_at(t + RETRY_SECS);
     }
     changed
 }

@@ -27,6 +27,7 @@ fn ios_state() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
@@ -516,6 +517,7 @@ fn material_and_nothing_account_menu_geometry_uses_their_tokens() {
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
         bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
+        taskbar_tray: true,
         ..BarState::default()
     };
     material = open_start(material);
@@ -543,6 +545,7 @@ fn material_and_nothing_account_menu_geometry_uses_their_tokens() {
         edge_inset: tokens::BAR_THEME_BOTTOM_MARGIN,
         bar_width: 720.0,
         bar_height: tokens::BAR_ISLAND_WINDOW_HEIGHT,
+        taskbar_tray: true,
         ..BarState::default()
     };
     let bar = nothing.tokens().bar();

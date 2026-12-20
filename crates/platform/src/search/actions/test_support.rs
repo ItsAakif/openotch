@@ -291,7 +291,7 @@ impl ActionBackend for FakeBackend {
         self.remove_msix_state(full_name, progress)
     }
 
-    fn execute(&mut self, plan: &PlannedAction) -> Result<(), String> {
+    fn execute(&self, plan: &PlannedAction) -> Result<(), String> {
         let blocker = self.state.blocker.lock().expect("fake blocker lock").take();
         if let Some(blocker) = blocker {
             let _ = blocker.started.send(());

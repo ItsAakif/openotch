@@ -1,26 +1,28 @@
 //! The mounted settings pages.
 //!
-//! Thirteen pages ship. The registry below is the only source for the nav and the
+//! Twelve pages ship. The registry below is the only source for the nav and the
 //! search index, so a page that is not listed here cannot appear in either.
 
 use openotch_platform::search::SettingsEntry;
 use openotch_ui::rune::{El, col, el, text};
 use openotch_ui::{components, tokens};
 
+use crate::config::CURRENT_SCHEMA;
 use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
 use super::rows::{
-    accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row, clock_seconds_row,
-    close_delay_row, copy_diagnostics_row, dynamic_color_row, label_gap, media_progress_style_row,
-    monitor_row, open_delay_row, open_on_row, preview_enabled_row, preview_middle_click_row,
-    preview_size_row, reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
+    accent_hex_row, accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row,
+    clock_seconds_row, close_delay_row, collapsed_style_row, copy_diagnostics_row,
+    dynamic_color_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
+    open_on_row, preview_enabled_row, preview_middle_click_row, preview_size_row,
+    reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
     search_bookmarks_row, search_capture_row, search_engine_row, search_file_limit_row,
     search_hypersearch_row, search_recent_row, search_shortcut_row, search_uninstall_mode_row,
     search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
     taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
     taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row,
-    taskbar_theme_row, taskbar_tray_row, theme_row, unavailable_row,
+    taskbar_theme_row, taskbar_tray_row, theme_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -33,9 +35,9 @@ pub enum Page {
     Appearance,
     /// Hover/click and delay behaviour.
     Motion,
-    /// Media progress and source scope.
+    /// Media progress style.
     Media,
-    /// Last tool, clock and the planned Files shelf.
+    /// Last tool, clock and hover previews.
     Panels,
     /// The Windows taskbar replacement and its work-area reservation.
     Taskbar,
@@ -43,12 +45,10 @@ pub enum Page {
     Search,
     /// Fast filename index, detected drives, exclusions and live status.
     SearchIndex,
-    /// In-memory text history.
+    /// In-memory clipboard history.
     Clipboard,
-    /// Motion and readability preferences.
+    /// Motion preferences.
     Accessibility,
-    /// The global shortcut and its missing rebinding port.
-    Shortcuts,
     /// Diagnostics, the settings file and the reset action.
     Advanced,
     /// Version, licence and privacy.
@@ -69,7 +69,6 @@ impl Page {
             Page::SearchIndex => "search-index",
             Page::Clipboard => "clipboard",
             Page::Accessibility => "accessibility",
-            Page::Shortcuts => "shortcuts",
             Page::Advanced => "advanced",
             Page::About => "about",
         }
@@ -151,6 +150,20 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         keywords: &["appearance", "theme"],
     },
     RowSpec {
+        key: "collapsed-style",
+        title: "Collapsed style",
+        description: "The full bar, or a thin line that opens on hover",
+        synonyms: &[
+            "minimal",
+            "minimal line",
+            "minimal-line",
+            "thin line",
+            "collapsed",
+            "bar",
+        ],
+        keywords: &["appearance", "notch"],
+    },
+    RowSpec {
         key: "accent",
         title: "Accent source",
         description: "Follow Windows or use a custom colour",
@@ -165,6 +178,20 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
         keywords: &["theme"],
     },
     RowSpec {
+        key: "accent-hex",
+        title: "Custom accent hex",
+        description: "Set a custom accent from a #RRGGBB colour",
+        synonyms: &[
+            "hex",
+            "rrggbb",
+            "custom colour",
+            "custom color",
+            "hex colour",
+            "hex color",
+        ],
+        keywords: &["appearance", "theme", "accent"],
+    },
+    RowSpec {
         key: "dynamic",
         title: "Dynamic colour",
         description: "Lift the near-black body with a lighter secondary tint",
@@ -174,7 +201,7 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "secondary",
         title: "Secondary colour",
-        description: "Pick the Material and Haze accent",
+        description: "Pick a custom accent colour; every shell follows it",
         synonyms: &[
             "secondary",
             "accent",
@@ -183,6 +210,7 @@ const APPEARANCE_ROWS: &[RowSpec] = &[
             "teal",
             "cyan",
             "palette",
+            "swatches",
         ],
         keywords: &["appearance", "theme"],
     },
@@ -212,29 +240,13 @@ const MOTION_ROWS: &[RowSpec] = &[
     },
 ];
 
-const MEDIA_ROWS: &[RowSpec] = &[
-    RowSpec {
-        key: "media-progress",
-        title: "Progress style",
-        description: "How the media bar shows its position",
-        synonyms: &["progress", "style", "line", "segments", "slim"],
-        keywords: &["media", "progress"],
-    },
-    RowSpec {
-        key: "media-source",
-        title: "Source allow list",
-        description: "Per-app media filter not built",
-        synonyms: &["source", "allow list", "app filter"],
-        keywords: &["media", "source"],
-    },
-    RowSpec {
-        key: "media-volume",
-        title: "Volume in the media card",
-        description: "Lives in Controls",
-        synonyms: &["volume", "media card", "controls"],
-        keywords: &["media"],
-    },
-];
+const MEDIA_ROWS: &[RowSpec] = &[RowSpec {
+    key: "media-progress",
+    title: "Progress style",
+    description: "How the media bar shows its position",
+    synonyms: &["progress", "style", "line", "segments", "slim"],
+    keywords: &["media", "progress"],
+}];
 
 const PANELS_ROWS: &[RowSpec] = &[
     RowSpec {
@@ -271,13 +283,6 @@ const PANELS_ROWS: &[RowSpec] = &[
         description: "Middle-click a preview card to close its window",
         synonyms: &["middle click", "close window", "preview close"],
         keywords: &["panel", "preview", "close"],
-    },
-    RowSpec {
-        key: "files",
-        title: "Files tab",
-        description: "File shelf port not built",
-        synonyms: &["files", "shelf", "documents"],
-        keywords: &["panel", "tab"],
     },
 ];
 
@@ -496,10 +501,18 @@ const SEARCH_ROWS: &[RowSpec] = &[
     },
     RowSpec {
         key: "search-capture",
-        title: "Capture Win+S and Win+Q",
-        description: "Not available in this version: requires a low-level keyboard hook",
-        synonyms: &["win q", "win s", "capture", "hook", "keyboard"],
-        keywords: &["search", "shortcut", "keyboard"],
+        title: "Capture Windows key and Win+S",
+        description: "Intercept Win, Win+S and Win+Q while Openotch replaces the taskbar",
+        synonyms: &[
+            "win q",
+            "win s",
+            "windows key",
+            "capture",
+            "hook",
+            "keyboard",
+            "win key",
+        ],
+        keywords: &["search", "shortcut", "keyboard", "taskbar"],
     },
 ];
 
@@ -514,72 +527,25 @@ const CLIPBOARD_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-clear",
         title: "Clear history",
-        description: "Empty the in-memory text history",
+        description: "Empty the in-memory clipboard history",
         synonyms: &["clear", "empty", "history"],
         keywords: &["clipboard"],
     },
-    RowSpec {
-        key: "clipboard-images",
-        title: "Images",
-        description: "Captured with bounded thumbnails; copy keeps the original pixels",
-        synonyms: &["images", "pictures", "thumbnails"],
-        keywords: &["clipboard", "capture"],
-    },
-    RowSpec {
-        key: "clipboard-pins",
-        title: "Pinned snippets",
-        description: "Kept in memory until the app exits",
-        synonyms: &["pins", "snippets", "favourites", "pinned", "filter"],
-        keywords: &["clipboard", "pin", "pinned", "filter"],
-    },
 ];
 
-const ACCESSIBILITY_ROWS: &[RowSpec] = &[
-    RowSpec {
-        key: "reduce-motion",
-        title: "Reduce motion",
-        description: "Remove the opening spring",
-        synonyms: &["animation", "motion", "accessibility"],
-        keywords: &["motion"],
-    },
-    RowSpec {
-        key: "contrast",
-        title: "Higher contrast",
-        description: "High-contrast token set not built",
-        synonyms: &["contrast", "visibility"],
-        keywords: &["accessibility", "text"],
-    },
-    RowSpec {
-        key: "text-size",
-        title: "Larger text",
-        description: "Density setting not built",
-        synonyms: &["text size", "font", "scale"],
-        keywords: &["accessibility", "text"],
-    },
-];
-
-const SHORTCUTS_ROWS: &[RowSpec] = &[
-    RowSpec {
-        key: "toggle-notch",
-        title: "HyperSearch shortcut",
-        description: "Alt+Space toggles HyperSearch; configure it on the Search page",
-        synonyms: &["shortcut", "hotkey", "keyboard", "chord", "alt space"],
-        keywords: &["shortcut", "hotkey"],
-    },
-    RowSpec {
-        key: "change-shortcut",
-        title: "Rebind shortcuts",
-        description: "General rebinding is not built; the HyperSearch shortcut lives on the Search page",
-        synonyms: &["shortcut", "hotkey", "rebind"],
-        keywords: &["shortcut", "hotkey"],
-    },
-];
+const ACCESSIBILITY_ROWS: &[RowSpec] = &[RowSpec {
+    key: "reduce-motion",
+    title: "Reduce motion",
+    description: "Remove the opening spring",
+    synonyms: &["animation", "motion", "accessibility"],
+    keywords: &["motion"],
+}];
 
 const ADVANCED_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "settings-file",
         title: "Settings file",
-        description: "Schema 5, stored in the app data folder",
+        description: "Stored in the app data folder",
         synonyms: &["config", "schema", "path"],
         keywords: &["advanced", "settings"],
     },
@@ -653,7 +619,7 @@ pub const PAGE_SPECS: &[PageSpec] = &[
     PageSpec {
         page: Page::Media,
         title: "Media",
-        subtitle: "How the media card shows progress and scope.",
+        subtitle: "How the media card shows progress.",
         rows: MEDIA_ROWS,
     },
     PageSpec {
@@ -689,14 +655,8 @@ pub const PAGE_SPECS: &[PageSpec] = &[
     PageSpec {
         page: Page::Accessibility,
         title: "Accessibility",
-        subtitle: "Motion and readability preferences.",
+        subtitle: "Motion preferences.",
         rows: ACCESSIBILITY_ROWS,
-    },
-    PageSpec {
-        page: Page::Shortcuts,
-        title: "Shortcuts",
-        subtitle: "The global shortcut and what cannot be changed yet.",
-        rows: SHORTCUTS_ROWS,
     },
     PageSpec {
         page: Page::Advanced,
@@ -779,7 +739,6 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::SearchIndex => super::search_index::view(state),
         Page::Clipboard => clipboard(state),
         Page::Accessibility => accessibility(state),
-        Page::Shortcuts => shortcuts(),
         Page::Advanced => advanced(state),
         Page::About => about(),
     }
@@ -849,7 +808,9 @@ fn appearance(state: &SettingsWindowState) -> El {
             vec![
                 shape_row(state),
                 theme_row(state),
+                collapsed_style_row(state),
                 accent_source_row(state),
+                accent_hex_row(state),
                 dynamic_color_row(state),
                 secondary_color_row(state),
             ],
@@ -1001,31 +962,16 @@ fn motion(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Media: the progress style and the source and volume scope.
+/// Media: the progress style row.
 fn media(state: &SettingsWindowState) -> El {
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
         .child(page_head(Page::Media))
         .child(section("Progress", vec![media_progress_style_row(state)]))
-        .child(section(
-            "Media sources",
-            vec![
-                unavailable_row(
-                    "media-source",
-                    "Source allow list",
-                    "Per-app media filter not built",
-                ),
-                unavailable_row(
-                    "media-volume",
-                    "Volume in the media card",
-                    "Lives in Controls",
-                ),
-            ],
-        ))
 }
 
-/// Panels: last tool, clock seconds and the planned Files shelf.
+/// Panels: last tool, clock seconds and hover previews.
 fn panels(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -1042,14 +988,6 @@ fn panels(state: &SettingsWindowState) -> El {
                 preview_size_row(state),
                 preview_middle_click_row(state),
             ],
-        ))
-        .child(section(
-            "Tools",
-            vec![unavailable_row(
-                "files",
-                "Files tab",
-                "File shelf port not built",
-            )],
         ))
 }
 
@@ -1108,11 +1046,11 @@ fn search(state: &SettingsWindowState) -> El {
         ))
         .child(section(
             "Bar",
-            vec![search_engine_row(state), search_capture_row()],
+            vec![search_engine_row(state), search_capture_row(state)],
         ))
 }
 
-/// Clipboard: the retained-entry limit, Clear and the image status.
+/// Clipboard: the retained-entry limit and Clear history.
 fn clipboard(state: &SettingsWindowState) -> El {
     col()
         .w_full()
@@ -1122,72 +1060,21 @@ fn clipboard(state: &SettingsWindowState) -> El {
             "History",
             vec![clipboard_limit_row(state), clipboard_clear_row(state)],
         ))
-        .child(section(
-            "Capture",
-            vec![status_row(
-                "clipboard-images",
-                "Images",
-                "Captured with bounded thumbnails; copy keeps the original pixels",
-                "Available",
-            )],
-        ))
-        .child(section(
-            "Memory",
-            vec![status_row(
-                "clipboard-pins",
-                "Pinned snippets",
-                "Kept in memory until the app exits",
-                "Available",
-            )],
-        ))
 }
 
-/// Accessibility: reduced motion now lives here, beside honest unbuilt rows.
+/// Accessibility: the reduce-motion switch.
 fn accessibility(state: &SettingsWindowState) -> El {
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
         .child(page_head(Page::Accessibility))
         .child(section("Motion", vec![reduce_motion_row(state)]))
-        .child(section(
-            "Readability",
-            vec![
-                unavailable_row(
-                    "contrast",
-                    "Higher contrast",
-                    "High-contrast token set not built",
-                ),
-                unavailable_row("text-size", "Larger text", "Density setting not built"),
-            ],
-        ))
-}
-
-/// Shortcuts: points at the Search page and states rebinding is not built.
-fn shortcuts() -> El {
-    col()
-        .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Shortcuts))
-        .child(section(
-            "Keyboard",
-            vec![
-                status_row(
-                    "toggle-notch",
-                    "HyperSearch shortcut",
-                    "Alt+Space toggles HyperSearch; configure it on the Search page",
-                    "Alt + Space",
-                ),
-                unavailable_row(
-                    "change-shortcut",
-                    "Rebind shortcuts",
-                    "General rebinding is not built; the HyperSearch shortcut lives on the Search page",
-                ),
-            ],
-        ))
 }
 
 /// Advanced: the settings file, diagnostics copy and the two-press reset.
 fn advanced(state: &SettingsWindowState) -> El {
+    let schema = format!("Schema {CURRENT_SCHEMA}");
+    let settings_file = format!("Schema {CURRENT_SCHEMA}, stored in the app data folder");
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
@@ -1197,8 +1084,8 @@ fn advanced(state: &SettingsWindowState) -> El {
             vec![status_row(
                 "settings-file",
                 "Settings file",
-                "Schema 5, stored in the app data folder",
-                "Schema 5",
+                &settings_file,
+                &schema,
             )],
         ))
         .child(section("Support", vec![copy_diagnostics_row(state)]))

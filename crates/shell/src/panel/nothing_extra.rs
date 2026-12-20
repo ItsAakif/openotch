@@ -2,7 +2,7 @@
 //! Calls. Every tab is a hairline row list or a single hairline frame; no row
 //! takes a fill.
 
-use openotch_ui::rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
+use openotch_ui::rune::{Align, El, Key, ScrollSpec, col, el, icon, row, text, text_input};
 use openotch_ui::{icons_nothing, tokens};
 
 use openotch_platform::clipboard::ClipboardWrite;
@@ -143,12 +143,19 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         ClipboardEntry::Text { text, .. } => ClipboardWrite::Text(text.clone()),
         ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
     };
+    let id = entry.id();
+    let dragging = state.clipboard_dragging == Some(id);
     row()
         .key(format!("clipboard-row-{index}"))
         .w_full()
         .h(tokens::NOTHING_TILE_HEIGHT)
         .px(8.0)
         .gap(8.0)
+        .fill(if dragging {
+            state.palette().accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            tokens::TRANSPARENT
+        })
         .border_sides(
             [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
             tokens::NOTHING_HAIRLINE_FAINT,
@@ -161,6 +168,11 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
             if let Some(tx) = &s.clipboard_copy_tx {
                 let _ = tx.send(write.clone());
             }
+        })
+        .drag_out(move |s: &NotchState| super::clipboard::drag_item(s, id))
+        .on_drag_start(move |s: &mut NotchState, _tx| super::clipboard::drag_started(s, id))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| {
+            super::clipboard::drag_ended(s, id);
         })
         .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
         .child(clipboard_leading(state, entry, index))
@@ -255,7 +267,8 @@ fn clipboard_pin(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         }))
 }
 
-/// The Quick links tab: three hairline rows, or the inline address editor.
+/// The Quick links tab: every saved page as a hairline row, or the inline
+/// address editor.
 fn links(state: &NotchState) -> El {
     if state.links.editing {
         return link_editor(state);
@@ -294,49 +307,66 @@ fn links(state: &NotchState) -> El {
                     ),
             );
     }
-    let mut list = col().w_full().grow(1.0).min_h(0.0);
-    list = list.child(
-        row()
-            .w_full()
-            .h(24.0)
-            .items_center()
-            .justify_between()
-            .child(
-                text("SAVED")
-                    .font(tokens::NOTHING_CAPTION_TEXT)
-                    .color(state.palette().outline_faint),
-            )
-            .child(text_action(state, "links-add", "ADD", false).on_press_tx(
-                |s: &mut NotchState, tx| {
-                    s.links.begin();
-                    tx.focus_when_shown("links-input", true);
-                },
-            )),
-    );
-    for (index, link) in state.links.links.iter().take(3).enumerate() {
+    let palette = state.palette();
+    let header = row()
+        .w_full()
+        .h(tokens::CHIP_LABEL_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(
+            text(format!("{} SAVED", state.links.links.len()))
+                .font(tokens::NOTHING_CAPTION_TEXT)
+                .color(palette.outline_faint),
+        )
+        .child(text_action(state, "links-add", "ADD", false).on_press_tx(
+            |s: &mut NotchState, tx| {
+                s.links.begin();
+                tx.focus_when_shown("links-input", true);
+            },
+        ));
+    let mut list = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
+    for (index, link) in state.links.links.iter().enumerate() {
         list = list.child(link_row(state, index, link));
     }
-    list
+    col()
+        .w_full()
+        .h_full()
+        .gap(tokens::NOTHING_GAP)
+        .child(header)
+        .child(list)
 }
 
-/// One hairline saved-page row.
+/// One hairline saved-page row. Pressing it opens the validated address.
 fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickLink) -> El {
     let palette = state.palette();
     row()
         .key(format!("link-card-{index}"))
         .w_full()
         .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(8.0)
-        .gap(8.0)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
         .border_sides(
             [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
             tokens::NOTHING_HAIRLINE_FAINT,
         )
         .items_center()
+        .role("button")
+        .label(format!("Open {}", link.title))
+        .focusable(true)
+        .on_press_tx(move |s: &mut NotchState, tx| {
+            if let Some(link) = s.links.links.get(index) {
+                // Saved addresses are validated http/https; a rejection opens nothing.
+                let _ = tx.open_url(&link.url);
+            }
+        })
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
         .child(
-            el().size(24.0, 24.0)
-                .radius(12.0)
-                .fill(tokens::TRANSPARENT)
+            el().size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
+                .radius(tokens::SMALL_CHIP_SIZE / 2.0)
                 .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                 .center()
                 .child(
@@ -349,7 +379,6 @@ fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickL
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(1.0)
                 .child(
                     text(link.title.clone())
                         .key(format!("link-title-{index}"))
@@ -365,7 +394,33 @@ fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickL
                         .truncate(),
                 ),
         )
-        .child(dot(palette.outline_faint, 4.0))
+        .child(
+            el().key(format!("link-remove-{index}"))
+                .h(tokens::CONTROL_HEIGHT)
+                .px(tokens::CONTROL_PADDING)
+                .radius(tokens::CONTROL_RADIUS)
+                .fill(tokens::TRANSPARENT)
+                .border(
+                    tokens::NOTHING_HAIRLINE_WIDTH,
+                    tokens::NOTHING_HAIRLINE_FAINT,
+                )
+                .hover(tokens::NOTHING_HOVER)
+                .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+                .center()
+                .role("button")
+                .label_static("Remove link")
+                .focusable(true)
+                .on_press(move |s: &mut NotchState| {
+                    // A stale index removes nothing; the visible list is the result.
+                    let _ = s.remove_link(index);
+                })
+                .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+                .child(
+                    text("REMOVE")
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                ),
+        )
 }
 
 /// The full-band inline address editor.
@@ -386,6 +441,7 @@ fn link_editor(state: &NotchState) -> El {
                 .key("links-input")
                 .w_full()
                 .h(tokens::NOTHING_TILE_HEIGHT)
+                .align_y(Align::Center)
                 .radius(tokens::NOTHING_RADIUS)
                 .fill(tokens::TRANSPARENT)
                 .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
@@ -449,7 +505,6 @@ fn link_editor(state: &NotchState) -> El {
                 ),
         )
 }
-
 /// The Notifications tab: the clock-times hairline switch and the row list.
 fn notifications(state: &NotchState) -> El {
     if let Some((title, hint)) = crate::panel::notifications::unavailable_copy(state) {
@@ -578,49 +633,110 @@ fn notification_row(
         )
 }
 
-/// The Shelf tab: the honest drop frame and the disabled phone handoff.
+/// The Shelf tab: real dropped files in a hairline frame, or the drop frame,
+/// with the honest disabled phone handoff.
 fn shelf(state: &NotchState) -> El {
     let palette = state.palette();
+    let frame = if state.shelf_files.is_empty() {
+        squircle("shelf-drop", tokens::NOTHING_TILE_HEIGHT)
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .border(
+                tokens::NOTHING_HAIRLINE_WIDTH,
+                if state.shelf_hover {
+                    palette.accent
+                } else {
+                    tokens::NOTHING_HAIRLINE
+                },
+            )
+            .center()
+            .child(
+                col()
+                    .items_center()
+                    .justify_center()
+                    .gap(tokens::NOTHING_GAP)
+                    .child(
+                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                            .fill(tokens::TRANSPARENT)
+                            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                            .center()
+                            .child(
+                                icon(&icons_nothing::FOLDER, tokens::EMPTY_PLATE_GLYPH)
+                                    .color(palette.outline),
+                            ),
+                    )
+                    .child(
+                        text("DROP FILES HERE")
+                            .font(tokens::NOTHING_TITLE_TEXT)
+                            .color(palette.outline),
+                    )
+                    .child(
+                        text("THEY WAIT HERE UNTIL YOU NEED THEM")
+                            .font(tokens::NOTHING_CAPTION_TEXT)
+                            .color(palette.outline_secondary),
+                    ),
+            )
+    } else {
+        let header = row()
+            .w_full()
+            .h(tokens::NOTHING_FOOTER_HEIGHT)
+            .items_center()
+            .justify_between()
+            .child(
+                text(format!("{} FILES", state.shelf_files.len()))
+                    .font(tokens::NOTHING_CAPTION_TEXT)
+                    .color(palette.outline_faint),
+            )
+            .child(
+                text("SEND TO PHONE UNAVAILABLE")
+                    .font(tokens::NOTHING_CAPTION_TEXT)
+                    .color(palette.outline_faint),
+            );
+        let mut list = col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(tokens::NOTHING_GAP)
+            .scroll(ScrollSpec::default());
+        for index in 0..state.shelf_files.len() {
+            list = list.child(shelf_row(state, index));
+        }
+        squircle("shelf-drop-list", tokens::NOTHING_TILE_HEIGHT)
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .border(
+                tokens::NOTHING_HAIRLINE_WIDTH,
+                if state.shelf_hover {
+                    palette.accent
+                } else {
+                    tokens::NOTHING_HAIRLINE
+                },
+            )
+            .padding(tokens::NOTHING_GAP)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .min_h(0.0)
+                    .gap(tokens::NOTHING_GAP)
+                    .child(header)
+                    .child(list),
+            )
+    };
     col()
         .w_full()
         .h_full()
         .gap(tokens::NOTHING_GAP)
-        .child(
-            squircle("nothing-shelf", tokens::NOTHING_TILE_HEIGHT)
-                .w_full()
-                .grow(1.0)
-                .center()
-                .child(
-                    col()
-                        .items_center()
-                        .justify_center()
-                        .gap(tokens::NOTHING_GAP)
-                        .child(
-                            el().size(40.0, 40.0)
-                                .radius(20.0)
-                                .fill(tokens::TRANSPARENT)
-                                .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
-                                .center()
-                                .child(icon(&icons_nothing::FOLDER, 18.0).color(palette.outline)),
-                        )
-                        .child(
-                            text("DROP FILES HERE")
-                                .font(tokens::NOTHING_TITLE_TEXT)
-                                .color(palette.outline),
-                        )
-                        .child(
-                            text("THEY WAIT HERE UNTIL YOU NEED THEM")
-                                .font(tokens::NOTHING_CAPTION_TEXT)
-                                .color(palette.outline_secondary),
-                        ),
-                ),
-        )
+        .child(super::shelf::drop_target(frame))
         .child(
             row()
                 .w_full()
                 .h(tokens::NOTHING_TILE_HEIGHT)
-                .px(10.0)
-                .gap(8.0)
+                .px(tokens::CONTROL_PADDING)
+                .gap(tokens::CARD_GAP)
                 .radius(tokens::NOTHING_RADIUS)
                 .border(
                     tokens::NOTHING_HAIRLINE_WIDTH,
@@ -631,7 +747,10 @@ fn shelf(state: &NotchState) -> El {
                 .label_static("Send to phone (unavailable)")
                 .focusable(false)
                 .disabled(true)
-                .child(icon(&icons_nothing::PHONE, 14.0).color(palette.outline_faint))
+                .child(
+                    icon(&icons_nothing::PHONE, tokens::SMALL_CHIP_GLYPH)
+                        .color(palette.outline_faint),
+                )
                 .child(
                     text("SEND TO PHONE")
                         .font(tokens::NOTHING_CAPTION_TEXT)
@@ -646,6 +765,115 @@ fn shelf(state: &NotchState) -> El {
         )
 }
 
+/// One hairline Shelf file row: glyph, name and size, Reveal and Remove.
+fn shelf_row(state: &NotchState, index: usize) -> El {
+    let palette = state.palette();
+    let Some(path) = state.shelf_files.get(index) else {
+        return el();
+    };
+    let name = super::shelf::display_name(path);
+    let size = state
+        .shelf_sizes
+        .get(index)
+        .copied()
+        .map_or_else(|| String::from("File"), super::shelf::format_file_size);
+    row()
+        .key(format!("shelf-file-{index}"))
+        .w_full()
+        .h(tokens::NOTHING_TILE_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .border_sides(
+            [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .items_center()
+        .role("button")
+        .label(format!("Open {name}"))
+        .focusable(true)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            super::shelf::open_file(state, index, tx);
+        })
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .child(
+            icon(&icons_nothing::FOLDER, tokens::SMALL_CHIP_GLYPH).color(palette.outline_secondary),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(name)
+                        .key(format!("shelf-name-{index}"))
+                        .font(tokens::NOTHING_BODY_TEXT)
+                        .color(palette.outline)
+                        .truncate(),
+                )
+                .child(
+                    text(size)
+                        .key(format!("shelf-size-{index}"))
+                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .color(palette.outline_secondary),
+                ),
+        )
+        .child(shelf_action(
+            state,
+            "shelf-reveal",
+            index,
+            "REVEAL",
+            "Reveal in Explorer",
+            true,
+        ))
+        .child(shelf_action(
+            state,
+            "shelf-remove",
+            index,
+            "REMOVE",
+            "Remove from Shelf",
+            false,
+        ))
+}
+
+/// One compact Nothing Shelf action chip.
+fn shelf_action(
+    state: &NotchState,
+    key: &'static str,
+    index: usize,
+    label: &'static str,
+    accessible: &'static str,
+    reveal: bool,
+) -> El {
+    let palette = state.palette();
+    el().key(format!("{key}-{index}"))
+        .h(tokens::CONTROL_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .radius(tokens::CONTROL_RADIUS)
+        .fill(tokens::TRANSPARENT)
+        .border(
+            tokens::NOTHING_HAIRLINE_WIDTH,
+            tokens::NOTHING_HAIRLINE_FAINT,
+        )
+        .hover(tokens::NOTHING_HOVER)
+        .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .center()
+        .role("button")
+        .label_static(accessible)
+        .focusable(true)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            if reveal {
+                super::shelf::reveal_file(state, index, tx);
+            } else {
+                // A stale index removes nothing; the visible list is the result.
+                let _ = state.remove_shelf_file(index);
+            }
+        })
+        .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
+        .child(
+            text(label)
+                .font(tokens::NOTHING_CAPTION_TEXT)
+                .color(palette.outline_secondary),
+        )
+}
 /// The Calls tab: the local mic test and two device rows as a hairline list.
 fn calls(state: &NotchState) -> El {
     let palette = state.palette();

@@ -607,6 +607,19 @@ fn clipboard_image(dib: Arc<[u8]>) -> Option<ClipboardImage> {
     })
 }
 
+/// Decode bounded `CF_DIB` bytes into straight-alpha RGBA pixels for drag-out.
+///
+/// Returns `(width, height, rgba)` or `None` when the bytes are not a supported
+/// 16/24/32 bpp DIB within the clipboard size limits. The caller passes the
+/// pixels to Rune's `DragItem::rgba`, which performs the PNG encoding.
+#[must_use]
+pub fn dib_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if !dib_within_limit(dib.len()) {
+        return None;
+    }
+    dib_to_rgba(dib)
+}
+
 /// Parsed `BITMAPINFOHEADER` geometry for one accepted DIB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DibBounds {
@@ -1046,6 +1059,16 @@ mod tests {
         assert!(ClipboardError::Spawn.to_string().contains("thread"));
         assert!(ClipboardError::Window.to_string().contains("window"));
         assert!(ClipboardError::Listener.to_string().contains("listener"));
+    }
+
+    #[test]
+    fn dib_rgba_exposes_bounded_straight_alpha_pixels() {
+        let dib = dib_with_pixels(2, 1, 24, &[0x00, 0x00, 0xFF, 0x00, 0x00, 0xFF, 0x00, 0x00]);
+        let (width, height, rgba) = dib_rgba(&dib).expect("a valid DIB decodes");
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(rgba, vec![255, 0, 0, 255, 255, 0, 0, 255]);
+        assert!(dib_rgba(&[]).is_none(), "empty bytes are refused");
+        assert!(dib_rgba(&dib[..12]).is_none(), "a truncated DIB is refused");
     }
 
     #[test]

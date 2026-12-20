@@ -52,6 +52,7 @@ fn nothing_state() -> BarState {
         edge_inset: tokens::BAR_THEME_BOTTOM_MARGIN,
         bar_width: 960.0,
         bar_height: 540.0,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }

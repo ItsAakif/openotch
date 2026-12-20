@@ -1109,7 +1109,10 @@ fn confirm_dialog_keeps_hypersearch_open_until_finished_and_uses_honest_notice()
         other => panic!("expected Execute, got {other:?}"),
     };
     assert_eq!(request.action, SearchAction::Uninstall);
-    assert_eq!(request.id.0, 1);
+    assert!(
+        request.id.0 > 0,
+        "action ids are process-global and monotonic"
+    );
     assert!(surface.search_ui().confirm_uninstall.is_none());
     assert!(surface.search_ui().pending_action.is_some());
     assert!(
@@ -1487,4 +1490,38 @@ fn confirm_scenes_register_for_each_theme_and_render_modal_no_default() {
         .expect("Uninstall row");
     assert!(uninstall.focusable, "Uninstall is enabled for the app hit");
     assert_eq!(uninstall.label.as_deref(), Some("Uninstall"));
+}
+
+#[test]
+fn reopened_hypersearch_allocates_a_new_increasing_action_id() {
+    let (action_tx, action_rx) = mpsc::sync_channel(4);
+    let mut ids = Vec::new();
+    for _open in 0..2 {
+        let mut surface = surface_with(
+            HyperSearchState::open_fixture(global_fixture("aurora"), SearchPane::Results),
+            HyperSearchChannels {
+                search_action_tx: Some(action_tx.clone()),
+                ..HyperSearchChannels::default()
+            },
+        );
+        surface.apply_surface_event(SearchUiEvent::SelectAction(SearchActionKind::Uninstall));
+        surface.apply_surface_event(SearchUiEvent::ConfirmYes);
+        match action_rx.try_recv() {
+            Ok(SearchActionCommand::Execute(request)) => {
+                ids.push(request.id);
+                surface.apply_surface_event(action_event(
+                    openotch_platform::search::SearchActionEvent::Finished {
+                        id: request.id,
+                        action: SearchAction::Uninstall,
+                        result: ActionResult::DoneUninstall(UninstallVia::Direct),
+                    },
+                ));
+            }
+            other => panic!("expected Execute, got {other:?}"),
+        }
+    }
+    assert!(
+        ids[1] > ids[0] && ids[0].0 > 0,
+        "reopening HyperSearch allocates a strictly newer action id: {ids:?}"
+    );
 }

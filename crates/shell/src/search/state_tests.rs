@@ -326,14 +326,18 @@ fn enter_open_reveal_admin_pin_copy_and_settings_emit_typed_effects() {
     }
     let request = execute.expect("Open action request");
     assert_eq!(request.action, SearchAction::Open);
-    assert_eq!(request.id, ActionId(1));
+    let action_id = request.id;
+    assert!(
+        action_id.0 > 0,
+        "action ids are process-global and monotonic"
+    );
     assert!(closed);
     assert!(state.pending_action.is_some());
 
     let (state, effects) = step(
         state,
         SearchUiEvent::ActionFinished {
-            id: ActionId(1),
+            id: action_id,
             action: SearchActionKind::Open,
             result: ActionResult::Done,
         },
@@ -571,7 +575,10 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
     let (sent, effects) = step(yes, SearchUiEvent::ConfirmYes);
     assert!(sent.confirm_uninstall.is_none());
     let pending = sent.pending_action.clone().expect("pending uninstall");
-    assert_eq!(pending.id, ActionId(1));
+    assert!(
+        pending.id.0 > 0,
+        "action ids are process-global and monotonic"
+    );
     assert_eq!(pending.action, SearchActionKind::Uninstall);
     let request = effects
         .iter()
@@ -581,7 +588,8 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
         })
         .expect("one ExecuteAction");
     assert_eq!(request.action, SearchAction::Uninstall);
-    assert_eq!(request.id, ActionId(1));
+    assert_eq!(request.id, pending.id);
+    let action_id = pending.id.0;
     assert!(
         !effects
             .iter()
@@ -602,14 +610,17 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
     };
     let (wrong, wrong_effects) = step(
         sent.clone(),
-        event(2, ActionResult::DoneUninstall(UninstallVia::Direct)),
+        event(
+            action_id + 1,
+            ActionResult::DoneUninstall(UninstallVia::Direct),
+        ),
     );
     assert_eq!(wrong, sent, "a wrong action id is ignored");
     assert!(wrong_effects.is_empty());
 
     let direct = step(
         sent.clone(),
-        event(1, ActionResult::DoneUninstall(UninstallVia::Direct)),
+        event(action_id, ActionResult::DoneUninstall(UninstallVia::Direct)),
     )
     .0;
     assert!(direct.pending_action.is_none());
@@ -629,14 +640,14 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
     );
     let (repeated, repeated_effects) = step(
         direct.clone(),
-        event(1, ActionResult::DoneUninstall(UninstallVia::Direct)),
+        event(action_id, ActionResult::DoneUninstall(UninstallVia::Direct)),
     );
     assert_eq!(repeated, direct, "a repeated finished id changes nothing");
     assert!(repeated_effects.is_empty());
 
     let msi = step(
         sent.clone(),
-        event(1, ActionResult::DoneUninstall(UninstallVia::Msi)),
+        event(action_id, ActionResult::DoneUninstall(UninstallVia::Msi)),
     )
     .0;
     assert_eq!(
@@ -645,7 +656,10 @@ fn confirm_yes_sends_once_keeps_surface_and_notices_are_exact() {
     );
     let settings = step(
         sent,
-        event(1, ActionResult::DoneUninstall(UninstallVia::AppsSettings)),
+        event(
+            action_id,
+            ActionResult::DoneUninstall(UninstallVia::AppsSettings),
+        ),
     )
     .0;
     assert_eq!(
@@ -665,6 +679,12 @@ fn action_progress_updates_only_the_matching_in_flight_uninstall() {
         None,
         "a new pending uninstall has no percentage yet"
     );
+    let action_id = sent
+        .pending_action
+        .as_ref()
+        .expect("pending uninstall")
+        .id
+        .0;
     let progress = |id: u64, action: SearchAction, percent: Option<u8>| {
         action_event(SearchActionEvent::Progress {
             id: ActionId(id),
@@ -672,7 +692,10 @@ fn action_progress_updates_only_the_matching_in_flight_uninstall() {
             progress: ActionProgress::Uninstall { percent },
         })
     };
-    let (updated, effects) = step(sent.clone(), progress(1, SearchAction::Uninstall, Some(42)));
+    let (updated, effects) = step(
+        sent.clone(),
+        progress(action_id, SearchAction::Uninstall, Some(42)),
+    );
     assert!(effects.is_empty(), "progress has no side effects");
     assert_eq!(
         updated
@@ -683,7 +706,7 @@ fn action_progress_updates_only_the_matching_in_flight_uninstall() {
     );
     let (clamped, _) = step(
         updated.clone(),
-        progress(1, SearchAction::Uninstall, Some(250)),
+        progress(action_id, SearchAction::Uninstall, Some(250)),
     );
     assert_eq!(
         clamped
@@ -695,26 +718,30 @@ fn action_progress_updates_only_the_matching_in_flight_uninstall() {
     );
     let (same, same_effects) = step(
         clamped.clone(),
-        progress(1, SearchAction::Uninstall, Some(100)),
+        progress(action_id, SearchAction::Uninstall, Some(100)),
     );
     assert_eq!(same, clamped, "a duplicate percent changes nothing");
     assert!(same_effects.is_empty());
     let (stale, stale_effects) = step(
         clamped.clone(),
-        progress(2, SearchAction::Uninstall, Some(10)),
+        progress(action_id + 1, SearchAction::Uninstall, Some(10)),
     );
     assert_eq!(stale, clamped, "a stale action id is ignored");
     assert!(stale_effects.is_empty());
-    let (wrong_action, wrong_effects) =
-        step(clamped.clone(), progress(1, SearchAction::Open, Some(10)));
+    let (wrong_action, wrong_effects) = step(
+        clamped.clone(),
+        progress(action_id, SearchAction::Open, Some(10)),
+    );
     assert_eq!(
         wrong_action, clamped,
         "a progress echo for another action kind is ignored"
     );
     assert!(wrong_effects.is_empty());
     let idle = ready("aurora");
-    let (ignored, ignored_effects) =
-        step(idle.clone(), progress(1, SearchAction::Uninstall, Some(10)));
+    let (ignored, ignored_effects) = step(
+        idle.clone(),
+        progress(action_id, SearchAction::Uninstall, Some(10)),
+    );
     assert_eq!(
         ignored, idle,
         "progress without a pending action is ignored"
@@ -725,9 +752,10 @@ fn action_progress_updates_only_the_matching_in_flight_uninstall() {
 #[test]
 fn msix_finished_notice_is_honest_and_requests_one_refresh() {
     let (sent, _) = step(open_confirm(), SearchUiEvent::ConfirmYes);
+    let action_id = sent.pending_action.as_ref().expect("pending uninstall").id;
     let finish = |result: ActionResult| {
         action_event(SearchActionEvent::Finished {
-            id: ActionId(1),
+            id: action_id,
             action: SearchAction::Uninstall,
             result,
         })
@@ -771,7 +799,7 @@ fn msix_finished_notice_is_honest_and_requests_one_refresh() {
     let (stale_progress, stale_effects) = step(
         done.clone(),
         action_event(SearchActionEvent::Progress {
-            id: ActionId(1),
+            id: action_id,
             action: SearchAction::Uninstall,
             progress: ActionProgress::Uninstall { percent: Some(80) },
         }),
@@ -783,9 +811,10 @@ fn msix_finished_notice_is_honest_and_requests_one_refresh() {
 #[test]
 fn uninstall_failure_keeps_surface_open_and_stale_ids_are_ignored() {
     let (sent, _) = step(open_confirm(), SearchUiEvent::ConfirmYes);
+    let action_id = sent.pending_action.as_ref().expect("pending uninstall").id;
     let event = |result: ActionResult| {
         action_event(SearchActionEvent::Finished {
-            id: ActionId(1),
+            id: action_id,
             action: SearchAction::Uninstall,
             result,
         })

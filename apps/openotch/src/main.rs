@@ -24,11 +24,14 @@ use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use openotch_platform::hotkey::{HotkeyRegistration, WinKeyAction, WinKeyHook, WinKeyHookService};
 use openotch_platform::instance;
 use openotch_platform::{
     accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
 };
-use openotch_shell::config::{BarTheme, DockSize, TaskbarLayout, sanitize_taskbar_pins};
+use openotch_shell::config::{
+    AccentSource, BarTheme, DockSize, TaskbarLayout, sanitize_taskbar_pins,
+};
 use openotch_shell::settings_window::{SearchSettingsApplier, TaskbarWriter};
 use openotch_shell::taskbar as bar;
 
@@ -334,6 +337,18 @@ struct LiveTaskbarWriter {
     /// Session permission to hide the native taskbar. Closed on a normal launch.
     gate: Mutex<taskbar::takeover::TakeoverGate>,
     bars: Mutex<LiveBarSet>,
+    /// The Win-key capture hook and its display status, active only while the
+    /// acknowledged takeover runs with capture enabled.
+    win_key: Mutex<WinKeyState>,
+}
+
+/// Worker-side state for the Win-key hook lifecycle.
+struct WinKeyState {
+    hook: Option<WinKeyHook>,
+    status: HotkeyRegistration,
+    /// Whether a hook install was already attempted for this activation, so a
+    /// failure logs once instead of on every mode sync.
+    attempted: bool,
 }
 
 impl LiveTaskbarWriter {
@@ -369,6 +384,8 @@ impl LiveTaskbarWriter {
             accent,
             accent_source: settings.accent_source,
             material_secondary: settings.material_secondary,
+            material_dynamic: settings.material_dynamic,
+            capture_windows_key: settings.capture_windows_key,
             preview_enabled: settings.preview_enabled,
             preview_size_percent: settings.preview_size_percent,
             preview_middle_click_close: settings.preview_middle_click_close,
@@ -398,7 +415,75 @@ impl LiveTaskbarWriter {
             // acknowledged replacement mode or leaves the bar off.
             gate: Mutex::new(taskbar::takeover::TakeoverGate::default()),
             bars: Mutex::new(bars),
+            win_key: Mutex::new(WinKeyState {
+                hook: None,
+                status: HotkeyRegistration::Disabled,
+                attempted: false,
+            }),
         }
+    }
+
+    /// Start or stop the Win-key hook so it runs only while the acknowledged
+    /// takeover is active and capture is enabled.
+    ///
+    /// Idempotent: a failed install logs once per activation and leaves the
+    /// status honest without crashing the frame loop.
+    fn sync_win_key_hook(&self) {
+        let prefs = *self.prefs();
+        let want = prefs.mode == openotch_shell::config::BarMode::Takeover
+            && prefs.takeover_ack
+            && prefs.capture_windows_key
+            && self.gate().granted();
+        if !want {
+            let mut state = lock(&self.win_key);
+            if let Some(hook) = state.hook.take() {
+                hook.stop();
+            }
+            state.status = HotkeyRegistration::Disabled;
+            state.attempted = false;
+            return;
+        }
+        let surfaces = self.search_surfaces();
+        let mut state = lock(&self.win_key);
+        if state.hook.is_some() || state.attempted {
+            return;
+        }
+        state.attempted = true;
+        let result = WinKeyHookService::start(move |action: WinKeyAction| {
+            // The hook thread only queues UI updates; locking the surface list
+            // is brief and the overlay update never blocks on the UI thread.
+            let entries = lock(&surfaces);
+            for entry in entries.iter() {
+                entry.update_state(Box::new(move |state| match action {
+                    WinKeyAction::WindowsKey => {
+                        let _ = state.open_windows_key_entry();
+                    }
+                    WinKeyAction::SystemSearch => {
+                        let _ = state.open_system_search_entry();
+                    }
+                }));
+            }
+        });
+        match result {
+            Ok(hook) => {
+                state.hook = Some(hook);
+                state.status = HotkeyRegistration::Registered;
+            }
+            Err(error) => {
+                eprintln!("openotch: Win-key capture unavailable: {error}");
+                state.status = HotkeyRegistration::from_result(Err(error));
+            }
+        }
+    }
+
+    /// Stop the Win-key hook and report Disabled, e.g. on shutdown.
+    fn stop_win_key_hook(&self) {
+        let mut state = lock(&self.win_key);
+        if let Some(hook) = state.hook.take() {
+            hook.stop();
+        }
+        state.status = HotkeyRegistration::Disabled;
+        state.attempted = false;
     }
 
     fn search_surfaces(&self) -> Arc<Mutex<Vec<SurfaceEntry>>> {
@@ -529,6 +614,7 @@ impl LiveTaskbarWriter {
             self.prefs().mode = prefs.mode;
             self.bars().update_all(move |state| state.mode = prefs.mode);
             self.bars().close();
+            self.sync_win_key_hook();
             // The verified restore is a Win32 call; keep it off the UI thread.
             let writer = Arc::clone(self);
             let spawned = std::thread::Builder::new()
@@ -590,14 +676,7 @@ impl LiveTaskbarWriter {
     /// Derived from the theme tokens: Nothing 54 (46 + 8), legacy Material 44,
     /// iOS and Haze islands 56 (48 + 8) and Material islands 60 (52 + 8).
     fn reservation_thickness(&self) -> f32 {
-        let prefs = *self.prefs();
-        // Haze always draws the three islands, so it reserves the island strip
-        // even when the stored islands flag is off.
-        if (prefs.islands && prefs.resolved.uses_islands()) || prefs.resolved == Theme::Haze {
-            bar::islands_resting_height(prefs.resolved)
-        } else {
-            bar::resting_height(prefs.resolved, prefs.dock_size)
-        }
+        reservation_height(&self.prefs())
     }
 
     /// Whether the current bar needs a bottom strip: active and static.
@@ -760,6 +839,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
                 }
             }
         }
+        self.sync_win_key_hook();
         Ok(())
     }
 
@@ -816,7 +896,43 @@ impl TaskbarWriter for LiveTaskbarWriter {
 
     fn set_acrylic(&self, enabled: bool) {
         self.prefs().acrylic = enabled;
+        self.bars().set_acrylic(enabled);
         self.bars().update_all(move |state| state.acrylic = enabled);
+    }
+
+    fn set_accent(
+        &self,
+        source: AccentSource,
+        secondary: [u8; 3],
+        dynamic: bool,
+        windows: [u8; 3],
+        resolved: Theme,
+    ) {
+        let prefs = {
+            let mut prefs = self.prefs();
+            prefs.accent_source = source;
+            prefs.material_secondary = secondary;
+            prefs.material_dynamic = dynamic;
+            prefs.accent = srgb8(windows[0], windows[1], windows[2]);
+            prefs.resolved = resolved;
+            *prefs
+        };
+        let accent = bar_set::accent_for(&prefs);
+        let material_dynamic = prefs.material_dynamic;
+        self.bars().update_all(move |state| {
+            state.theme = resolved;
+            state.accent = accent;
+            state.material_dynamic = material_dynamic;
+        });
+    }
+
+    fn set_capture_windows_key(&self, enabled: bool) {
+        self.prefs().capture_windows_key = enabled;
+        self.sync_win_key_hook();
+    }
+
+    fn win_key_status(&self) -> HotkeyRegistration {
+        lock(&self.win_key).status.clone()
     }
 
     fn set_preview_enabled(&self, enabled: bool) {
@@ -865,6 +981,10 @@ impl TaskbarWriter for LiveTaskbarWriter {
             prefs.islands = enabled;
             *prefs
         };
+        if prefs.mode == openotch_shell::config::BarMode::Off {
+            // No surface exists while the bar is off; the pref applies on show.
+            return;
+        }
         let displays = self.displays();
         // The island overlay is taller than the single pill; syncing re-places
         // every existing surface and creates any that a display just gained.
@@ -889,6 +1009,9 @@ impl TaskbarWriter for LiveTaskbarWriter {
             state.taskbar_tray = enabled;
             dismiss_preview_geometry(state);
         });
+        // The tray capsule shares the island/Nothing height, so the visible
+        // reservation thickness is unchanged; the state update re-runs the
+        // view layout without leaving an empty gap.
     }
 
     fn set_all_displays(&self, enabled: bool) {
@@ -921,6 +1044,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
                 "openotch: could not restore the native taskbar on quit: {error}. Run `openotch --restore-taskbar`."
             );
         }
+        self.stop_win_key_hook();
         self.close_overlay();
         self.bars().shutdown_preview();
         if let Err(error) = self.reserve_bottom(false) {
@@ -928,6 +1052,19 @@ impl TaskbarWriter for LiveTaskbarWriter {
         }
         self.prefs().mode = openotch_shell::config::BarMode::Off;
         self.gate().disable();
+    }
+}
+
+/// The visible height a bar reserves for its theme, islands flag and dock size.
+///
+/// Haze always draws the three islands, so it reserves the island strip even
+/// when the stored islands flag is off. iOS, Haze and Nothing scale that height
+/// with the dock size, and Material scales it while its islands are on.
+fn reservation_height(prefs: &BarPrefs) -> f32 {
+    if (prefs.islands && prefs.resolved.uses_islands()) || prefs.resolved == Theme::Haze {
+        bar::islands_rest_height(prefs.resolved, prefs.dock_size)
+    } else {
+        bar::resting_height(prefs.resolved, prefs.dock_size)
     }
 }
 
@@ -957,7 +1094,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 enum SettingsWrite {
     /// Persist a full settings snapshot; the writer forces the latest dock
     /// pins, latest Start pins and preserved preview fields.
-    Save(Settings),
+    Save(Box<Settings>),
     /// Replace the persisted dock pin list and save the full latest settings.
     Pins(Vec<String>),
     /// Replace the persisted Start pin list and save the full latest settings.
@@ -1013,7 +1150,8 @@ impl SettingsWriterCore {
     /// [`StartPins`]: SettingsWrite::StartPins
     fn apply(&mut self, write: SettingsWrite) -> Settings {
         match write {
-            SettingsWrite::Save(mut settings) => {
+            SettingsWrite::Save(settings) => {
+                let mut settings = *settings;
                 settings.taskbar_pins = self.latest.taskbar_pins.clone();
                 settings.start_pins = self.start_pins.clone();
                 settings.preview_enabled = self.preview_enabled;
@@ -1105,7 +1243,10 @@ fn spawn_settings_writer(initial: Settings) -> SettingsWriter {
         .name(String::from("openotch-settings-proxy"))
         .spawn(move || {
             for settings in settings_rx {
-                if proxy_tx.send(SettingsWrite::Save(settings)).is_err() {
+                if proxy_tx
+                    .send(SettingsWrite::Save(Box::new(settings)))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -1154,7 +1295,11 @@ static SHELL_POLL: OnceLock<Option<ShellPoll>> = OnceLock::new();
 /// window; the window itself waits for a tray click, a panel open or the
 /// `--settings` flag.
 struct SettingsOpener {
-    settings: Settings,
+    /// Latest settings snapshot; notch-panel edits update it so a lazily
+    /// created or already open window never saves a stale timer, links or
+    /// Shelf list.
+    settings: Mutex<Settings>,
+    windows_accent: [u8; 3],
     last_tool: LastTool,
     display: DisplayChoice,
     monitors: MonitorTargets,
@@ -1184,7 +1329,8 @@ impl SettingsOpener {
         if let Some(handle) = slot.as_ref() {
             return handle.clone();
         }
-        let settings = &self.settings;
+        let settings = lock(&self.settings).clone();
+        let settings = &settings;
         // No native window until the first `show()`: a queued window is
         // created deferred, so only the handle and its state exist until a
         // request actually opens it. Closing hides instead of ending the
@@ -1199,9 +1345,21 @@ impl SettingsOpener {
                 shape: settings.shape,
                 surface: settings.surface,
                 theme: settings.theme,
+                collapsed_style: settings.collapsed_style,
+                timer_duration_secs: settings.timer_duration_secs,
+                shelf_files: settings.shelf_files.clone(),
+                links: settings.links.clone(),
                 accent_source: settings.accent_source,
                 material_secondary: settings.material_secondary,
+                windows_accent: self.windows_accent,
                 material_dynamic: settings.material_dynamic,
+                capture_windows_key: settings.capture_windows_key,
+                capture_status: self
+                    .taskbar
+                    .as_ref()
+                    .map_or(HotkeyRegistration::Disabled, |taskbar| {
+                        taskbar.win_key_status()
+                    }),
                 display: self.display,
                 open_on: settings.open_on,
                 hover_open_delay_ms: settings.hover_open_delay_ms,
@@ -1223,6 +1381,7 @@ impl SettingsOpener {
                 taskbar_layout: settings.taskbar_layout,
                 taskbar_dock_size: settings.taskbar_dock_size,
                 taskbar_tray: settings.taskbar_tray,
+                taskbar_islands: settings.taskbar_islands,
                 taskbar_reserve_space: settings.taskbar_reserve_space,
                 taskbar_auto_hide: settings.taskbar_auto_hide,
                 taskbar_search_affordance: settings.taskbar_search_affordance,
@@ -1272,6 +1431,34 @@ impl SettingsOpener {
         handle.show();
         handle.focus();
     }
+
+    /// Mirror notch-panel edits into the opener snapshot and any open settings
+    /// window, so its next save never clobbers timer, links or Shelf changes.
+    fn sync_notch_edits(&self, settings: &Settings) {
+        {
+            let mut latest = lock(&self.settings);
+            latest.timer_duration_secs = settings.timer_duration_secs;
+            latest.links.clone_from(&settings.links);
+            latest.shelf_files.clone_from(&settings.shelf_files);
+        }
+        // The mutex above keeps the opener snapshot current for a lazily
+        // created window; the state handle keeps an open window in step.
+        let handle = self
+            .state_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(handle) = handle {
+            let timer_duration_secs = settings.timer_duration_secs;
+            let links = settings.links.clone();
+            let shelf_files = settings.shelf_files.clone();
+            handle.update(move |state, _| {
+                state.timer_duration_secs = timer_duration_secs;
+                state.links = links;
+                state.shelf_files = shelf_files;
+            });
+        }
+    }
 }
 
 /// Whether the host installed the settings opener that live bar surfaces use.
@@ -1317,7 +1504,41 @@ fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    changed || created
+    let persisted = persist_notch_edits(state);
+    changed || created || persisted
+}
+
+/// Fold notch-panel user edits (timer duration, links, Shelf files) into the
+/// persisted settings snapshot and queue one non-blocking writer write.
+///
+/// Restoring settings never arms these dirty flags, so boot and Reset write
+/// nothing here. Returns whether any edit was present.
+fn persist_notch_edits(state: &mut NotchState) -> bool {
+    let mut dirty = false;
+    if state.take_timer_duration_dirty() {
+        state.settings.timer_duration_secs = state.timer_duration_secs();
+        dirty = true;
+    }
+    if state.take_links_dirty() {
+        state.settings.links = state.links_snapshot();
+        dirty = true;
+    }
+    if state.take_shelf_dirty() {
+        state.settings.shelf_files = state.shelf_files();
+        dirty = true;
+    }
+    if !dirty {
+        return false;
+    }
+    let snapshot = state.settings.clone();
+    if let Some(tx) = &state.settings_tx {
+        // The worker may have exited; the in-memory settings still stand.
+        let _ = tx.send(snapshot.clone());
+    }
+    if let Some(opener) = SETTINGS_OPENER.get() {
+        opener.sync_notch_edits(&snapshot);
+    }
+    true
 }
 
 fn app(state: NotchState) -> App<NotchState> {
@@ -1395,9 +1616,15 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         shape: settings.shape,
         surface: settings.surface,
         theme: settings.theme,
+        collapsed_style: settings.collapsed_style,
+        timer_duration_secs: settings.timer_duration_secs,
+        shelf_files: settings.shelf_files.clone(),
+        links: settings.links.clone(),
         accent_source: settings.accent_source,
         material_secondary: settings.material_secondary,
+        windows_accent: tokens::ACCENT_CYAN_RGB,
         material_dynamic: settings.material_dynamic,
+        capture_windows_key: settings.capture_windows_key,
         display: settings.display,
         open_on: settings.open_on,
         hover_open_delay_ms: settings.hover_open_delay_ms,
@@ -1417,6 +1644,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         taskbar_layout: settings.taskbar_layout,
         taskbar_dock_size: settings.taskbar_dock_size,
         taskbar_tray: settings.taskbar_tray,
+        taskbar_islands: settings.taskbar_islands,
         taskbar_reserve_space: settings.taskbar_reserve_space,
         taskbar_auto_hide: settings.taskbar_auto_hide,
         taskbar_search_affordance: settings.taskbar_search_affordance,
@@ -1625,8 +1853,9 @@ fn live_window(
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
-    let accent_color =
-        accent::windows_accent().map_or(tokens::ACCENT_CYAN, |(r, g, b)| srgb8(r, g, b));
+    let windows_accent =
+        accent::windows_accent().map_or(tokens::ACCENT_CYAN_RGB, |(r, g, b)| [r, g, b]);
+    let accent_color = srgb8(windows_accent[0], windows_accent[1], windows_accent[2]);
     let mut state = NotchState {
         accent: accent_color,
         media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
@@ -1831,7 +2060,8 @@ fn live_window(
     let (settings_w, settings_h) =
         settings_window::clamped_size(work_w as f32 / scale, work_h as f32 / scale);
     let opener = Arc::new(SettingsOpener {
-        settings,
+        settings: Mutex::new(settings),
+        windows_accent,
         last_tool,
         display: display_choice,
         monitors: MonitorTargets {
@@ -1907,10 +2137,10 @@ mod settings_writer_tests {
             taskbar_pins: vec![String::from("notepad")],
             ..Settings::default()
         });
-        let saved = core.apply(SettingsWrite::Save(Settings {
+        let saved = core.apply(SettingsWrite::Save(Box::new(Settings {
             taskbar_pins: Vec::new(),
             ..Settings::default()
-        }));
+        })));
         assert_eq!(saved.taskbar_pins, vec![String::from("notepad")]);
 
         let pinned = core.apply(SettingsWrite::Pins(vec![
@@ -1921,7 +2151,7 @@ mod settings_writer_tests {
         ]));
         assert_eq!(pinned.taskbar_pins, vec![String::from("calculator")]);
 
-        let stale = core.apply(SettingsWrite::Save(Settings::default()));
+        let stale = core.apply(SettingsWrite::Save(Box::default()));
         assert_eq!(
             stale.taskbar_pins,
             vec![String::from("calculator")],
@@ -1941,10 +2171,10 @@ mod settings_writer_tests {
         });
         assert_eq!(core.latest.taskbar_pins, vec![String::from("notepad")]);
 
-        let saved = core.apply(SettingsWrite::Save(Settings {
+        let saved = core.apply(SettingsWrite::Save(Box::new(Settings {
             reduce_motion: true,
             ..Settings::default()
-        }));
+        })));
         assert!(saved.reduce_motion);
         assert_eq!(saved.taskbar_pins, vec![String::from("notepad")]);
         assert!(core.latest.reduce_motion);
@@ -1967,7 +2197,7 @@ mod settings_writer_tests {
         });
         assert_eq!(core.latest.start_pins, vec![String::from("calc")]);
 
-        let stale = core.apply(SettingsWrite::Save(Settings {
+        let stale = core.apply(SettingsWrite::Save(Box::new(Settings {
             taskbar_pins: Vec::new(),
             start_pins: vec![String::from("clobbered")],
             preview_enabled: false,
@@ -1975,7 +2205,7 @@ mod settings_writer_tests {
             preview_middle_click_close: false,
             taskbar_search_affordance: openotch_shell::config::SearchAffordance::Hide,
             ..Settings::default()
-        }));
+        })));
         assert_eq!(
             stale.taskbar_pins,
             vec![String::from("notepad")],
@@ -2024,11 +2254,11 @@ mod settings_writer_tests {
         );
         assert_eq!(core.latest.start_pins, vec![String::from("calc")]);
 
-        let stale = core.apply(SettingsWrite::Save(Settings {
+        let stale = core.apply(SettingsWrite::Save(Box::new(Settings {
             taskbar_pins: vec![String::from("clobbered")],
             start_pins: vec![String::from("clobbered")],
             ..Settings::default()
-        }));
+        })));
         assert_eq!(
             stale.start_pins,
             vec![String::from("calc")],
@@ -2074,12 +2304,12 @@ mod settings_writer_tests {
         assert_eq!(updated.taskbar_pins, vec![String::from("notepad")]);
         assert_eq!(updated.start_pins, vec![String::from("calc")]);
 
-        let stale = core.apply(SettingsWrite::Save(Settings {
+        let stale = core.apply(SettingsWrite::Save(Box::new(Settings {
             preview_enabled: true,
             preview_size_percent: 150,
             preview_middle_click_close: false,
             ..Settings::default()
-        }));
+        })));
         assert!(
             !stale.preview_enabled,
             "a stale save keeps latest preview enabled"
@@ -2187,5 +2417,98 @@ mod takeover_order_tests {
         };
         assert_eq!(run_takeover(&mut fake), Err(String::from("hide refused")));
         assert_eq!(fake.calls, vec!["reserve", "hide", "release"]);
+    }
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::{persist_notch_edits, reservation_height};
+    use crate::bar_set::BarPrefs;
+    use openotch_shell::config::DockSize;
+    use openotch_shell::panel::links::SavedLink;
+    use openotch_shell::{NotchState, Settings, Theme};
+
+    #[test]
+    fn reservation_height_follows_dock_size_and_islands() {
+        let mut prefs = BarPrefs {
+            resolved: Theme::Ios,
+            islands: true,
+            dock_size: DockSize::Medium,
+            ..BarPrefs::default()
+        };
+        let medium = reservation_height(&prefs);
+        assert_eq!(medium, 56.0);
+        prefs.dock_size = DockSize::Small;
+        let small = reservation_height(&prefs);
+        prefs.dock_size = DockSize::Large;
+        let large = reservation_height(&prefs);
+        assert!(small < medium, "small {small} < medium {medium}");
+        assert!(medium < large, "medium {medium} < large {large}");
+
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let mut sized = BarPrefs {
+                resolved: theme,
+                islands: true,
+                dock_size: DockSize::Small,
+                ..BarPrefs::default()
+            };
+            let small = reservation_height(&sized);
+            sized.dock_size = DockSize::Large;
+            let large = reservation_height(&sized);
+            assert!(small < large, "{theme:?}: {small} < {large}");
+        }
+
+        let legacy = BarPrefs {
+            resolved: Theme::Material,
+            islands: false,
+            dock_size: DockSize::Small,
+            ..BarPrefs::default()
+        };
+        let mut legacy_large = legacy;
+        legacy_large.dock_size = DockSize::Large;
+        assert_eq!(
+            reservation_height(&legacy),
+            reservation_height(&legacy_large),
+            "the legacy Material bar keeps its fixed height"
+        );
+    }
+
+    #[test]
+    fn notch_panel_edits_fold_into_settings_once() {
+        let mut state = NotchState::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        state.settings_tx = Some(tx);
+        assert!(
+            !persist_notch_edits(&mut state),
+            "clean state writes nothing"
+        );
+        assert!(state.add_timer_minutes(5));
+        assert!(persist_notch_edits(&mut state));
+        let sent: Settings = rx.try_recv().expect("timer edit persists");
+        assert_eq!(sent.timer_duration_secs, 30 * 60);
+        assert!(rx.try_recv().is_err(), "one write per edit batch");
+        assert!(!persist_notch_edits(&mut state), "dirty flags are one-shot");
+
+        assert!(state.set_links(vec![SavedLink {
+            title: String::from("Docs"),
+            url: String::from("https://example.com/"),
+        }]));
+        assert!(!state.take_links_dirty(), "restoring links is not an edit");
+        assert!(state.add_link("https://example.org/", Some("Org")));
+        assert!(persist_notch_edits(&mut state));
+        let sent: Settings = rx.try_recv().expect("links edit persists");
+        assert_eq!(sent.links.len(), 2);
+        assert_eq!(sent.links[0].url, "https://example.org");
+
+        let file =
+            std::env::temp_dir().join(format!("openotch-shelf-test-{}.txt", std::process::id()));
+        if std::fs::write(&file, b"shelf").is_ok() {
+            assert_eq!(state.add_shelf_files(std::slice::from_ref(&file)), 1);
+            assert!(persist_notch_edits(&mut state));
+            let sent: Settings = rx.try_recv().expect("shelf edit persists");
+            assert_eq!(sent.shelf_files, vec![file.clone()]);
+            // Best-effort cleanup of the fixture file.
+            let _ = std::fs::remove_file(&file);
+        }
     }
 }

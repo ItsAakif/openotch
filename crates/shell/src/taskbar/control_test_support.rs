@@ -23,6 +23,7 @@ pub(super) fn islands() -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
@@ -38,6 +39,7 @@ pub(super) fn themed(theme: Theme, accent: Color) -> BarState {
         tray: BarTray::fixture(),
         edge_inset: tokens::BAR_ISLAND_MARGIN,
         bar_width: TEST_WIDTH,
+        taskbar_tray: true,
         ..BarState::default()
     }
 }
