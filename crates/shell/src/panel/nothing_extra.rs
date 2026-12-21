@@ -669,6 +669,7 @@ fn shelf_files(state: &NotchState) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
+            .fill(tokens::HIT_TARGET_FILL)
             .border(
                 tokens::NOTHING_HAIRLINE_WIDTH,
                 if state.shelf_hover {
@@ -737,6 +738,7 @@ fn shelf_files(state: &NotchState) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
+            .fill(tokens::HIT_TARGET_FILL)
             .border(
                 tokens::NOTHING_HAIRLINE_WIDTH,
                 if state.shelf_hover {

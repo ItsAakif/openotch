@@ -398,6 +398,157 @@ fn ios_shelf_tab_shows_the_drop_zone_and_disabled_handoff() {
     );
 }
 
+/// A system snapshot with a known battery level for the panel glyph tests.
+fn battery_system(percent: u8, charging: bool) -> crate::system::SystemState {
+    crate::system::SystemState {
+        snapshot: openotch_platform::system::SystemSnapshot {
+            cpu_percent: 12.0,
+            memory_used_bytes: 4 * 1024 * 1024 * 1024,
+            memory_total_bytes: 16 * 1024 * 1024 * 1024,
+            battery_percent: Some(percent),
+            charging: Some(charging),
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn panel_battery_glyphs_fill_from_the_system_snapshot_for_every_theme() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+        for panel in [PanelTab::Controls, PanelTab::System] {
+            let mut full_width = 0.0;
+            for percent in [100u8, 0, 31, 87] {
+                let rt = render(NotchState {
+                    visibility: Visibility::Open,
+                    panel,
+                    theme,
+                    system: battery_system(percent, false),
+                    ..Default::default()
+                });
+                let fill = rt
+                    .elements()
+                    .into_iter()
+                    .find(|element| element.key.as_deref() == Some("battery-fill"));
+                if percent == 0 {
+                    assert!(
+                        fill.is_none(),
+                        "{theme:?} {panel:?} 0% draws an empty battery outline"
+                    );
+                } else {
+                    let fill = fill.unwrap_or_else(|| {
+                        panic!("{theme:?} {panel:?} {percent}% draws the battery fill")
+                    });
+                    if percent == 100 {
+                        full_width = fill.rect[2];
+                        assert!(full_width > 0.0, "{theme:?} {panel:?} full fill width");
+                    } else {
+                        let ratio = fill.rect[2] / full_width;
+                        let want = f32::from(percent) / 100.0;
+                        assert!(
+                            (ratio - want).abs() < 0.01,
+                            "{theme:?} {panel:?} {percent}% fill ratio {ratio} must be {want}"
+                        );
+                    }
+                }
+                assert!(
+                    rt.elements()
+                        .iter()
+                        .all(|element| element.key.as_deref() != Some("battery-charging")),
+                    "{theme:?} {panel:?} an idle battery draws no charging mark"
+                );
+            }
+
+            let rt = render(NotchState {
+                visibility: Visibility::Open,
+                panel,
+                theme,
+                system: battery_system(80, true),
+                ..Default::default()
+            });
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|element| element.key.as_deref() == Some("battery-charging")),
+                "{theme:?} {panel:?} a charging battery draws the charging mark"
+            );
+        }
+    }
+}
+
+/// Whether a native hit region matches an element rect (x, y, w, h).
+fn hit_region_matches(rt: &Runtime<NotchState>, rect: [f32; 4]) -> bool {
+    let want = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
+    rt.hit_regions().iter().any(|region| {
+        region
+            .iter()
+            .zip(want.iter())
+            .all(|(got, want)| (got - want).abs() < 1.0)
+    })
+}
+
+#[test]
+fn shelf_drop_hit_region_follows_the_files_section_across_themes() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            theme,
+            ..Default::default()
+        });
+        let drop = element(&rt, "shelf-drop");
+        let drop_rect = drop.rect;
+        assert!(
+            hit_region_matches(&rt, drop_rect),
+            "{theme:?} empty shelf drop zone {drop_rect:?} must publish a native hit region: {:?}",
+            rt.hit_regions()
+        );
+        assert!(
+            drop.fill.a >= 1.0 / 255.0,
+            "{theme:?} empty shelf drop zone alpha {} must be at least 1/255 so the layered window is hit-testable",
+            drop.fill.a
+        );
+
+        let mut with_file = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            theme,
+            ..Default::default()
+        };
+        with_file.shelf_files = vec![std::path::PathBuf::from("notes.txt")];
+        with_file.shelf_sizes = vec![5];
+        let rt = render(with_file);
+        let list = element(&rt, "shelf-drop-list");
+        let list_rect = list.rect;
+        assert!(
+            hit_region_matches(&rt, list_rect),
+            "{theme:?} shelf drop list {list_rect:?} must publish a native hit region: {:?}",
+            rt.hit_regions()
+        );
+        assert!(
+            list.fill.a >= 1.0 / 255.0,
+            "{theme:?} shelf drop list alpha {} must be at least 1/255 so the layered window is hit-testable",
+            list.fill.a
+        );
+
+        let mut clipboard = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            theme,
+            ..Default::default()
+        };
+        clipboard.shelf_section = crate::notch::ShelfSection::Clipboard;
+        let rt = render(clipboard);
+        assert!(
+            rt.find("shelf-drop").is_none() && rt.find("shelf-drop-list").is_none(),
+            "{theme:?} clipboard section mounts no shelf drop surface"
+        );
+        assert!(
+            !hit_region_matches(&rt, list_rect),
+            "{theme:?} clipboard section must release the shelf drop hit region"
+        );
+    }
+}
+
 #[test]
 fn ios_calls_tab_shows_the_mic_orb_and_honest_checks() {
     let rt = render(NotchState {

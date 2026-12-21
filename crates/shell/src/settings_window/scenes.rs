@@ -12,6 +12,7 @@ use openotch_ui::rune::TextEdit;
 use super::SettingsWindowState;
 use super::pages::Page;
 use super::state::{DriveListReply, PickFolderReply, SearchSettingsApplier};
+use crate::notch::CollapsedStyle;
 
 /// One named headless scene.
 pub type Scene = (&'static str, fn(&mut SettingsWindowState));
@@ -101,6 +102,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("settings-appearance", |state| {
         state.page = Page::Appearance;
+    }),
+    ("settings-appearance-minimal", |state| {
+        state.page = Page::Appearance;
+        state.collapsed_style = CollapsedStyle::MinimalLine;
     }),
     ("settings-motion", |state| {
         state.page = Page::Motion;

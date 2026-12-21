@@ -8,7 +8,7 @@ use openotch_ui::rune::{El, col, el, text};
 use openotch_ui::{components, tokens};
 
 use crate::config::CURRENT_SCHEMA;
-use crate::notch::{NotchMetrics, Shape, Surface, Visibility};
+use crate::notch::{CollapsedStyle, NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
 use super::rows::{
@@ -803,42 +803,52 @@ fn general(state: &SettingsWindowState) -> El {
         ))
 }
 
-/// Appearance: silhouette, theme, collapsed style, accent source, accent
-/// presets, custom accent hex and dynamic tint, then the live silhouette
-/// preview so the whole accent picker sits above the fold.
+/// Appearance: the compact live silhouette preview first under the page head,
+/// then silhouette, theme, collapsed style, accent source, accent presets,
+/// custom accent hex and dynamic tint. The preview is visible without
+/// scrolling; the rows below stay reachable by scrolling.
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
         .gap(tokens::SETTINGS_SECTION_GAP)
         .child(page_head(Page::Appearance))
-        .child(
-            col()
-                .w_full()
-                .gap(tokens::SETTINGS_LABEL_GAP)
-                .child(section(
-                    "Appearance",
-                    vec![
-                        shape_row(state),
-                        theme_row(state),
-                        collapsed_style_row(state),
-                        accent_source_row(state),
-                        secondary_color_row(state),
-                        accent_hex_row(state),
-                        dynamic_color_row(state),
-                    ],
-                ))
-                .child(preview_section(state)),
-        )
+        .child(preview_section(state))
+        .child(section(
+            "Appearance",
+            vec![
+                shape_row(state),
+                theme_row(state),
+                collapsed_style_row(state),
+                accent_source_row(state),
+                secondary_color_row(state),
+                accent_hex_row(state),
+                dynamic_color_row(state),
+            ],
+        ))
 }
 
-/// The live silhouette preview, a stage below the Appearance rows.
+/// The compact live silhouette preview, directly under the page head.
 ///
-/// It re-renders from `state.shape` whenever the page is rebuilt by a press, so
-/// there is no second state or per-frame loop. The iOS shell is always glass;
-/// only the Material shell keeps its saved body preset.
+/// It re-renders from `state.shape`, `state.collapsed_style` and the surface
+/// whenever the page is rebuilt by a press, so there is no second state or
+/// per-frame loop. The iOS shell is always glass; only the Material shell
+/// keeps its saved body preset.
 fn preview_section(state: &SettingsWindowState) -> El {
     let surface = state.effective_surface();
-    let caption = preview_caption(state.shape, surface);
+    let caption = preview_caption(state.shape, surface, state.collapsed_style);
+    let content = match state.collapsed_style {
+        CollapsedStyle::Bar => col()
+            .key("settings-preview-screen")
+            .w_frac(tokens::SETTINGS_PREVIEW_SCREEN_WIDTH_FRAC)
+            .h(tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT)
+            .radius(tokens::SETTINGS_PREVIEW_SCREEN_RADIUS)
+            .fill(tokens::SURFACE_RAISED)
+            .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+            .items_center()
+            .justify_start()
+            .child(preview_silhouette(state.shape, surface)),
+        CollapsedStyle::MinimalLine => preview_minimal_line(state.shape),
+    };
     col()
         .key("settings-preview-section")
         .w_full()
@@ -851,7 +861,7 @@ fn preview_section(state: &SettingsWindowState) -> El {
                 .child(
                     el().key("settings-preview")
                         .w_full()
-                        .py(tokens::SETTINGS_PREVIEW_PADDING_Y)
+                        .py(tokens::SETTINGS_LABEL_GAP)
                         .px(tokens::SETTINGS_CONTENT_PADDING)
                         .radius(tokens::CARD_RADIUS)
                         .fill(tokens::SURFACE_HOVER)
@@ -862,19 +872,7 @@ fn preview_section(state: &SettingsWindowState) -> El {
                         .instant_changes()
                         .role("image")
                         .label(caption)
-                        .child(
-                            // A dim screen behind the bar makes the silhouette read as
-                            // the top edge of a display instead of a floating swatch.
-                            col().key("settings-preview-screen")
-                                .w_frac(tokens::SETTINGS_PREVIEW_SCREEN_WIDTH_FRAC)
-                                .h(tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT)
-                                .radius(tokens::SETTINGS_PREVIEW_SCREEN_RADIUS)
-                                .fill(tokens::SURFACE_RAISED)
-                                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-                                .items_center()
-                                .justify_start()
-                                .child(preview_silhouette(state.shape, surface)),
-                        ),
+                        .child(content),
                 )
                 .child(
                     text(caption)
@@ -882,6 +880,29 @@ fn preview_section(state: &SettingsWindowState) -> El {
                         .font(tokens::CAPTION_TEXT)
                         .color(tokens::TEXT_SECONDARY),
                 ),
+        )
+}
+
+/// The live MinimalLine silhouette: a transparent top-edge strip carrying the
+/// same thin centred line the notch draws when collapsed, at the same top gap.
+fn preview_minimal_line(shape: Shape) -> El {
+    let metrics =
+        crate::notch::metrics_for_style(CollapsedStyle::MinimalLine, shape, Visibility::Collapsed);
+    col()
+        .key("settings-preview-top-edge")
+        .w_frac(tokens::SETTINGS_PREVIEW_SCREEN_WIDTH_FRAC)
+        .h(tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT)
+        .items_center()
+        .justify_start()
+        .pt(metrics.top_gap)
+        .child(
+            el().key("preview-minimal-line")
+                .size(
+                    tokens::HAZE_ISLAND_INDICATOR_WIDTH,
+                    tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
+                )
+                .radius(tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0)
+                .fill(tokens::TEXT_SECONDARY),
         )
 }
 
@@ -948,15 +969,33 @@ fn preview_edge(shape: Shape, metrics: NotchMetrics) -> El {
     }
 }
 
-/// The caption and accessible name for the current shape/surface pair.
-fn preview_caption(shape: Shape, surface: Surface) -> &'static str {
-    match (shape, surface) {
-        (Shape::Notch, Surface::Black) => "Notch · Black",
-        (Shape::Notch, Surface::Graphite) => "Notch · Graphite",
-        (Shape::Notch, Surface::Glass) => "Notch · Glass",
-        (Shape::Island, Surface::Black) => "Island · Black",
-        (Shape::Island, Surface::Graphite) => "Island · Graphite",
-        (Shape::Island, Surface::Glass) => "Island · Glass",
+/// The caption and accessible name for the current shape, surface and style.
+fn preview_caption(shape: Shape, surface: Surface, style: CollapsedStyle) -> &'static str {
+    match (style, shape, surface) {
+        (CollapsedStyle::Bar, Shape::Notch, Surface::Black) => "Notch · Black",
+        (CollapsedStyle::Bar, Shape::Notch, Surface::Graphite) => "Notch · Graphite",
+        (CollapsedStyle::Bar, Shape::Notch, Surface::Glass) => "Notch · Glass",
+        (CollapsedStyle::Bar, Shape::Island, Surface::Black) => "Island · Black",
+        (CollapsedStyle::Bar, Shape::Island, Surface::Graphite) => "Island · Graphite",
+        (CollapsedStyle::Bar, Shape::Island, Surface::Glass) => "Island · Glass",
+        (CollapsedStyle::MinimalLine, Shape::Notch, Surface::Black) => {
+            "Minimal line · Notch · Black"
+        }
+        (CollapsedStyle::MinimalLine, Shape::Notch, Surface::Graphite) => {
+            "Minimal line · Notch · Graphite"
+        }
+        (CollapsedStyle::MinimalLine, Shape::Notch, Surface::Glass) => {
+            "Minimal line · Notch · Glass"
+        }
+        (CollapsedStyle::MinimalLine, Shape::Island, Surface::Black) => {
+            "Minimal line · Island · Black"
+        }
+        (CollapsedStyle::MinimalLine, Shape::Island, Surface::Graphite) => {
+            "Minimal line · Island · Graphite"
+        }
+        (CollapsedStyle::MinimalLine, Shape::Island, Surface::Glass) => {
+            "Minimal line · Island · Glass"
+        }
     }
 }
 

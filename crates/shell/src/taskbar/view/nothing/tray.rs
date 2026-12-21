@@ -8,9 +8,9 @@
 //! show-desktop sliver keeps the native Windows chord.
 
 use openotch_platform::notifications::NotificationAccess;
-use openotch_ui::rune::{Color, El, Icon, Tx, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Tx, col, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
-use openotch_ui::{icons_nothing, tokens};
+use openotch_ui::{components, icons_nothing, tokens};
 
 use crate::taskbar::BarState;
 use crate::taskbar::flyout::FlyoutKind;
@@ -23,7 +23,7 @@ use super::{Anchors, nothing_date, panel_anchor};
 /// The Nothing capsule's live tray row.
 pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> El {
     let tray = &state.tray;
-    let wifi_color = if tray.radios.wifi == Some(true) {
+    let wifi_color = if tray.wifi_is_on() {
         bar.text
     } else {
         bar.text_secondary
@@ -35,13 +35,30 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
     } else {
         (&icons_nothing::VOLUME_DOWN, bar.text)
     };
-    let (battery_glyph, battery_color) = match tray.system.snapshot.battery_percent {
-        Some(_) if tray.system.snapshot.charging == Some(true) => {
-            (&icons_nothing::BATTERY_CHARGING, bar.battery_live)
-        }
-        Some(_) => (&icons_nothing::BATTERY, bar.battery_live),
-        None => (&icons_nothing::BATTERY, bar.text_secondary),
+    let snapshot = &tray.system.snapshot;
+    let battery_percent = snapshot.battery_percent;
+    let battery_charging = snapshot.charging == Some(true);
+    let battery_color = if battery_percent.is_some() {
+        bar.battery_live
+    } else {
+        bar.text_secondary
     };
+    // While charging the fill steps back to the raised chip so the white
+    // charging bolt stays legible; the outline stays the live white ink.
+    let battery_fill = if battery_charging {
+        bar.chip
+    } else {
+        battery_color
+    };
+    let battery_glyph = components::battery_icon(
+        battery_percent,
+        battery_charging,
+        bar.tray_glyph,
+        bar.tray_glyph,
+        battery_color,
+        battery_fill,
+        bar.battery_live,
+    );
     let notification_color = if tray.notifications.access == NotificationAccess::Allowed {
         bar.text
     } else {
@@ -63,8 +80,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             bar,
             "bar-hidden-icons",
             String::from("Show hidden icons"),
-            &icons_nothing::CHEVRON_DOWN,
-            bar.text_secondary,
+            icon(&icons_nothing::CHEVRON_DOWN, bar.tray_glyph).color(bar.text_secondary),
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
                 open_panel(s, FlyoutKind::TrayOverflow, chevron_anchor);
@@ -74,8 +90,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             bar,
             "bar-wifi",
             tray.wifi_label(),
-            &icons_nothing::WIFI,
-            wifi_color,
+            icon(&icons_nothing::WIFI, bar.tray_glyph).color(wifi_color),
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
                 open_panel(s, FlyoutKind::QuickSettings, wifi_anchor);
@@ -85,8 +100,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             bar,
             "bar-volume",
             tray.audio_label(),
-            volume_glyph,
-            volume_color,
+            icon(volume_glyph, bar.tray_glyph).color(volume_color),
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
                 open_panel(s, FlyoutKind::QuickSettings, volume_anchor);
@@ -97,7 +111,6 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             "bar-battery",
             tray.battery_label(),
             battery_glyph,
-            battery_color,
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
                 open_panel(s, FlyoutKind::QuickSettings, battery_anchor);
@@ -107,8 +120,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             bar,
             "bar-notifications",
             tray.notifications_label(),
-            &icons_nothing::BELL,
-            notification_color,
+            icon(&icons_nothing::BELL, bar.tray_glyph).color(notification_color),
             dot,
             move |s: &mut BarState, tx: &mut Tx| {
                 open_panel(s, FlyoutKind::Notifications, bell_anchor);
@@ -124,16 +136,11 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
 }
 
 /// One tray indicator with its measured Nothing look and panel action.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a tray slot reads its key, label, glyph, ink, badge and action together"
-)]
 fn tray_slot<F>(
     bar: &BarTokens,
     key: &'static str,
     label: String,
-    glyph: &'static Icon,
-    color: Color,
+    glyph: El,
     dot: Option<Color>,
     on_press: F,
 ) -> El
@@ -160,7 +167,7 @@ where
     }
     target = target
         .on_press_tx(move |s: &mut BarState, tx: &mut Tx| on_press(s, tx))
-        .child(icon(glyph, bar.tray_glyph).color(color));
+        .child(glyph);
     if let Some(dot) = dot {
         let (dot_x, dot_y) = bar.unread_dot_offset();
         let mut dot_el = el()

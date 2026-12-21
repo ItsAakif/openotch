@@ -13,7 +13,7 @@ use openotch_ui::rune::{
     Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
 };
 use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme};
-use openotch_ui::{icons, icons_ios, icons_material, icons_nothing, tokens};
+use openotch_ui::{components, icons, icons_ios, icons_material, icons_nothing, tokens};
 
 use super::flyout::{FlyoutEvent, FlyoutState, step};
 use super::geometry::{
@@ -140,7 +140,10 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // native input region of their own. Other themes keep the whole body target
     // because their targets are individually hit.
     if state.theme != Theme::Ios && state.theme != Theme::Nthing {
-        body = body.hit();
+        // The legacy band is hit as one target, including the transparent gaps
+        // between its opaque pills; the 1/255 fill keeps those pixels
+        // hit-testable under the CPU layered overlay.
+        body = body.fill(tokens::HIT_TARGET_FILL).hit();
     }
     if let Some(notice) = &state.notice {
         body = body.help(notice.clone());
@@ -175,6 +178,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
                 .w_full()
                 .h(tokens::BAR_PADDING)
                 .key("bar-edge")
+                .fill(tokens::HIT_TARGET_FILL)
                 .hit()
                 .role("button")
                 .label_static("Show taskbar")
@@ -482,8 +486,6 @@ pub(super) struct BarGlyphs {
     pub volume_up: &'static Icon,
     pub volume_down: &'static Icon,
     pub mute: &'static Icon,
-    pub battery: &'static Icon,
-    pub battery_charging: &'static Icon,
     pub bell: &'static Icon,
 }
 
@@ -498,8 +500,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             volume_up: &icons_ios::VOLUME_UP_ICON,
             volume_down: &icons_ios::VOLUME_DOWN_ICON,
             mute: &icons_ios::MUTE_ICON,
-            battery: &icons_ios::BATTERY_ICON,
-            battery_charging: &icons_ios::BATTERY_CHARGING_ICON,
             bell: &icons_ios::BELL_ICON,
         },
         // Haze draws the islands instead of a legacy body; grouping it with
@@ -512,8 +512,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             volume_up: &icons_material::VOLUME_UP,
             volume_down: &icons_material::VOLUME_DOWN,
             mute: &icons_material::MUTE,
-            battery: &icons_material::BATTERY,
-            battery_charging: &icons_material::BATTERY_CHARGING,
             bell: &icons_material::BELL,
         },
         Theme::Nthing => BarGlyphs {
@@ -524,8 +522,6 @@ pub(super) fn glyphs(theme: Theme) -> BarGlyphs {
             volume_up: &icons_nothing::VOLUME_UP,
             volume_down: &icons_nothing::VOLUME_DOWN,
             mute: &icons_nothing::MUTE,
-            battery: &icons_nothing::BATTERY,
-            battery_charging: &icons_nothing::BATTERY_CHARGING,
             bell: &icons_nothing::BELL,
         },
     }
@@ -544,6 +540,28 @@ pub(super) fn search_entry_labels(state: &BarState) -> (String, String) {
         SearchEngine::Windows => format!("Search Windows: {label}"),
     };
     (label, accessible)
+}
+
+/// Route a press anywhere on a search field's editable input to the engine.
+///
+/// The nested text input consumes pointer presses for caret placement, so its
+/// own press handler never reaches the field row that launches search. This
+/// passive observer runs before the input's editing action: pressing the
+/// magnifier or padding still triggers the row press, and pressing the input
+/// body launches the configured engine with the typed seed instead of only
+/// focusing the field.
+pub(super) fn search_field_press_launch(field: El) -> El {
+    field.on_any_press(|s: &mut BarState, button, press, _tx| {
+        if button == openotch_ui::rune::PointerButton::Primary
+            && press.x >= 0.0
+            && press.y >= 0.0
+            && press.x <= press.w
+            && press.y <= press.h
+        {
+            let seed = s.search_text.clone();
+            s.open_search_entry(Some(seed));
+        }
+    })
 }
 
 /// A short, honest window state for the accessible label.
@@ -881,7 +899,7 @@ fn search_field_target(
 pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El {
     let glyph = glyphs(state.theme);
     let tray = &state.tray;
-    let wifi_color = if tray.radios.wifi == Some(true) {
+    let wifi_color = if tray.wifi_is_on() {
         bar.text
     } else {
         bar.text_secondary
@@ -893,13 +911,27 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
     } else {
         (glyph.volume_down, bar.text)
     };
-    let (battery_glyph, battery_color) = match tray.system.snapshot.battery_percent {
-        Some(_) if tray.system.snapshot.charging == Some(true) => {
-            (glyph.battery_charging, bar.battery_live)
-        }
-        Some(_) => (glyph.battery, bar.battery_live),
-        None => (glyph.battery, bar.text_secondary),
+    let snapshot = &tray.system.snapshot;
+    let battery_percent = snapshot.battery_percent;
+    let battery_charging = snapshot.charging == Some(true);
+    let battery_color = if battery_percent.is_some() {
+        bar.battery_live
+    } else {
+        bar.text_secondary
     };
+    let battery_glyph = components::battery_icon(
+        battery_percent,
+        battery_charging,
+        bar.tray_glyph,
+        bar.tray_glyph,
+        battery_color,
+        if battery_charging {
+            bar.battery_live
+        } else {
+            battery_color
+        },
+        tokens::TEXT_PRIMARY,
+    );
     let notification_color = if tray.notifications.access
         == openotch_platform::notifications::NotificationAccess::Allowed
     {
@@ -923,11 +955,10 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
             bar,
             surface,
             TrayItem {
-                glyph: glyph.wifi,
+                glyph: icon(glyph.wifi, bar.tray_glyph).color(wifi_color),
                 label: tray.wifi_label(),
                 action: ShellAction::QuickSettings,
                 key: "bar-wifi",
-                color: wifi_color,
                 dot: None,
             },
         ))
@@ -935,11 +966,10 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
             bar,
             surface,
             TrayItem {
-                glyph: volume_glyph,
+                glyph: icon(volume_glyph, bar.tray_glyph).color(volume_color),
                 label: tray.audio_label(),
                 action: ShellAction::QuickSettings,
                 key: "bar-volume",
-                color: volume_color,
                 dot: None,
             },
         ))
@@ -951,7 +981,6 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
                 label: tray.battery_label(),
                 action: ShellAction::QuickSettings,
                 key: "bar-battery",
-                color: battery_color,
                 dot: None,
             },
         ))
@@ -959,11 +988,10 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
             bar,
             surface,
             TrayItem {
-                glyph: glyph.bell,
+                glyph: icon(glyph.bell, bar.tray_glyph).color(notification_color),
                 label: tray.notifications_label(),
                 action: ShellAction::NotificationCenter,
                 key: "bar-notifications",
-                color: notification_color,
                 dot,
             },
         ));
@@ -980,28 +1008,34 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
         .child(show_desktop_sliver(bar))
 }
 
-/// One tray affordance's glyph, label, action and tone.
+/// One tray affordance's painted glyph, label, action and badge.
 pub(super) struct TrayItem {
-    pub glyph: &'static Icon,
+    pub glyph: El,
     pub label: String,
     pub action: ShellAction,
     pub key: &'static str,
-    pub color: Color,
     pub dot: Option<Color>,
 }
 
 /// One tray indicator that opens the real Windows surface it names.
 pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El {
+    let TrayItem {
+        glyph,
+        label,
+        action,
+        key,
+        dot,
+    } = item;
     let mut target = el()
         .size(bar.tray_target, bar.tray_height)
-        .key(item.key)
+        .key(key)
         .radius(bar.tile_radius)
         .fill(surface)
         .center()
         .hit()
         .role("button")
-        .label(item.label.clone())
-        .help(item.label)
+        .label(label.clone())
+        .help(label)
         .focusable(true)
         .hover(bar.hover)
         .hover_motion(bar.hover_motion, bar.hover_motion)
@@ -1011,9 +1045,9 @@ pub(super) fn tray_target(bar: &BarTokens, surface: Color, item: TrayItem) -> El
         target = target.press(bar.press);
     }
     target = target
-        .on_press(move |s: &mut BarState| request_shell(s, item.action.clone()))
-        .child(icon(item.glyph, bar.tray_glyph).color(item.color));
-    if let Some(dot) = item.dot {
+        .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
+        .child(glyph);
+    if let Some(dot) = dot {
         let (dot_x, dot_y) = bar.unread_dot_offset();
         let mut dot_el = el()
             .size(bar.unread_size, bar.unread_size)
@@ -1277,10 +1311,13 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
             target = target.fill(bar.chip).press(bar.press);
             // Nothing's hover wash is a persistent opacity layer tweened on
             // the theme's fade curve: no mount pop, no spring retarget and no
-            // exit jump when the pointer moves between plates.
+            // exit jump when the pointer moves between plates. It is absolute
+            // so it covers the plate's exact box without taking flow space
+            // from the centred icon: icon centre stays on plate centre.
             let hovered = state.hovered == Some(index);
             target = target.child(
-                el().size(width, height)
+                el().absolute(0.0, 0.0)
+                    .size(width, height)
                     .radius(bar.tile_radius)
                     .fill(bar.hover)
                     .opacity(if hovered { 1.0 } else { 0.0 })
@@ -1300,7 +1337,12 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
         }
         _ => {}
     }
-    target = target.child(program_icon(state, entry, bar));
+    let icon = if state.theme == Theme::Nthing {
+        program_icon(state, entry, bar).key(format!("bar-icon-{index}"))
+    } else {
+        program_icon(state, entry, bar)
+    };
+    target = target.child(icon);
     match state.theme {
         Theme::Ios => {
             if entry.running || entry.foreground {

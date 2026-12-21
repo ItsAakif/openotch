@@ -566,31 +566,40 @@ fn media_toggle(state: &NotchState) -> El {
 
 /// The System tab: three 1 x 2 readouts and a live tile.
 fn system(state: &NotchState) -> El {
-    let mut row = row().w_full().h_full().gap(tokens::HAZE_GAP);
-    for (key, label, value, glyph, tint) in [
+    let palette = state.palette();
+    let snapshot = &state.system.snapshot;
+    let battery = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::HAZE_TILE_GLYPH,
+        tokens::HAZE_TILE_GLYPH,
+        tokens::ACCENT_GREEN,
+        tokens::ACCENT_GREEN,
+        palette.outline,
+    );
+    let readouts = [
         (
             "system-cpu",
             "CPU",
             state.system.cpu_label(),
-            &icons_haze::CPU,
-            tokens::ACCENT_BLUE,
+            icon(&icons_haze::CPU, tokens::HAZE_TILE_GLYPH).color(tokens::ACCENT_BLUE),
         ),
         (
             "system-memory",
             "Memory",
             state.system.memory_label(),
-            &icons_haze::MEMORY,
-            tokens::ACCENT_PURPLE,
+            icon(&icons_haze::MEMORY, tokens::HAZE_TILE_GLYPH).color(tokens::ACCENT_PURPLE),
         ),
         (
             "system-battery",
             "Battery",
             state.system.battery_label(),
-            &icons_haze::BATTERY,
-            tokens::ACCENT_GREEN,
+            battery,
         ),
-    ] {
-        row = row.child(readout_tile(state, key, label, value, glyph, tint));
+    ];
+    let mut row = row().w_full().h_full().gap(tokens::HAZE_GAP);
+    for (key, label, value, glyph) in readouts {
+        row = row.child(readout_tile(state, key, label, value, glyph));
     }
     row.child(live_tile(state))
 }
@@ -601,8 +610,7 @@ fn readout_tile(
     key: &'static str,
     label: &'static str,
     value: String,
-    glyph: &'static Icon,
-    tint: Color,
+    glyph: El,
 ) -> El {
     let palette = state.palette();
     bento(state, key, 1, 2)
@@ -616,7 +624,7 @@ fn readout_tile(
                     row()
                         .gap(tokens::TAB_DOT_GAP)
                         .items_center()
-                        .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(tint))
+                        .child(glyph)
                         .child(
                             text(label)
                                 .font(tokens::HAZE_CAPTION_TEXT)

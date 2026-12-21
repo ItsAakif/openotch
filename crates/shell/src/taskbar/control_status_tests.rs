@@ -347,3 +347,102 @@ fn status_strip_visibility_and_height_follow_the_tokens() {
     let rt = open_stacked(islands(), panel);
     assert!(rt.find("control-status-strip").is_none());
 }
+
+#[test]
+fn control_status_battery_glyph_fills_by_percent_and_marks_charging() {
+    use openotch_ui::rune::{ElementInfo, Runtime};
+
+    fn inside(elements: &[ElementInfo], root: usize, mut index: usize) -> bool {
+        for _ in 0..elements.len() {
+            if index == root {
+                return true;
+            }
+            match elements[index].parent {
+                Some(parent) if parent != index && parent < elements.len() => index = parent,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    fn part(rt: &Runtime<super::BarState>, key: &str) -> Option<ElementInfo> {
+        let elements = rt.elements();
+        let root = elements
+            .iter()
+            .position(|element| element.key.as_deref() == Some("control-status-battery"))
+            .expect("battery readout");
+        elements
+            .iter()
+            .enumerate()
+            .find(|(index, element)| {
+                element.key.as_deref() == Some(key) && inside(&elements, root, *index)
+            })
+            .map(|(_, element)| element.clone())
+    }
+
+    fn render(percent: Option<u8>, charging: Option<bool>) -> Runtime<super::BarState> {
+        let mut state = themed(Theme::Material, tokens::MATERIAL_SECONDARY);
+        state.tray.system.snapshot.battery_percent = percent;
+        state.tray.system.snapshot.charging = charging;
+        open_control(state)
+    }
+
+    let mut widths = Vec::new();
+    for percent in [None, Some(0), Some(31), Some(87), Some(100)] {
+        let rt = render(percent, Some(false));
+        let body = part(&rt, "battery-body").expect("outline");
+        assert!(part(&rt, "battery-nub").is_some(), "terminal nub");
+        let fill = part(&rt, "battery-fill");
+        if percent.is_none() || percent == Some(0) {
+            assert!(
+                fill.is_none(),
+                "percent {percent:?} draws the empty outline with no fill child"
+            );
+        } else {
+            let fill = fill.unwrap_or_else(|| panic!("percent {percent:?} draws a fill child"));
+            assert!(fill.rect[2] > 0.0 && fill.rect[2] < body.rect[2]);
+            assert!(fill.rect[3] < body.rect[3], "fill stays inside the outline");
+            widths.push((percent, fill.rect[2]));
+        }
+        assert!(
+            part(&rt, "battery-charging").is_none(),
+            "percent {percent:?}: idle battery draws no bolt"
+        );
+    }
+    let width = |wanted: u8| {
+        widths
+            .iter()
+            .find(|(percent, _)| *percent == Some(wanted))
+            .map(|(_, width)| *width)
+            .expect("percent width")
+    };
+    let full = width(100);
+    assert!(width(31) < width(87) && width(87) < full);
+    assert!(
+        (width(31) / full - 0.31).abs() < 0.01,
+        "31% fill is 31% of the inner lane: {} of {full}",
+        width(31)
+    );
+    assert!(
+        (width(87) / full - 0.87).abs() < 0.01,
+        "87% fill is 87% of the inner lane: {} of {full}",
+        width(87)
+    );
+
+    let rt = render(Some(87), Some(true));
+    let fill = part(&rt, "battery-fill").expect("charging fill");
+    assert_eq!(
+        fill.fill,
+        rt.state.tokens().panel().quick.status_strip_active_ink,
+        "charging fill uses the active ink"
+    );
+    let bolt = part(&rt, "battery-charging").expect("charging bolt");
+    assert_eq!(
+        bolt.text_color,
+        Some(rt.state.tokens().bar().on_accent),
+        "the bolt carries the contrast ink"
+    );
+    let rt = render(None, None);
+    assert!(part(&rt, "battery-body").is_some());
+    assert!(part(&rt, "battery-fill").is_none());
+}

@@ -1,6 +1,6 @@
 //! The System tab: CPU, memory and battery tiles plus the live footer.
 
-use openotch_ui::rune::{Color, El, col, el, icon, row, text};
+use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
 use openotch_ui::{components, icons, icons_material, tokens};
 
 use super::themed_glyph;
@@ -9,8 +9,52 @@ use crate::notch::NotchState;
 
 use super::footer_tray;
 
+/// The panel-sized glyph for a System tile: 18 pt in Material, 16 pt on iOS.
+fn system_glyph(state: &NotchState, glyph: &'static Icon, tint: Color) -> El {
+    let size = if state.palette().no_border {
+        tokens::MATERIAL_TILE_GLYPH
+    } else {
+        tokens::ICON_CHIP_GLYPH
+    };
+    icon(glyph, size).color(tint)
+}
+
+/// The icon plate behind a System tile glyph: Material's 32 pt tonal chip, or
+/// iOS's 28 pt tinted chip.
+fn system_chip(state: &NotchState, tint: Color, glyph: El) -> El {
+    let (size, radius) = if state.palette().no_border {
+        (
+            tokens::MATERIAL_ICON_CHIP_SIZE,
+            tokens::MATERIAL_ICON_CHIP_RADIUS,
+        )
+    } else {
+        (tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_RADIUS)
+    };
+    el().size(size, size)
+        .radius(radius)
+        .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+        .center()
+        .child(glyph)
+}
+
 /// The System tab: three washed tiles.
 pub(super) fn panel(state: &NotchState) -> El {
+    let palette = state.palette();
+    let snapshot = &state.system.snapshot;
+    let battery_size = if palette.no_border {
+        tokens::MATERIAL_TILE_GLYPH
+    } else {
+        tokens::ICON_CHIP_GLYPH
+    };
+    let battery = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        battery_size,
+        battery_size,
+        tokens::ACCENT_GREEN,
+        tokens::ACCENT_GREEN,
+        palette.outline,
+    );
     row()
         .w_full()
         .grow(1.0)
@@ -21,7 +65,11 @@ pub(super) fn panel(state: &NotchState) -> El {
             "system-cpu",
             "CPU",
             state.system.cpu_label(),
-            themed_glyph(state, &icons_material::ACTIVITY, &icons::CPU),
+            system_glyph(
+                state,
+                themed_glyph(state, &icons_material::ACTIVITY, &icons::CPU),
+                tokens::ACCENT_BLUE,
+            ),
             tokens::ACCENT_BLUE,
         ))
         .child(system_tile(
@@ -29,7 +77,11 @@ pub(super) fn panel(state: &NotchState) -> El {
             "system-memory",
             "Memory",
             state.system.memory_label(),
-            themed_glyph(state, &icons_material::SLIDERS, &icons::MEMORY),
+            system_glyph(
+                state,
+                themed_glyph(state, &icons_material::SLIDERS, &icons::MEMORY),
+                tokens::ACCENT_PURPLE,
+            ),
             tokens::ACCENT_PURPLE,
         ))
         .child(system_tile(
@@ -37,7 +89,7 @@ pub(super) fn panel(state: &NotchState) -> El {
             "system-battery",
             "Battery",
             state.system.battery_label(),
-            themed_glyph(state, &icons_material::BATTERY, &icons::BATTERY),
+            battery,
             tokens::ACCENT_GREEN,
         ))
 }
@@ -48,7 +100,7 @@ fn system_tile(
     key: &'static str,
     label: &'static str,
     value: String,
-    glyph: &'static openotch_ui::rune::Icon,
+    glyph: El,
     tint: Color,
 ) -> El {
     let palette = state.palette();
@@ -74,18 +126,7 @@ fn system_tile(
                     row()
                         .gap(tokens::CHIP_LABEL_GAP)
                         .items_center()
-                        .child(if palette.no_border {
-                            el().size(
-                                tokens::MATERIAL_ICON_CHIP_SIZE,
-                                tokens::MATERIAL_ICON_CHIP_SIZE,
-                            )
-                            .radius(tokens::MATERIAL_ICON_CHIP_RADIUS)
-                            .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
-                            .center()
-                            .child(icon(glyph, tokens::MATERIAL_TILE_GLYPH).color(tint))
-                        } else {
-                            components::icon_chip(glyph, tint)
-                        })
+                        .child(system_chip(state, tint, glyph))
                         .child(
                             text(label)
                                 .font(tokens::CAPTION_TEXT)

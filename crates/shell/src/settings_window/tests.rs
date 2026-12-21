@@ -14,17 +14,27 @@ use crate::clipboard::ClipboardCount;
 use crate::config::{
     AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Settings, Theme,
 };
-use crate::notch::{DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
+use crate::notch::{CollapsedStyle, DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
 /// One recorded live accent call: source, custom bytes, dynamic flag, Windows
 /// bytes and the resolved bar theme.
 type AccentCall = (AccentSource, [u8; 3], bool, [u8; 3], Theme);
 
-/// The two iOS shapes and their visible preview captions. iOS always renders
-/// glass, so the caption never names Black or Graphite.
-const PREVIEW_COMBOS: [(Shape, &str); 2] = [
-    (Shape::Notch, "Notch · Glass"),
-    (Shape::Island, "Island · Glass"),
+/// Both iOS shapes, both collapsed styles and their visible preview captions.
+/// iOS always renders glass, so the caption never names Black or Graphite.
+const PREVIEW_COMBOS: [(Shape, CollapsedStyle, &str); 4] = [
+    (Shape::Notch, CollapsedStyle::Bar, "Notch · Glass"),
+    (Shape::Island, CollapsedStyle::Bar, "Island · Glass"),
+    (
+        Shape::Notch,
+        CollapsedStyle::MinimalLine,
+        "Minimal line · Notch · Glass",
+    ),
+    (
+        Shape::Island,
+        CollapsedStyle::MinimalLine,
+        "Minimal line · Island · Glass",
+    ),
 ];
 
 /// A stand-in secondary target; only equality and routing are asserted here.
@@ -359,6 +369,10 @@ fn accent_source_press_persists_and_follows_the_shell() {
         ..SettingsWindowState::default()
     });
 
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("accent-custom");
+    });
+    rt.frame(1.0);
     let (x, y) = rt.find("accent-custom").expect("custom accent choice");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -418,12 +432,16 @@ fn secondary_swatch_pick_persists_the_colour_and_selects_custom() {
         ..SettingsWindowState::default()
     });
 
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("secondary-3");
+    });
+    rt.frame(1.0);
     let content = element(&rt, "settings-content");
     let swatch = element(&rt, "secondary-3");
     assert!(
         swatch.rect[1] >= content.rect[1]
             && swatch.rect[1] + swatch.rect[3] <= content.rect[1] + content.rect[3],
-        "the accent presets are visible without scrolling: {:?} in {:?}",
+        "the accent presets are reachable by scrolling: {:?} in {:?}",
         swatch.rect,
         content.rect
     );
@@ -454,29 +472,15 @@ fn secondary_swatch_pick_persists_the_colour_and_selects_custom() {
 }
 
 #[test]
-fn appearance_preview_exists_for_every_shape() {
-    for (shape, caption) in PREVIEW_COMBOS {
+fn appearance_preview_exists_for_every_shape_and_style() {
+    for (shape, style, caption) in PREVIEW_COMBOS {
         let rt = render(SettingsWindowState {
             page: Page::Appearance,
             shape,
+            collapsed_style: style,
             ..SettingsWindowState::default()
         });
         let preview = element(&rt, "settings-preview");
-        let silhouette = element(&rt, "preview-notch");
-        let metrics = crate::notch::metrics(shape, Visibility::Collapsed);
-
-        assert!(
-            (silhouette.rect[2] - metrics.width).abs() < 0.5,
-            "{caption}: preview width {} vs {}",
-            silhouette.rect[2],
-            metrics.width
-        );
-        assert!(
-            (silhouette.rect[3] - metrics.height).abs() < 0.5,
-            "{caption}: preview height {} vs {}",
-            silhouette.rect[3],
-            metrics.height
-        );
         assert_eq!(
             preview.fill,
             tokens::SURFACE_HOVER,
@@ -491,24 +495,110 @@ fn appearance_preview_exists_for_every_shape() {
             !element(&rt, "preview-caption").text_cut,
             "{caption}: caption is cut"
         );
-        assert!(
-            !element(&rt, "preview-clock").text_cut,
-            "{caption}: clock is cut"
-        );
-        assert!(
-            silhouette.rect[0] >= preview.rect[0] - 0.5
-                && silhouette.rect[1] >= preview.rect[1] - 0.5
-                && silhouette.rect[0] + silhouette.rect[2]
-                    <= preview.rect[0] + preview.rect[2] + 0.5
-                && silhouette.rect[1] + silhouette.rect[3]
-                    <= preview.rect[1] + preview.rect[3] + 0.5,
-            "{caption}: the silhouette sits inside the stage: {silhouette:?} vs {preview:?}"
-        );
+        match style {
+            CollapsedStyle::Bar => {
+                let silhouette = element(&rt, "preview-notch");
+                let metrics = crate::notch::metrics(shape, Visibility::Collapsed);
+                assert!(
+                    (silhouette.rect[2] - metrics.width).abs() < 0.5,
+                    "{caption}: preview width {} vs {}",
+                    silhouette.rect[2],
+                    metrics.width
+                );
+                assert!(
+                    (silhouette.rect[3] - metrics.height).abs() < 0.5,
+                    "{caption}: preview height {} vs {}",
+                    silhouette.rect[3],
+                    metrics.height
+                );
+                assert!(
+                    !element(&rt, "preview-clock").text_cut,
+                    "{caption}: clock is cut"
+                );
+                assert!(
+                    silhouette.rect[0] >= preview.rect[0] - 0.5
+                        && silhouette.rect[1] >= preview.rect[1] - 0.5
+                        && silhouette.rect[0] + silhouette.rect[2]
+                            <= preview.rect[0] + preview.rect[2] + 0.5
+                        && silhouette.rect[1] + silhouette.rect[3]
+                            <= preview.rect[1] + preview.rect[3] + 0.5,
+                    "{caption}: the silhouette sits inside the stage: {silhouette:?} vs {preview:?}"
+                );
+                assert!(
+                    rt.find("preview-minimal-line").is_none(),
+                    "{caption}: the bar never draws the minimal line"
+                );
+            }
+            CollapsedStyle::MinimalLine => {
+                assert!(
+                    rt.find("preview-notch").is_none(),
+                    "{caption}: no rounded silhouette in minimal-line mode"
+                );
+                assert!(
+                    rt.find("preview-clock").is_none(),
+                    "{caption}: no clock in minimal-line mode"
+                );
+                assert!(
+                    rt.find("settings-preview-screen").is_none(),
+                    "{caption}: no screen background behind the minimal line"
+                );
+                let line = element(&rt, "preview-minimal-line");
+                let edge = element(&rt, "settings-preview-top-edge");
+                let metrics = crate::notch::metrics_for_style(
+                    CollapsedStyle::MinimalLine,
+                    shape,
+                    Visibility::Collapsed,
+                );
+                assert_eq!(
+                    line.rect[2],
+                    tokens::HAZE_ISLAND_INDICATOR_WIDTH,
+                    "{caption}: minimal line width"
+                );
+                assert_eq!(
+                    line.rect[3],
+                    tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
+                    "{caption}: minimal line height"
+                );
+                assert!(
+                    (line.radius - tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0).abs() < 0.01,
+                    "{caption}: minimal line radius {}",
+                    line.radius
+                );
+                assert_eq!(
+                    line.fill,
+                    tokens::TEXT_SECONDARY,
+                    "{caption}: minimal line colour"
+                );
+                assert_eq!(
+                    line.border_color, None,
+                    "{caption}: the minimal line has no rim"
+                );
+                let line_cx = line.rect[0] + line.rect[2] * 0.5;
+                let preview_cx = preview.rect[0] + preview.rect[2] * 0.5;
+                assert!(
+                    (line_cx - preview_cx).abs() <= 0.75,
+                    "{caption}: the minimal line is centred: {line_cx} vs {preview_cx}"
+                );
+                assert!(
+                    (line.rect[1] - (edge.rect[1] + metrics.top_gap)).abs() < 0.5,
+                    "{caption}: minimal line top gap {} vs {}",
+                    line.rect[1] - edge.rect[1],
+                    metrics.top_gap
+                );
+                assert!(
+                    line.rect[0] >= preview.rect[0] - 0.5
+                        && line.rect[1] >= preview.rect[1] - 0.5
+                        && line.rect[0] + line.rect[2] <= preview.rect[0] + preview.rect[2] + 0.5
+                        && line.rect[1] + line.rect[3] <= preview.rect[1] + preview.rect[3] + 0.5,
+                    "{caption}: the minimal line sits inside the stage: {line:?} vs {preview:?}"
+                );
+            }
+        }
     }
 }
 
 #[test]
-fn appearance_preview_follows_shape_presses_and_stays_glass() {
+fn appearance_preview_follows_shape_and_style_presses_and_stays_glass() {
     let mut rt = render(SettingsWindowState {
         page: Page::Appearance,
         ..SettingsWindowState::default()
@@ -535,50 +625,177 @@ fn appearance_preview_follows_shape_presses_and_stays_glass() {
         Some("Island · Glass"),
         "the iOS preview stays glass"
     );
+
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("settings-collapsed-minimal");
+    });
+    rt.frame(1.0);
+    let (x, y) = rt
+        .find("settings-collapsed-minimal")
+        .expect("minimal line choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.collapsed_style, CollapsedStyle::MinimalLine);
+    assert!(
+        rt.find("preview-notch").is_none(),
+        "choosing Minimal line replaces the rounded silhouette"
+    );
+    assert!(
+        rt.find("preview-clock").is_none(),
+        "the minimal-line preview has no clock"
+    );
+    let line = element(&rt, "preview-minimal-line");
+    assert_eq!(line.rect[2], tokens::HAZE_ISLAND_INDICATOR_WIDTH);
+    assert_eq!(line.rect[3], tokens::HAZE_ISLAND_INDICATOR_HEIGHT);
+    assert_eq!(line.radius, tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0);
+    assert_eq!(line.fill, tokens::TEXT_SECONDARY);
+    assert_eq!(
+        element(&rt, "preview-caption").text.as_deref(),
+        Some("Minimal line · Island · Glass")
+    );
+
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("settings-collapsed-bar");
+    });
+    rt.frame(1.0);
+    let (x, y) = rt.find("settings-collapsed-bar").expect("bar choice");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.collapsed_style, CollapsedStyle::Bar);
+    assert!(
+        (element(&rt, "preview-notch").rect[2] - tokens::PILL_WIDTH).abs() < 0.5,
+        "the bar preview returns after choosing Bar"
+    );
+    assert!(rt.find("preview-minimal-line").is_none());
+    assert_eq!(
+        element(&rt, "preview-caption").text.as_deref(),
+        Some("Island · Glass")
+    );
 }
 
 #[test]
-fn appearance_preview_fits_at_100_and_150_percent() {
+fn appearance_minimal_scene_selects_the_minimal_line_preview() {
+    let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    assert!(
+        names.contains(&"settings-appearance-minimal"),
+        "the minimal-line appearance scene is registered"
+    );
+    let scene = SCENES
+        .iter()
+        .find(|(name, _)| *name == "settings-appearance-minimal")
+        .map(|(_, scene)| *scene)
+        .expect("minimal appearance scene");
+    let mut state = SettingsWindowState::default();
+    scene(&mut state);
+    assert_eq!(state.page, Page::Appearance);
+    assert_eq!(state.collapsed_style, CollapsedStyle::MinimalLine);
+    let rt = render(state);
+    assert!(
+        rt.find("preview-notch").is_none(),
+        "the scene shows the minimal line, not the rounded silhouette"
+    );
+    assert!(
+        rt.find("preview-clock").is_none(),
+        "the minimal-line scene has no clock"
+    );
+    let line = element(&rt, "preview-minimal-line");
+    assert_eq!(line.rect[2], tokens::HAZE_ISLAND_INDICATOR_WIDTH);
+    assert_eq!(line.rect[3], tokens::HAZE_ISLAND_INDICATOR_HEIGHT);
+    assert_eq!(line.fill, tokens::TEXT_SECONDARY);
+}
+
+#[test]
+fn appearance_preview_is_visible_without_scrolling_and_controls_stay_reachable_at_100_and_150() {
     for scale in [1.0, 1.5] {
-        for (shape, caption) in PREVIEW_COMBOS {
+        for (shape, style, caption) in PREVIEW_COMBOS {
             let mut rt = render_scaled(
                 SettingsWindowState {
                     page: Page::Appearance,
                     shape,
+                    collapsed_style: style,
                     ..SettingsWindowState::default()
                 },
                 scale,
             );
-            rt.update(|_state, tx| {
-                tx.scroll_into_view("settings-preview");
-            });
-            rt.frame(1.0);
-            let preview = element(&rt, "settings-preview");
             let content = element(&rt, "settings-content");
+            let viewport_bottom = content.rect[1] + content.rect[3];
+            let section = element(&rt, "settings-preview-section");
+            let preview = element(&rt, "settings-preview");
+            let preview_caption = element(&rt, "preview-caption");
             assert!(
-                preview.rect[0] >= 0.0,
-                "{caption} at {scale}x starts off-screen"
+                section.rect[1] >= content.rect[1] - 0.5,
+                "{caption} at {scale}x: the preview section starts above the viewport"
             );
             assert!(
-                preview.rect[0] + preview.rect[2] <= content.rect[0] + content.rect[2] + 0.5,
+                preview.rect[0] >= content.rect[0] - 0.5
+                    && preview.rect[0] + preview.rect[2] <= content.rect[0] + content.rect[2] + 0.5,
                 "{caption} at {scale}x overflows the content: {:?} vs {:?}",
                 preview.rect,
                 content.rect
             );
             assert!(
-                preview.rect[1] + preview.rect[3] <= tokens::SETTINGS_HEIGHT + 0.5,
-                "{caption} at {scale}x overflows the window: {:?}",
+                preview.rect[1] >= content.rect[1] - 0.5
+                    && preview.rect[1] + preview.rect[3] <= viewport_bottom + 0.5,
+                "{caption} at {scale}x: the live preview needs scrolling: {:?} vs {viewport_bottom}",
                 preview.rect
             );
             assert!(
-                (100.0..=140.0).contains(&preview.rect[3]),
-                "{caption} at {scale}x: the stage height {} is not ~120",
+                preview_caption.rect[1] + preview_caption.rect[3] <= viewport_bottom + 0.5,
+                "{caption} at {scale}x: the preview caption needs scrolling: {:?} vs {viewport_bottom}",
+                preview_caption.rect
+            );
+            let expected_height =
+                tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT + 2.0 * tokens::SETTINGS_LABEL_GAP;
+            assert!(
+                (preview.rect[3] - expected_height).abs() <= 1.0,
+                "{caption} at {scale}x: the compact stage is {} high, expected {expected_height}",
                 preview.rect[3]
             );
-            for key in ["preview-caption", "preview-clock"] {
+            assert!(
+                !preview_caption.text_cut,
+                "{caption} at {scale}x: the caption is cut"
+            );
+            if style == CollapsedStyle::Bar {
                 assert!(
-                    !element(&rt, key).text_cut,
-                    "{caption} at {scale}x: {key} is cut"
+                    !element(&rt, "preview-clock").text_cut,
+                    "{caption} at {scale}x: the clock is cut"
+                );
+            }
+
+            for key in [
+                "settings-row-shape",
+                "settings-row-theme",
+                "settings-row-collapsed-style",
+                "settings-row-accent",
+                "secondary-0",
+                "secondary-5",
+                "settings-row-secondary",
+                "accent-hex-input",
+                "accent-hex-preview",
+                "accent-hex-apply",
+                "settings-row-accent-hex",
+                "material-dynamic-toggle",
+                "settings-row-dynamic",
+            ] {
+                rt.update(|_state, tx| {
+                    tx.scroll_into_view(key);
+                });
+                rt.frame(1.0);
+                let item = element(&rt, key);
+                assert!(
+                    item.rect[0] >= content.rect[0] - 0.5
+                        && item.rect[0] + item.rect[2] <= content.rect[0] + content.rect[2] + 0.5,
+                    "{caption} at {scale}x: {key} overflows horizontally after scrolling: {:?}",
+                    item.rect
+                );
+                assert!(
+                    item.rect[1] >= content.rect[1] - 0.5
+                        && item.rect[1] + item.rect[3] <= viewport_bottom + 0.5,
+                    "{caption} at {scale}x: {key} is unreachable after scrolling: {:?} vs {:?}",
+                    item.rect,
+                    content.rect
                 );
             }
         }
@@ -1445,6 +1662,10 @@ fn theme_button_press_keeps_ios_on_glass() {
         Surface::Glass,
         "the iOS shell renders glass even though the legacy field defaults to black"
     );
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("theme-material");
+    });
+    rt.frame(1.0);
     let (x, y) = rt.find("theme-material").expect("material choice");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -3138,6 +3359,10 @@ fn collapsed_style_press_persists_and_mirrors() {
         settings_tx: Some(tx),
         ..SettingsWindowState::default()
     });
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("settings-collapsed-minimal");
+    });
+    rt.frame(1.0);
     let (x, y) = rt.find("settings-collapsed-minimal").expect("minimal line");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -3218,9 +3443,9 @@ fn accent_hex_accepts_hash_and_bare_forms_and_rejects_invalid() {
 }
 
 #[test]
-fn appearance_orders_shape_through_dynamic_with_the_hex_picker_above_the_fold() {
+fn appearance_preview_leads_ordered_rows_and_hex_controls_stay_reachable() {
     for scale in [1.0, 1.5] {
-        let rt = render_scaled(
+        let mut rt = render_scaled(
             SettingsWindowState {
                 page: Page::Appearance,
                 ..SettingsWindowState::default()
@@ -3229,6 +3454,28 @@ fn appearance_orders_shape_through_dynamic_with_the_hex_picker_above_the_fold() 
         );
         let viewport = element(&rt, "settings-content");
         let viewport_bottom = viewport.rect[1] + viewport.rect[3];
+        let preview = element(&rt, "settings-preview-section");
+        let stage = element(&rt, "settings-preview");
+        let shape = element(&rt, "settings-row-shape");
+        assert!(
+            preview.rect[1] + preview.rect[3] <= shape.rect[1] + 0.5,
+            "{scale}x: the live preview must come before the Appearance rows: {:?} vs {:?}",
+            preview.rect,
+            shape.rect
+        );
+        assert!(
+            stage.rect[1] + stage.rect[3] <= shape.rect[1] + 0.5,
+            "{scale}x: the preview stage must come before the Appearance rows: {:?} vs {:?}",
+            stage.rect,
+            shape.rect
+        );
+        assert!(
+            preview.rect[1] >= viewport.rect[1] - 0.5
+                && preview.rect[1] + preview.rect[3] <= viewport_bottom + 0.5,
+            "{scale}x: the live preview must be visible without scrolling: {:?} in {:?}",
+            preview.rect,
+            viewport.rect
+        );
         let mut previous_bottom = f32::NEG_INFINITY;
         for key in [
             "settings-row-shape",
@@ -3248,6 +3495,9 @@ fn appearance_orders_shape_through_dynamic_with_the_hex_picker_above_the_fold() 
             previous_bottom = row.rect[1] + row.rect[3];
         }
         for key in [
+            "settings-row-shape",
+            "settings-row-theme",
+            "settings-row-collapsed-style",
             "settings-row-accent",
             "secondary-0",
             "secondary-5",
@@ -3259,23 +3509,26 @@ fn appearance_orders_shape_through_dynamic_with_the_hex_picker_above_the_fold() 
             "material-dynamic-toggle",
             "settings-row-dynamic",
         ] {
+            rt.update(|_state, tx| {
+                tx.scroll_into_view(key);
+            });
+            rt.frame(1.0);
             let item = element(&rt, key);
+            assert!(
+                item.rect[0] >= viewport.rect[0] - 0.5
+                    && item.rect[0] + item.rect[2] <= viewport.rect[0] + viewport.rect[2] + 0.5,
+                "{scale}x: {key} overflows the content horizontally: {:?} vs {:?}",
+                item.rect,
+                viewport.rect
+            );
             assert!(
                 item.rect[1] >= viewport.rect[1] - 0.5
                     && item.rect[1] + item.rect[3] <= viewport_bottom + 0.5,
-                "{scale}x: {key} sits fully above the fold: {:?} in {:?}",
+                "{scale}x: {key} must be reachable by scrolling: {:?} in {:?}",
                 item.rect,
                 viewport.rect
             );
         }
-        let preview = element(&rt, "settings-preview-section");
-        let hex = element(&rt, "settings-row-accent-hex");
-        assert!(
-            preview.rect[1] >= hex.rect[1] + hex.rect[3],
-            "{scale}x: the live preview sits below the accent rows: {:?} vs {:?}",
-            preview.rect,
-            hex.rect
-        );
     }
 }
 
@@ -3379,6 +3632,10 @@ fn accent_hex_preview_tracks_input_and_error_sits_below_the_field() {
     assert_eq!(preview.border_color, Some(tokens::ACCENT_RED));
     assert_eq!(preview.label.as_deref(), Some("Invalid accent colour"));
 
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("accent-hex-apply");
+    });
+    rt.frame(1.0);
     let (x, y) = rt.find("accent-hex-apply").expect("apply button");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -3389,6 +3646,11 @@ fn accent_hex_preview_tracks_input_and_error_sits_below_the_field() {
         "an invalid Apply changes nothing"
     );
     assert_eq!(rt.state.accent_source, AccentSource::default());
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("accent-hex-error");
+    });
+    rt.frame(1.0);
+    let content = element(&rt, "settings-content");
     let input = element(&rt, "accent-hex-input");
     let error = element(&rt, "accent-hex-error");
     assert_eq!(error.role, "status");
@@ -3411,9 +3673,11 @@ fn accent_hex_preview_tracks_input_and_error_sits_below_the_field() {
         input.rect
     );
     assert!(
-        error.rect[1] + error.rect[3] <= tokens::SETTINGS_HEIGHT,
-        "the inline error stays above the fold: {:?}",
-        error.rect
+        error.rect[1] >= content.rect[1] - 0.5
+            && error.rect[1] + error.rect[3] <= content.rect[1] + content.rect[3] + 0.5,
+        "the inline error is reachable by scrolling: {:?} in {:?}",
+        error.rect,
+        content.rect
     );
 }
 

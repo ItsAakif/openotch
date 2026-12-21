@@ -766,3 +766,100 @@ fn request_bluetooth_sends_refresh_and_reports_a_stopped_worker() {
         "the same stopped state changes once"
     );
 }
+
+#[test]
+fn first_show_refresh_requests_network_wifi_and_bluetooth_workers() {
+    use openotch_platform::bluetooth::BluetoothCommand;
+    use openotch_platform::wifi::WifiCommand;
+
+    let mut tray = BarTray::default();
+    let (network_tx, network_rx) = mpsc::channel();
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+    tray.network_tx = Some(network_tx);
+    tray.wifi_tx = Some(wifi_tx);
+    tray.bluetooth_tx = Some(bluetooth_tx);
+    tray.request_refresh();
+    assert_eq!(network_rx.try_recv(), Ok(NetworkCommand::Refresh));
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(network_rx.try_recv().is_err());
+    assert!(wifi_rx.try_recv().is_err());
+    assert!(bluetooth_rx.try_recv().is_err());
+
+    let (tx, rx) = mpsc::channel();
+    tray.network_tx = Some(tx);
+    let (tx, rx2) = mpsc::channel();
+    tray.wifi_tx = Some(tx);
+    let (tx, rx3) = mpsc::channel();
+    tray.bluetooth_tx = Some(tx);
+    drop(rx);
+    drop(rx2);
+    drop(rx3);
+    assert!(tray.request_refresh(), "stopped workers surface honestly");
+    assert_eq!(tray.network.ethernet, EthernetState::Unavailable);
+    assert_eq!(
+        tray.wifi,
+        openotch_platform::wifi::WifiSnapshot::unavailable("The Wi-Fi worker has stopped")
+    );
+    assert_eq!(
+        tray.bluetooth,
+        openotch_platform::bluetooth::BluetoothSnapshot::unavailable(
+            "The Bluetooth worker has stopped"
+        )
+    );
+}
+
+#[test]
+fn radio_none_falls_back_to_connected_wifi_and_bluetooth_snapshots() {
+    use openotch_platform::bluetooth::BluetoothSnapshot;
+    use openotch_platform::radios::RadioSnapshot;
+    use openotch_platform::wifi::WifiSnapshot;
+
+    let mut tray = BarTray::fixture();
+    tray.radios = RadioSnapshot::empty();
+    assert!(tray.wifi_is_on());
+    assert!(tray.bluetooth_is_on());
+    assert_eq!(tray.wifi_label(), "Wi-Fi on");
+    assert_eq!(tray.bluetooth_label(), "Bluetooth on");
+    assert_eq!(tray.wifi_tile_detail(), "HomeNet");
+    assert_eq!(tray.bluetooth_tile_detail(), "Rockerz 650 Pro");
+    assert_eq!(tray.wifi_radio_state(), Some(true));
+    assert_eq!(tray.bluetooth_radio_state(), Some(true));
+    assert!(tray.wifi_available());
+    assert!(tray.bluetooth_available());
+
+    tray.radios.wifi = Some(false);
+    tray.radios.bluetooth = Some(false);
+    assert!(!tray.wifi_is_on());
+    assert!(!tray.bluetooth_is_on());
+    assert_eq!(tray.wifi_label(), "Wi-Fi off");
+    assert_eq!(tray.bluetooth_label(), "Bluetooth off");
+    assert_eq!(tray.wifi_radio_state(), Some(false));
+    assert_eq!(tray.bluetooth_radio_state(), Some(false));
+
+    tray.radios = RadioSnapshot::empty();
+    tray.wifi = WifiSnapshot::unavailable("Access denied by Windows");
+    tray.bluetooth = BluetoothSnapshot::unavailable("Access denied by Windows");
+    assert!(!tray.wifi_is_on());
+    assert!(!tray.bluetooth_is_on());
+    assert_eq!(tray.wifi_label(), "Wi-Fi unavailable");
+    assert_eq!(tray.bluetooth_label(), "Bluetooth unavailable");
+    assert_eq!(tray.wifi_tile_detail(), "Unavailable");
+    assert_eq!(tray.bluetooth_tile_detail(), "Unavailable");
+    assert_eq!(tray.wifi_radio_state(), None);
+    assert_eq!(tray.bluetooth_radio_state(), None);
+    assert!(!tray.wifi_available());
+    assert!(!tray.bluetooth_available());
+
+    let mut available_only = BarTray {
+        wifi: BarTray::fixture_wifi(),
+        bluetooth: BarTray::fixture_bluetooth_empty(),
+        ..BarTray::default()
+    };
+    available_only.wifi.connected = None;
+    assert_eq!(available_only.wifi_tile_detail(), "On");
+    assert_eq!(available_only.wifi_label(), "Wi-Fi on");
+    assert_eq!(available_only.bluetooth_tile_detail(), "On");
+    assert_eq!(available_only.bluetooth_label(), "Bluetooth on");
+}

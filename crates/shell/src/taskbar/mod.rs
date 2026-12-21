@@ -879,6 +879,27 @@ impl BarState {
         self.open_hypersearch_from_bar(seed)
     }
 
+    /// Show an honest bar notice when a HyperSearch open request fails after
+    /// it left the bar (no overlay could be created, or the host refused it).
+    ///
+    /// The bar-side companion to `HyperSearchSurface::open_failed`: call this
+    /// when no overlay surface exists to carry the notice. An empty reason
+    /// uses a written fallback so the bar never shows a blank banner.
+    pub fn report_search_overlay_failure(&mut self, reason: impl Into<String>) -> bool {
+        let reason = reason.into();
+        let trimmed = reason.trim();
+        let notice = String::from(if trimmed.is_empty() {
+            "HyperSearch could not open"
+        } else {
+            trimmed
+        });
+        if self.notice.as_deref() == Some(notice.as_str()) {
+            return false;
+        }
+        self.notice = Some(notice);
+        true
+    }
+
     /// Send one HyperSearch overlay open command for this surface's display.
     ///
     /// A missing or stopped host channel records an honest notice instead of

@@ -329,7 +329,9 @@ impl BarTray {
         match self.radios.bluetooth {
             Some(true) => String::from("On"),
             Some(false) => String::from("Off"),
-            None => String::from("Unavailable"),
+            // A successful device enumeration proves the adapter is on even
+            // when the radio enumeration reported no state for it.
+            None => String::from("On"),
         }
     }
 

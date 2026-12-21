@@ -68,13 +68,18 @@ pub(super) fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-/// Attach the Rune file-drop contract to a Shelf surface.
+/// Attach the Rune file-drop contract and native hit region to a Shelf surface.
 ///
 /// Only existing files are accepted by the drop handler; `accepts_drag` lets
 /// any non-empty drag reach it so the drop hover can highlight the zone and an
-/// unsupported drop is rejected silently by the file inspection.
+/// unsupported drop is rejected silently by the file inspection. `.hit()`
+/// publishes the drop surface as an overlay input region, and each zone's
+/// resting fill carries at least `1/255` alpha ([`tokens::HIT_TARGET_FILL`])
+/// so the Windows layered window is hit over the whole drop interior while the
+/// Shelf's Files section is showing.
 pub(super) fn drop_target(zone: El) -> El {
-    zone.accepts_drag(|_: &NotchState, paths| !paths.is_empty())
+    zone.hit()
+        .accepts_drag(|_: &NotchState, paths| !paths.is_empty())
         .on_drop_files(|state: &mut NotchState, files, _tx| {
             state.shelf_hover = false;
             // The added count is not shown; the list and dirty flag carry the result.
@@ -306,7 +311,7 @@ fn drop_zone(state: &NotchState) -> El {
         let fill = if hovered {
             palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
         } else {
-            tokens::TRANSPARENT
+            tokens::HIT_TARGET_FILL
         };
         components::dashed_card()
             .fill(fill)
@@ -394,7 +399,7 @@ fn file_list(state: &NotchState) -> El {
     } else if palette.no_border {
         palette.raised
     } else {
-        tokens::TRANSPARENT
+        tokens::HIT_TARGET_FILL
     };
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS

@@ -178,6 +178,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
         .w(dock_width)
         .h(metrics.peak)
         .key("bar-ios-apps")
+        .fill(tokens::HIT_TARGET_FILL)
         .hit()
         .role("toolbar")
         .label_static("Dock")

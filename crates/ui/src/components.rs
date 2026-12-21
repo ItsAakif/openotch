@@ -335,6 +335,167 @@ pub fn progress_bar(fraction: f32, width: f32, accent: Color, knob: f32) -> El {
         )
 }
 
+/// The charging bolt drawn over a charging battery, in a 24 pt icon grid.
+///
+/// Original Openotch drawing: a filled lightning mark that inherits the icon
+/// colour through `currentColor`.
+const CHARGING_BOLT: Icon = Icon {
+    name: "openotch-battery-charging-mark",
+    view: 24.0,
+    body: r#"<path d="M13 2 5 13h5l-1 9 8-11h-5z" fill="currentColor"/>"#,
+};
+
+/// Scaled battery geometry in points, derived only from the bar-island battery
+/// tokens so every surface draws the same battery at its own box size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BatteryGeometry {
+    /// Left edge of the battery body inside the requested box.
+    origin_x: f32,
+    /// Top edge of the battery body inside the requested box.
+    origin_y: f32,
+    /// Outline body width.
+    body_width: f32,
+    /// Outline body height.
+    body_height: f32,
+    /// Outline corner radius.
+    radius: f32,
+    /// Inset of the level fill inside the outline.
+    inset: f32,
+    /// Width of the outline stroke.
+    stroke: f32,
+    /// Terminal nub width.
+    nub_width: f32,
+    /// Terminal nub height.
+    nub_height: f32,
+    /// Gap between the body and the terminal nub.
+    gap: f32,
+    /// Square icon box of the charging mark, overlaid on the body.
+    bolt_size: f32,
+}
+
+/// Clamp a float to zero when it is negative or not a number.
+const fn at_least_zero(value: f32) -> f32 {
+    if value > 0.0 { value } else { 0.0 }
+}
+
+impl BatteryGeometry {
+    /// Fit the reference battery tokens uniformly inside a `width x height` box.
+    const fn for_box(width: f32, height: f32) -> Self {
+        let width = at_least_zero(width);
+        let height = at_least_zero(height);
+        let reference_width = tokens::BAR_ISLAND_BATTERY_WIDTH
+            + tokens::BAR_ISLAND_RIM_WIDTH
+            + tokens::BAR_ISLAND_BATTERY_NUB_WIDTH;
+        let scale_x = width / reference_width;
+        let scale_y = height / tokens::BAR_ISLAND_BATTERY_HEIGHT;
+        let scale = if scale_x < scale_y { scale_x } else { scale_y };
+        let body_width = tokens::BAR_ISLAND_BATTERY_WIDTH * scale;
+        let body_height = tokens::BAR_ISLAND_BATTERY_HEIGHT * scale;
+        let nub_width = tokens::BAR_ISLAND_BATTERY_NUB_WIDTH * scale;
+        let gap = tokens::BAR_ISLAND_RIM_WIDTH * scale;
+        let total_width = body_width + gap + nub_width;
+        Self {
+            origin_x: (width - total_width) / 2.0,
+            origin_y: (height - body_height) / 2.0,
+            body_width,
+            body_height,
+            radius: tokens::BAR_ISLAND_BATTERY_RADIUS * scale,
+            inset: tokens::BAR_ISLAND_BATTERY_INSET * scale,
+            stroke: tokens::BAR_ISLAND_BATTERY_STROKE * scale,
+            nub_width,
+            nub_height: tokens::BAR_ISLAND_BATTERY_NUB_HEIGHT * scale,
+            gap,
+            bolt_size: body_height,
+        }
+    }
+
+    /// Width of the fill lane inside the outline.
+    const fn inner_width(&self) -> f32 {
+        at_least_zero(self.body_width - self.inset * 2.0)
+    }
+
+    /// Height of the fill lane inside the outline.
+    const fn inner_height(&self) -> f32 {
+        at_least_zero(self.body_height - self.inset * 2.0)
+    }
+
+    /// Fill radius nested inside the outline radius.
+    const fn fill_radius(&self) -> f32 {
+        at_least_zero(self.radius - self.inset)
+    }
+
+    /// Fill width for a charge percentage: `None` reads as empty.
+    const fn fill_width(&self, percent: Option<u8>) -> f32 {
+        let clamped = match percent {
+            Some(value) if value > 100 => 100,
+            Some(value) => value,
+            None => 0,
+        };
+        self.inner_width() * (clamped as f32) / 100.0
+    }
+}
+
+/// A drawn battery glyph with a proportional level fill and a charging mark.
+///
+/// The outline and terminal nub use `ink`, the level fill uses `fill`, and a
+/// charging bolt overlays the body in `charging_fill`. The fill spans
+/// `clamp(percent, 0, 100) / 100` of the inner width; `None` and zero draw the
+/// outline alone. Geometry comes from the bar-island battery tokens scaled
+/// uniformly to fit inside the requested `width x height` box in points, so
+/// themes, taskbar and panels share one glyph. Internal keys are
+/// `battery-body`, `battery-fill`, `battery-nub` and `battery-charging`; the
+/// geometry is plain arithmetic with no allocation.
+#[must_use]
+pub fn battery_icon(
+    percent: Option<u8>,
+    charging: bool,
+    width: f32,
+    height: f32,
+    ink: Color,
+    fill: Color,
+    charging_fill: Color,
+) -> El {
+    let geometry = BatteryGeometry::for_box(width, height);
+    let mut body = el()
+        .key("battery-body")
+        .absolute(geometry.origin_x, geometry.origin_y)
+        .size(geometry.body_width, geometry.body_height)
+        .radius(geometry.radius)
+        .border(geometry.stroke, ink);
+    let fill_width = geometry.fill_width(percent);
+    if fill_width > 0.0 {
+        body = body.child(
+            el().key("battery-fill")
+                .absolute(geometry.inset, geometry.inset)
+                .w(fill_width)
+                .h(geometry.inner_height())
+                .radius(geometry.fill_radius())
+                .fill(fill),
+        );
+    }
+    if charging {
+        let bolt_x = at_least_zero(geometry.body_width - geometry.bolt_size) / 2.0;
+        let bolt_y = at_least_zero(geometry.body_height - geometry.bolt_size) / 2.0;
+        body = body.child(
+            icon(&CHARGING_BOLT, geometry.bolt_size)
+                .key("battery-charging")
+                .color(charging_fill)
+                .absolute(bolt_x, bolt_y),
+        );
+    }
+    let nub = el()
+        .key("battery-nub")
+        .absolute(
+            geometry.origin_x + geometry.body_width + geometry.gap,
+            geometry.origin_y + (geometry.body_height - geometry.nub_height) / 2.0,
+        )
+        .w(geometry.nub_width)
+        .h(geometry.nub_height)
+        .radius(geometry.nub_width / 2.0)
+        .fill(ink);
+    el().size(width, height).child(body).child(nub)
+}
+
 /// The dashed empty/add card: a 14 pt radius, no fill and a dashed outline.
 ///
 /// A dashed zone means "drop or empty", never decoration, so it draws only the
@@ -488,6 +649,189 @@ mod tests {
             tokens::PILL_BONE,
             "an on switch uses the neutral bone track, never the accent"
         );
+    }
+
+    /// State used by the battery glyph tests below.
+    #[derive(Clone, Copy)]
+    struct BatteryState {
+        percent: Option<u8>,
+        charging: bool,
+    }
+
+    const BATTERY_BOX: f32 = 24.0;
+
+    fn battery_view(state: &BatteryState, _cx: &mut Cx<BatteryState>) -> El {
+        col().size(40.0, 40.0).padding(8.0).child(
+            battery_icon(
+                state.percent,
+                state.charging,
+                BATTERY_BOX,
+                BATTERY_BOX,
+                tokens::TEXT_PRIMARY,
+                tokens::ACCENT_GREEN,
+                tokens::PILL_INK,
+            )
+            .key("battery-root"),
+        )
+    }
+
+    fn battery_runtime(percent: Option<u8>, charging: bool) -> Runtime<BatteryState> {
+        let mut rt = Runtime::new(
+            BatteryState { percent, charging },
+            battery_view,
+            (40.0, 40.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt
+    }
+
+    fn battery_element(rt: &Runtime<BatteryState>, key: &str) -> Option<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+    }
+
+    #[test]
+    fn battery_icon_fill_width_matches_percent() {
+        let geometry = BatteryGeometry::for_box(BATTERY_BOX, BATTERY_BOX);
+        let cases: [(Option<u8>, f32); 6] = [
+            (None, 0.0),
+            (Some(0), 0.0),
+            (Some(31), 0.31),
+            (Some(87), 0.87),
+            (Some(100), 1.0),
+            (Some(180), 1.0),
+        ];
+        for (percent, ratio) in cases {
+            let rt = battery_runtime(percent, false);
+            let root = battery_element(&rt, "battery-root").expect("the glyph root lays out");
+            assert!(
+                (root.rect[2] - BATTERY_BOX).abs() < 0.01
+                    && (root.rect[3] - BATTERY_BOX).abs() < 0.01,
+                "the glyph keeps the requested box, got {:?}",
+                root.rect
+            );
+            let body = battery_element(&rt, "battery-body").expect("the outline lays out");
+            assert_eq!(body.border_color, Some(tokens::TEXT_PRIMARY));
+            let nub = battery_element(&rt, "battery-nub").expect("the terminal nub lays out");
+            assert_eq!(nub.fill, tokens::TEXT_PRIMARY);
+            let fill = battery_element(&rt, "battery-fill");
+            if ratio == 0.0 {
+                assert!(
+                    fill.is_none(),
+                    "percent {percent:?} draws an empty outline with no fill child"
+                );
+            } else {
+                let fill = fill.expect("a non-zero percent draws the fill child");
+                let got = fill.rect[2] / geometry.inner_width();
+                assert!(
+                    (got - ratio).abs() < 0.01,
+                    "percent {percent:?} fill ratio {got} must be {ratio}"
+                );
+                assert!((fill.rect[3] - geometry.inner_height()).abs() < 0.01);
+                assert_eq!(fill.fill, tokens::ACCENT_GREEN);
+            }
+        }
+    }
+
+    #[test]
+    fn battery_icon_draws_the_charging_mark_only_while_charging() {
+        let geometry = BatteryGeometry::for_box(BATTERY_BOX, BATTERY_BOX);
+        let charging = battery_runtime(Some(87), true);
+        let mark = battery_element(&charging, "battery-charging").expect("the bolt lays out");
+        assert_eq!(
+            mark.text_color,
+            Some(tokens::PILL_INK),
+            "the mark uses charging_fill"
+        );
+        assert!(
+            (mark.rect[2] - geometry.bolt_size).abs() < 0.01
+                && (mark.rect[3] - geometry.bolt_size).abs() < 0.01,
+            "the bolt is scaled from the battery body tokens, got {:?}",
+            mark.rect
+        );
+        let fill = battery_element(&charging, "battery-fill").expect("the level fill stays");
+        assert_eq!(fill.fill, tokens::ACCENT_GREEN, "the level uses fill");
+
+        let idle = battery_runtime(Some(87), false);
+        assert!(
+            battery_element(&idle, "battery-charging").is_none(),
+            "an idle battery draws no bolt"
+        );
+
+        let unknown = battery_runtime(None, true);
+        assert!(battery_element(&unknown, "battery-body").is_some());
+        assert!(battery_element(&unknown, "battery-charging").is_some());
+        assert!(battery_element(&unknown, "battery-fill").is_none());
+    }
+
+    /// One element's stable identity and paint values for tree comparisons.
+    type BatterySnapshotRow = (
+        Option<String>,
+        [f32; 4],
+        Color,
+        Option<Color>,
+        Option<Color>,
+    );
+
+    #[test]
+    fn battery_icon_tree_is_deterministic_with_no_hidden_children() {
+        fn snapshot(rt: &Runtime<BatteryState>) -> Vec<BatterySnapshotRow> {
+            rt.elements()
+                .into_iter()
+                .map(|element| {
+                    (
+                        element.key,
+                        element.rect,
+                        element.fill,
+                        element.border_color,
+                        element.text_color,
+                    )
+                })
+                .collect()
+        }
+        let first = battery_runtime(Some(87), false);
+        let second = battery_runtime(Some(87), false);
+        assert_eq!(
+            snapshot(&first),
+            snapshot(&second),
+            "the tree is deterministic"
+        );
+        assert_eq!(first.elements().len(), 5, "wrapper, root, body, fill, nub");
+        assert!(
+            first
+                .elements()
+                .iter()
+                .all(|element| element.text.is_none() && element.text_style.is_none()),
+            "the glyph builds no text nodes or formatted labels"
+        );
+        let charging = battery_runtime(Some(100), true);
+        assert_eq!(charging.elements().len(), 6, "charging adds only the bolt");
+        let unknown = battery_runtime(None, false);
+        assert_eq!(unknown.elements().len(), 4, "unknown adds no fill or bolt");
+    }
+
+    #[test]
+    fn battery_geometry_is_const_evaluated_and_clamped() {
+        const REFERENCE: BatteryGeometry = BatteryGeometry::for_box(23.0, 12.0);
+        const FILL_NONE: f32 = REFERENCE.fill_width(None);
+        const FILL_ZERO: f32 = REFERENCE.fill_width(Some(0));
+        const FILL_87: f32 = REFERENCE.fill_width(Some(87));
+        const FILL_OVER: f32 = REFERENCE.fill_width(Some(255));
+        const NARROW: BatteryGeometry = BatteryGeometry::for_box(24.0, 12.0);
+        assert_eq!(REFERENCE.body_width, tokens::BAR_ISLAND_BATTERY_WIDTH);
+        assert_eq!(REFERENCE.body_height, tokens::BAR_ISLAND_BATTERY_HEIGHT);
+        assert_eq!(
+            NARROW.body_height,
+            tokens::BAR_ISLAND_BATTERY_HEIGHT,
+            "the limiting axis scales"
+        );
+        assert_eq!(FILL_NONE, 0.0);
+        assert_eq!(FILL_ZERO, 0.0);
+        assert!((FILL_87 - REFERENCE.inner_width() * 0.87).abs() < 1e-4);
+        assert!((FILL_OVER - REFERENCE.inner_width()).abs() < 1e-4);
+        assert_eq!(BatteryGeometry::for_box(0.0, 0.0).inner_width(), 0.0);
     }
 
     #[test]

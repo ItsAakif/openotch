@@ -175,15 +175,29 @@ fn read(command: RadioCommand) -> RadioSnapshot {
         // write leaves the real value here rather than the requested one.
         let state = radio.State().ok().and_then(state_to_on);
         if kind == RadioKind::WiFi {
-            wifi = state;
+            wifi = merge_radio(wifi, state);
         } else if kind == RadioKind::Bluetooth {
-            bluetooth = state;
+            bluetooth = merge_radio(bluetooth, state);
         }
     }
     RadioSnapshot {
         wifi,
         bluetooth,
         reason,
+    }
+}
+
+/// Combine two radios of one kind, preferring any on state.
+///
+/// A machine can expose several radios of one kind (for example two Bluetooth
+/// adapters). The aggregate reads on when any radio is on, off only when every
+/// radio that reported a state is off, and `None` when no radio answered.
+#[must_use]
+fn merge_radio(current: Option<bool>, next: Option<bool>) -> Option<bool> {
+    match (current, next) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (None, None) => None,
     }
 }
 
@@ -283,6 +297,26 @@ mod tests {
         assert_eq!(
             access_denial(RadioAccessStatus::Unspecified),
             Some("Radio access was not granted")
+        );
+    }
+
+    #[test]
+    fn multiple_radios_of_one_kind_aggregate_preferring_on() {
+        assert_eq!(merge_radio(None, Some(true)), Some(true));
+        assert_eq!(merge_radio(Some(true), Some(false)), Some(true));
+        assert_eq!(merge_radio(Some(false), Some(true)), Some(true));
+        assert_eq!(merge_radio(Some(false), Some(false)), Some(false));
+        assert_eq!(merge_radio(Some(false), None), Some(false));
+        assert_eq!(merge_radio(None, Some(false)), Some(false));
+        assert_eq!(merge_radio(None, None), None);
+        let mut aggregate = None;
+        for radio in [Some(false), None, Some(true), Some(false)] {
+            aggregate = merge_radio(aggregate, radio);
+        }
+        assert_eq!(
+            aggregate,
+            Some(true),
+            "one on radio keeps the aggregate on even when another is off"
         );
     }
 

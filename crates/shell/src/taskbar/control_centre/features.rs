@@ -41,14 +41,6 @@ impl RadioKind {
         }
     }
 
-    /// The radio snapshot value for this kind.
-    fn snapshot_value(self, snapshot: &RadioSnapshot) -> Option<bool> {
-        match self {
-            Self::Wifi => snapshot.wifi,
-            Self::Bluetooth => snapshot.bluetooth,
-        }
-    }
-
     /// The platform radio command target flag (true for Wi-Fi, false for Bluetooth).
     const fn wifi_flag(self) -> bool {
         matches!(self, Self::Wifi)
@@ -384,7 +376,7 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
             } else {
                 format!("Wi-Fi: {detail}, connected")
             };
-            let snapshot = state.tray.radios.wifi;
+            let snapshot = state.tray.wifi_radio_state();
             let radio_on = optimistic_radio(state, RadioKind::Wifi, snapshot);
             let on = radio_on == Some(true)
                 || (radio_on != Some(false) && state.tray.wifi.connected.is_some());
@@ -430,7 +422,7 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
             } else {
                 format!("Bluetooth: {detail}, connected")
             };
-            let snapshot = state.tray.radios.bluetooth;
+            let snapshot = state.tray.bluetooth_radio_state();
             let radio_on = optimistic_radio(state, RadioKind::Bluetooth, snapshot);
             let on = radio_on == Some(true)
                 || (radio_on != Some(false) && state.tray.bluetooth_connected_device().is_some());
@@ -448,12 +440,15 @@ pub(super) fn feature_state(state: &BarState, feature: QuickFeature) -> FeatureT
             }
         }
         QuickFeature::Airplane => {
-            let wifi_known = state.tray.radios.wifi.is_some();
-            let bluetooth_known = state.tray.radios.bluetooth.is_some();
+            let wifi_on = optimistic_radio(state, RadioKind::Wifi, state.tray.wifi_radio_state());
+            let bluetooth_on = optimistic_radio(
+                state,
+                RadioKind::Bluetooth,
+                state.tray.bluetooth_radio_state(),
+            );
+            let wifi_known = wifi_on.is_some();
+            let bluetooth_known = bluetooth_on.is_some();
             let available = wifi_known || bluetooth_known;
-            let wifi_on = optimistic_radio(state, RadioKind::Wifi, state.tray.radios.wifi);
-            let bluetooth_on =
-                optimistic_radio(state, RadioKind::Bluetooth, state.tray.radios.bluetooth);
             let all_off = wifi_on != Some(true) && bluetooth_on != Some(true);
             let on = available && all_off;
             let (detail, accessible, icon_label) = if !available {
@@ -527,7 +522,10 @@ fn radio_label(kind: RadioKind, on: Option<bool>, available: bool) -> String {
 /// and arm the one-shot wake. A stopped or missing worker sends nothing and
 /// leaves no pending state.
 pub(super) fn toggle_radio(state: &mut BarState, kind: RadioKind, tx: &mut Tx) {
-    let snapshot = kind.snapshot_value(&state.tray.radios);
+    let snapshot = match kind {
+        RadioKind::Wifi => state.tray.wifi_radio_state(),
+        RadioKind::Bluetooth => state.tray.bluetooth_radio_state(),
+    };
     let Some(current) = optimistic_radio(state, kind, snapshot) else {
         state.notice = Some(format!(
             "The {} radio is unavailable in this run",
@@ -566,13 +564,17 @@ pub(super) fn toggle_radio(state: &mut BarState, kind: RadioKind, tx: &mut Tx) {
 /// Run the airplane feature: send one Set per known radio, or nothing when
 /// neither radio is known. Returns whether at least one command was requested.
 pub(super) fn press_airplane(state: &mut BarState) -> bool {
-    let wifi_known = state.tray.radios.wifi.is_some();
-    let bluetooth_known = state.tray.radios.bluetooth.is_some();
+    let wifi_on = optimistic_radio(state, RadioKind::Wifi, state.tray.wifi_radio_state());
+    let bluetooth_on = optimistic_radio(
+        state,
+        RadioKind::Bluetooth,
+        state.tray.bluetooth_radio_state(),
+    );
+    let wifi_known = wifi_on.is_some();
+    let bluetooth_known = bluetooth_on.is_some();
     if !wifi_known && !bluetooth_known {
         return false;
     }
-    let wifi_on = optimistic_radio(state, RadioKind::Wifi, state.tray.radios.wifi);
-    let bluetooth_on = optimistic_radio(state, RadioKind::Bluetooth, state.tray.radios.bluetooth);
     let on =
         (wifi_known && wifi_on == Some(true)) || (bluetooth_known && bluetooth_on == Some(true));
     let target = !on;

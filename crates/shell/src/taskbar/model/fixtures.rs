@@ -24,7 +24,9 @@ use openotch_platform::taskbar::{
     AppEntry, AppId, AppWindow, AppsSnapshot, CatalogEntry, CatalogLauncher, CatalogSnapshot,
     IconImage,
 };
-use openotch_platform::tray_overflow::{TrayIcon, TrayOverflowSnapshot};
+use openotch_platform::tray_overflow::{
+    RemovableDrive, RemovableSnapshot, TrayIcon, TrayOverflowSnapshot,
+};
 use openotch_platform::wifi::{WifiConnection, WifiIssue, WifiNetwork, WifiSecurity, WifiSnapshot};
 
 use super::super::fixture_icons::FixtureIcon;
@@ -527,6 +529,29 @@ impl BarTray {
     #[must_use]
     pub fn fixture_tray_overflow_unavailable(reason: &str) -> TrayOverflowSnapshot {
         TrayOverflowSnapshot::unavailable(reason)
+    }
+
+    /// Two synthetic removable drives for the tray-overflow flyout scenes.
+    #[must_use]
+    pub fn fixture_removable() -> RemovableSnapshot {
+        RemovableSnapshot::ready(vec![
+            RemovableDrive {
+                id: 701,
+                mount: String::from("E:"),
+                label: String::from("USB Drive"),
+            },
+            RemovableDrive {
+                id: 702,
+                mount: String::from("F:"),
+                label: String::from("Backup Disk"),
+            },
+        ])
+    }
+
+    /// An honest unavailable removable-drive snapshot.
+    #[must_use]
+    pub fn fixture_removable_unavailable(reason: &str) -> RemovableSnapshot {
+        RemovableSnapshot::unavailable(reason)
     }
 
     /// The deterministic fixture shared by the four headless scenes.

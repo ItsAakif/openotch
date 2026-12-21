@@ -319,11 +319,16 @@ fn controls_grid(state: &NotchState) -> El {
         )
 }
 
+/// A 16 pt quick-settings tile glyph in the tile's tint, or faint when disabled.
+fn tile_glyph(glyph: &'static openotch_ui::rune::Icon, tint: Color, faint: bool) -> El {
+    icon(glyph, tokens::CONTROL_TILE_GLYPH).color(if faint { tokens::TEXT_FAINT } else { tint })
+}
+
 /// The body of one quick-settings tile: a 28 pt icon circle, a 13/600 title and
 /// an 11 pt state line, each centred horizontally in the tile.
 fn qs_tile_body(
     icon_key: &'static str,
-    glyph: &'static openotch_ui::rune::Icon,
+    glyph: El,
     tint: Color,
     title: &'static str,
     status: impl Into<String>,
@@ -355,11 +360,7 @@ fn qs_tile_body(
                 .radius(tokens::CONTROL_TILE_ICON_RADIUS)
                 .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
                 .center()
-                .child(icon(glyph, tokens::CONTROL_TILE_GLYPH).color(if faint {
-                    tokens::TEXT_FAINT
-                } else {
-                    tint
-                })),
+                .child(glyph),
         )
         .child(
             text(title)
@@ -415,7 +416,7 @@ fn radio_tile(
         .press_scale(tokens::PRESS_SCALE)
         .child(qs_tile_body(
             icon_key,
-            glyph,
+            tile_glyph(glyph, tint, false),
             tint,
             label,
             if on { "On" } else { "Off" },
@@ -468,7 +469,7 @@ fn mute_tile(state: &NotchState) -> El {
         .press_scale(tokens::PRESS_SCALE)
         .child(qs_tile_body(
             "qs-mute",
-            glyph,
+            tile_glyph(glyph, tokens::TEXT_SECONDARY, !state.audio.available),
             tokens::TEXT_SECONDARY,
             "Mute",
             status,
@@ -479,6 +480,16 @@ fn mute_tile(state: &NotchState) -> El {
 
 /// The Battery tile: a readout, not a toggle.
 fn battery_tile(state: &NotchState) -> El {
+    let snapshot = &state.system.snapshot;
+    let glyph = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::CONTROL_TILE_GLYPH,
+        tokens::CONTROL_TILE_GLYPH,
+        tokens::ACCENT_GREEN,
+        tokens::ACCENT_GREEN,
+        tokens::TEXT_PRIMARY,
+    );
     components::tinted_tile(tokens::ACCENT_GREEN)
         .key("qs-battery")
         .grow(1.0)
@@ -488,7 +499,7 @@ fn battery_tile(state: &NotchState) -> El {
         .radius(tokens::CONTROL_TILE_RADIUS)
         .child(qs_tile_body(
             "controls-battery",
-            &icons::BATTERY,
+            glyph,
             tokens::ACCENT_GREEN,
             "Battery",
             state.system.battery_label(),
@@ -519,7 +530,7 @@ fn unavailable_tile(
         .disabled(true)
         .child(qs_tile_body(
             icon_key,
-            glyph,
+            tile_glyph(glyph, tint, true),
             tint,
             label,
             "Unavailable",

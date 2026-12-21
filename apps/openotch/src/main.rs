@@ -20,10 +20,12 @@ mod preview_host;
 mod search_host;
 mod shell_integration;
 
-use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use openotch_platform::drop_bridge::{ShelfDropBridge, ShelfDropEvent, start_shelf_drop_bridge};
 use openotch_platform::hotkey::{HotkeyRegistration, WinKeyAction, WinKeyHook, WinKeyHookService};
 use openotch_platform::instance;
 use openotch_platform::{
@@ -36,15 +38,17 @@ use openotch_shell::settings_window::{SearchSettingsApplier, TaskbarWriter};
 use openotch_shell::taskbar as bar;
 
 use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink, StartPinsSink, SurfaceEntry};
+use openotch_shell::notch::ShelfSection;
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
-    Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility, app_spec,
-    settings_window, view,
+    PanelTab, Settings, SettingsWindowState, Shape, StartupWriter, Surface, Theme, Visibility,
+    app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
-    AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle,
-    WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
+    AnyWindowSpec, App, AppHandle, Color, CpuFirst, Display, DisplayTarget, KeyPolicy,
+    OverlayHandle, OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RendererKind,
+    RunOptions, Tx, WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless,
+    open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -504,6 +508,12 @@ impl LiveTaskbarWriter {
 
     fn search_start_pin_sender(&self) -> Sender<Vec<String>> {
         self.bars().start_pin_sender()
+    }
+
+    /// Ask the running bar workers to re-enumerate apps, e.g. when the
+    /// settings window shows or hides. A no-op while the bar is off.
+    fn refresh_apps(&self) -> bool {
+        self.bars().refresh_apps()
     }
 
     fn set_search_host(&self, host: search_host::SearchHost) {
@@ -1050,6 +1060,7 @@ impl TaskbarWriter for LiveTaskbarWriter {
             );
         }
         self.stop_win_key_hook();
+        shutdown_shelf_drop_bridge();
         self.close_overlay();
         self.bars().shutdown_preview();
         if let Err(error) = self.reserve_bottom(false) {
@@ -1294,6 +1305,112 @@ type ShellPoll = fn(&mut NotchState, f64, &mut Tx) -> bool;
 /// without replacing the clock, media and settings-write timers.
 static SHELL_POLL: OnceLock<Option<ShellPoll>> = OnceLock::new();
 
+/// Settings-window visibility hook used to refresh the running-app rosters.
+static SETTINGS_VISIBILITY_HOOK: OnceLock<Arc<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+/// Set when the settings window is asked to show; the first drawn frame clears
+/// it and refreshes the rosters only once the native window is visible.
+static SETTINGS_SHOW_REFRESH_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Notify the app-side settings visibility hook; a no-op in headless runs.
+fn after_settings_visibility_change(visible: bool) {
+    if let Some(hook) = SETTINGS_VISIBILITY_HOOK.get() {
+        hook(visible);
+    }
+}
+
+/// Settings window visibility callback: keeps the shell's own state machine
+/// and refreshes the app rosters whenever the window shows or hides.
+fn live_settings_visibility(state: &mut SettingsWindowState, visible: bool, tx: &mut Tx) {
+    settings_window::on_visibility(state, visible, tx);
+    after_settings_visibility_change(visible);
+}
+
+/// The live shelf OLE drop bridge; installed only by `live_window`.
+static SHELF_DROP_BRIDGE: OnceLock<Arc<ShelfDropBridge>> = OnceLock::new();
+/// Bounded drop events drained on the notch overlay's UI poll.
+static SHELF_DROP_RX: OnceLock<Mutex<Option<Receiver<ShelfDropEvent>>>> = OnceLock::new();
+
+/// Start the OLE drop bridge on the live notch overlay and install its waker.
+///
+/// The worker blocks on its message queue; drop and hover events wake the
+/// overlay once through its UI-thread update queue so no idle frames run.
+fn start_shelf_drop_bridge_live(overlay: OverlayHandle<NotchState>) {
+    let on_event: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        overlay.update(|_, _| {});
+    });
+    match start_shelf_drop_bridge("Openotch", on_event) {
+        Ok((bridge, receiver)) => {
+            let _ = SHELF_DROP_BRIDGE.set(Arc::new(bridge));
+            let _ = SHELF_DROP_RX.set(Mutex::new(Some(receiver)));
+        }
+        Err(error) => eprintln!("openotch: shelf drop bridge unavailable: {error}"),
+    }
+}
+
+/// Ask the drop worker to re-check the overlay window, e.g. after a display change.
+fn refresh_shelf_drop_bridge() {
+    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+        bridge.refresh();
+    }
+}
+
+/// Stop the drop worker and revoke its OLE registration.
+fn shutdown_shelf_drop_bridge() {
+    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+        bridge.shutdown();
+    }
+}
+
+/// The Shelf Files drop zone is the only live surface that accepts file drops.
+fn shelf_drop_accepting(state: &NotchState) -> bool {
+    state.visibility == Visibility::Open
+        && state.panel == PanelTab::Shelf
+        && state.shelf_section == ShelfSection::Files
+}
+
+/// Apply one drop-bridge event to the notch state; returns whether it changed.
+fn apply_shelf_drop_event(state: &mut NotchState, event: ShelfDropEvent) -> bool {
+    match event {
+        ShelfDropEvent::Hover(over) => {
+            if state.shelf_hover == over {
+                false
+            } else {
+                state.shelf_hover = over;
+                true
+            }
+        }
+        ShelfDropEvent::Files(files) => {
+            let hovered = std::mem::replace(&mut state.shelf_hover, false);
+            let added = state.add_shelf_files(&files);
+            hovered || added > 0
+        }
+    }
+}
+
+/// Sync the drop bridge with the Shelf drop zone and drain queued drops.
+///
+/// Runs only from the overlay poll, so an idle notch posts nothing and blocks
+/// on nothing; reading the bounded event channel is non-blocking.
+fn sync_shelf_drop(state: &mut NotchState) -> bool {
+    let accepting = shelf_drop_accepting(state);
+    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+        bridge.set_accepting(accepting);
+        if accepting && !bridge.is_registered() {
+            bridge.refresh();
+        }
+    }
+    let mut changed = false;
+    if let Some(slot) = SHELF_DROP_RX.get() {
+        let guard = lock(slot);
+        if let Some(receiver) = guard.as_ref() {
+            for event in receiver.try_iter() {
+                changed |= apply_shelf_drop_event(state, event);
+            }
+        }
+    }
+    changed
+}
+
 /// Builds the separate settings window on its first request.
 ///
 /// Every field is captured at launch, when the old code created a hidden
@@ -1345,7 +1462,12 @@ impl SettingsOpener {
         let app = App::new(settings_window::app_spec()).windowless();
         let state_handle = app.handle();
         let spec = WindowSpec::from_app("settings", app)
-            .on_visibility(settings_window::on_visibility)
+            .on_visibility(live_settings_visibility)
+            .on_frame_drawn(|_rt| {
+                if SETTINGS_SHOW_REFRESH_PENDING.swap(false, Ordering::AcqRel) {
+                    after_settings_visibility_change(true);
+                }
+            })
             .state(SettingsWindowState {
                 shape: settings.shape,
                 surface: settings.surface,
@@ -1421,7 +1543,7 @@ impl SettingsOpener {
                 max_size: Some((self.size.0, self.size.1)),
                 ..Default::default()
             });
-        let handle = open_window(spec);
+        let handle = open_window(apply_settings_memory_policy(spec));
         *self
             .state_handle
             .lock()
@@ -1433,6 +1555,10 @@ impl SettingsOpener {
     /// Show and focus the settings window, creating it on first request.
     fn show(&self) {
         let handle = self.handle();
+        // The first show happens before the window's first commit, so Rune's
+        // visibility callback may not fire; refresh on the first drawn frame
+        // instead of before the native window is visible.
+        SETTINGS_SHOW_REFRESH_PENDING.store(true, Ordering::Release);
         handle.show();
         handle.focus();
     }
@@ -1509,8 +1635,9 @@ fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
+    let dropped = sync_shelf_drop(state);
     let persisted = persist_notch_edits(state);
-    changed || created || persisted
+    changed || created || dropped || persisted
 }
 
 /// Fold notch-panel user edits (timer duration, links, Shelf files) into the
@@ -1544,6 +1671,55 @@ fn persist_notch_edits(state: &mut NotchState) -> bool {
         opener.sync_notch_edits(&snapshot);
     }
     true
+}
+
+/// Which renderer the notch overlay uses.
+///
+/// The CPU layered-window painter keeps the full-display overlay off the GPU;
+/// the HyperGlass stage-0 spike needs a Rune NativeSurface, so it stays GPU.
+fn notch_renderer_kind(glass_spike: bool) -> RendererKind {
+    if glass_spike {
+        RendererKind::Gpu
+    } else {
+        RendererKind::Cpu
+    }
+}
+
+/// The notch overlay renderer for this build.
+fn notch_renderer() -> RendererKind {
+    notch_renderer_kind(cfg!(feature = "glass-spike"))
+}
+
+/// Memory policy for the opaque settings window: stay on Rune's CPU painter
+/// without background GPU handover when possible, and give any GPU back when
+/// the window closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SettingsMemoryPolicy {
+    cpu_first_only: bool,
+    release_gpu_when_closed: bool,
+}
+
+/// The settings window's memory policy.
+fn settings_memory_policy() -> SettingsMemoryPolicy {
+    SettingsMemoryPolicy {
+        cpu_first_only: true,
+        release_gpu_when_closed: true,
+    }
+}
+
+/// Apply the settings window memory policy to its Rune window spec.
+fn apply_settings_memory_policy<S: 'static>(spec: WindowSpec<S>) -> WindowSpec<S> {
+    let policy = settings_memory_policy();
+    let spec = if policy.cpu_first_only {
+        spec.cpu_first(CpuFirst::Only)
+    } else {
+        spec
+    };
+    if policy.release_gpu_when_closed {
+        spec.release_gpu_when_closed()
+    } else {
+        spec
+    }
 }
 
 fn app(state: NotchState) -> App<NotchState> {
@@ -1899,6 +2075,7 @@ fn live_window(
         // cannot shrink this overlay because its root is the full-display
         // canvas the shape is centred in.
         .release_gpu_when_hidden()
+        .renderer(notch_renderer())
         // Live-only: the overlay owns the artwork image cache. Headless window
         // specs never install this, so their scenes use the detached cache.
         .setup(|state: &mut NotchState, waker| {
@@ -1914,6 +2091,8 @@ fn live_window(
         state,
     );
     overlay.show();
+    // Live-only: Explorer file drops reach the overlay through the OLE bridge.
+    start_shelf_drop_bridge_live(overlay.clone());
 
     if let Some((_commands, events)) = apps_service {
         shell_integration::install_apps(overlay.clone(), events);
@@ -1992,15 +2171,26 @@ fn live_window(
             },
         ))
     };
+    // Pin senders are resolved lazily: HyperSearch asks for them only when its
+    // first overlay is created, so an off bar with HyperSearch unused spawns no
+    // pin worker threads.
+    let pin_sender: search_host::PinSenderFactory = {
+        let taskbar = Arc::clone(&taskbar);
+        Arc::new(move || taskbar.search_pin_sender())
+    };
+    let start_pin_sender: search_host::PinSenderFactory = {
+        let taskbar = Arc::clone(&taskbar);
+        Arc::new(move || taskbar.search_start_pin_sender())
+    };
     let search_runtime = search_host::start_live(search_host::LiveSearchStart {
         app: app.handle(),
         displays,
         settings: &settings,
         surfaces: taskbar.search_surfaces(),
         pins: taskbar.search_pins(),
-        pin_tx: taskbar.search_pin_sender(),
+        pin_tx: pin_sender,
         start_pins: taskbar.search_start_pins(),
-        start_pin_tx: taskbar.search_start_pin_sender(),
+        start_pin_tx: start_pin_sender,
         clipboard_tx: bar_copy_tx,
         theme: settings.resolved_bar_theme(),
         accent: accent_color,
@@ -2032,6 +2222,7 @@ fn live_window(
     app = app.on_displays(move |_event, displays| {
         bar_for_displays.on_displays(displays);
         search_for_displays.on_displays(displays);
+        refresh_shelf_drop_bridge();
     });
     // Startup: an acknowledged replacement hides the Windows taskbar and draws
     // the Openotch bar. It may hide only when every display gets a bar; otherwise
@@ -2064,6 +2255,20 @@ fn live_window(
     };
     let (settings_w, settings_h) =
         settings_window::clamped_size(work_w as f32 / scale, work_h as f32 / scale);
+    // Refresh both running-app rosters whenever the Settings window shows or
+    // hides, so its own taskbar entry appears and disappears without polling.
+    let hook_bars = Arc::clone(&taskbar);
+    let hook_overlay = overlay.clone();
+    let visibility_hook: Arc<dyn Fn(bool) + Send + Sync> = Arc::new(move |_visible: bool| {
+        hook_bars.refresh_apps();
+        let overlay = hook_overlay.clone();
+        overlay.update(move |state: &mut NotchState, _| {
+            if let Some(tx) = &state.apps_tx {
+                let _ = tx.try_send(taskbar::AppsCommand::Refresh);
+            }
+        });
+    });
+    let _ = SETTINGS_VISIBILITY_HOOK.set(visibility_hook);
     let opener = Arc::new(SettingsOpener {
         settings: Mutex::new(settings),
         windows_accent,
@@ -2427,11 +2632,20 @@ mod takeover_order_tests {
 
 #[cfg(test)]
 mod integration_tests {
-    use super::{persist_notch_edits, reservation_height};
+    use std::sync::{Arc, Mutex};
+
+    use super::{
+        SETTINGS_VISIBILITY_HOOK, after_settings_visibility_change, apply_shelf_drop_event, lock,
+        notch_renderer, notch_renderer_kind, persist_notch_edits, reservation_height,
+        settings_memory_policy, shelf_drop_accepting,
+    };
     use crate::bar_set::BarPrefs;
+    use openotch_platform::drop_bridge::ShelfDropEvent;
     use openotch_shell::config::DockSize;
+    use openotch_shell::notch::ShelfSection;
     use openotch_shell::panel::links::SavedLink;
-    use openotch_shell::{NotchState, Settings, Theme};
+    use openotch_shell::{NotchState, PanelTab, Settings, Theme, Visibility};
+    use openotch_ui::rune::RendererKind;
 
     #[test]
     fn reservation_height_follows_dock_size_and_islands() {
@@ -2515,5 +2729,94 @@ mod integration_tests {
             // Best-effort cleanup of the fixture file.
             let _ = std::fs::remove_file(&file);
         }
+    }
+
+    #[test]
+    fn notch_renderer_is_cpu_by_default_and_gpu_for_glass_spike() {
+        assert_eq!(notch_renderer_kind(false), RendererKind::Cpu);
+        assert_eq!(notch_renderer_kind(true), RendererKind::Gpu);
+        #[cfg(not(feature = "glass-spike"))]
+        assert_eq!(notch_renderer(), RendererKind::Cpu);
+        #[cfg(feature = "glass-spike")]
+        assert_eq!(notch_renderer(), RendererKind::Gpu);
+    }
+
+    #[test]
+    fn settings_window_policy_releases_gpu_when_closed_and_stays_cpu_first() {
+        let policy = settings_memory_policy();
+        assert!(policy.cpu_first_only);
+        assert!(policy.release_gpu_when_closed);
+    }
+
+    #[test]
+    fn shelf_drop_acceptance_follows_visibility_tab_and_section() {
+        let mut state = NotchState::default();
+        assert!(!shelf_drop_accepting(&state));
+        state.visibility = Visibility::Open;
+        state.panel = PanelTab::Shelf;
+        state.shelf_section = ShelfSection::Files;
+        assert!(shelf_drop_accepting(&state));
+        state.shelf_section = ShelfSection::Clipboard;
+        assert!(!shelf_drop_accepting(&state));
+        state.shelf_section = ShelfSection::Files;
+        state.panel = PanelTab::Links;
+        assert!(!shelf_drop_accepting(&state));
+        state.panel = PanelTab::Shelf;
+        state.visibility = Visibility::Collapsed;
+        assert!(!shelf_drop_accepting(&state));
+    }
+
+    #[test]
+    fn shelf_drop_events_update_hover_and_add_files_once() {
+        let mut state = NotchState::default();
+        assert!(!apply_shelf_drop_event(
+            &mut state,
+            ShelfDropEvent::Hover(false)
+        ));
+        assert!(apply_shelf_drop_event(
+            &mut state,
+            ShelfDropEvent::Hover(true)
+        ));
+        assert!(state.shelf_hover);
+        assert!(!apply_shelf_drop_event(
+            &mut state,
+            ShelfDropEvent::Hover(true)
+        ));
+        let file = std::env::temp_dir().join(format!(
+            "openotch-drop-bridge-test-{}.txt",
+            std::process::id()
+        ));
+        if std::fs::write(&file, b"drop").is_ok() {
+            let missing = file.with_extension("missing");
+            assert!(apply_shelf_drop_event(
+                &mut state,
+                ShelfDropEvent::Files(vec![file.clone(), missing])
+            ));
+            assert!(!state.shelf_hover, "a dropped file clears hover");
+            assert_eq!(state.shelf_files, vec![file.clone()]);
+            assert!(
+                state.take_shelf_dirty(),
+                "an accepted drop marks the Shelf dirty"
+            );
+            assert!(
+                !apply_shelf_drop_event(&mut state, ShelfDropEvent::Files(vec![file.clone()])),
+                "a duplicate adds nothing"
+            );
+            // Best-effort cleanup of the fixture file.
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+
+    #[test]
+    fn settings_visibility_change_reaches_the_registered_hook() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_hook = Arc::clone(&seen);
+        let installed = SETTINGS_VISIBILITY_HOOK.set(Arc::new(move |visible| {
+            lock(&seen_hook).push(visible);
+        }));
+        assert!(installed.is_ok(), "single live visibility hook");
+        after_settings_visibility_change(true);
+        after_settings_visibility_change(false);
+        assert_eq!(*lock(&seen), vec![true, false]);
     }
 }

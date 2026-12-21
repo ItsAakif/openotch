@@ -604,18 +604,28 @@ fn nothing_control_opens_380_by_478_parity_grid_with_media_sliders_and_status() 
     let strip = element(&rt, "control-status-strip");
     assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
     let battery_cell = element(&rt, "control-status-battery");
-    let battery_icon = rt
+    let inside_cell = |rect: [f32; 4]| {
+        rect[0] >= battery_cell.rect[0] - 0.5
+            && rect[0] + rect[2] <= battery_cell.rect[0] + battery_cell.rect[2] + 0.5
+            && rect[1] >= battery_cell.rect[1] - 0.5
+            && rect[1] + rect[3] <= battery_cell.rect[1] + battery_cell.rect[3] + 0.5
+    };
+    let battery_fill = rt
         .elements()
         .into_iter()
-        .find(|element| {
-            element.role == "icon"
-                && element.rect[0] >= battery_cell.rect[0]
-                && element.rect[0] + element.rect[2] <= battery_cell.rect[0] + battery_cell.rect[2]
-                && element.rect[1] >= battery_cell.rect[1]
-                && element.rect[1] + element.rect[3] <= battery_cell.rect[1] + battery_cell.rect[3]
-        })
-        .expect("battery readout icon");
-    assert_eq!(battery_icon.text_color, Some(tokens::NOTHING_TEXT));
+        .find(|element| element.key.as_deref() == Some("battery-fill") && inside_cell(element.rect))
+        .expect("battery readout fill");
+    assert!(
+        inside_cell(battery_fill.rect),
+        "the drawn battery fill stays inside the readout cell: {:?} vs {:?}",
+        battery_fill.rect,
+        battery_cell.rect
+    );
+    assert_eq!(
+        battery_fill.fill,
+        tokens::NOTHING_TEXT,
+        "the drawn battery fills white, never green"
+    );
     assert_eq!(element(&rt, "control-volume-slider").rect[3], 48.0);
     assert_eq!(element(&rt, "control-brightness-slider").rect[3], 48.0);
     assert_eq!(element(&rt, "control-status").rect[3], 32.0);

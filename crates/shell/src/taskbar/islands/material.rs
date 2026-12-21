@@ -16,7 +16,7 @@ use openotch_ui::rune::{
     Color, El, PointerPress, Transition, col, el, icon, row, text, text_input,
 };
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{icons, icons_material, tokens};
+use openotch_ui::{components, icons, icons_material, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -242,8 +242,12 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
         })
-        .child(icon(&icons::SEARCH, tokens::M3E_ICON).color(bar.text_secondary))
         .child(
+            icon(&icons::SEARCH, tokens::M3E_ICON)
+                .key("island-search-icon")
+                .color(bar.text_secondary),
+        )
+        .child(super::super::view::search_field_press_launch(
             text_input(&state.search_edit, tokens::M3E_BODY_LARGE)
                 .key("island-search-input")
                 .grow(1.0)
@@ -257,7 +261,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
                     let seed = s.search_text.clone();
                     s.open_search_entry(Some(seed));
                 }),
-        )
+        ))
 }
 
 /// The compact search target: a 48 pt tile on the field's tonal fill.
@@ -295,9 +299,10 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
     // A narrow display drops the status symbols with the search field: only
     // the full-width primary plate has room for them beside the clock, and the
     // spec moves them into Start and the control centre instead.
-    let full_width = rect.width + 0.5 >= island.right_width;
+    let full_width = rect.width + 0.5 >= tokens::M3E_ISLAND_RIGHT_WIDTH_OVERFLOW;
     if state.is_primary && full_width {
         status = status
+            .child(overflow_target(bar, island, rect))
             .child(wifi(state, bar, island, rect))
             .child(volume(state, bar, island, rect))
             .child(battery(state, bar, island, rect))
@@ -315,10 +320,22 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
         .child(clock(state, bar, island, rect))
 }
 
+/// The hidden-icons chevron that opens the tray-overflow flyout.
+fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
+    tray_target(
+        island,
+        bar,
+        "bar-tray-overflow",
+        String::from("Show hidden icons"),
+        icon(&icons::CHEVRON_DOWN, tokens::M3E_ICON).color(bar.text_secondary),
+    )
+    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
+}
+
 /// The Wi-Fi symbol with the real radio state.
 fn wifi(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let tray = &state.tray;
-    let on = tray.radios.wifi == Some(true);
+    let on = tray.wifi_is_on();
     let glyph = if on {
         &icons_material::WIFI_FILLED
     } else {
@@ -353,22 +370,29 @@ fn volume(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) 
     )
 }
 
-/// The battery symbol; the bolt appears only while charging.
+/// The battery glyph, filled to the real percentage; the bolt shows while charging.
 fn battery(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
-    let known = state.tray.system.snapshot.battery_percent.is_some();
-    let charging = state.tray.system.snapshot.charging == Some(true);
-    let glyph = if charging {
-        &icons_material::BATTERY_CHARGING
-    } else {
-        &icons_material::BATTERY
-    };
+    let snapshot = &state.tray.system.snapshot;
+    let percent = snapshot.battery_percent;
+    let charging = snapshot.charging == Some(true);
+    let known = percent.is_some();
+    let ink = ink(bar, known);
+    let fill = if charging { island.accent } else { ink };
     quick_target(
         island,
         bar,
         rect,
         "island-battery",
         state.tray.battery_label(),
-        icon(glyph, tokens::M3E_ICON).color(ink(bar, known)),
+        components::battery_icon(
+            percent,
+            charging,
+            tokens::M3E_ICON,
+            tokens::M3E_ICON,
+            ink,
+            fill,
+            bar.on_accent,
+        ),
     )
 }
 

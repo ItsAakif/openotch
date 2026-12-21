@@ -277,6 +277,9 @@ pub(super) fn nthing_scene(state: &mut BarState, kind: NthingScene) {
             state
                 .tray_overflow
                 .apply_snapshot(BarTray::fixture_tray_overflow());
+            state
+                .tray_overflow
+                .apply_removable_snapshot(BarTray::fixture_removable());
             state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor(layout.chevron));
         }
         NthingScene::Menu => {

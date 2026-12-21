@@ -15,7 +15,7 @@
 //! or re-enumerates the desktop for reconciliation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use openotch_platform::clipboard::ClipboardWrite;
@@ -31,7 +31,7 @@ use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
 use openotch_ui::rune::{
     AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, WindowBackdrop,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RendererKind, Tx, WindowBackdrop,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -343,6 +343,15 @@ fn bar_overlay_options(spec: &SurfaceSpec, prefs: BarPrefs) -> OverlayOptions {
     }
 }
 
+/// The renderer every bar overlay uses.
+///
+/// The CPU layered-window painter keeps the per-display bar strips off the
+/// GPU. The opt-in acrylic backdrop reports unsupported on a CPU overlay, so
+/// the bar view keeps its painted glass fallback.
+fn bar_renderer_kind() -> RendererKind {
+    RendererKind::Cpu
+}
+
 /// A stable focus owner id for one display's bar surface.
 fn overlay_id_for(name: &str) -> OverlayFocusId {
     // FNV-1a keeps the id stable across surface recreation and distinct per
@@ -360,6 +369,115 @@ pub(crate) type PinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
 
 /// Persists one sanitized Openotch Start pin list through the settings writer.
 pub(crate) type StartPinsSink = Arc<dyn Fn(&[String]) + Send + Sync>;
+
+/// Which persisted pin list a lazy pipeline owns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PinKind {
+    Dock,
+    Start,
+}
+
+/// The persist sink for one lazy pin pipeline.
+enum PinPersist {
+    Dock(Option<PinsSink>),
+    Start(Option<StartPinsSink>),
+}
+
+/// Receivers and sinks captured until a pin pipeline actually starts.
+struct PinPipeStart {
+    kind: PinKind,
+    updates: Receiver<Vec<String>>,
+    worker_tx: SyncSender<Vec<String>>,
+    worker_rx: Receiver<Vec<String>>,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+    values: Arc<Mutex<Vec<String>>>,
+    persist: PinPersist,
+}
+
+/// A lazily started pin pipeline.
+///
+/// The UI sender exists from construction so HyperSearch and settings can
+/// hold it, but the worker and relay threads spawn only when the bar becomes
+/// active, a pin list is read/written, or a sender is handed out to a live
+/// HyperSearch overlay. An off bar that never opened HyperSearch therefore
+/// spawns none of the four pin threads.
+struct LazyPinPipe {
+    ui_tx: Sender<Vec<String>>,
+    start: Mutex<Option<PinPipeStart>>,
+}
+
+impl LazyPinPipe {
+    fn new(
+        kind: PinKind,
+        surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
+        values: Arc<Mutex<Vec<String>>>,
+        persist: PinPersist,
+    ) -> Self {
+        let (worker_tx, worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
+        let (ui_tx, ui_rx) = mpsc::channel::<Vec<String>>();
+        Self {
+            ui_tx,
+            start: Mutex::new(Some(PinPipeStart {
+                kind,
+                updates: ui_rx,
+                worker_tx,
+                worker_rx,
+                surfaces,
+                values,
+                persist,
+            })),
+        }
+    }
+
+    /// Spawn the worker and relay threads once; repeat calls are no-ops.
+    fn ensure_started(&self) {
+        let start = lock(&self.start).take();
+        let Some(PinPipeStart {
+            kind,
+            updates,
+            worker_tx,
+            worker_rx,
+            surfaces,
+            values,
+            persist,
+        }) = start
+        else {
+            return;
+        };
+        match kind {
+            PinKind::Dock => {
+                let persist = match persist {
+                    PinPersist::Dock(sink) => sink,
+                    PinPersist::Start(_) => None,
+                };
+                spawn_pins_worker(worker_rx, surfaces, values, persist);
+            }
+            PinKind::Start => {
+                let persist = match persist {
+                    PinPersist::Start(sink) => sink,
+                    PinPersist::Dock(_) => None,
+                };
+                spawn_start_pins_worker(worker_rx, surfaces, values, persist);
+            }
+        }
+        spawn_pins_relay(updates, worker_tx);
+    }
+
+    fn sender(&self) -> Sender<Vec<String>> {
+        self.ensure_started();
+        self.ui_tx.clone()
+    }
+
+    fn send(&self, pins: &[String]) -> bool {
+        self.ensure_started();
+        self.ui_tx.send(pins.to_vec()).is_ok()
+    }
+
+    #[cfg(test)]
+    fn started(&self) -> bool {
+        lock(&self.start).is_none()
+    }
+}
 
 /// One open overlay and its display identity.
 pub(crate) struct SurfaceEntry {
@@ -462,8 +580,8 @@ pub(crate) struct LiveBarSet {
     roster: Arc<Mutex<AppsSnapshot>>,
     pins: Arc<Mutex<Vec<String>>>,
     start_pins: Arc<Mutex<Vec<String>>>,
-    ui_pins_tx: Sender<Vec<String>>,
-    ui_start_pins_tx: Sender<Vec<String>>,
+    pins_pipe: LazyPinPipe,
+    start_pins_pipe: LazyPinPipe,
     clipboard_tx: Option<Sender<ClipboardWrite>>,
     search_host: SearchHost,
     search_feeds: Option<SearchFeedWorkers>,
@@ -487,19 +605,18 @@ impl LiveBarSet {
         let surfaces = Arc::new(Mutex::new(Vec::new()));
         let pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_pins)));
         let start_pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_start_pins)));
-        let (worker_tx, worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
-        let (ui_pins_tx, ui_pins_rx) = mpsc::channel::<Vec<String>>();
-        spawn_pins_worker(worker_rx, Arc::clone(&surfaces), Arc::clone(&pins), persist);
-        spawn_pins_relay(ui_pins_rx, worker_tx);
-        let (start_worker_tx, start_worker_rx) = mpsc::sync_channel::<Vec<String>>(8);
-        let (ui_start_pins_tx, ui_start_pins_rx) = mpsc::channel::<Vec<String>>();
-        spawn_start_pins_worker(
-            start_worker_rx,
+        let pins_pipe = LazyPinPipe::new(
+            PinKind::Dock,
+            Arc::clone(&surfaces),
+            Arc::clone(&pins),
+            PinPersist::Dock(persist),
+        );
+        let start_pins_pipe = LazyPinPipe::new(
+            PinKind::Start,
             Arc::clone(&surfaces),
             Arc::clone(&start_pins),
-            persist_start,
+            PinPersist::Start(persist_start),
         );
-        spawn_pins_relay(ui_start_pins_rx, start_worker_tx);
         Self {
             surfaces,
             factory,
@@ -507,8 +624,8 @@ impl LiveBarSet {
             roster: Arc::new(Mutex::new(AppsSnapshot::default())),
             pins,
             start_pins,
-            ui_pins_tx,
-            ui_start_pins_tx,
+            pins_pipe,
+            start_pins_pipe,
             clipboard_tx: None,
             search_host: SearchHost::default(),
             search_feeds: None,
@@ -532,8 +649,11 @@ impl LiveBarSet {
     }
 
     /// The UI-thread dock pin relay sender used by HyperSearch pin actions.
+    ///
+    /// Handing out the sender starts the pin pipeline; HyperSearch only asks
+    /// for it when it creates its first overlay on demand.
     pub(crate) fn pin_sender(&self) -> Sender<Vec<String>> {
-        self.ui_pins_tx.clone()
+        self.pins_pipe.sender()
     }
 
     /// The shared persisted Start pin values.
@@ -543,7 +663,7 @@ impl LiveBarSet {
 
     /// The UI-thread Start pin relay sender used by HyperSearch pin actions.
     pub(crate) fn start_pin_sender(&self) -> Sender<Vec<String>> {
-        self.ui_start_pins_tx.clone()
+        self.start_pins_pipe.sender()
     }
 
     /// Install the search host channels before or after surfaces exist.
@@ -617,13 +737,31 @@ impl LiveBarSet {
     /// Both surfaces and the settings Reset path use the same queue so a pin
     /// toggle already in flight is never overtaken by a later Reset.
     pub(crate) fn set_pins(&self, pins: &[String]) -> bool {
-        self.ui_pins_tx.send(pins.to_vec()).is_ok()
+        self.pins_pipe.send(pins)
     }
 
     /// Forward one Start pin list through the shared Start relay.
     #[cfg(test)]
     pub(crate) fn set_start_pins(&self, pins: &[String]) -> bool {
-        self.ui_start_pins_tx.send(pins.to_vec()).is_ok()
+        self.start_pins_pipe.send(pins)
+    }
+
+    /// Whether the dock and Start pin pipelines have started, for tests.
+    #[cfg(test)]
+    fn pin_workers_started(&self) -> (bool, bool) {
+        (self.pins_pipe.started(), self.start_pins_pipe.started())
+    }
+
+    /// Ask the running bar workers to re-enumerate apps, e.g. when the
+    /// settings window shows or hides. Returns false when the bar is off.
+    pub(crate) fn refresh_apps(&self) -> bool {
+        let Some(workers) = self.workers.as_ref() else {
+            return false;
+        };
+        let Some(tx) = workers.apps_tx.as_ref() else {
+            return false;
+        };
+        tx.try_send(AppsCommand::Refresh).is_ok()
     }
 
     /// Update the shared search affordance and every open bar surface.
@@ -672,6 +810,7 @@ impl LiveBarSet {
                             .options(options)
                             .on_focus(bar::overlay_focus)
                             .release_gpu_when_hidden()
+                            .renderer(bar_renderer_kind())
                             .poll(bar_poll);
                     if prefs.acrylic {
                         configured = configured.window_backdrop(WindowBackdrop::Acrylic);
@@ -859,13 +998,16 @@ impl LiveBarSet {
 
     fn start_workers(&mut self) {
         if self.workers.is_none() {
+            // An active bar needs both pin pipelines; an off bar holds none.
+            self.pins_pipe.ensure_started();
+            self.start_pins_pipe.ensure_started();
             let mut workers = BarWorkers::start(
                 Arc::clone(&self.surfaces),
                 Arc::clone(&self.roster),
                 Arc::clone(&self.pins),
-                self.ui_pins_tx.clone(),
+                self.pins_pipe.sender(),
                 Arc::clone(&self.start_pins),
-                self.ui_start_pins_tx.clone(),
+                self.start_pins_pipe.sender(),
                 self.clipboard_tx.clone(),
                 self.search_host.clone(),
             );
@@ -3133,7 +3275,10 @@ mod tests {
 
     #[test]
     fn tray_overflow_tx_follows_the_primary_surface_and_sends_typed_commands() {
-        use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
+        use openotch_platform::tray_overflow::{
+            RemovableDrive, RemovableSnapshot, TrayManageAction, TrayOverflowCommand,
+            TrayOverflowEvent,
+        };
 
         let (shell_tx, _shell_rx) = mpsc::channel();
         let (tray_tx, tray_rx) = mpsc::channel();
@@ -3258,6 +3403,92 @@ mod tests {
         );
         assert!(!primary_state.flyout.is_open(), "success closes the flyout");
         assert_eq!(primary_state.tray_overflow.notice, None);
+
+        // Removable drives and Manage actions travel the same wired worker channel.
+        assert!(primary_state.tray_overflow.request_removable_refresh());
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::RefreshRemovable)
+        );
+        let snapshot = RemovableSnapshot::ready(vec![RemovableDrive {
+            id: 77,
+            mount: String::from("E:"),
+            label: String::from("USB"),
+        }]);
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::RemovableSnapshot(snapshot))
+        );
+        assert_eq!(primary_state.tray_overflow.drives.len(), 1);
+        assert!(primary_state.tray_overflow.eject(0));
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::Eject { id: 77 })
+        );
+        assert!(
+            primary_state
+                .tray_overflow
+                .send_manage(TrayManageAction::DiskManagement)
+        );
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::Manage {
+                action: TrayManageAction::DiskManagement
+            })
+        );
+        assert!(
+            primary_state
+                .tray_overflow
+                .send_manage(TrayManageAction::SafelyRemoveHardware)
+        );
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::Manage {
+                action: TrayManageAction::SafelyRemoveHardware
+            })
+        );
+
+        // Worker results reach the bar state: failures keep honest notices,
+        // success removes the drive and resyncs through the same worker.
+        primary_state.flyout = bar::FlyoutState::open(
+            bar::FlyoutKind::TrayOverflow,
+            bar::geometry::Rect::new(500.0, 480.0, 40.0, 40.0),
+        );
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
+                id: 77,
+                result: Err(String::from("The drive is busy")),
+            })
+        );
+        assert_eq!(
+            primary_state.tray_overflow.drive_notice.as_deref(),
+            Some("The drive is busy")
+        );
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::ManageResult {
+                action: TrayManageAction::DiskManagement,
+                result: Err(String::from("Disk Management is unavailable")),
+            })
+        );
+        assert_eq!(
+            primary_state.tray_overflow.notice.as_deref(),
+            Some("Disk Management is unavailable")
+        );
+        primary_state.flyout = bar::FlyoutState::open(
+            bar::FlyoutKind::TrayOverflow,
+            bar::geometry::Rect::new(500.0, 480.0, 40.0, 40.0),
+        );
+        assert!(
+            primary_state.apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
+                id: 77,
+                result: Ok(()),
+            })
+        );
+        assert!(primary_state.tray_overflow.drives.is_empty());
+        assert_eq!(
+            tray_rx.try_recv(),
+            Ok(TrayOverflowCommand::RefreshRemovable),
+            "a successful eject resyncs the drive list through the worker"
+        );
     }
 
     #[test]
@@ -3637,5 +3868,73 @@ mod tests {
             lock(&set.surfaces).is_empty(),
             "no bar surface is created or updated by the appearance push"
         );
+    }
+
+    #[test]
+    fn bar_overlay_renderer_is_cpu() {
+        assert_eq!(bar_renderer_kind(), RendererKind::Cpu);
+    }
+
+    #[test]
+    fn pin_workers_start_lazily_on_bar_or_pin_use() {
+        let factory = FakeFactory::new();
+        let set = factory.make_with_pins(vec![String::from("notepad")], None);
+        assert_eq!(
+            set.pin_workers_started(),
+            (false, false),
+            "constructing the set spawns no pin threads"
+        );
+        assert!(set.set_pins(&[String::from("calculator")]));
+        assert_eq!(
+            set.pin_workers_started(),
+            (true, false),
+            "a dock pin write starts only the dock pipeline"
+        );
+        drop(set);
+
+        let factory = FakeFactory::new();
+        let set = factory.make();
+        assert_eq!(set.pin_workers_started(), (false, false));
+        let _dock_sender = set.pin_sender();
+        assert_eq!(
+            set.pin_workers_started(),
+            (true, false),
+            "handing out the HyperSearch dock sender starts only the dock pipeline"
+        );
+        let _start_sender = set.start_pin_sender();
+        assert_eq!(
+            set.pin_workers_started(),
+            (true, true),
+            "handing out the Start sender starts the Start pipeline"
+        );
+        drop(set);
+
+        let factory = FakeFactory::new();
+        let mut set = factory.make_with_pins(Vec::new(), None);
+        assert_eq!(set.pin_workers_started(), (false, false));
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        set.show(&displays, prefs());
+        assert_eq!(
+            set.pin_workers_started(),
+            (true, true),
+            "an active bar starts both pin pipelines"
+        );
+    }
+
+    #[test]
+    fn refresh_apps_reaches_running_bar_workers_only() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        assert!(!set.refresh_apps(), "an off bar has no workers to refresh");
+        let (mut workers, _rx) = bare_workers();
+        let (apps_tx, apps_rx) = mpsc::sync_channel(4);
+        workers.apps_tx = Some(apps_tx);
+        set.workers = Some(workers);
+        assert!(set.refresh_apps());
+        assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+        assert!(set.refresh_apps());
+        assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+        set.workers = None;
+        assert!(!set.refresh_apps(), "closing the bar stops refreshes");
     }
 }

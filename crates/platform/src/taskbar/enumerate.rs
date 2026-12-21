@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{HWND as WinHwnd, PROPERTYKEY};
@@ -57,6 +58,20 @@ pub(crate) const SHELL_CLASSES: [&str; 4] = [
     "Shell_SecondaryTrayWnd",
 ];
 
+/// Window classes that host a console, never a normal app window.
+const CONSOLE_CLASSES: [&str; 3] = [
+    "ConsoleWindowClass",
+    "PseudoConsoleWindow",
+    "CASCADIA_HOSTING_WINDOW_CLASS",
+];
+
+/// Exact title of Openotch's own Settings window.
+const SETTINGS_WINDOW_TITLE: &str = "Openotch Settings";
+/// Stable roster identity for Openotch's own Settings window.
+const SETTINGS_APP_ID: &str = "openotch:settings";
+/// Display name for Openotch's own Settings window.
+const SETTINGS_DISPLAY_NAME: &str = "Openotch Settings";
+
 /// Longest window title read, in UTF-16 units.
 const TITLE_CHARS: usize = 512;
 /// Longest class name read, in UTF-16 units.
@@ -74,20 +89,34 @@ struct WindowFacts {
     owned: bool,
     own_process: bool,
     shell_class: bool,
+    console_class: bool,
     empty_rect: bool,
+    /// The window carries the exact Openotch Settings title.
+    settings_title: bool,
+    /// The process image equals this program's own executable.
+    own_image: bool,
 }
 
 impl WindowFacts {
     /// Whether every rule admits this window.
+    ///
+    /// Normal apps follow the visibility and style rules. A window from this
+    /// process is admitted only when it is Openotch's own Settings window:
+    /// exact title, this executable and a plain normal app window. Overlays,
+    /// the preview host, tool windows, consoles and every other own window
+    /// stay out.
     fn keep(self) -> bool {
-        self.visible
+        let normal = self.visible
             && self.has_title
             && !self.tool_window
             && !self.cloaked
             && !self.owned
-            && !self.own_process
             && !self.shell_class
-            && !self.empty_rect
+            && !self.empty_rect;
+        if !normal {
+            return false;
+        }
+        !self.own_process || (self.settings_title && self.own_image && !self.console_class)
     }
 }
 
@@ -154,6 +183,11 @@ unsafe fn inspect_window(window: HWND) -> Option<RawWindow> {
         GetWindowThreadProcessId(window, &mut process_id);
     }
     let own_process = process_id == std::process::id();
+    let own_process_path = if own_process {
+        process_image_path(process_id)
+    } else {
+        None
+    };
     let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
     let owner = unsafe { GetWindow(window, GW_OWNER) };
     let mut cloaked = 0u32;
@@ -181,16 +215,27 @@ unsafe fn inspect_window(window: HWND) -> Option<RawWindow> {
         shell_class: SHELL_CLASSES
             .iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(&class)),
+        console_class: CONSOLE_CLASSES
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(&class)),
         empty_rect,
+        settings_title: own_process && title == SETTINGS_WINDOW_TITLE,
+        own_image: own_process
+            && same_executable_path(own_process_path.as_deref(), current_executable()),
     };
     if !facts.keep() {
         return None;
     }
 
-    let aumid = unsafe { window_aumid(window) };
-    let process_path = process_image_path(process_id);
-    let (app_id, name, icon_source) =
-        resolve_identity(aumid.as_deref(), process_path.as_deref(), process_id);
+    let (app_id, name, icon_source) = if own_process {
+        // Only the whitelisted Settings window reaches this branch.
+        let process_path = own_process_path.or_else(|| process_image_path(process_id));
+        settings_identity(process_path.as_deref())
+    } else {
+        let aumid = unsafe { window_aumid(window) };
+        let process_path = process_image_path(process_id);
+        resolve_identity(aumid.as_deref(), process_path.as_deref(), process_id)
+    };
     Some(RawWindow {
         hwnd: window as i64,
         app_id,
@@ -228,6 +273,44 @@ pub(crate) fn resolve_identity(
         AppId::new(format!("process:{process_id}")),
         String::from("App"),
         IconSource::None,
+    )
+}
+
+/// This program's executable path, read once for the own-window whitelist.
+fn current_executable() -> Option<&'static Path> {
+    static CURRENT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CURRENT
+        .get_or_init(|| std::env::current_exe().ok())
+        .as_deref()
+}
+
+/// Whether two executable paths name the same file on Windows, ignoring case,
+/// slash direction and the verbatim `\\?\` prefix.
+fn same_executable_path(left: Option<&Path>, right: Option<&Path>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => normalized_path(left) == normalized_path(right),
+        _ => false,
+    }
+}
+
+/// Normalize one Windows path for the own-executable comparison.
+fn normalized_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    text.replace('/', "\\").to_lowercase()
+}
+
+/// The stable roster identity for Openotch's own Settings window.
+fn settings_identity(process_path: Option<&Path>) -> (AppId, String, IconSource) {
+    let icon_source = process_path
+        .filter(|path| !path.as_os_str().is_empty())
+        .map_or(IconSource::None, |path| {
+            IconSource::Path(path.to_path_buf())
+        });
+    (
+        AppId::new(SETTINGS_APP_ID),
+        String::from(SETTINGS_DISPLAY_NAME),
+        icon_source,
     )
 }
 
@@ -425,7 +508,34 @@ mod tests {
             owned: false,
             own_process: false,
             shell_class: false,
+            console_class: false,
             empty_rect: false,
+            settings_title: false,
+            own_image: false,
+        }
+    }
+
+    fn own_settings_facts() -> WindowFacts {
+        WindowFacts {
+            own_process: true,
+            settings_title: true,
+            own_image: true,
+            ..facts()
+        }
+    }
+
+    fn own_settings_window(hwnd: i64, title: &str, foreground: bool) -> RawWindow {
+        let (app_id, name, icon_source) =
+            settings_identity(Some(Path::new(r"C:\Openotch\Openotch.exe")));
+        RawWindow {
+            hwnd,
+            app_id,
+            name,
+            icon_source,
+            title: String::from(title),
+            monitor: String::from(r"\\.\display1"),
+            minimized: false,
+            foreground,
         }
     }
 
@@ -450,6 +560,182 @@ mod tests {
             change(&mut value);
             assert!(!value.keep(), "{value:?} must be filtered out");
         }
+    }
+
+    #[test]
+    fn own_settings_window_is_kept_but_other_own_windows_are_not() {
+        assert!(
+            own_settings_facts().keep(),
+            "the titled settings window stays"
+        );
+
+        for change in [
+            |facts: &mut WindowFacts| facts.visible = false,
+            |facts: &mut WindowFacts| facts.has_title = false,
+            |facts: &mut WindowFacts| facts.tool_window = true,
+            |facts: &mut WindowFacts| facts.cloaked = true,
+            |facts: &mut WindowFacts| facts.owned = true,
+            |facts: &mut WindowFacts| facts.shell_class = true,
+            |facts: &mut WindowFacts| facts.console_class = true,
+            |facts: &mut WindowFacts| facts.empty_rect = true,
+            |facts: &mut WindowFacts| facts.settings_title = false,
+            |facts: &mut WindowFacts| facts.own_image = false,
+        ] {
+            let mut value = own_settings_facts();
+            change(&mut value);
+            assert!(
+                !value.keep(),
+                "an own settings window must be filtered out: {value:?}"
+            );
+        }
+
+        let mut own_overlay = own_settings_facts();
+        own_overlay.has_title = false;
+        own_overlay.settings_title = false;
+        own_overlay.tool_window = true;
+        assert!(!own_overlay.keep(), "own overlays never join the roster");
+
+        let mut own_untitled = own_settings_facts();
+        own_untitled.has_title = false;
+        own_untitled.settings_title = false;
+        assert!(!own_untitled.keep(), "title-less own windows stay out");
+
+        let other_own = WindowFacts {
+            own_process: true,
+            own_image: true,
+            ..facts()
+        };
+        assert!(
+            !other_own.keep(),
+            "another normal own-process window is not the settings window"
+        );
+
+        let spoofed_title = WindowFacts {
+            own_process: true,
+            settings_title: true,
+            own_image: false,
+            ..facts()
+        };
+        assert!(
+            !spoofed_title.keep(),
+            "the settings title without the own executable stays out"
+        );
+
+        let console = WindowFacts {
+            console_class: true,
+            ..own_settings_facts()
+        };
+        assert!(!console.keep(), "own console windows never join the roster");
+
+        let terminal = WindowFacts {
+            console_class: true,
+            ..facts()
+        };
+        assert!(
+            terminal.keep(),
+            "a normal console-class app window from another process stays"
+        );
+    }
+
+    #[test]
+    fn settings_identity_is_stable_and_uses_the_openotch_executable() {
+        let exe = Path::new(r"C:\Program Files\Openotch\Openotch.exe");
+        let (id, name, source) = settings_identity(Some(exe));
+        assert_eq!(id.as_str(), "openotch:settings");
+        assert_eq!(name, "Openotch Settings");
+        assert_eq!(source, IconSource::Path(exe.to_path_buf()));
+
+        let catalog = resolve_identity(None, Some(exe), 10).0;
+        assert_ne!(
+            id, catalog,
+            "the settings identity never collides with the Openotch catalog identity"
+        );
+
+        let (_, _, missing) = settings_identity(None);
+        assert_eq!(missing, IconSource::None);
+    }
+
+    #[test]
+    fn executable_paths_compare_without_case_slashes_or_the_verbatim_prefix() {
+        let current = Path::new(r"\\?\C:\Apps\Openotch\Openotch.EXE");
+        assert!(same_executable_path(
+            Some(current),
+            Some(Path::new("c:/apps/openotch/openotch.exe"))
+        ));
+        assert!(!same_executable_path(
+            Some(Path::new(r"C:\Apps\Openotch\Openotch.exe")),
+            Some(Path::new(r"C:\Apps\Other\Openotch.exe"))
+        ));
+        assert!(!same_executable_path(
+            Some(Path::new(r"C:\Apps\Openotch\Openotch.exe")),
+            None
+        ));
+    }
+
+    #[test]
+    fn own_settings_groups_with_existing_window_facts() {
+        let notepad = resolve_identity(
+            None,
+            Some(Path::new(r"C:\Windows\System32\notepad.exe")),
+            20,
+        );
+        let notepad_id = notepad.0.clone();
+        let notepad_name = notepad.1.clone();
+        let windows = vec![
+            RawWindow {
+                hwnd: 101,
+                app_id: notepad_id.clone(),
+                name: notepad_name.clone(),
+                icon_source: IconSource::None,
+                title: String::from("notes.txt"),
+                monitor: String::from(r"\\.\display1"),
+                minimized: false,
+                foreground: false,
+            },
+            own_settings_window(201, "Openotch Settings", true),
+            own_settings_window(202, "Openotch Settings", false),
+            RawWindow {
+                hwnd: 102,
+                app_id: notepad_id,
+                name: notepad_name,
+                icon_source: IconSource::None,
+                title: String::from("draft.txt"),
+                monitor: String::from(r"\\.\display1"),
+                minimized: false,
+                foreground: false,
+            },
+        ];
+        let mut cache = IconCache::with_dir(PathBuf::from(r"C:\Openotch\enumerate-icons"));
+        let apps = group(windows, &mut cache);
+        assert_eq!(apps.len(), 2, "one settings entry and one Notepad entry");
+        let settings = apps
+            .iter()
+            .find(|app| app.id.as_str() == "openotch:settings")
+            .expect("the own settings app is grouped");
+        assert_eq!(settings.name, "Openotch Settings");
+        assert!(settings.running && settings.foreground);
+        assert_eq!(
+            settings
+                .windows
+                .iter()
+                .map(|window| window.hwnd)
+                .collect::<Vec<_>>(),
+            vec![201, 202],
+            "both settings windows share one app entry, foreground first"
+        );
+        let other = apps
+            .iter()
+            .find(|app| app.id.as_str() != "openotch:settings")
+            .expect("the other app remains");
+        assert_eq!(other.name, "Notepad");
+        assert_eq!(other.windows.len(), 2);
+        assert!(
+            apps.iter()
+                .filter(|app| app.id.as_str() == "openotch:settings")
+                .count()
+                == 1,
+            "the settings identity is not duplicated across entries"
+        );
     }
 
     #[test]

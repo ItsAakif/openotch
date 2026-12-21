@@ -7,8 +7,9 @@
 //! the combined battery/gear layout asks for it.
 
 use openotch_platform::network::EthernetState;
+use openotch_ui::components;
 use openotch_ui::icons;
-use openotch_ui::rune::{Color, El, Icon, col, icon, row, text};
+use openotch_ui::rune::{Color, El, col, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::super::BarState;
@@ -44,11 +45,19 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
     } else {
         quick.status_strip_known_ink
     };
-    let battery_glyph = if battery_plugged && battery_available {
-        &icons::BATTERY_CHARGING
-    } else {
-        &icons::BATTERY
-    };
+    let battery_glyph = components::battery_icon(
+        snapshot.battery_percent,
+        battery_plugged && battery_available,
+        quick.status_strip_glyph,
+        quick.status_strip_glyph,
+        battery_icon_ink,
+        if battery_plugged && battery_available {
+            quick.status_strip_active_ink
+        } else {
+            battery_icon_ink
+        },
+        bar.on_accent,
+    );
     let ethernet_help = tray.ethernet_adapter().map_or_else(
         || format!("Ethernet: {ethernet}"),
         |name| format!("Ethernet adapter: {name}"),
@@ -79,8 +88,7 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
             panel,
             bar,
             "control-status-ethernet",
-            &icons::ETHERNET,
-            ethernet_icon_ink,
+            icon(&icons::ETHERNET, quick.status_strip_glyph).color(ethernet_icon_ink),
             "Ethernet",
             ethernet,
             ethernet_ink,
@@ -91,7 +99,6 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
             bar,
             "control-status-battery",
             battery_glyph,
-            battery_icon_ink,
             "Battery",
             battery,
             battery_ink,
@@ -109,8 +116,7 @@ fn readout(
     panel: &PanelTokens,
     bar: &BarTokens,
     key: &'static str,
-    glyph: &'static Icon,
-    glyph_ink: Color,
+    glyph: El,
     caption: &'static str,
     value: String,
     value_ink: Color,
@@ -125,7 +131,7 @@ fn readout(
         .key(key)
         .role("group")
         .label(format!("{caption}: {value}"))
-        .child(icon(glyph, quick.status_strip_glyph).color(glyph_ink))
+        .child(glyph)
         .child(
             col()
                 .grow(1.0)

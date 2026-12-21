@@ -518,3 +518,392 @@ fn legacy_tray_overflow_panels_right_align_to_the_safe_edge() {
         );
     }
 }
+
+fn island_state(theme: Theme) -> BarState {
+    BarState {
+        theme,
+        accent: match theme {
+            Theme::Material => tokens::MATERIAL_SECONDARY,
+            Theme::Haze => tokens::HAZE_ACCENT,
+            _ => tokens::ACCENT_CYAN,
+        },
+        mode: BarMode::Takeover,
+        visibility: State::Shown,
+        islands: true,
+        apps: BarApps::fixture(),
+        tray: BarTray::fixture(),
+        taskbar_tray: true,
+        edge_inset: tokens::BAR_ISLAND_MARGIN,
+        bar_width: 960.0,
+        bar_height: 540.0,
+        ..BarState::default()
+    }
+}
+
+#[test]
+fn island_trays_expose_the_overflow_chevron_and_open_anchored_to_the_right_plate() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let (worker_tx, worker_rx) = mpsc::channel();
+        let mut state = island_state(theme);
+        state.tray_overflow.tx = Some(worker_tx);
+        let frame = super::islands::frame(&state);
+        let mut rt = runtime(state);
+        let plate = element(&rt, "island-right").rect;
+        assert!(
+            (plate[2]
+                - super::islands::right_overflow_width(super::islands::IslandPlate::of(theme)))
+            .abs()
+                <= 0.6,
+            "{theme:?}: the right plate takes the overflow width: {plate:?}"
+        );
+        let chevron = element(&rt, "bar-tray-overflow");
+        assert_eq!(chevron.label.as_deref(), Some("Show hidden icons"));
+        assert_eq!(chevron.role, "button");
+        assert!(chevron.focusable);
+        let mut keys = vec![
+            "bar-tray-overflow",
+            "island-wifi",
+            "island-volume",
+            "island-battery",
+            "island-bell",
+            "island-clock",
+        ];
+        if theme != Theme::Material {
+            keys.push("island-bluetooth");
+        }
+        let mut targets: Vec<(&str, [f32; 4])> = keys
+            .iter()
+            .map(|key| (*key, element(&rt, key).rect))
+            .collect();
+        for (key, rect) in &targets {
+            assert!(
+                rect[0] >= plate[0] - 0.6 && rect[0] + rect[2] <= plate[0] + plate[2] + 0.6,
+                "{theme:?}: {key} stays inside the right plate: {rect:?} vs {plate:?}"
+            );
+        }
+        targets.sort_by(|left, right| left.1[0].total_cmp(&right.1[0]));
+        for pair in targets.windows(2) {
+            assert!(
+                pair[0].1[0] + pair[0].1[2] <= pair[1].1[0] + 0.6,
+                "{theme:?}: {} and {} never overlap",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+        press(&mut rt, "bar-tray-overflow");
+        assert_eq!(
+            rt.state.flyout.kind(),
+            Some(FlyoutKind::TrayOverflow),
+            "{theme:?}"
+        );
+        let anchor = rt.state.flyout.anchor().expect("anchor");
+        assert!(
+            (anchor.x - frame.right.x).abs() < 0.01
+                && (anchor.y - frame.right.y).abs() < 0.01
+                && (anchor.width - frame.right.width).abs() < 0.01
+                && (anchor.height - frame.right.height).abs() < 0.01,
+            "{theme:?}: the flyout anchors to the right island rect: {anchor:?} vs {:?}",
+            frame.right
+        );
+        assert_eq!(worker_rx.try_recv(), Ok(TrayOverflowCommand::Refresh));
+        assert!(worker_rx.try_recv().is_err(), "{theme:?}: one Refresh");
+        let panel = element(&rt, "island-panel-tray-overflow").rect;
+        assert!(
+            panel[0] >= -0.6 && panel[0] + panel[2] <= 960.0 + 0.6,
+            "{theme:?}: the flyout stays inside the display: {panel:?}"
+        );
+    }
+}
+
+#[test]
+fn island_tray_overflow_stays_compact_without_overlap_when_narrow() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let mut state = island_state(theme);
+        state.bar_width = tokens::M3E_ISLAND_FULL_DISPLAY;
+        let rt = runtime(state);
+        assert!(
+            rt.find("bar-tray-overflow").is_none(),
+            "{theme:?}: the chevron hides when the full overflow plate does not fit"
+        );
+        let frame = super::islands::frame(&rt.state);
+        assert!(
+            frame.left.right() <= frame.right.x + 0.6,
+            "{theme:?}: plates never overlap"
+        );
+    }
+}
+
+#[test]
+fn unavailable_probe_still_renders_manage_rows_and_removable_drives() {
+    let mut state = material_state();
+    state
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
+            "The notification area is managed by another shell",
+        ));
+    state
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(state);
+    assert!(text_present(&rt, "Tray icons are not available"));
+    assert_eq!(
+        element(&rt, "tray-overflow-manage-taskmgr")
+            .label
+            .as_deref(),
+        Some("Task Manager")
+    );
+    assert_eq!(
+        element(&rt, "tray-overflow-manage-diskmgmt")
+            .label
+            .as_deref(),
+        Some("Disk Management")
+    );
+    assert_eq!(
+        element(&rt, "tray-overflow-manage-safely-remove")
+            .label
+            .as_deref(),
+        Some("Safely Remove Hardware")
+    );
+    for key in [
+        "tray-overflow-manage-taskmgr",
+        "tray-overflow-manage-diskmgmt",
+        "tray-overflow-manage-safely-remove",
+    ] {
+        assert_eq!(element(&rt, key).role, "button", "{key}");
+        assert!(element(&rt, key).focusable, "{key}");
+    }
+    let drive = element(&rt, "tray-overflow-drive-0");
+    assert_eq!(
+        drive.label.as_deref(),
+        Some("Removable drive E:: USB Drive")
+    );
+    assert!(text_present(&rt, "USB Drive"));
+    assert_eq!(
+        element(&rt, "tray-overflow-eject-0").label.as_deref(),
+        Some("Eject E:")
+    );
+    assert!(rt.find("tray-overflow-eject-1").is_some());
+}
+
+#[test]
+fn manage_actions_dispatch_shell_and_worker_commands_and_report_failures() {
+    use super::ShellAction;
+
+    // Task Manager uses the existing bar shell worker and closes the flyout.
+    let (shell_tx, shell_rx) = mpsc::channel();
+    let mut state = material_state();
+    state.shell_tx = Some(shell_tx);
+    open_tray_overflow(&mut state);
+    let anchor = state.flyout.anchor().expect("anchor");
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let mut rt = runtime(state);
+    press(&mut rt, "tray-overflow-manage-taskmgr");
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::TaskManager));
+    assert_eq!(
+        rt.state.flyout.kind(),
+        None,
+        "Task Manager closes the flyout"
+    );
+
+    // Disk Management and Safely Remove Hardware go through the tray worker,
+    // and the Manage rows stay reachable while the icon probe is unavailable.
+    let (worker_tx, worker_rx) = mpsc::channel();
+    let mut state = material_state();
+    state.tray_overflow.tx = Some(worker_tx);
+    state
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
+            "The notification area is managed by another shell",
+        ));
+    state.flyout = FlyoutState::open(
+        FlyoutKind::TrayOverflow,
+        Rect::new(500.0, 492.0, 40.0, 40.0),
+    );
+    let mut rt = runtime(state);
+    press(&mut rt, "tray-overflow-manage-diskmgmt");
+    assert_eq!(
+        worker_rx.try_recv(),
+        Ok(TrayOverflowCommand::Manage {
+            action: openotch_platform::tray_overflow::TrayManageAction::DiskManagement
+        })
+    );
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+    press(&mut rt, "tray-overflow-manage-safely-remove");
+    assert_eq!(
+        worker_rx.try_recv(),
+        Ok(TrayOverflowCommand::Manage {
+            action: openotch_platform::tray_overflow::TrayManageAction::SafelyRemoveHardware
+        })
+    );
+
+    let mut changed = false;
+    rt.update(|state, _tx| {
+        changed = state.apply_tray_overflow_event(TrayOverflowEvent::ManageResult {
+            action: openotch_platform::tray_overflow::TrayManageAction::DiskManagement,
+            result: Err(String::from("Disk Management could not open")),
+        });
+    });
+    rt.frame(0.0);
+    assert!(changed);
+    assert_eq!(
+        rt.state.tray_overflow.notice.as_deref(),
+        Some("Disk Management could not open")
+    );
+    assert_eq!(element(&rt, "tray-overflow-notice").role, "alert");
+    assert!(text_present(&rt, "Disk Management could not open"));
+
+    rt.update(|state, _tx| {
+        changed = state.apply_tray_overflow_event(TrayOverflowEvent::ManageResult {
+            action: openotch_platform::tray_overflow::TrayManageAction::SafelyRemoveHardware,
+            result: Ok(()),
+        });
+    });
+    rt.frame(0.0);
+    assert!(changed);
+    assert_eq!(
+        rt.state.flyout.kind(),
+        None,
+        "a launched Manage action closes the flyout"
+    );
+
+    // No worker channel names the action honestly instead of pretending.
+    let mut offline = material_state();
+    offline
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
+            "The notification area is managed by another shell",
+        ));
+    offline.flyout = FlyoutState::open(
+        FlyoutKind::TrayOverflow,
+        Rect::new(500.0, 492.0, 40.0, 40.0),
+    );
+    let mut rt = runtime(offline);
+    press(&mut rt, "tray-overflow-manage-diskmgmt");
+    assert_eq!(
+        rt.state.tray_overflow.notice.as_deref(),
+        Some("Disk Management is unavailable in this run")
+    );
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+}
+
+#[test]
+fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
+    let (worker_tx, worker_rx) = mpsc::channel();
+    let mut state = material_state();
+    state.tray_overflow.tx = Some(worker_tx);
+    state
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
+            "The notification area is managed by another shell",
+        ));
+    state
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let mut rt = runtime(state);
+    press(&mut rt, "tray-overflow-eject-0");
+    assert_eq!(
+        worker_rx.try_recv(),
+        Ok(TrayOverflowCommand::Eject { id: 701 })
+    );
+
+    let mut changed = false;
+    rt.update(|state, _tx| {
+        changed = state.apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
+            id: 701,
+            result: Err(String::from("the drive could not be ejected: busy")),
+        });
+    });
+    rt.frame(0.0);
+    assert!(changed);
+    assert_eq!(
+        rt.state.tray_overflow.drives.len(),
+        2,
+        "a failed eject keeps the drive"
+    );
+    assert_eq!(
+        rt.state.tray_overflow.drive_notice.as_deref(),
+        Some("the drive could not be ejected: busy")
+    );
+    assert_eq!(element(&rt, "tray-overflow-drive-notice").role, "alert");
+    assert!(text_present(&rt, "the drive could not be ejected: busy"));
+
+    rt.update(|state, _tx| {
+        changed = state.apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
+            id: 701,
+            result: Ok(()),
+        });
+    });
+    rt.frame(0.0);
+    assert!(changed);
+    assert_eq!(
+        rt.state.tray_overflow.drives.len(),
+        1,
+        "a successful eject removes the drive"
+    );
+    assert_eq!(rt.state.tray_overflow.drive_notice, None);
+    assert_eq!(rt.state.tray_overflow.drives[0].mount, "F:");
+    assert_eq!(
+        worker_rx.try_recv(),
+        Ok(TrayOverflowCommand::RefreshRemovable),
+        "a successful eject resyncs the drive list"
+    );
+    assert!(
+        !rt.state
+            .apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
+                id: 701,
+                result: Ok(()),
+            }),
+        "an eject result for a removed drive changes nothing"
+    );
+    assert!(rt.find("tray-overflow-drive-notice").is_none());
+    assert!(
+        rt.find("tray-overflow-drive-1").is_none(),
+        "the remaining drive reindexes to 0"
+    );
+
+    // No worker channel: pressing Eject names the reason in the drive notice.
+    let mut offline = material_state();
+    offline
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
+    offline.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let mut rt = runtime(offline);
+    press(&mut rt, "tray-overflow-eject-0");
+    assert_eq!(
+        rt.state.tray_overflow.drive_notice.as_deref(),
+        Some("Removable drives are unavailable in this run")
+    );
+}
+
+#[test]
+fn removable_states_are_written_honestly() {
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    let mut empty = material_state();
+    empty
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow());
+    empty.tray_overflow.apply_removable_snapshot(
+        openotch_platform::tray_overflow::RemovableSnapshot::ready(Vec::new()),
+    );
+    empty.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(empty);
+    assert!(text_present(&rt, "No removable drives detected"));
+    assert!(rt.find("tray-overflow-eject-0").is_none());
+
+    let mut unavailable = material_state();
+    unavailable
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable_unavailable(
+            "Access denied by Windows",
+        ));
+    unavailable.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(unavailable);
+    assert!(text_present(&rt, "Access denied by Windows"));
+    let note = element(&rt, "tray-overflow-drives-unavailable");
+    assert_eq!(note.role, "status");
+    assert!(rt.find("tray-overflow-eject-0").is_none());
+}

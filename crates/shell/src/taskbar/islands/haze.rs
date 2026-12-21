@@ -14,7 +14,7 @@ use openotch_ui::rune::{
     Color, El, PointerPress, SystemMaterial, col, el, icon, row, text, text_input,
 };
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{grain, icons, icons_haze, tokens};
+use openotch_ui::{components, grain, icons, icons_haze, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -161,8 +161,12 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
         })
-        .child(icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON).color(bar.text_secondary))
         .child(
+            icon(&icons::SEARCH, tokens::HAZE_ISLAND_SEARCH_ICON)
+                .key("island-search-icon")
+                .color(bar.text_secondary),
+        )
+        .child(super::super::view::search_field_press_launch(
             text_input(&state.search_edit, tokens::HAZE_PANEL_LABEL_TEXT)
                 .key("island-search-input")
                 .grow(1.0)
@@ -176,7 +180,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
                     let seed = s.search_text.clone();
                     s.open_search_entry(Some(seed));
                 }),
-        )
+        ))
 }
 
 /// The compact search target: a 40 pt r12 raised tile matching the field.
@@ -303,9 +307,10 @@ fn neutral_glyph(size: f32, ink: Color) -> El {
 /// divider. A narrow or secondary plate keeps only the bell and the clock.
 pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let mut status = row().gap(island.tray_gap).items_center();
-    let full_width = rect.width + 0.5 >= island.right_width;
+    let full_width = rect.width + 0.5 >= tokens::HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW;
     if state.is_primary && full_width {
         status = status
+            .child(overflow_target(bar, island, rect))
             .child(wifi(state, bar, island, rect))
             .child(bluetooth(state, bar, island, rect))
             .child(volume(state, bar, island, rect))
@@ -324,10 +329,22 @@ pub(super) fn tray(state: &BarState, bar: &BarTokens, island: &IslandTokens, rec
         .child(clock(state, bar, island, rect))
 }
 
+/// The hidden-icons chevron that opens the tray-overflow flyout.
+fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
+    tray_target(
+        island,
+        bar,
+        "bar-tray-overflow",
+        String::from("Show hidden icons"),
+        icon(&icons::CHEVRON_DOWN, tokens::HAZE_ISLAND_TRAY_GLYPH).color(bar.text_secondary),
+    )
+    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
+}
+
 /// The Wi-Fi symbol with the real radio state.
 fn wifi(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let tray = &state.tray;
-    let on = tray.radios.wifi == Some(true);
+    let on = tray.wifi_is_on();
     quick_target(
         island,
         bar,
@@ -341,7 +358,7 @@ fn wifi(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) ->
 /// The Bluetooth symbol with the real radio state.
 fn bluetooth(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let tray = &state.tray;
-    let on = tray.radios.bluetooth == Some(true);
+    let on = tray.bluetooth_is_on();
     quick_target(
         island,
         bar,
@@ -371,22 +388,29 @@ fn volume(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) 
     )
 }
 
-/// The battery symbol; the bolt appears only while charging.
+/// The battery glyph, filled to the real percentage; the bolt shows while charging.
 fn battery(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
-    let known = state.tray.system.snapshot.battery_percent.is_some();
-    let charging = state.tray.system.snapshot.charging == Some(true);
-    let glyph = if charging {
-        &icons_haze::BATTERY_CHARGING
-    } else {
-        &icons_haze::BATTERY
-    };
+    let snapshot = &state.tray.system.snapshot;
+    let percent = snapshot.battery_percent;
+    let charging = snapshot.charging == Some(true);
+    let known = percent.is_some();
+    let ink = ink(bar, known);
+    let fill = if charging { island.accent } else { ink };
     quick_target(
         island,
         bar,
         rect,
         "island-battery",
         state.tray.battery_label(),
-        icon(glyph, tokens::HAZE_ISLAND_TRAY_GLYPH).color(ink(bar, known)),
+        components::battery_icon(
+            percent,
+            charging,
+            tokens::HAZE_ISLAND_TRAY_GLYPH,
+            tokens::HAZE_ISLAND_TRAY_GLYPH,
+            ink,
+            fill,
+            bar.on_accent,
+        ),
     )
 }
 

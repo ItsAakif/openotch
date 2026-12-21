@@ -326,6 +326,49 @@ fn open_state(
     )
 }
 
+/// Re-drive an overlay that is still opening without opening a new session.
+///
+/// A second bar click while the first show or key request is in flight re-emits
+/// the whole open handshake on the same session: Show, ArmFocus, RequestKeys
+/// and the grace timer, plus a fresh query for the new seed. An overlay stuck
+/// in Opening therefore never drops the later click.
+fn reopen_state(
+    session: u64,
+    origin: HyperSearchOrigin,
+    last_request: QueryId,
+    seed: String,
+    file_limit: u8,
+) -> (HyperSearchState, Vec<HyperSearchEffects>) {
+    let mut search = fresh_search(file_limit);
+    let request = QueryId(last_request.0.saturating_add(1).max(1));
+    search.request_id = request;
+    search.last_revision = Revision(0);
+    search.query = seed.clone();
+    search.phase = SearchPhase::Loading;
+    let keyboard = origin == HyperSearchOrigin::Hotkey;
+    let effects = vec![
+        HyperSearchEffects::Show { session, keyboard },
+        HyperSearchEffects::ArmFocus,
+        HyperSearchEffects::RequestKeys,
+        HyperSearchEffects::StartGraceTimer { session },
+        HyperSearchEffects::Search(SearchUiEffects::SendQuery(SearchQuery {
+            request,
+            text: seed,
+            scope: SearchScope::Global,
+            file_limit: search.file_limit,
+        })),
+    ];
+    (
+        HyperSearchState::Opening {
+            focus: HyperSearchFocus::Requested,
+            origin,
+            session,
+            search,
+        },
+        effects,
+    )
+}
+
 fn close_with_release(state: &HyperSearchState) -> (HyperSearchState, Vec<HyperSearchEffects>) {
     let (next_session, last_request) = state.counters();
     (
@@ -445,6 +488,12 @@ pub fn step(
                 seed,
                 file_limit,
             ),
+            HyperSearchState::Opening {
+                origin,
+                session,
+                search,
+                ..
+            } => reopen_state(session, origin, search.request_id, seed, file_limit),
             other => (other, Vec::new()),
         },
         HyperSearchEvent::FocusGained => match state {

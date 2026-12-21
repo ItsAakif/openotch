@@ -865,10 +865,13 @@ fn feature_tiles_execute_airplane_radios_and_shell_redirects() {
     );
     assert!(radio_rx.try_recv().is_err());
 
-    // One known radio -> one command only.
+    // One known radio -> one command only. Neither worker snapshot can prove
+    // Bluetooth on, so the radio snapshot stays the only source.
     let mut state = islands();
     state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = None;
+    state.tray.wifi = openotch_platform::wifi::WifiSnapshot::empty();
+    state.tray.bluetooth = openotch_platform::bluetooth::BluetoothSnapshot::empty();
     let (radio_tx, radio_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
     let mut rt = open_control(state);
@@ -882,10 +885,12 @@ fn feature_tiles_execute_airplane_radios_and_shell_redirects() {
     );
     assert!(radio_rx.try_recv().is_err());
 
-    // No known radio -> honest disabled tile and no command.
+    // No known radio and no snapshot evidence -> honest disabled tile and no command.
     let mut state = islands();
     state.tray.radios.wifi = None;
     state.tray.radios.bluetooth = None;
+    state.tray.wifi = openotch_platform::wifi::WifiSnapshot::empty();
+    state.tray.bluetooth = openotch_platform::bluetooth::BluetoothSnapshot::empty();
     let (radio_tx, radio_rx) = mpsc::channel();
     state.tray.radios_tx = Some(radio_tx);
     let mut rt = open_control(state);

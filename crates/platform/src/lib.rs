@@ -43,6 +43,8 @@ pub mod brightness;
 pub mod calendar;
 pub mod clipboard;
 pub mod clock;
+/// OLE file-drop bridge for the live Rune overlay window; see [`drop_bridge`].
+pub mod drop_bridge;
 pub mod focus;
 pub mod foreground;
 /// HyperGlass stage-0 D3D11 shared-texture producer; off unless the

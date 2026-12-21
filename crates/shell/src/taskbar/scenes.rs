@@ -268,6 +268,14 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-notifications-denied", |state| {
                 islands_scene(state, IslandsScene::NotificationsDenied, Theme::Ios)
             }),
+            (
+                "taskbar-islands-tray-overflow",
+                tray_overflow::islands_tray_overflow,
+            ),
+            (
+                "taskbar-islands-tray-overflow-unavailable",
+                tray_overflow::islands_tray_overflow_unavailable,
+            ),
             ("taskbar-islands-calendar", |state| {
                 islands_scene(state, IslandsScene::Calendar, Theme::Ios)
             }),
@@ -404,9 +412,21 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-material-islands-notifications-denied",
                 material::notifications_denied,
             ),
+            (
+                "taskbar-material-islands-tray-overflow",
+                tray_overflow::material_islands_tray_overflow,
+            ),
+            (
+                "taskbar-material-islands-tray-overflow-empty",
+                tray_overflow::material_islands_tray_overflow_empty,
+            ),
             ("taskbar-haze-islands", |state| {
                 islands_scene(state, IslandsScene::Rest, Theme::Haze)
             }),
+            (
+                "taskbar-haze-islands-tray-overflow",
+                tray_overflow::haze_islands_tray_overflow,
+            ),
             ("taskbar-haze-islands-peek", |state| {
                 islands_scene(state, IslandsScene::Peek, Theme::Haze)
             }),
@@ -1519,8 +1539,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            108,
-            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity and preview fixtures, plus the round-4 app-menu scenes"
+            113,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes and round-5 tray-overflow scenes"
         );
     }
 
@@ -2322,6 +2342,73 @@ mod tests {
         );
         assert!(unavailable.tray_overflow.items.is_empty());
         assert_eq!(unavailable.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+
+        let island = island_app_spec();
+        let build_island = |name: &str| {
+            let (_, builder) = island
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState {
+                bar_width: 1280.0,
+                bar_height: 540.0,
+                ..BarState::default()
+            };
+            builder(&mut state);
+            state
+        };
+        for (name, theme) in [
+            ("taskbar-islands-tray-overflow", Theme::Ios),
+            ("taskbar-material-islands-tray-overflow", Theme::Material),
+            ("taskbar-haze-islands-tray-overflow", Theme::Haze),
+        ] {
+            let state = build_island(name);
+            assert_eq!(state.theme, theme, "{name}");
+            assert_eq!(
+                state.flyout.kind(),
+                Some(FlyoutKind::TrayOverflow),
+                "{name}"
+            );
+            assert_eq!(
+                state.tray_overflow.phase,
+                TrayOverflowPhase::Ready,
+                "{name}"
+            );
+            assert_eq!(state.tray_overflow.items.len(), 3, "{name}");
+            assert_eq!(
+                state.tray_overflow.removable_phase,
+                TrayOverflowPhase::Ready,
+                "{name}"
+            );
+            assert_eq!(state.tray_overflow.drives.len(), 2, "{name}");
+            assert!(state.tray_overflow.tx.is_none(), "{name} starts no worker");
+            let frame = super::super::islands::frame(&state);
+            assert!(
+                matches!(
+                    state.flyout.anchor(),
+                    Some(rect) if (rect.x - frame.right.x).abs() < 0.01
+                        && (rect.y - frame.right.y).abs() < 0.01
+                        && (rect.width - frame.right.width).abs() < 0.01
+                ),
+                "{name}: the island flyout anchors to the right plate"
+            );
+        }
+        let empty = build_island("taskbar-material-islands-tray-overflow-empty");
+        assert!(empty.tray_overflow.drives.is_empty());
+        assert_eq!(
+            empty.tray_overflow.removable_phase,
+            TrayOverflowPhase::Ready
+        );
+        let island_unavailable = build_island("taskbar-islands-tray-overflow-unavailable");
+        assert!(matches!(
+            island_unavailable.tray_overflow.phase,
+            TrayOverflowPhase::Unavailable(_)
+        ));
+        assert!(matches!(
+            island_unavailable.tray_overflow.removable_phase,
+            TrayOverflowPhase::Unavailable(_)
+        ));
 
         let nothing = nthing_app_spec();
         let (_, builder) = nothing

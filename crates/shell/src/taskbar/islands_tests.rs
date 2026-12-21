@@ -1232,8 +1232,9 @@ fn material_is_three_56_plates_on_one_baseline() {
     }
     assert_eq!(left[2], 300.0, "the left plate uses the island width");
     assert_eq!(
-        right[2], 276.0,
-        "the right plate uses the content-fit width"
+        right[2],
+        tokens::M3E_ISLAND_RIGHT_WIDTH_OVERFLOW,
+        "the right plate uses the content-fit width with the overflow chevron"
     );
     assert!(
         (middle[2] - (16.0 + 6.0 * 56.0 + 5.0 * 4.0)).abs() <= 0.5,
@@ -1712,7 +1713,7 @@ fn material_overflow_uses_the_more_glyph() {
 #[test]
 fn material_layout_bands_never_overlap() {
     for width in [
-        320.0_f32, 351.0, 352.0, 400.0, 500.0, 671.0, 672.0, 960.0, 1280.0, 1920.0,
+        320.0_f32, 351.0, 352.0, 400.0, 500.0, 671.0, 672.0, 731.0, 732.0, 960.0, 1280.0, 1920.0,
     ] {
         let mut state = material_islands();
         // An empty roster asks for the narrowest middle plate, so the band
@@ -1764,9 +1765,13 @@ fn material_layout_bands_never_overlap() {
             frame.left.right() <= frame.right.x,
             "{width}: the side plates keep their order: {frame:?}"
         );
-        if width >= tokens::M3E_ISLAND_FULL_DISPLAY {
+        if width >= tokens::M3E_ISLAND_FULL_DISPLAY_OVERFLOW {
             assert_eq!(frame.left.width, 300.0, "{width}: full left plate");
-            assert_eq!(frame.right.width, 276.0, "{width}: full right plate");
+            assert_eq!(
+                frame.right.width,
+                tokens::M3E_ISLAND_RIGHT_WIDTH_OVERFLOW,
+                "{width}: full right plate"
+            );
             assert!(
                 frame.middle.width > 0.0,
                 "{width}: the full band keeps the middle"
@@ -2653,7 +2658,7 @@ fn narrow_material_icons_and_hide_drop_search_consistently() {
 }
 
 #[test]
-fn ios_island_field_click_focuses_and_keeps_inline_editing_before_submit() {
+fn ios_island_field_click_focuses_and_launches_before_typed_submit() {
     let mut state = islands();
     let (shell_tx, shell_rx) = mpsc::channel();
     state.shell_tx = Some(shell_tx);
@@ -2661,11 +2666,12 @@ fn ios_island_field_click_focuses_and_keeps_inline_editing_before_submit() {
     press(&mut rt, "island-search-input");
     assert!(
         element(&rt, "island-search-input").focused,
-        "clicking the editable field focuses it"
+        "clicking the editable field still focuses it for typing"
     );
-    assert!(
-        shell_rx.try_recv().is_err(),
-        "clicking the input to edit never submits an empty seed"
+    assert_eq!(
+        shell_rx.try_recv(),
+        Ok(super::ShellAction::Search),
+        "clicking the input body launches the configured engine with the empty seed"
     );
     for ch in ["n", "o", "t", "e"] {
         rt.key(KeyEvent {
@@ -2965,4 +2971,221 @@ fn island_search_field_rows_are_hit_regions_covering_the_magnifier() {
             );
         }
     }
+}
+
+#[test]
+fn island_tray_battery_fills_by_percent_and_charges_in_every_theme() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        let mut state = islands();
+        state.theme = theme;
+        state.accent = match theme {
+            Theme::Material => tokens::MATERIAL_SECONDARY,
+            Theme::Haze => tokens::HAZE_ACCENT,
+            _ => tokens::ACCENT_CYAN,
+        };
+        let mut widths = std::collections::BTreeMap::new();
+        for percent in [None, Some(0), Some(31), Some(87), Some(100)] {
+            state.tray.system.snapshot.battery_percent = percent;
+            state.tray.system.snapshot.charging = Some(false);
+            let rt = runtime(state.clone());
+            assert!(
+                rt.find("island-battery").is_some(),
+                "{theme:?}: battery target"
+            );
+            let fills: Vec<ElementInfo> = rt
+                .elements()
+                .into_iter()
+                .filter(|candidate| candidate.key.as_deref() == Some("battery-fill"))
+                .collect();
+            let bolts = rt
+                .elements()
+                .into_iter()
+                .filter(|candidate| candidate.key.as_deref() == Some("battery-charging"))
+                .count();
+            assert_eq!(
+                bolts, 0,
+                "{theme:?}: idle battery draws no bolt at {percent:?}"
+            );
+            if percent.is_none() || percent == Some(0) {
+                assert!(fills.is_empty(), "{theme:?}: empty outline at {percent:?}");
+            } else {
+                assert_eq!(fills.len(), 1, "{theme:?}: one fill at {percent:?}");
+                widths.insert(percent.unwrap_or(0), fills[0].rect[2]);
+            }
+        }
+        let full = widths[&100];
+        assert!(widths[&31] < widths[&87] && widths[&87] < full, "{theme:?}");
+        assert!((widths[&31] / full - 0.31).abs() < 0.01, "{theme:?}");
+        assert!((widths[&87] / full - 0.87).abs() < 0.01, "{theme:?}");
+        state.tray.system.snapshot.battery_percent = Some(87);
+        state.tray.system.snapshot.charging = Some(true);
+        let rt = runtime(state.clone());
+        assert_eq!(
+            rt.elements()
+                .into_iter()
+                .filter(|candidate| candidate.key.as_deref() == Some("battery-charging"))
+                .count(),
+            1,
+            "{theme:?}: charging draws the bolt"
+        );
+    }
+}
+
+#[test]
+fn islands_tray_reads_connected_snapshots_when_the_radio_snapshot_is_empty() {
+    let mut state = islands();
+    state.tray.radios = openotch_platform::radios::RadioSnapshot::empty();
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        state.theme = theme;
+        state.accent = match theme {
+            Theme::Material => tokens::MATERIAL_SECONDARY,
+            Theme::Haze => tokens::HAZE_ACCENT,
+            _ => tokens::ACCENT_CYAN,
+        };
+        let bar = state.tokens().bar();
+        let rt = runtime(state.clone());
+        let wifi = element(&rt, "island-wifi");
+        assert_eq!(wifi.label.as_deref(), Some("Wi-Fi on"), "{theme:?}");
+        let rect = wifi.rect;
+        let lit = rt.elements().into_iter().any(|candidate| {
+            candidate.text_color == Some(bar.text)
+                && candidate.rect[0] >= rect[0] - 0.5
+                && candidate.rect[1] >= rect[1] - 0.5
+                && candidate.rect[0] + candidate.rect[2] <= rect[0] + rect[2] + 0.5
+                && candidate.rect[1] + candidate.rect[3] <= rect[1] + rect[3] + 0.5
+        });
+        assert!(lit, "{theme:?}: the Wi-Fi glyph takes the active ink");
+        if theme != Theme::Material {
+            let bluetooth = element(&rt, "island-bluetooth");
+            assert_eq!(
+                bluetooth.label.as_deref(),
+                Some("Bluetooth on"),
+                "{theme:?}: a connected device proves Bluetooth on"
+            );
+        }
+    }
+    let mut unavailable = islands();
+    unavailable.tray.radios = openotch_platform::radios::RadioSnapshot::empty();
+    unavailable.tray.wifi = openotch_platform::wifi::WifiSnapshot::unavailable("Access denied");
+    unavailable.tray.bluetooth =
+        openotch_platform::bluetooth::BluetoothSnapshot::unavailable("Access denied");
+    let rt = runtime(unavailable);
+    assert_eq!(
+        element(&rt, "island-wifi").label.as_deref(),
+        Some("Wi-Fi unavailable")
+    );
+    assert_eq!(
+        element(&rt, "island-bluetooth").label.as_deref(),
+        Some("Bluetooth unavailable")
+    );
+}
+
+#[test]
+fn pressing_the_search_magnifier_or_field_body_launches_the_selected_engine() {
+    use crate::config::SearchAffordance;
+    use openotch_platform::search::SearchEngine;
+
+    use super::ShellAction;
+
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
+        for engine in [SearchEngine::Windows, SearchEngine::HyperSearch] {
+            for point in ["magnifier", "body"] {
+                let mut state = islands();
+                state.theme = theme;
+                state.accent = match theme {
+                    Theme::Material => tokens::MATERIAL_SECONDARY,
+                    Theme::Haze => tokens::HAZE_ACCENT,
+                    _ => tokens::ACCENT_CYAN,
+                };
+                state.search_affordance = SearchAffordance::Field;
+                state.search_engine = engine;
+                state.display = String::from(r"\\.\DISPLAY1");
+                state.set_search_text("note");
+                let (shell_tx, shell_rx) = mpsc::channel();
+                let (overlay_tx, overlay_rx) = mpsc::channel();
+                state.shell_tx = Some(shell_tx);
+                state.search_overlay_tx = Some(overlay_tx);
+                let mut rt = runtime(state);
+                rt.frame(0.0);
+                let row = element(&rt, "island-search").rect;
+                let plate = element(&rt, "island-left").rect;
+                let icon = element(&rt, "island-search-icon").rect;
+                let input = element(&rt, "island-search-input").rect;
+                assert!(
+                    icon[2] > 0.0 && input[2] > 0.0,
+                    "{theme:?} {engine:?} {point}: search glyph and input lay out"
+                );
+                let regions = rt.hit_regions().to_vec();
+                for (name, r) in [("search row", row), ("parent plate", plate)] {
+                    assert!(
+                        regions.iter().any(|region| (region[0] - r[0]).abs() <= 0.6
+                            && (region[1] - r[1]).abs() <= 0.6
+                            && (region[2] - (r[0] + r[2])).abs() <= 0.6
+                            && (region[3] - (r[1] + r[3])).abs() <= 0.6),
+                        "{theme:?} {engine:?} {point}: {name} owns a hit region"
+                    );
+                }
+                let (x, y) = if point == "magnifier" {
+                    (icon[0] + icon[2] / 2.0, icon[1] + icon[3] / 2.0)
+                } else {
+                    (input[0] + input[2] * 0.7, input[1] + input[3] / 2.0)
+                };
+                assert!(
+                    x >= row[0] && x <= row[0] + row[2] && y >= row[1] && y <= row[1] + row[3],
+                    "{theme:?} {engine:?} {point}: press point ({x}, {y}) sits inside the search row {row:?}"
+                );
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(0.0);
+                match engine {
+                    SearchEngine::Windows => {
+                        assert_eq!(
+                            shell_rx.try_recv(),
+                            Ok(ShellAction::SearchText(String::from("note"))),
+                            "{theme:?} {point}: the Windows engine launches, not Start"
+                        );
+                        assert!(overlay_rx.try_recv().is_err());
+                    }
+                    SearchEngine::HyperSearch => {
+                        assert_eq!(
+                            overlay_rx.try_recv(),
+                            Ok(crate::search::SearchOverlayCommand::Open {
+                                display: String::from(r"\\.\DISPLAY1"),
+                                seed: String::from("note"),
+                            }),
+                            "{theme:?} {point}: HyperSearch opens the overlay"
+                        );
+                        assert!(shell_rx.try_recv().is_err());
+                    }
+                }
+                assert_eq!(
+                    rt.state.flyout.kind(),
+                    None,
+                    "{theme:?} {engine:?} {point}: the plate press must not win (no Start/Close)"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn transparent_island_hit_bands_carry_a_visible_alpha_step_for_cpu_overlays() {
+    let floor = 1.0 / 255.0;
+    let rt = runtime(islands());
+    let bridge = element(&rt, "island-hover-band");
+    assert!(
+        bridge.fill.a >= floor && bridge.fill.a < 0.01,
+        "island-hover-band needs alpha >= 1/255 across the transparent gaps, got {}",
+        bridge.fill.a
+    );
+    let mut peek = islands();
+    peek.auto_hide = true;
+    peek.visibility = State::Peek;
+    let rt = runtime(peek);
+    let edge = element(&rt, "island-edge");
+    assert!(
+        edge.fill.a >= floor && edge.fill.a < 0.01,
+        "island-edge needs alpha >= 1/255 under ULW_ALPHA, got {}",
+        edge.fill.a
+    );
 }

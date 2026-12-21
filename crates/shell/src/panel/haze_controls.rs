@@ -12,7 +12,7 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
-use openotch_ui::{icons_haze, tokens};
+use openotch_ui::{components, icons_haze, tokens};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -295,7 +295,7 @@ fn tile_ink(state: &NotchState, active: bool) -> (Color, Color) {
 }
 
 /// The centred glyph over its state caption.
-fn tile_body(glyph: &'static Icon, caption: impl Into<String>, glyph_ink: Color, ink: Color) -> El {
+fn tile_body(glyph: El, caption: impl Into<String>, ink: Color) -> El {
     col()
         .w_full()
         .h_full()
@@ -303,7 +303,7 @@ fn tile_body(glyph: &'static Icon, caption: impl Into<String>, glyph_ink: Color,
         .items_center()
         .justify_center()
         .gap(tokens::TAB_DOT_GAP)
-        .child(icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(glyph_ink))
+        .child(glyph)
         .child(
             text(caption)
                 .font(tokens::HAZE_TILE_CAPTION_TEXT)
@@ -343,9 +343,8 @@ fn radio_tile(
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .child(tile_body(
-            glyph,
+            icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(glyph_ink),
             if on { "On" } else { "Off" },
-            glyph_ink,
             ink,
         ))
 }
@@ -363,9 +362,8 @@ fn clock_tile(state: &NotchState) -> El {
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .child(tile_body(
-            &icons_haze::TIMER,
+            icon(&icons_haze::TIMER, tokens::HAZE_CONTROL_GLYPH).color(glyph_ink),
             state.clock_label.clone(),
-            glyph_ink,
             ink,
         ))
 }
@@ -373,15 +371,20 @@ fn clock_tile(state: &NotchState) -> El {
 /// The Battery readout: `87%`, `Plugged in` or an honest `No battery`.
 fn battery_tile(state: &NotchState) -> El {
     let (glyph_ink, ink) = tile_ink(state, true);
+    let snapshot = &state.system.snapshot;
+    let glyph = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::HAZE_CONTROL_GLYPH,
+        tokens::HAZE_CONTROL_GLYPH,
+        glyph_ink,
+        glyph_ink,
+        state.palette().accent,
+    );
     icon_tile(state, "qs-battery", true)
         .role("group")
         .label_static("Battery")
-        .child(tile_body(
-            &icons_haze::BATTERY,
-            state.system.battery_label(),
-            glyph_ink,
-            ink,
-        ))
+        .child(tile_body(glyph, state.system.battery_label(), ink))
 }
 
 /// The Sound tile on the same live endpoint as the volume slider: the bell reads
@@ -410,7 +413,11 @@ fn sound_tile(state: &NotchState) -> El {
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(tile_body(glyph, state.audio.state_label(), glyph_ink, ink))
+        .child(tile_body(
+            icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(glyph_ink),
+            state.audio.state_label(),
+            ink,
+        ))
 }
 
 /// The Focus tile: no focus-assist port exists in this build, so it stays a
@@ -434,9 +441,8 @@ fn unavailable_tile(
         .label_static(label)
         .disabled(true)
         .child(tile_body(
-            glyph,
+            icon(glyph, tokens::HAZE_CONTROL_GLYPH).color(palette.outline_secondary),
             "Unavailable",
-            palette.outline_secondary,
             palette.outline_secondary,
         ))
 }

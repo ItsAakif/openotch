@@ -9,6 +9,8 @@
 //! headless scenes never start these workers or create overlays; the pure
 //! router and fake-channel helpers are exercised without Win32.
 
+#[cfg(not(test))]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(not(test))]
 use std::sync::mpsc;
@@ -30,7 +32,9 @@ use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
 use openotch_shell::settings_window::SearchSettingsApplier;
 use openotch_shell::taskbar::{BarState, SharedAppIconBook};
 use openotch_shell::{NotchState, Theme};
-use openotch_ui::rune::{AnyWindowSpec, AppHandle, Color, Display, WindowOptions, WindowSpec};
+use openotch_ui::rune::{
+    AnyWindowSpec, AppHandle, Color, Display, RendererKind, WindowOptions, WindowSpec,
+};
 
 #[cfg(not(test))]
 use openotch_platform::focus::FocusEvent;
@@ -45,8 +49,8 @@ use openotch_shell::search::{
 };
 #[cfg(not(test))]
 use openotch_ui::rune::{
-    DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions, OverlayPlacement,
-    OverlaySpec,
+    Availability, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions,
+    OverlayPlacement, OverlaySpec, Tx,
 };
 #[cfg(not(test))]
 use std::time::Duration;
@@ -513,6 +517,9 @@ fn intersection_area(bounds: (i32, i32, u32, u32), rect: (i32, i32, i32, i32)) -
     }
 }
 
+/// Resolves a live pin sender on demand so pin worker threads stay lazy.
+pub(crate) type PinSenderFactory = Arc<dyn Fn() -> Sender<Vec<String>> + Send + Sync>;
+
 /// Inputs the live composition root gives the search host at startup.
 pub(crate) struct LiveSearchStart<'a> {
     /// The app handle that creates the hidden per-display overlays.
@@ -525,12 +532,12 @@ pub(crate) struct LiveSearchStart<'a> {
     pub(crate) surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     /// Shared persisted dock pin values.
     pub(crate) pins: Arc<Mutex<Vec<String>>>,
-    /// UI-thread dock pin relay sender used by overlay Pin to dock.
-    pub(crate) pin_tx: Sender<Vec<String>>,
+    /// Lazy factory for the dock pin relay sender used by overlay Pin to dock.
+    pub(crate) pin_tx: PinSenderFactory,
     /// Shared persisted Openotch Start pin values.
     pub(crate) start_pins: Arc<Mutex<Vec<String>>>,
-    /// UI-thread Start pin relay sender used by overlay Pin to Start.
-    pub(crate) start_pin_tx: Sender<Vec<String>>,
+    /// Lazy factory for the Start pin relay sender used by overlay Pin to Start.
+    pub(crate) start_pin_tx: PinSenderFactory,
     /// Shared clipboard copy worker channel.
     pub(crate) clipboard_tx: Option<Sender<ClipboardWrite>>,
     /// Resolved bar theme for overlay rendering.
@@ -695,34 +702,174 @@ pub(crate) fn spawn_event_pump<E: Send + 'static>(
     true
 }
 
-/// One display's hidden HyperSearch overlay and display identity.
-#[cfg(not(test))]
-struct HyperOverlay {
+/// One connected display the host can host a HyperSearch overlay on.
+#[derive(Clone, Debug)]
+struct HostedDisplay {
     target: OverlayTarget,
-    handle: OverlayHandle<HyperSearchSurface>,
+    #[cfg_attr(test, allow(dead_code))]
+    display: Display,
 }
 
-/// The live router and hidden overlays behind one mutex.
-#[cfg(not(test))]
+/// What one bar open request needs from the live host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenPlan {
+    owner: OverlayFocusId,
+    event: HyperSearchEvent,
+    create_overlay: bool,
+    previous: Option<OverlayFocusId>,
+}
+
+/// The pure host state: connected displays, lazily created overlay owners and
+/// the router. Syncing displays never creates an overlay; a slot is recorded
+/// only when the live host creates its handle on first open.
 struct LiveHostState {
     router: HyperSearchRouter,
-    overlays: Vec<HyperOverlay>,
+    displays: Vec<HostedDisplay>,
+    overlay_owners: Vec<OverlayFocusId>,
+    #[cfg(not(test))]
+    handles: Vec<(OverlayFocusId, OverlayHandle<HyperSearchSurface>)>,
 }
 
-#[cfg(not(test))]
 impl LiveHostState {
+    fn new(settings: SearchSettings) -> Self {
+        Self {
+            router: HyperSearchRouter::new(settings),
+            displays: Vec::new(),
+            overlay_owners: Vec::new(),
+            #[cfg(not(test))]
+            handles: Vec::new(),
+        }
+    }
+
     fn targets(&self) -> Vec<OverlayTarget> {
-        self.overlays
+        self.displays
             .iter()
-            .map(|overlay| overlay.target.clone())
+            .map(|hosted| hosted.target.clone())
             .collect()
     }
 
-    fn handle_for(&self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
-        self.overlays
+    #[cfg(not(test))]
+    fn display_for(&self, owner: OverlayFocusId) -> Option<Display> {
+        self.displays
             .iter()
-            .find(|overlay| overlay.target.owner == owner)
-            .map(|overlay| overlay.handle.clone())
+            .find(|hosted| hosted.target.owner == owner)
+            .map(|hosted| hosted.display.clone())
+    }
+
+    #[cfg(not(test))]
+    fn has_display(&self, owner: OverlayFocusId) -> bool {
+        self.displays
+            .iter()
+            .any(|hosted| hosted.target.owner == owner)
+    }
+
+    fn has_overlay(&self, owner: OverlayFocusId) -> bool {
+        self.overlay_owners.contains(&owner)
+    }
+
+    /// Record an overlay owner after its handle was created.
+    fn mark_overlay_created(&mut self, owner: OverlayFocusId) {
+        if !self.overlay_owners.contains(&owner) {
+            self.overlay_owners.push(owner);
+        }
+    }
+
+    #[cfg(not(test))]
+    fn handle_for(&self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
+        self.handles
+            .iter()
+            .find(|(candidate, _)| *candidate == owner)
+            .map(|(_, handle)| handle.clone())
+    }
+
+    #[cfg(not(test))]
+    fn handles(&self) -> Vec<OverlayHandle<HyperSearchSurface>> {
+        self.handles
+            .iter()
+            .map(|(_, handle)| handle.clone())
+            .collect()
+    }
+
+    #[cfg(not(test))]
+    fn take_handle(&mut self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
+        let index = self
+            .handles
+            .iter()
+            .position(|(candidate, _)| *candidate == owner)?;
+        Some(self.handles.remove(index).1)
+    }
+
+    /// Reconcile connected displays without creating any overlay.
+    ///
+    /// Existing overlay slots stay for displays that remain; removed owners
+    /// are returned so the live host can close their handles and forget focus.
+    fn reconcile_displays(&mut self, displays: &[Display]) -> Vec<OverlayFocusId> {
+        let next: Vec<HostedDisplay> = displays
+            .iter()
+            .map(|display| HostedDisplay {
+                target: target_for_display(display),
+                display: display.clone(),
+            })
+            .collect();
+        let removed: Vec<OverlayFocusId> = self
+            .overlay_owners
+            .iter()
+            .copied()
+            .filter(|owner| !next.iter().any(|hosted| hosted.target.owner == *owner))
+            .collect();
+        self.overlay_owners.retain(|owner| !removed.contains(owner));
+        self.displays = next;
+        for owner in &removed {
+            if self.router.active == Some(*owner) {
+                self.router.active = None;
+            }
+        }
+        removed
+    }
+
+    /// Plan one bar open: the target owner, event, previous active owner and
+    /// whether the overlay handle must be created first.
+    ///
+    /// `Err` carries an honest reason when no connected display can host it.
+    fn plan_bar_open(&mut self, display: &str, seed: String) -> Result<OpenPlan, &'static str> {
+        let targets = self.targets();
+        let previous = self.router.active;
+        let Some((owner, event)) = self.router.bar_open(&targets, display, seed) else {
+            return Err("no display is available to host HyperSearch");
+        };
+        Ok(OpenPlan {
+            owner,
+            event,
+            create_overlay: !self.has_overlay(owner),
+            previous,
+        })
+    }
+}
+
+/// The renderer HyperSearch overlays use: the CPU layered-window painter.
+fn hypersearch_renderer() -> RendererKind {
+    RendererKind::Cpu
+}
+
+/// The live availability observer notified by the overlay callback.
+#[cfg(not(test))]
+type AvailabilityObserver = Arc<dyn Fn(OverlayFocusId) + Send + Sync>;
+
+/// Set once by the live search host; the overlay callback is a plain fn pointer.
+#[cfg(not(test))]
+static AVAILABILITY_OBSERVER: OnceLock<AvailabilityObserver> = OnceLock::new();
+
+/// Rune availability callback for one HyperSearch overlay.
+#[cfg(not(test))]
+fn hypersearch_availability(
+    state: &mut HyperSearchSurface,
+    availability: Availability,
+    _tx: &mut Tx,
+) {
+    if availability == Availability::Unavailable
+        && let Some(observer) = AVAILABILITY_OBSERVER.get()
+    {
+        observer(state.overlay_id);
     }
 }
 
@@ -735,6 +882,9 @@ struct LiveSearch {
     start_pins: Arc<Mutex<Vec<String>>>,
     focus_tx: Option<Sender<FocusCommand>>,
     channels: HyperSearchChannels,
+    pins_sender: PinSenderFactory,
+    start_pins_sender: PinSenderFactory,
+    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     catalog_refresh: CatalogRefresh,
     appearance: SearchAppearance,
     exclude_from_capture: bool,
@@ -790,7 +940,6 @@ fn request_hotkey(
     }
 }
 
-#[cfg(not(test))]
 fn overlay_key(display: &Display) -> String {
     match display
         .name
@@ -804,7 +953,6 @@ fn overlay_key(display: &Display) -> String {
 }
 
 /// A stable per-display HyperSearch focus owner id, distinct from bar ids.
-#[cfg(not(test))]
 fn hyper_overlay_owner(key: &str) -> OverlayFocusId {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in b"HyperSearch|".iter().chain(key.as_bytes()) {
@@ -814,7 +962,6 @@ fn hyper_overlay_owner(key: &str) -> OverlayFocusId {
     OverlayFocusId(hash | (1 << 63))
 }
 
-#[cfg(not(test))]
 fn target_for_display(display: &Display) -> OverlayTarget {
     let key = overlay_key(display);
     let name = match display
@@ -883,20 +1030,43 @@ fn update_overlay_notice(shared: &Arc<Mutex<LiveHostState>>, owner: OverlayFocus
     };
     let notice = notice.to_owned();
     handle.update(move |surface, _tx| {
-        let _ = surface.apply_service_notice(&notice);
+        let _ = surface.open_failed(&notice);
     });
+}
+
+/// Put one honest search notice on every open bar surface.
+pub(crate) fn fanout_bar_notice(surfaces: &Arc<Mutex<Vec<SurfaceEntry>>>, notice: &str) {
+    for entry in lock(surfaces).iter() {
+        let notice = notice.to_owned();
+        entry.update_state(Box::new(move |state: &mut BarState| {
+            state.report_search_overlay_failure(notice);
+        }));
+    }
+}
+
+/// The bar-facing wording for an unavailable or failed HyperSearch overlay.
+fn hyper_unavailable_notice(reason: &str) -> String {
+    format!("HyperSearch is unavailable: {reason}")
 }
 
 #[cfg(not(test))]
 impl LiveSearch {
-    fn create_overlay(&self, target: OverlayTarget, display: &Display) -> HyperOverlay {
+    /// Create one display's overlay handle on first open.
+    fn create_overlay(
+        &self,
+        owner: OverlayFocusId,
+        display: &Display,
+    ) -> OverlayHandle<HyperSearchSurface> {
         let size = overlay_size(display);
         let display_target = display_target(display);
-        let owner = target.owner;
         let appearance = self.appearance.clone();
         let exclude_from_capture = self.exclude_from_capture;
-        let channels = self.channels.clone();
-        let handle = self.app.overlay(move || {
+        let mut channels = self.channels.clone();
+        // Resolve the pin senders only when the first overlay is created, so
+        // an off bar with HyperSearch unused spawns no pin threads.
+        channels.pins_tx = Some((self.pins_sender)());
+        channels.start_pins_tx = Some((self.start_pins_sender)());
+        self.app.overlay(move || {
             // Read at creation so a hot-plugged display follows the latest
             // resolved bar theme and accent, not the launch values.
             let (theme, accent) = appearance.load();
@@ -914,53 +1084,53 @@ impl LiveSearch {
             let configured = OverlaySpec::new("HyperSearch", size, hypersearch_view)
                 .options(options)
                 .on_focus(hypersearch_focus)
+                .on_availability(hypersearch_availability)
                 .release_gpu_when_hidden()
+                .renderer(hypersearch_renderer())
                 .poll(hypersearch_poll);
             (configured, state)
-        });
-        HyperOverlay { target, handle }
+        })
+    }
+
+    /// Return a display's overlay handle, creating it on first open and
+    /// reusing it for later opens.
+    fn ensure_overlay(&self, owner: OverlayFocusId) -> Option<OverlayHandle<HyperSearchSurface>> {
+        let display = {
+            let state = lock(&self.shared);
+            if let Some(handle) = state.handle_for(owner) {
+                return Some(handle);
+            }
+            state.display_for(owner)?
+        };
+        let handle = self.create_overlay(owner, &display);
+        let mut state = lock(&self.shared);
+        if let Some(existing) = state.handle_for(owner) {
+            handle.close();
+            return Some(existing);
+        }
+        if !state.has_display(owner) {
+            handle.close();
+            return None;
+        }
+        state.mark_overlay_created(owner);
+        state.handles.push((owner, handle.clone()));
+        Some(handle)
     }
 
     fn sync_displays(self: &Arc<Self>, displays: &[Display]) {
-        let desired: Vec<(OverlayTarget, Display)> = displays
-            .iter()
-            .map(|display| (target_for_display(display), display.clone()))
-            .collect();
-        let mut removed = Vec::new();
-        let new_targets = {
+        let removed = {
             let mut state = lock(&self.shared);
-            let old = std::mem::take(&mut state.overlays);
-            for mut overlay in old {
-                if let Some((target, _)) = desired
-                    .iter()
-                    .find(|(target, _)| target.owner == overlay.target.owner)
-                {
-                    overlay.target = target.clone();
-                    state.overlays.push(overlay);
-                } else {
-                    if state.router.active == Some(overlay.target.owner) {
-                        state.router.active = None;
-                    }
-                    removed.push((overlay.target.owner, overlay.handle));
-                }
-            }
-            let existing: Vec<OverlayFocusId> =
-                state.overlays.iter().map(|o| o.target.owner).collect();
-            desired
-                .into_iter()
-                .filter(|(target, _)| !existing.contains(&target.owner))
-                .collect::<Vec<_>>()
+            state.reconcile_displays(displays)
         };
-        for (target, display) in new_targets {
-            let overlay = self.create_overlay(target, &display);
-            lock(&self.shared).overlays.push(overlay);
-        }
-        for (owner, handle) in removed {
-            // A removed display closes its overlay and reports focus loss.
-            handle.update(|surface, tx| {
-                let _ = surface.apply_event(HyperSearchEvent::FocusLost, tx);
-            });
-            handle.close();
+        for owner in removed {
+            let handle = lock(&self.shared).take_handle(owner);
+            if let Some(handle) = handle {
+                // A removed display closes its overlay and reports focus loss.
+                handle.update(|surface, tx| {
+                    let _ = surface.apply_event(HyperSearchEvent::FocusLost, tx);
+                });
+                handle.close();
+            }
             if let Some(tx) = &self.focus_tx {
                 let _ = tx.send(FocusCommand::Forget { owner });
             }
@@ -972,11 +1142,26 @@ impl LiveSearch {
     }
 
     fn overlay_handles(&self) -> Vec<OverlayHandle<HyperSearchSurface>> {
-        lock(&self.shared)
-            .overlays
-            .iter()
-            .map(|overlay| overlay.handle.clone())
-            .collect()
+        lock(&self.shared).handles()
+    }
+
+    /// Log one failure and surface it as a notice on the bar.
+    fn notify_bars(&self, notice: &str) {
+        eprintln!("openotch: {notice}");
+        fanout_bar_notice(&self.surfaces, notice);
+    }
+
+    /// Surface an overlay failure as a bar notice and an in-overlay notice.
+    fn notify_overlay_failure(&self, owner: OverlayFocusId, require_failure: bool) {
+        let failure = self.handle_for(owner).and_then(|handle| handle.failure());
+        let reason = match failure {
+            Some(reason) => reason,
+            None if require_failure => return,
+            None => String::from("the overlay window could not be shown"),
+        };
+        let notice = hyper_unavailable_notice(&reason);
+        self.notify_bars(&notice);
+        update_overlay_notice(&self.shared, owner, &notice);
     }
 
     /// Push a resolved theme and accent into every open overlay.
@@ -994,7 +1179,8 @@ impl LiveSearch {
     }
 
     fn send_event(&self, owner: OverlayFocusId, event: HyperSearchEvent) {
-        let Some(handle) = self.handle_for(owner) else {
+        let Some(handle) = self.ensure_overlay(owner) else {
+            self.notify_bars(&hyper_unavailable_notice("no display is available"));
             return;
         };
         let pinned: Vec<AppId> = lock(&self.pins).iter().cloned().map(AppId::new).collect();
@@ -1008,25 +1194,36 @@ impl LiveSearch {
             let _ = surface.apply_event(HyperSearchEvent::SetPinned(pinned), tx);
             let _ = surface.apply_event(HyperSearchEvent::SetStartPinned(start_pinned), tx);
         });
+        // Every open event is applied even when the overlay already exists and
+        // may be in its Opening state; the shell state machine re-emits show
+        // and key requests for that re-entry.
+        self.notify_overlay_failure(owner, true);
     }
 
     fn open_from_bar(&self, display: &str, seed: String) {
-        let (previous, dispatch) = {
+        let plan = {
             let mut state = lock(&self.shared);
-            let targets = state.targets();
-            let previous = state.router.active;
-            let dispatch = state.router.bar_open(&targets, display, seed);
-            (previous, dispatch)
+            state.plan_bar_open(display, seed)
         };
-        let Some((owner, event)) = dispatch else {
-            return;
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(reason) => {
+                self.notify_bars(&hyper_unavailable_notice(reason));
+                return;
+            }
         };
-        if let Some(previous) = previous
-            && previous != owner
+        if let Some(previous) = plan.previous
+            && previous != plan.owner
         {
             update_overlay_event(&self.shared, previous, HyperSearchEvent::FocusLost);
         }
-        self.send_event(owner, event);
+        // Create the overlay handle on demand; send_event also ensures it, so
+        // an already Open or Opening overlay is reused and updated in place.
+        if plan.create_overlay && self.ensure_overlay(plan.owner).is_none() {
+            self.notify_bars(&hyper_unavailable_notice("no display is available"));
+            return;
+        }
+        self.send_event(plan.owner, plan.event);
     }
 
     fn hotkey_pressed(&self) {
@@ -1045,8 +1242,11 @@ impl LiveSearch {
     fn handle_signal(&self, signal: HyperSearchHostSignal) {
         match signal {
             HyperSearchHostSignal::Show { owner, keyboard: _ } => {
-                if let Some(handle) = self.handle_for(owner) {
+                if let Some(handle) = self.ensure_overlay(owner) {
                     handle.show();
+                    self.notify_overlay_failure(owner, true);
+                } else {
+                    self.notify_bars(&hyper_unavailable_notice("no display is available"));
                 }
                 // Refresh bookmarks on each open; the worker rate-limits reads
                 // to once per five seconds.
@@ -1057,6 +1257,7 @@ impl LiveSearch {
             HyperSearchHostSignal::RequestKeys { owner } => {
                 if let Some(handle) = self.handle_for(owner) {
                     handle.request_keys();
+                    self.notify_overlay_failure(owner, true);
                 }
             }
             HyperSearchHostSignal::Hide { owner } => {
@@ -1131,11 +1332,7 @@ impl SearchSettingsApplier for LiveSearchApplier {
         let handles = {
             let mut state = lock(&self.live.shared);
             state.router.settings = settings.clone();
-            state
-                .overlays
-                .iter()
-                .map(|overlay| overlay.handle.clone())
-                .collect::<Vec<_>>()
+            state.handles()
         };
         if let Some(tx) = &self.search_tx {
             let _ = tx.send(SearchCommand::ApplySettings(settings.clone()));
@@ -1264,10 +1461,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     };
     send_initial_uninstall_mode(Some(&uninstall_mode), &settings.search);
 
-    let shared = Arc::new(Mutex::new(LiveHostState {
-        router: HyperSearchRouter::new(settings.search.clone()),
-        overlays: Vec::new(),
-    }));
+    let shared = Arc::new(Mutex::new(LiveHostState::new(settings.search.clone())));
     let (overlay_cmd_tx, overlay_cmd_rx) = mpsc::channel::<SearchOverlayCommand>();
     let (host_signal_tx, host_signal_rx) = mpsc::channel::<HyperSearchHostSignal>();
     let (shell_tx, shell_rx) = mpsc::channel::<openotch_shell::taskbar::ShellAction>();
@@ -1306,8 +1500,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         search_tx: search_tx.clone(),
         search_action_tx: action_tx.clone(),
         clipboard_tx,
-        pins_tx: Some(pin_tx),
-        start_pins_tx: Some(start_pin_tx),
+        // Pin senders are resolved per overlay on demand in create_overlay.
+        pins_tx: None,
+        start_pins_tx: None,
         shell_tx: Some(shell_tx),
         focus_tx: focus_tx.clone(),
         host_tx: Some(host_signal_tx),
@@ -1323,6 +1518,9 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         start_pins: Arc::clone(&start_pins),
         focus_tx: focus_tx.clone(),
         channels,
+        pins_sender: pin_tx,
+        start_pins_sender: start_pin_tx,
+        surfaces: Arc::clone(&surfaces),
         catalog_refresh: catalog_refresh.clone(),
         appearance: appearance.clone(),
         exclude_from_capture: settings.exclude_from_capture,
@@ -1333,6 +1531,13 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
     appearance.set_observer(Arc::new(move |theme, accent| {
         appearance_live.apply_appearance(theme, accent);
     }));
+    // Rune reports an overlay that fails to show through this callback; turn
+    // it into a bar notice instead of leaving a silent dead state.
+    let availability_live = Arc::clone(&live_search);
+    let _ = AVAILABILITY_OBSERVER.set(Arc::new(move |owner: OverlayFocusId| {
+        availability_live.notify_overlay_failure(owner, false);
+    }));
+    // Reconcile displays only; overlays are created on first open.
     live_search.sync_displays(displays);
 
     let signal_live = Arc::clone(&live_search);
@@ -2691,6 +2896,198 @@ mod tests {
         assert_eq!(
             runtime.host.appearance.load(),
             (Theme::Nthing, tokens::NOTHING_ACCENT)
+        );
+    }
+
+    fn hosted_display(name: &str, primary: bool, position: (i32, i32)) -> Display {
+        Display {
+            id: None,
+            name: Some(String::from(name)),
+            position,
+            size: (1920, 1080),
+            scale: 1.0,
+            primary,
+        }
+    }
+
+    #[test]
+    fn hypersearch_overlays_are_created_on_demand_and_never_eagerly() {
+        let displays = vec![
+            hosted_display(r"\\.\display1", true, (0, 0)),
+            hosted_display(r"\\.\display2", false, (1920, 0)),
+        ];
+        let mut host = LiveHostState::new(SearchSettings::default());
+        let removed = host.reconcile_displays(&displays);
+        assert!(removed.is_empty());
+        assert!(
+            host.overlay_owners.is_empty(),
+            "syncing displays creates no overlay"
+        );
+        assert_eq!(host.targets().len(), 2);
+
+        let first = host
+            .plan_bar_open(r"\\.\DISPLAY1", String::from("note"))
+            .expect("first open plans");
+        assert!(first.create_overlay, "the first open creates on demand");
+        assert_eq!(first.owner, host.targets()[0].owner);
+        assert!(matches!(first.event, HyperSearchEvent::OpenFromBar { .. }));
+        host.mark_overlay_created(first.owner);
+
+        let reopen = host
+            .plan_bar_open(r"\\.\DISPLAY1", String::from("more"))
+            .expect("re-entry plans");
+        assert!(!reopen.create_overlay, "an existing overlay is reused");
+        assert_eq!(reopen.owner, first.owner);
+        assert!(
+            matches!(reopen.event, HyperSearchEvent::OpenFromBar { .. }),
+            "re-entry still forwards OpenFromBar while Opening"
+        );
+
+        let other = host
+            .plan_bar_open(r"\\.\DISPLAY2", String::new())
+            .expect("second display plans");
+        assert!(other.create_overlay);
+        assert_ne!(other.owner, first.owner);
+        host.mark_overlay_created(other.owner);
+        assert_eq!(host.router.active, Some(other.owner));
+
+        // Removing a display drops its overlay slot and clears active tracking.
+        let removed = host.reconcile_displays(&displays[..1]);
+        assert_eq!(removed, vec![other.owner]);
+        assert_eq!(host.overlay_owners, vec![first.owner]);
+        assert_eq!(host.router.active, None);
+    }
+
+    #[test]
+    fn empty_targets_report_an_honest_unavailable_notice_and_bar_notice_fanout_lands() {
+        let mut host = LiveHostState::new(SearchSettings::default());
+        let reason = host
+            .plan_bar_open("", String::new())
+            .expect_err("no displays cannot host HyperSearch");
+        assert_eq!(reason, "no display is available to host HyperSearch");
+
+        let notice = hyper_unavailable_notice(reason);
+        assert!(notice.contains(reason));
+        let state = Arc::new(Mutex::new(BarState::default()));
+        let surfaces = Arc::new(Mutex::new(vec![SurfaceEntry::test_entry(
+            "primary",
+            Arc::clone(&state),
+        )]));
+        fanout_bar_notice(&surfaces, &notice);
+        assert_eq!(lock(&state).notice.as_deref(), Some(notice.as_str()));
+    }
+
+    #[test]
+    fn hypersearch_overlay_renderer_is_cpu() {
+        assert_eq!(hypersearch_renderer(), RendererKind::Cpu);
+    }
+
+    #[test]
+    fn search_entry_routes_both_engines_and_hypersearch_open_reaches_host_plan() {
+        let displays = vec![hosted_display(r"\\.\display1", true, (0, 0))];
+        let mut host = LiveHostState::new(SearchSettings::default());
+        host.reconcile_displays(&displays);
+        let mut bar_state = BarState::default();
+        let (overlay_tx, overlay_rx) = mpsc::channel();
+        let (shell_tx, shell_rx) = mpsc::channel();
+        bar_state.search_overlay_tx = Some(overlay_tx);
+        bar_state.shell_tx = Some(shell_tx);
+        bar_state.display = String::from(r"\\.\display1");
+
+        bar_state.search_engine = SearchEngine::Windows;
+        assert!(bar_state.open_search_entry(Some(String::from("notes"))));
+        assert_eq!(
+            shell_rx.try_recv(),
+            Ok(ShellAction::SearchText(String::from("notes")))
+        );
+        assert!(
+            overlay_rx.try_recv().is_err(),
+            "the Windows engine never opens the host overlay"
+        );
+
+        bar_state.search_engine = SearchEngine::HyperSearch;
+        bar_state.search_text = String::from("notes");
+        assert!(bar_state.open_search_entry(Some(String::from("notes"))));
+        assert!(
+            shell_rx.try_recv().is_err(),
+            "HyperSearch never injects Win+S"
+        );
+        let command = overlay_rx
+            .try_recv()
+            .expect("HyperSearch queues an overlay open");
+        let SearchOverlayCommand::Open { display, seed } = command;
+        let plan = host
+            .plan_bar_open(&display, seed)
+            .expect("the host plans the queued open");
+        assert_eq!(
+            plan.event,
+            HyperSearchEvent::OpenFromBar {
+                seed: String::from("notes"),
+                file_limit: 7,
+            }
+        );
+        assert!(plan.create_overlay);
+    }
+
+    #[test]
+    fn opening_overlay_reentry_reemits_show_and_key_requests_through_fake_channels() {
+        use openotch_platform::focus::FocusCommand;
+        use openotch_shell::search::{
+            HyperSearchChannels, HyperSearchFocus, HyperSearchHostSignal, HyperSearchOrigin,
+            HyperSearchState, HyperSearchSurface, hypersearch_view,
+        };
+        use openotch_ui::rune::{Env, Runtime};
+
+        let opening = HyperSearchState::opening_fixture(
+            HyperSearchFocus::Requested,
+            HyperSearchOrigin::Bar,
+            SearchUiState::default(),
+        );
+        let (host_tx, host_rx) = mpsc::channel();
+        let (focus_tx, focus_rx) = mpsc::channel();
+        let mut surface =
+            HyperSearchSurface::fixture(opening, Theme::Ios, openotch_ui::tokens::ACCENT_CYAN);
+        surface.overlay_id = OverlayFocusId(42);
+        surface.channels = HyperSearchChannels {
+            host_tx: Some(host_tx),
+            focus_tx: Some(focus_tx),
+            ..HyperSearchChannels::default()
+        };
+        let mut runtime = Runtime::new(
+            surface,
+            hypersearch_view,
+            (1280.0, 760.0),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime.update(|surface, tx| {
+            surface.apply_event(
+                HyperSearchEvent::OpenFromBar {
+                    seed: String::from("notes"),
+                    file_limit: 7,
+                },
+                tx,
+            );
+        });
+        runtime.frame(0.0);
+        assert_eq!(
+            host_rx.try_recv(),
+            Ok(HyperSearchHostSignal::Show {
+                owner: OverlayFocusId(42),
+                keyboard: false,
+            }),
+            "re-entry while Opening re-emits Show"
+        );
+        assert_eq!(
+            host_rx.try_recv(),
+            Ok(HyperSearchHostSignal::RequestKeys {
+                owner: OverlayFocusId(42),
+            }),
+            "re-entry while Opening asks for keys again"
+        );
+        assert!(
+            matches!(focus_rx.try_recv(), Ok(FocusCommand::Arm { .. })),
+            "re-entry re-arms focus through the fake broker"
         );
     }
 }

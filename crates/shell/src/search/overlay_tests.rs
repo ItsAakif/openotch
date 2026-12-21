@@ -1590,3 +1590,174 @@ fn set_appearance_repaints_an_open_surface_with_new_theme_and_accent() {
         "the old theme and accent render differently, so the update is visible"
     );
 }
+
+#[test]
+fn open_from_bar_while_opening_re_emits_show_and_request_keys() {
+    let (opening, first) = step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::from("note"),
+            file_limit: 7,
+        },
+    );
+    assert!(matches!(opening, HyperSearchState::Opening { .. }));
+    assert!(first.contains(&HyperSearchEffects::RequestKeys));
+    let (again, effects) = step(
+        opening.clone(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::from("notes"),
+            file_limit: 5,
+        },
+    );
+    match &again {
+        HyperSearchState::Opening {
+            focus,
+            origin,
+            session,
+            search,
+        } => {
+            assert_eq!(*focus, HyperSearchFocus::Requested);
+            assert_eq!(*origin, HyperSearchOrigin::Bar);
+            assert_eq!(*session, 1, "the re-drive keeps the same session");
+            assert_eq!(search.query, "notes");
+            assert_eq!(search.file_limit, 5);
+            assert_eq!(search.phase, SearchPhase::Loading);
+            assert_eq!(search.request_id, QueryId(2));
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    assert!(effects.contains(&HyperSearchEffects::Show {
+        session: 1,
+        keyboard: false,
+    }));
+    assert!(effects.contains(&HyperSearchEffects::ArmFocus));
+    assert!(effects.contains(&HyperSearchEffects::RequestKeys));
+    assert!(effects.contains(&HyperSearchEffects::StartGraceTimer { session: 1 }));
+    let query = effects
+        .iter()
+        .find_map(|effect| match effect {
+            HyperSearchEffects::Search(SearchUiEffects::SendQuery(query)) => Some(query),
+            _ => None,
+        })
+        .expect("re-entry sends the new seed query");
+    assert_eq!(query.text, "notes");
+    assert_eq!(query.request, QueryId(2));
+    assert_eq!(query.file_limit, 5);
+
+    // An unfocused Opening (grace elapsed) also re-enters cleanly.
+    let (unfocused, _) = step(opening, HyperSearchEvent::GraceTimer { session: 1 });
+    assert!(unfocused.is_unfocused_hint());
+    let (rearmed, effects) = step(
+        unfocused,
+        HyperSearchEvent::OpenFromBar {
+            seed: String::new(),
+            file_limit: 7,
+        },
+    );
+    assert!(matches!(
+        rearmed,
+        HyperSearchState::Opening {
+            focus: HyperSearchFocus::Requested,
+            ..
+        }
+    ));
+    assert!(effects.contains(&HyperSearchEffects::RequestKeys));
+}
+
+#[test]
+fn opening_surface_re_emits_host_signals_and_open_failed_sets_an_honest_notice() {
+    let (opening, _) = step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::from("note"),
+            file_limit: 7,
+        },
+    );
+    let (host_tx, host_rx) = mpsc::channel();
+    let (focus_tx, focus_rx) = mpsc::channel();
+    let surface = surface_with(
+        opening,
+        HyperSearchChannels {
+            host_tx: Some(host_tx),
+            focus_tx: Some(focus_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|surface, tx| {
+        surface.apply_event(
+            HyperSearchEvent::OpenFromBar {
+                seed: String::from("notes"),
+                file_limit: 7,
+            },
+            tx,
+        );
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Show {
+            owner: OverlayFocusId(42),
+            keyboard: false,
+        }),
+        "Opening re-entry re-emits Show"
+    );
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::RequestKeys {
+            owner: OverlayFocusId(42),
+        }),
+        "Opening re-entry asks for keys again"
+    );
+    assert!(host_rx.try_recv().is_err());
+    assert!(
+        focus_rx.try_recv().is_ok(),
+        "ArmFocus reaches the focus broker"
+    );
+    assert_eq!(rt.state.input.text, "notes");
+    assert_eq!(
+        rt.state
+            .machine
+            .search()
+            .map(|search| search.query.as_str()),
+        Some("notes")
+    );
+
+    // A visible overlay carries the failure notice; a closed one has no
+    // surface to show it and reports false so the bar can name the failure.
+    rt.update(|surface, _tx| {
+        assert!(surface.open_failed("  The overlay window could not be created  "));
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state
+            .machine
+            .search()
+            .and_then(|search| search.notice.as_deref()),
+        Some("The overlay window could not be created")
+    );
+    rt.update(|surface, _tx| {
+        assert!(!surface.open_failed("The overlay window could not be created"));
+    });
+    rt.frame(0.0);
+    let mut closed = surface_with(HyperSearchState::closed(), HyperSearchChannels::default());
+    assert!(!closed.open_failed("no overlay"));
+    assert!(closed.machine.is_closed());
+
+    let (opening, _) = step(
+        HyperSearchState::closed(),
+        HyperSearchEvent::OpenFromBar {
+            seed: String::new(),
+            file_limit: 7,
+        },
+    );
+    let mut blank = surface_with(opening, HyperSearchChannels::default());
+    assert!(blank.open_failed("   "));
+    assert_eq!(
+        blank
+            .machine
+            .search()
+            .and_then(|search| search.notice.as_deref()),
+        Some("HyperSearch could not open")
+    );
+}

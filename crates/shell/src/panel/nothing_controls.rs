@@ -3,7 +3,7 @@
 //! red accent; levels stay monochrome.
 
 use openotch_ui::rune::{El, Icon, Phase, col, el, icon, row, text};
-use openotch_ui::{icons_nothing, tokens};
+use openotch_ui::{components, icons_nothing, tokens};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -329,6 +329,16 @@ fn unavailable_tile(
 /// The Battery readout closes the toggle row.
 fn battery_tile(state: &NotchState) -> El {
     let palette = state.palette();
+    let snapshot = &state.system.snapshot;
+    let glyph = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::SMALL_CHIP_GLYPH,
+        tokens::SMALL_CHIP_GLYPH,
+        palette.outline_secondary,
+        palette.outline_secondary,
+        palette.accent,
+    );
     squircle("qs-battery", tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
@@ -339,7 +349,7 @@ fn battery_tile(state: &NotchState) -> El {
                 .h_full()
                 .items_center()
                 .gap(6.0)
-                .child(icon(&icons_nothing::BATTERY, 13.0).color(palette.outline_secondary))
+                .child(glyph)
                 .child(
                     text("BATT")
                         .grow(1.0)

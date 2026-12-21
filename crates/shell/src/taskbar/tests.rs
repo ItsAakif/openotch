@@ -1763,3 +1763,76 @@ fn bar_tokens_follow_the_live_accent_and_dynamic_flag_for_every_theme() {
         }
     }
 }
+
+#[test]
+fn transparent_legacy_hit_targets_carry_a_visible_alpha_step_for_cpu_overlays() {
+    let floor = 1.0 / 255.0;
+    let mut peek = bar(Theme::Material);
+    peek.auto_hide = true;
+    peek.visibility = State::Peek;
+    let mut rt = runtime(peek);
+    rt.frame(0.0);
+    let edge = element(&rt, "bar-edge");
+    assert!(
+        edge.fill.a >= floor && edge.fill.a < 0.01,
+        "bar-edge needs alpha >= 1/255 under ULW_ALPHA, got {}",
+        edge.fill.a
+    );
+
+    let mut rt = runtime(bar(Theme::Material));
+    rt.frame(0.0);
+    let body = element(&rt, "bar-body");
+    assert!(
+        body.fill.a >= floor && body.fill.a < 0.01,
+        "the legacy hit band needs alpha >= 1/255 across its transparent gaps, got {}",
+        body.fill.a
+    );
+
+    let mut rt = runtime(bar(Theme::Ios));
+    rt.frame(0.0);
+    let strip = element(&rt, "bar-ios-apps");
+    assert!(
+        strip.fill.a >= floor && strip.fill.a < 0.01,
+        "the iOS dock hit strip needs alpha >= 1/255 above its floor, got {}",
+        strip.fill.a
+    );
+}
+
+#[test]
+fn opening_quick_settings_requests_wifi_bluetooth_and_network_workers() {
+    use openotch_platform::bluetooth::BluetoothCommand;
+    use openotch_platform::network::NetworkCommand;
+    use openotch_platform::wifi::WifiCommand;
+
+    let mut state = bar(Theme::Material);
+    let (network_tx, network_rx) = mpsc::channel();
+    let (wifi_tx, wifi_rx) = mpsc::channel();
+    let (bluetooth_tx, bluetooth_rx) = mpsc::channel();
+    state.tray.network_tx = Some(network_tx);
+    state.tray.wifi_tx = Some(wifi_tx);
+    state.tray.bluetooth_tx = Some(bluetooth_tx);
+    super::panels::open_panel(
+        &mut state,
+        super::flyout::FlyoutKind::QuickSettings,
+        super::geometry::Rect::new(0.0, 0.0, 40.0, 40.0),
+    );
+    assert_eq!(network_rx.try_recv(), Ok(NetworkCommand::Refresh));
+    assert_eq!(wifi_rx.try_recv(), Ok(WifiCommand::Refresh));
+    assert_eq!(bluetooth_rx.try_recv(), Ok(BluetoothCommand::Refresh));
+    assert!(network_rx.try_recv().is_err());
+    assert!(wifi_rx.try_recv().is_err());
+    assert!(bluetooth_rx.try_recv().is_err());
+}
+
+#[test]
+fn search_overlay_failure_sets_and_dedupes_an_honest_bar_notice() {
+    let mut state = bar(Theme::Material);
+    assert!(state.report_search_overlay_failure("  HyperSearch could not be created  "));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("HyperSearch could not be created")
+    );
+    assert!(!state.report_search_overlay_failure("HyperSearch could not be created"));
+    assert!(state.report_search_overlay_failure("   "));
+    assert_eq!(state.notice.as_deref(), Some("HyperSearch could not open"));
+}

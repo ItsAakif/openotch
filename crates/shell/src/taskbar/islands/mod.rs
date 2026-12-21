@@ -82,6 +82,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .w((right_edge - frame.left.x).max(0.0))
         .h(island.middle_height)
         .key("island-hover-band")
+        .fill(tokens::HIT_TARGET_FILL)
         .hit();
     root = root.child(bridge).child(side_island(
         state,
@@ -190,9 +191,33 @@ fn display_rect(state: &BarState) -> Rect {
 fn is_narrow(state: &BarState, plate: IslandPlate) -> bool {
     let display = display_rect(state);
     match plate {
-        IslandPlate::Tonal => display.width < tokens::M3E_ISLAND_FULL_DISPLAY,
-        IslandPlate::Sheet => display.width < tokens::HAZE_ISLAND_FULL_DISPLAY,
+        IslandPlate::Tonal => display.width < tokens::M3E_ISLAND_FULL_DISPLAY_OVERFLOW,
+        IslandPlate::Sheet => display.width < tokens::HAZE_ISLAND_FULL_DISPLAY_OVERFLOW,
         IslandPlate::Glass => false,
+    }
+}
+
+/// Width of one theme's right plate when the hidden-icons target is shown.
+pub(super) fn right_overflow_width(plate: IslandPlate) -> f32 {
+    match plate {
+        IslandPlate::Glass => tokens::BAR_ISLAND_RIGHT_WIDTH_OVERFLOW,
+        IslandPlate::Tonal => tokens::M3E_ISLAND_RIGHT_WIDTH_OVERFLOW,
+        IslandPlate::Sheet => tokens::HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW,
+    }
+}
+
+/// Whether the display fits the full layout with the hidden-icons target.
+///
+/// The Material and Haze narrow thresholds already fold this in; the iOS plate
+/// keeps its measured side widths at every size, so it falls back to the old
+/// right width (and hides the chevron) on displays narrower than the three
+/// full plates plus the app plate and margins.
+fn overflow_right_fits(state: &BarState, plate: IslandPlate) -> bool {
+    let display = display_rect(state);
+    match plate {
+        IslandPlate::Glass => display.width >= tokens::BAR_ISLAND_FULL_DISPLAY_OVERFLOW,
+        IslandPlate::Tonal => display.width >= tokens::M3E_ISLAND_FULL_DISPLAY_OVERFLOW,
+        IslandPlate::Sheet => display.width >= tokens::HAZE_ISLAND_FULL_DISPLAY_OVERFLOW,
     }
 }
 
@@ -256,6 +281,8 @@ pub(super) fn metrics(
             0.0
         } else if narrow || !state.is_primary {
             island.right_secondary_width
+        } else if overflow_right_fits(state, plate) {
+            right_overflow_width(plate)
         } else {
             island.right_width
         },
@@ -446,6 +473,7 @@ fn edge_trigger(display: Rect) -> El {
             0.0,
             (display.bottom() - tokens::BAR_ISLAND_MARGIN).max(display.y),
         )
+        .fill(tokens::HIT_TARGET_FILL)
         .hit()
         .role("button")
         .label_static("Show taskbar")
@@ -658,8 +686,12 @@ fn search_target(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El
             let seed = s.search_text.clone();
             s.open_search_entry(Some(seed));
         })
-        .child(icon(&icons::SEARCH, tokens::BAR_ISLAND_ICON).color(bar.text_secondary))
         .child(
+            icon(&icons::SEARCH, tokens::BAR_ISLAND_ICON)
+                .key("island-search-icon")
+                .color(bar.text_secondary),
+        )
+        .child(super::view::search_field_press_launch(
             text_input(&state.search_edit, bar.label_text)
                 .key("island-search-input")
                 .grow(1.0)
@@ -673,7 +705,7 @@ fn search_target(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El
                     let seed = s.search_text.clone();
                     s.open_search_entry(Some(seed));
                 }),
-        )
+        ))
 }
 
 /// The compact glass search target: one 40 pt tile routing an empty seed.

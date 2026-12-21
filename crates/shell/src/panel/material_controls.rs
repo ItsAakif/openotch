@@ -10,7 +10,7 @@
 //! primary fixed. Missing ports stay visibly disabled with an honest label.
 
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
-use openotch_ui::{icons_material, tokens};
+use openotch_ui::{components, icons_material, tokens};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -407,12 +407,28 @@ fn unavailable_pill(
 /// An active tile is primary with on-primary ink; an off, muted or unavailable
 /// tile keeps the dark raised surface with readable on-surface-variant ink.
 fn squircle_tiles(state: &NotchState) -> El {
+    let palette = state.palette();
+    let snapshot = &state.system.snapshot;
     let mute_active = state.audio.available && !state.audio.muted;
     let mute_glyph = if state.audio.muted {
         &icons_material::VOLUME_UP
     } else {
         &icons_material::MUTE_FILLED
     };
+    let mute_ink = if mute_active {
+        palette.on_selected
+    } else {
+        tokens::MATERIAL_ON_SURFACE_VARIANT
+    };
+    let battery_glyph = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::MATERIAL_QS_GLYPH,
+        tokens::MATERIAL_QS_GLYPH,
+        palette.on_selected,
+        palette.on_selected,
+        palette.accent,
+    );
     row()
         .w_full()
         .grow(1.0)
@@ -436,7 +452,7 @@ fn squircle_tiles(state: &NotchState) -> El {
             state,
             "mute-toggle",
             "qs-mute",
-            mute_glyph,
+            icon(mute_glyph, tokens::MATERIAL_QS_GLYPH).color(mute_ink),
             if state.audio.muted { "Unmute" } else { "Mute" },
             state.audio.available,
             mute_active,
@@ -450,7 +466,7 @@ fn squircle_tiles(state: &NotchState) -> El {
             state,
             "controls-battery",
             "qs-battery",
-            &icons_material::BATTERY,
+            battery_glyph,
             "Battery",
             false,
             true,
@@ -468,21 +484,17 @@ fn squircle_tile(
     state: &NotchState,
     key: &'static str,
     icon_key: &'static str,
-    glyph: &'static Icon,
+    glyph: El,
     label: &'static str,
     focusable: bool,
     active: bool,
     press: impl Fn(&mut NotchState) + 'static,
 ) -> El {
     let palette = state.palette();
-    let (fill, glyph_ink, wash) = if active {
-        (palette.accent, palette.on_selected, palette.on_selected)
+    let (fill, wash) = if active {
+        (palette.accent, palette.on_selected)
     } else {
-        (
-            palette.raised,
-            tokens::MATERIAL_ON_SURFACE_VARIANT,
-            palette.outline,
-        )
+        (palette.raised, palette.outline)
     };
     el().key(key)
         .grow(1.0)
@@ -501,11 +513,7 @@ fn squircle_tile(
         .on_press(move |s: &mut NotchState| press(s))
         .press_motion(tokens::M3E_SPATIAL_FAST, tokens::M3E_EFFECTS_FAST)
         .press_scale(tokens::PRESS_SCALE)
-        .child(
-            icon(glyph, tokens::MATERIAL_QS_GLYPH)
-                .key(icon_key)
-                .color(glyph_ink),
-        )
+        .child(glyph.key(icon_key))
 }
 
 /// One honest off tile: the dark raised surface with a readable glyph, visible

@@ -23,10 +23,10 @@ use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_platform::taskbar::AppsCommand;
 use openotch_ui::art::ArtworkCache;
 use openotch_ui::rune::{
-    AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, icon, is_headless, row, text,
+    AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, is_headless, row, text,
 };
 use openotch_ui::theme::{IconSet, ThemeTokens};
-use openotch_ui::{components, fonts, grain, icons_ios, icons_material, icons_nothing, tokens};
+use openotch_ui::{components, fonts, grain, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -1361,6 +1361,10 @@ pub fn metrics(shape: Shape, visibility: Visibility) -> NotchMetrics {
 
 /// Size, radius and top gap for `style` when collapsed; open metrics are the
 /// same panel for both styles.
+///
+/// The minimal line borrows the silhouette's own collapsed top gap, so a
+/// floating Island's line and hover target sit where the open panel starts and
+/// the pointer never leaves the shape as it opens.
 pub fn metrics_for_style(
     style: CollapsedStyle,
     shape: Shape,
@@ -1371,7 +1375,7 @@ pub fn metrics_for_style(
             width: tokens::NOTCH_COLLAPSED_WIDTH,
             height: tokens::PILL_HEIGHT,
             radius: 0.0,
-            top_gap: tokens::NOTCH_TOP_GAP,
+            top_gap: metrics(shape, Visibility::Collapsed).top_gap,
         };
     }
     metrics(shape, visibility)
@@ -1403,30 +1407,33 @@ fn collapsed_timer(
 ///
 /// `compact` keeps only the glyph (with its charging bolt) so a narrow Island
 /// bar with a running countdown never clips; the glyph still carries charge and
-/// charging state.
+/// charging state. `icon_color` draws the outline and level fill and
+/// `charging_color` the charging mark.
 fn collapsed_battery(
     state: &NotchState,
-    glyph_charging: &'static openotch_ui::rune::Icon,
-    glyph_idle: &'static openotch_ui::rune::Icon,
     icon_color: Color,
+    charging_color: Color,
     text_font: openotch_ui::rune::TextStyle,
     text_color: Color,
     compact: bool,
 ) -> Option<El> {
     let percent = state.battery_percent?;
-    let glyph = if state.battery_charging == Some(true) {
-        glyph_charging
-    } else {
-        glyph_idle
-    };
+    let charging = state.battery_charging == Some(true);
     let mut group = row()
         .key("battery-group")
         .gap(tokens::IOS_BAR_GAP)
         .items_center()
         .child(
-            icon(glyph, tokens::IOS_BATTERY_GLYPH)
-                .key("battery-icon")
-                .color(icon_color),
+            components::battery_icon(
+                Some(percent),
+                charging,
+                tokens::IOS_BATTERY_GLYPH,
+                tokens::IOS_BATTERY_GLYPH,
+                icon_color,
+                icon_color,
+                charging_color,
+            )
+            .key("battery-icon"),
         );
     if !compact {
         group = group.child(
@@ -1482,13 +1489,12 @@ fn collapsed_content(state: &NotchState) -> El {
             let timer = collapsed_timer(state, tokens::MEDIA_TIME_TEXT, theme.outline_secondary);
             let battery = collapsed_battery(
                 state,
-                &icons_material::BATTERY_CHARGING,
-                &icons_material::BATTERY,
                 if state.battery_charging == Some(true) {
                     tokens::ACCENT_GREEN
                 } else {
                     theme.outline_secondary
                 },
+                theme.outline,
                 tokens::IOS_BATTERY_TEXT,
                 theme.outline_secondary,
                 compact,
@@ -1523,9 +1529,8 @@ fn collapsed_content(state: &NotchState) -> El {
             let timer = collapsed_timer(state, tokens::NOTHING_BODY_TEXT, tokens::NOTHING_TEXT);
             let battery = collapsed_battery(
                 state,
-                &icons_nothing::BATTERY_CHARGING,
-                &icons_nothing::BATTERY,
                 tokens::NOTHING_TEXT,
+                theme.accent,
                 tokens::NOTHING_BODY_TEXT,
                 tokens::NOTHING_TEXT_SECONDARY,
                 compact,
@@ -1558,9 +1563,8 @@ fn ios_collapsed_bar(state: &NotchState) -> El {
     let timer = collapsed_timer(state, tokens::IOS_BATTERY_TEXT, tokens::TEXT_PRIMARY);
     let battery = collapsed_battery(
         state,
-        &icons_ios::BATTERY_CHARGING_ICON,
-        &icons_ios::BATTERY_ICON,
         tokens::ACCENT_GREEN,
+        tokens::TEXT_PRIMARY,
         tokens::IOS_BATTERY_TEXT,
         tokens::TEXT_SECONDARY,
         compact,
@@ -1578,8 +1582,11 @@ fn ios_collapsed_bar(state: &NotchState) -> El {
 }
 
 /// The MinimalLine collapsed style: one small centered line at the top edge
-/// with a transparent hover target. The target is deliberately small, so hover
-/// opens immediately while the configured leave delay still governs closing.
+/// over a near-invisible hover target. It uses the same configured open and
+/// leave delays as the bar, and sits at the silhouette's collapsed top gap so
+/// the pointer stays inside the shape when it opens. The target carries
+/// [`tokens::HIT_TARGET_FILL`] because a fully transparent pixel is
+/// click-through in the Windows layered overlay.
 fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let reduce_motion = state.reduce_motion;
     cx.reduced_motion(reduce_motion);
@@ -1597,10 +1604,11 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .w(metrics.width)
         .h(metrics.height)
         .hit()
+        .fill(tokens::HIT_TARGET_FILL)
         .items_center()
         .justify_start()
         .hover_delays(
-            Duration::ZERO,
+            Duration::from_millis(u64::from(state.hover_open_delay_ms)),
             Duration::from_millis(u64::from(state.hover_leave_delay_ms)),
         )
         .on_hover_change(move |s: &mut NotchState, inside, tx| {
@@ -4145,6 +4153,17 @@ mod tests {
             .find(|candidate| candidate.key.as_deref() == Some(key))
     }
 
+    /// Whether `rt.hit_regions()` holds a native region matching `rect` (x, y, w, h).
+    fn has_hit_region(rt: &Runtime<NotchState>, rect: [f32; 4]) -> bool {
+        let want = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
+        rt.hit_regions().iter().any(|region| {
+            region
+                .iter()
+                .zip(want.iter())
+                .all(|(got, want)| (got - want).abs() < 1.0)
+        })
+    }
+
     #[test]
     fn system_and_apps_live_on_the_rail_after_more_is_removed() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
@@ -5805,7 +5824,18 @@ mod tests {
                 "the hover target is at least 24 pt tall"
             );
             assert_eq!(minimal.radius, 0.0);
-            assert_eq!(minimal.top_gap, tokens::NOTCH_TOP_GAP);
+            let collapsed_gap = metrics(shape, Visibility::Collapsed).top_gap;
+            assert_eq!(
+                minimal.top_gap, collapsed_gap,
+                "the minimal line sits at the silhouette's collapsed top gap"
+            );
+            assert_eq!(
+                minimal.top_gap,
+                match shape {
+                    Shape::Notch => tokens::NOTCH_TOP_GAP,
+                    Shape::Island => tokens::ISLAND_TOP_GAP,
+                }
+            );
             assert_eq!(
                 minimal,
                 metrics_for_style(CollapsedStyle::MinimalLine, shape, Visibility::Collapsed)
@@ -5824,10 +5854,10 @@ mod tests {
     }
 
     #[test]
-    fn minimal_line_draws_only_a_small_top_line_and_opens_immediately() {
+    fn minimal_line_draws_only_a_small_top_line_and_honours_the_open_delay() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        // The standard hover-open delay is 120 ms; the minimal line ignores it
-        // so a 400 ms configured delay still opens on the first hover frame.
+        // The minimal line uses the same configured open delay as the bar, so
+        // a 400 ms delay never opens on an early hover frame.
         let configured_open_delay_ms = 400;
         for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
             for shape in [Shape::Notch, Shape::Island] {
@@ -5856,7 +5886,17 @@ mod tests {
                     );
                 }
                 let hit = element(&rt, "notch").expect("the hover target lays out");
-                assert_eq!(hit.fill, Color::TRANSPARENT);
+                assert_eq!(hit.fill, tokens::HIT_TARGET_FILL);
+                assert!(
+                    hit.fill.a >= 1.0 / 255.0,
+                    "{theme:?} {shape:?} minimal line target alpha {} must be at least 1/255 so the layered overlay hit-tests it",
+                    hit.fill.a
+                );
+                assert!(
+                    (hit.fill.a - 1.0 / 255.0).abs() < 1e-6,
+                    "{theme:?} {shape:?} the near-invisible coat stays at 1/255, got {}",
+                    hit.fill.a
+                );
                 assert_eq!(hit.border_color, None);
                 assert_eq!(hit.radius, 0.0);
                 assert!((hit.rect[2] - tokens::NOTCH_COLLAPSED_WIDTH).abs() < 0.5);
@@ -5882,18 +5922,123 @@ mod tests {
                     (line.rect[1] - hit.rect[1]).abs() < 0.1,
                     "the line sits at the top edge of its hit target"
                 );
+                let collapsed_gap = metrics(shape, Visibility::Collapsed).top_gap;
+                assert!(
+                    (hit.rect[1] - collapsed_gap).abs() < 0.6,
+                    "{theme:?} {shape:?} hit starts at the collapsed top gap {collapsed_gap}, got {:?}",
+                    hit.rect
+                );
                 if let Some(pose) = rt.presented_pose("notch") {
                     assert!(pose.shadows().is_empty(), "no shadow on the minimal line");
                 }
 
-                let (x, y) = (line_center, hit.rect[1] + hit.rect[3] - 2.0);
+                let (x, y) = (line_center, line.rect[1] + line.rect[3] / 2.0);
                 rt.pointer_move(x, y);
-                rt.frame(0.0);
-                rt.frame(0.01);
+                rt.frame(f64::from(configured_open_delay_ms) / 2_000.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Collapsed,
+                    "{theme:?} {shape:?} minimal line opens only after the {configured_open_delay_ms} ms hover delay"
+                );
+                rt.frame(f64::from(configured_open_delay_ms) / 2_000.0 + 0.03);
                 assert_eq!(
                     rt.state.visibility,
                     Visibility::Open,
-                    "{theme:?} {shape:?} hovering the minimal line opens without waiting the {configured_open_delay_ms} ms hover delay"
+                    "{theme:?} {shape:?} minimal line opens once the configured hover delay elapsed"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn minimal_line_and_bar_share_the_configured_hover_timing() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay_ms = 400;
+        let leave_delay_ms = 600;
+        for shape in [Shape::Notch, Shape::Island] {
+            let mut opened_at = Vec::new();
+            for style in [CollapsedStyle::Bar, CollapsedStyle::MinimalLine] {
+                let state = NotchState {
+                    shape,
+                    visibility: Visibility::Collapsed,
+                    collapsed_style: style,
+                    hover_open_delay_ms: open_delay_ms,
+                    hover_leave_delay_ms: leave_delay_ms,
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                let top_gap = metrics(shape, Visibility::Collapsed).top_gap;
+                let x = viewport.0 / 2.0;
+                let y = top_gap + tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0;
+                rt.pointer_move(x, y);
+                rt.frame(f64::from(open_delay_ms) / 2_000.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Collapsed,
+                    "{shape:?} {style:?} must not open early"
+                );
+                rt.frame(f64::from(open_delay_ms) / 2_000.0 + 0.03);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{shape:?} {style:?} opens after the configured delay"
+                );
+                rt.pointer_move(x, viewport.1 - 1.0);
+                rt.frame(f64::from(leave_delay_ms) / 2_000.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{shape:?} {style:?} keeps the leave delay"
+                );
+                rt.frame(f64::from(leave_delay_ms) / 2_000.0 + 0.03);
+                assert_eq!(rt.state.visibility, Visibility::Collapsed);
+                opened_at.push(rt.state.visibility);
+            }
+            assert_eq!(opened_at.len(), 2);
+        }
+    }
+
+    #[test]
+    fn minimal_line_island_stays_open_while_the_pointer_rests_at_the_line_top() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let state = NotchState {
+                shape: Shape::Island,
+                theme,
+                visibility: Visibility::Collapsed,
+                collapsed_style: CollapsedStyle::MinimalLine,
+                ..Default::default()
+            };
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            let hit = element(&rt, "notch").expect("the hover target lays out");
+            let line = element(&rt, "minimal-line").expect("the line lays out");
+            assert!(
+                (hit.rect[1] - tokens::ISLAND_TOP_GAP).abs() < 0.6
+                    && (line.rect[1] - tokens::ISLAND_TOP_GAP).abs() < 0.6,
+                "{theme:?} island line {:?} and hit {:?} must start at the open island's top gap",
+                line.rect,
+                hit.rect
+            );
+            let x = line.rect[0] + line.rect[2] / 2.0;
+            let y = line.rect[1] + tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0;
+            rt.pointer_move(x, y);
+            rt.frame(tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0 + 0.02);
+            assert_eq!(
+                rt.state.visibility,
+                Visibility::Open,
+                "{theme:?} hovering the island line opens the panel"
+            );
+            // Hold the pointer at the line's top edge for twice the leave delay:
+            // the open panel starts at the same top gap, so no leave can fire.
+            let step = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0 / 6.0;
+            for frame in 0..12 {
+                rt.frame(step);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{theme:?} island collapsed on frame {frame} while the pointer rested at the line top"
                 );
             }
         }
@@ -5983,6 +6128,86 @@ mod tests {
                     .is_some()
             );
         }
+    }
+
+    #[test]
+    fn collapsed_battery_fill_tracks_percent_and_charging_for_every_theme() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let mut full_width = 0.0;
+            for percent in [100u8, 0, 31, 87] {
+                let state = NotchState {
+                    shape: Shape::Notch,
+                    theme,
+                    visibility: Visibility::Collapsed,
+                    battery_percent: Some(percent),
+                    battery_charging: Some(false),
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                assert!(
+                    element(&rt, "battery-icon").is_some(),
+                    "{theme:?} draws the shared battery glyph"
+                );
+                assert!(
+                    element(&rt, "battery-nub").is_some(),
+                    "{theme:?} draws the battery terminal"
+                );
+                let fill = element(&rt, "battery-fill");
+                if percent == 0 {
+                    assert!(
+                        fill.is_none(),
+                        "{theme:?} an empty battery draws the outline only"
+                    );
+                } else {
+                    let fill = fill.expect("a charged battery draws its fill");
+                    if percent == 100 {
+                        full_width = fill.rect[2];
+                        assert!(full_width > 0.0, "{theme:?} full fill has width");
+                    } else {
+                        let ratio = fill.rect[2] / full_width;
+                        let want = f32::from(percent) / 100.0;
+                        assert!(
+                            (ratio - want).abs() < 0.01,
+                            "{theme:?} {percent}% fill ratio {ratio} must be {want}"
+                        );
+                    }
+                }
+                assert!(
+                    element(&rt, "battery-charging").is_none(),
+                    "{theme:?} an idle battery draws no charging mark"
+                );
+            }
+
+            let state = NotchState {
+                shape: Shape::Notch,
+                theme,
+                visibility: Visibility::Collapsed,
+                battery_percent: Some(80),
+                battery_charging: Some(true),
+                ..Default::default()
+            };
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert!(
+                element(&rt, "battery-fill").is_some(),
+                "{theme:?} a charging battery keeps its level fill"
+            );
+            let mark = element(&rt, "battery-charging").expect("charging mark");
+            assert!(
+                mark.rect[2] > 0.0 && mark.rect[3] > 0.0,
+                "{theme:?} charging mark has size {:?}",
+                mark.rect
+            );
+        }
+
+        // The compact Island bar keeps the charging mark without the percent label.
+        let state = running_collapsed_state(Theme::Ios, Shape::Island);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.find("battery").is_none());
+        assert!(element(&rt, "battery-charging").is_some());
     }
 
     #[test]
@@ -6252,6 +6477,12 @@ mod tests {
             );
 
             let (x, y) = rt.find("shelf-drop").expect("shelf drop target");
+            let drop_rect = element(&rt, "shelf-drop").expect("shelf drop target").rect;
+            assert!(
+                has_hit_region(&rt, drop_rect),
+                "{theme:?} shelf drop zone {drop_rect:?} must be a native hit region: {:?}",
+                rt.hit_regions()
+            );
             rt.drag_files(vec![file.clone()], Some((x, y)));
             rt.frame(0.1);
             assert!(
@@ -6267,6 +6498,14 @@ mod tests {
             );
             assert!(rt.state.take_shelf_dirty());
             assert!(!rt.state.shelf_hover);
+            let list_rect = element(&rt, "shelf-drop-list")
+                .expect("shelf drop list")
+                .rect;
+            assert!(
+                has_hit_region(&rt, list_rect),
+                "{theme:?} shelf drop list {list_rect:?} must be a native hit region: {:?}",
+                rt.hit_regions()
+            );
             assert_eq!(
                 element(&rt, "shelf-name-0")
                     .and_then(|element| element.text)

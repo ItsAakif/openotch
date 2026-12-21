@@ -9,8 +9,9 @@
 use std::sync::mpsc::Sender;
 
 use openotch_platform::tray_overflow::{
-    MAX_TRAY_ICON_SIDE, MAX_TRAY_OVERFLOW_ITEMS, TrayIcon, TrayIconImage, TrayOverflowCommand,
-    TrayOverflowEvent, TrayOverflowSnapshot,
+    MAX_REMOVABLE_DRIVES, MAX_TRAY_ICON_SIDE, MAX_TRAY_OVERFLOW_ITEMS, RemovableAvailability,
+    RemovableDrive, RemovableSnapshot, TrayIcon, TrayIconImage, TrayManageAction,
+    TrayOverflowCommand, TrayOverflowEvent, TrayOverflowSnapshot,
 };
 use openotch_ui::rune::{Key, Pixels, Tx};
 
@@ -38,11 +39,17 @@ pub struct TrayOverflowUi {
     pub items: Vec<TrayIcon>,
     /// Keyboard focus index into [`Self::items`].
     pub focus: Option<usize>,
-    /// Invoke failure notice shown inside the flyout.
+    /// Invoke or Manage failure notice shown inside the flyout.
     pub notice: Option<String>,
     /// Worker command channel; `None` in headless scenes and tests.
     pub tx: Option<Sender<TrayOverflowCommand>>,
     icon_pixels: Vec<Option<Pixels>>,
+    /// Removable-drive enumeration phase, independent of the icon probe.
+    pub removable_phase: TrayOverflowPhase,
+    /// Removable drives from the latest ready snapshot.
+    pub drives: Vec<RemovableDrive>,
+    /// Eject failure notice shown in the removable-drive section.
+    pub drive_notice: Option<String>,
 }
 
 impl Default for TrayOverflowUi {
@@ -54,6 +61,9 @@ impl Default for TrayOverflowUi {
             notice: None,
             tx: None,
             icon_pixels: Vec::new(),
+            removable_phase: TrayOverflowPhase::Loading,
+            drives: Vec::new(),
+            drive_notice: None,
         }
     }
 }
@@ -100,23 +110,32 @@ impl TrayOverflowUi {
 
     /// Request one fresh snapshot and enter the loading state.
     ///
-    /// Called once when the flyout opens and on an explicit Refresh action.
-    /// With no worker channel the state becomes an honest unavailable reason
-    /// instead of inventing icons.
+    /// Called once when the flyout opens and on an explicit Refresh action. One
+    /// `Refresh` command makes the worker answer with both the hidden-icon
+    /// snapshot and the removable-drive snapshot. With no worker channel both
+    /// sections become honest unavailable reasons instead of inventing content.
     pub fn request_refresh(&mut self) -> bool {
         self.focus = None;
         self.notice = None;
         self.items.clear();
         self.icon_pixels.clear();
         self.phase = TrayOverflowPhase::Loading;
+        self.drive_notice = None;
+        self.drives.clear();
+        self.removable_phase = TrayOverflowPhase::Loading;
         let Some(tx) = &self.tx else {
             self.phase = TrayOverflowPhase::Unavailable(String::from(
                 "Tray icons are unavailable in this run",
+            ));
+            self.removable_phase = TrayOverflowPhase::Unavailable(String::from(
+                "Removable drives are unavailable in this run",
             ));
             return true;
         };
         if tx.send(TrayOverflowCommand::Refresh).is_err() {
             self.phase =
+                TrayOverflowPhase::Unavailable(String::from("The tray icons worker has stopped"));
+            self.removable_phase =
                 TrayOverflowPhase::Unavailable(String::from("The tray icons worker has stopped"));
         }
         true
@@ -149,13 +168,92 @@ impl TrayOverflowUi {
         }
     }
 
-    /// Clear the keyboard cursor and invoke notice without touching the list.
+    /// Apply one removable-drive snapshot from the worker.
+    pub fn apply_removable_snapshot(&mut self, snapshot: RemovableSnapshot) -> bool {
+        let next_phase = match snapshot.availability {
+            RemovableAvailability::Ready => TrayOverflowPhase::Ready,
+            RemovableAvailability::Unavailable(reason) => TrayOverflowPhase::Unavailable(reason),
+        };
+        let drives: Vec<RemovableDrive> = snapshot
+            .drives
+            .into_iter()
+            .take(MAX_REMOVABLE_DRIVES)
+            .collect();
+        let changed = self.removable_phase != next_phase
+            || self.drives != drives
+            || self.drive_notice.take().is_some();
+        self.removable_phase = next_phase;
+        self.drives = drives;
+        changed
+    }
+
+    /// Ask the worker to re-read removable drives once.
+    pub fn request_removable_refresh(&mut self) -> bool {
+        self.drive_notice = None;
+        self.removable_phase = TrayOverflowPhase::Loading;
+        let Some(tx) = &self.tx else {
+            self.removable_phase = TrayOverflowPhase::Unavailable(String::from(
+                "Removable drives are unavailable in this run",
+            ));
+            return true;
+        };
+        if tx.send(TrayOverflowCommand::RefreshRemovable).is_err() {
+            self.removable_phase =
+                TrayOverflowPhase::Unavailable(String::from("The tray icons worker has stopped"));
+        }
+        true
+    }
+
+    /// Eject the removable drive at snapshot index `index`.
+    ///
+    /// Sends `Eject { id }` for the id minted by the latest snapshot. A missing
+    /// drive, missing channel or stopped worker records an honest drive notice.
+    pub fn eject(&mut self, index: usize) -> bool {
+        let Some(drive) = self.drives.get(index) else {
+            return false;
+        };
+        let id = drive.id;
+        let Some(tx) = &self.tx else {
+            self.drive_notice = Some(String::from("Removable drives are unavailable in this run"));
+            return false;
+        };
+        match tx.send(TrayOverflowCommand::Eject { id }) {
+            Ok(()) => true,
+            Err(_) => {
+                self.drive_notice = Some(String::from("The tray icons worker has stopped"));
+                false
+            }
+        }
+    }
+
+    /// Ask the worker to run one Manage action that has no bar shell shortcut.
+    ///
+    /// Disk Management and Safely Remove Hardware run through the wired
+    /// tray-overflow worker; Task Manager uses `ShellAction::TaskManager`.
+    pub fn send_manage(&mut self, action: TrayManageAction) -> bool {
+        let Some(tx) = &self.tx else {
+            self.notice = Some(format!("{} is unavailable in this run", action.label()));
+            return false;
+        };
+        match tx.send(TrayOverflowCommand::Manage { action }) {
+            Ok(()) => true,
+            Err(_) => {
+                self.notice = Some(String::from("The tray icons worker has stopped"));
+                false
+            }
+        }
+    }
+
+    /// Clear the keyboard cursor, invoke notice and eject notice.
     pub fn clear_transient(&mut self) -> bool {
         let mut changed = false;
         if self.focus.take().is_some() {
             changed = true;
         }
         if self.notice.take().is_some() {
+            changed = true;
+        }
+        if self.drive_notice.take().is_some() {
             changed = true;
         }
         changed
@@ -211,6 +309,71 @@ impl BarState {
                     Err(reason) => {
                         let notice = if reason.trim().is_empty() {
                             String::from("The tray icon could not be invoked")
+                        } else {
+                            reason
+                        };
+                        if self.tray_overflow.notice.as_deref() == Some(notice.as_str()) {
+                            return false;
+                        }
+                        self.tray_overflow.notice = Some(notice);
+                        true
+                    }
+                }
+            }
+            TrayOverflowEvent::RemovableSnapshot(snapshot) => {
+                self.tray_overflow.apply_removable_snapshot(snapshot)
+            }
+            TrayOverflowEvent::EjectResult { id, result } => {
+                if !matches!(self.flyout, FlyoutState::TrayOverflow { .. }) {
+                    return false;
+                }
+                let Some(index) = self
+                    .tray_overflow
+                    .drives
+                    .iter()
+                    .position(|drive| drive.id == id)
+                else {
+                    return false;
+                };
+                match result {
+                    Ok(()) => {
+                        self.tray_overflow.drives.remove(index);
+                        self.tray_overflow.drive_notice = None;
+                        // Resync with Windows: a multi-volume device may leave
+                        // another drive behind or the eject may finish late.
+                        if let Some(tx) = &self.tray_overflow.tx {
+                            let _ = tx.send(TrayOverflowCommand::RefreshRemovable);
+                        }
+                        true
+                    }
+                    Err(reason) => {
+                        let notice = if reason.trim().is_empty() {
+                            String::from("The drive could not be ejected")
+                        } else {
+                            reason
+                        };
+                        if self.tray_overflow.drive_notice.as_deref() == Some(notice.as_str()) {
+                            return false;
+                        }
+                        self.tray_overflow.drive_notice = Some(notice);
+                        true
+                    }
+                }
+            }
+            TrayOverflowEvent::ManageResult { action, result } => {
+                if !matches!(self.flyout, FlyoutState::TrayOverflow { .. }) {
+                    return false;
+                }
+                match result {
+                    Ok(()) => {
+                        self.flyout.close();
+                        self.tray_overflow.focus = None;
+                        self.tray_overflow.notice = None;
+                        true
+                    }
+                    Err(reason) => {
+                        let notice = if reason.trim().is_empty() {
+                            format!("{} could not open", action.label())
                         } else {
                             reason
                         };

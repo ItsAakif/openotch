@@ -40,10 +40,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, w};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_ESCAPE, keybd_event};
 
+use super::overflow_button::{OverflowCandidate, is_overflow_chrome, pick_overflow};
 use super::{
-    FOREIGN_SHELL_REASON, MAX_TOOLTIP_CHARS, MAX_TRAY_ICON_SIDE, MAX_TRAY_OVERFLOW_ITEMS, TrayIcon,
-    TrayIconImage, TrayProbe, is_explorer_image,
+    FOREIGN_SHELL_REASON, MAX_TOOLTIP_CHARS, MAX_TRAY_ICON_SIDE, MAX_TRAY_OVERFLOW_ITEMS,
+    RemovableDrive, RemovableError, TrayIcon, TrayIconImage, TrayManageAction, TrayProbe,
+    is_explorer_image,
 };
+use crate::taskbar::shell;
 
 /// Longest descendants scanned inside one UIA element tree.
 pub(super) const MAX_UIA_ELEMENTS: usize = 128;
@@ -194,6 +197,23 @@ impl TrayProbe for RealTrayProbe {
 
     fn invoke(&mut self, id: u64) -> Result<(), String> {
         self.invoke_real(id)
+    }
+
+    fn removable(&mut self) -> Result<Vec<RemovableDrive>, RemovableError> {
+        super::removable::enumerate_removable()
+    }
+
+    fn eject(&mut self, mount: &str) -> Result<(), RemovableError> {
+        super::removable::eject_removable(mount)
+    }
+
+    fn manage(&mut self, action: TrayManageAction) -> Result<(), String> {
+        let result = match action {
+            TrayManageAction::TaskManager => shell::open_task_manager(),
+            TrayManageAction::DiskManagement => shell::open_disk_management(),
+            TrayManageAction::SafelyRemoveHardware => shell::open_safely_remove_hardware(),
+        };
+        result.map_err(|error| error.to_string())
     }
 }
 
@@ -438,7 +458,7 @@ fn probe_uia(uia: &IUIAutomation, tray: HWND) -> Result<Vec<FoundItem>, String> 
     result
 }
 
-/// Find the stock "Show hidden icons" button in the taskbar UIA tree.
+/// Find the stock hidden-icons chevron button in the taskbar UIA tree.
 fn find_overflow_button(uia: &IUIAutomation, tray: HWND) -> Option<IUIAutomationElement> {
     // SAFETY: the handle is the explorer-owned taskbar window and the UIA
     // client is live on this worker thread.
@@ -451,6 +471,8 @@ fn find_overflow_button(uia: &IUIAutomation, tray: HWND) -> Option<IUIAutomation
     let count = unsafe { all.Length() }
         .unwrap_or(0)
         .clamp(0, MAX_UIA_ELEMENTS as i32);
+    let mut elements = Vec::new();
+    let mut candidates = Vec::new();
     for index in 0..count {
         // SAFETY: index is within the bounded reported length.
         let Ok(element) = (unsafe { all.GetElement(index) }) else {
@@ -463,28 +485,35 @@ fn find_overflow_button(uia: &IUIAutomation, tray: HWND) -> Option<IUIAutomation
         if control != UIA_ButtonControlTypeId {
             continue;
         }
-        // SAFETY: the element is live on this thread.
-        let name = unsafe { element.CurrentName() }
-            .map(|value| value.to_string())
-            .unwrap_or_default();
-        // SAFETY: the element is live on this thread.
-        let automation_id = unsafe { element.CurrentAutomationId() }
-            .map(|value| value.to_string())
-            .unwrap_or_default();
-        let lower_name = name.to_ascii_lowercase();
-        let lower_id = automation_id.to_ascii_lowercase();
-        let matches_overflow = lower_name.contains("hidden icons") || lower_id.contains("overflow");
-        if !matches_overflow {
-            continue;
-        }
         // SAFETY: only the documented Invoke pattern is queried.
         if unsafe { element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
-            .is_ok()
+            .is_err()
         {
-            return Some(element);
+            continue;
         }
+        // SAFETY: each getter reads one live property on this thread; a
+        // missing property degrades to an empty string or the taskbar origin.
+        let candidate = OverflowCandidate {
+            name: unsafe { element.CurrentName() }
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            automation_id: unsafe { element.CurrentAutomationId() }
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            class_name: unsafe { element.CurrentClassName() }
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            help: unsafe { element.CurrentHelpText() }
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            left: unsafe { element.CurrentBoundingRectangle() }
+                .map(|rect| rect.left)
+                .unwrap_or(i32::MAX),
+        };
+        elements.push(element);
+        candidates.push(candidate);
     }
-    None
+    pick_overflow(&candidates).and_then(|index| elements.get(index).cloned())
 }
 
 /// Read the hidden-icon controls inside one explorer-owned overflow window.
@@ -529,8 +558,12 @@ fn read_overflow_uia(uia: &IUIAutomation, overflow: HWND) -> Result<Vec<FoundIte
         let name = unsafe { element.CurrentName() }
             .map(|value| value.to_string())
             .unwrap_or_default();
+        // SAFETY: the element is live on this thread.
+        let automation_id = unsafe { element.CurrentAutomationId() }
+            .map(|value| value.to_string())
+            .unwrap_or_default();
         let name = name.trim();
-        if name.is_empty() || is_overflow_chrome(name) {
+        if name.is_empty() || is_overflow_chrome(name, &automation_id) {
             continue;
         }
         // SAFETY: the element is live on this thread.
@@ -552,12 +585,6 @@ fn read_overflow_uia(uia: &IUIAutomation, overflow: HWND) -> Result<Vec<FoundIte
         });
     }
     Ok(items)
-}
-
-/// Whether a UIA control name is overflow chrome rather than a hidden icon.
-fn is_overflow_chrome(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower == "show hidden icons" || lower == "settings" || lower == "taskbar settings"
 }
 
 /// Close the stock overflow flyout this probe opened with one Escape tap.

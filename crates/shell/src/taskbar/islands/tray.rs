@@ -7,7 +7,7 @@
 use openotch_platform::notifications::NotificationAccess;
 use openotch_ui::rune::{El, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{icons_ios, icons_material, tokens};
+use openotch_ui::{components, icons, icons_ios, icons_material, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -20,10 +20,17 @@ use super::open_panel;
 ///
 /// The targets share one 12 pt gap so the run reads as an even row rather than
 /// a set of clusters with runt gaps. The battery is a drawn fill, not a stock
-/// glyph, so its level is the real value.
+/// glyph, so its level is the real value. On the full-width primary plate the
+/// hidden-icons chevron leads the run and opens the tray-overflow flyout; the
+/// measured right width without the chevron keeps the old status run intact
+/// on narrow displays.
 pub(super) fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
     let mut tray = row().key("island-tray").gap(island.tray_gap).items_center();
+    let overflow_fits = rect.width + 0.5 >= tokens::BAR_ISLAND_RIGHT_WIDTH_OVERFLOW;
     if state.is_primary {
+        if overflow_fits {
+            tray = tray.child(overflow_target(bar, island, rect));
+        }
         tray = tray
             .child(status_target(state, bar, island, rect, Status::Wifi))
             .child(status_target(state, bar, island, rect, Status::Bluetooth))
@@ -33,6 +40,18 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens,
     tray.child(bell_target(state, bar, island, rect))
         .child(ios::tray_separator(bar))
         .child(clock_target(state, bar, island, rect))
+}
+
+/// The hidden-icons chevron that opens the tray-overflow flyout.
+fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
+    tray_slot_shell(
+        bar,
+        island,
+        "bar-tray-overflow",
+        String::from("Show hidden icons"),
+        icon(&icons::CHEVRON_DOWN, tokens::BAR_ISLAND_TRAY_GLYPH).color(bar.text_secondary),
+    )
+    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
 }
 
 /// One live status symbol.
@@ -54,7 +73,7 @@ fn status_target(
     let tray = &state.tray;
     let (key, label, glyph): (&'static str, String, El) = match status {
         Status::Wifi => {
-            let on = tray.radios.wifi == Some(true);
+            let on = tray.wifi_is_on();
             (
                 "island-wifi",
                 tray.wifi_label(),
@@ -66,7 +85,7 @@ fn status_target(
             )
         }
         Status::Bluetooth => {
-            let on = tray.radios.bluetooth == Some(true);
+            let on = tray.bluetooth_is_on();
             (
                 "island-bluetooth",
                 tray.bluetooth_label(),
@@ -98,10 +117,9 @@ fn status_target(
 }
 
 /// One tray glyph in its even target-width by island-height hit target.
-fn tray_slot(
+fn tray_slot_shell(
     bar: &BarTokens,
     island: &IslandTokens,
-    rect: Rect,
     key: &'static str,
     label: String,
     glyph: El,
@@ -119,8 +137,20 @@ fn tray_slot(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::QuickSettings, rect))
         .child(glyph)
+}
+
+/// One tray glyph that opens the control centre.
+fn tray_slot(
+    bar: &BarTokens,
+    island: &IslandTokens,
+    rect: Rect,
+    key: &'static str,
+    label: String,
+    glyph: El,
+) -> El {
+    tray_slot_shell(bar, island, key, label, glyph)
+        .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::QuickSettings, rect))
 }
 
 /// The battery and its real fill level; the bolt appears only while charging.
@@ -136,50 +166,31 @@ fn battery_target(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect
     )
 }
 
-/// A drawn battery: a hairline shell and the measured fill.
+/// The drawn battery at token scale, filled to the real percentage.
 ///
-/// While charging, the tray shows the charging glyph with its bolt instead of a
-/// dark bolt painted over a white fill, which read as a damaged battery at 16 pt.
+/// The shared components helper draws the outline, proportional fill, nub and
+/// charging bolt, so every taskbar surface shows the same measured charge. An
+/// unknown percentage draws the empty outline in the secondary ink; while
+/// charging the fill is green and the bolt carries the primary ink.
 fn battery_glyph(state: &BarState, bar: &BarTokens) -> El {
-    let percent = state.tray.system.snapshot.battery_percent;
-    let charging = state.tray.system.snapshot.charging == Some(true);
-    let shell = tokens::BAR_ISLAND_BATTERY_WIDTH;
-    let height = tokens::BAR_ISLAND_BATTERY_HEIGHT;
-    let inset = tokens::BAR_ISLAND_BATTERY_INSET;
-    let inner = (shell - inset * 2.0).max(0.0);
-    let fraction = percent.map_or(0.0, |value| f32::from(value.min(100)) / 100.0);
+    let snapshot = &state.tray.system.snapshot;
+    let percent = snapshot.battery_percent;
+    let charging = snapshot.charging == Some(true);
     let ink = if percent.is_some() {
         bar.text
     } else {
         bar.text_secondary
     };
-    let mut body = el()
-        .size(shell, height)
-        .radius(tokens::BAR_ISLAND_BATTERY_RADIUS)
-        .border(tokens::BAR_ISLAND_BATTERY_STROKE, ink);
-    if fraction > 0.0 {
-        body = body.child(
-            el().absolute(inset, inset)
-                .w(inner * fraction)
-                .h((height - inset * 2.0).max(0.0))
-                .radius((tokens::BAR_ISLAND_BATTERY_RADIUS - inset).max(0.0))
-                .fill(if charging {
-                    tokens::ACCENT_GREEN
-                } else {
-                    bar.text
-                }),
-        );
-    }
-    row()
-        .items_center()
-        .gap(tokens::BAR_ISLAND_RIM_WIDTH)
-        .child(body)
-        .child(
-            el().w(tokens::BAR_ISLAND_BATTERY_NUB_WIDTH)
-                .h(tokens::BAR_ISLAND_BATTERY_NUB_HEIGHT)
-                .radius(tokens::BAR_ISLAND_BATTERY_NUB_WIDTH / 2.0)
-                .fill(ink),
-        )
+    let fill = if charging { tokens::ACCENT_GREEN } else { ink };
+    components::battery_icon(
+        percent,
+        charging,
+        tokens::BAR_ISLAND_BATTERY_GLYPH_WIDTH,
+        tokens::BAR_ISLAND_BATTERY_HEIGHT,
+        ink,
+        fill,
+        tokens::TEXT_PRIMARY,
+    )
 }
 
 /// The bell with its unread badge.

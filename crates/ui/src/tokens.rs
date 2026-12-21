@@ -420,6 +420,19 @@ pub const TRANSPARENT: Color = Color {
     b: 0.0,
     a: 0.0,
 };
+/// Near-invisible fill for hit surfaces over transparent window areas: alpha 1/255.
+///
+/// Under the CPU layered overlay (`UpdateLayeredWindowIndirect` / `ULW_ALPHA`)
+/// Windows treats pixels with alpha 0 as click-through before `WM_NCHITTEST`,
+/// so a hit target over the transparent window background needs at least the
+/// smallest non-zero alpha step. One step of black is visually indistinguishable
+/// from transparent while staying hit-testable.
+pub const HIT_TARGET_FILL: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0 / 255.0,
+};
 
 /// Width of the collapsed Island in points.
 pub const PILL_WIDTH: f32 = 132.0;
@@ -1648,6 +1661,14 @@ pub const HAZE_ISLAND_RIGHT_WIDTH: f32 = 284.0;
 ///
 /// Pad, the bell, the 8 pt plate gap and the 84 pt content-fit clock column.
 pub const HAZE_ISLAND_RIGHT_SECONDARY_WIDTH: f32 = 140.0;
+/// Width of the Haze right plate with the hidden-icons overflow target: 320 pt.
+///
+/// Pad, six 32 pt tray targets on 4 pt gaps, the 8 pt plate gap and the
+/// 84 pt content-fit clock column.
+pub const HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW: f32 = 320.0;
+/// Display width at which the full Haze layout with the overflow target fits: 796 pt.
+pub const HAZE_ISLAND_FULL_DISPLAY_OVERFLOW: f32 =
+    HAZE_ISLAND_FULL_DISPLAY + (HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW - HAZE_ISLAND_RIGHT_WIDTH);
 /// Narrowest Haze middle app plate: 120 pt.
 pub const HAZE_ISLAND_MIDDLE_MIN: f32 = 120.0;
 /// Widest Haze middle app plate before the roster overflows: 560 pt.
@@ -2807,6 +2828,20 @@ pub const BAR_ISLAND_RIGHT_WIDTH: f32 = 288.0;
 /// Resting width of the right island on a secondary display, where the status
 /// symbols are absent and only the bell, separator and clock remain.
 pub const BAR_ISLAND_SECONDARY_RIGHT_WIDTH: f32 = 164.0;
+/// Width of the iOS right island with the hidden-icons overflow target: 320 pt.
+///
+/// Pad, six 20 pt tray targets on 12 pt gaps, the separator and the 96 pt
+/// content-fit clock column, keeping the 2 pt slack on the 4 pt grid.
+pub const BAR_ISLAND_RIGHT_WIDTH_OVERFLOW: f32 = 320.0;
+/// Display width at which the full iOS layout with the overflow target fits: 764 pt.
+///
+/// Both margins, the full left plate, the narrowest middle plate, the overflow
+/// right plate and both plate gaps.
+pub const BAR_ISLAND_FULL_DISPLAY_OVERFLOW: f32 = BAR_ISLAND_MARGIN * 2.0
+    + BAR_ISLAND_LEFT_WIDTH
+    + BAR_ISLAND_MIDDLE_MIN
+    + BAR_ISLAND_RIGHT_WIDTH_OVERFLOW
+    + BAR_ISLAND_SPACE * 2.0;
 /// Smallest middle island, used by the empty roster.
 pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
 /// Widest middle island before the overflow button takes over.
@@ -2855,6 +2890,9 @@ pub const BAR_ISLAND_BATTERY_NUB_WIDTH: f32 = 2.0;
 pub const BAR_ISLAND_BATTERY_NUB_HEIGHT: f32 = 4.0;
 /// Stroke width of the battery outline.
 pub const BAR_ISLAND_BATTERY_STROKE: f32 = 1.5;
+/// Width of the drawn battery glyph box: shell, gap and terminal nub (23 pt).
+pub const BAR_ISLAND_BATTERY_GLYPH_WIDTH: f32 =
+    BAR_ISLAND_BATTERY_WIDTH + BAR_ISLAND_RIM_WIDTH + BAR_ISLAND_BATTERY_NUB_WIDTH;
 /// Optical size of the Bluetooth rune; its glyph is visually wider than Wi-Fi.
 pub const BAR_ISLAND_BLUETOOTH_GLYPH: f32 = 15.0;
 /// Largest height of the overflow roster panel.
@@ -3468,6 +3506,11 @@ pub const M3E_ISLAND_RIGHT_WIDTH: f32 = 276.0;
 ///
 /// Pad, the 40 pt bell, the 12 pt plate gap and the 84 pt clock column.
 pub const M3E_ISLAND_RIGHT_SECONDARY: f32 = 144.0;
+/// Width of the Material right plate with the hidden-icons overflow target: 320 pt.
+///
+/// Pad, five 40 pt tray targets on 4 pt gaps, the 12 pt plate gap and the
+/// 84 pt content-fit clock column.
+pub const M3E_ISLAND_RIGHT_WIDTH_OVERFLOW: f32 = 320.0;
 /// Display width at which the full three-plate layout fits.
 ///
 /// The full left plate, the full right plate, both 12 pt gaps and the narrowest
@@ -3484,6 +3527,13 @@ pub const M3E_ISLAND_FULL_DISPLAY: f32 =
 /// side plates fit with one gap (352 pt exactly).
 pub const M3E_ISLAND_NARROW_DISPLAY: f32 =
     M3E_ISLAND_LEFT_NARROW + M3E_ISLAND_RIGHT_SECONDARY + M3E_ISLAND_SPACE * 2.0 + M3E_MIDDLE_MIN;
+/// Display width at which the full Material layout with the overflow target fits: 732 pt.
+///
+/// The full left plate, the overflow right plate, both 12 pt gaps, the
+/// narrowest middle plate and both margins.
+pub const M3E_ISLAND_FULL_DISPLAY_OVERFLOW: f32 = M3E_ISLAND_FULL_DISPLAY
+    + (M3E_ISLAND_RIGHT_WIDTH_OVERFLOW - M3E_ISLAND_RIGHT_WIDTH)
+    + BAR_ISLAND_MARGIN * 2.0;
 /// A square icon target: the Start button.
 pub const M3E_ICON_BUTTON: f32 = 48.0;
 /// The glyph inside every island target.
@@ -3905,10 +3955,37 @@ pub const TRAY_OVERFLOW_ROW: f32 = 64.0;
 pub const TRAY_OVERFLOW_COLUMNS: usize = 2;
 /// Largest tray-overflow panel height before the grid scrolls: 360 pt.
 pub const TRAY_OVERFLOW_MAX_HEIGHT: f32 = 360.0;
+/// Largest tray-overflow panel height with Manage and drive rows included: 460 pt.
+///
+/// Fits the header, two icon rows, the two Manage rows and two removable-drive
+/// rows without scrolling; the runtime room clamp and the inner scroll still
+/// bound shorter displays and longer icon or drive lists. The grid-only
+/// [`TRAY_OVERFLOW_MAX_HEIGHT`] stays the per-theme theme-token value.
+pub const TRAY_OVERFLOW_ACTIONS_MAX_HEIGHT: f32 = 460.0;
+/// Fade height at the scroll edges of the tray-overflow content: 16 pt.
+pub const TRAY_OVERFLOW_SCROLL_FADE: f32 = 16.0;
 /// Tray-overflow loading/empty/unavailable block height: 96 pt.
 pub const TRAY_OVERFLOW_EMPTY_HEIGHT: f32 = 96.0;
 /// Tray-overflow monogram plate type: 22 / 600.
 pub const TRAY_OVERFLOW_MONOGRAM_TEXT: TextStyle = TextStyle::new(TRAY_OVERFLOW_GLYPH, 600.0);
+/// Tray-overflow section heading height: 16 pt.
+pub const TRAY_OVERFLOW_SECTION_H: f32 = 16.0;
+/// Compact loading/empty/unavailable block height inside the stacked flyout: 64 pt.
+pub const TRAY_OVERFLOW_STATE_H: f32 = 64.0;
+/// One tray-overflow Manage action row height: 32 pt, the minimum hit target.
+pub const TRAY_OVERFLOW_ACTION_H: f32 = 32.0;
+/// Gap between the two Manage action rows: 4 pt.
+pub const TRAY_OVERFLOW_ACTION_GAP: f32 = 4.0;
+/// Horizontal padding inside a Manage action row: 8 pt.
+pub const TRAY_OVERFLOW_ACTION_PAD: f32 = 8.0;
+/// One removable-drive row height: 32 pt.
+pub const TRAY_OVERFLOW_DRIVE_ROW: f32 = 32.0;
+/// Compact removable-drive state note height: 24 pt.
+pub const TRAY_OVERFLOW_NOTE_H: f32 = 24.0;
+/// Per-drive Eject button minimum width: 64 pt.
+pub const TRAY_OVERFLOW_EJECT_W: f32 = 64.0;
+/// Per-drive Eject button height: 28 pt.
+pub const TRAY_OVERFLOW_EJECT_H: f32 = 28.0;
 
 // ---------------------------------------------------------------------------
 // Unified search results and action pane (F8)
@@ -5173,5 +5250,27 @@ mod tests {
                 "the tone keeps its lightness: {rotated_l} vs {template_l}"
             );
         }
+    }
+
+    #[test]
+    fn round5_additive_island_and_overflow_tokens_pin_their_values() {
+        assert_eq!(BAR_ISLAND_BATTERY_GLYPH_WIDTH, 23.0);
+        assert_eq!(BAR_ISLAND_RIGHT_WIDTH_OVERFLOW, 320.0);
+        assert_eq!(BAR_ISLAND_FULL_DISPLAY_OVERFLOW, 764.0);
+        assert_eq!(M3E_ISLAND_RIGHT_WIDTH_OVERFLOW, 320.0);
+        assert_eq!(M3E_ISLAND_FULL_DISPLAY_OVERFLOW, 732.0);
+        assert_eq!(HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW, 320.0);
+        assert_eq!(HAZE_ISLAND_FULL_DISPLAY_OVERFLOW, 796.0);
+        assert_eq!(TRAY_OVERFLOW_SECTION_H, 16.0);
+        assert_eq!(TRAY_OVERFLOW_STATE_H, 64.0);
+        assert_eq!(TRAY_OVERFLOW_ACTION_H, 32.0);
+        assert_eq!(TRAY_OVERFLOW_ACTION_GAP, 4.0);
+        assert_eq!(TRAY_OVERFLOW_ACTION_PAD, 8.0);
+        assert_eq!(TRAY_OVERFLOW_DRIVE_ROW, 32.0);
+        assert_eq!(TRAY_OVERFLOW_NOTE_H, 24.0);
+        assert_eq!(TRAY_OVERFLOW_EJECT_W, 64.0);
+        assert_eq!(TRAY_OVERFLOW_EJECT_H, 28.0);
+        assert_eq!(TRAY_OVERFLOW_ACTIONS_MAX_HEIGHT, 460.0);
+        assert_eq!(TRAY_OVERFLOW_SCROLL_FADE, 16.0);
     }
 }

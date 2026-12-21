@@ -628,6 +628,7 @@ fn media_toggle(state: &NotchState) -> El {
 
 /// The System tab: three dot-grid readouts and a live tile.
 fn system(state: &NotchState) -> El {
+    let palette = state.palette();
     let snapshot = &state.system.snapshot;
     let memory = if snapshot.memory_total_bytes > 0 {
         snapshot.memory_used_bytes as f32 / snapshot.memory_total_bytes as f32
@@ -638,6 +639,15 @@ fn system(state: &NotchState) -> El {
         .battery_percent
         .map(|percent| f32::from(percent) / 100.0)
         .unwrap_or(0.0);
+    let battery_glyph = components::battery_icon(
+        snapshot.battery_percent,
+        snapshot.charging == Some(true),
+        tokens::SMALL_CHIP_GLYPH,
+        tokens::SMALL_CHIP_GLYPH,
+        palette.outline_secondary,
+        palette.outline_secondary,
+        palette.accent,
+    );
     col()
         .w_full()
         .h_full()
@@ -654,7 +664,7 @@ fn system(state: &NotchState) -> El {
                     "CPU",
                     state.system.cpu_label(),
                     snapshot.cpu_percent / 100.0,
-                    &icons_nothing::CPU,
+                    icon(&icons_nothing::CPU, 13.0).color(palette.outline_secondary),
                 ))
                 .child(readout(
                     state,
@@ -662,7 +672,7 @@ fn system(state: &NotchState) -> El {
                     "MEM",
                     state.system.memory_label(),
                     memory,
-                    &icons_nothing::MEMORY,
+                    icon(&icons_nothing::MEMORY, 13.0).color(palette.outline_secondary),
                 ))
                 .child(readout(
                     state,
@@ -670,7 +680,7 @@ fn system(state: &NotchState) -> El {
                     "BATTERY",
                     state.system.battery_label(),
                     battery,
-                    &icons_nothing::BATTERY,
+                    battery_glyph,
                 ))
                 .child(live_tile(state)),
         )
@@ -701,7 +711,7 @@ fn readout(
     label: &'static str,
     value: String,
     fraction: f32,
-    glyph: &'static Icon,
+    glyph: El,
 ) -> El {
     let palette = state.palette();
     squircle(key, tokens::NOTHING_TILE_HEIGHT * 2.0 + tokens::NOTHING_GAP)
@@ -715,15 +725,11 @@ fn readout(
                 .justify_between()
                 .gap(2.0)
                 .child(
-                    row()
-                        .gap(6.0)
-                        .items_center()
-                        .child(icon(glyph, 13.0).color(palette.outline_secondary))
-                        .child(
-                            text(label)
-                                .font(tokens::NOTHING_CAPTION_TEXT)
-                                .color(palette.outline_secondary),
-                        ),
+                    row().gap(6.0).items_center().child(glyph).child(
+                        text(label)
+                            .font(tokens::NOTHING_CAPTION_TEXT)
+                            .color(palette.outline_secondary),
+                    ),
                 )
                 .child(
                     text(value)

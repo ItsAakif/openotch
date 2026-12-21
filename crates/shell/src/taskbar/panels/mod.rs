@@ -56,8 +56,9 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
 
 /// Open one of the panels, replacing any open flyout.
 ///
-/// Opening Quick Settings asks the media worker for one fresh snapshot; no
-/// flyout arms a timer and the minute poll never refreshes media.
+/// Opening Quick Settings asks the media, network, Wi-Fi and Bluetooth workers
+/// for one fresh snapshot; no flyout arms a timer and the minute poll never
+/// refreshes media.
 pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.arm_focus();
     let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
@@ -96,6 +97,8 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     if kind == FlyoutKind::QuickSettings {
         state.tray.request_media();
         state.tray.request_network();
+        state.tray.request_wifi();
+        state.tray.request_bluetooth();
     }
     if kind == FlyoutKind::Notifications || kind == FlyoutKind::Calendar {
         state.centre_month = super::notification_centre::today_month(state.today_ymd);

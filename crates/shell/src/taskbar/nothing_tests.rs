@@ -314,15 +314,29 @@ fn nothing_tray_is_36_by_46_with_20_glyphs_and_a_84_clock() {
             "{key} keeps its 36 x 46 hit target: {:?}",
             target.rect
         );
-        let glyph = children_of(&rt, key)
-            .into_iter()
-            .find(|element| element.role == "icon")
-            .unwrap_or_else(|| panic!("{key} glyph"));
-        assert!(
-            (glyph.rect[2] - 20.0).abs() < 0.6 && (glyph.rect[3] - 20.0).abs() < 0.6,
-            "{key} glyph is 20 pt: {:?}",
-            glyph.rect
-        );
+        let descendants = children_of(&rt, key);
+        if key == "bar-battery" {
+            assert!(
+                descendants.iter().any(|element| {
+                    (element.rect[2] - 20.0).abs() < 0.6 && (element.rect[3] - 20.0).abs() < 0.6
+                }),
+                "{key} drawn battery keeps a 20 pt box: {:?}",
+                descendants
+                    .iter()
+                    .map(|element| (element.key.clone(), element.rect))
+                    .collect::<Vec<_>>()
+            );
+        } else {
+            let glyph = descendants
+                .into_iter()
+                .find(|element| element.role == "icon")
+                .unwrap_or_else(|| panic!("{key} glyph"));
+            assert!(
+                (glyph.rect[2] - 20.0).abs() < 0.6 && (glyph.rect[3] - 20.0).abs() < 0.6,
+                "{key} glyph is 20 pt: {:?}",
+                glyph.rect
+            );
+        }
     }
 
     let clock = element(&rt, "bar-clock-target");
@@ -1224,4 +1238,62 @@ fn nothing_tray_off_hides_the_tray_capsule_and_keeps_start_and_apps() {
             .is_some_and(|key| key.starts_with("bar-app-"))),
         "apps remain"
     );
+}
+
+#[test]
+fn nothing_app_hover_wash_shares_the_plate_box_and_keeps_the_icon_centred() {
+    for hovered in [None, Some(1)] {
+        let mut state = nothing_state(960.0, 540.0);
+        state.hovered = hovered;
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let target = element(&rt, "bar-app-1");
+        let wash = element(&rt, "bar-app-hover-1");
+        let icon = element(&rt, "bar-icon-1");
+        for (index, value) in wash.rect.iter().enumerate() {
+            assert!(
+                (value - target.rect[index]).abs() <= 0.6,
+                "hover {hovered:?}: wash rect {:?} must equal plate rect {:?}",
+                wash.rect,
+                target.rect
+            );
+        }
+        let plate_centre = [
+            target.rect[0] + target.rect[2] / 2.0,
+            target.rect[1] + target.rect[3] / 2.0,
+        ];
+        let icon_centre = [
+            icon.rect[0] + icon.rect[2] / 2.0,
+            icon.rect[1] + icon.rect[3] / 2.0,
+        ];
+        assert!(
+            (plate_centre[0] - icon_centre[0]).abs() <= 0.6
+                && (plate_centre[1] - icon_centre[1]).abs() <= 0.6,
+            "hover {hovered:?}: icon centre {icon_centre:?} must sit on plate centre {plate_centre:?}"
+        );
+        let scale = if hovered.is_some() {
+            tokens::BAR_MAGNIFY
+        } else {
+            1.0
+        };
+        assert!(
+            (target.rect[2] - tokens::NOTHING_TRAY_TARGET * scale).abs() <= 0.6,
+            "hover {hovered:?}: the plate keeps its 36 pt box under {scale}x scale, got {:?}",
+            target.rect
+        );
+        if hovered.is_some() {
+            assert!(
+                (target.scale - tokens::BAR_MAGNIFY).abs() <= 0.01,
+                "the hovered capsule magnifies as one box: {}",
+                target.scale
+            );
+        }
+        // Neighbours keep their own plates: the absolute wash never widens
+        // the in-flow target or overlaps the next app.
+        let next = element(&rt, "bar-app-2");
+        assert!(
+            target.rect[0] + target.rect[2] <= next.rect[0] + 0.6,
+            "hover {hovered:?}: plates must not overlap"
+        );
+    }
 }

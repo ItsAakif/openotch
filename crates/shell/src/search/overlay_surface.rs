@@ -465,6 +465,22 @@ impl HyperSearchSurface {
     pub fn apply_service_notice(&mut self, notice: &str) -> bool {
         self.set_notice(notice)
     }
+
+    /// Record an honest failure when the host could not create or show this overlay.
+    ///
+    /// The notice lands on the opening or open overlay and returns whether it
+    /// changed; a closed surface has nowhere to show it and returns `false`,
+    /// so the host reports that case on the bar through
+    /// `BarState::report_search_overlay_failure` instead.
+    pub fn open_failed(&mut self, reason: &str) -> bool {
+        let reason = reason.trim();
+        let notice = if reason.is_empty() {
+            "HyperSearch could not open"
+        } else {
+            reason
+        };
+        self.set_notice(notice)
+    }
 }
 
 impl SearchSurface for HyperSearchSurface {

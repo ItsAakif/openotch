@@ -632,13 +632,16 @@ impl Default for BarTray {
 }
 
 impl BarTray {
-    /// Ask the audio, radio, notification and brightness workers once and
-    /// sample the machine.
+    /// Ask the audio, radio, notification, brightness, network, Wi-Fi and
+    /// Bluetooth workers once and sample the machine.
     ///
-    /// Media is refreshed through [`Self::request_media`] when Quick Settings
-    /// opens, not by this minute poll; power actions are sent on demand through
-    /// the power channel and have no refresh. Returns whether the synchronous
-    /// battery sample changed a visible value; worker snapshots wake the view
+    /// The Wi-Fi and Bluetooth snapshots feed tray ink and tile labels even
+    /// when the radio enumeration answers nothing, so the first showing asks
+    /// every worker instead of waiting for a detail card. Media is refreshed
+    /// through [`Self::request_media`] when Quick Settings opens, not by this
+    /// minute poll; power actions are sent on demand through the power channel
+    /// and have no refresh. Returns whether the synchronous battery sample or a
+    /// stopped worker changed a visible value; worker snapshots wake the view
     /// themselves. A stopped worker leaves the loud state at its honest
     /// unavailable value.
     pub fn request_refresh(&mut self) -> bool {
@@ -667,6 +670,9 @@ impl BarTray {
             self.brightness = BrightnessSnapshot::unsupported();
             changed = true;
         }
+        changed |= self.request_network();
+        changed |= self.request_wifi();
+        changed |= self.request_bluetooth();
         changed
     }
 
@@ -801,12 +807,63 @@ impl BarTray {
         }
     }
 
+    /// Whether Wi-Fi reads as on for tray ink and labels.
+    ///
+    /// The radio snapshot is the primary source. When Windows reports no
+    /// radio state at all, a successful Wi-Fi scan or an associated connection
+    /// proves the adapter is on; only an explicit radio-off or an unavailable
+    /// snapshot reads as not on.
+    #[must_use]
+    pub fn wifi_is_on(&self) -> bool {
+        match self.radios.wifi {
+            Some(on) => on,
+            None => self.wifi.connected.is_some() || self.wifi.available,
+        }
+    }
+
+    /// Whether Bluetooth reads as on for tray ink and labels.
+    ///
+    /// The radio snapshot is the primary source. When Windows reports no
+    /// radio state at all, a connected device or a successful device scan
+    /// proves the adapter is on.
+    #[must_use]
+    pub fn bluetooth_is_on(&self) -> bool {
+        match self.radios.bluetooth {
+            Some(on) => on,
+            None => self.bluetooth.available || self.bluetooth.devices.iter().any(|d| d.connected),
+        }
+    }
+
+    /// The Wi-Fi radio state for toggles: radio snapshot, then snapshot fallback.
+    ///
+    /// `None` means neither source could report an on or off state, so the
+    /// radio action stays disabled and names itself unavailable.
+    #[must_use]
+    pub fn wifi_radio_state(&self) -> Option<bool> {
+        self.radios
+            .wifi
+            .or_else(|| (self.wifi.available || self.wifi.connected.is_some()).then_some(true))
+    }
+
+    /// The Bluetooth radio state for toggles: radio snapshot, then snapshot fallback.
+    #[must_use]
+    pub fn bluetooth_radio_state(&self) -> Option<bool> {
+        self.radios.bluetooth.or_else(|| {
+            (self.bluetooth.available
+                || self.bluetooth.devices.iter().any(|device| device.connected))
+            .then_some(true)
+        })
+    }
+
     /// The Wi-Fi tray label.
     #[must_use]
     pub fn wifi_label(&self) -> String {
         match self.radios.wifi {
             Some(true) => String::from("Wi-Fi on"),
             Some(false) => String::from("Wi-Fi off"),
+            None if self.wifi.connected.is_some() || self.wifi.available => {
+                String::from("Wi-Fi on")
+            }
             None => String::from("Wi-Fi unavailable"),
         }
     }
@@ -817,6 +874,11 @@ impl BarTray {
         match self.radios.bluetooth {
             Some(true) => String::from("Bluetooth on"),
             Some(false) => String::from("Bluetooth off"),
+            None if self.bluetooth.available
+                || self.bluetooth.devices.iter().any(|device| device.connected) =>
+            {
+                String::from("Bluetooth on")
+            }
             None => String::from("Bluetooth unavailable"),
         }
     }

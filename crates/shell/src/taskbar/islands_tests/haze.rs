@@ -47,7 +47,7 @@ fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
     }
     assert_eq!(left.rect[0], 8.0);
     assert_eq!(left.rect[2], tokens::HAZE_ISLAND_LEFT_WIDTH);
-    assert_eq!(right.rect[2], tokens::HAZE_ISLAND_RIGHT_WIDTH);
+    assert_eq!(right.rect[2], tokens::HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW);
     assert!(
         (right.rect[0] + right.rect[2] - (TEST_WIDTH - 8.0)).abs() <= 0.5,
         "the right plate keeps the 8 pt trailing margin"
@@ -62,23 +62,31 @@ fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
 }
 
 #[test]
-fn haze_full_and_narrow_thresholds_are_760_and_460() {
-    let full = haze_runtime(haze_islands(), tokens::HAZE_ISLAND_FULL_DISPLAY);
+fn haze_full_and_narrow_thresholds_are_796_and_460() {
+    let full = haze_runtime(haze_islands(), tokens::HAZE_ISLAND_FULL_DISPLAY_OVERFLOW);
     assert_eq!(
         element(&full, "island-left").rect[2],
         tokens::HAZE_ISLAND_LEFT_WIDTH
     );
     assert_eq!(
         element(&full, "island-right").rect[2],
-        tokens::HAZE_ISLAND_RIGHT_WIDTH
+        tokens::HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW
     );
     assert!(full.find("island-search").is_some());
     assert!(full.find("island-wifi").is_some());
+    assert!(full.find("bar-tray-overflow").is_some());
     assert!(element(&full, "island-middle").rect[2] > 0.0);
 
     let mut narrow_state = haze_islands();
-    narrow_state.bar_width = tokens::HAZE_ISLAND_FULL_DISPLAY - 1.0;
-    let narrow = haze_runtime(narrow_state, tokens::HAZE_ISLAND_FULL_DISPLAY - 1.0);
+    narrow_state.bar_width = tokens::HAZE_ISLAND_FULL_DISPLAY_OVERFLOW - 1.0;
+    let narrow = haze_runtime(
+        narrow_state,
+        tokens::HAZE_ISLAND_FULL_DISPLAY_OVERFLOW - 1.0,
+    );
+    assert!(
+        narrow.find("bar-tray-overflow").is_none(),
+        "the narrow right plate hides the overflow chevron"
+    );
     assert_eq!(element(&narrow, "island-left").rect[2], 56.0);
     assert_eq!(
         element(&narrow, "island-right").rect[2],
