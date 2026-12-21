@@ -45,10 +45,9 @@ use openotch_shell::{
     app_spec, settings_window, view,
 };
 use openotch_ui::rune::{
-    AnyWindowSpec, App, AppHandle, Color, CpuFirst, Display, DisplayTarget, KeyPolicy,
-    OverlayHandle, OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RendererKind,
-    RunOptions, Tx, WindowHandle, WindowOptions, WindowSpec, WindowsWindowOptions, is_headless,
-    open_window, run_windows_with,
+    AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle,
+    WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -1673,49 +1672,23 @@ fn persist_notch_edits(state: &mut NotchState) -> bool {
     true
 }
 
-/// Which renderer the notch overlay uses.
-///
-/// The CPU layered-window painter keeps the full-display overlay off the GPU;
-/// the HyperGlass stage-0 spike needs a Rune NativeSurface, so it stays GPU.
-fn notch_renderer_kind(glass_spike: bool) -> RendererKind {
-    if glass_spike {
-        RendererKind::Gpu
-    } else {
-        RendererKind::Cpu
-    }
-}
-
-/// The notch overlay renderer for this build.
-fn notch_renderer() -> RendererKind {
-    notch_renderer_kind(cfg!(feature = "glass-spike"))
-}
-
-/// Memory policy for the opaque settings window: stay on Rune's CPU painter
-/// without background GPU handover when possible, and give any GPU back when
-/// the window closes.
+/// Memory policy for the opaque settings window: give its GPU device and
+/// renderer back when the window closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SettingsMemoryPolicy {
-    cpu_first_only: bool,
     release_gpu_when_closed: bool,
 }
 
 /// The settings window's memory policy.
 fn settings_memory_policy() -> SettingsMemoryPolicy {
     SettingsMemoryPolicy {
-        cpu_first_only: true,
         release_gpu_when_closed: true,
     }
 }
 
 /// Apply the settings window memory policy to its Rune window spec.
 fn apply_settings_memory_policy<S: 'static>(spec: WindowSpec<S>) -> WindowSpec<S> {
-    let policy = settings_memory_policy();
-    let spec = if policy.cpu_first_only {
-        spec.cpu_first(CpuFirst::Only)
-    } else {
-        spec
-    };
-    if policy.release_gpu_when_closed {
+    if settings_memory_policy().release_gpu_when_closed {
         spec.release_gpu_when_closed()
     } else {
         spec
@@ -2075,7 +2048,6 @@ fn live_window(
         // cannot shrink this overlay because its root is the full-display
         // canvas the shape is centred in.
         .release_gpu_when_hidden()
-        .renderer(notch_renderer())
         // Live-only: the overlay owns the artwork image cache. Headless window
         // specs never install this, so their scenes use the detached cache.
         .setup(|state: &mut NotchState, waker| {
@@ -2636,8 +2608,7 @@ mod integration_tests {
 
     use super::{
         SETTINGS_VISIBILITY_HOOK, after_settings_visibility_change, apply_shelf_drop_event, lock,
-        notch_renderer, notch_renderer_kind, persist_notch_edits, reservation_height,
-        settings_memory_policy, shelf_drop_accepting,
+        persist_notch_edits, reservation_height, settings_memory_policy, shelf_drop_accepting,
     };
     use crate::bar_set::BarPrefs;
     use openotch_platform::drop_bridge::ShelfDropEvent;
@@ -2645,7 +2616,6 @@ mod integration_tests {
     use openotch_shell::notch::ShelfSection;
     use openotch_shell::panel::links::SavedLink;
     use openotch_shell::{NotchState, PanelTab, Settings, Theme, Visibility};
-    use openotch_ui::rune::RendererKind;
 
     #[test]
     fn reservation_height_follows_dock_size_and_islands() {
@@ -2732,20 +2702,8 @@ mod integration_tests {
     }
 
     #[test]
-    fn notch_renderer_is_cpu_by_default_and_gpu_for_glass_spike() {
-        assert_eq!(notch_renderer_kind(false), RendererKind::Cpu);
-        assert_eq!(notch_renderer_kind(true), RendererKind::Gpu);
-        #[cfg(not(feature = "glass-spike"))]
-        assert_eq!(notch_renderer(), RendererKind::Cpu);
-        #[cfg(feature = "glass-spike")]
-        assert_eq!(notch_renderer(), RendererKind::Gpu);
-    }
-
-    #[test]
-    fn settings_window_policy_releases_gpu_when_closed_and_stays_cpu_first() {
-        let policy = settings_memory_policy();
-        assert!(policy.cpu_first_only);
-        assert!(policy.release_gpu_when_closed);
+    fn settings_window_policy_releases_gpu_when_closed() {
+        assert!(settings_memory_policy().release_gpu_when_closed);
     }
 
     #[test]

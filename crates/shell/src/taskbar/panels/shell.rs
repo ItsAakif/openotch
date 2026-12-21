@@ -28,6 +28,12 @@ pub(super) fn panel_shell(
         FlyoutKind::TrayOverflow => "island-panel-tray-overflow",
         FlyoutKind::Clipboard => "island-panel-clipboard",
     };
+    // The tray-overflow strip uses tight shared padding instead of each
+    // theme's panel chrome padding so the icon strip stays a small flyout.
+    let padding = match kind {
+        FlyoutKind::TrayOverflow => tokens::TRAY_OVERFLOW_PADDING,
+        _ => panel.padding,
+    };
     let shell = match panel.rim_style {
         RimStyle::None => col()
             .absolute(rect.x, rect.y)
@@ -36,7 +42,7 @@ pub(super) fn panel_shell(
             .radius(panel.radius)
             .fill(panel.surface)
             .clip_rounded(panel.radius)
-            .padding(panel.padding)
+            .padding(padding)
             .gap(panel.gap)
             .key(key)
             .hit()
@@ -66,7 +72,7 @@ pub(super) fn panel_shell(
                         .radius(inner)
                         .fill(panel.surface)
                         .clip_rounded(inner)
-                        .padding(panel.padding)
+                        .padding(padding)
                         .gap(panel.gap)
                         .child(body),
                 );
@@ -103,7 +109,7 @@ pub(super) fn panel_shell(
                 .fill(panel.surface)
                 .gradient(panel.body_top, panel.body_bottom)
                 .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
-                .padding(panel.padding)
+                .padding(padding)
                 .gap(panel.gap)
                 .key(key)
                 .hit()
@@ -139,7 +145,7 @@ pub(super) fn panel_shell(
                 .fill(panel.surface)
                 .border(panel.rim, panel.rim_top)
                 .clip_rounded(panel.radius)
-                .padding(panel.padding)
+                .padding(padding)
                 .gap(panel.gap)
                 .key(key)
                 .hit()

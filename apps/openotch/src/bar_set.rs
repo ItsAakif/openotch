@@ -31,7 +31,7 @@ use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
 use openotch_ui::rune::{
     AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RendererKind, Tx, WindowBackdrop,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, WindowBackdrop,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -341,15 +341,6 @@ fn bar_overlay_options(spec: &SurfaceSpec, prefs: BarPrefs) -> OverlayOptions {
         exclude_from_capture: prefs.exclude_from_capture,
         ..Default::default()
     }
-}
-
-/// The renderer every bar overlay uses.
-///
-/// The CPU layered-window painter keeps the per-display bar strips off the
-/// GPU. The opt-in acrylic backdrop reports unsupported on a CPU overlay, so
-/// the bar view keeps its painted glass fallback.
-fn bar_renderer_kind() -> RendererKind {
-    RendererKind::Cpu
 }
 
 /// A stable focus owner id for one display's bar surface.
@@ -810,7 +801,6 @@ impl LiveBarSet {
                             .options(options)
                             .on_focus(bar::overlay_focus)
                             .release_gpu_when_hidden()
-                            .renderer(bar_renderer_kind())
                             .poll(bar_poll);
                     if prefs.acrylic {
                         configured = configured.window_backdrop(WindowBackdrop::Acrylic);
@@ -3868,11 +3858,6 @@ mod tests {
             lock(&set.surfaces).is_empty(),
             "no bar surface is created or updated by the appearance push"
         );
-    }
-
-    #[test]
-    fn bar_overlay_renderer_is_cpu() {
-        assert_eq!(bar_renderer_kind(), RendererKind::Cpu);
     }
 
     #[test]

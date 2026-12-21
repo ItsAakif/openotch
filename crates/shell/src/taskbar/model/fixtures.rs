@@ -525,6 +525,42 @@ impl BarTray {
         ])
     }
 
+    /// Eight synthetic hidden tray icons for the single-row strip scene.
+    ///
+    /// Every tile uses the neutral monogram plate fallback; no copied or
+    /// invented app logo is included.
+    #[must_use]
+    pub fn fixture_tray_overflow_many() -> TrayOverflowSnapshot {
+        let names = [
+            ("USB eject", Some("Safely remove hardware")),
+            ("Docker", Some("Docker Desktop")),
+            ("Background sync", None),
+            ("OneDrive", Some("OneDrive - Personal")),
+            ("Steam", Some("Steam")),
+            ("Spotify", Some("Spotify")),
+            ("Discord", Some("Discord")),
+            ("NVIDIA", Some("NVIDIA Settings")),
+        ];
+        TrayOverflowSnapshot::ready(
+            names
+                .into_iter()
+                .enumerate()
+                .map(|(index, (name, tooltip))| TrayIcon {
+                    id: 501 + index as u64,
+                    name: String::from(name),
+                    tooltip: tooltip.map(String::from),
+                    icon: None,
+                })
+                .collect(),
+        )
+    }
+
+    /// A ready hidden-icon snapshot with no icons for the empty caption scene.
+    #[must_use]
+    pub fn fixture_tray_overflow_empty() -> TrayOverflowSnapshot {
+        TrayOverflowSnapshot::ready(Vec::new())
+    }
+
     /// The honest foreign-shell unavailable snapshot.
     #[must_use]
     pub fn fixture_tray_overflow_unavailable(reason: &str) -> TrayOverflowSnapshot {

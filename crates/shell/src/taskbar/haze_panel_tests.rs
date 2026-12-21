@@ -817,7 +817,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 113);
+    assert_eq!(spec.scenes.len(), 114);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),

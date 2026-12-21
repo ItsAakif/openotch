@@ -19,6 +19,8 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 mod overflow_button;
 mod real;
 mod removable;
+mod tray_host;
+mod tray_wire;
 
 use real::RealTrayProbe;
 

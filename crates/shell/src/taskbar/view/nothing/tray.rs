@@ -73,6 +73,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
     let bell_anchor = panel_anchor(layout.bell, capsule_y);
     let clock_anchor = panel_anchor(layout.clock, capsule_y);
     let chevron_anchor = layout.chevron;
+    let overflow_open = state.flyout.kind() == Some(FlyoutKind::TrayOverflow);
     let targets = row()
         .gap(bar.tray_gap)
         .items_center()
@@ -80,7 +81,12 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             bar,
             "bar-hidden-icons",
             String::from("Show hidden icons"),
-            icon(&icons_nothing::CHEVRON_DOWN, bar.tray_glyph).color(bar.text_secondary),
+            super::super::tray_chevron_icon(
+                &icons_nothing::CHEVRON_DOWN,
+                bar.tray_glyph,
+                bar.text_secondary,
+                overflow_open,
+            ),
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
                 open_panel(s, FlyoutKind::TrayOverflow, chevron_anchor);

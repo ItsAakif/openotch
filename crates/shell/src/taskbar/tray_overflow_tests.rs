@@ -106,6 +106,20 @@ fn text_present(rt: &Runtime<BarState>, wanted: &str) -> bool {
     })
 }
 
+/// Buttons painted inside the tray-overflow flyout (not the bar chrome).
+fn flyout_buttons(rt: &Runtime<BarState>) -> Vec<ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .filter(|element| {
+            element.role == "button"
+                && element
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("tray-overflow-"))
+        })
+        .collect()
+}
+
 #[test]
 fn material_chevron_opens_tray_overflow_anchored_to_its_rect_without_shell_action() {
     let (shell_tx, shell_rx) = mpsc::channel();
@@ -198,15 +212,34 @@ fn fixture_renders_monogram_plates_and_accessible_names_with_no_fake_logos() {
     open_tray_overflow(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-tray-overflow");
-    assert!((panel.rect[2] - tokens::TRAY_OVERFLOW_PANEL_WIDTH).abs() < 0.6);
+    let strip_width = tokens::TRAY_OVERFLOW_TARGET * 3.0
+        + tokens::TRAY_OVERFLOW_GRID_GAP * 2.0
+        + tokens::TRAY_OVERFLOW_PADDING * 2.0;
+    let strip_height = tokens::TRAY_OVERFLOW_ROW + tokens::TRAY_OVERFLOW_PADDING * 2.0;
+    assert!(
+        (panel.rect[2] - strip_width).abs() < 0.6,
+        "three icons are a fit-content strip: {:?}",
+        panel.rect
+    );
+    assert!(
+        (panel.rect[3] - strip_height).abs() < 0.6,
+        "three icons are one 52 pt row: {:?}",
+        panel.rect
+    );
     assert!(rt.find("tray-overflow-icon-0").is_some());
     assert!(rt.find("tray-overflow-icon-1").is_some());
     assert!(rt.find("tray-overflow-icon-2").is_some());
     assert!(rt.find("tray-overflow-icon-3").is_none());
-    assert!(text_present(&rt, "Hidden tray icons"));
     assert!(text_present(&rt, "USB eject"));
     assert!(text_present(&rt, "Docker"));
     assert!(text_present(&rt, "Background sync"));
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some("USB eject" | "Docker" | "Background sync" | "Hidden tray icons")
+        )),
+        "the compact grid paints icons only: names live in labels and tooltips"
+    );
     for (key, label, help, monogram) in [
         (
             "tray-overflow-icon-0",
@@ -244,13 +277,251 @@ fn fixture_renders_monogram_plates_and_accessible_names_with_no_fake_logos() {
 }
 
 #[test]
-fn loading_empty_and_unavailable_states_are_written_and_honest() {
-    let mut loading = material_state();
+fn compact_overflow_is_an_icon_only_strip_and_ignores_removable_drives() {
     let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    let mut state = material_state();
+    let mut snapshot = BarTray::fixture_tray_overflow();
+    snapshot.items[0].icon = Some(openotch_platform::tray_overflow::TrayIconImage {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+    });
+    state.tray_overflow.apply_snapshot(snapshot);
+    state
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        (panel[2] - 132.0).abs() <= 0.6,
+        "three icons fit content at 132 DIP: {panel:?}"
+    );
+    assert!(
+        (panel[3] - 52.0).abs() <= 0.6,
+        "three icons form one 52 DIP strip: {panel:?}"
+    );
+    assert!(panel[2] < tokens::TRAY_OVERFLOW_PANEL_WIDTH);
+    assert!(panel[3] < 60.0);
+
+    // Real pixels replace the monogram plate and fill the 24 pt glyph box.
+    let glyph = element(&rt, "tray-overflow-glyph-0").rect;
+    assert!(
+        (glyph[2] - tokens::TRAY_OVERFLOW_GLYPH).abs() <= 0.6,
+        "real icon glyph box: {glyph:?}"
+    );
+    assert!(rt.find("tray-overflow-monogram-0").is_none());
+    assert!(rt.find("tray-overflow-monogram-1").is_some());
+    assert!(rt.find("tray-overflow-monogram-2").is_some());
+
+    let cells: Vec<_> = (0..3)
+        .map(|index| element(&rt, &format!("tray-overflow-icon-{index}")).rect)
+        .collect();
+    for (index, cell) in cells.iter().enumerate() {
+        assert!(
+            (cell[2] - tokens::TRAY_OVERFLOW_TARGET).abs() <= 0.6
+                && (cell[3] - tokens::TRAY_OVERFLOW_ROW).abs() <= 0.6,
+            "cell {index} is a 36 pt square: {cell:?}"
+        );
+        assert!(
+            (cell[1] - cells[0][1]).abs() <= 0.6,
+            "the three icons share one row"
+        );
+    }
+    assert!(cells[0][0] < cells[1][0] && cells[1][0] < cells[2][0]);
+    assert!(
+        (cells[1][0]
+            - cells[0][0]
+            - (tokens::TRAY_OVERFLOW_TARGET + tokens::TRAY_OVERFLOW_GRID_GAP))
+            .abs()
+            <= 0.6,
+        "cells keep a tight 4 pt gap"
+    );
+    assert!(
+        (cells[0][0] - (panel[0] + tokens::TRAY_OVERFLOW_PADDING)).abs() <= 0.6,
+        "the strip starts at the 8 pt padding"
+    );
+
+    // The flyout paints no Manage row, removable-drive list, Eject pill or
+    // header; those backend states stay in the model but not in this panel.
+    for key in [
+        "tray-overflow-manage",
+        "tray-overflow-manage-title",
+        "tray-overflow-manage-taskmgr",
+        "tray-overflow-manage-diskmgmt",
+        "tray-overflow-manage-safely-remove",
+        "tray-overflow-drives",
+        "tray-overflow-drive-0",
+        "tray-overflow-eject-0",
+        "tray-overflow-header",
+    ] {
+        assert!(rt.find(key).is_none(), "no {key} in the icon-only flyout");
+    }
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some(
+                "USB eject"
+                    | "Docker"
+                    | "Background sync"
+                    | "Hidden tray icons"
+                    | "Manage"
+                    | "Task Manager"
+                    | "Disk Management"
+                    | "Safely Remove Hardware"
+                    | "USB Drive"
+                    | "Backup Disk"
+                    | "Eject"
+                    | "Removable drives"
+            )
+        )),
+        "only icons are painted: names, tips and actions live in labels/help"
+    );
+    let buttons = flyout_buttons(&rt);
+    assert_eq!(buttons.len(), 3, "only the three icons are buttons");
+    assert!(buttons.iter().all(|button| {
+        button
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("tray-overflow-icon-"))
+    }));
+}
+
+#[test]
+fn many_icons_fill_one_single_row_and_wrap_past_eight() {
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    let mut state = material_state();
+    state
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow_many());
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    let columns = tokens::TRAY_OVERFLOW_COLUMNS as f32;
+    let gaps = (columns - 1.0) * tokens::TRAY_OVERFLOW_GRID_GAP;
+    let cell =
+        (tokens::TRAY_OVERFLOW_PANEL_WIDTH - tokens::TRAY_OVERFLOW_PADDING * 2.0 - gaps) / columns;
+    assert!(
+        (panel[2] - tokens::TRAY_OVERFLOW_PANEL_WIDTH).abs() <= 0.6,
+        "eight icons fill one compact 320 DIP strip: {panel:?}"
+    );
+    assert!(
+        panel[2] >= 300.0 && panel[2] <= 320.6,
+        "eight-icon width stays in the compact strip range: {panel:?}"
+    );
+    assert!(
+        (panel[3] - (cell + tokens::TRAY_OVERFLOW_PADDING * 2.0)).abs() <= 0.6,
+        "eight icons stay one ~52 DIP row: {panel:?}"
+    );
+    assert!(panel[3] >= 48.0 && panel[3] <= 56.0, "{panel:?}");
+
+    let cells: Vec<_> = (0..8)
+        .map(|index| element(&rt, &format!("tray-overflow-icon-{index}")).rect)
+        .collect();
+    for (index, rect) in cells.iter().enumerate() {
+        assert!(
+            (rect[2] - cell).abs() <= 0.6 && (rect[3] - cell).abs() <= 0.6,
+            "cell {index} is square and fits the strip: {rect:?}"
+        );
+        assert!(
+            rect[2] >= 32.0,
+            "cell {index} clears the 32 pt hit floor: {rect:?}"
+        );
+        assert!(
+            (rect[1] - cells[0][1]).abs() <= 0.6,
+            "icon {index} stays in the single row"
+        );
+    }
+    for pair in cells.windows(2) {
+        assert!(pair[0][0] < pair[1][0], "icons keep left-to-right order");
+    }
+
+    // Past eight icons the strip wraps onto a second row, same width.
+    let mut wide = material_state();
+    let mut snapshot = BarTray::fixture_tray_overflow_many();
+    let template = snapshot.items[0].clone();
+    for index in 8..20u64 {
+        let mut item = template.clone();
+        item.id = 501 + index;
+        item.name = format!("Icon {index}");
+        snapshot.items.push(item);
+    }
+    wide.tray_overflow.apply_snapshot(snapshot);
+    wide.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(wide);
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    let rows = 3.0;
+    let natural_height = rows * cell
+        + (rows - 1.0) * tokens::TRAY_OVERFLOW_GRID_GAP
+        + tokens::TRAY_OVERFLOW_PADDING * 2.0;
+    assert!(
+        (panel[2] - tokens::TRAY_OVERFLOW_PANEL_WIDTH).abs() <= 0.6,
+        "wrapped rows keep the same strip width: {panel:?}"
+    );
+    assert!(
+        (panel[3] - natural_height).abs() <= 0.6,
+        "twenty icons wrap to three rows: {panel:?}"
+    );
+    assert!(panel[3] <= tokens::TRAY_OVERFLOW_MAX_HEIGHT);
+    let first = element(&rt, "tray-overflow-icon-0").rect;
+    let ninth = element(&rt, "tray-overflow-icon-8").rect;
+    let seventeenth = element(&rt, "tray-overflow-icon-16").rect;
+    assert!(ninth[1] > first[1] + 0.6, "icon 8 starts the second row");
+    assert!((ninth[0] - first[0]).abs() <= 0.6, "rows share a left edge");
+    assert!(
+        seventeenth[1] > ninth[1] + 0.6,
+        "icon 16 starts the third row"
+    );
+    assert!((seventeenth[0] - first[0]).abs() <= 0.6);
+    let last = element(&rt, "tray-overflow-icon-19").rect;
+    assert!(last[1] > ninth[1] + 0.6, "icon 19 stays on the third row");
+
+    // A short room clamps the height and turns on the inner vertical scroll.
+    let mut short = material_state();
+    let mut snapshot = BarTray::fixture_tray_overflow_many();
+    let template = snapshot.items[0].clone();
+    for index in 8..20u64 {
+        let mut item = template.clone();
+        item.id = 501 + index;
+        item.name = format!("Icon {index}");
+        snapshot.items.push(item);
+    }
+    short.tray_overflow.apply_snapshot(snapshot);
+    short.flyout = FlyoutState::open(
+        FlyoutKind::TrayOverflow,
+        Rect::new(500.0, 110.0, 40.0, 40.0),
+    );
+    let rt = runtime(short);
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        panel[3] < natural_height && panel[1] >= 0.0,
+        "the room clamps the wrapped strip: {panel:?}"
+    );
+    assert!(
+        element(&rt, "tray-overflow-content").scroll_axes[1],
+        "a room-clamped strip scrolls vertically"
+    );
+}
+
+#[test]
+fn loading_empty_and_unavailable_states_are_written_and_honest() {
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
+    let mut loading = material_state();
     loading.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let rt = runtime(loading);
     assert!(text_present(&rt, "Reading tray icons..."));
-    assert!(text_present(&rt, "Checking the Windows notification area."));
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        (panel[3] - (tokens::TRAY_OVERFLOW_EMPTY_HEIGHT + tokens::TRAY_OVERFLOW_PADDING * 2.0))
+            .abs()
+            <= 0.6,
+        "loading is one 36 DIP caption row: {panel:?}"
+    );
+    assert!(panel[3] <= 40.0);
+    assert!(
+        flyout_buttons(&rt).is_empty(),
+        "a caption state paints no flyout buttons"
+    );
 
     let mut empty = material_state();
     empty
@@ -262,6 +533,12 @@ fn loading_empty_and_unavailable_states_are_written_and_honest() {
     let rt = runtime(empty);
     assert!(text_present(&rt, "No hidden tray icons"));
     assert!(rt.find("tray-overflow-icon-0").is_none());
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(panel[3] <= 40.0, "empty is a minimal caption: {panel:?}");
+    assert!(
+        flyout_buttons(&rt).is_empty(),
+        "an empty caption paints no flyout buttons"
+    );
 
     let mut unavailable = material_state();
     unavailable
@@ -269,21 +546,39 @@ fn loading_empty_and_unavailable_states_are_written_and_honest() {
         .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
             "The notification area is managed by another shell",
         ));
+    unavailable
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
     unavailable.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let rt = runtime(unavailable);
-    assert!(text_present(&rt, "Tray icons are not available"));
-    assert!(text_present(
-        &rt,
-        "The notification area is managed by another shell"
-    ));
+    assert!(text_present(&rt, "Tray icons unavailable"));
     let state = element(&rt, "tray-overflow-unavailable");
     assert_eq!(state.role, "status");
     assert!(
         state.label.as_deref().is_some_and(
             |label| label.contains("The notification area is managed by another shell")
-        )
+        ),
+        "the reason stays accessible on the caption"
     );
     assert!(rt.find("tray-overflow-icon-0").is_none());
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        panel[3] <= 40.0,
+        "unavailable is a minimal caption: {panel:?}"
+    );
+    assert!(
+        flyout_buttons(&rt).is_empty(),
+        "an unavailable caption paints no flyout buttons"
+    );
+    for key in [
+        "tray-overflow-manage",
+        "tray-overflow-manage-taskmgr",
+        "tray-overflow-drives",
+        "tray-overflow-drive-0",
+        "tray-overflow-eject-0",
+    ] {
+        assert!(rt.find(key).is_none(), "no {key} in a caption state");
+    }
 }
 
 #[test]
@@ -541,6 +836,57 @@ fn island_state(theme: Theme) -> BarState {
 }
 
 #[test]
+fn tray_chevrons_point_up_closed_and_down_while_the_overflow_tray_is_open() {
+    use std::f32::consts::PI;
+
+    fn rotation(rt: &Runtime<BarState>, name: &str) -> f32 {
+        rt.presented_pose("tray-overflow-chevron")
+            .unwrap_or_else(|| panic!("{name}: chevron pose"))
+            .rotation()
+    }
+
+    for (name, state, key) in [
+        ("ios islands", island_state(Theme::Ios), "bar-tray-overflow"),
+        (
+            "material islands",
+            island_state(Theme::Material),
+            "bar-tray-overflow",
+        ),
+        (
+            "haze islands",
+            island_state(Theme::Haze),
+            "bar-tray-overflow",
+        ),
+        ("legacy material", material_state(), "bar-hidden-icons"),
+        ("legacy ios dock", ios_tray_state(), "bar-hidden-icons"),
+        ("nothing", nothing_state(), "bar-hidden-icons"),
+    ] {
+        let mut rt = runtime(state);
+        assert_eq!(rt.state.flyout.kind(), None, "{name}: starts closed");
+        let closed = rotation(&rt, name);
+        assert!(
+            (closed - PI).abs() < 0.01,
+            "{name}: closed chevron points up (rotated PI), got {closed}"
+        );
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            Some(FlyoutKind::TrayOverflow),
+            "{name}: the chevron opens the overflow tray"
+        );
+        // The turn settles on its rotation spring; advance the virtual clock.
+        for _ in 0..180 {
+            rt.frame(1.0 / 60.0);
+        }
+        let open = rotation(&rt, name);
+        assert!(
+            open.abs() < 0.01,
+            "{name}: open chevron points down (unrotated), got {open}"
+        );
+    }
+}
+
+#[test]
 fn island_trays_expose_the_overflow_chevron_and_open_anchored_to_the_right_plate() {
     for theme in [Theme::Ios, Theme::Material, Theme::Haze] {
         let (worker_tx, worker_rx) = mpsc::channel();
@@ -634,7 +980,7 @@ fn island_tray_overflow_stays_compact_without_overlap_when_narrow() {
 }
 
 #[test]
-fn unavailable_probe_still_renders_manage_rows_and_removable_drives() {
+fn unavailable_probe_renders_only_a_compact_caption() {
     let mut state = material_state();
     state
         .tray_overflow
@@ -647,68 +993,38 @@ fn unavailable_probe_still_renders_manage_rows_and_removable_drives() {
     let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
     state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let rt = runtime(state);
-    assert!(text_present(&rt, "Tray icons are not available"));
-    assert_eq!(
-        element(&rt, "tray-overflow-manage-taskmgr")
-            .label
-            .as_deref(),
-        Some("Task Manager")
+    assert!(text_present(&rt, "Tray icons unavailable"));
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        panel[3] <= 40.0,
+        "unavailable stays a tiny caption: {panel:?}"
     );
-    assert_eq!(
-        element(&rt, "tray-overflow-manage-diskmgmt")
-            .label
-            .as_deref(),
-        Some("Disk Management")
-    );
-    assert_eq!(
-        element(&rt, "tray-overflow-manage-safely-remove")
-            .label
-            .as_deref(),
-        Some("Safely Remove Hardware")
+    assert!(
+        flyout_buttons(&rt).is_empty(),
+        "the unavailable flyout paints no buttons"
     );
     for key in [
+        "tray-overflow-manage",
         "tray-overflow-manage-taskmgr",
-        "tray-overflow-manage-diskmgmt",
-        "tray-overflow-manage-safely-remove",
+        "tray-overflow-drive-0",
+        "tray-overflow-eject-0",
     ] {
-        assert_eq!(element(&rt, key).role, "button", "{key}");
-        assert!(element(&rt, key).focusable, "{key}");
+        assert!(rt.find(key).is_none(), "no {key} when unavailable");
     }
-    let drive = element(&rt, "tray-overflow-drive-0");
-    assert_eq!(
-        drive.label.as_deref(),
-        Some("Removable drive E:: USB Drive")
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some("Manage" | "Task Manager" | "Disk Management" | "USB Drive" | "Eject")
+        )),
+        "no Manage or drive text is painted when unavailable"
     );
-    assert!(text_present(&rt, "USB Drive"));
-    assert_eq!(
-        element(&rt, "tray-overflow-eject-0").label.as_deref(),
-        Some("Eject E:")
-    );
-    assert!(rt.find("tray-overflow-eject-1").is_some());
 }
 
 #[test]
-fn manage_actions_dispatch_shell_and_worker_commands_and_report_failures() {
-    use super::ShellAction;
+fn manage_commands_stay_wired_without_flyout_buttons() {
+    use openotch_platform::tray_overflow::TrayManageAction;
 
-    // Task Manager uses the existing bar shell worker and closes the flyout.
-    let (shell_tx, shell_rx) = mpsc::channel();
-    let mut state = material_state();
-    state.shell_tx = Some(shell_tx);
-    open_tray_overflow(&mut state);
-    let anchor = state.flyout.anchor().expect("anchor");
-    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
-    let mut rt = runtime(state);
-    press(&mut rt, "tray-overflow-manage-taskmgr");
-    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::TaskManager));
-    assert_eq!(
-        rt.state.flyout.kind(),
-        None,
-        "Task Manager closes the flyout"
-    );
-
-    // Disk Management and Safely Remove Hardware go through the tray worker,
-    // and the Manage rows stay reachable while the icon probe is unavailable.
+    let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
     let (worker_tx, worker_rx) = mpsc::channel();
     let mut state = material_state();
     state.tray_overflow.tx = Some(worker_tx);
@@ -717,31 +1033,46 @@ fn manage_actions_dispatch_shell_and_worker_commands_and_report_failures() {
         .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
             "The notification area is managed by another shell",
         ));
-    state.flyout = FlyoutState::open(
-        FlyoutKind::TrayOverflow,
-        Rect::new(500.0, 492.0, 40.0, 40.0),
-    );
+    state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let mut rt = runtime(state);
-    press(&mut rt, "tray-overflow-manage-diskmgmt");
+    assert!(
+        rt.elements().iter().all(|element| !element
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("tray-overflow-manage"))),
+        "the flyout paints no Manage controls"
+    );
+    let mut sent = false;
+    rt.update(|state, _tx| {
+        sent = state
+            .tray_overflow
+            .send_manage(TrayManageAction::DiskManagement);
+    });
+    assert!(sent);
     assert_eq!(
         worker_rx.try_recv(),
         Ok(TrayOverflowCommand::Manage {
-            action: openotch_platform::tray_overflow::TrayManageAction::DiskManagement
+            action: TrayManageAction::DiskManagement
         })
     );
-    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
-    press(&mut rt, "tray-overflow-manage-safely-remove");
+    sent = false;
+    rt.update(|state, _tx| {
+        sent = state
+            .tray_overflow
+            .send_manage(TrayManageAction::SafelyRemoveHardware);
+    });
+    assert!(sent);
     assert_eq!(
         worker_rx.try_recv(),
         Ok(TrayOverflowCommand::Manage {
-            action: openotch_platform::tray_overflow::TrayManageAction::SafelyRemoveHardware
+            action: TrayManageAction::SafelyRemoveHardware
         })
     );
 
     let mut changed = false;
     rt.update(|state, _tx| {
         changed = state.apply_tray_overflow_event(TrayOverflowEvent::ManageResult {
-            action: openotch_platform::tray_overflow::TrayManageAction::DiskManagement,
+            action: TrayManageAction::DiskManagement,
             result: Err(String::from("Disk Management could not open")),
         });
     });
@@ -756,7 +1087,7 @@ fn manage_actions_dispatch_shell_and_worker_commands_and_report_failures() {
 
     rt.update(|state, _tx| {
         changed = state.apply_tray_overflow_event(TrayOverflowEvent::ManageResult {
-            action: openotch_platform::tray_overflow::TrayManageAction::SafelyRemoveHardware,
+            action: TrayManageAction::SafelyRemoveHardware,
             result: Ok(()),
         });
     });
@@ -768,43 +1099,52 @@ fn manage_actions_dispatch_shell_and_worker_commands_and_report_failures() {
         "a launched Manage action closes the flyout"
     );
 
-    // No worker channel names the action honestly instead of pretending.
     let mut offline = material_state();
-    offline
-        .tray_overflow
-        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
-            "The notification area is managed by another shell",
-        ));
-    offline.flyout = FlyoutState::open(
-        FlyoutKind::TrayOverflow,
-        Rect::new(500.0, 492.0, 40.0, 40.0),
+    assert!(
+        !offline
+            .tray_overflow
+            .send_manage(TrayManageAction::DiskManagement)
     );
-    let mut rt = runtime(offline);
-    press(&mut rt, "tray-overflow-manage-diskmgmt");
     assert_eq!(
-        rt.state.tray_overflow.notice.as_deref(),
+        offline.tray_overflow.notice.as_deref(),
         Some("Disk Management is unavailable in this run")
     );
-    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
 }
 
 #[test]
-fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
+fn removable_eject_backend_stays_wired_while_flyout_hides_drives() {
     let (worker_tx, worker_rx) = mpsc::channel();
     let mut state = material_state();
     state.tray_overflow.tx = Some(worker_tx);
     state
         .tray_overflow
-        .apply_snapshot(BarTray::fixture_tray_overflow_unavailable(
-            "The notification area is managed by another shell",
-        ));
+        .apply_snapshot(BarTray::fixture_tray_overflow());
     state
         .tray_overflow
         .apply_removable_snapshot(BarTray::fixture_removable());
     let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
     state.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let mut rt = runtime(state);
-    press(&mut rt, "tray-overflow-eject-0");
+    for key in [
+        "tray-overflow-drives",
+        "tray-overflow-drive-0",
+        "tray-overflow-eject-0",
+        "tray-overflow-eject-1",
+    ] {
+        assert!(rt.find(key).is_none(), "no {key} in the icon-only flyout");
+    }
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some("USB Drive" | "Backup Disk" | "Eject")
+        )),
+        "removable drives are not painted"
+    );
+    let mut sent = false;
+    rt.update(|state, _tx| {
+        sent = state.tray_overflow.eject(0);
+    });
+    assert!(sent);
     assert_eq!(
         worker_rx.try_recv(),
         Ok(TrayOverflowCommand::Eject { id: 701 })
@@ -817,7 +1157,6 @@ fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
             result: Err(String::from("the drive could not be ejected: busy")),
         });
     });
-    rt.frame(0.0);
     assert!(changed);
     assert_eq!(
         rt.state.tray_overflow.drives.len(),
@@ -828,8 +1167,6 @@ fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
         rt.state.tray_overflow.drive_notice.as_deref(),
         Some("the drive could not be ejected: busy")
     );
-    assert_eq!(element(&rt, "tray-overflow-drive-notice").role, "alert");
-    assert!(text_present(&rt, "the drive could not be ejected: busy"));
 
     rt.update(|state, _tx| {
         changed = state.apply_tray_overflow_event(TrayOverflowEvent::EjectResult {
@@ -837,7 +1174,6 @@ fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
             result: Ok(()),
         });
     });
-    rt.frame(0.0);
     assert!(changed);
     assert_eq!(
         rt.state.tray_overflow.drives.len(),
@@ -859,42 +1195,74 @@ fn removable_drive_eject_sends_the_command_and_updates_or_notices() {
             }),
         "an eject result for a removed drive changes nothing"
     );
+    rt.frame(0.0);
     assert!(rt.find("tray-overflow-drive-notice").is_none());
     assert!(
-        rt.find("tray-overflow-drive-1").is_none(),
-        "the remaining drive reindexes to 0"
+        rt.elements()
+            .iter()
+            .all(|element| !matches!(element.text.as_deref(), Some("Eject")))
     );
 
-    // No worker channel: pressing Eject names the reason in the drive notice.
     let mut offline = material_state();
     offline
         .tray_overflow
         .apply_removable_snapshot(BarTray::fixture_removable());
-    offline.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
-    let mut rt = runtime(offline);
-    press(&mut rt, "tray-overflow-eject-0");
+    assert!(!offline.tray_overflow.eject(0));
     assert_eq!(
-        rt.state.tray_overflow.drive_notice.as_deref(),
+        offline.tray_overflow.drive_notice.as_deref(),
         Some("Removable drives are unavailable in this run")
     );
 }
 
 #[test]
-fn removable_states_are_written_honestly() {
+fn flyout_renders_only_icons_even_with_removable_drives() {
     let anchor = Rect::new(500.0, 492.0, 40.0, 40.0);
-    let mut empty = material_state();
-    empty
+    let mut with_drives = material_state();
+    with_drives
         .tray_overflow
         .apply_snapshot(BarTray::fixture_tray_overflow());
-    empty.tray_overflow.apply_removable_snapshot(
-        openotch_platform::tray_overflow::RemovableSnapshot::ready(Vec::new()),
+    with_drives
+        .tray_overflow
+        .apply_removable_snapshot(BarTray::fixture_removable());
+    with_drives.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
+    let rt = runtime(with_drives);
+    let panel = element(&rt, "island-panel-tray-overflow").rect;
+    assert!(
+        (panel[2] - 132.0).abs() <= 0.6,
+        "drives never widen the strip: {panel:?}"
     );
-    empty.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
-    let rt = runtime(empty);
-    assert!(text_present(&rt, "No removable drives detected"));
-    assert!(rt.find("tray-overflow-eject-0").is_none());
+    assert!(
+        (panel[3] - 52.0).abs() <= 0.6,
+        "drives never raise the strip: {panel:?}"
+    );
+    for key in [
+        "tray-overflow-drives",
+        "tray-overflow-drive-0",
+        "tray-overflow-eject-0",
+        "tray-overflow-manage",
+        "tray-overflow-manage-taskmgr",
+    ] {
+        assert!(rt.find(key).is_none(), "no {key}");
+    }
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some(
+                "USB Drive"
+                    | "Backup Disk"
+                    | "Eject"
+                    | "Manage"
+                    | "No removable drives detected"
+                    | "Removable drives"
+            )
+        )),
+        "no drive or manage text is painted"
+    );
 
     let mut unavailable = material_state();
+    unavailable
+        .tray_overflow
+        .apply_snapshot(BarTray::fixture_tray_overflow());
     unavailable
         .tray_overflow
         .apply_removable_snapshot(BarTray::fixture_removable_unavailable(
@@ -902,8 +1270,13 @@ fn removable_states_are_written_honestly() {
         ));
     unavailable.flyout = FlyoutState::open(FlyoutKind::TrayOverflow, anchor);
     let rt = runtime(unavailable);
-    assert!(text_present(&rt, "Access denied by Windows"));
-    let note = element(&rt, "tray-overflow-drives-unavailable");
-    assert_eq!(note.role, "status");
-    assert!(rt.find("tray-overflow-eject-0").is_none());
+    assert!(
+        rt.elements().iter().all(|element| !matches!(
+            element.text.as_deref(),
+            Some("Access denied by Windows" | "Removable drives are unavailable")
+        )),
+        "an unavailable drive probe paints no drive text"
+    );
+    assert_eq!(rt.state.tray_overflow.items.len(), 3);
+    assert_eq!(rt.state.tray_overflow.drives.len(), 0);
 }

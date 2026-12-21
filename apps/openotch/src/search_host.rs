@@ -32,9 +32,7 @@ use openotch_shell::search::{HyperSearchEvent, QueryIds, SearchOverlayCommand};
 use openotch_shell::settings_window::SearchSettingsApplier;
 use openotch_shell::taskbar::{BarState, SharedAppIconBook};
 use openotch_shell::{NotchState, Theme};
-use openotch_ui::rune::{
-    AnyWindowSpec, AppHandle, Color, Display, RendererKind, WindowOptions, WindowSpec,
-};
+use openotch_ui::rune::{AnyWindowSpec, AppHandle, Color, Display, WindowOptions, WindowSpec};
 
 #[cfg(not(test))]
 use openotch_platform::focus::FocusEvent;
@@ -846,11 +844,6 @@ impl LiveHostState {
     }
 }
 
-/// The renderer HyperSearch overlays use: the CPU layered-window painter.
-fn hypersearch_renderer() -> RendererKind {
-    RendererKind::Cpu
-}
-
 /// The live availability observer notified by the overlay callback.
 #[cfg(not(test))]
 type AvailabilityObserver = Arc<dyn Fn(OverlayFocusId) + Send + Sync>;
@@ -1086,7 +1079,6 @@ impl LiveSearch {
                 .on_focus(hypersearch_focus)
                 .on_availability(hypersearch_availability)
                 .release_gpu_when_hidden()
-                .renderer(hypersearch_renderer())
                 .poll(hypersearch_poll);
             (configured, state)
         })
@@ -2975,11 +2967,6 @@ mod tests {
         )]));
         fanout_bar_notice(&surfaces, &notice);
         assert_eq!(lock(&state).notice.as_deref(), Some(notice.as_str()));
-    }
-
-    #[test]
-    fn hypersearch_overlay_renderer_is_cpu() {
-        assert_eq!(hypersearch_renderer(), RendererKind::Cpu);
     }
 
     #[test]

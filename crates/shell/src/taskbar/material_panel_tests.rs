@@ -1027,7 +1027,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         .copied()
         .filter(|name| name.starts_with("taskbar-material-islands"))
         .collect();
-    assert_eq!(material_names.len(), 34);
+    assert_eq!(material_names.len(), 35);
     for name in [
         "taskbar-material-islands-control-wifi-password",
         "taskbar-material-islands-start-pinned-many",
@@ -1049,6 +1049,7 @@ fn material_panel_scenes_register_and_gate_fixtures() {
         "taskbar-material-islands-notifications-many",
         "taskbar-material-islands-notifications-empty",
         "taskbar-material-islands-notifications-denied",
+        "taskbar-material-islands-tray-overflow-many",
     ] {
         assert!(names.contains(&name), "missing scene {name}");
     }

@@ -399,7 +399,9 @@ pub(crate) fn key(state: &mut BarState, key: &Key, tx: &mut Tx) -> bool {
         return false;
     }
     let count = state.tray_overflow.items.len().min(MAX_TRAY_OVERFLOW_ITEMS);
-    let columns = state.tokens().panel().tray_overflow.columns.max(1);
+    let columns = count
+        .min(state.tokens().panel().tray_overflow.columns.max(1))
+        .max(1);
     match key {
         Key::Left => move_focus(state, -1, count, tx),
         Key::Right => move_focus(state, 1, count, tx),

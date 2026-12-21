@@ -29,7 +29,8 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens,
     let overflow_fits = rect.width + 0.5 >= tokens::BAR_ISLAND_RIGHT_WIDTH_OVERFLOW;
     if state.is_primary {
         if overflow_fits {
-            tray = tray.child(overflow_target(bar, island, rect));
+            let open = state.flyout.kind() == Some(FlyoutKind::TrayOverflow);
+            tray = tray.child(overflow_target(bar, island, rect, open));
         }
         tray = tray
             .child(status_target(state, bar, island, rect, Status::Wifi))
@@ -43,13 +44,18 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, island: &IslandTokens,
 }
 
 /// The hidden-icons chevron that opens the tray-overflow flyout.
-fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect) -> El {
+fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect, open: bool) -> El {
     tray_slot_shell(
         bar,
         island,
         "bar-tray-overflow",
         String::from("Show hidden icons"),
-        icon(&icons::CHEVRON_DOWN, tokens::BAR_ISLAND_TRAY_GLYPH).color(bar.text_secondary),
+        super::super::view::tray_chevron_icon(
+            &icons::CHEVRON_DOWN,
+            tokens::BAR_ISLAND_TRAY_GLYPH,
+            bar.text_secondary,
+            open,
+        ),
     )
     .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
 }

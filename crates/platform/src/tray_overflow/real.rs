@@ -41,6 +41,7 @@ use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, w};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_ESCAPE, keybd_event};
 
 use super::overflow_button::{OverflowCandidate, is_overflow_chrome, pick_overflow};
+use super::tray_host;
 use super::{
     FOREIGN_SHELL_REASON, MAX_TOOLTIP_CHARS, MAX_TRAY_ICON_SIDE, MAX_TRAY_OVERFLOW_ITEMS,
     RemovableDrive, RemovableError, TrayIcon, TrayIconImage, TrayManageAction, TrayProbe,
@@ -138,9 +139,19 @@ impl RealTrayProbe {
         }
     }
 
-    /// Probe the stock overflow and mint fresh opaque ids for every item.
+    /// Probe the hidden tray icons and mint fresh opaque ids for every item.
+    ///
+    /// The minimal `Shell_TrayWnd` host captures every `Shell_NotifyIcon`
+    /// registration directly, so it works when the stock taskbar is hidden and
+    /// returns real icon pixels. Only when the host cannot start does the
+    /// probe fall back to the stock UIA/toolbar read.
     fn probe_real(&mut self) -> Result<Vec<TrayIcon>, String> {
         self.targets.clear();
+        if tray_host::ensure_started()
+            && let Some(items) = tray_host::snapshot()
+        {
+            return Ok(items);
+        }
         let tray = stock_tray_window()?;
         let found = match self.uia.as_ref() {
             Some(uia) => match probe_uia(uia, tray) {
@@ -170,6 +181,9 @@ impl RealTrayProbe {
 
     /// Invoke one previously probed target.
     fn invoke_real(&self, id: u64) -> Result<(), String> {
+        if tray_host::is_host_id(id) {
+            return tray_host::invoke(id);
+        }
         let target = self
             .targets
             .get(&id)

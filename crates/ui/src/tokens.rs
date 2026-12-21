@@ -3943,49 +3943,36 @@ pub const DEVICE_CHECKBOX_MARK_RADIUS: f32 = 2.0;
 // Tray overflow flyout (F5)
 // ---------------------------------------------------------------------------
 
-/// Tray-overflow flyout width from the functional-round spec: 280 pt.
-pub const TRAY_OVERFLOW_PANEL_WIDTH: f32 = 280.0;
-/// One tray-overflow icon target/plate: 44 pt, above the 32 pt floor.
-pub const TRAY_OVERFLOW_TARGET: f32 = 44.0;
-/// Tray-overflow monogram/icon glyph size from the spec: 22 pt.
-pub const TRAY_OVERFLOW_GLYPH: f32 = 22.0;
-/// One tray-overflow grid row including its target and label: 64 pt.
-pub const TRAY_OVERFLOW_ROW: f32 = 64.0;
-/// Tray-overflow grid columns at the 280 pt panel width: two readable tiles.
-pub const TRAY_OVERFLOW_COLUMNS: usize = 2;
-/// Largest tray-overflow panel height before the grid scrolls: 360 pt.
-pub const TRAY_OVERFLOW_MAX_HEIGHT: f32 = 360.0;
-/// Largest tray-overflow panel height with Manage and drive rows included: 460 pt.
-///
-/// Fits the header, two icon rows, the two Manage rows and two removable-drive
-/// rows without scrolling; the runtime room clamp and the inner scroll still
-/// bound shorter displays and longer icon or drive lists. The grid-only
-/// [`TRAY_OVERFLOW_MAX_HEIGHT`] stays the per-theme theme-token value.
-pub const TRAY_OVERFLOW_ACTIONS_MAX_HEIGHT: f32 = 460.0;
-/// Fade height at the scroll edges of the tray-overflow content: 16 pt.
-pub const TRAY_OVERFLOW_SCROLL_FADE: f32 = 16.0;
-/// Tray-overflow loading/empty/unavailable block height: 96 pt.
-pub const TRAY_OVERFLOW_EMPTY_HEIGHT: f32 = 96.0;
-/// Tray-overflow monogram plate type: 22 / 600.
-pub const TRAY_OVERFLOW_MONOGRAM_TEXT: TextStyle = TextStyle::new(TRAY_OVERFLOW_GLYPH, 600.0);
-/// Tray-overflow section heading height: 16 pt.
-pub const TRAY_OVERFLOW_SECTION_H: f32 = 16.0;
-/// Compact loading/empty/unavailable block height inside the stacked flyout: 64 pt.
-pub const TRAY_OVERFLOW_STATE_H: f32 = 64.0;
-/// One tray-overflow Manage action row height: 32 pt, the minimum hit target.
-pub const TRAY_OVERFLOW_ACTION_H: f32 = 32.0;
-/// Gap between the two Manage action rows: 4 pt.
-pub const TRAY_OVERFLOW_ACTION_GAP: f32 = 4.0;
-/// Horizontal padding inside a Manage action row: 8 pt.
-pub const TRAY_OVERFLOW_ACTION_PAD: f32 = 8.0;
-/// One removable-drive row height: 32 pt.
-pub const TRAY_OVERFLOW_DRIVE_ROW: f32 = 32.0;
-/// Compact removable-drive state note height: 24 pt.
-pub const TRAY_OVERFLOW_NOTE_H: f32 = 24.0;
-/// Per-drive Eject button minimum width: 64 pt.
-pub const TRAY_OVERFLOW_EJECT_W: f32 = 64.0;
-/// Per-drive Eject button height: 28 pt.
-pub const TRAY_OVERFLOW_EJECT_H: f32 = 28.0;
+/// Tray-overflow icon strip: largest panel width, fitting eight 36 pt cells.
+pub const TRAY_OVERFLOW_PANEL_WIDTH: f32 = 320.0;
+/// One square tray-overflow icon cell: 36 pt (clears the 32 pt hit floor).
+pub const TRAY_OVERFLOW_TARGET: f32 = 36.0;
+/// Tray-overflow real icon glyph size: 24 pt.
+pub const TRAY_OVERFLOW_GLYPH: f32 = 24.0;
+/// One tray-overflow strip row height: 36 pt, square with the cell.
+pub const TRAY_OVERFLOW_ROW: f32 = 36.0;
+/// Most tray-overflow icons in one row before wrapping: eight.
+pub const TRAY_OVERFLOW_COLUMNS: usize = 8;
+/// Gap between tray-overflow icon cells: 4 pt.
+pub const TRAY_OVERFLOW_GRID_GAP: f32 = 4.0;
+/// Tray-overflow panel content padding on every side: 8 pt.
+pub const TRAY_OVERFLOW_PADDING: f32 = 8.0;
+/// Tray-overflow caption panel content width (empty/loading/unavailable): 132 pt.
+pub const TRAY_OVERFLOW_CAPTION_WIDTH: f32 = 132.0;
+/// Largest tray-overflow panel height before the strip scrolls: 220 pt.
+pub const TRAY_OVERFLOW_MAX_HEIGHT: f32 = 220.0;
+/// Fade height at the scroll edges of a clamped tray-overflow strip: 12 pt.
+pub const TRAY_OVERFLOW_SCROLL_FADE: f32 = 12.0;
+/// One tray-overflow caption or notice row height: 20 pt.
+pub const TRAY_OVERFLOW_EMPTY_HEIGHT: f32 = 20.0;
+/// Monogram plate edge inside a tray-overflow cell: 24 pt.
+pub const TRAY_OVERFLOW_PLATE: f32 = 24.0;
+/// Monogram plate corner radius: 6 pt.
+pub const TRAY_OVERFLOW_PLATE_RADIUS: f32 = 6.0;
+/// Tray-overflow monogram type: 10 / 600.
+pub const TRAY_OVERFLOW_MONOGRAM_TEXT: TextStyle = TextStyle::new(10.0, 600.0);
+/// Tray-overflow caption/notice type: 11 / 500.
+pub const TRAY_OVERFLOW_BODY_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
 
 // ---------------------------------------------------------------------------
 // Unified search results and action pane (F8)
@@ -5261,16 +5248,20 @@ mod tests {
         assert_eq!(M3E_ISLAND_FULL_DISPLAY_OVERFLOW, 732.0);
         assert_eq!(HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW, 320.0);
         assert_eq!(HAZE_ISLAND_FULL_DISPLAY_OVERFLOW, 796.0);
-        assert_eq!(TRAY_OVERFLOW_SECTION_H, 16.0);
-        assert_eq!(TRAY_OVERFLOW_STATE_H, 64.0);
-        assert_eq!(TRAY_OVERFLOW_ACTION_H, 32.0);
-        assert_eq!(TRAY_OVERFLOW_ACTION_GAP, 4.0);
-        assert_eq!(TRAY_OVERFLOW_ACTION_PAD, 8.0);
-        assert_eq!(TRAY_OVERFLOW_DRIVE_ROW, 32.0);
-        assert_eq!(TRAY_OVERFLOW_NOTE_H, 24.0);
-        assert_eq!(TRAY_OVERFLOW_EJECT_W, 64.0);
-        assert_eq!(TRAY_OVERFLOW_EJECT_H, 28.0);
-        assert_eq!(TRAY_OVERFLOW_ACTIONS_MAX_HEIGHT, 460.0);
-        assert_eq!(TRAY_OVERFLOW_SCROLL_FADE, 16.0);
+        assert_eq!(TRAY_OVERFLOW_PANEL_WIDTH, 320.0);
+        assert_eq!(TRAY_OVERFLOW_TARGET, 36.0);
+        assert_eq!(TRAY_OVERFLOW_GLYPH, 24.0);
+        assert_eq!(TRAY_OVERFLOW_ROW, 36.0);
+        assert_eq!(TRAY_OVERFLOW_COLUMNS, 8);
+        assert_eq!(TRAY_OVERFLOW_GRID_GAP, 4.0);
+        assert_eq!(TRAY_OVERFLOW_PADDING, 8.0);
+        assert_eq!(TRAY_OVERFLOW_CAPTION_WIDTH, 132.0);
+        assert_eq!(TRAY_OVERFLOW_MAX_HEIGHT, 220.0);
+        assert_eq!(TRAY_OVERFLOW_EMPTY_HEIGHT, 20.0);
+        assert_eq!(TRAY_OVERFLOW_PLATE, 24.0);
+        assert_eq!(TRAY_OVERFLOW_PLATE_RADIUS, 6.0);
+        assert_eq!(TRAY_OVERFLOW_MONOGRAM_TEXT.size, 10.0);
+        assert_eq!(TRAY_OVERFLOW_BODY_TEXT.size, 11.0);
+        assert_eq!(TRAY_OVERFLOW_SCROLL_FADE, 12.0);
     }
 }

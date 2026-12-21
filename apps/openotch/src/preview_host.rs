@@ -135,11 +135,6 @@ pub(crate) fn overlay_options(spec: &PreviewCardSpec) -> openotch_ui::rune::Over
     }
 }
 
-/// The live preview overlay renderer: Rune's CPU layered-window painter.
-fn preview_renderer() -> openotch_ui::rune::RendererKind {
-    openotch_ui::rune::RendererKind::Cpu
-}
-
 /// The overlay's interactive input regions for one presentation, in popup-local DIPs.
 ///
 /// Only visible card bodies and their close targets intercept the pointer;
@@ -502,8 +497,7 @@ impl LivePreviewOverlay {
         let handle = app.overlay(move || {
             let configured = OverlaySpec::new("OpenotchPreview", size, preview_overlay_view)
                 .options(options)
-                .release_gpu_when_hidden()
-                .renderer(preview_renderer());
+                .release_gpu_when_hidden();
             (configured, state)
         });
         handle.show();
@@ -841,10 +835,5 @@ mod tests {
                 OverlayAction::Middle(id),
             ]
         );
-    }
-
-    #[test]
-    fn preview_overlay_renderer_is_cpu() {
-        assert_eq!(preview_renderer(), openotch_ui::rune::RendererKind::Cpu);
     }
 }

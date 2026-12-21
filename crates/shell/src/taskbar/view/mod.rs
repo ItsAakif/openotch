@@ -542,6 +542,20 @@ pub(super) fn search_entry_labels(state: &BarState) -> (String, String) {
     (label, accessible)
 }
 
+/// The tray-overflow chevron: points up while the overflow tray is closed and
+/// down while it is open.
+///
+/// The icon set ships a single downward chevron; the closed state rotates it
+/// by half a turn, matching the Quick Settings detail chevrons.
+pub(super) fn tray_chevron_icon(glyph: &'static Icon, size: f32, color: Color, open: bool) -> El {
+    let chevron = icon(glyph, size).key("tray-overflow-chevron").color(color);
+    if open {
+        chevron
+    } else {
+        chevron.rotate(std::f32::consts::PI)
+    }
+}
+
 /// Route a press anywhere on a search field's editable input to the engine.
 ///
 /// The nested text input consumes pointer presses for caret placement, so its
@@ -950,6 +964,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, surface: Color) -> El 
             surface,
             glyph.chevron,
             chevron_anchor,
+            state.flyout.kind() == Some(super::flyout::FlyoutKind::TrayOverflow),
         ))
         .child(tray_target(
             bar,

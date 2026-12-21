@@ -718,24 +718,26 @@ impl PreviewTokens {
 
 /// The measured values the tray-overflow flyout renders with.
 ///
-/// Every theme shares the 280 pt width, 44 pt target, 22 pt glyph and 64 pt
-/// grid row; the plate fill, radius, type and title opt into the existing
-/// menu/preview token families instead of matching a theme in the view.
+/// Every theme shares the icon-only strip tokens: 320 pt max width, 36 pt
+/// square cells, 24 pt glyph, 8 columns per row and 8 pt panel padding. The
+/// strip width and height are content-driven; plate fill, radius and monogram
+/// type opt into the existing menu/preview token families instead of matching
+/// a theme in the view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrayOverflowTokens {
-    /// Flyout width.
+    /// Largest flyout width before cells shrink to fit.
     pub width: f32,
     /// One icon target or monogram plate edge.
     pub target: f32,
     /// Monogram/icon glyph size.
     pub glyph: f32,
-    /// One grid row height including the label.
+    /// One strip row height (square with the target).
     pub row: f32,
-    /// Grid columns at the flyout width.
+    /// Most icons in one row before the strip wraps.
     pub columns: usize,
     /// Largest panel height before the grid scrolls.
     pub max_height: f32,
-    /// Loading/empty/unavailable block height.
+    /// Caption or notice row height.
     pub empty_height: f32,
     /// Monogram plate fill.
     pub plate_fill: Color,
@@ -752,7 +754,7 @@ pub struct TrayOverflowTokens {
 }
 
 impl TrayOverflowTokens {
-    /// The iOS flyout: glass raised plates, bone labels and a 20 pt header.
+    /// The iOS strip: glass raised monogram plates and bone monogram ink.
     #[must_use]
     pub const fn ios() -> Self {
         Self {
@@ -764,7 +766,7 @@ impl TrayOverflowTokens {
             max_height: tokens::TRAY_OVERFLOW_MAX_HEIGHT,
             empty_height: tokens::TRAY_OVERFLOW_EMPTY_HEIGHT,
             plate_fill: tokens::BAR_GLASS_RAISED,
-            plate_radius: tokens::BAR_ISLAND_TILE_RADIUS,
+            plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::BAR_PANEL_META_TEXT,
             header_text: tokens::BAR_PANEL_HEADER_TEXT,
             monogram_text: tokens::TRAY_OVERFLOW_MONOGRAM_TEXT,
@@ -772,7 +774,7 @@ impl TrayOverflowTokens {
         }
     }
 
-    /// The Material flyout: state-layer plates, label-medium rows and M3E title.
+    /// The Material strip: state-layer monogram plates and M3E label ink.
     #[must_use]
     pub fn material() -> Self {
         Self {
@@ -788,7 +790,7 @@ impl TrayOverflowTokens {
                 tokens::MATERIAL_TEXT,
                 tokens::MATERIAL_STATE_HOVER,
             ),
-            plate_radius: tokens::M3E_SHAPE_MD,
+            plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::M3E_LABEL_MEDIUM,
             header_text: tokens::M3E_TITLE_MEDIUM,
             monogram_text: tokens::TRAY_OVERFLOW_MONOGRAM_TEXT,
@@ -796,7 +798,7 @@ impl TrayOverflowTokens {
         }
     }
 
-    /// The Nothing flyout: raised hairline plates, mono labels and short title.
+    /// The Nothing strip: raised hairline monogram plates and mono ink.
     #[must_use]
     pub const fn nothing() -> Self {
         Self {
@@ -808,7 +810,7 @@ impl TrayOverflowTokens {
             max_height: tokens::TRAY_OVERFLOW_MAX_HEIGHT,
             empty_height: tokens::TRAY_OVERFLOW_EMPTY_HEIGHT,
             plate_fill: tokens::NOTHING_RAISED,
-            plate_radius: tokens::NOTHING_ROW_RADIUS,
+            plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::NOTHING_LABEL_TEXT,
             header_text: tokens::NOTHING_TITLE_TEXT,
             monogram_text: tokens::TRAY_OVERFLOW_MONOGRAM_TEXT,
@@ -816,7 +818,7 @@ impl TrayOverflowTokens {
         }
     }
 
-    /// The Haze flyout: opaque raised plates, sheet title and caption labels.
+    /// The Haze strip: opaque raised monogram plates and caption ink.
     #[must_use]
     pub const fn haze() -> Self {
         Self {
@@ -828,7 +830,7 @@ impl TrayOverflowTokens {
             max_height: tokens::TRAY_OVERFLOW_MAX_HEIGHT,
             empty_height: tokens::TRAY_OVERFLOW_EMPTY_HEIGHT,
             plate_fill: tokens::HAZE_RAISED,
-            plate_radius: tokens::HAZE_PANEL_ROW_RADIUS,
+            plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::HAZE_CAPTION_TEXT,
             header_text: tokens::HAZE_PANEL_TITLE_TEXT,
             monogram_text: tokens::TRAY_OVERFLOW_MONOGRAM_TEXT,

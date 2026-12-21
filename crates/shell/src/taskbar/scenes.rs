@@ -420,6 +420,10 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-material-islands-tray-overflow-empty",
                 tray_overflow::material_islands_tray_overflow_empty,
             ),
+            (
+                "taskbar-material-islands-tray-overflow-many",
+                tray_overflow::material_islands_tray_overflow_many,
+            ),
             ("taskbar-haze-islands", |state| {
                 islands_scene(state, IslandsScene::Rest, Theme::Haze)
             }),
@@ -1539,8 +1543,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            113,
-            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes and round-5 tray-overflow scenes"
+            114,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes and round-5 icon-only tray-overflow scenes"
         );
     }
 
@@ -2330,6 +2334,10 @@ mod tests {
                     .all(|item| item.icon.is_none()),
                 "{name} uses only the monogram fallback"
             );
+            assert!(
+                state.tray_overflow.drives.is_empty(),
+                "{name} arms no removable-drive list"
+            );
             assert!(state.tray_overflow.tx.is_none(), "{name} starts no worker");
             assert!(state.is_primary, "{name}");
         }
@@ -2341,6 +2349,7 @@ mod tests {
             ))
         );
         assert!(unavailable.tray_overflow.items.is_empty());
+        assert!(unavailable.tray_overflow.drives.is_empty());
         assert_eq!(unavailable.flyout.kind(), Some(FlyoutKind::TrayOverflow));
 
         let island = island_app_spec();
@@ -2376,12 +2385,10 @@ mod tests {
                 "{name}"
             );
             assert_eq!(state.tray_overflow.items.len(), 3, "{name}");
-            assert_eq!(
-                state.tray_overflow.removable_phase,
-                TrayOverflowPhase::Ready,
-                "{name}"
+            assert!(
+                state.tray_overflow.drives.is_empty(),
+                "{name} arms no removable-drive list"
             );
-            assert_eq!(state.tray_overflow.drives.len(), 2, "{name}");
             assert!(state.tray_overflow.tx.is_none(), "{name} starts no worker");
             let frame = super::super::islands::frame(&state);
             assert!(
@@ -2395,20 +2402,43 @@ mod tests {
             );
         }
         let empty = build_island("taskbar-material-islands-tray-overflow-empty");
+        assert_eq!(empty.theme, Theme::Material);
+        assert_eq!(empty.tray_overflow.phase, TrayOverflowPhase::Ready);
+        assert!(empty.tray_overflow.items.is_empty());
         assert!(empty.tray_overflow.drives.is_empty());
-        assert_eq!(
-            empty.tray_overflow.removable_phase,
-            TrayOverflowPhase::Ready
+        assert_eq!(empty.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+
+        let many = build_island("taskbar-material-islands-tray-overflow-many");
+        assert_eq!(many.theme, Theme::Material);
+        assert_eq!(many.flyout.kind(), Some(FlyoutKind::TrayOverflow));
+        assert_eq!(many.tray_overflow.phase, TrayOverflowPhase::Ready);
+        assert_eq!(many.tray_overflow.items.len(), 8);
+        assert!(
+            many.tray_overflow
+                .items
+                .iter()
+                .all(|item| item.icon.is_none()),
+            "the eight-icon strip uses only the monogram fallback"
         );
+        assert!(many.tray_overflow.drives.is_empty());
+        assert!(many.tray_overflow.tx.is_none());
+        let frame = super::super::islands::frame(&many);
+        assert!(
+            matches!(
+                many.flyout.anchor(),
+                Some(rect) if (rect.x - frame.right.x).abs() < 0.01
+                    && (rect.y - frame.right.y).abs() < 0.01
+            ),
+            "the eight-icon flyout anchors to the right plate"
+        );
+
         let island_unavailable = build_island("taskbar-islands-tray-overflow-unavailable");
         assert!(matches!(
             island_unavailable.tray_overflow.phase,
             TrayOverflowPhase::Unavailable(_)
         ));
-        assert!(matches!(
-            island_unavailable.tray_overflow.removable_phase,
-            TrayOverflowPhase::Unavailable(_)
-        ));
+        assert!(island_unavailable.tray_overflow.items.is_empty());
+        assert!(island_unavailable.tray_overflow.drives.is_empty());
 
         let nothing = nthing_app_spec();
         let (_, builder) = nothing
@@ -2425,6 +2455,7 @@ mod tests {
         assert_eq!(state.theme, Theme::Nthing);
         assert_eq!(state.tray_overflow.phase, TrayOverflowPhase::Ready);
         assert_eq!(state.tray_overflow.items.len(), 3);
+        assert!(state.tray_overflow.drives.is_empty());
         assert_eq!(state.flyout.kind(), Some(FlyoutKind::TrayOverflow));
         assert!(matches!(
             state.flyout.anchor(),

@@ -4,7 +4,7 @@
 //! row. Its chevron opens the dedicated tray-overflow flyout anchored to its
 //! own target rectangle; the panel shell itself stays in the shared host.
 
-use openotch_ui::rune::{Color, El, Icon, el, icon};
+use openotch_ui::rune::{Color, El, Icon, el};
 use openotch_ui::theme::{BarTokens, Theme};
 use openotch_ui::tokens;
 
@@ -14,11 +14,15 @@ use super::super::geometry::Rect;
 use super::{dock, frame};
 
 /// The chevron target that opens the dedicated tray-overflow flyout.
+///
+/// `open` points the chevron down while the flyout is open and up while it is
+/// closed.
 pub(super) fn tray_chevron_target(
     bar: &BarTokens,
     surface: Color,
     glyph: &'static Icon,
     anchor: Rect,
+    open: bool,
 ) -> El {
     let mut target = el()
         .size(bar.tray_target, bar.tray_height)
@@ -42,7 +46,12 @@ pub(super) fn tray_chevron_target(
         .on_press(move |s: &mut BarState| {
             super::super::panels::open_panel(s, FlyoutKind::TrayOverflow, anchor);
         })
-        .child(icon(glyph, bar.tray_glyph).color(bar.text_secondary))
+        .child(super::tray_chevron_icon(
+            glyph,
+            bar.tray_glyph,
+            bar.text_secondary,
+            open,
+        ))
 }
 
 /// The display-local rectangle of the legacy tray chevron, matching the
