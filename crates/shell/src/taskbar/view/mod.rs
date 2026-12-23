@@ -357,7 +357,7 @@ pub(super) fn frame(state: &BarState, bar: &BarTokens) -> BarFrame {
     geometry::layout(&input)
 }
 
-/// The app slots the free band fits, bounded by the token maximum.
+/// The app slots the free band physically fits at this display width.
 #[must_use]
 pub(super) fn capacity(state: &BarState, bar: &BarTokens) -> usize {
     geometry::capacity(&LayoutInput {
@@ -375,7 +375,6 @@ pub(super) fn capacity(state: &BarState, bar: &BarTokens) -> usize {
         roster: state.apps.snapshot.apps.len(),
         tray: state.is_primary,
     })
-    .min(tokens::BAR_APP_CAPACITY_MAX)
 }
 
 /// Lay out the bar from [`frame`]: controls leading in `Split`, one cluster
@@ -1235,7 +1234,7 @@ pub(super) fn entry(state: &BarState, index: usize) -> Option<&AppEntry> {
 }
 
 /// How many app slots the current bar width fits beside Start, Search and the
-/// measured tray, bounded by [`tokens::BAR_APP_CAPACITY_MAX`].
+/// measured tray. Capacity follows only the free width, with no fixed cap.
 #[must_use]
 pub(super) fn app_capacity(state: &BarState) -> usize {
     let bar = state.tokens().bar();
@@ -1251,6 +1250,9 @@ pub(super) fn app_capacity(state: &BarState) -> usize {
 pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
     if state.theme == Theme::Nthing {
         return nothing::app_plan(state);
+    }
+    if state.theme == Theme::Ios && !state.islands {
+        return dock::app_plan(state);
     }
     let mut order = ordered(state);
     let capacity = app_capacity(state);
@@ -1282,11 +1284,7 @@ pub(crate) fn app_slot_rect(state: &BarState, bar: &BarTokens, index: usize) -> 
 /// The shared app cluster: Start and Search are appended by the caller, this
 /// returns the app buttons plus the `...` overflow button.
 pub(super) fn app_strip(state: &BarState, bar: &BarTokens) -> El {
-    let mut strip = row()
-        .gap(bar.gap)
-        .items_center()
-        .max_w(tokens::BAR_APPS_MAX_WIDTH)
-        .min_w(0.0);
+    let mut strip = row().gap(bar.gap).items_center().min_w(0.0);
     if roster_empty(state) {
         return strip.child(
             text(roster_note(state))

@@ -1297,3 +1297,40 @@ fn nothing_app_hover_wash_shares_the_plate_box_and_keeps_the_icon_centred() {
         );
     }
 }
+
+#[test]
+fn nothing_capacity_grows_with_display_width_past_the_old_sixteen_cap() {
+    let bar = nothing_state(1920.0, 540.0).tokens().bar();
+    let mut wide = nothing_state(1920.0, 540.0);
+    wide.apps = BarApps::fixture_many(24);
+    let layout = anchors(&wide, &bar);
+    assert!(
+        layout.overflow.is_none(),
+        "24 apps fit 1920 without overflow"
+    );
+    let (visible, hidden) = view::app_plan(&wide);
+    assert_eq!(visible.len(), 24);
+    assert!(hidden.is_empty());
+    let plate = tokens::NOTHING_PLATE;
+    let expected_capsule =
+        2.0 * plate + bar.gap + 24.0 * (plate + bar.gap) + 2.0 * tokens::NOTHING_BAR_GUTTER;
+    assert!(
+        (layout.capsule.width - expected_capsule).abs() < 0.01,
+        "the capsule grows with 24 plates: {:?}",
+        layout.capsule
+    );
+    assert!((layout.capsule.x - (1920.0 - layout.capsule.width) / 2.0).abs() < 0.01);
+    assert!(layout.capsule.right() <= 1920.0);
+
+    let mut narrow = nothing_state(960.0, 540.0);
+    narrow.apps = BarApps::fixture_many(24);
+    let layout = anchors(&narrow, &bar);
+    assert!(
+        layout.overflow.is_some(),
+        "24 apps overflow the 960 capsule beside the tray"
+    );
+    let (visible, hidden) = view::app_plan(&narrow);
+    assert!(!hidden.is_empty());
+    assert_eq!(visible.len() + hidden.len(), 24);
+    assert!(visible.len() < 16, "width limits the narrow capsule");
+}

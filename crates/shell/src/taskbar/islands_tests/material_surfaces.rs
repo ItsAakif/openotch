@@ -143,7 +143,8 @@ fn material_panel_sizes_match_the_spec() {
     assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 460.0));
 
     let mut state = material_islands();
-    state.apps = BarApps::fixture_overflow();
+    // Fifteen apps at 1440 DIP overflow twelve resting slots by four rows.
+    state.apps = BarApps::fixture_many(15);
     let frame = super::super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
     let rt = runtime(state);
@@ -586,7 +587,7 @@ fn material_overflow_sizes_to_whole_rows_and_reports_the_rest() {
     );
 
     let mut state = material_islands();
-    state.apps = BarApps::fixture_overflow();
+    state.apps = BarApps::fixture_many(15);
     let frame = super::super::islands::frame(&state);
     state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
     let rt = runtime(state);

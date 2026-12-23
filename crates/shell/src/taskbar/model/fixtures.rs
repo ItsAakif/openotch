@@ -100,25 +100,37 @@ impl BarApps {
         state
     }
 
-    /// A wider fixture that forces the `...` overflow button: twelve apps when
-    /// the bar fits eight slots.
+    /// The canonical wider fixture of twelve apps for overflow scenes.
     #[must_use]
     pub fn fixture_overflow() -> Self {
+        Self::fixture_many(12)
+    }
+
+    /// The deterministic fixture with exactly `count` apps.
+    ///
+    /// The base fixture supplies six apps; extra apps reuse the neutral
+    /// overflow marks and synthetic names, never a shipped logo.
+    #[must_use]
+    pub fn fixture_many(count: usize) -> Self {
         let mut state = Self::fixture();
         let mut apps = state.snapshot.apps.clone();
-        for offset in 0..6 {
-            let number = offset + 7;
-            let name = format!("Extra App {number}");
-            let id = format!("extra-app-{number}");
-            let title = format!("Window {number}");
-            apps.push(fixture_entry(
-                &id,
-                &name,
-                false,
-                false,
-                &[(200 + offset as i64, title.as_str(), false)],
-                Some(FixtureIcon::Extra(offset).art()),
-            ));
+        if count <= apps.len() {
+            apps.truncate(count);
+        } else {
+            for offset in 0..(count - apps.len()) {
+                let number = offset + 7;
+                let name = format!("Extra App {number}");
+                let id = format!("extra-app-{number}");
+                let title = format!("Window {number}");
+                apps.push(fixture_entry(
+                    &id,
+                    &name,
+                    false,
+                    false,
+                    &[(200 + offset as i64, title.as_str(), false)],
+                    Some(FixtureIcon::Extra((offset % 6) as u8).art()),
+                ));
+            }
         }
         state.apply(AppsSnapshot {
             apps,

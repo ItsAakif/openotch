@@ -747,6 +747,7 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-ios-launch",
             "taskbar-ios-small",
             "taskbar-ios-large",
+            "taskbar-ios-apps-dynamic",
             "taskbar-ios-tray",
             "taskbar-ios-tray-overflow",
             "taskbar-ios-preview",
@@ -756,6 +757,7 @@ fn every_bar_scene_is_named_and_deterministic() {
             "taskbar-material-menu",
             "taskbar-material-tray-overflow",
             "taskbar-material-tray-overflow-unavailable",
+            "taskbar-material-apps-dynamic",
             "taskbar-overflow"
         ]
     );
@@ -1835,4 +1837,118 @@ fn search_overlay_failure_sets_and_dedupes_an_honest_bar_notice() {
     assert!(!state.report_search_overlay_failure("HyperSearch could not be created"));
     assert!(state.report_search_overlay_failure("   "));
     assert_eq!(state.notice.as_deref(), Some("HyperSearch could not open"));
+}
+
+#[test]
+fn legacy_capacity_grows_with_width_past_the_old_sixteen_cap() {
+    let mut state = bar(Theme::Material);
+    state.bar_width = 1920.0;
+    state.apps = BarApps::fixture_many(24);
+    let bar_tokens = state.tokens().bar();
+    assert!(
+        super::view::capacity(&state, &bar_tokens) >= 24,
+        "the free band fits all 24 apps at 1920"
+    );
+    let (visible, hidden) = app_plan(&state);
+    assert_eq!(visible.len(), 24);
+    assert!(hidden.is_empty());
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1920.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-overflow").is_none(),
+        "no ... tile when every app fits"
+    );
+    for index in 0..24usize {
+        assert!(
+            rt.find(&format!("bar-app-{index}")).is_some(),
+            "app {index} renders without a fixed cap"
+        );
+    }
+
+    let mut narrow = bar(Theme::Material);
+    narrow.bar_width = 960.0;
+    narrow.apps = BarApps::fixture_many(24);
+    let (visible, hidden) = app_plan(&narrow);
+    assert!(!hidden.is_empty());
+    assert_eq!(visible.len() + hidden.len(), 24);
+    let mut rt = Runtime::new(
+        narrow,
+        view,
+        (960.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(rt.find("bar-overflow").is_some());
+}
+
+#[test]
+fn ios_dock_capacity_follows_width_and_overflows_only_when_needed() {
+    let mut wide = bar(Theme::Ios);
+    wide.bar_width = 1280.0;
+    wide.apps = BarApps::fixture_many(18);
+    let (visible, hidden) = app_plan(&wide);
+    assert_eq!(visible.len(), 18, "the dock shows every fitting app");
+    assert!(hidden.is_empty());
+    let mut rt = Runtime::new(
+        wide,
+        view,
+        (1280.0, tokens::BAR_MAX_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-overflow").is_none(),
+        "no overflow tile at 1280"
+    );
+    for index in 0..18usize {
+        assert!(
+            rt.find(&format!("bar-app-{index}")).is_some(),
+            "app {index} renders in the dock"
+        );
+    }
+
+    let mut narrow = bar(Theme::Ios);
+    narrow.bar_width = 960.0;
+    narrow.apps = BarApps::fixture_many(18);
+    let (visible, hidden) = app_plan(&narrow);
+    assert!(!hidden.is_empty(), "eighteen apps overflow 960");
+    assert_eq!(visible.len(), 15);
+    assert_eq!(hidden.len(), 3);
+    let mut rt = Runtime::new(
+        narrow,
+        view,
+        (960.0, tokens::BAR_WINDOW_HEIGHT + 40.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    let painted = rt
+        .elements()
+        .iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("bar-app-"))
+        })
+        .count();
+    assert_eq!(painted, visible.len());
+    assert!(rt.find("bar-overflow").is_some());
+    press(&mut rt, "bar-overflow");
+    assert!(matches!(rt.state.flyout, FlyoutState::Overflow { .. }));
+    rt.frame(0.0);
+    assert!(
+        rt.find("bar-overflow-panel").is_some(),
+        "the overflow row lists the hidden apps"
+    );
+    for index in &hidden {
+        assert!(
+            rt.find(&format!("bar-app-{index}")).is_some(),
+            "hidden app {index} reaches the overflow row"
+        );
+    }
 }

@@ -16,6 +16,7 @@ use openotch_ui::theme::BarTokens;
 use openotch_ui::{icons_ios, tokens};
 
 use super::super::BarState;
+use super::super::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
 use super::super::geometry::{
     DockMetrics, DockSlot, Rect, dock_bounce_offset, dock_edge, dock_hit_test,
     dock_overflow_margin, dock_span,
@@ -48,6 +49,150 @@ pub(super) fn metrics(state: &BarState) -> DockMetrics {
     }
 }
 
+/// Float slack so an exact-fit dock keeps every resting tile instead of
+/// spilling one into the overflow tile on rounding error.
+const FIT_EPSILON: f32 = 0.01;
+
+/// The resting app plan for the dock at the current display width.
+///
+/// Every app whose resting tile, gaps, separator, side padding and magnify
+/// margin fit beside the tray shows directly; only when the roster no longer
+/// fits does one overflow tile take the last slot and send the rest to the
+/// shared overflow flyout. Capacity follows the physical width alone.
+pub(super) fn app_plan(state: &BarState) -> (Vec<usize>, Vec<usize>) {
+    let bar = state.tokens().bar();
+    app_plan_for(state, &bar)
+}
+
+/// The width-driven visible and hidden app indices for one dock bar value.
+fn app_plan_for(state: &BarState, bar: &BarTokens) -> (Vec<usize>, Vec<usize>) {
+    let mut order = ordered(state);
+    if order.is_empty() {
+        return (order, Vec::new());
+    }
+    let metrics = metrics(state);
+    let budget = content_budget(state, bar, &metrics);
+    let separator_at = separator_position(state, &order);
+    let fits = |visible: usize, overflow: bool| -> bool {
+        let painted = visible + usize::from(overflow);
+        if painted == 0 {
+            return false;
+        }
+        let mut width = painted as f32 * metrics.tile + (painted - 1) as f32 * metrics.gap;
+        if separator_at.is_some_and(|position| position < visible) {
+            width += metrics.separator_slot();
+        }
+        width <= budget + FIT_EPSILON
+    };
+    if fits(order.len(), false) {
+        return (order, Vec::new());
+    }
+    let mut visible = order.len() - 1;
+    while visible > 0 && !fits(visible, true) {
+        visible -= 1;
+    }
+    let hidden = order.split_off(visible);
+    (order, hidden)
+}
+
+/// The horizontal budget left for resting dock content beside the tray.
+fn content_budget(state: &BarState, bar: &BarTokens, metrics: &DockMetrics) -> f32 {
+    let bar_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        tokens::BAR_WIDTH
+    };
+    let tray_extra = if state.taskbar_tray && state.is_primary {
+        tokens::BAR_DOCK_TRAY_GAP + super::tray_width(bar)
+    } else {
+        0.0
+    };
+    let margin = dock_overflow_margin(metrics);
+    (bar_width - tray_extra - margin * 2.0 - metrics.side_pad * 2.0).max(0.0)
+}
+
+/// The separator sits before the first unpinned app after at least one pinned.
+fn separator_position(state: &BarState, order: &[usize]) -> Option<usize> {
+    order
+        .iter()
+        .position(|&index| entry(state, index).is_some_and(|entry| !entry.pinned))
+        .filter(|&position| position > 0)
+}
+
+/// The resting display-local rectangle of the dock overflow tile.
+///
+/// Mirrors the painted resting layout without the hover warp so the overflow
+/// flyout anchor follows the tile's real position at any display width.
+fn overflow_anchor(state: &BarState, bar: &BarTokens) -> Rect {
+    let metrics = metrics(state);
+    let (visible, hidden) = app_plan_for(state, bar);
+    let separator_at = separator_position(state, &visible);
+    let mut rest = 0.0;
+    for (position, _) in visible.iter().enumerate() {
+        if separator_at == Some(position) {
+            rest += metrics.separator_slot();
+        }
+        rest += metrics.tile;
+        if position + 1 < visible.len() || !hidden.is_empty() {
+            rest += metrics.gap;
+        }
+    }
+    let overflow_x = rest;
+    let rest_total = rest + if hidden.is_empty() { 0.0 } else { metrics.tile };
+    let rest_floor = if visible.is_empty() && hidden.is_empty() {
+        tokens::BAR_DOCK_EMPTY_WIDTH
+    } else {
+        rest_total
+    } + metrics.side_pad * 2.0;
+    let dock_width = rest_floor + dock_overflow_margin(&metrics) * 2.0;
+    let tray_extra = if state.taskbar_tray && state.is_primary {
+        tokens::BAR_DOCK_TRAY_GAP + super::tray_width(bar)
+    } else {
+        0.0
+    };
+    let bar_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
+        state.bar_width
+    } else {
+        tokens::BAR_WIDTH
+    };
+    let dock_x = ((bar_width - (dock_width + tray_extra)) * 0.5).max(0.0);
+    let body_top = (state.bar_height - state.edge_inset - tokens::BAR_MAX_HEIGHT).max(0.0);
+    let strip_bottom = (metrics.floor_height + metrics.tile) / 2.0;
+    let strip_y = tokens::BAR_MAX_HEIGHT - strip_bottom + metrics.tile - metrics.peak;
+    Rect::new(
+        dock_x + dock_overflow_margin(&metrics) + metrics.side_pad + overflow_x,
+        body_top + strip_y,
+        metrics.tile,
+        metrics.peak,
+    )
+}
+
+/// The paint-only overflow tile: three neutral dots that turn accent when open.
+fn overflow_tile(state: &BarState, bar: &BarTokens, metrics: &DockMetrics, width: f32) -> El {
+    let scale = if metrics.tile > 0.0 {
+        width / metrics.tile
+    } else {
+        1.0
+    };
+    let dot = tokens::BAR_ISLAND_OVERFLOW_DOT * scale;
+    let gap = tokens::BAR_ISLAND_OVERFLOW_GAP * scale;
+    let open = matches!(state.flyout, FlyoutState::Overflow { .. });
+    let ink = if open { bar.accent } else { bar.text_secondary };
+    let mut dots = row().gap(gap).items_center();
+    for _ in 0..3 {
+        dots = dots.child(el().size(dot, dot).radius(dot / 2.0).fill(ink));
+    }
+    el().w(width)
+        .h(width)
+        .key("bar-overflow")
+        .radius(tokens::BAR_ISLAND_TILE_RADIUS * scale)
+        .center()
+        .role("button")
+        .label_static("More apps")
+        .help("More apps")
+        .child(dots)
+}
+
 /// The iOS dock body, plus the optional Windows tray cluster.
 ///
 /// The dock element is always the resting floor width, so the root centres it
@@ -57,7 +202,8 @@ pub(super) fn metrics(state: &BarState) -> DockMetrics {
 /// region.
 pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     let metrics = metrics(state);
-    let order = ordered(state);
+    let (visible, hidden) = app_plan_for(state, bar);
+    let empty_roster = visible.is_empty() && hidden.is_empty();
     // The dock element is widened by the maximum outward magnification on each
     // side, so the stable hit strip can cover every painted tile while its
     // resting floor stays centred on the same point.
@@ -73,7 +219,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     };
     let warp = pointer
         .map(|x| x - base - metrics.side_pad)
-        .filter(|_| !order.is_empty());
+        .filter(|_| !empty_roster);
     let width_of = |left: f32, width: f32| match warp {
         Some(center) => dock_span(left - center, left + width - center, &metrics),
         None => width,
@@ -85,16 +231,14 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let strip_bottom = (metrics.floor_height + metrics.tile) / 2.0;
     let strip_y = tokens::BAR_MAX_HEIGHT - strip_bottom + metrics.tile - metrics.peak;
 
-    let separator_at = order
-        .iter()
-        .position(|&index| entry(state, index).is_some_and(|entry| !entry.pinned))
-        .filter(|&position| position > 0);
-    let mut slots: Vec<DockSlot<AppId>> = Vec::with_capacity(order.len());
+    let separator_at = separator_position(state, &visible);
+    let mut slots: Vec<DockSlot<AppId>> = Vec::with_capacity(visible.len());
     // The row is paint-only; the transparent hit strip below owns input.
     let mut tiles = row().h(metrics.peak).items_end();
     let mut rest = 0.0;
     let mut total = 0.0;
-    if order.is_empty() {
+    let mut overflow_span: Option<(f32, f32)> = None;
+    if empty_roster {
         total = tokens::BAR_DOCK_EMPTY_WIDTH;
         tiles = tiles.child(
             row()
@@ -110,7 +254,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
                 ),
         );
     }
-    for (position, &index) in order.iter().enumerate() {
+    for (position, &index) in visible.iter().enumerate() {
         if separator_at == Some(position) {
             let slot = width_of(rest, metrics.separator_slot());
             tiles = tiles.child(separator(bar, &metrics, slot));
@@ -142,12 +286,21 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
         });
         total += width;
         rest += metrics.tile;
-        if position + 1 < order.len() {
+        if position + 1 < visible.len() || !hidden.is_empty() {
             let gap = width_of(rest, metrics.gap);
             tiles = tiles.child(el().w(gap).h(0.0));
             total += gap;
             rest += metrics.gap;
         }
+    }
+    if !hidden.is_empty() {
+        let width = width_of(rest, metrics.tile);
+        let left = edge(rest);
+        let right = left + width;
+        tiles = tiles.child(overflow_tile(state, bar, &metrics, width));
+        total += width;
+        rest += metrics.tile;
+        overflow_span = Some((left, right));
     }
 
     let hovered = warp.and_then(|center| dock_hit_test(center, &metrics, &slots));
@@ -157,7 +310,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let press_slots = slots;
     let press_metrics = metrics;
     let side_pad = metrics.side_pad;
-    let rest_floor = if order.is_empty() { total } else { rest } + side_pad * 2.0;
+    let rest_floor = if empty_roster { total } else { rest } + side_pad * 2.0;
     let dock_width = rest_floor + margin * 2.0;
     let bar_width = if state.bar_width.is_finite() && state.bar_width > 0.0 {
         state.bar_width
@@ -173,6 +326,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let dock_x = ((bar_width - (dock_width + tray_extra)) * 0.5).max(0.0);
     let preview_anchor_y = hover_label_top(&metrics);
     let preview_peak = metrics.peak;
+    let press_bar = *bar;
     let hit_strip = el()
         .absolute(0.0, strip_y)
         .w(dock_width)
@@ -223,6 +377,21 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
                 return;
             };
             let content = x - base - side_pad;
+            if let Some((left, right)) = overflow_span
+                && content >= left
+                && content < right
+            {
+                s.menu = None;
+                let open = matches!(s.flyout, FlyoutState::Overflow { .. });
+                let next = if open {
+                    flyout_step(&s.flyout, FlyoutEvent::Close).0
+                } else {
+                    let anchor = overflow_anchor(s, &press_bar);
+                    flyout_step(&s.flyout, FlyoutEvent::Open(FlyoutKind::Overflow, anchor)).0
+                };
+                s.flyout = next;
+                return;
+            }
             let Some(app_id) = dock_hit_test(content, &press_metrics, &press_slots) else {
                 return;
             };
@@ -288,26 +457,26 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
 pub(super) fn preview_target_rect(state: &BarState, bar: &BarTokens) -> Option<Rect> {
     let index = state.hovered?;
     let pointer = state.pointer_x?;
-    let order = ordered(state);
-    if !order.contains(&index) {
+    let (visible, hidden) = app_plan_for(state, bar);
+    if !visible.contains(&index) {
         return None;
     }
     let metrics = metrics(state);
-    let separator_at = order
-        .iter()
-        .position(|&candidate| entry(state, candidate).is_some_and(|entry| !entry.pinned))
-        .filter(|&position| position > 0);
+    let separator_at = separator_position(state, &visible);
     let mut rest = 0.0;
-    for (position, _) in order.iter().enumerate() {
+    for (position, _) in visible.iter().enumerate() {
         if separator_at == Some(position) {
             rest += metrics.separator_slot();
         }
         rest += metrics.tile;
-        if position + 1 < order.len() {
+        if position + 1 < visible.len() || !hidden.is_empty() {
             rest += metrics.gap;
         }
     }
-    let rest_floor = if order.is_empty() {
+    if !hidden.is_empty() {
+        rest += metrics.tile;
+    }
+    let rest_floor = if visible.is_empty() && hidden.is_empty() {
         tokens::BAR_DOCK_EMPTY_WIDTH
     } else {
         rest
@@ -366,17 +535,14 @@ pub(super) fn tray_chevron_anchor(
     bar: &BarTokens,
 ) -> super::super::geometry::Rect {
     let metrics = metrics(state);
-    let order = ordered(state);
-    let separator_at = order
-        .iter()
-        .position(|&index| entry(state, index).is_some_and(|entry| !entry.pinned))
-        .filter(|&position| position > 0);
+    let (visible, hidden) = app_plan_for(state, bar);
+    let separator_at = separator_position(state, &visible);
     let mut total = 0.0;
     let mut rest = 0.0;
-    if order.is_empty() {
+    if visible.is_empty() && hidden.is_empty() {
         total = tokens::BAR_DOCK_EMPTY_WIDTH;
     } else {
-        for (position, &index) in order.iter().enumerate() {
+        for (position, &index) in visible.iter().enumerate() {
             if separator_at == Some(position) {
                 let slot = metrics.separator_slot();
                 total += slot;
@@ -387,13 +553,21 @@ pub(super) fn tray_chevron_anchor(
             }
             total += metrics.tile;
             rest += metrics.tile;
-            if position + 1 < order.len() {
+            if position + 1 < visible.len() || !hidden.is_empty() {
                 total += metrics.gap;
                 rest += metrics.gap;
             }
         }
+        if !hidden.is_empty() {
+            total += metrics.tile;
+            rest += metrics.tile;
+        }
     }
-    let rest_floor = if order.is_empty() { total } else { rest } + metrics.side_pad * 2.0;
+    let rest_floor = if visible.is_empty() && hidden.is_empty() {
+        total
+    } else {
+        rest
+    } + metrics.side_pad * 2.0;
     let dock_width = rest_floor + dock_overflow_margin(&metrics) * 2.0;
     let tray_width = super::tray_width(bar);
     let group_width = dock_width + tokens::BAR_DOCK_TRAY_GAP + tray_width;

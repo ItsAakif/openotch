@@ -75,6 +75,7 @@ pub fn app_spec() -> AppSpec<BarState> {
             ("taskbar-ios-large", |state| {
                 dock_scene(state, DockScene::Large)
             }),
+            ("taskbar-ios-apps-dynamic", ios_apps_dynamic_scene),
             ("taskbar-ios-tray", |state| {
                 dock_scene(state, DockScene::Tray)
             }),
@@ -97,6 +98,7 @@ pub fn app_spec() -> AppSpec<BarState> {
                 "taskbar-material-tray-overflow-unavailable",
                 tray_overflow::material_tray_overflow_unavailable,
             ),
+            ("taskbar-material-apps-dynamic", material_apps_dynamic_scene),
             ("taskbar-overflow", overflow_scene),
         ],
         fonts: fonts::FONTS,
@@ -302,6 +304,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-islands-overflow", |state| {
                 islands_scene(state, IslandsScene::Overflow, Theme::Ios)
             }),
+            ("taskbar-islands-apps-dynamic", |state| {
+                islands_apps_dynamic_scene(state, Theme::Ios, 12)
+            }),
             ("taskbar-material-islands", |state| {
                 islands_scene(state, IslandsScene::Rest, Theme::Material)
             }),
@@ -337,6 +342,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             }),
             ("taskbar-material-islands-overflow", |state| {
                 islands_scene(state, IslandsScene::Overflow, Theme::Material)
+            }),
+            ("taskbar-material-islands-apps-dynamic", |state| {
+                islands_apps_dynamic_scene(state, Theme::Material, 10)
             }),
             (
                 "taskbar-material-islands-start-pinned-many",
@@ -464,6 +472,9 @@ pub fn island_app_spec() -> AppSpec<BarState> {
             ("taskbar-haze-islands-menu", haze::menu),
             ("taskbar-haze-islands-preview", haze::preview),
             ("taskbar-haze-islands-overflow", haze::overflow),
+            ("taskbar-haze-islands-apps-dynamic", |state| {
+                islands_apps_dynamic_scene(state, Theme::Haze, 12)
+            }),
             ("taskbar-haze-islands-control", haze::control),
             ("taskbar-haze-islands-control-media", haze::control_media),
             ("taskbar-haze-islands-control-mixed", haze::control_mixed),
@@ -594,6 +605,7 @@ pub fn nthing_app_spec() -> AppSpec<BarState> {
             ("taskbar-nothing-overflow", |state| {
                 nthing_scene(state, NthingScene::Overflow)
             }),
+            ("taskbar-nothing-apps-dynamic", nthing_apps_dynamic_scene),
             ("taskbar-nothing-tray-overflow", |state| {
                 nthing_scene(state, NthingScene::TrayOverflow)
             }),
@@ -1358,6 +1370,34 @@ fn dock_scene(state: &mut BarState, kind: DockScene) {
     }
 }
 
+/// Islands dock with many apps: the strip shows and overflows by width alone.
+fn islands_apps_dynamic_scene(state: &mut BarState, theme: Theme, count: usize) {
+    islands_scene(state, IslandsScene::Rest, theme);
+    state.apps = BarApps::fixture_many(count);
+    state.sync_app_icons();
+}
+
+/// Legacy iOS dock with eighteen apps: every fitting app tiles in one row.
+fn ios_apps_dynamic_scene(state: &mut BarState) {
+    scene(state, Theme::Ios);
+    state.apps = BarApps::fixture_many(18);
+    state.sync_app_icons();
+}
+
+/// Legacy Material bar with seventeen apps: the width fits all directly.
+fn material_apps_dynamic_scene(state: &mut BarState) {
+    scene(state, Theme::Material);
+    state.apps = BarApps::fixture_many(17);
+    state.sync_app_icons();
+}
+
+/// Nothing capsule with eighteen apps: every fitting plate shows directly.
+fn nthing_apps_dynamic_scene(state: &mut BarState) {
+    nthing_scene(state, NthingScene::Rest);
+    state.apps = BarApps::fixture_many(18);
+    state.sync_app_icons();
+}
+
 /// Legacy Material bar with three parity preview cards and a minimized slot.
 fn material_preview_scene(state: &mut BarState) {
     scene(state, Theme::Material);
@@ -1543,8 +1583,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            114,
-            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes and round-5 icon-only tray-overflow scenes"
+            117,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes, round-5 icon-only tray-overflow scenes and dynamic apps scenes"
         );
     }
 
@@ -2074,6 +2114,7 @@ mod tests {
                 "taskbar-nothing-notifications-empty",
                 "taskbar-nothing-notifications-denied",
                 "taskbar-nothing-overflow",
+                "taskbar-nothing-apps-dynamic",
                 "taskbar-nothing-tray-overflow",
                 "taskbar-nothing-menu",
                 "taskbar-nothing-preview",
@@ -2461,6 +2502,82 @@ mod tests {
             state.flyout.anchor(),
             Some(rect) if (rect.y - 486.0).abs() < 0.5
         ));
+    }
+
+    #[test]
+    fn apps_dynamic_scenes_arm_width_driven_rosters_and_fit_on_wide_canvases() {
+        use super::super::view;
+        let legacy = app_spec();
+        let island = island_app_spec();
+        let nothing = nthing_app_spec();
+        let build = |spec: &AppSpec<BarState>, name: &str, width: f32| {
+            let (_, builder) = spec
+                .scenes
+                .iter()
+                .find(|(candidate, _)| *candidate == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = BarState {
+                bar_width: width,
+                bar_height: 540.0,
+                ..BarState::default()
+            };
+            builder(&mut state);
+            state
+        };
+        for (name, theme, count) in [
+            ("taskbar-islands-apps-dynamic", Theme::Ios, 12usize),
+            ("taskbar-material-islands-apps-dynamic", Theme::Material, 10),
+            ("taskbar-haze-islands-apps-dynamic", Theme::Haze, 12),
+        ] {
+            let narrow = build(&island, name, 960.0);
+            assert_eq!(narrow.theme, theme, "{name}");
+            assert_eq!(narrow.apps.snapshot.apps.len(), count, "{name}");
+            assert!(matches!(narrow.flyout, FlyoutState::None), "{name}");
+            let narrow_frame = super::super::islands::frame(&narrow);
+            let (_, hidden) =
+                super::super::islands::island_split(&narrow, narrow_frame.middle.width);
+            assert!(
+                !hidden.is_empty(),
+                "{name}: narrow canvas overflows honestly"
+            );
+
+            let wide = build(&island, name, 1920.0);
+            let frame = super::super::islands::frame(&wide);
+            let (visible, hidden) = super::super::islands::island_split(&wide, frame.middle.width);
+            assert!(
+                hidden.is_empty(),
+                "{name}: wide canvas hides no fitting app"
+            );
+            assert_eq!(visible.len(), count, "{name}");
+            assert!(
+                frame.middle.width > narrow_frame.middle.width,
+                "{name}: the middle plate grows with the display"
+            );
+        }
+        for (spec, name, theme, count) in [
+            (&legacy, "taskbar-ios-apps-dynamic", Theme::Ios, 18usize),
+            (
+                &legacy,
+                "taskbar-material-apps-dynamic",
+                Theme::Material,
+                17,
+            ),
+            (&nothing, "taskbar-nothing-apps-dynamic", Theme::Nthing, 18),
+        ] {
+            let narrow = build(spec, name, 960.0);
+            assert_eq!(narrow.theme, theme, "{name}");
+            assert_eq!(narrow.apps.snapshot.apps.len(), count, "{name}");
+            let (visible, hidden) = view::app_plan(&narrow);
+            assert!(!visible.is_empty(), "{name}");
+            assert!(
+                !hidden.is_empty(),
+                "{name}: narrow canvas overflows honestly"
+            );
+            let wide = build(spec, name, 1920.0);
+            let (visible, hidden) = view::app_plan(&wide);
+            assert!(hidden.is_empty(), "{name}: wide canvas fits every app");
+            assert_eq!(visible.len(), count, "{name}");
+        }
     }
 
     #[test]

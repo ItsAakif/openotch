@@ -116,7 +116,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         ));
     }
     if middle_painted {
-        if let Some(label) = magnify_label(state, bar, &island, &strip, frame.middle) {
+        if let Some(label) = magnify_label(state, bar, &strip, frame.middle) {
             root = root.child(label);
         }
         if let Some(label) = drag_label(state, bar, frame.middle) {
@@ -145,7 +145,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     }
     if middle_painted
         && hover_preview::proxy_preview_allowed(state)
-        && let Some((anchor_x, anchor_y)) = preview_anchor(state, &island, &strip, frame.middle)
+        && let Some((anchor_x, anchor_y)) = preview_anchor(state, &strip, frame.middle)
         && let Some(preview) = preview(state, bar, &panel_tokens, anchor_x, anchor_y)
     {
         root = root.child(preview);
@@ -270,27 +270,53 @@ pub(super) fn metrics(
         + tiles.saturating_sub(1) as f32 * gap
         + strip.pad * 2.0
         + overflow * 2.0;
+    let left = left_width(affordance, island);
+    let right = if !state.taskbar_tray {
+        0.0
+    } else if narrow || !state.is_primary {
+        island.right_secondary_width
+    } else if overflow_right_fits(state, plate) {
+        right_overflow_width(plate)
+    } else {
+        island.right_width
+    };
+    let margin = state.edge_inset.max(island.margin);
+    let available = middle_available(display, left, right, margin, island.space);
+    let middle_width = if tiny {
+        0.0
+    } else if available <= island.middle_min {
+        available
+    } else {
+        desired.clamp(island.middle_min, available)
+    };
     IslandMetrics {
-        left_width: left_width(affordance, island),
-        middle_width: if tiny {
-            0.0
-        } else {
-            desired.clamp(island.middle_min, island.middle_max)
-        },
-        right_width: if !state.taskbar_tray {
-            0.0
-        } else if narrow || !state.is_primary {
-            island.right_secondary_width
-        } else if overflow_right_fits(state, plate) {
-            right_overflow_width(plate)
-        } else {
-            island.right_width
-        },
+        left_width: left,
+        middle_width,
+        right_width: right,
         side_height: island.plate_height,
         middle_height: island.middle_height,
-        margin: state.edge_inset.max(island.margin),
+        margin,
         gap: island.space,
     }
+}
+
+/// Width left for the middle plate after the side plates, margins and gaps.
+///
+/// This mirrors [`island_layout`]: a hidden right plate leaves no phantom gap.
+fn middle_available(
+    display: Rect,
+    left_width: f32,
+    right_width: f32,
+    margin: f32,
+    gap: f32,
+) -> f32 {
+    let inner_left = display.x + margin + left_width + gap;
+    let inner_right = if right_width > 0.0 {
+        display.right() - margin - right_width - gap
+    } else {
+        display.right() - margin
+    };
+    (inner_right - inner_left).max(0.0)
 }
 
 /// The three laid-out island rectangles.
@@ -792,7 +818,7 @@ pub fn preview_target_rect(
 ) -> Option<Rect> {
     let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
-    let capacity = app_capacity(&strip, &island, middle.width);
+    let capacity = app_capacity(&strip, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
     let slot = visible.iter().position(|&candidate| candidate == index)?;
     let centre = middle_slot_center(state, middle, slot, visible_len.max(visible.len()));
@@ -814,20 +840,15 @@ pub fn preview_target_rect(
 }
 
 /// The preview's display-coordinate anchor centre and bottom edge.
-fn preview_anchor(
-    state: &BarState,
-    island: &IslandTokens,
-    strip: &Strip,
-    middle: Rect,
-) -> Option<(f32, f32)> {
+fn preview_anchor(state: &BarState, strip: &Strip, middle: Rect) -> Option<(f32, f32)> {
     let index = state.hovered?;
     let _ = entry(state, index)?;
     let preview = state.tokens().panel().preview;
     // Anchor on the hovered tile's painted centre, not the display centre.
-    let capacity = app_capacity(strip, island, middle.width);
+    let capacity = app_capacity(strip, middle.width);
     let (visible, overflow) = split_order(state.apps.ordered(), capacity);
     let slot = visible.iter().position(|&candidate| candidate == index);
-    let centre = middle_peak_center(state, island, strip, middle).unwrap_or_else(|| {
+    let centre = middle_peak_center(state, strip, middle).unwrap_or_else(|| {
         slot.map_or(middle.center_x(), |slot| {
             middle_strip_origin(strip, middle, visible.len(), capacity, !overflow.is_empty())
                 + middle_slot_pointer(state, slot, visible.len())
@@ -874,7 +895,7 @@ pub(super) fn middle_slot_center(
 ) -> f32 {
     let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
-    let capacity = app_capacity(&strip, &island, middle.width);
+    let capacity = app_capacity(&strip, middle.width);
     let overflow = state.apps.ordered().len() > capacity;
     middle_strip_origin(&strip, middle, visible_len, capacity, overflow)
         + middle_slot_pointer(state, index, visible_len)
@@ -902,18 +923,13 @@ pub(super) fn middle_pointer_slot(
 }
 
 /// The island-local x of the painted peak's centre, when the pointer is on the strip.
-fn middle_peak_center(
-    state: &BarState,
-    island: &IslandTokens,
-    strip: &Strip,
-    middle: Rect,
-) -> Option<f32> {
+fn middle_peak_center(state: &BarState, strip: &Strip, middle: Rect) -> Option<f32> {
     // Reduced motion paints the strip at rest, so there is no peak to anchor to.
     if state.reduce_motion {
         return None;
     }
     let pointer = state.pointer_x?;
-    let capacity = app_capacity(strip, island, middle.width);
+    let capacity = app_capacity(strip, middle.width);
     let (visible, overflow) = split_order(state.apps.ordered(), capacity);
     if visible.is_empty() {
         return None;
@@ -969,13 +985,7 @@ fn middle_strip_origin(
 ///
 /// The Material indicator slot has no magnified peak, so it never shows the
 /// name label; the preview still anchors on its hovered slot.
-fn magnify_label(
-    state: &BarState,
-    bar: &BarTokens,
-    island: &IslandTokens,
-    strip: &Strip,
-    middle: Rect,
-) -> Option<El> {
+fn magnify_label(state: &BarState, bar: &BarTokens, strip: &Strip, middle: Rect) -> Option<El> {
     if strip.slot != IslandSlot::Artwork {
         return None;
     }
@@ -984,7 +994,7 @@ fn magnify_label(
     {
         return None;
     }
-    let capacity = app_capacity(strip, island, middle.width);
+    let capacity = app_capacity(strip, middle.width);
     let (visible, _) = split_order(state.apps.ordered(), capacity);
     if visible.is_empty() {
         return None;
@@ -993,7 +1003,7 @@ fn magnify_label(
     let index = *visible.get(slot)?;
     let app = entry(state, index)?;
     let width = tokens::BAR_DOCK_LABEL_WIDTH;
-    let centre = middle_peak_center(state, island, strip, middle)?;
+    let centre = middle_peak_center(state, strip, middle)?;
     let x = (centre - width / 2.0).clamp(0.0, (state.bar_width.max(width) - width).max(0.0));
     // Sit 8 pt above the magnified artwork, not above the plate: the preview's
     // caret then points at this label's centre with no overlap.
@@ -1046,7 +1056,7 @@ fn middle_island(
                 .truncate(),
         );
     }
-    let capacity = app_capacity(strip, island, rect.width);
+    let capacity = app_capacity(strip, rect.width);
     let (visible, overflow) = split_order(order, capacity);
     let apps = app_strip(
         state,
@@ -1097,8 +1107,15 @@ fn split_order(order: Vec<usize>, capacity: usize) -> (Vec<usize>, Vec<usize>) {
     (order[..visible].to_vec(), overflow)
 }
 
+/// Float slack so an exact-fit roster keeps every tile instead of spilling
+/// one into the overflow tile on rounding error.
+const CAPACITY_EPSILON: f32 = 0.001;
+
 /// How many tiles fit in the middle island after the magnification margin.
-fn app_capacity(strip: &Strip, island: &IslandTokens, width: f32) -> usize {
+///
+/// Capacity follows the physical middle-plate width only: there is no fixed
+/// app-count or width ceiling, so a wide display shows the whole roster.
+fn app_capacity(strip: &Strip, width: f32) -> usize {
     let metrics = &strip.metrics;
     let margin = dock_overflow_margin(metrics);
     let inner = (width - strip.pad * 2.0 - margin * 2.0 + metrics.gap).max(0.0);
@@ -1106,18 +1123,19 @@ fn app_capacity(strip: &Strip, island: &IslandTokens, width: f32) -> usize {
     if pitch <= 0.0 {
         return 1;
     }
-    // The warped peak lands a fraction of a point inside its resting pitch, so
-    // a roster that exactly fills the island keeps every tile instead of
-    // spilling one into the overflow tile on a rounding error.
-    ((inner / pitch + 0.01).floor() as usize)
-        .clamp(1, island.capacity.min(tokens::BAR_APP_CAPACITY_MAX))
+    let slots = (inner / pitch + CAPACITY_EPSILON).floor();
+    if !slots.is_finite() || slots < 1.0 {
+        1
+    } else {
+        slots as usize
+    }
 }
 
 /// The visible and overflow app indices for a middle plate of the given width.
 pub(crate) fn island_split(state: &BarState, width: f32) -> (Vec<usize>, Vec<usize>) {
     let island = dock_scale::island_tokens_for(state);
     let strip = Strip::of(&island, IslandPlate::of(state.theme));
-    let capacity = app_capacity(&strip, &island, width);
+    let capacity = app_capacity(&strip, width);
     split_order(state.apps.ordered(), capacity)
 }
 

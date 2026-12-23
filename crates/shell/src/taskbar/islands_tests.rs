@@ -1699,6 +1699,7 @@ fn island_clocks_fit_the_widest_time_and_date_strings() {
 fn material_overflow_uses_the_more_glyph() {
     let mut state = material_islands();
     state.apps = BarApps::fixture_overflow();
+    state.bar_width = 960.0;
     let rt = runtime(state);
     let overflow = element(&rt, "island-overflow").rect;
     assert_eq!((overflow[2], overflow[3]), (56.0, 52.0));
@@ -3187,5 +3188,191 @@ fn transparent_island_hit_bands_carry_a_visible_alpha_step_for_cpu_overlays() {
         edge.fill.a >= floor && edge.fill.a < 0.01,
         "island-edge needs alpha >= 1/255 under ULW_ALPHA, got {}",
         edge.fill.a
+    );
+}
+
+/// A three-island state at one display width with an exact app count.
+fn dynamic_islands(theme: Theme, width: f32, count: usize) -> BarState {
+    let accent = match theme {
+        Theme::Material => tokens::MATERIAL_SECONDARY,
+        Theme::Haze => tokens::HAZE_ACCENT,
+        _ => tokens::ACCENT_CYAN,
+    };
+    let mut state = islands();
+    state.theme = theme;
+    state.accent = accent;
+    state.bar_width = width;
+    state.apps = BarApps::fixture_many(count);
+    state
+}
+
+#[test]
+fn wide_displays_show_every_fitting_app_without_a_fixed_cap() {
+    for (theme, count_1920, count_2560) in [
+        (Theme::Ios, 24usize, 30usize),
+        (Theme::Material, 20, 30),
+        (Theme::Haze, 24, 30),
+    ] {
+        let state = dynamic_islands(theme, 1920.0, count_1920);
+        let frame = super::islands::frame(&state);
+        let (visible, hidden) = super::islands::island_split(&state, frame.middle.width);
+        assert!(
+            hidden.is_empty(),
+            "{theme:?}: 1920 fits all {count_1920}, hidden {:?}",
+            hidden.len()
+        );
+        assert_eq!(visible.len(), count_1920, "{theme:?}");
+        let strip = super::islands::strip_of(&state);
+        let expected = count_1920 as f32 * strip.metrics.tile
+            + (count_1920 - 1) as f32 * strip.metrics.gap
+            + strip.pad * 2.0
+            + super::geometry::dock_overflow_margin(&strip.metrics) * 2.0;
+        assert!(
+            (frame.middle.width - expected).abs() <= 0.6,
+            "{theme:?}: middle {} vs content {expected}",
+            frame.middle.width
+        );
+        let rt = runtime_sized(state, 1920.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        assert_eq!(
+            keyed(&rt, "island-app-").len(),
+            count_1920,
+            "{theme:?}: every fitting app renders"
+        );
+        assert!(
+            rt.find("island-overflow").is_none(),
+            "{theme:?}: no overflow tile when all fit"
+        );
+
+        let wide = dynamic_islands(theme, 2560.0, count_2560);
+        let wide_frame = super::islands::frame(&wide);
+        let (visible, hidden) = super::islands::island_split(&wide, wide_frame.middle.width);
+        assert!(
+            hidden.is_empty(),
+            "{theme:?}: 2560 fits {count_2560}, hidden {:?}",
+            hidden.len()
+        );
+        assert_eq!(visible.len(), count_2560, "{theme:?}");
+        assert!(
+            wide_frame.middle.width > frame.middle.width + 100.0,
+            "{theme:?}: the plate grows with the roster and display"
+        );
+        let rt = runtime_sized(wide, 2560.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        assert_eq!(keyed(&rt, "island-app-").len(), count_2560, "{theme:?}");
+        assert!(rt.find("island-overflow").is_none(), "{theme:?}");
+
+        let mut large = dynamic_islands(theme, 1920.0, count_1920);
+        large.dock_size = super::DockSize::Large;
+        let large_frame = super::islands::frame(&large);
+        let (visible, hidden) = super::islands::island_split(&large, large_frame.middle.width);
+        assert!(
+            hidden.is_empty(),
+            "{theme:?}: the large dock size still fits {count_1920} on 1920"
+        );
+        assert_eq!(visible.len(), count_1920, "{theme:?}");
+        if theme != Theme::Material {
+            assert!(
+                large_frame.middle.width > frame.middle.width,
+                "{theme:?}: larger cells grow the middle plate"
+            );
+        }
+    }
+}
+
+#[test]
+fn narrow_displays_show_fewer_apps_and_reserve_the_overflow_tile() {
+    for (theme, count) in [
+        (Theme::Ios, 12usize),
+        (Theme::Material, 10),
+        (Theme::Haze, 12),
+    ] {
+        let state = dynamic_islands(theme, 960.0, count);
+        let frame = super::islands::frame(&state);
+        let (visible, hidden) = super::islands::island_split(&state, frame.middle.width);
+        assert!(!hidden.is_empty(), "{theme:?}: {count} apps overflow 960");
+        assert_eq!(hidden.len(), count - visible.len());
+        assert!(frame.middle.width <= 960.0 - tokens::BAR_ISLAND_MARGIN * 2.0);
+        let rt = runtime_sized(state, 960.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        assert_eq!(keyed(&rt, "island-app-").len(), visible.len(), "{theme:?}");
+        assert!(
+            rt.find("island-overflow").is_some(),
+            "{theme:?}: overflow tile appears only when space runs out"
+        );
+    }
+}
+
+#[test]
+fn dynamic_middle_capacity_tracks_width_without_oscillating_at_the_boundary() {
+    let count = 12usize;
+    let mut state = dynamic_islands(Theme::Ios, 1600.0, count);
+    let reference_frame = super::islands::frame(&state);
+    let (_, hidden) = super::islands::island_split(&state, reference_frame.middle.width);
+    assert!(hidden.is_empty());
+    let content_width = reference_frame.middle.width;
+    let mut first_fit: Option<f32> = None;
+    let mut width = 1000.0_f32;
+    while width <= 1400.0 {
+        state.bar_width = width;
+        let frame = super::islands::frame(&state);
+        let (visible, hidden) = super::islands::island_split(&state, frame.middle.width);
+        if hidden.is_empty() {
+            if first_fit.is_none() {
+                first_fit = Some(width);
+            }
+            assert_eq!(visible.len(), count, "width {width}");
+            assert!(
+                (frame.middle.width - content_width).abs() <= 0.6,
+                "width {width}: fit plate is content-sized {}",
+                frame.middle.width
+            );
+        } else {
+            assert!(
+                first_fit.is_none(),
+                "width {width}: fit regressed after {}",
+                first_fit.unwrap_or(0.0)
+            );
+        }
+        width += 0.1;
+    }
+    assert!(first_fit.is_some());
+}
+
+#[test]
+fn grown_middle_island_keeps_preview_and_panel_anchors_on_real_slots() {
+    let count = 24usize;
+    let mut state = dynamic_islands(Theme::Ios, 1920.0, count);
+    let order = state.apps.ordered();
+    let index = order[20];
+    state.hovered = Some(index);
+    let frame = super::islands::frame(&state);
+    let (visible, hidden) = super::islands::island_split(&state, frame.middle.width);
+    assert!(hidden.is_empty());
+    assert_eq!(visible.len(), count);
+    let rect = super::islands::preview_target_rect(&state, frame.middle, index, visible.len())
+        .expect("a visible slot has a preview target");
+    let strip = super::islands::strip_of(&state);
+    let margin = super::geometry::dock_overflow_margin(&strip.metrics);
+    let expected_x = frame.middle.x
+        + strip.pad
+        + margin
+        + 20.0 * (strip.metrics.tile + strip.metrics.gap)
+        + strip.metrics.tile * 0.5;
+    assert!(
+        (rect.x + rect.width / 2.0 - expected_x).abs() <= 0.6,
+        "preview stays on slot 20: {rect:?} expected x {expected_x}"
+    );
+    assert!(rect.x >= frame.middle.x && rect.x + rect.width <= frame.middle.right() + 0.6);
+
+    let mut panel_state = dynamic_islands(Theme::Ios, 1920.0, count);
+    panel_state.apps = BarApps::fixture_many(30);
+    let frame = super::islands::frame(&panel_state);
+    let (_, hidden) = super::islands::island_split(&panel_state, frame.middle.width);
+    assert!(!hidden.is_empty(), "30 apps overflow the 1920 strip");
+    panel_state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
+    let rt = runtime_sized(panel_state, 1920.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let panel = element(&rt, "island-panel-overflow").rect;
+    assert!(
+        ((panel[0] + panel[2] / 2.0) - frame.middle.center_x()).abs() <= 0.6,
+        "the overflow panel centres on the grown middle island: {panel:?} vs {}",
+        frame.middle.center_x()
     );
 }

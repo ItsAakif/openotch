@@ -1677,12 +1677,8 @@ pub const HAZE_ISLAND_FULL_DISPLAY_OVERFLOW: f32 =
     HAZE_ISLAND_FULL_DISPLAY + (HAZE_ISLAND_RIGHT_WIDTH_OVERFLOW - HAZE_ISLAND_RIGHT_WIDTH);
 /// Narrowest Haze middle app plate: 120 pt.
 pub const HAZE_ISLAND_MIDDLE_MIN: f32 = 120.0;
-/// Widest Haze middle app plate before the roster overflows: 560 pt.
-pub const HAZE_ISLAND_MIDDLE_MAX: f32 = 560.0;
 /// Gap between two Haze app slots: 4 pt.
 pub const HAZE_ISLAND_APP_GAP: f32 = 4.0;
-/// Apps a Haze middle plate may show before the overflow slot: 10.
-pub const HAZE_ISLAND_CAPACITY: usize = 10;
 /// Display width below which the Haze search field and status symbols drop: 760 pt.
 pub const HAZE_ISLAND_FULL_DISPLAY: f32 = 760.0;
 /// Display width below which the Haze middle plate drops: 460 pt.
@@ -2714,8 +2710,6 @@ pub const BAR_APP_GAP: f32 = 0.0;
 /// The width the tray, its gaps and the body padding reserve on the trailing
 /// side. The app fit is measured against the space this leaves.
 pub const BAR_TRAY_RESERVED: f32 = 320.0;
-/// Hard ceiling on app slots, so a very wide monitor stays bounded.
-pub const BAR_APP_CAPACITY_MAX: usize = 16;
 
 /// Running app state pill: 6 x 3.
 pub const BAR_STATE_RUNNING_WIDTH: f32 = 6.0;
@@ -2768,9 +2762,6 @@ pub const BAR_UNREAD_BADGE_FONT: TextStyle = TextStyle::new(BAR_UNREAD_BADGE_TEX
 pub const BAR_UNREAD_BADGE_OVERHANG: f32 = 2.0;
 /// Inset of the unread dot from the tray target's top-right corner.
 pub const BAR_UNREAD_DOT_INSET: f32 = 3.0;
-/// Widest app strip before the `...` overflow button takes over. It fits the
-/// [`BAR_APP_CAPACITY_MAX`] slots at 44 pt each, with no horizontal scroll.
-pub const BAR_APPS_MAX_WIDTH: f32 = BAR_APP_BUTTON_WIDTH * BAR_APP_CAPACITY_MAX as f32;
 /// Live overlay height for the non-dock themes: the body, its bottom margin and
 /// room for the context menu and overflow flyout above it.
 pub const BAR_WINDOW_HEIGHT: f32 = BAR_MAX_HEIGHT + BAR_THEME_BOTTOM_MARGIN + 96.0;
@@ -2850,8 +2841,6 @@ pub const BAR_ISLAND_FULL_DISPLAY_OVERFLOW: f32 = BAR_ISLAND_MARGIN * 2.0
     + BAR_ISLAND_SPACE * 2.0;
 /// Smallest middle island, used by the empty roster.
 pub const BAR_ISLAND_MIDDLE_MIN: f32 = 120.0;
-/// Widest middle island before the overflow button takes over.
-pub const BAR_ISLAND_MIDDLE_MAX: f32 = 560.0;
 /// Gap between middle app tiles.
 pub const BAR_ISLAND_APP_GAP: f32 = 4.0;
 /// Peak magnification of a middle app tile: 1.2x fits the 48 pt plate.
@@ -2959,8 +2948,6 @@ pub const BAR_ISLAND_SHADOW: Shadow = Shadow {
         a: 0.35,
     },
 };
-/// Most app tiles the middle island draws before the overflow tile takes over.
-pub const BAR_ISLAND_APP_CAPACITY: usize = 10;
 /// Diameter of an app's running dot on the middle island.
 pub const BAR_ISLAND_DOT: f32 = 4.0;
 /// Distance from a middle tile's bottom edge to its running dot.
@@ -3564,10 +3551,6 @@ pub const M3E_STATE_DOT: f32 = 4.0;
 pub const M3E_STATE_DOT_INSET: f32 = 6.0;
 /// Narrowest middle plate: one slot plus both pads.
 pub const M3E_MIDDLE_MIN: f32 = 72.0;
-/// Widest middle plate before the roster overflows.
-pub const M3E_MIDDLE_MAX: f32 = 560.0;
-/// Apps drawn in the middle plate before the overflow slot appears.
-pub const M3E_APP_CAPACITY: usize = 9;
 /// The tray target: a 40 pt square hit box around a 24 pt glyph.
 pub const M3E_TRAY_TARGET: f32 = 40.0;
 /// The clock block width.
@@ -4975,9 +4958,7 @@ mod tests {
         assert_eq!(HAZE_ISLAND_RIGHT_WIDTH, 284.0);
         assert_eq!(HAZE_ISLAND_RIGHT_SECONDARY_WIDTH, 140.0);
         assert_eq!(HAZE_ISLAND_MIDDLE_MIN, 120.0);
-        assert_eq!(HAZE_ISLAND_MIDDLE_MAX, 560.0);
         assert_eq!(HAZE_ISLAND_APP_GAP, 4.0);
-        assert_eq!(HAZE_ISLAND_CAPACITY, 10);
         assert_eq!(HAZE_ISLAND_FULL_DISPLAY, 760.0);
         assert_eq!(HAZE_ISLAND_NARROW_DISPLAY, 460.0);
         assert_eq!(HAZE_ISLAND_SEARCH_WIDTH, 220.0);

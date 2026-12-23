@@ -176,10 +176,9 @@ fn plan(state: &BarState, bar: &BarTokens) -> Plan {
         let count = order.len();
         let pitch = plate + gap;
         let capacity = if available_content >= controls_width && pitch > 0.0 {
-            (((available_content - controls_width) / pitch + CAPACITY_EPSILON)
+            ((available_content - controls_width) / pitch + CAPACITY_EPSILON)
                 .floor()
-                .max(0.0) as usize)
-                .min(tokens::BAR_APP_CAPACITY_MAX)
+                .max(0.0) as usize
         } else {
             0
         };

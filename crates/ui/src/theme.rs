@@ -613,12 +613,8 @@ pub struct IslandTokens {
     pub right_secondary_width: f32,
     /// Narrowest middle plate.
     pub middle_min: f32,
-    /// Widest middle plate before the roster overflows.
-    pub middle_max: f32,
     /// Gap between two app slots.
     pub app_gap: f32,
-    /// Apps a middle plate may show before the overflow slot.
-    pub capacity: usize,
 }
 
 impl IslandTokens {
@@ -674,9 +670,7 @@ impl IslandTokens {
             right_width: tokens::BAR_ISLAND_RIGHT_WIDTH,
             right_secondary_width: tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH,
             middle_min: tokens::BAR_ISLAND_MIDDLE_MIN,
-            middle_max: tokens::BAR_ISLAND_MIDDLE_MAX,
             app_gap: tokens::BAR_ISLAND_APP_GAP,
-            capacity: tokens::BAR_ISLAND_APP_CAPACITY,
         }
     }
 
@@ -757,9 +751,7 @@ impl IslandTokens {
             right_width: tokens::M3E_ISLAND_RIGHT_WIDTH,
             right_secondary_width: tokens::M3E_ISLAND_RIGHT_SECONDARY,
             middle_min: tokens::M3E_MIDDLE_MIN,
-            middle_max: tokens::M3E_MIDDLE_MAX,
             app_gap: tokens::M3E_NAV_GAP,
-            capacity: tokens::M3E_APP_CAPACITY,
         }
     }
 
@@ -807,9 +799,7 @@ impl IslandTokens {
             right_width: tokens::HAZE_ISLAND_RIGHT_WIDTH,
             right_secondary_width: tokens::HAZE_ISLAND_RIGHT_SECONDARY_WIDTH,
             middle_min: tokens::HAZE_ISLAND_MIDDLE_MIN,
-            middle_max: tokens::HAZE_ISLAND_MIDDLE_MAX,
             app_gap: tokens::HAZE_ISLAND_APP_GAP,
-            capacity: tokens::HAZE_ISLAND_CAPACITY,
         }
     }
 }
@@ -4557,9 +4547,7 @@ mod tests {
             tokens::BAR_ISLAND_SECONDARY_RIGHT_WIDTH
         );
         assert_eq!(island.middle_min, tokens::BAR_ISLAND_MIDDLE_MIN);
-        assert_eq!(island.middle_max, tokens::BAR_ISLAND_MIDDLE_MAX);
         assert_eq!(island.app_gap, tokens::BAR_ISLAND_APP_GAP);
-        assert_eq!(island.capacity, tokens::BAR_ISLAND_APP_CAPACITY);
         assert_eq!(
             ThemeTokens::for_theme(Theme::Ios).islands(),
             island,
@@ -4652,12 +4640,8 @@ mod tests {
         assert_eq!(island.right_secondary_width, 140.0);
         assert_eq!(island.middle_min, tokens::HAZE_ISLAND_MIDDLE_MIN);
         assert_eq!(island.middle_min, 120.0);
-        assert_eq!(island.middle_max, tokens::HAZE_ISLAND_MIDDLE_MAX);
-        assert_eq!(island.middle_max, 560.0);
         assert_eq!(island.app_gap, tokens::HAZE_ISLAND_APP_GAP);
         assert_eq!(island.app_gap, 4.0);
-        assert_eq!(island.capacity, tokens::HAZE_ISLAND_CAPACITY);
-        assert_eq!(island.capacity, 10);
         assert_eq!(tokens::HAZE_ISLAND_FULL_DISPLAY, 760.0);
         assert_eq!(tokens::HAZE_ISLAND_NARROW_DISPLAY, 460.0);
         assert_eq!(tokens::HAZE_ISLAND_SEARCH_WIDTH, 220.0);
@@ -5412,9 +5396,7 @@ mod tests {
         assert_eq!(island.right_width, 276.0);
         assert_eq!(island.right_secondary_width, 144.0);
         assert_eq!(island.middle_min, 72.0);
-        assert_eq!(island.middle_max, 560.0);
         assert_eq!(island.app_gap, 4.0);
-        assert_eq!(island.capacity, 9);
         assert_eq!(tokens::M3E_ISLAND_RESERVE, 60.0, "52 plus the 8 margin");
         assert_eq!(
             ThemeTokens::for_theme(Theme::Material).islands(),

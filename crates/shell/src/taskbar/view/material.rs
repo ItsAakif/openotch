@@ -60,7 +60,6 @@ fn pill(fill: openotch_ui::rune::Color, radius: f32) -> El {
 /// The centre app tile cluster, sized to the visible app count.
 fn apps_pill(bar: &BarTokens, apps: El) -> El {
     pill(bar.segment, tokens::BAR_MATERIAL_RADIUS)
-        .max_w(tokens::BAR_APPS_MAX_WIDTH)
         .min_w(0.0)
         .px(tokens::BAR_NESTED_PADDING)
         .gap(bar.gap)
