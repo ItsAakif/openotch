@@ -926,7 +926,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
     assert_eq!(query.windows[0].id, PreviewWindowId::from_raw(1));
     assert_eq!(query.windows[0].title, "Alpha");
     assert!(query.windows[0].minimized);
-    assert_eq!(query.windows[0].fallback, PreviewFallback::Icon);
+    assert_eq!(query.windows[0].fallback, PreviewFallback::Thumbnail);
     assert_eq!(query.windows[1].id, PreviewWindowId::from_raw(3));
     assert_eq!(query.windows[1].fallback, PreviewFallback::Icon);
     assert_eq!(query.windows[17].title, "Window 15");

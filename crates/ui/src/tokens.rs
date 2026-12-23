@@ -655,6 +655,12 @@ pub const SHAPE_OPEN_SPRING: Spring = Spring::new(0.42, 0.18);
 pub const HOVER_OPEN_DELAY_MS: u64 = 120;
 /// Delay before a hover that left collapses the shape, in milliseconds.
 pub const HOVER_LEAVE_DELAY_MS: u64 = 250;
+/// Seconds automatic opening stays suppressed after the shortcut closes an open notch.
+///
+/// The global `ctrl+alt+n` shortcut closes an open notch and snoozes hover and
+/// press opening for this long so the top edge stays usable; pressing the
+/// shortcut again cancels the snooze and opens the notch.
+pub const NOTCH_SNOOZE_SECS: f64 = 35.0;
 /// Width of the rim hairline in points.
 pub const RIM_WIDTH: f32 = 1.0;
 /// Vertical gap between the open notch's text lines in points.

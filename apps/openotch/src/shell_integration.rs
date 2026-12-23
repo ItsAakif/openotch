@@ -32,9 +32,9 @@ use openotch_ui::tokens;
 /// Stable tray identity and title.
 const TRAY_ID: &str = "Openotch";
 /// Tray tooltip while the notch is visible.
-const TRAY_TOOLTIP_VISIBLE: &str = "Openotch - click to hide";
+const TRAY_TOOLTIP_VISIBLE: &str = "Openotch - click to hide; ctrl+alt+n snoozes 35 s";
 /// Tray tooltip while the notch is hidden.
-const TRAY_TOOLTIP_HIDDEN: &str = "Openotch - click to show";
+const TRAY_TOOLTIP_HIDDEN: &str = "Openotch - click to show; ctrl+alt+n shows";
 /// Menu id of the show/hide action.
 const MENU_TOGGLE: &str = "toggle";
 /// Menu id of the settings-window action.
@@ -525,10 +525,11 @@ fn toggle(
 /// Toggle the notch itself from the global shortcut.
 ///
 /// The shortcut never hides the whole overlay: a collapsed notch opens and an
-/// open one collapses, while a hidden overlay is explicitly shown so the notch
-/// can always be reached again. Clearing the stale fullscreen bit makes that
-/// show robust when the watcher missed a transition; the watcher reasserts
-/// itself on the next real foreground change.
+/// open one collapses into a 35 s snooze, while a hidden overlay is explicitly
+/// shown so the notch can always be reached again. While snoozed, the same
+/// shortcut cancels the snooze and opens the notch. Clearing the stale
+/// fullscreen bit makes that show robust when the watcher missed a transition;
+/// the watcher reasserts itself on the next real foreground change.
 fn hotkey(
     overlay: &OverlayHandle<NotchState>,
     visibility: &Visibility,

@@ -32,7 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
     IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow,
-    WDA_NONE, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WDA_NONE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 use super::model::{RawPreviewWindow, SourceKind, classify_source};
@@ -77,9 +77,11 @@ pub(super) unsafe extern "system" fn collect_candidate(window: HWND, lparam: LPA
 
 /// Apply the taskbar-eligible filter and resolve one window's identity.
 ///
-/// Minimized, no-redirection and small/zero source windows are kept as
-/// icon-only cards before the rect junk filter, so they never register a DWM
-/// thumbnail that would paint an empty hole.
+/// Every window with a positive rectangle stays a DWM thumbnail candidate,
+/// including minimized windows with off-screen rects, composition-only
+/// no-redirection surfaces and small sources; registration decides any icon
+/// fallback. A minimized window with an invalid rect keeps its card as an
+/// icon-only last resort, while other invalid rects are skipped as before.
 fn inspect_candidate(window: HWND) -> Option<Candidate> {
     let mut pid = 0u32;
     // SAFETY: `window` is a handle supplied by `EnumWindows` and `pid` is writable.
@@ -124,19 +126,12 @@ fn inspect_candidate(window: HWND) -> Option<Candidate> {
     }
     // SAFETY: read-only minimized query on a live enumerated window.
     let minimized = unsafe { IsIconic(window) } != 0;
-    let no_redirection = style & WS_EX_NOREDIRECTIONBITMAP != 0;
     let mut rect = RECT::default();
     // SAFETY: `rect` is writable on a live enumerated window.
     let have_rect = unsafe { GetWindowRect(window, &mut rect) } != 0;
     let source_width = i64::from(rect.right) - i64::from(rect.left);
     let source_height = i64::from(rect.bottom) - i64::from(rect.top);
-    let source = classify_source(
-        have_rect,
-        minimized,
-        no_redirection,
-        source_width,
-        source_height,
-    );
+    let source = classify_source(have_rect, minimized, source_width, source_height);
     if source == SourceKind::Skip {
         return None;
     }

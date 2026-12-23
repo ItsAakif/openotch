@@ -368,6 +368,14 @@ pub struct NotchState {
     /// when the shortcut toggles the notch. While set, the raw pointer leave
     /// collapses the notch without waiting for the delayed hover leave.
     pub transient_open: bool,
+    /// Whether the shortcut just closed an open notch and its snooze deadline
+    /// still has to be started by [`poll_snooze`].
+    pub snooze_pending: bool,
+    /// Poll time in seconds when a snooze ends, or `None` when not snoozed.
+    ///
+    /// While snoozed, hover and press opening are ignored; the shortcut cancels
+    /// the snooze and opens the notch.
+    pub snoozed_until: Option<f64>,
     /// Whether hovering or a press opens the notch.
     pub open_on: OpenTrigger,
     /// Delay before a hover opens the notch, in milliseconds.
@@ -527,6 +535,8 @@ impl Default for NotchState {
             visibility: Visibility::default(),
             pinned: false,
             transient_open: false,
+            snooze_pending: false,
+            snoozed_until: None,
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
             hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
@@ -884,6 +894,15 @@ impl NotchState {
         metrics_for_style(self.collapsed_style, self.shape, self.visibility)
     }
 
+    /// Whether automatic opening is suppressed by a snooze.
+    ///
+    /// True from the shortcut that closes an open notch until [`poll_snooze`]
+    /// expires its deadline or the shortcut cancels it.
+    #[must_use]
+    pub fn is_snoozed(&self) -> bool {
+        self.snooze_pending || self.snoozed_until.is_some()
+    }
+
     /// The configured timer duration in whole seconds (60..=10800).
     #[must_use]
     pub fn timer_duration_secs(&self) -> u32 {
@@ -1067,13 +1086,17 @@ pub struct NotchMetrics {
 /// Pure: it never reads the clock or performs I/O. Rune supplies the hover
 /// delays and its own virtual clock. A press opens a collapsed notch
 /// transiently without pinning it. The global shortcut sends
-/// [`NotchEvent::Toggle`], which never leaves the notch hidden.
+/// [`NotchEvent::Toggle`]: it opens a collapsed notch, and closing an open
+/// notch snoozes automatic opening until [`poll_snooze`] expires the deadline.
+/// While snoozed, hover and press opening are ignored; the shortcut cancels the
+/// snooze and opens the notch.
 pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
     let before = state.visibility;
     match event {
         // Click mode previews nothing on hover; a press still opens the notch
-        // transiently. A completed hover claims a press-opened transient.
-        NotchEvent::Hover(true) if state.open_on == OpenTrigger::Hover => {
+        // transiently. A completed hover claims a press-opened transient. A
+        // snoozed notch ignores hover opening.
+        NotchEvent::Hover(true) if state.open_on == OpenTrigger::Hover && !state.is_snoozed() => {
             state.visibility = Visibility::Open;
             state.transient_open = false;
         }
@@ -1095,22 +1118,31 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
             }
         }
         // A shape press opens a collapsed notch without pinning it; while open
-        // it is a no-op. Leaving or the shortcut still collapses it as usual.
-        NotchEvent::Press if state.visibility == Visibility::Collapsed => {
+        // or snoozed it is a no-op. Leaving or the shortcut still collapses it
+        // as usual.
+        NotchEvent::Press if state.visibility == Visibility::Collapsed && !state.is_snoozed() => {
             state.visibility = Visibility::Open;
             state.transient_open = true;
         }
         NotchEvent::Press => {}
         // The shortcut is an explicit open/collapse, not a pin: it always
         // produces a visible change and clears a stale pin so a collapsed
-        // notch cannot be held open by one.
+        // notch cannot be held open by one. Closing an open notch arms the
+        // snooze so the top edge stays usable; pressing it again while snoozed
+        // cancels the snooze and opens the notch.
         NotchEvent::Toggle => {
             state.pinned = false;
             state.transient_open = false;
-            state.visibility = match state.visibility {
-                Visibility::Collapsed => Visibility::Open,
-                Visibility::Open => Visibility::Collapsed,
-            };
+            if state.is_snoozed() {
+                state.snooze_pending = false;
+                state.snoozed_until = None;
+                state.visibility = Visibility::Open;
+            } else if state.visibility == Visibility::Open {
+                state.visibility = Visibility::Collapsed;
+                state.snooze_pending = true;
+            } else {
+                state.visibility = Visibility::Open;
+            }
         }
     }
     state.visibility != before
@@ -1177,6 +1209,29 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
     changed
 }
 
+/// Start or expire the shortcut snooze at poll time `t` and arm its one-shot wake.
+///
+/// Pure: it reads no clock besides `t`, updates only the snooze fields and asks
+/// `tx` to wake once at the remaining time. A pending snooze starts at `t`; an
+/// active one re-arms the remaining time until `t` reaches its deadline, then
+/// clears itself and returns `true` so the next frame commits the clean state.
+/// Not snoozed, it schedules nothing.
+pub fn poll_snooze(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
+    if state.snooze_pending {
+        state.snooze_pending = false;
+        state.snoozed_until = Some(t + tokens::NOTCH_SNOOZE_SECS);
+    }
+    let Some(until) = state.snoozed_until else {
+        return false;
+    };
+    if t >= until {
+        state.snoozed_until = None;
+        return true;
+    }
+    tx.wake_after(Duration::from_secs_f64((until - t).max(0.001)));
+    false
+}
+
 /// Read the local clock, step the timer, refresh media, and re-arm the next wake.
 ///
 /// Headless runs render fixed snapshots, so they stay on the deterministic
@@ -1206,13 +1261,19 @@ pub fn set_clock_hms(state: &mut NotchState, hour: u8, minute: u8, second: u8) -
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. A collapsed surface, or any
 /// other tab, samples nothing, and headless runs return before any OS read.
+///
+/// After the shortcut closes an open notch, [`poll_snooze`] starts the snooze
+/// deadline here and arms one `wake_after` for the remaining time; reaching
+/// the deadline clears the snooze and reports a change. Outside a snooze this
+/// adds no wake and no work.
 pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     if is_headless() {
         return false;
     }
+    let mut changed = poll_snooze(state, t, tx);
     let (hour, minute, second) = clock::now_hms();
     let clock_changed = set_clock_hms(state, hour, minute, second);
-    let mut changed = clock_changed;
+    changed |= clock_changed;
     if clock_changed {
         state.date_label = clock::today_label();
     }
@@ -1232,7 +1293,8 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         if state.panel != PanelTab::Timer {
             state.panel = PanelTab::Timer;
         }
-        if state.visibility == Visibility::Collapsed {
+        // A snoozed notch stays collapsed; the notice waits for the next open.
+        if state.visibility == Visibility::Collapsed && !state.is_snoozed() {
             state.visibility = Visibility::Open;
         }
         changed = true;
@@ -1633,11 +1695,36 @@ fn pointer_leave_shell(child: El, reduce_motion: bool) -> El {
         .child(child)
 }
 
+/// A hover-only strip that extends a MinimalLine Island's open hover surface up
+/// to the screen's top edge.
+///
+/// The collapsed minimal-line target starts at y = 0 while the floating Island
+/// panel starts one top gap lower. Without this strip the pointer that opened
+/// the notch at y = 0..5 would sit outside the open panel and collapse it. It is
+/// a child of the shape, so the shape's delayed hover and the raw pointer
+/// wrapper both stay inside while the pointer is over the strip; it carries no
+/// `.hit()` flag, so the native input region stays the visible panel, and no
+/// primary handler, so a press there still targets the shape.
+fn top_hover_strip(top_gap: f32) -> Option<El> {
+    if top_gap <= 0.0 {
+        return None;
+    }
+    Some(
+        el().key("notch-top-strip")
+            .pin(Some(0.0), Some(-top_gap), Some(0.0), None)
+            .h(top_gap)
+            .on_hover_change(|_: &mut NotchState, _, _| {}),
+    )
+}
+
 /// The MinimalLine collapsed style: one small centered line at the top edge
 /// over an invisible hover target. It uses the same configured open and leave
-/// delays as the bar, and sits at the silhouette's collapsed top gap so the
-/// pointer stays inside the shape when it opens. The GPU overlay derives native
-/// input regions from `.hit()` alone, so the target needs no fill.
+/// delays as the bar. The target covers the full top strip from y = 0 through
+/// the line's hit area for both silhouettes, so aiming at the screen's top edge
+/// always opens the notch; the line is inset by the silhouette's collapsed top
+/// gap so the floating Island's line stays where the open panel starts. The GPU
+/// overlay derives native input regions from `.hit()` alone, so the target needs
+/// no fill.
 fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let reduce_motion = state.reduce_motion;
     cx.reduced_motion(reduce_motion);
@@ -1653,7 +1740,8 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let hit = col()
         .key("notch")
         .w(metrics.width)
-        .h(metrics.height)
+        .h(metrics.height + metrics.top_gap)
+        .pt(metrics.top_gap)
         .hit()
         .items_center()
         .justify_start()
@@ -1677,7 +1765,6 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .h_full()
         .items_center()
         .justify_start()
-        .pt(metrics.top_gap)
         .child(pointer_leave_shell(hit, reduce_motion))
 }
 
@@ -1815,6 +1902,15 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         && let Some(progress) = collapsed_progress(state, metrics)
     {
         shape = shape.child(progress);
+    }
+    // A MinimalLine Island opens from the screen's top edge while its panel sits
+    // one top gap lower: the strip keeps the open hover surface over that gap so
+    // the pointer that opened it does not immediately leave and collapse it.
+    if state.collapsed_style == CollapsedStyle::MinimalLine
+        && state.visibility == Visibility::Open
+        && let Some(strip) = top_hover_strip(metrics.top_gap)
+    {
+        shape = shape.child(strip);
     }
 
     let shape = match state.shape {
@@ -3516,6 +3612,260 @@ mod tests {
         assert!(step(&mut state, NotchEvent::Toggle));
         assert!(!state.pinned, "opening from the shortcut is not a pin");
         assert_eq!(state.visibility, Visibility::Open);
+        assert!(!state.is_snoozed(), "the escape press clears the snooze");
+    }
+
+    #[test]
+    fn toggle_while_open_collapses_and_snoozes_automatic_opening() {
+        for style in [CollapsedStyle::Bar, CollapsedStyle::MinimalLine] {
+            let mut state = NotchState {
+                collapsed_style: style,
+                visibility: Visibility::Open,
+                ..Default::default()
+            };
+            assert!(step(&mut state, NotchEvent::Toggle));
+            assert_eq!(state.visibility, Visibility::Collapsed, "{style:?} closes");
+            assert!(state.is_snoozed(), "{style:?} closing arms the snooze");
+            assert!(state.snooze_pending);
+            assert!(!state.pinned && !state.transient_open);
+
+            // While snoozed, hover and press opening are ignored.
+            assert!(!step(&mut state, NotchEvent::Hover(true)));
+            assert_eq!(state.visibility, Visibility::Collapsed);
+            assert!(!step(&mut state, NotchEvent::Press));
+            assert_eq!(state.visibility, Visibility::Collapsed);
+            assert!(!step(&mut state, NotchEvent::Hover(false)));
+            assert!(!step(&mut state, NotchEvent::PointerLeave));
+            assert_eq!(state.visibility, Visibility::Collapsed);
+            assert!(state.is_snoozed(), "ignored input keeps the snooze");
+
+            // The shortcut is the escape hatch: it cancels the snooze and opens.
+            assert!(step(&mut state, NotchEvent::Toggle));
+            assert_eq!(state.visibility, Visibility::Open);
+            assert!(!state.is_snoozed() && !state.snooze_pending);
+            assert_eq!(state.snoozed_until, None);
+        }
+
+        // A press-opened notch snoozes on the shortcut just the same.
+        let mut pressed = NotchState::default();
+        assert!(step(&mut pressed, NotchEvent::Press));
+        assert!(
+            !step(&mut pressed, NotchEvent::Hover(true)),
+            "hover claims it"
+        );
+        assert!(step(&mut pressed, NotchEvent::Toggle));
+        assert_eq!(pressed.visibility, Visibility::Collapsed);
+        assert!(pressed.is_snoozed());
+        assert!(!step(&mut pressed, NotchEvent::Press));
+        assert_eq!(pressed.visibility, Visibility::Collapsed);
+    }
+
+    #[test]
+    fn snooze_deadline_suppresses_opening_until_poll_clears_it() {
+        let mut state = NotchState::default();
+        assert!(step(&mut state, NotchEvent::Hover(true)));
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert!(state.snooze_pending);
+        let mut tx = Tx::default();
+        assert!(!poll_snooze(&mut state, 10.0, &mut tx));
+        assert!(!state.snooze_pending);
+        assert_eq!(state.snoozed_until, Some(10.0 + tokens::NOTCH_SNOOZE_SECS));
+        assert!(!step(&mut state, NotchEvent::Hover(true)));
+        assert!(!step(&mut state, NotchEvent::Press));
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        assert!(!poll_snooze(&mut state, 44.9, &mut tx));
+        assert!(state.is_snoozed());
+        assert!(
+            poll_snooze(&mut state, 45.0, &mut tx),
+            "the deadline clears and reports a change"
+        );
+        assert!(!state.is_snoozed());
+        assert_eq!(state.snoozed_until, None);
+        assert!(
+            !poll_snooze(&mut state, 46.0, &mut tx),
+            "cleared snoozes arm nothing"
+        );
+        assert!(
+            step(&mut state, NotchEvent::Hover(true)),
+            "hover opens again after the snooze"
+        );
+        assert_eq!(state.visibility, Visibility::Open);
+
+        // Press opens again after expiry too.
+        let mut pressed = NotchState::default();
+        assert!(step(&mut pressed, NotchEvent::Press));
+        assert!(step(&mut pressed, NotchEvent::Toggle));
+        let mut tx = Tx::default();
+        poll_snooze(&mut pressed, 0.0, &mut tx);
+        assert!(!step(&mut pressed, NotchEvent::Press));
+        assert!(!poll_snooze(
+            &mut pressed,
+            tokens::NOTCH_SNOOZE_SECS - 0.1,
+            &mut tx
+        ));
+        assert!(poll_snooze(
+            &mut pressed,
+            tokens::NOTCH_SNOOZE_SECS,
+            &mut tx
+        ));
+        assert!(step(&mut pressed, NotchEvent::Press));
+        assert_eq!(pressed.visibility, Visibility::Open);
+
+        // Toggle while snoozed cancels the deadline and opens.
+        let mut escape = NotchState::default();
+        assert!(step(&mut escape, NotchEvent::Hover(true)));
+        assert!(step(&mut escape, NotchEvent::Toggle));
+        poll_snooze(&mut escape, 1.0, &mut tx);
+        assert!(escape.snoozed_until.is_some());
+        assert!(step(&mut escape, NotchEvent::Toggle));
+        assert_eq!(escape.visibility, Visibility::Open);
+        assert!(!escape.is_snoozed());
+        assert_eq!(escape.snoozed_until, None);
+
+        // Hiding the overlay clears only the transient; the snooze deadline survives.
+        let mut hidden = NotchState::default();
+        assert!(step(&mut hidden, NotchEvent::Hover(true)));
+        assert!(step(&mut hidden, NotchEvent::Toggle));
+        poll_snooze(&mut hidden, 0.0, &mut tx);
+        assert!(hidden.snoozed_until.is_some());
+        assert!(!collapse_unpinned(&mut hidden));
+        assert_eq!(hidden.visibility, Visibility::Collapsed);
+        assert!(hidden.is_snoozed(), "collapse_unpinned keeps the snooze");
+        assert!(!step(&mut hidden, NotchEvent::Hover(true)));
+        assert_eq!(hidden.visibility, Visibility::Collapsed);
+    }
+
+    #[test]
+    fn snoozed_minimal_line_ignores_hover_and_press_in_the_view() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0;
+        let leave_delay = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0;
+        let state = NotchState {
+            shape: Shape::Island,
+            theme: Theme::Ios,
+            visibility: Visibility::Collapsed,
+            collapsed_style: CollapsedStyle::MinimalLine,
+            snoozed_until: Some(100.0),
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let hit = element(&rt, "notch").expect("the hover target lays out");
+        let x = hit.rect[0] + hit.rect[2] / 2.0;
+        let (top_x, top_y) = (x, 0.5);
+        rt.pointer_move(top_x, top_y);
+        rt.frame(open_delay + 0.05);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Collapsed,
+            "a snoozed minimal line ignores hover at the top edge"
+        );
+        rt.pointer_down(top_x, top_y);
+        rt.pointer_up(top_x, top_y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Collapsed,
+            "a snoozed minimal line ignores a press"
+        );
+        rt.pointer_move(1.0, top_y);
+        rt.frame(leave_delay + 0.03);
+
+        // The poll deadline clears the snooze and a fresh hover opens normally.
+        let mut tx = Tx::default();
+        assert!(poll_snooze(&mut rt.state, 100.0, &mut tx));
+        assert!(!rt.state.is_snoozed());
+        rt.invalidate();
+        rt.frame(0.0);
+        rt.pointer_move(top_x, top_y);
+        rt.frame(open_delay * 0.5);
+        assert_eq!(rt.state.visibility, Visibility::Collapsed);
+        rt.frame(open_delay * 0.5 + 0.03);
+        assert_eq!(
+            rt.state.visibility,
+            Visibility::Open,
+            "hover opens after the snooze deadline cleared"
+        );
+    }
+
+    #[test]
+    fn snooze_arms_one_wake_and_clears_without_idle_polling() {
+        fn empty_view(_: &NotchState, _: &mut Cx<NotchState>) -> El {
+            el()
+        }
+        let mut closed = NotchState::default();
+        assert!(step(&mut closed, NotchEvent::Hover(true)));
+        assert!(step(&mut closed, NotchEvent::Toggle));
+        assert!(closed.snooze_pending);
+        let spec = AppSpec {
+            poll: Some(poll_snooze),
+            ..AppSpec::new("snooze", (100.0, 100.0), NotchState::default, empty_view)
+        };
+        let mut rt = App::new(spec)
+            .init(move || closed.clone())
+            .headless_runtime((100.0, 100.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(
+            !rt.state.snooze_pending,
+            "the first poll starts the deadline"
+        );
+        let until = rt
+            .state
+            .snoozed_until
+            .expect("poll sets the snooze deadline");
+        assert!(
+            (until - tokens::NOTCH_SNOOZE_SECS).abs() < 1e-6,
+            "the deadline is poll t + {} s, got {until}",
+            tokens::NOTCH_SNOOZE_SECS
+        );
+        let wake = rt.wake_deadline().expect("the snooze arms one wake");
+        assert!(
+            (wake - until).abs() < 0.05,
+            "wake {wake} must land on the snooze deadline {until}"
+        );
+        rt.frame(10.0);
+        assert!(rt.state.is_snoozed());
+        let wake = rt.wake_deadline().expect("the remaining time stays armed");
+        assert!(
+            (wake - until).abs() < 0.05,
+            "re-armed wake {wake} keeps the same deadline {until}"
+        );
+        rt.frame(tokens::NOTCH_SNOOZE_SECS - 10.0 + 0.1);
+        assert!(!rt.state.is_snoozed(), "the deadline clears the snooze");
+        assert_eq!(rt.state.snoozed_until, None);
+        assert_eq!(
+            rt.wake_deadline(),
+            None,
+            "no wake remains once the snooze cleared"
+        );
+        rt.frame(5.0);
+        assert_eq!(rt.wake_deadline(), None, "not snoozed adds no timer");
+    }
+
+    #[test]
+    fn timer_completion_does_not_open_a_snoozed_notch() {
+        let mut timer = TimerState::default();
+        timer.set_duration(60);
+        timer.toggle(0.0);
+        let mut state = NotchState {
+            timer,
+            visibility: Visibility::Open,
+            ..Default::default()
+        };
+        assert!(step(&mut state, NotchEvent::Toggle));
+        assert!(state.is_snoozed());
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        let mut tx = Tx::default();
+        poll(&mut state, 60.0, &mut tx);
+        assert!(state.timer.is_finished());
+        assert_eq!(
+            state.visibility,
+            Visibility::Collapsed,
+            "a snoozed notch stays closed when the timer finishes"
+        );
+        assert_eq!(state.panel, PanelTab::Timer, "the notice waits on Timer");
+        // The completion still forces the snooze deadline to start at this poll.
+        assert_eq!(state.snoozed_until, Some(60.0 + tokens::NOTCH_SNOOZE_SECS));
     }
 
     #[test]
@@ -6010,11 +6360,18 @@ mod tests {
                 );
                 assert_eq!(hit.border_color, None);
                 assert_eq!(hit.radius, 0.0);
+                let collapsed_gap = metrics(shape, Visibility::Collapsed).top_gap;
                 assert!((hit.rect[2] - tokens::NOTCH_COLLAPSED_WIDTH).abs() < 0.5);
                 assert!(
-                    (hit.rect[3] - tokens::PILL_HEIGHT).abs() < 0.5 && hit.rect[3] >= 24.0,
-                    "{theme:?} {shape:?} hit height {}",
+                    (hit.rect[3] - (tokens::PILL_HEIGHT + collapsed_gap)).abs() < 0.5
+                        && hit.rect[3] >= 24.0,
+                    "{theme:?} {shape:?} hit height {} must cover the {collapsed_gap} pt top gap and the pill",
                     hit.rect[3]
+                );
+                assert!(
+                    hit.rect[1].abs() < 0.6,
+                    "{theme:?} {shape:?} minimal-line hit must start at the screen top, got {:?}",
+                    hit.rect
                 );
                 let line = element(&rt, "minimal-line").expect("the line lays out");
                 assert!(
@@ -6041,13 +6398,9 @@ mod tests {
                     "{theme:?} {shape:?} line is centred"
                 );
                 assert!(
-                    (line.rect[1] - hit.rect[1]).abs() < 0.1,
-                    "the line sits at the top edge of its hit target"
-                );
-                let collapsed_gap = metrics(shape, Visibility::Collapsed).top_gap;
-                assert!(
-                    (hit.rect[1] - collapsed_gap).abs() < 0.6,
-                    "{theme:?} {shape:?} hit starts at the collapsed top gap {collapsed_gap}, got {:?}",
+                    (line.rect[1] - (hit.rect[1] + collapsed_gap)).abs() < 0.6,
+                    "{theme:?} {shape:?} line at {:?} must sit at the collapsed top gap {collapsed_gap} inside the hit target {:?}",
+                    line.rect,
                     hit.rect
                 );
                 if let Some(pose) = rt.presented_pose("notch") {
@@ -6336,11 +6689,10 @@ mod tests {
             let hit = element(&rt, "notch").expect("the hover target lays out");
             let line = element(&rt, "minimal-line").expect("the line lays out");
             assert!(
-                (hit.rect[1] - tokens::ISLAND_TOP_GAP).abs() < 0.6
-                    && (line.rect[1] - tokens::ISLAND_TOP_GAP).abs() < 0.6,
-                "{theme:?} island line {:?} and hit {:?} must start at the open island's top gap",
-                line.rect,
-                hit.rect
+                hit.rect[1].abs() < 0.6 && (line.rect[1] - tokens::ISLAND_TOP_GAP).abs() < 0.6,
+                "{theme:?} island hit {:?} must start at the screen top and the line {:?} at the open island's top gap",
+                hit.rect,
+                line.rect
             );
             let x = line.rect[0] + line.rect[2] / 2.0;
             let y = line.rect[1] + tokens::HAZE_ISLAND_INDICATOR_HEIGHT / 2.0;
@@ -6361,6 +6713,222 @@ mod tests {
                     Visibility::Open,
                     "{theme:?} island collapsed on frame {frame} while the pointer rested at the line top"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn minimal_line_top_edge_opens_and_open_panel_keeps_the_top_strip() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0;
+        let leave_delay = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0;
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                let state = NotchState {
+                    shape,
+                    theme,
+                    visibility: Visibility::Collapsed,
+                    collapsed_style: CollapsedStyle::MinimalLine,
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                let hit = element(&rt, "notch").expect("the hover target lays out");
+                let line = element(&rt, "minimal-line").expect("the line lays out");
+                let x = line.rect[0] + line.rect[2] / 2.0;
+                let top_gap = metrics(shape, Visibility::Collapsed).top_gap;
+                assert!(
+                    hit.rect[1].abs() < 0.6,
+                    "{theme:?} {shape:?} minimal-line target must start at y=0, got {:?}",
+                    hit.rect
+                );
+                let line_top = line.rect[1];
+                let line_bottom = line.rect[1] + line.rect[3];
+                let points = [
+                    0.5,
+                    2.0,
+                    line_top + line.rect[3] / 2.0,
+                    line_bottom - 0.25,
+                    hit.rect[1] + hit.rect[3] - 0.5,
+                ];
+                for (point, y) in points.into_iter().enumerate() {
+                    for cycle in 0..3 {
+                        rt.pointer_move(x, y);
+                        rt.frame(open_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} point {point} cycle {cycle} must not open early"
+                        );
+                        rt.frame(open_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} point {point} (y={y}) cycle {cycle} opens after the delay"
+                        );
+                        // Dwell at the same top point for three leave delays: the
+                        // open hover surface must cover the strip above a floating panel.
+                        for extra in 0..3 {
+                            rt.frame(leave_delay);
+                            assert_eq!(
+                                rt.state.visibility,
+                                Visibility::Open,
+                                "{theme:?} {shape:?} point {point} cycle {cycle} dwell frame {extra} closed at y={y}"
+                            );
+                        }
+                        if shape == Shape::Island && top_gap > 0.0 && y < top_gap {
+                            let strip = element(&rt, "notch-top-strip")
+                                .expect("the open island minimal-line strip lays out");
+                            assert!(
+                                strip.rect[1].abs() < 0.6
+                                    && (strip.rect[1] + strip.rect[3] - top_gap).abs() < 0.6,
+                                "{theme:?} top strip {:?} must cover y=0..{top_gap}",
+                                strip.rect
+                            );
+                        }
+                        if shape == Shape::Notch {
+                            assert!(
+                                rt.find("notch-top-strip").is_none(),
+                                "a flush Notch needs no top strip"
+                            );
+                        }
+                        // Leaving sideways from the top strip, or below the panel,
+                        // collapses after the configured leave delay.
+                        let leave = if y < top_gap && shape == Shape::Island {
+                            (1.0, y)
+                        } else {
+                            (x, viewport.1 - 1.0)
+                        };
+                        rt.pointer_move(leave.0, leave.1);
+                        rt.frame(leave_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} point {point} cycle {cycle} keeps the leave delay"
+                        );
+                        rt.frame(leave_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} point {point} cycle {cycle} collapses after the leave delay"
+                        );
+                        rt.frame(0.25);
+                    }
+                }
+                // Pressing the top edge opens transiently, leaving ends it at once,
+                // and a fresh hover at the top edge reopens after the open delay.
+                rt.pointer_move(x, 0.5);
+                rt.pointer_down(x, 0.5);
+                rt.pointer_up(x, 0.5);
+                rt.frame(0.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{theme:?} {shape:?} pressing the top edge opens"
+                );
+                rt.frame(leave_delay * 2.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{theme:?} {shape:?} a press at the top edge stays open while the pointer rests"
+                );
+                rt.pointer_move(1.0, 0.5);
+                rt.frame(0.0);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Collapsed,
+                    "{theme:?} {shape:?} leaving after a top-edge press collapses at once"
+                );
+                rt.frame(0.25);
+                rt.pointer_move(x, 0.5);
+                rt.frame(open_delay * 0.5);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Collapsed,
+                    "{theme:?} {shape:?} hover at the top edge waits the open delay"
+                );
+                rt.frame(open_delay * 0.5 + 0.03);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Open,
+                    "{theme:?} {shape:?} hover at the top edge reopens after the open delay"
+                );
+                rt.pointer_move(1.0, 0.5);
+                rt.frame(leave_delay + 0.03);
+                assert_eq!(
+                    rt.state.visibility,
+                    Visibility::Collapsed,
+                    "{theme:?} {shape:?} leaving the reopened top edge collapses"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bar_targets_open_at_the_centre_and_lower_edge_across_themes() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0;
+        let leave_delay = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0;
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                let state = NotchState {
+                    shape,
+                    theme,
+                    visibility: Visibility::Collapsed,
+                    collapsed_style: CollapsedStyle::Bar,
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                rt.frame(0.0);
+                let hit = element(&rt, "notch").expect("the collapsed bar lays out");
+                let x = hit.rect[0] + hit.rect[2] / 2.0;
+                for (point, y) in [
+                    hit.rect[1] + hit.rect[3] / 2.0,
+                    hit.rect[1] + hit.rect[3] - 0.75,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    for cycle in 0..3 {
+                        rt.pointer_move(x, y);
+                        rt.frame(open_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} bar point {point} cycle {cycle} must not open early"
+                        );
+                        rt.frame(open_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} bar point {point} cycle {cycle} opens after the delay"
+                        );
+                        for extra in 0..3 {
+                            rt.frame(leave_delay);
+                            assert_eq!(
+                                rt.state.visibility,
+                                Visibility::Open,
+                                "{theme:?} {shape:?} bar point {point} cycle {cycle} dwell frame {extra} closed"
+                            );
+                        }
+                        rt.pointer_move(x, viewport.1 - 1.0);
+                        rt.frame(leave_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} bar point {point} cycle {cycle} keeps the leave delay"
+                        );
+                        rt.frame(leave_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} bar point {point} cycle {cycle} collapses"
+                        );
+                        // Let the collapsing frame spring settle before aiming at an edge
+                        // again; its animated hit rect dips just under the target height.
+                        rt.frame(1.0);
+                    }
+                }
             }
         }
     }

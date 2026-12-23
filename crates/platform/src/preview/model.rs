@@ -4,8 +4,8 @@
 //! grouping, caps, overflow, titles and fallback flags without real windows.
 
 use super::{
-    MAX_PREVIEW_TITLE_CHARS, MAX_PREVIEW_WINDOWS, MIN_THUMBNAIL_SIDE_PX, PreviewFallback,
-    PreviewWindow, PreviewWindowId, WindowQuery,
+    MAX_PREVIEW_TITLE_CHARS, MAX_PREVIEW_WINDOWS, PreviewFallback, PreviewWindow, PreviewWindowId,
+    WindowQuery,
 };
 use crate::taskbar::AppId;
 
@@ -33,54 +33,52 @@ pub(crate) struct RawPreviewWindow {
     pub(crate) minimized: bool,
     /// Whether the owning process is elevated, protected or unreachable.
     pub(crate) elevated_or_protected: bool,
-    /// Whether the window can only use the icon fallback: minimized, without a
-    /// redirection bitmap, or smaller than the thumbnail source minimum.
+    /// Whether the window must use the icon fallback as a last resort because
+    /// its source rectangle is invalid or missing.
     pub(crate) icon_only: bool,
 }
 
 /// How one enumerated source rectangle should be presented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SourceKind {
-    /// The source can register a live DWM thumbnail.
+    /// Attempt DWM registration; source failures fall back to the icon later.
     Thumbnail,
-    /// Keep the card, but draw the app-icon fallback instead of a thumbnail.
+    /// Keep the card with the app-icon fallback because no valid rect exists.
     IconOnly,
     /// Skip the window: it has no readable source rectangle and is not icon-only.
     Skip,
 }
 
-/// Classify one enumerated window's source before any rect junk filter.
+/// Classify one enumerated window's source for DWM thumbnail registration.
 ///
-/// Minimized windows, composition-only (no-redirection) surfaces and source
-/// rectangles with an edge below [`MIN_THUMBNAIL_SIDE_PX`] keep their card with
-/// the icon fallback, so minimized off-screen or tiny rects are never dropped
-/// and never reach native thumbnail registration. A non-icon-only window still
-/// needs a readable positive rectangle.
+/// Any readable positive rectangle - including minimized off-screen windows,
+/// no-redirection composition surfaces and small sources - remains a thumbnail
+/// candidate; `register_thumbnail` falls back to the icon only when DWM
+/// actually refuses or reports a source below the thumbnail minimum.
+/// Minimized windows with an invalid or missing rectangle keep their card as an
+/// icon-only last resort; other invalid rectangles are skipped as before.
 pub(crate) const fn classify_source(
     have_rect: bool,
     minimized: bool,
-    no_redirection: bool,
     width_px: i64,
     height_px: i64,
 ) -> SourceKind {
-    if minimized || no_redirection {
+    if have_rect && width_px > 0 && height_px > 0 {
+        return SourceKind::Thumbnail;
+    }
+    if minimized {
         return SourceKind::IconOnly;
     }
-    if !have_rect {
-        return SourceKind::Skip;
-    }
-    if width_px < MIN_THUMBNAIL_SIDE_PX as i64 || height_px < MIN_THUMBNAIL_SIDE_PX as i64 {
-        return SourceKind::IconOnly;
-    }
-    SourceKind::Thumbnail
+    SourceKind::Skip
 }
 
 /// Select the windows belonging to `app, in enumeration order.
 ///
 /// At most [`MAX_PREVIEW_WINDOWS`] cards are kept; every remaining matching
-/// window is counted in `overflow`. Elevated, protected, minimized, tiny or
-/// no-redirection windows keep their card but use the icon fallback instead of
-/// a DWM thumbnail.
+/// window is counted in `overflow`. Elevated or protected windows and
+/// minimized windows with no readable rectangle keep their card but use the
+/// icon fallback; all other sources are offered to DWM, which decides any
+/// fallback on registration failure.
 pub(crate) fn select_windows(raw: &[RawPreviewWindow], app: &AppId) -> WindowQuery {
     let mut windows = Vec::new();
     let mut overflow = 0usize;
@@ -94,10 +92,7 @@ pub(crate) fn select_windows(raw: &[RawPreviewWindow], app: &AppId) -> WindowQue
             app: candidate.group.clone(),
             title: sanitize_title(&candidate.title),
             minimized: candidate.minimized,
-            fallback: if candidate.elevated_or_protected
-                || candidate.minimized
-                || candidate.icon_only
-            {
+            fallback: if candidate.elevated_or_protected || candidate.icon_only {
                 PreviewFallback::Icon
             } else {
                 PreviewFallback::Thumbnail
@@ -184,51 +179,53 @@ mod tests {
     }
 
     #[test]
-    fn classify_source_marks_minimized_no_redirection_and_tiny_rects_icon_only() {
+    fn classify_source_keeps_minimized_and_small_rects_as_thumbnails() {
         assert_eq!(
-            classify_source(true, true, false, 640, 480),
-            SourceKind::IconOnly,
-            "minimized windows use the icon fallback"
+            classify_source(true, true, 640, 480),
+            SourceKind::Thumbnail,
+            "a minimized window is still a thumbnail candidate"
         );
         assert_eq!(
-            classify_source(true, false, true, 640, 480),
-            SourceKind::IconOnly,
-            "no-redirection composition surfaces use the icon fallback"
+            classify_source(true, true, 160, 28),
+            SourceKind::Thumbnail,
+            "a minimized off-screen rect with positive size stays a candidate"
         );
         assert_eq!(
-            classify_source(true, false, false, 63, 480),
-            SourceKind::IconOnly,
-            "a narrow source uses the icon fallback"
+            classify_source(true, false, 63, 480),
+            SourceKind::Thumbnail,
+            "a narrow source attempts DWM before any icon fallback"
         );
         assert_eq!(
-            classify_source(true, false, false, 480, 63),
-            SourceKind::IconOnly,
-            "a short source uses the icon fallback"
+            classify_source(true, false, 480, 63),
+            SourceKind::Thumbnail,
+            "a short source attempts DWM before any icon fallback"
         );
+        assert_eq!(classify_source(true, false, 64, 64), SourceKind::Thumbnail);
         assert_eq!(
-            classify_source(true, false, false, 0, 0),
-            SourceKind::IconOnly,
-            "a zero source uses the icon fallback instead of a blank thumbnail"
-        );
-        assert_eq!(
-            classify_source(true, false, false, 64, 64),
-            SourceKind::Thumbnail
-        );
-        assert_eq!(
-            classify_source(true, false, false, 640, 480),
+            classify_source(true, false, 640, 480),
             SourceKind::Thumbnail,
             "a normal visible window stays a live thumbnail"
         );
-        assert_eq!(classify_source(false, false, false, 0, 0), SourceKind::Skip);
         assert_eq!(
-            classify_source(false, true, false, 0, 0),
+            classify_source(true, true, 0, 0),
             SourceKind::IconOnly,
-            "a minimized window with no readable rect keeps its card"
+            "a minimized window with an invalid rect keeps its card as a last resort"
         );
+        assert_eq!(
+            classify_source(false, true, 0, 0),
+            SourceKind::IconOnly,
+            "a minimized window with a missing rect keeps its card as a last resort"
+        );
+        assert_eq!(
+            classify_source(true, false, 0, 0),
+            SourceKind::Skip,
+            "a non-minimized invalid rect is dropped as before"
+        );
+        assert_eq!(classify_source(false, false, 0, 0), SourceKind::Skip);
     }
 
     #[test]
-    fn minimized_offscreen_rect_keeps_its_icon_card_and_normal_keeps_thumbnail() {
+    fn minimized_and_normal_sources_select_thumbnail_and_icon_only_last_resort() {
         let raw = [
             RawPreviewWindow {
                 hwnd: 1,
@@ -236,18 +233,34 @@ mod tests {
                 title: String::from("Minimized off-screen"),
                 minimized: true,
                 elevated_or_protected: false,
-                icon_only: true,
+                icon_only: false,
             },
             RawPreviewWindow {
                 hwnd: 2,
                 group: app(),
-                title: String::from("No redirection"),
+                title: String::from("Composition surface"),
                 minimized: false,
+                elevated_or_protected: false,
+                icon_only: false,
+            },
+            RawPreviewWindow {
+                hwnd: 3,
+                group: app(),
+                title: String::from("Invalid rect last resort"),
+                minimized: true,
                 elevated_or_protected: false,
                 icon_only: true,
             },
             RawPreviewWindow {
-                hwnd: 3,
+                hwnd: 4,
+                group: app(),
+                title: String::from("Elevated"),
+                minimized: false,
+                elevated_or_protected: true,
+                icon_only: false,
+            },
+            RawPreviewWindow {
+                hwnd: 5,
                 group: app(),
                 title: String::from("Normal"),
                 minimized: false,
@@ -256,22 +269,11 @@ mod tests {
             },
         ];
         let query = select_windows(&raw, &app());
-        assert_eq!(query.windows.len(), 3, "the off-screen card is not dropped");
-        assert_eq!(query.windows[0].fallback, PreviewFallback::Icon);
-        assert_eq!(query.windows[1].fallback, PreviewFallback::Icon);
-        assert_eq!(query.windows[2].fallback, PreviewFallback::Thumbnail);
-        let minimized = [RawPreviewWindow {
-            hwnd: 4,
-            group: app(),
-            title: String::from("Minimized"),
-            minimized: true,
-            elevated_or_protected: false,
-            icon_only: false,
-        }];
-        assert_eq!(
-            select_windows(&minimized, &app()).windows[0].fallback,
-            PreviewFallback::Icon,
-            "minimized alone marks the fallback even without the derived flag"
-        );
+        assert_eq!(query.windows.len(), 5, "all matching cards are kept");
+        assert_eq!(query.windows[0].fallback, PreviewFallback::Thumbnail);
+        assert_eq!(query.windows[1].fallback, PreviewFallback::Thumbnail);
+        assert_eq!(query.windows[2].fallback, PreviewFallback::Icon);
+        assert_eq!(query.windows[3].fallback, PreviewFallback::Icon);
+        assert_eq!(query.windows[4].fallback, PreviewFallback::Thumbnail);
     }
 }

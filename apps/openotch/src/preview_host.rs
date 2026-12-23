@@ -321,7 +321,7 @@ pub(crate) fn preview_overlay_view(
         let hole_y = hole.top_dip - card.top_dip;
         let hole_width = (hole.right_dip - hole.left_dip).max(0.0);
         let hole_height = (hole.bottom_dip - hole.top_dip).max(0.0);
-        let fallback_active = window.fallback == PreviewFallback::Icon || window.minimized;
+        let fallback_active = window.fallback == PreviewFallback::Icon;
         let mut card_el = el()
             .absolute(card.left_dip, card.top_dip)
             .w(width)
@@ -815,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn overlay_fallback_paints_surface_and_centers_icon_for_icon_and_minimized() {
+    fn overlay_fallback_only_paints_surface_and_icon_for_icon_fallback() {
         use openotch_platform::taskbar::IconImage;
         use openotch_ui::rune::{Env, Runtime};
 
@@ -825,9 +825,9 @@ mod tests {
         book.lock()
             .expect("icon book lock")
             .set_roster([(app.clone(), icon)]);
-        for (minimized, fallback) in [
-            (false, PreviewFallback::Icon),
-            (true, PreviewFallback::Thumbnail),
+        for (minimized, fallback, expect_fallback) in [
+            (false, PreviewFallback::Icon, true),
+            (true, PreviewFallback::Thumbnail, false),
         ] {
             let mut window = PreviewWindow::fixture(app.clone(), 21, "MausBot");
             window.minimized = minimized;
@@ -848,38 +848,49 @@ mod tests {
             let elements = rt.elements();
             let icon_node = elements
                 .iter()
-                .find(|element| element.key.as_deref() == Some("preview-fallback-0"))
-                .expect("fallback icon node");
+                .find(|element| element.key.as_deref() == Some("preview-fallback-0"));
             let bg_node = elements
                 .iter()
-                .find(|element| element.key.as_deref() == Some("preview-fallback-bg-0"))
-                .expect("fallback surface node");
-            let hole_w = hole.right_dip - hole.left_dip;
-            let hole_h = hole.bottom_dip - hole.top_dip;
-            assert!(
-                (bg_node.rect[0] - hole.left_dip).abs() < 0.5
-                    && (bg_node.rect[1] - hole.top_dip).abs() < 0.5
-                    && (bg_node.rect[2] - hole_w).abs() < 0.5
-                    && (bg_node.rect[3] - hole_h).abs() < 0.5,
-                "the fallback surface fills the hole: {:?} vs {:?}",
-                bg_node.rect,
-                hole
-            );
-            let theme = presentation.tokens;
-            let fill = bar_preview::preview_fill(&theme.bar(), &theme.panel().preview);
-            assert_eq!(
-                bg_node.fill, fill,
-                "the fallback surface uses the card surface token"
-            );
-            let icon_x = icon_node.rect[0] + icon_node.rect[2] * 0.5;
-            let icon_y = icon_node.rect[1] + icon_node.rect[3] * 0.5;
-            assert!(
-                (icon_x - (hole.left_dip + hole_w * 0.5)).abs() < 0.5
-                    && (icon_y - (hole.top_dip + hole_h * 0.5)).abs() < 0.5,
-                "the fallback icon is centered in the hole: {:?} vs {:?}",
-                icon_node.rect,
-                hole
-            );
+                .find(|element| element.key.as_deref() == Some("preview-fallback-bg-0"));
+            if expect_fallback {
+                let icon_node = icon_node.expect("fallback icon node");
+                let bg_node = bg_node.expect("fallback surface node");
+                let hole_w = hole.right_dip - hole.left_dip;
+                let hole_h = hole.bottom_dip - hole.top_dip;
+                assert!(
+                    (bg_node.rect[0] - hole.left_dip).abs() < 0.5
+                        && (bg_node.rect[1] - hole.top_dip).abs() < 0.5
+                        && (bg_node.rect[2] - hole_w).abs() < 0.5
+                        && (bg_node.rect[3] - hole_h).abs() < 0.5,
+                    "the fallback surface fills the hole: {:?} vs {:?}",
+                    bg_node.rect,
+                    hole
+                );
+                let theme = presentation.tokens;
+                let fill = bar_preview::preview_fill(&theme.bar(), &theme.panel().preview);
+                assert_eq!(
+                    bg_node.fill, fill,
+                    "the fallback surface uses the card surface token"
+                );
+                let icon_x = icon_node.rect[0] + icon_node.rect[2] * 0.5;
+                let icon_y = icon_node.rect[1] + icon_node.rect[3] * 0.5;
+                assert!(
+                    (icon_x - (hole.left_dip + hole_w * 0.5)).abs() < 0.5
+                        && (icon_y - (hole.top_dip + hole_h * 0.5)).abs() < 0.5,
+                    "the fallback icon is centered in the hole: {:?} vs {:?}",
+                    icon_node.rect,
+                    hole
+                );
+            } else {
+                assert!(
+                    icon_node.is_none(),
+                    "a live minimized thumbnail must not paint the fallback icon"
+                );
+                assert!(
+                    bg_node.is_none(),
+                    "a live thumbnail hole must stay transparent"
+                );
+            }
             assert!(
                 elements
                     .iter()
