@@ -52,7 +52,8 @@ pub(super) enum LeaseEvent {
 ///
 /// It records only foreign-process foreground windows as return targets and
 /// binds an overlay handle only after Rune reports focus or an armed lease
-/// sees an own-process foreground window while its bind is still pending.
+/// for that same owner sees an own-process foreground window while its bind
+/// is still pending.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct FocusLease {
     owner: Option<OverlayFocusId>,
@@ -78,11 +79,15 @@ impl FocusLease {
     /// Arm the lease for `owner`, capturing the current foreign foreground.
     ///
     /// An own-process foreground window is never captured as the return target.
-    /// When the foreground is already our process, the pending bind accepts it
-    /// as the activating overlay so click-open works in either callback order.
+    /// Arming a new or different owner leaves the overlay unbound: an
+    /// own-process foreground window at that point belongs to another overlay
+    /// (for example the bar whose search icon opened HyperSearch), so adopting
+    /// it would make the activating overlay's own focus look like focus loss.
+    /// Re-arming the already-owned overlay still accepts its own foreground
+    /// window as the pending bind, so click-open works in either callback order.
     pub(super) fn arm(&mut self, owner: OverlayFocusId, foreground: Foreground) {
-        let same_owner = self.owner == Some(owner) && self.armed;
-        if !same_owner {
+        let same_owner = self.owner == Some(owner);
+        if !(same_owner && self.armed) {
             self.overlay = None;
         }
         self.owner = Some(owner);
@@ -94,7 +99,7 @@ impl FocusLease {
             }
             Foreground::Own(window) => {
                 self.return_target = self.last_foreign;
-                if self.overlay.is_none() {
+                if same_owner && self.overlay.is_none() {
                     self.overlay = Some(window);
                 }
             }
@@ -266,8 +271,16 @@ mod tests {
         assert_eq!(lease.foreground_changed(Foreground::Foreign(42)), None);
         lease.arm(OWNER, Foreground::Own(7));
         assert_eq!(lease.return_target(), Some(42));
-        assert_eq!(lease.overlay, Some(7));
+        assert_eq!(
+            lease.overlay, None,
+            "a new owner never adopts the own-process window that was already foreground"
+        );
         assert_eq!(lease.foreground_changed(Foreground::Own(7)), None);
+        assert_eq!(
+            lease.overlay,
+            Some(7),
+            "the pending bind accepts it once observed"
+        );
     }
 
     #[test]
@@ -283,6 +296,77 @@ mod tests {
             lease.foreground_changed(Foreground::Own(8)),
             Some(LeaseEvent::FocusLost(OWNER))
         );
+    }
+
+    #[test]
+    fn arming_a_new_owner_ignores_the_foreground_bar_window_and_binds_its_own() {
+        const BAR: OverlayFocusId = OverlayFocusId(3);
+        const SEARCH: OverlayFocusId = OverlayFocusId(4);
+
+        let mut lease = FocusLease::default();
+        lease.observe_foreign(42);
+        lease.arm(BAR, Foreground::Foreign(42));
+        assert_eq!(lease.foreground_changed(Foreground::Own(7)), None);
+        assert_eq!(lease.overlay, Some(7), "the bar binds its own window");
+
+        // Clicking the bar search icon leaves bar hwnd 7 foreground while the
+        // HyperSearch owner arms. The bar window must not be adopted for search.
+        lease.arm(SEARCH, Foreground::Own(7));
+        assert_eq!(lease.owner, Some(SEARCH));
+        assert_eq!(
+            lease.overlay, None,
+            "the bar window is not adopted by the new owner"
+        );
+        assert_eq!(lease.return_target(), Some(42));
+
+        // RequestKeys focuses HyperSearch hwnd 8: it binds instead of counting
+        // as focus loss for a different own-process window.
+        assert_eq!(lease.foreground_changed(Foreground::Own(8)), None);
+        assert_eq!(lease.overlay, Some(8));
+        assert_eq!(lease.foreground_changed(Foreground::Own(8)), None);
+
+        // Another own-process window (the bar) taking foreground is real loss.
+        assert_eq!(
+            lease.foreground_changed(Foreground::Own(7)),
+            Some(LeaseEvent::FocusLost(SEARCH))
+        );
+        assert_eq!(lease.owner, None);
+        assert_eq!(lease.overlay, None);
+    }
+
+    #[test]
+    fn overlay_focused_binds_a_new_owner_after_the_bar_foreground_arm() {
+        const BAR: OverlayFocusId = OverlayFocusId(3);
+        const SEARCH: OverlayFocusId = OverlayFocusId(4);
+
+        let mut lease = FocusLease::default();
+        lease.observe_foreign(42);
+        lease.arm(BAR, Foreground::Foreign(42));
+        assert_eq!(lease.foreground_changed(Foreground::Own(7)), None);
+        lease.arm(SEARCH, Foreground::Own(7));
+        assert_eq!(lease.overlay, None);
+
+        assert_eq!(lease.overlay_focused(SEARCH, Foreground::Own(8)), None);
+        assert_eq!(lease.overlay, Some(8));
+        assert_eq!(
+            lease.foreground_changed(Foreground::Own(7)),
+            Some(LeaseEvent::FocusLost(SEARCH))
+        );
+    }
+
+    #[test]
+    fn rearming_the_same_owner_still_adopts_its_own_foreground_when_unbound() {
+        let mut lease = FocusLease::default();
+        lease.observe_foreign(42);
+        lease.arm(OWNER, Foreground::Foreign(42));
+        assert_eq!(lease.overlay, None, "bind waits for the overlay");
+        lease.arm(OWNER, Foreground::Own(7));
+        assert_eq!(
+            lease.overlay,
+            Some(7),
+            "same-owner re-arm adopts its own window"
+        );
+        assert_eq!(lease.return_target(), Some(42));
     }
 
     #[test]

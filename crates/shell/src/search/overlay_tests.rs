@@ -289,6 +289,69 @@ fn reopen_clears_previous_query_selection_and_ignores_the_old_timer() {
 }
 
 #[test]
+fn open_from_bar_while_closing_reopens_with_fresh_counters() {
+    let open = opened_focused();
+    let (closing, effects) = step(open, HyperSearchEvent::Escape);
+    assert!(matches!(closing, HyperSearchState::Closing { .. }));
+    assert_eq!(effects, vec![HyperSearchEffects::ReleaseFocus]);
+
+    let (reopened, effects) = step(
+        closing,
+        HyperSearchEvent::OpenFromBar {
+            seed: String::from("note"),
+            file_limit: 5,
+        },
+    );
+    match &reopened {
+        HyperSearchState::Opening {
+            focus,
+            origin,
+            session,
+            search,
+        } => {
+            assert_eq!(*focus, HyperSearchFocus::Requested);
+            assert_eq!(*origin, HyperSearchOrigin::Bar);
+            assert_eq!(
+                *session, 2,
+                "the reopened session advances past the closing one"
+            );
+            assert_eq!(search.query, "note");
+            assert_eq!(search.file_limit, 5);
+            assert_eq!(search.phase, SearchPhase::Loading);
+            assert_eq!(search.request_id, QueryId(2));
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    assert!(effects.contains(&HyperSearchEffects::Show {
+        session: 2,
+        keyboard: false,
+    }));
+    assert!(effects.contains(&HyperSearchEffects::ArmFocus));
+    assert!(effects.contains(&HyperSearchEffects::RequestKeys));
+    assert!(effects.contains(&HyperSearchEffects::StartGraceTimer { session: 2 }));
+    let query = effects
+        .iter()
+        .find_map(|effect| match effect {
+            HyperSearchEffects::Search(SearchUiEffects::SendQuery(query)) => Some(query),
+            _ => None,
+        })
+        .expect("reopening from Closing sends the seed query");
+    assert_eq!(query.text, "note");
+    assert_eq!(query.request, QueryId(2));
+    assert_eq!(query.file_limit, 5);
+
+    let (still_opening, effects) = step(
+        reopened.clone(),
+        HyperSearchEvent::Released { restored: true },
+    );
+    assert_eq!(
+        still_opening, reopened,
+        "a stale Closing acknowledgement never hides the reopened overlay"
+    );
+    assert!(effects.is_empty());
+}
+
+#[test]
 fn action_completion_hands_off_focus_and_hides_without_restore() {
     let ui = global_fixture("aurora");
     let open = HyperSearchState::open_fixture(ui, SearchPane::Results);
@@ -648,6 +711,105 @@ fn escape_without_a_focus_broker_finishes_closing_instead_of_hanging() {
         Ok(HyperSearchHostSignal::Hide {
             owner: OverlayFocusId(42)
         })
+    );
+}
+
+#[test]
+fn open_from_bar_while_closing_reopens_the_surface_and_ignores_the_stale_release_ack() {
+    let (focus_tx, focus_rx) = mpsc::channel::<FocusCommand>();
+    let (host_tx, host_rx) = mpsc::channel();
+    let (search_tx, search_rx) = mpsc::channel::<SearchCommand>();
+    let surface = surface_with(
+        opened_focused(),
+        HyperSearchChannels {
+            focus_tx: Some(focus_tx),
+            host_tx: Some(host_tx),
+            search_tx: Some(search_tx),
+            ..HyperSearchChannels::default()
+        },
+    );
+    let mut rt = runtime(surface);
+    rt.update(|surface, tx| {
+        let _ = surface.apply_event(HyperSearchEvent::Escape, tx);
+    });
+    assert!(matches!(rt.state.machine, HyperSearchState::Closing { .. }));
+    assert_eq!(
+        focus_rx.try_recv(),
+        Ok(FocusCommand::Release {
+            owner: OverlayFocusId(42)
+        })
+    );
+    assert!(
+        host_rx.try_recv().is_err(),
+        "closing waits for the release acknowledgement"
+    );
+
+    rt.update(|surface, tx| {
+        assert!(surface.apply_event(
+            HyperSearchEvent::OpenFromBar {
+                seed: String::from("note"),
+                file_limit: 5,
+            },
+            tx
+        ));
+    });
+    rt.frame(0.0);
+    match &rt.state.machine {
+        HyperSearchState::Opening {
+            origin,
+            session,
+            search,
+            ..
+        } => {
+            assert_eq!(*origin, HyperSearchOrigin::Bar);
+            assert_eq!(*session, 2, "the reopened session moves past Closing");
+            assert_eq!(search.query, "note");
+            assert_eq!(search.file_limit, 5);
+            assert_eq!(search.request_id, QueryId(2));
+        }
+        other => panic!("expected Opening, got {other:?}"),
+    }
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::Show {
+            owner: OverlayFocusId(42),
+            keyboard: false,
+        })
+    );
+    assert_eq!(
+        host_rx.try_recv(),
+        Ok(HyperSearchHostSignal::RequestKeys {
+            owner: OverlayFocusId(42),
+        })
+    );
+    assert!(host_rx.try_recv().is_err());
+    assert_eq!(
+        focus_rx.try_recv(),
+        Ok(FocusCommand::Arm {
+            owner: OverlayFocusId(42)
+        })
+    );
+    match search_rx.try_recv() {
+        Ok(SearchCommand::Query(query)) => {
+            assert_eq!(query.request, QueryId(2));
+            assert_eq!(query.text, "note");
+            assert_eq!(query.file_limit, 5);
+        }
+        other => panic!("expected Query, got {other:?}"),
+    }
+    assert_eq!(rt.state.input.text, "note");
+
+    rt.update(|surface, tx| {
+        let _ = surface.apply_event(HyperSearchEvent::Released { restored: false }, tx);
+    });
+    rt.frame(0.0);
+    assert!(
+        matches!(rt.state.machine, HyperSearchState::Opening { .. }),
+        "the stale Closing acknowledgement leaves the reopened overlay Opening"
+    );
+    assert!(
+        host_rx.try_recv().is_err(),
+        "no Hide is emitted for a stale release"
     );
 }
 

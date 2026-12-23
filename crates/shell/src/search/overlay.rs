@@ -217,6 +217,8 @@ pub enum HyperSearchEvent {
         file_limit: u8,
     },
     /// The bar search entry asked to open with `seed` text on its display.
+    ///
+    /// Reopens while `Closing`, so a rapid close-then-click is not dropped.
     OpenFromBar {
         /// Text typed in the bar field before opening (usually empty).
         seed: String,
@@ -494,6 +496,16 @@ pub fn step(
                 search,
                 ..
             } => reopen_state(session, origin, search.request_id, seed, file_limit),
+            HyperSearchState::Closing {
+                next_session,
+                last_request,
+            } => open_state(
+                next_session,
+                last_request,
+                HyperSearchOrigin::Bar,
+                seed,
+                file_limit,
+            ),
             other => (other, Vec::new()),
         },
         HyperSearchEvent::FocusGained => match state {

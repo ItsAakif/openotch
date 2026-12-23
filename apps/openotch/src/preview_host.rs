@@ -321,6 +321,7 @@ pub(crate) fn preview_overlay_view(
         let hole_y = hole.top_dip - card.top_dip;
         let hole_width = (hole.right_dip - hole.left_dip).max(0.0);
         let hole_height = (hole.bottom_dip - hole.top_dip).max(0.0);
+        let fallback_active = window.fallback == PreviewFallback::Icon || window.minimized;
         let mut card_el = el()
             .absolute(card.left_dip, card.top_dip)
             .w(width)
@@ -389,19 +390,34 @@ pub(crate) fn preview_overlay_view(
                             .rotate(std::f32::consts::FRAC_PI_4),
                     ),
             );
-        if window.fallback == PreviewFallback::Icon {
+        if fallback_active {
+            // Icon fallback cards paint the hole with the card surface so the
+            // native thumbHost behind can never leave a transparent dark hole.
+            card_el = card_el.child(
+                el().absolute(hole_x, hole_y)
+                    .w(hole_width)
+                    .h(hole_height)
+                    .fill(fill)
+                    .corners([0.0, 0.0, radius, radius])
+                    .key(format!("preview-fallback-bg-{index}")),
+            );
             let fallback = tokens::PREVIEW_FALLBACK_ICON * scale;
             let x = hole_x + (hole_width - fallback).max(0.0) * 0.5;
             let y = hole_y + (hole_height - fallback).max(0.0) * 0.5;
-            card_el = card_el.child(el().absolute(x, y).w(fallback).h(fallback).center().child(
-                app_icon_el(
-                    state,
-                    presentation,
-                    &presentation.app,
-                    fallback,
-                    bar.text_secondary,
-                ),
-            ));
+            card_el = card_el.child(
+                el().absolute(x, y)
+                    .w(fallback)
+                    .h(fallback)
+                    .center()
+                    .key(format!("preview-fallback-{index}"))
+                    .child(app_icon_el(
+                        state,
+                        presentation,
+                        &presentation.app,
+                        fallback,
+                        bar.text_secondary,
+                    )),
+            );
         }
         body = body.child(card_el);
     }
@@ -770,6 +786,127 @@ mod tests {
                 height: 200.0,
             })
         );
+    }
+
+    fn presentation_with(window: PreviewWindow, overflow: usize) -> PreviewPresentation {
+        let app = window.app.clone();
+        let state = BarState {
+            visibility: State::Shown,
+            bar_width: 960.0,
+            bar_height: 540.0,
+            preview_hover: Some(PreviewHoverTarget {
+                app: app.clone(),
+                rect: Rect::new(300.0, 320.0, 40.0, 40.0),
+            }),
+            preview_state: PreviewState::Shown {
+                app,
+                windows: PreviewWindows::Ready {
+                    windows: vec![window],
+                    overflow,
+                },
+                pointer: PreviewPointer::Icon,
+                hover_target: None,
+                scale_percent: 100,
+            },
+            preview_settings: PreviewSettings::default(),
+            ..BarState::default()
+        };
+        presentation_for(&state).expect("fixture presentation resolves")
+    }
+
+    #[test]
+    fn overlay_fallback_paints_surface_and_centers_icon_for_icon_and_minimized() {
+        use openotch_platform::taskbar::IconImage;
+        use openotch_ui::rune::{Env, Runtime};
+
+        let app = AppId::new("fixture-app");
+        let book = SharedAppIconBook::default();
+        let icon = IconImage::new(1, 1, vec![255, 128, 0, 255]).expect("valid 1x1 fixture icon");
+        book.lock()
+            .expect("icon book lock")
+            .set_roster([(app.clone(), icon)]);
+        for (minimized, fallback) in [
+            (false, PreviewFallback::Icon),
+            (true, PreviewFallback::Thumbnail),
+        ] {
+            let mut window = PreviewWindow::fixture(app.clone(), 21, "MausBot");
+            window.minimized = minimized;
+            window.fallback = fallback;
+            let presentation = presentation_with(window, 2);
+            let hole = presentation.layout.cards[0].hole;
+            let size = (
+                presentation.layout.size.width_dip,
+                presentation.layout.size.height_dip,
+            );
+            let state = PreviewOverlayState::headless(presentation.clone(), Arc::clone(&book));
+            assert!(
+                state.icons.contains(&presentation.app),
+                "the overlay uploads the presentation app icon"
+            );
+            let mut rt = Runtime::new(state, preview_overlay_view, size, Env::new(true, 1.0));
+            rt.frame(0.0);
+            let elements = rt.elements();
+            let icon_node = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some("preview-fallback-0"))
+                .expect("fallback icon node");
+            let bg_node = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some("preview-fallback-bg-0"))
+                .expect("fallback surface node");
+            let hole_w = hole.right_dip - hole.left_dip;
+            let hole_h = hole.bottom_dip - hole.top_dip;
+            assert!(
+                (bg_node.rect[0] - hole.left_dip).abs() < 0.5
+                    && (bg_node.rect[1] - hole.top_dip).abs() < 0.5
+                    && (bg_node.rect[2] - hole_w).abs() < 0.5
+                    && (bg_node.rect[3] - hole_h).abs() < 0.5,
+                "the fallback surface fills the hole: {:?} vs {:?}",
+                bg_node.rect,
+                hole
+            );
+            let theme = presentation.tokens;
+            let fill = bar_preview::preview_fill(&theme.bar(), &theme.panel().preview);
+            assert_eq!(
+                bg_node.fill, fill,
+                "the fallback surface uses the card surface token"
+            );
+            let icon_x = icon_node.rect[0] + icon_node.rect[2] * 0.5;
+            let icon_y = icon_node.rect[1] + icon_node.rect[3] * 0.5;
+            assert!(
+                (icon_x - (hole.left_dip + hole_w * 0.5)).abs() < 0.5
+                    && (icon_y - (hole.top_dip + hole_h * 0.5)).abs() < 0.5,
+                "the fallback icon is centered in the hole: {:?} vs {:?}",
+                icon_node.rect,
+                hole
+            );
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.key.as_deref() == Some("preview-card-0"))
+            );
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.key.as_deref() == Some("preview-close-0"))
+            );
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.key.as_deref() == Some("preview-overlay-overflow"))
+            );
+            let expected_title = if minimized {
+                "MausBot (minimized)"
+            } else {
+                "MausBot"
+            };
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.text.as_deref() == Some(expected_title)),
+                "title kept for minimized={minimized} fallback={fallback:?}"
+            );
+        }
     }
 
     #[test]

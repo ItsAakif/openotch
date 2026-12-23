@@ -15,7 +15,7 @@ use openotch_ui::{components, icons_nothing, tokens};
 use crate::taskbar::BarState;
 use crate::taskbar::flyout::FlyoutKind;
 use crate::taskbar::geometry::Rect;
-use crate::taskbar::panels::open_panel;
+use crate::taskbar::panels::{open_panel, toggle_tray_overflow};
 
 use super::super::{apply_clock_align, show_desktop_sliver};
 use super::{Anchors, nothing_date, panel_anchor};
@@ -89,7 +89,7 @@ pub(super) fn tray_row(state: &BarState, bar: &BarTokens, layout: &Anchors) -> E
             ),
             None,
             move |s: &mut BarState, _tx: &mut Tx| {
-                open_panel(s, FlyoutKind::TrayOverflow, chevron_anchor);
+                toggle_tray_overflow(s, chevron_anchor);
             },
         ))
         .child(tray_slot(

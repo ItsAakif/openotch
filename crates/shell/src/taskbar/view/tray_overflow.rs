@@ -9,7 +9,7 @@ use openotch_ui::theme::{BarTokens, Theme};
 use openotch_ui::tokens;
 
 use super::super::BarState;
-use super::super::flyout::{FlyoutKind, FlyoutState};
+use super::super::flyout::FlyoutState;
 use super::super::geometry::Rect;
 use super::{dock, frame};
 
@@ -44,7 +44,7 @@ pub(super) fn tray_chevron_target(
     }
     target
         .on_press(move |s: &mut BarState| {
-            super::super::panels::open_panel(s, FlyoutKind::TrayOverflow, anchor);
+            super::super::panels::toggle_tray_overflow(s, anchor);
         })
         .child(super::tray_chevron_icon(
             glyph,

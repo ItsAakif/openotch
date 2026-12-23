@@ -32,10 +32,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindow, GetWindowDisplayAffinity, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
     IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow,
-    WDA_NONE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WDA_NONE, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
 };
 
-use super::model::RawPreviewWindow;
+use super::model::{RawPreviewWindow, SourceKind, classify_source};
 use super::{MIN_THUMBNAIL_SIDE_PX, PreviewCardSpec, PreviewRect, PreviewWindowId};
 use crate::taskbar::enumerate::{
     SHELL_CLASSES, class_name, process_image_path, resolve_identity, window_aumid,
@@ -76,6 +76,10 @@ pub(super) unsafe extern "system" fn collect_candidate(window: HWND, lparam: LPA
 }
 
 /// Apply the taskbar-eligible filter and resolve one window's identity.
+///
+/// Minimized, no-redirection and small/zero source windows are kept as
+/// icon-only cards before the rect junk filter, so they never register a DWM
+/// thumbnail that would paint an empty hole.
 fn inspect_candidate(window: HWND) -> Option<Candidate> {
     let mut pid = 0u32;
     // SAFETY: `window` is a handle supplied by `EnumWindows` and `pid` is writable.
@@ -118,12 +122,25 @@ fn inspect_candidate(window: HWND) -> Option<Candidate> {
     {
         return None;
     }
+    // SAFETY: read-only minimized query on a live enumerated window.
+    let minimized = unsafe { IsIconic(window) } != 0;
+    let no_redirection = style & WS_EX_NOREDIRECTIONBITMAP != 0;
     let mut rect = RECT::default();
     // SAFETY: `rect` is writable on a live enumerated window.
     let have_rect = unsafe { GetWindowRect(window, &mut rect) } != 0;
-    if !have_rect || rect.right <= rect.left || rect.bottom <= rect.top {
+    let source_width = i64::from(rect.right) - i64::from(rect.left);
+    let source_height = i64::from(rect.bottom) - i64::from(rect.top);
+    let source = classify_source(
+        have_rect,
+        minimized,
+        no_redirection,
+        source_width,
+        source_height,
+    );
+    if source == SourceKind::Skip {
         return None;
     }
+    let icon_only = source == SourceKind::IconOnly;
     // SAFETY: read-only title length query on a live enumerated window.
     let length = unsafe { GetWindowTextLengthW(window) };
     if length <= 0 {
@@ -147,8 +164,6 @@ fn inspect_candidate(window: HWND) -> Option<Candidate> {
     let path = process_image_path(pid);
     let (group, _name, _icon) = resolve_identity(aumid.as_deref(), path.as_deref(), pid);
     let elevated_or_protected = is_elevated_or_protected(pid);
-    // SAFETY: read-only minimized query on a live enumerated window.
-    let minimized = unsafe { IsIconic(window) } != 0;
     let raw = window as isize as i64;
     Some(Candidate {
         raw,
@@ -159,6 +174,7 @@ fn inspect_candidate(window: HWND) -> Option<Candidate> {
             title,
             minimized,
             elevated_or_protected,
+            icon_only,
         },
     })
 }

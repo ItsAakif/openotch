@@ -323,3 +323,167 @@ fn normalize_query(mut query: WindowQuery) -> WindowQuery {
     }
     query
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        PreviewCard, PreviewFallback, PreviewPoint, PreviewRect, PreviewSize, PreviewSkin,
+    };
+    use super::*;
+
+    /// Fake backend whose Show simulates one DWM registration failure.
+    struct RegisterFailureBackend {
+        windows: Vec<PreviewWindow>,
+        shown: Option<WindowQuery>,
+        registered: Vec<PreviewWindowId>,
+    }
+
+    impl PreviewBackend for RegisterFailureBackend {
+        fn query_windows(&mut self, _app: &AppId) -> Result<WindowQuery, String> {
+            Ok(WindowQuery {
+                windows: self.windows.clone(),
+                overflow: 0,
+            })
+        }
+
+        fn show(&mut self, _spec: &PreviewCardSpec) -> Result<WindowQuery, String> {
+            let mut windows = self.windows.clone();
+            for window in &mut windows {
+                if window.id == PreviewWindowId::from_raw(2)
+                    && window.fallback == PreviewFallback::Thumbnail
+                {
+                    // The normal window's source is too small or DWM refused it.
+                    window.fallback = PreviewFallback::Icon;
+                } else if window.fallback == PreviewFallback::Thumbnail {
+                    self.registered.push(window.id);
+                }
+            }
+            let query = WindowQuery {
+                windows,
+                overflow: 0,
+            };
+            self.shown = Some(query.clone());
+            Ok(query)
+        }
+
+        fn move_spec(&mut self, _spec: &PreviewCardSpec) -> Result<WindowQuery, String> {
+            self.shown
+                .clone()
+                .ok_or_else(|| String::from("the preview popup is not shown"))
+        }
+
+        fn hide(&mut self) -> Result<(), String> {
+            self.registered.clear();
+            self.shown = None;
+            Ok(())
+        }
+
+        fn close_window(&mut self, _window: PreviewWindowId) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn activate_window(&mut self, _window: PreviewWindowId) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn recompute_dpi(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn poll_signals(&mut self) -> Option<HostSignal> {
+            None
+        }
+
+        fn shutdown(&mut self) {
+            self.registered.clear();
+            self.shown = None;
+        }
+    }
+
+    fn window(raw: i64, title: &str, minimized: bool, fallback: PreviewFallback) -> PreviewWindow {
+        PreviewWindow {
+            id: PreviewWindowId::from_raw(raw),
+            app: AppId::new("fixture-app"),
+            title: String::from(title),
+            minimized,
+            fallback,
+        }
+    }
+
+    fn card(window: PreviewWindowId, index: usize) -> PreviewCard {
+        let top = index as f32 * 160.0;
+        PreviewCard {
+            window,
+            card: PreviewRect {
+                left_dip: 0.0,
+                top_dip: top,
+                right_dip: 196.0,
+                bottom_dip: top + 152.0,
+            },
+            hole: PreviewRect {
+                left_dip: 0.0,
+                top_dip: top + 28.0,
+                right_dip: 196.0,
+                bottom_dip: top + 152.0,
+            },
+        }
+    }
+
+    #[test]
+    fn register_failure_and_icon_only_show_present_icon_fallback() {
+        let icon_only = window(1, "Minimized", true, PreviewFallback::Icon);
+        let normal = window(2, "Normal", false, PreviewFallback::Icon);
+        let backend = RegisterFailureBackend {
+            windows: vec![
+                icon_only.clone(),
+                window(2, "Normal", false, PreviewFallback::Thumbnail),
+            ],
+            shown: None,
+            registered: Vec::new(),
+        };
+        let mut controller = HostController::new(backend);
+        let mut events = Vec::new();
+        let keep = controller.command(
+            PreviewCommand::QueryWindows {
+                app: AppId::new("fixture-app"),
+            },
+            &mut |event| events.push(event),
+        );
+        assert!(keep);
+        events.clear();
+        let spec = PreviewCardSpec {
+            origin: PreviewPoint {
+                x_dip: 0.0,
+                y_dip: 0.0,
+            },
+            size: PreviewSize {
+                width_dip: 200.0,
+                height_dip: 320.0,
+            },
+            cards: vec![card(icon_only.id, 0), card(normal.id, 1)],
+            scale_percent: 100,
+            skin: PreviewSkin::Ios,
+        };
+        let keep = controller.command(PreviewCommand::Show(spec), &mut |event| events.push(event));
+        assert!(keep);
+        let presented = vec![icon_only, normal];
+        assert_eq!(
+            events,
+            vec![PreviewEvent::Windows {
+                app: AppId::new("fixture-app"),
+                windows: presented.clone(),
+                overflow: 0,
+            }],
+            "register failure and icon-only rows emit the icon fallback update"
+        );
+        assert_eq!(
+            controller.shown.as_ref().map(|shown| shown.windows.clone()),
+            Some(presented),
+            "the controller remembers the Icon fallback rows it presented"
+        );
+        assert!(
+            controller.backend.registered.is_empty(),
+            "neither the icon-only nor the failed window registers a thumbnail"
+        );
+    }
+}

@@ -12,6 +12,7 @@ use openotch_ui::{components, icons, icons_ios, icons_material, tokens};
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::Rect;
+use super::super::panels::toggle_tray_overflow;
 use super::super::view::{apply_clock_align, compact_date};
 use super::ios;
 use super::open_panel;
@@ -57,7 +58,7 @@ fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect, open: boo
             open,
         ),
     )
-    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
+    .on_press(move |s: &mut BarState| toggle_tray_overflow(s, rect))
 }
 
 /// One live status symbol.

@@ -1324,25 +1324,69 @@ fn live_settings_visibility(state: &mut SettingsWindowState, visible: bool, tx: 
     after_settings_visibility_change(visible);
 }
 
-/// The live shelf OLE drop bridge; installed only by `live_window`.
+/// The live shelf OLE drop bridge; started lazily on the first accepting
+/// transition of the Shelf Files drop zone, never at startup.
 static SHELF_DROP_BRIDGE: OnceLock<Arc<ShelfDropBridge>> = OnceLock::new();
 /// Bounded drop events drained on the notch overlay's UI poll.
 static SHELF_DROP_RX: OnceLock<Mutex<Option<Receiver<ShelfDropEvent>>>> = OnceLock::new();
+/// Waker installed by `live_window` for the lazily started drop worker.
+static SHELF_DROP_WAKER: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// Set when a start attempt failed so an unavailable OLE worker is not retried
+/// on every poll.
+static SHELF_DROP_START_FAILED: AtomicBool = AtomicBool::new(false);
 
-/// Start the OLE drop bridge on the live notch overlay and install its waker.
+/// Install the live drop-bridge waker without starting OLE.
 ///
-/// The worker blocks on its message queue; drop and hover events wake the
-/// overlay once through its UI-thread update queue so no idle frames run.
+/// The OLE worker, its COM apartment and the overlay's `RegisterDragDrop` start
+/// lazily on the first accepting transition (Shelf > Files), so startup and
+/// every other surface never touch OLE. The worker blocks on its message queue
+/// once running; drop and hover events wake the overlay once through its
+/// UI-thread update queue so no idle frames run.
 fn start_shelf_drop_bridge_live(overlay: OverlayHandle<NotchState>) {
     let on_event: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         overlay.update(|_, _| {});
     });
-    match start_shelf_drop_bridge("Openotch", on_event) {
+    let _ = SHELF_DROP_WAKER.set(on_event);
+}
+
+/// Whether `sync_shelf_drop` should attempt to start the OLE drop worker.
+///
+/// Starting is driven only by the Shelf Files drop zone becoming accepting,
+/// once per process: an installed or failed bridge never starts again.
+fn shelf_drop_should_start(accepting: bool, installed: bool, failed: bool) -> bool {
+    accepting && !installed && !failed
+}
+
+/// Start the OLE drop bridge worker on first use, returning the installed handle.
+///
+/// Unit tests never spawn OLE threads; the real worker starts only when the
+/// Shelf Files drop zone becomes accepting.
+fn ensure_shelf_drop_bridge() -> Option<Arc<ShelfDropBridge>> {
+    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+        return Some(Arc::clone(bridge));
+    }
+    if SHELF_DROP_START_FAILED.load(Ordering::Acquire) {
+        return None;
+    }
+    if cfg!(test) {
+        return None;
+    }
+    let waker = SHELF_DROP_WAKER.get()?.clone();
+    match start_shelf_drop_bridge("Openotch", waker) {
         Ok((bridge, receiver)) => {
-            let _ = SHELF_DROP_BRIDGE.set(Arc::new(bridge));
             let _ = SHELF_DROP_RX.set(Mutex::new(Some(receiver)));
+            let bridge = Arc::new(bridge);
+            match SHELF_DROP_BRIDGE.set(Arc::clone(&bridge)) {
+                Ok(()) => Some(bridge),
+                // Another path won the race; dropping ours shuts its worker down.
+                Err(_) => SHELF_DROP_BRIDGE.get().map(Arc::clone),
+            }
         }
-        Err(error) => eprintln!("openotch: shelf drop bridge unavailable: {error}"),
+        Err(error) => {
+            SHELF_DROP_START_FAILED.store(true, Ordering::Release);
+            eprintln!("openotch: shelf drop bridge unavailable: {error}");
+            None
+        }
     }
 }
 
@@ -1389,10 +1433,19 @@ fn apply_shelf_drop_event(state: &mut NotchState, event: ShelfDropEvent) -> bool
 /// Sync the drop bridge with the Shelf drop zone and drain queued drops.
 ///
 /// Runs only from the overlay poll, so an idle notch posts nothing and blocks
-/// on nothing; reading the bounded event channel is non-blocking.
+/// on nothing; reading the bounded event channel is non-blocking. The OLE
+/// worker is started here on the first accepting transition and never before:
+/// while the Shelf Files zone is not accepting no bridge is spawned or woken.
 fn sync_shelf_drop(state: &mut NotchState) -> bool {
     let accepting = shelf_drop_accepting(state);
-    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+    let installed = SHELF_DROP_BRIDGE.get().is_some();
+    let failed = SHELF_DROP_START_FAILED.load(Ordering::Acquire);
+    let bridge = if shelf_drop_should_start(accepting, installed, failed) {
+        ensure_shelf_drop_bridge()
+    } else {
+        SHELF_DROP_BRIDGE.get().map(Arc::clone)
+    };
+    if let Some(bridge) = bridge {
         bridge.set_accepting(accepting);
         if accepting && !bridge.is_registered() {
             bridge.refresh();
@@ -2607,8 +2660,10 @@ mod integration_tests {
     use std::sync::{Arc, Mutex};
 
     use super::{
-        SETTINGS_VISIBILITY_HOOK, after_settings_visibility_change, apply_shelf_drop_event, lock,
-        persist_notch_edits, reservation_height, settings_memory_policy, shelf_drop_accepting,
+        SETTINGS_VISIBILITY_HOOK, SHELF_DROP_BRIDGE, SHELF_DROP_WAKER,
+        after_settings_visibility_change, apply_shelf_drop_event, lock, persist_notch_edits,
+        reservation_height, settings_memory_policy, shelf_drop_accepting, shelf_drop_should_start,
+        sync_shelf_drop,
     };
     use crate::bar_set::BarPrefs;
     use openotch_platform::drop_bridge::ShelfDropEvent;
@@ -2722,6 +2777,48 @@ mod integration_tests {
         state.panel = PanelTab::Shelf;
         state.visibility = Visibility::Collapsed;
         assert!(!shelf_drop_accepting(&state));
+    }
+
+    #[test]
+    fn shelf_drop_bridge_starts_only_when_the_shelf_files_zone_accepts() {
+        assert!(!shelf_drop_should_start(false, false, false));
+        assert!(!shelf_drop_should_start(false, true, false));
+        assert!(!shelf_drop_should_start(true, true, false));
+        assert!(!shelf_drop_should_start(true, false, true));
+        assert!(shelf_drop_should_start(true, false, false));
+
+        // No test path may spawn the OLE worker; sync leaves the bridge static
+        // unset while the notch is collapsed or on another tab or section.
+        let mut state = NotchState::default();
+        for (visibility, panel, section) in [
+            (Visibility::Collapsed, PanelTab::Shelf, ShelfSection::Files),
+            (Visibility::Open, PanelTab::Shelf, ShelfSection::Clipboard),
+            (Visibility::Open, PanelTab::Timer, ShelfSection::Files),
+        ] {
+            state.visibility = visibility;
+            state.panel = panel;
+            state.shelf_section = section;
+            assert!(!shelf_drop_accepting(&state));
+            assert!(!sync_shelf_drop(&mut state));
+            assert!(
+                SHELF_DROP_BRIDGE.get().is_none(),
+                "no drop worker is installed before Shelf>Files accepts"
+            );
+        }
+        assert!(
+            SHELF_DROP_WAKER.get().is_none(),
+            "tests install no live waker that could start the worker"
+        );
+        // Even when the Shelf Files zone accepts, tests never spawn OLE.
+        state.visibility = Visibility::Open;
+        state.panel = PanelTab::Shelf;
+        state.shelf_section = ShelfSection::Files;
+        assert!(shelf_drop_accepting(&state));
+        assert!(!sync_shelf_drop(&mut state));
+        assert!(
+            SHELF_DROP_BRIDGE.get().is_none(),
+            "unit tests never spawn the OLE worker"
+        );
     }
 
     #[test]

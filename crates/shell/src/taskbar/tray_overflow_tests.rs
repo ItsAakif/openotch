@@ -836,6 +836,119 @@ fn island_state(theme: Theme) -> BarState {
 }
 
 #[test]
+fn tray_chevron_toggles_overflow_closed_and_reopens_across_themes() {
+    for (name, mut state, key) in [
+        ("ios islands", island_state(Theme::Ios), "bar-tray-overflow"),
+        (
+            "material islands",
+            island_state(Theme::Material),
+            "bar-tray-overflow",
+        ),
+        (
+            "haze islands",
+            island_state(Theme::Haze),
+            "bar-tray-overflow",
+        ),
+        ("legacy material", material_state(), "bar-hidden-icons"),
+        ("legacy ios dock", ios_tray_state(), "bar-hidden-icons"),
+        ("nothing", nothing_state(), "bar-hidden-icons"),
+    ] {
+        let (worker_tx, worker_rx) = mpsc::channel();
+        let (focus_tx, focus_rx) = mpsc::channel::<FocusCommand>();
+        state.tray_overflow.tx = Some(worker_tx);
+        state.focus_tx = Some(focus_tx);
+        let mut rt = runtime(state);
+        let owner = rt.state.overlay_id;
+
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            Some(FlyoutKind::TrayOverflow),
+            "{name}: first press opens the overflow tray"
+        );
+        assert_eq!(
+            worker_rx.try_recv(),
+            Ok(TrayOverflowCommand::Refresh),
+            "{name}: opening sends one Refresh"
+        );
+        assert!(
+            worker_rx.try_recv().is_err(),
+            "{name}: no duplicate Refresh"
+        );
+        assert_eq!(
+            focus_rx.try_recv(),
+            Ok(FocusCommand::Arm { owner }),
+            "{name}: opening arms the focus lease"
+        );
+        assert!(focus_rx.try_recv().is_err());
+        assert!(
+            rt.find("island-panel-tray-overflow").is_some(),
+            "{name}: the overflow panel is visible"
+        );
+
+        rt.update(|state, _tx| {
+            state.tray_overflow.focus = Some(0);
+            state.tray_overflow.notice = Some(String::from("invoke failed"));
+            state.tray_overflow.drive_notice = Some(String::from("eject failed"));
+        });
+        rt.frame(0.0);
+
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            None,
+            "{name}: second press closes the overflow tray"
+        );
+        assert_eq!(rt.state.tray_overflow.focus, None, "{name}: cursor cleared");
+        assert_eq!(
+            rt.state.tray_overflow.notice, None,
+            "{name}: notice cleared"
+        );
+        assert_eq!(
+            rt.state.tray_overflow.drive_notice, None,
+            "{name}: drive notice cleared"
+        );
+        assert!(
+            worker_rx.try_recv().is_err(),
+            "{name}: closing never requests a refresh"
+        );
+        assert_eq!(
+            focus_rx.try_recv(),
+            Ok(FocusCommand::Release { owner }),
+            "{name}: closing releases the focus lease"
+        );
+        assert!(focus_rx.try_recv().is_err());
+        assert!(
+            rt.find("island-panel-tray-overflow").is_none(),
+            "{name}: the overflow panel is gone"
+        );
+
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            Some(FlyoutKind::TrayOverflow),
+            "{name}: third press reopens the overflow tray"
+        );
+        assert_eq!(
+            worker_rx.try_recv(),
+            Ok(TrayOverflowCommand::Refresh),
+            "{name}: reopening sends one Refresh"
+        );
+        assert!(worker_rx.try_recv().is_err());
+        assert_eq!(
+            focus_rx.try_recv(),
+            Ok(FocusCommand::Arm { owner }),
+            "{name}: reopening arms the focus lease"
+        );
+        assert!(focus_rx.try_recv().is_err());
+        assert!(
+            rt.find("island-panel-tray-overflow").is_some(),
+            "{name}: the reopened panel is visible"
+        );
+    }
+}
+
+#[test]
 fn tray_chevrons_point_up_closed_and_down_while_the_overflow_tray_is_open() {
     use std::f32::consts::PI;
 
@@ -882,6 +995,34 @@ fn tray_chevrons_point_up_closed_and_down_while_the_overflow_tray_is_open() {
         assert!(
             open.abs() < 0.01,
             "{name}: open chevron points down (unrotated), got {open}"
+        );
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            None,
+            "{name}: second press closes the overflow tray"
+        );
+        for _ in 0..180 {
+            rt.frame(1.0 / 60.0);
+        }
+        let closed_again = rotation(&rt, name);
+        assert!(
+            (closed_again - PI).abs() < 0.01,
+            "{name}: closed chevron points up again, got {closed_again}"
+        );
+        press(&mut rt, key);
+        assert_eq!(
+            rt.state.flyout.kind(),
+            Some(FlyoutKind::TrayOverflow),
+            "{name}: third press reopens the overflow tray"
+        );
+        for _ in 0..180 {
+            rt.frame(1.0 / 60.0);
+        }
+        let reopened = rotation(&rt, name);
+        assert!(
+            reopened.abs() < 0.01,
+            "{name}: reopened chevron points down again, got {reopened}"
         );
     }
 }

@@ -330,6 +330,13 @@ pub enum CollapsedStyle {
 pub enum NotchEvent {
     /// The pointer entered (`true`) or left (`false`) the shape after Rune's hover delays.
     Hover(bool),
+    /// The pointer left the shape without waiting for the hover leave delay.
+    ///
+    /// A press clears Rune's pending hover enter and pauses hover until the next
+    /// pointer move, so the delayed hover leave never fires for a notch opened by
+    /// a press. This raw leave collapses that press-opened transient at once; a
+    /// hover-opened notch ignores it and keeps the configured leave delay.
+    PointerLeave,
     /// A click on the shape opens a collapsed notch without pinning it.
     /// While the notch is already open, a press changes nothing.
     Press,
@@ -355,6 +362,12 @@ pub struct NotchState {
     pub visibility: Visibility,
     /// Whether the surface is explicitly pinned open.
     pub pinned: bool,
+    /// Whether the open notch came from a press and no hover has claimed it yet.
+    ///
+    /// Cleared when a delayed hover reports the pointer inside, on collapse, and
+    /// when the shortcut toggles the notch. While set, the raw pointer leave
+    /// collapses the notch without waiting for the delayed hover leave.
+    pub transient_open: bool,
     /// Whether hovering or a press opens the notch.
     pub open_on: OpenTrigger,
     /// Delay before a hover opens the notch, in milliseconds.
@@ -513,6 +526,7 @@ impl Default for NotchState {
             accent: tokens::ACCENT_CYAN,
             visibility: Visibility::default(),
             pinned: false,
+            transient_open: false,
             open_on: OpenTrigger::default(),
             hover_open_delay_ms: tokens::HOVER_OPEN_DELAY_MS as u32,
             hover_leave_delay_ms: tokens::HOVER_LEAVE_DELAY_MS as u32,
@@ -1058,19 +1072,33 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
     let before = state.visibility;
     match event {
         // Click mode previews nothing on hover; a press still opens the notch
-        // transiently.
+        // transiently. A completed hover claims a press-opened transient.
         NotchEvent::Hover(true) if state.open_on == OpenTrigger::Hover => {
             state.visibility = Visibility::Open;
+            state.transient_open = false;
         }
         NotchEvent::Hover(true) => {}
         // A pinned surface stays open when the pointer leaves; unpinning lets the
         // next leave decide, and unpinning while the pointer is inside stays open.
-        NotchEvent::Hover(false) if !state.pinned => state.visibility = Visibility::Collapsed,
+        NotchEvent::Hover(false) if !state.pinned => {
+            state.visibility = Visibility::Collapsed;
+            state.transient_open = false;
+        }
         NotchEvent::Hover(false) => {}
+        // The raw pointer leave only ends a press-opened transient; hover-opened
+        // and pinned shapes keep the configured leave delay.
+        NotchEvent::PointerLeave => {
+            let transient = state.transient_open;
+            state.transient_open = false;
+            if transient && !state.pinned {
+                state.visibility = Visibility::Collapsed;
+            }
+        }
         // A shape press opens a collapsed notch without pinning it; while open
         // it is a no-op. Leaving or the shortcut still collapses it as usual.
         NotchEvent::Press if state.visibility == Visibility::Collapsed => {
             state.visibility = Visibility::Open;
+            state.transient_open = true;
         }
         NotchEvent::Press => {}
         // The shortcut is an explicit open/collapse, not a pin: it always
@@ -1078,6 +1106,7 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
         // notch cannot be held open by one.
         NotchEvent::Toggle => {
             state.pinned = false;
+            state.transient_open = false;
             state.visibility = match state.visibility {
                 Visibility::Collapsed => Visibility::Open,
                 Visibility::Open => Visibility::Collapsed,
@@ -1097,9 +1126,11 @@ pub fn step(state: &mut NotchState, event: NotchEvent) -> bool {
 #[must_use]
 pub fn collapse_unpinned(state: &mut NotchState) -> bool {
     if state.pinned || state.visibility == Visibility::Collapsed {
+        state.transient_open = false;
         return false;
     }
     state.visibility = Visibility::Collapsed;
+    state.transient_open = false;
     true
 }
 
@@ -1581,12 +1612,32 @@ fn ios_collapsed_bar(state: &NotchState) -> El {
     )
 }
 
+/// Wrap `child` in the raw (undelayed) pointer observer that matches its bounds.
+///
+/// Rune pauses hover after a press until the pointer moves, and the press also
+/// clears a pending hover enter. A notch opened by a press therefore has no
+/// shown hover to deliver the delayed leave. This wrapper is an ancestor of the
+/// shape, so it stays inside hover over any content and hears the raw pointer
+/// leave at once; [`step`] then collapses only that press-opened transient. It
+/// carries no `.hit()` flag, so the shape stays the only native input region
+/// and the only press target. Both views reuse the same key so the wrapper is
+/// never pruned while the shape swaps between the minimal line and the panel.
+fn pointer_leave_shell(child: El, reduce_motion: bool) -> El {
+    col()
+        .key("notch-pointer")
+        .on_hover_change(move |s: &mut NotchState, inside, tx| {
+            if !inside && step(s, NotchEvent::PointerLeave) && !reduce_motion {
+                tx.animated();
+            }
+        })
+        .child(child)
+}
+
 /// The MinimalLine collapsed style: one small centered line at the top edge
-/// over a near-invisible hover target. It uses the same configured open and
-/// leave delays as the bar, and sits at the silhouette's collapsed top gap so
-/// the pointer stays inside the shape when it opens. The target carries
-/// [`tokens::HIT_TARGET_FILL`] because a fully transparent pixel is
-/// click-through in the Windows layered overlay.
+/// over an invisible hover target. It uses the same configured open and leave
+/// delays as the bar, and sits at the silhouette's collapsed top gap so the
+/// pointer stays inside the shape when it opens. The GPU overlay derives native
+/// input regions from `.hit()` alone, so the target needs no fill.
 fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let reduce_motion = state.reduce_motion;
     cx.reduced_motion(reduce_motion);
@@ -1604,7 +1655,6 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .w(metrics.width)
         .h(metrics.height)
         .hit()
-        .fill(tokens::HIT_TARGET_FILL)
         .items_center()
         .justify_start()
         .hover_delays(
@@ -1628,7 +1678,7 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .items_center()
         .justify_start()
         .pt(metrics.top_gap)
-        .child(hit)
+        .child(pointer_leave_shell(hit, reduce_motion))
 }
 
 /// Build the notch view for the full-display transparent surface.
@@ -1790,7 +1840,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .items_center()
         .justify_start()
         .pt(metrics.top_gap)
-        .child(shape)
+        .child(pointer_leave_shell(shape, reduce_motion))
 }
 
 /// Per-corner clip radii `[top_left, top_right, bottom_right, bottom_left]` for
@@ -3378,6 +3428,69 @@ mod tests {
         assert!(!step(&mut pinned, NotchEvent::Press));
         assert!(pinned.pinned, "a press does not clear an explicit pin");
         assert_eq!(pinned.visibility, Visibility::Open);
+    }
+
+    #[test]
+    fn raw_pointer_leave_only_collapses_a_press_opened_transient() {
+        // A press opens transiently; the raw leave ends it at once.
+        let mut state = NotchState::default();
+        assert!(step(&mut state, NotchEvent::Press));
+        assert!(state.transient_open);
+        assert!(step(&mut state, NotchEvent::PointerLeave));
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        assert!(!state.transient_open);
+        // It stays collapsed while the pointer is outside.
+        assert!(!step(&mut state, NotchEvent::PointerLeave));
+        assert_eq!(state.visibility, Visibility::Collapsed);
+
+        // A hover-opened notch ignores the raw leave and keeps the leave delay.
+        let mut hovered = NotchState::default();
+        assert!(step(&mut hovered, NotchEvent::Hover(true)));
+        assert!(!hovered.transient_open);
+        assert!(!step(&mut hovered, NotchEvent::PointerLeave));
+        assert_eq!(hovered.visibility, Visibility::Open);
+        assert!(step(&mut hovered, NotchEvent::Hover(false)));
+        assert_eq!(hovered.visibility, Visibility::Collapsed);
+
+        // A completed hover claims a press-opened transient before the raw leave.
+        let mut claimed = NotchState::default();
+        assert!(step(&mut claimed, NotchEvent::Press));
+        assert!(!step(&mut claimed, NotchEvent::Hover(true)));
+        assert!(!claimed.transient_open);
+        assert!(!step(&mut claimed, NotchEvent::PointerLeave));
+        assert_eq!(
+            claimed.visibility,
+            Visibility::Open,
+            "the hover owns the leave delay after claiming the press-open"
+        );
+
+        // A pin still wins over the transient leave.
+        let mut pinned = NotchState::default();
+        assert!(step(&mut pinned, NotchEvent::Press));
+        pinned.pinned = true;
+        assert!(!step(&mut pinned, NotchEvent::PointerLeave));
+        assert_eq!(pinned.visibility, Visibility::Open);
+        assert!(!pinned.transient_open);
+
+        // The shortcut toggle clears the transient marker and collapses.
+        let mut toggled = NotchState::default();
+        assert!(step(&mut toggled, NotchEvent::Press));
+        assert!(step(&mut toggled, NotchEvent::Toggle));
+        assert_eq!(toggled.visibility, Visibility::Collapsed);
+        assert!(!toggled.transient_open);
+    }
+
+    #[test]
+    fn collapse_unpinned_clears_a_press_transient() {
+        let mut state = NotchState::default();
+        assert!(step(&mut state, NotchEvent::Press));
+        assert!(state.transient_open);
+        assert!(collapse_unpinned(&mut state));
+        assert_eq!(state.visibility, Visibility::Collapsed);
+        assert!(
+            !state.transient_open,
+            "a hidden overlay forgets the transient"
+        );
     }
 
     #[test]
@@ -5886,16 +5999,14 @@ mod tests {
                     );
                 }
                 let hit = element(&rt, "notch").expect("the hover target lays out");
-                assert_eq!(hit.fill, tokens::HIT_TARGET_FILL);
-                assert!(
-                    hit.fill.a >= 1.0 / 255.0,
-                    "{theme:?} {shape:?} minimal line target alpha {} must be at least 1/255 so the layered overlay hit-tests it",
-                    hit.fill.a
+                assert_eq!(
+                    hit.fill,
+                    Color::TRANSPARENT,
+                    "{theme:?} {shape:?} the minimal line target paints no CPU-era hit coat"
                 );
                 assert!(
-                    (hit.fill.a - 1.0 / 255.0).abs() < 1e-6,
-                    "{theme:?} {shape:?} the near-invisible coat stays at 1/255, got {}",
-                    hit.fill.a
+                    has_hit_region(&rt, hit.rect),
+                    "{theme:?} {shape:?} the transparent hit target still publishes a native input region"
                 );
                 assert_eq!(hit.border_color, None);
                 assert_eq!(hit.radius, 0.0);
@@ -5911,6 +6022,17 @@ mod tests {
                         && (line.rect[3] - tokens::HAZE_ISLAND_INDICATOR_HEIGHT).abs() < 0.5,
                     "{theme:?} {shape:?} line must be the small indicator, got {:?}",
                     line.rect
+                );
+                let observer =
+                    element(&rt, "notch-pointer").expect("the raw pointer observer lays out");
+                assert!(
+                    (observer.rect[0] - hit.rect[0]).abs() < 0.5
+                        && (observer.rect[1] - hit.rect[1]).abs() < 0.5
+                        && (observer.rect[2] - hit.rect[2]).abs() < 0.5
+                        && (observer.rect[3] - hit.rect[3]).abs() < 0.5,
+                    "{theme:?} {shape:?} raw pointer observer {:?} must cover the hit target {:?}",
+                    observer.rect,
+                    hit.rect
                 );
                 assert_eq!(line.fill, tokens::TEXT_SECONDARY);
                 let line_center = line.rect[0] + line.rect[2] / 2.0;
@@ -5996,6 +6118,205 @@ mod tests {
                 opened_at.push(rt.state.visibility);
             }
             assert_eq!(opened_at.len(), 2);
+        }
+    }
+
+    #[test]
+    fn hover_reopens_the_notch_across_repeated_open_leave_cycles() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0;
+        let leave_delay = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0;
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                for style in [CollapsedStyle::Bar, CollapsedStyle::MinimalLine] {
+                    let state = NotchState {
+                        shape,
+                        theme,
+                        visibility: Visibility::Collapsed,
+                        collapsed_style: style,
+                        ..Default::default()
+                    };
+                    let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                    rt.frame(0.0);
+                    let hit = element(&rt, "notch").expect("the hover target lays out");
+                    let x = hit.rect[0] + hit.rect[2] / 2.0;
+                    let y = if style == CollapsedStyle::MinimalLine {
+                        let line = element(&rt, "minimal-line").expect("the line lays out");
+                        line.rect[1] + line.rect[3] / 2.0
+                    } else {
+                        hit.rect[1] + hit.rect[3] / 2.0
+                    };
+                    let outside_y = viewport.1 - 1.0;
+                    for cycle in 0..3 {
+                        rt.pointer_move(x, y);
+                        rt.frame(open_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} must not open early"
+                        );
+                        rt.frame(open_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} opens after the delay"
+                        );
+                        // Dwell inside the open panel: no leave or flicker may fire.
+                        for extra in 0..4 {
+                            rt.frame(leave_delay / 4.0);
+                            assert_eq!(
+                                rt.state.visibility,
+                                Visibility::Open,
+                                "{theme:?} {shape:?} {style:?} cycle {cycle} extra frame {extra} closed while hovering"
+                            );
+                        }
+                        // Once the opening spring settles, the raw pointer wrapper and the
+                        // open shape share one rect, so leaving the shape leaves the wrapper.
+                        rt.frame(1.0);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} stays open after settling"
+                        );
+                        let open_hit = element(&rt, "notch").expect("the open shape lays out");
+                        let observer = element(&rt, "notch-pointer")
+                            .expect("the open raw pointer observer lays out");
+                        assert!(
+                            (observer.rect[0] - open_hit.rect[0]).abs() < 0.5
+                                && (observer.rect[1] - open_hit.rect[1]).abs() < 0.5
+                                && (observer.rect[2] - open_hit.rect[2]).abs() < 0.5
+                                && (observer.rect[3] - open_hit.rect[3]).abs() < 0.5,
+                            "{theme:?} {shape:?} {style:?} open observer {:?} must cover the shape {:?}",
+                            observer.rect,
+                            open_hit.rect
+                        );
+                        rt.pointer_move(x, outside_y);
+                        rt.frame(leave_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} keeps the leave delay"
+                        );
+                        rt.frame(leave_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} collapses after the leave delay"
+                        );
+                        rt.frame(0.25);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} stays collapsed outside"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn press_open_then_leave_then_hover_reopens_the_collapsed_shape() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let open_delay = tokens::HOVER_OPEN_DELAY_MS as f64 / 1_000.0;
+        let leave_delay = tokens::HOVER_LEAVE_DELAY_MS as f64 / 1_000.0;
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            for shape in [Shape::Notch, Shape::Island] {
+                for style in [CollapsedStyle::Bar, CollapsedStyle::MinimalLine] {
+                    let state = NotchState {
+                        shape,
+                        theme,
+                        visibility: Visibility::Collapsed,
+                        collapsed_style: style,
+                        ..Default::default()
+                    };
+                    let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+                    rt.frame(0.0);
+                    let hit = element(&rt, "notch").expect("the hover target lays out");
+                    let x = hit.rect[0] + hit.rect[2] / 2.0;
+                    let y = if style == CollapsedStyle::MinimalLine {
+                        let line = element(&rt, "minimal-line").expect("the line lays out");
+                        line.rect[1] + line.rect[3] / 2.0
+                    } else {
+                        hit.rect[1] + hit.rect[3] / 2.0
+                    };
+                    let outside_y = viewport.1 - 1.0;
+                    for cycle in 0..2 {
+                        // A press opens transiently; Rune pauses hover until the pointer moves.
+                        rt.pointer_move(x, y);
+                        rt.pointer_down(x, y);
+                        rt.pointer_up(x, y);
+                        rt.frame(0.0);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} click opens"
+                        );
+                        assert!(
+                            rt.state.transient_open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} a press marks the open transient"
+                        );
+                        rt.frame(leave_delay + 0.05);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} a press without leaving stays open"
+                        );
+                        // A press clears Rune's pending hover enter and pauses hover
+                        // until the pointer moves, so the delayed hover leave never
+                        // fires here. The raw pointer leave must collapse the transient.
+                        rt.pointer_move(x, outside_y);
+                        rt.frame(0.0);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} leaving after a click collapses at once"
+                        );
+                        assert!(
+                            !rt.state.transient_open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} the transient clears on leave"
+                        );
+                        rt.frame(leave_delay + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} stays collapsed after the transient leave"
+                        );
+                        rt.frame(0.25);
+                        rt.pointer_move(x, y);
+                        rt.frame(open_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} hover waits the open delay after a click"
+                        );
+                        rt.frame(open_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} hover reopens after a click"
+                        );
+                        assert!(
+                            !rt.state.transient_open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} the hover claims the reopened notch"
+                        );
+                        rt.pointer_move(x, outside_y);
+                        rt.frame(leave_delay * 0.5);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Open,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} a hover-opened notch keeps the leave delay"
+                        );
+                        rt.frame(leave_delay * 0.5 + 0.03);
+                        assert_eq!(
+                            rt.state.visibility,
+                            Visibility::Collapsed,
+                            "{theme:?} {shape:?} {style:?} cycle {cycle} collapses before the next cycle"
+                        );
+                        rt.frame(0.25);
+                    }
+                }
+            }
         }
     }
 

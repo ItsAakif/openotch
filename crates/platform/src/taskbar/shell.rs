@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VK_A, VK_D, VK_K, VK_LWIN, VK_N,
     VK_S,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
 use super::TaskbarError;
 use super::icons::ComGuard;
@@ -64,14 +65,43 @@ pub fn open_start_menu() -> Result<(), TaskbarError> {
     tap(VK_LWIN)
 }
 
+/// Allow the Windows Search host to take the foreground for the Win+S chord.
+///
+/// Windows only lets the current foreground process hand activation rights to
+/// another process. The bar overlay is foreground when its search entry is
+/// clicked, so granting `ASFW_ANY` lets Windows Search come forward after the
+/// injected chord instead of opening behind the bar.
+fn allow_search_foreground() -> Result<(), TaskbarError> {
+    // SAFETY: `ASFW_ANY` grants the foreground handoff to the next activating
+    // process; the call takes no pointers and touches no memory.
+    if unsafe { AllowSetForegroundWindow(ASFW_ANY) } == 0 {
+        return Err(TaskbarError::unavailable(
+            "Windows refused the foreground handoff for Search",
+        ));
+    }
+    Ok(())
+}
+
+/// Hand foreground rights to Windows Search, then inject the Win+S chord.
+fn run_open_search(
+    allow_foreground: impl FnOnce() -> Result<(), TaskbarError>,
+    chord: impl FnOnce() -> Result<(), TaskbarError>,
+) -> Result<(), TaskbarError> {
+    allow_foreground()?;
+    chord()
+}
+
 /// Open the real Windows Search surface with Win+S.
+///
+/// The foreground handoff runs before the chord so Windows Search can take the
+/// foreground when it appears.
 ///
 /// # Errors
 ///
-/// Returns [`TaskbarError::Unavailable`] when the input injection request is
-/// refused.
+/// Returns [`TaskbarError::Unavailable`] when Windows refuses the foreground
+/// handoff or the input injection request.
 pub fn open_search() -> Result<(), TaskbarError> {
-    chord(VK_LWIN, VK_S)
+    run_open_search(allow_search_foreground, || chord(VK_LWIN, VK_S))
 }
 
 /// Open the real Windows Quick Settings surface with Win+A.
@@ -726,6 +756,56 @@ mod tests {
             0,
             "letters stay non-extended"
         );
+    }
+
+    #[test]
+    fn search_hands_foreground_to_windows_search_before_injecting_the_chord() {
+        let steps = std::cell::RefCell::new(Vec::new());
+        run_open_search(
+            || {
+                steps.borrow_mut().push("handoff");
+                Ok(())
+            },
+            || {
+                steps.borrow_mut().push("chord");
+                Ok(())
+            },
+        )
+        .expect("handoff then chord succeeds");
+        assert_eq!(*steps.borrow(), vec!["handoff", "chord"]);
+
+        let mut injected = 0;
+        let error = run_open_search(
+            || {
+                Err(TaskbarError::unavailable(
+                    "Windows refused the foreground handoff for Search",
+                ))
+            },
+            || {
+                injected += 1;
+                Ok(())
+            },
+        )
+        .expect_err("a refused foreground handoff surfaces");
+        assert_eq!(
+            error.to_string(),
+            "Windows refused the foreground handoff for Search"
+        );
+        assert_eq!(
+            injected, 0,
+            "no chord is injected when the foreground handoff is refused"
+        );
+
+        let error = run_open_search(
+            || Ok(()),
+            || {
+                Err(TaskbarError::unavailable(
+                    "Windows refused the keyboard shortcut",
+                ))
+            },
+        )
+        .expect_err("a refused chord surfaces");
+        assert_eq!(error.to_string(), "Windows refused the keyboard shortcut");
     }
 
     #[test]

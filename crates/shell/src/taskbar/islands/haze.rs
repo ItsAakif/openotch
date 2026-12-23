@@ -20,6 +20,7 @@ use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
+use super::super::panels::toggle_tray_overflow;
 use super::super::view::{apply_clock_align, compact_date};
 use super::{PlatePress, open_panel};
 
@@ -344,7 +345,7 @@ fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect, open: boo
             open,
         ),
     )
-    .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::TrayOverflow, rect))
+    .on_press(move |s: &mut BarState| toggle_tray_overflow(s, rect))
 }
 
 /// The Wi-Fi symbol with the real radio state.

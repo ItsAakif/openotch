@@ -892,6 +892,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
         title: String::from("  Alpha\x07  "),
         minimized: true,
         elevated_or_protected: false,
+        icon_only: false,
     });
     raw.push(RawPreviewWindow {
         hwnd: 2,
@@ -899,6 +900,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
         title: String::from("Other"),
         minimized: false,
         elevated_or_protected: false,
+        icon_only: false,
     });
     raw.push(RawPreviewWindow {
         hwnd: 3,
@@ -906,6 +908,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
         title: String::from("Beta"),
         minimized: false,
         elevated_or_protected: true,
+        icon_only: false,
     });
     for index in 0..25 {
         raw.push(RawPreviewWindow {
@@ -914,6 +917,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
             title: format!("Window {index}"),
             minimized: false,
             elevated_or_protected: false,
+            icon_only: false,
         });
     }
     let query = select_windows(&raw, &app());
@@ -922,7 +926,7 @@ fn select_windows_groups_caps_and_counts_overflow() {
     assert_eq!(query.windows[0].id, PreviewWindowId::from_raw(1));
     assert_eq!(query.windows[0].title, "Alpha");
     assert!(query.windows[0].minimized);
-    assert_eq!(query.windows[0].fallback, PreviewFallback::Thumbnail);
+    assert_eq!(query.windows[0].fallback, PreviewFallback::Icon);
     assert_eq!(query.windows[1].id, PreviewWindowId::from_raw(3));
     assert_eq!(query.windows[1].fallback, PreviewFallback::Icon);
     assert_eq!(query.windows[17].title, "Window 15");
@@ -1114,6 +1118,7 @@ fn fixture_windows_mint_opaque_ids_without_an_os_call() {
             title: String::from("Fixture document"),
             minimized: false,
             elevated_or_protected: false,
+            icon_only: false,
         },
         RawPreviewWindow {
             hwnd: 43,
@@ -1121,6 +1126,7 @@ fn fixture_windows_mint_opaque_ids_without_an_os_call() {
             title: String::from("Other"),
             minimized: false,
             elevated_or_protected: true,
+            icon_only: false,
         },
     ];
     let query = select_windows(&raw, &app);

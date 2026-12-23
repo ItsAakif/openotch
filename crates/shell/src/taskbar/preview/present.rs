@@ -200,3 +200,142 @@ pub fn presentation_for(state: &BarState) -> Option<PreviewPresentation> {
         anchor_y,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use openotch_platform::preview::{PreviewCommand, PreviewFallback, PreviewWindow};
+    use openotch_platform::taskbar::AppId;
+    use openotch_ui::theme::Theme;
+
+    use super::*;
+    use crate::taskbar::geometry::Rect;
+    use crate::taskbar::preview::{
+        PreviewEvent, PreviewOverlayController, PreviewWindows, apply_preview_event, hover_app,
+    };
+    use crate::taskbar::{BarState, State};
+
+    #[derive(Default)]
+    struct FakeOverlay {
+        shown: Mutex<Vec<PreviewPresentation>>,
+        relayouts: Mutex<Vec<PreviewPresentation>>,
+        hides: AtomicUsize,
+    }
+
+    impl PreviewOverlayController for FakeOverlay {
+        fn show(&self, presentation: &PreviewPresentation) {
+            self.shown
+                .lock()
+                .expect("shown lock")
+                .push(presentation.clone());
+        }
+
+        fn relayout(&self, presentation: &PreviewPresentation) {
+            self.relayouts
+                .lock()
+                .expect("relayout lock")
+                .push(presentation.clone());
+        }
+
+        fn hide(&self) {
+            self.hides.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn ready_window(app: &AppId) -> PreviewWindow {
+        PreviewWindow::fixture(app.clone(), 7, "MausBot")
+    }
+
+    fn shown_state(
+        app: &AppId,
+        window: PreviewWindow,
+        overlay: Arc<FakeOverlay>,
+    ) -> (BarState, std::sync::mpsc::Receiver<PreviewCommand>) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let controller: Arc<dyn PreviewOverlayController> = overlay;
+        let mut state = BarState {
+            visibility: State::Shown,
+            theme: Theme::Ios,
+            bar_width: 960.0,
+            bar_height: 540.0,
+            preview_host_tx: Some(tx),
+            preview_overlay: Some(controller),
+            ..BarState::default()
+        };
+        assert!(hover_app(
+            &mut state,
+            app,
+            Rect::new(100.0, 300.0, 40.0, 40.0),
+            true,
+            0
+        ));
+        let dwell = state
+            .preview_state
+            .active_timer()
+            .cloned()
+            .expect("dwell timer");
+        assert!(apply_preview_event(
+            &mut state,
+            PreviewEvent::TimerElapsed { token: dwell.token },
+            80
+        ));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(PreviewCommand::QueryWindows { app: app.clone() })
+        );
+        assert!(apply_preview_event(
+            &mut state,
+            PreviewEvent::Windows {
+                app: app.clone(),
+                windows: vec![window],
+                overflow: 0,
+            },
+            90
+        ));
+        (state, rx)
+    }
+
+    #[test]
+    fn host_fallback_update_relayouts_the_overlay_with_icon_fallback() {
+        let app = AppId::new("fixture-app");
+        let overlay = Arc::new(FakeOverlay::default());
+        let (mut state, rx) = shown_state(&app, ready_window(&app), Arc::clone(&overlay));
+        match rx.try_recv() {
+            Ok(PreviewCommand::Show(spec)) => assert_eq!(spec.cards.len(), 1),
+            other => panic!("expected Show, got {other:?}"),
+        }
+        {
+            let shown = overlay.shown.lock().expect("shown lock");
+            assert_eq!(shown.len(), 1);
+            let PreviewWindows::Ready { windows, .. } = &shown[0].windows else {
+                panic!("the overlay receives ready windows");
+            };
+            assert_eq!(windows[0].fallback, PreviewFallback::Thumbnail);
+        }
+        let mut icon_only = ready_window(&app);
+        icon_only.fallback = PreviewFallback::Icon;
+        assert!(apply_preview_event(
+            &mut state,
+            PreviewEvent::Windows {
+                app: app.clone(),
+                windows: vec![icon_only],
+                overflow: 0,
+            },
+            100
+        ));
+        match rx.try_recv() {
+            Ok(PreviewCommand::Move(spec)) => assert_eq!(spec.cards.len(), 1),
+            other => panic!("expected Move, got {other:?}"),
+        }
+        let relayouts = overlay.relayouts.lock().expect("relayout lock");
+        assert_eq!(relayouts.len(), 1, "host fallback update re-layouts once");
+        let PreviewWindows::Ready { windows, .. } = &relayouts[0].windows else {
+            panic!("the relayout carries ready windows");
+        };
+        assert_eq!(windows[0].fallback, PreviewFallback::Icon);
+        assert_eq!(overlay.shown.lock().expect("shown lock").len(), 1);
+        assert_eq!(overlay.hides.load(Ordering::SeqCst), 0);
+    }
+}

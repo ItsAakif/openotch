@@ -6,7 +6,7 @@
 //! leaves each thumbnail hole transparent for the live DWM thumbHost behind the
 //! Rune overlay. The proxy never paints thumbnail pixels.
 
-use openotch_platform::preview::PreviewRect;
+use openotch_platform::preview::{PreviewRect, PreviewWindow};
 use openotch_platform::taskbar::{AppId, AppsCommand};
 use openotch_ui::rune::{Anim, El, Transition, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
@@ -98,7 +98,11 @@ pub(crate) fn preview(
         let width = (card_rect.right_dip - card_rect.left_dip).max(0.0);
         let height = (card_rect.bottom_dip - card_rect.top_dip).max(0.0);
         let title = preview::window_title(&window.title, window.minimized);
-        let slot = preview::proxy_slot_kind(window.minimized);
+        let slot = match shown_preview_window(state, &app.id, card_index) {
+            Some(preview_window) => preview::slot_kind(preview_window),
+            None if window.minimized => preview::PreviewSlotKind::Minimized,
+            None => preview::PreviewSlotKind::Live,
+        };
         let title_rect = card_layout.title;
         let title_width = (title_rect.right_dip - title_rect.left_dip).max(0.0);
         let title_height = (title_rect.bottom_dip - title_rect.top_dip).max(0.0);
@@ -194,13 +198,28 @@ pub(crate) fn preview(
                     .h(hole_height)
                     .key(format!("preview-hole-{card_index}")),
             );
-        if slot == preview::PreviewSlotKind::Minimized {
+        if matches!(
+            slot,
+            preview::PreviewSlotKind::Minimized | preview::PreviewSlotKind::IconFallback
+        ) {
             let fallback = tokens::PREVIEW_FALLBACK_ICON * scale;
             let x = hole_x + (hole_width - fallback).max(0.0) * 0.5;
             let y = hole_y + (hole_height - fallback).max(0.0) * 0.5;
-            card = card.child(row().absolute(x, y).w(fallback).h(fallback).center().child(
-                program_icon_by_id(state, &app.id, app.foreground, bar, fallback),
-            ));
+            card = card.child(
+                row()
+                    .absolute(x, y)
+                    .w(fallback)
+                    .h(fallback)
+                    .center()
+                    .key(format!("preview-fallback-{card_index}"))
+                    .child(program_icon_by_id(
+                        state,
+                        &app.id,
+                        app.foreground,
+                        bar,
+                        fallback,
+                    )),
+            );
         }
         body = body.child(card);
     }
@@ -265,6 +284,22 @@ pub(crate) fn preview(
     Some(popup)
 }
 
+/// The shown preview window aligned with one proxy card, when the app matches.
+fn shown_preview_window<'a>(
+    state: &'a BarState,
+    app_id: &AppId,
+    index: usize,
+) -> Option<&'a PreviewWindow> {
+    if state.preview_state.displayed_app() != Some(app_id) {
+        return None;
+    }
+    let preview::PreviewWindows::Ready { windows, .. } = state.preview_state.displayed_windows()?
+    else {
+        return None;
+    };
+    windows.get(index)
+}
+
 fn preview_status(state: &BarState, app_id: &AppId) -> Option<preview::PreviewStatus> {
     match &state.preview_state {
         preview::PreviewState::Shown { app, windows, .. } if app == app_id => windows.status(),
@@ -296,5 +331,107 @@ fn close_window(state: &mut BarState, app: AppId, hwnd: i64) {
             }
         }
         None => state.notice = Some(String::from("Window closing is unavailable in this run")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openotch_platform::preview::{PreviewFallback, PreviewWindow};
+    use openotch_platform::taskbar::AppWindow;
+    use openotch_ui::rune::{Env, Runtime};
+
+    use super::*;
+    use crate::taskbar::preview::{
+        PreviewPointer, PreviewState, PreviewWindows, SCALE_DEFAULT_PERCENT,
+    };
+    use crate::taskbar::{BarApps, BarState, State};
+
+    fn proxy_state(window: PreviewWindow, minimized: bool) -> BarState {
+        let app_id = window.app.clone();
+        let mut state = BarState {
+            visibility: State::Shown,
+            bar_width: 960.0,
+            bar_height: 540.0,
+            hovered: Some(0),
+            apps: BarApps::fixture(),
+            ..BarState::default()
+        };
+        state.apps.snapshot.apps[0].id = app_id.clone();
+        state.apps.snapshot.apps[0].running = true;
+        state.apps.snapshot.apps[0].windows = vec![AppWindow {
+            hwnd: 900,
+            title: String::from("MausBot"),
+            monitor: String::from(r"\\.\display1"),
+            minimized,
+        }];
+        state.preview_state = PreviewState::Shown {
+            app: app_id.clone(),
+            windows: PreviewWindows::Ready {
+                windows: vec![window],
+                overflow: 0,
+            },
+            pointer: PreviewPointer::Icon,
+            hover_target: Some(app_id),
+            scale_percent: SCALE_DEFAULT_PERCENT,
+        };
+        state
+    }
+
+    fn proxy_view(state: &BarState, _cx: &mut openotch_ui::rune::Cx<BarState>) -> El {
+        let theme_tokens = state.tokens();
+        let bar = theme_tokens.bar();
+        let panel = theme_tokens.panel();
+        let popup = preview(state, &bar, &panel, 480.0, 300.0).expect("the proxy preview lays out");
+        el().w(960.0).h(540.0).child(popup)
+    }
+
+    fn render_proxy(state: BarState) -> Vec<openotch_ui::rune::ElementInfo> {
+        let mut rt = Runtime::new(state, proxy_view, (960.0, 540.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.elements()
+    }
+
+    #[test]
+    fn proxy_paints_the_icon_fallback_for_an_icon_fallback_window() {
+        let app = AppId::new("fixture-app");
+        let mut window = PreviewWindow::fixture(app, 900, "MausBot");
+        window.fallback = PreviewFallback::Icon;
+        let elements = render_proxy(proxy_state(window, false));
+        let hole = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("preview-hole-0"))
+            .expect("the proxy lays out the thumbnail hole");
+        let fallback = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("preview-fallback-0"))
+            .expect("an IconFallback window paints the app icon");
+        let hole_center_x = hole.rect[0] + hole.rect[2] * 0.5;
+        let hole_center_y = hole.rect[1] + hole.rect[3] * 0.5;
+        let icon_center_x = fallback.rect[0] + fallback.rect[2] * 0.5;
+        let icon_center_y = fallback.rect[1] + fallback.rect[3] * 0.5;
+        assert!(
+            (hole_center_x - icon_center_x).abs() < 0.5
+                && (hole_center_y - icon_center_y).abs() < 0.5,
+            "the proxy fallback icon is centered in the hole: {:?} vs {:?}",
+            fallback.rect,
+            hole.rect
+        );
+    }
+
+    #[test]
+    fn proxy_leaves_live_thumbnail_holes_transparent() {
+        let app = AppId::new("fixture-app");
+        let window = PreviewWindow::fixture(app, 901, "Live");
+        let elements = render_proxy(proxy_state(window, false));
+        assert!(
+            elements
+                .iter()
+                .any(|element| { element.key.as_deref() == Some("preview-hole-0") })
+        );
+        assert!(
+            !elements
+                .iter()
+                .any(|element| { element.key.as_deref() == Some("preview-fallback-0") })
+        );
     }
 }

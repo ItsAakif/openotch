@@ -844,7 +844,8 @@ fn wake_settings_poll(surfaces: &Mutex<Vec<SurfaceEntry>>) {
     }
 }
 
-/// Run one action through a backend and log a failure at the worker boundary.
+/// Run one action through a backend, log a failure at the worker boundary and
+/// surface an honest notice on every open bar surface.
 fn dispatch<B: ShellBackend>(
     action: bar::ShellAction,
     surfaces: &Mutex<Vec<SurfaceEntry>>,
@@ -877,6 +878,13 @@ fn dispatch<B: ShellBackend>(
     };
     if let Err(error) = result {
         eprintln!("openotch: could not open the native shell surface: {error}");
+        let notice = format!("The native shell action failed: {error}");
+        for entry in lock(surfaces).iter() {
+            let notice = notice.clone();
+            entry.update_state(Box::new(move |state| {
+                state.notice = Some(notice);
+            }));
+        }
     }
 }
 
@@ -1126,6 +1134,32 @@ mod tests {
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::SettingsWindow));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::Start));
         assert!(seen_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn failed_shell_action_surfaces_an_honest_notice_on_every_bar_surface() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let primary = Arc::new(Mutex::new(bar::BarState::default()));
+        let secondary = Arc::new(Mutex::new(bar::BarState::default()));
+        let surfaces = Arc::new(Mutex::new(vec![
+            SurfaceEntry::test_entry("primary", Arc::clone(&primary)),
+            SurfaceEntry::test_entry("secondary", Arc::clone(&secondary)),
+        ]));
+        let mut backend = FakeShellBackend {
+            recorded: seen_tx,
+            fail: Some(String::from("Windows refused the keyboard shortcut")),
+        };
+        dispatch(bar::ShellAction::Search, &surfaces, &mut backend);
+        assert_eq!(seen_rx.try_recv(), Ok(Recorded::Search));
+        let expected = "The native shell action failed: Windows refused the keyboard shortcut";
+        for (name, state) in [("primary", &primary), ("secondary", &secondary)] {
+            let notice = lock(state).notice.clone();
+            assert_eq!(
+                notice.as_deref(),
+                Some(expected),
+                "{name} carries the failure notice"
+            );
+        }
     }
 
     #[test]

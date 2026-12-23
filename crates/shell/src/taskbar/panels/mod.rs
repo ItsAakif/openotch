@@ -105,6 +105,23 @@ pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     }
 }
 
+/// Toggle the hidden-icons tray-overflow flyout from any chevron.
+///
+/// Pressing a chevron while its own overflow flyout is open closes it with
+/// the same cleanup as Escape: the flyout closes, the tray cursor and notices
+/// clear, and the focus lease releases without requesting a worker refresh.
+/// Any other flyout (or a closed bar) opens a fresh tray-overflow panel and
+/// requests its one refresh through [`open_panel`].
+pub(crate) fn toggle_tray_overflow(state: &mut BarState, anchor: Rect) {
+    if state.flyout.kind() == Some(FlyoutKind::TrayOverflow) {
+        state.flyout.close();
+        state.tray_overflow.clear_transient();
+        state.release_focus();
+    } else {
+        open_panel(state, FlyoutKind::TrayOverflow, anchor);
+    }
+}
+
 /// A panel header with explicit height and title/meta type tokens.
 ///
 /// The Start family, search, overflow and combined centre choose their own
