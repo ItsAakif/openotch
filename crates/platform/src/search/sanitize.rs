@@ -46,6 +46,31 @@ pub(crate) fn clean_text(raw: &str, max_chars: usize) -> String {
     out
 }
 
+/// Whether `clean_text(raw, max_chars)` would return `raw` unchanged.
+///
+/// Callers that require a non-empty result check `raw.is_empty()` separately.
+pub(crate) fn is_clean_text(raw: &str, max_chars: usize) -> bool {
+    let mut count = 0usize;
+    let mut pending_space = false;
+    for ch in raw.chars() {
+        if ch.is_whitespace() {
+            if ch != ' ' || count == 0 || pending_space {
+                return false;
+            }
+            pending_space = true;
+        } else if ch.is_control() {
+            return false;
+        } else {
+            pending_space = false;
+        }
+        count += 1;
+        if count > max_chars {
+            return false;
+        }
+    }
+    !pending_space
+}
+
 /// Strip control characters, trim and bound a path or URL to `max_chars`.
 pub(crate) fn clean_path(raw: &str, max_chars: usize) -> String {
     let cleaned = raw

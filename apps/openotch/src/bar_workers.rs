@@ -1,4 +1,10 @@
-//! The shared bar workers: native shell actions, tray fan-outs and pins.
+//! The bar-only workers and shared-channel adoption for the live bar.
+//!
+//! Shared services (taskbar apps, media, audio, brightness, radios,
+//! notifications, catalog and recent) run once in `crate::live_services` and
+//! hand their sender clones to `BarWorkers::start`; this module starts only
+//! the bar-scoped workers (shell actions, power, network, Wi-Fi, Bluetooth,
+//! tray overflow and app-menu events) and the pin pipelines.
 //!
 //! One worker thread drains Start, Search, context-menu and footer actions.
 //! The settings window is never created here: the worker only sets a
@@ -12,32 +18,27 @@ use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::audio::{AudioCommand, AudioService, AudioSnapshot};
+use openotch_platform::audio::AudioCommand;
 #[cfg(not(test))]
 use openotch_platform::bluetooth::BluetoothService;
 use openotch_platform::bluetooth::{BluetoothCommand, BluetoothSnapshot};
-use openotch_platform::brightness::{BrightnessCommand, BrightnessService, BrightnessSnapshot};
+use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::focus::FocusCommand;
-use openotch_platform::media::{MediaCommand, MediaService, MediaSnapshot};
+use openotch_platform::media::MediaCommand;
 #[cfg(not(test))]
 use openotch_platform::network::NetworkService;
 use openotch_platform::network::{NetworkCommand, NetworkSnapshot};
-use openotch_platform::notifications::{
-    NotificationCommand, NotificationService, NotificationSnapshot,
-};
-use openotch_platform::power::{PowerAction, PowerResult, PowerService};
-use openotch_platform::radios::{RadioCommand, RadioService, RadioSnapshot};
+use openotch_platform::notifications::NotificationCommand;
 #[cfg(not(test))]
-use openotch_platform::recent::RecentService;
-use openotch_platform::recent::{RecentCommand, RecentEvent};
+use openotch_platform::power::PowerService;
+use openotch_platform::power::{PowerAction, PowerResult};
+use openotch_platform::radios::RadioCommand;
+use openotch_platform::recent::RecentCommand;
 use openotch_platform::search::{SearchActionCommand, SearchCommand};
-use openotch_platform::taskbar::{
-    self, AppMenuCommand, AppMenuEvent, AppsCommand, AppsEvent, AppsSnapshot, CatalogCommand,
-    CatalogEvent,
-};
 #[cfg(not(test))]
-use openotch_platform::taskbar::{AppMenuService, CatalogService};
+use openotch_platform::taskbar::AppMenuService;
+use openotch_platform::taskbar::{self, AppMenuCommand, AppMenuEvent, AppsCommand, CatalogCommand};
 #[cfg(not(test))]
 use openotch_platform::tray_overflow::TrayOverflowService;
 use openotch_platform::tray_overflow::{TrayOverflowCommand, TrayOverflowEvent};
@@ -49,6 +50,7 @@ use openotch_shell::search::{QueryIds, SearchOverlayCommand};
 use openotch_shell::taskbar as bar;
 
 use crate::bar_set::{PinsSink, StartPinsSink, SurfaceEntry, lock, request_settings_poll};
+use crate::live_services::LiveServiceChannels;
 use crate::search_host::{AtomicSearchAffordance, AtomicSearchEngine, SearchHost};
 
 /// The command channels one surface shares with its siblings.
@@ -88,6 +90,9 @@ pub(crate) struct BarWorkers {
 
 impl BarWorkers {
     /// Point the worker channels at the live search host after startup.
+    ///
+    /// Catalog refresh is already installed by the shared service stack, so
+    /// the bar only copies the search channels and shared icon book.
     pub(crate) fn install_search_host(&mut self, host: &SearchHost) {
         self.search_tx = host.search_tx.clone();
         self.search_action_tx = host.action_tx.clone();
@@ -97,9 +102,6 @@ impl BarWorkers {
         self.search_affordance = Arc::clone(&host.search_affordance);
         self.focus_tx = host.focus_tx.clone();
         self.icon_book = Arc::clone(&host.icon_book);
-        if self.catalog_tx.is_some() {
-            host.catalog_refresh.install(self.catalog_tx.clone());
-        }
     }
 
     /// Install the live preview host channel and Rune overlay controller.
@@ -112,175 +114,52 @@ impl BarWorkers {
         self.preview_overlay = overlay;
     }
 
+    /// Start the bar-only workers and adopt the process-wide shared channels.
+    ///
+    /// Shared services (apps, catalog, recent, audio, radios, notifications,
+    /// brightness, media) are owned by the live service stack; `services`
+    /// supplies their sender clones so a bar toggle never restarts or
+    /// duplicates one. The bar-only services start here and stop when the bar
+    /// closes. Tests pass `None` or fake channels and start no OS worker.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-        roster: Arc<Mutex<AppsSnapshot>>,
         pin_values: Arc<Mutex<Vec<String>>>,
         pins_tx: Sender<Vec<String>>,
         start_pin_values: Arc<Mutex<Vec<String>>>,
         start_pins_tx: Sender<Vec<String>>,
         clipboard_tx: Option<Sender<ClipboardWrite>>,
         search_host: SearchHost,
+        services: Option<LiveServiceChannels>,
     ) -> Self {
         let (shell_tx, shell_rx) = mpsc::channel();
-        crate::bar_workers::spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
-        let search_feed = search_host.feed();
-        let (apps_tx, apps_rx) = match taskbar::spawn() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar app worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(events) = apps_rx {
-            spawn_apps_fanout(
-                events,
-                Arc::clone(&surfaces),
-                roster,
-                Arc::clone(&search_host.icon_book),
-            );
-        }
-        // Unit tests install fake channels on primary surfaces, so the live
-        // catalog/recent workers are never spawned from the test binary.
         #[cfg(not(test))]
-        let (catalog_tx, catalog_rx) = match CatalogService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar catalog worker unavailable: {error}");
-                (None, None)
-            }
-        };
+        spawn_shell_worker(shell_rx, Arc::clone(&surfaces));
         #[cfg(test)]
-        let (catalog_tx, catalog_rx): (
-            Option<SyncSender<CatalogCommand>>,
-            Option<Receiver<CatalogEvent>>,
-        ) = (None, None);
-        search_host.catalog_refresh.install(catalog_tx.clone());
-        if let Some(events) = catalog_rx {
-            let feed = search_feed.clone();
-            spawn_tray_fanout(
-                "openotch-bar-catalog",
-                events,
-                Arc::clone(&surfaces),
-                move |state: &mut bar::BarState, event: CatalogEvent| {
-                    if let CatalogEvent::Snapshot(snapshot) = &event {
-                        crate::search_host::feed_catalog(&feed, &snapshot.entries);
-                    }
-                    state.apply_catalog_event(event);
-                },
-            );
-        }
+        let _ = shell_rx;
+        let services = services.unwrap_or_default();
+        let (
+            apps_tx,
+            catalog_tx,
+            recent_tx,
+            audio_tx,
+            radios_tx,
+            notifications_tx,
+            brightness_tx,
+            media_tx,
+        ) = (
+            services.apps_tx,
+            services.catalog_tx,
+            services.recent_tx,
+            services.audio_tx,
+            services.radios_tx,
+            services.notifications_tx,
+            services.brightness_tx,
+            services.media_tx,
+        );
+        // Unit tests install fake power channels on primary surfaces, so the
+        // live power worker never spawns from the test binary.
         #[cfg(not(test))]
-        let (recent_tx, recent_rx) = match RecentService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar recent-files worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        #[cfg(test)]
-        let (recent_tx, recent_rx): (
-            Option<SyncSender<RecentCommand>>,
-            Option<Receiver<RecentEvent>>,
-        ) = (None, None);
-        if let Some(events) = recent_rx {
-            let feed = search_feed.clone();
-            spawn_tray_fanout(
-                "openotch-bar-recent",
-                events,
-                Arc::clone(&surfaces),
-                move |state: &mut bar::BarState, event: RecentEvent| {
-                    if let RecentEvent::Snapshot(snapshot) = &event {
-                        crate::search_host::feed_recent(&feed, &snapshot.entries);
-                    }
-                    state.apply_recent_event(event);
-                },
-            );
-        }
-        let (audio_tx, audio_rx) = match AudioService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar audio worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(snapshots) = audio_rx {
-            spawn_tray_fanout(
-                "openotch-bar-audio",
-                snapshots,
-                Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: AudioSnapshot| state.tray.audio = snapshot,
-            );
-        }
-        let (radios_tx, radios_rx) = match RadioService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar radio worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(snapshots) = radios_rx {
-            spawn_tray_fanout(
-                "openotch-bar-radios",
-                snapshots,
-                Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: RadioSnapshot| {
-                    state.apply_radio_snapshot(snapshot);
-                },
-            );
-        }
-        let (notifications_tx, notifications_rx) = match NotificationService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar notification worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(snapshots) = notifications_rx {
-            spawn_tray_fanout(
-                "openotch-bar-notifications",
-                snapshots,
-                Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: NotificationSnapshot| {
-                    state.tray.notifications = snapshot;
-                },
-            );
-        }
-        let (brightness_tx, brightness_rx) = match BrightnessService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar brightness worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(snapshots) = brightness_rx {
-            spawn_tray_fanout(
-                "openotch-bar-brightness",
-                snapshots,
-                Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: BrightnessSnapshot| {
-                    state.tray.brightness = snapshot;
-                },
-            );
-        }
-        let (media_tx, media_rx) = match MediaService::start() {
-            Ok((tx, rx)) => (Some(tx), Some(rx)),
-            Err(error) => {
-                eprintln!("openotch: bar media worker unavailable: {error}");
-                (None, None)
-            }
-        };
-        if let Some(snapshots) = media_rx {
-            spawn_tray_fanout(
-                "openotch-bar-media",
-                snapshots,
-                Arc::clone(&surfaces),
-                |state: &mut bar::BarState, snapshot: MediaSnapshot| {
-                    state.tray.apply_media(snapshot);
-                },
-            );
-        }
         let (power_tx, power_rx) = match PowerService::start() {
             Ok((tx, rx)) => (Some(tx), Some(rx)),
             Err(error) => {
@@ -288,6 +167,11 @@ impl BarWorkers {
                 (None, None)
             }
         };
+        #[cfg(test)]
+        let (power_tx, power_rx): (
+            Option<Sender<PowerAction>>,
+            Option<Receiver<PowerResult>>,
+        ) = (None, None);
         if let Some(results) = power_rx {
             spawn_tray_fanout(
                 "openotch-bar-power",
@@ -454,70 +338,6 @@ impl BarWorkers {
     }
 }
 
-/// Live-only catalog/recent workers that feed SearchService without a bar.
-///
-/// When the taskbar is off or hidden, Alt+Space still needs apps and recent
-/// files in the unified corpus. These two workers live only in non-test builds
-/// and are dropped as soon as the bar's own workers take over.
-pub(crate) struct SearchFeedWorkers {
-    #[cfg(not(test))]
-    _catalog: Option<SyncSender<CatalogCommand>>,
-    #[cfg(not(test))]
-    _recent: Option<SyncSender<RecentCommand>>,
-}
-
-/// Start the standalone search corpus feeds; tests get an inert placeholder.
-#[cfg(not(test))]
-pub(crate) fn spawn_search_feeds(host: &SearchHost) -> SearchFeedWorkers {
-    let feed = host.feed();
-    let (catalog_tx, catalog_rx) = match CatalogService::start() {
-        Ok((tx, rx)) => (Some(tx), Some(rx)),
-        Err(error) => {
-            eprintln!("openotch: search catalog worker unavailable: {error}");
-            (None, None)
-        }
-    };
-    if let Some(tx) = &catalog_tx {
-        let _ = tx.try_send(CatalogCommand::Refresh);
-    }
-    host.catalog_refresh.install(catalog_tx.clone());
-    let catalog_feed = feed.clone();
-    if let Some(events) = catalog_rx {
-        crate::search_host::spawn_event_pump("openotch-search-catalog", events, move |event| {
-            if let CatalogEvent::Snapshot(snapshot) = &event {
-                crate::search_host::feed_catalog(&catalog_feed, &snapshot.entries);
-            }
-        });
-    }
-    let (recent_tx, recent_rx) = match RecentService::start() {
-        Ok((tx, rx)) => (Some(tx), Some(rx)),
-        Err(error) => {
-            eprintln!("openotch: search recent-files worker unavailable: {error}");
-            (None, None)
-        }
-    };
-    if let Some(tx) = &recent_tx {
-        let _ = tx.try_send(RecentCommand::Refresh);
-    }
-    if let Some(events) = recent_rx {
-        crate::search_host::spawn_event_pump("openotch-search-recent", events, move |event| {
-            if let RecentEvent::Snapshot(snapshot) = &event {
-                crate::search_host::feed_recent(&feed, &snapshot.entries);
-            }
-        });
-    }
-    SearchFeedWorkers {
-        _catalog: catalog_tx,
-        _recent: recent_tx,
-    }
-}
-
-/// Test stub: no background workers start in the test binary.
-#[cfg(test)]
-pub(crate) fn spawn_search_feeds(_host: &SearchHost) -> SearchFeedWorkers {
-    SearchFeedWorkers {}
-}
-
 /// Apply preview settings to every live surface from the UI thread.
 ///
 /// The R12b stage has no live preview host worker yet: this only updates each
@@ -531,47 +351,6 @@ pub(crate) fn apply_preview_settings(
         entry.update_state(Box::new(move |state| {
             let _ = bar::preview::apply_settings(state, settings, 0);
         }));
-    }
-}
-
-/// One app event fan-out to every surface, filtered by its display.
-fn spawn_apps_fanout(
-    events: Receiver<AppsEvent>,
-    surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
-    roster: Arc<Mutex<AppsSnapshot>>,
-    icon_book: bar::SharedAppIconBook,
-) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-bar-apps-fanout"))
-        .spawn(move || {
-            for event in events {
-                match event {
-                    AppsEvent::Snapshot(snapshot) => {
-                        *lock(&roster) = snapshot.clone();
-                        {
-                            let mut book = lock(&icon_book);
-                            let _ = book.apply_roster(&snapshot);
-                        }
-                        for entry in lock(&surfaces).iter() {
-                            let filtered = bar::filter_snapshot(&snapshot, &entry.name);
-                            entry.surface.update_state(Box::new(move |state| {
-                                state.apply_apps_snapshot(filtered);
-                            }));
-                        }
-                    }
-                    other => {
-                        for entry in lock(&surfaces).iter() {
-                            let event = other.clone();
-                            entry
-                                .surface
-                                .update_state(Box::new(move |state| state.apps.apply_event(event)));
-                        }
-                    }
-                }
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: bar app fan-out unavailable: {error}");
     }
 }
 
@@ -909,6 +688,7 @@ fn dispatch<B: ShellBackend>(
 }
 
 /// Run Start, Search, account and context-menu actions on one worker.
+#[cfg_attr(test, expect(dead_code, reason = "tests never start OS shell workers"))]
 pub(crate) fn spawn_shell_worker(
     actions: Receiver<bar::ShellAction>,
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
@@ -931,6 +711,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::live_services::{LiveServiceChannels, LiveServices};
 
     #[derive(Debug, PartialEq, Eq)]
     enum Recorded {
@@ -1052,54 +833,32 @@ mod tests {
 
     #[test]
     fn install_search_host_publishes_catalog_refresh_on_a_fake_channel() {
-        let (catalog_tx, catalog_rx) = mpsc::sync_channel(2);
-        let (shell_tx, _shell_rx) = mpsc::channel();
-        let mut workers = BarWorkers {
-            apps_tx: None,
+        let (catalog_tx, catalog_rx) = mpsc::sync_channel(4);
+        let services = LiveServices::with_channels(LiveServiceChannels {
             catalog_tx: Some(catalog_tx),
-            icon_book: Default::default(),
-            recent_tx: None,
-            pins: None,
-            pin_values: Arc::new(Mutex::new(Vec::new())),
-            start_pins_tx: None,
-            start_pin_values: Arc::new(Mutex::new(Vec::new())),
-            shell_tx,
-            audio_tx: None,
-            radios_tx: None,
-            notifications_tx: None,
-            brightness_tx: None,
-            media_tx: None,
-            network_tx: None,
-            wifi_tx: None,
-            bluetooth_tx: None,
-            tray_overflow_tx: None,
-            power_tx: None,
-            focus_tx: None,
-            search_tx: None,
-            search_action_tx: None,
-            search_overlay_tx: None,
-            query_ids: None,
-            search_engine: Arc::new(AtomicSearchEngine::new(
-                openotch_platform::search::SearchEngine::Windows,
-            )),
-            search_affordance: Arc::new(AtomicSearchAffordance::new(
-                openotch_shell::config::SearchAffordance::Field,
-            )),
-            clipboard_tx: None,
-            preview_host_tx: None,
-            preview_overlay: None,
-            app_menu_tx: None,
-        };
+            ..LiveServiceChannels::default()
+        });
         let host = SearchHost::default();
-        workers.install_search_host(&host);
-        assert!(host.catalog_refresh.refresh());
-        assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+        services.install_search_host(&host);
+        assert_eq!(
+            catalog_rx.try_recv(),
+            Ok(CatalogCommand::Refresh),
+            "the launch refresh seeds the corpus through the installed sender"
+        );
         assert!(catalog_rx.try_recv().is_err());
-        workers.catalog_tx = None;
-        workers.install_search_host(&host);
         assert!(
             host.catalog_refresh.refresh(),
-            "a host without a catalog worker keeps the previous sender"
+            "a later uninstall refresh reuses the same worker sender"
+        );
+        assert_eq!(catalog_rx.try_recv(), Ok(CatalogCommand::Refresh));
+        assert!(catalog_rx.try_recv().is_err());
+
+        let empty = LiveServices::with_channels(LiveServiceChannels::default());
+        let host = SearchHost::default();
+        empty.install_search_host(&host);
+        assert!(
+            !host.catalog_refresh.refresh(),
+            "a stack without a catalog worker leaves refresh unavailable"
         );
     }
 

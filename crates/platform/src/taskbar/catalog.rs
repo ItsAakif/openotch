@@ -27,7 +27,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::{IUnknown, PCWSTR};
 
 use super::icon_cache::IconCache;
-use super::icons::{ComGuard, ICON_CATALOG_SIZE, IconSource, free_shell_string};
+use super::icons::{CATALOG_ICON_PX, ComGuard, IconSource, free_shell_string};
 use super::shortcut::{
     ResolvedShortcut, free_pidl, is_url, known_folder_path, open_path, resolve_shortcut, unix_secs,
     wide,
@@ -221,7 +221,7 @@ impl CatalogBackend for RealBackend {
             return Err(errors.join("; "));
         }
         let cache = &mut self.cache;
-        let entries = assemble(raw, |source| cache.icon_sized(source, ICON_CATALOG_SIZE));
+        let entries = assemble(raw, |source| cache.icon_sized(source, CATALOG_ICON_PX));
         Ok(CatalogSnapshot {
             entries,
             unavailable: None,

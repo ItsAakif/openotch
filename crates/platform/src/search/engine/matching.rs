@@ -17,6 +17,99 @@ const DAY_SECS: u64 = 86_400;
 const WEEK_SECS: u64 = 604_800;
 const MONTH_SECS: u64 = 2_592_000;
 
+/// Allocation-free iterator over the characters [`normalize_bounded`] emits.
+pub(super) struct NormalizedChars<'a> {
+    raw: std::str::Chars<'a>,
+    max_chars: usize,
+    count: usize,
+    pending_space: bool,
+    lowered: Option<std::char::ToLowercase>,
+    done: bool,
+}
+
+impl<'a> NormalizedChars<'a> {
+    /// Normalize `raw` lazily with the same bounds as [`normalize_bounded`].
+    pub(super) fn new(raw: &'a str, max_chars: usize) -> Self {
+        Self {
+            raw: raw.chars(),
+            max_chars,
+            count: 0,
+            pending_space: false,
+            lowered: None,
+            done: false,
+        }
+    }
+}
+
+impl Iterator for NormalizedChars<'_> {
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        loop {
+            if self.done {
+                return None;
+            }
+            if let Some(lowered) = self.lowered.as_mut() {
+                if let Some(ch) = lowered.next() {
+                    if self.count >= self.max_chars {
+                        self.done = true;
+                        return None;
+                    }
+                    self.count += 1;
+                    return Some(ch);
+                }
+                self.lowered = None;
+                continue;
+            }
+            let Some(ch) = self.raw.next() else {
+                self.done = true;
+                return None;
+            };
+            if ch.is_whitespace() {
+                if self.count > 0 {
+                    self.pending_space = true;
+                }
+                continue;
+            }
+            if ch.is_control() {
+                continue;
+            }
+            if self.pending_space {
+                if self.count >= self.max_chars {
+                    self.done = true;
+                    return None;
+                }
+                self.pending_space = false;
+                self.count += 1;
+                self.lowered = Some(ch.to_lowercase());
+                return Some(' ');
+            }
+            self.lowered = Some(ch.to_lowercase());
+        }
+    }
+}
+
+/// Whether the lowercased characters of `token` appear in order in `raw`.
+///
+/// This is a necessary condition for every match tier in [`tier_of`] and
+/// [`path_match_score`], checked without allocating so non-matching files can
+/// be skipped before their hit and match strings are built.
+pub(super) fn normalized_contains_subsequence(raw: &str, token: &str) -> bool {
+    let mut needle = token.chars();
+    let Some(mut wanted) = needle.next() else {
+        return true;
+    };
+    for ch in NormalizedChars::new(raw, usize::MAX) {
+        if ch == wanted {
+            match needle.next() {
+                Some(next) => wanted = next,
+                None => return true,
+            }
+        }
+    }
+    false
+}
+
 pub(super) fn normalize_bounded(raw: &str, max_chars: usize) -> String {
     let mut out = String::new();
     let mut count = 0usize;

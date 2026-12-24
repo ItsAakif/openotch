@@ -341,7 +341,7 @@ fn group(windows: Vec<RawWindow>, cache: &mut IconCache) -> Vec<AppEntry> {
         if apps.len() >= MAX_APPS {
             continue;
         }
-        let icon: Option<IconImage> = cache.icon(&window.icon_source);
+        let icon: Option<IconImage> = cache.icon_sized(&window.icon_source, icons::ROSTER_ICON_PX);
         index.insert(window.app_id.clone(), apps.len());
         apps.push(AppEntry {
             id: window.app_id,

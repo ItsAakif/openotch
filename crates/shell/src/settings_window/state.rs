@@ -5,8 +5,8 @@
 //! on the registry or the work area.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use openotch_platform::appbar::AppBarError;
@@ -16,7 +16,7 @@ use openotch_platform::search::{
     FixedDrive, FolderPick, IndexStatus, MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchEngine,
     SearchSettings, UninstallMode,
 };
-use openotch_ui::rune::{DisplayTarget, OverlayHandle, TextEdit, Tx};
+use openotch_ui::rune::{Display, DisplayTarget, OverlayHandle, OverlayPlacement, TextEdit, Tx};
 use openotch_ui::tokens;
 
 use crate::clipboard::ClipboardCount;
@@ -84,6 +84,14 @@ impl Default for MonitorTargets {
     }
 }
 
+/// Shared live display choice and display list for runtime notch placement.
+///
+/// The composition root owns one value: the settings path writes the chosen
+/// [`DisplayChoice`] and recomputes placement, while the notch's display-change
+/// handler replaces the display list and recomputes placement for the current
+/// choice.
+pub type NotchLive = Arc<Mutex<(DisplayChoice, Vec<Display>)>>;
+
 impl MonitorTargets {
     /// The overlay target for `choice`.
     ///
@@ -103,6 +111,85 @@ impl MonitorTargets {
     /// Whether a secondary display exists, so its button can be enabled.
     pub fn has_secondary(&self) -> bool {
         self.secondary.is_some()
+    }
+
+    /// Build the live monitor targets from one display list.
+    ///
+    /// Secondary is the first non-primary display; its id is valid only for
+    /// the event-loop session that reported it.
+    #[must_use]
+    pub fn from_displays(displays: &[Display]) -> Self {
+        Self {
+            primary: DisplayTarget::Primary,
+            secondary: displays
+                .iter()
+                .find(|display| !display.primary)
+                .and_then(|display| display.id.clone())
+                .map(DisplayTarget::Id),
+            follow: DisplayTarget::UnderPointer,
+        }
+    }
+
+    /// The notch overlay placement for `choice` against `displays`.
+    ///
+    /// Primary and Secondary anchor a bounded top-center
+    /// [`OverlayPlacement::Rect`] to the chosen display's full bounds, not its
+    /// work area: the top AppBar reservation shrinks the work area, while the
+    /// flush notch must stay on the display edge. The rect is in display-local
+    /// logical points with `x = clamp(center - width / 2, 0, display_width -
+    /// width)` and `y = 0`, clamped to a narrower or shorter display. A
+    /// missing or offline secondary display falls back to the primary display.
+    /// FollowCursor keeps [`OverlayPlacement::FullScreen`] so Rune can move
+    /// the overlay between displays of differing widths while keeping it
+    /// centered.
+    #[must_use]
+    pub fn notch_placement(&self, displays: &[Display], choice: DisplayChoice) -> OverlayPlacement {
+        match choice {
+            DisplayChoice::FollowCursor => OverlayPlacement::FullScreen,
+            DisplayChoice::Primary => notch_rect(primary_display(displays)),
+            DisplayChoice::Secondary => match (
+                displays.iter().find(|display| !display.primary),
+                self.secondary.as_ref(),
+            ) {
+                (Some(display), Some(_)) => notch_rect(Some(display)),
+                _ => notch_rect(primary_display(displays)),
+            },
+        }
+    }
+}
+
+/// The primary display in `displays`, falling back to the first reported one.
+fn primary_display(displays: &[Display]) -> Option<&Display> {
+    displays
+        .iter()
+        .find(|display| display.primary)
+        .or_else(|| displays.first())
+}
+
+/// A bounded top-center notch rect on `display`'s full bounds, in local points.
+fn notch_rect(display: Option<&Display>) -> OverlayPlacement {
+    let (display_width, display_height) = match display {
+        Some(display) => {
+            let scale = if display.scale.is_finite() && display.scale > 0.0 {
+                display.scale as f32
+            } else {
+                1.0
+            };
+            (
+                (display.size.0 as f32 / scale).max(1.0),
+                (display.size.1 as f32 / scale).max(1.0),
+            )
+        }
+        None => (tokens::NOTCH_OVERLAY_WIDTH, tokens::NOTCH_OVERLAY_HEIGHT),
+    };
+    let width = tokens::NOTCH_OVERLAY_WIDTH.clamp(1.0, display_width);
+    let height = tokens::NOTCH_OVERLAY_HEIGHT.clamp(1.0, display_height);
+    let x = ((display_width - width) / 2.0).max(0.0);
+    OverlayPlacement::Rect {
+        x,
+        y: 0.0,
+        width,
+        height,
     }
 }
 
@@ -451,6 +538,12 @@ pub struct SettingsWindowState {
     pub clipboard_count: Option<ClipboardCount>,
     /// The live display targets built from the displays list.
     pub monitors: MonitorTargets,
+    /// Shared live display choice and display list for runtime notch placement.
+    ///
+    /// The composition root updates the list when displays change; this
+    /// window's display choice setter updates the choice, so both recompute the
+    /// notch rect from the current geometry. `None` in headless runs and tests.
+    pub notch_live: Option<NotchLive>,
     /// Whether launch at login is currently on.
     pub launch_at_startup: bool,
     /// Whether a top strip is reserved below the notch.
@@ -547,6 +640,7 @@ impl Default for SettingsWindowState {
             taskbar_error: None,
             clipboard_count: None,
             monitors: MonitorTargets::default(),
+            notch_live: None,
             launch_at_startup: false,
             reserve_space: false,
             exclude_from_capture: false,
@@ -896,6 +990,27 @@ impl SettingsWindowState {
         )
     }
 
+    /// Point the live notch at `choice`, recomputing its placement from the
+    /// shared display list when the composition root supplied one.
+    fn apply_notch_display(&self, overlay: &OverlayHandle<NotchState>, choice: DisplayChoice) {
+        let live = self.notch_live.as_ref().map(|shared| {
+            let mut live = lock(shared);
+            live.0 = choice;
+            let targets = MonitorTargets::from_displays(&live.1);
+            (
+                targets.target_for(choice),
+                targets.notch_placement(&live.1, choice),
+            )
+        });
+        if let Some((target, placement)) = live {
+            overlay.set_display(target);
+            overlay.set_placement(Some(placement));
+        } else {
+            overlay.set_display(self.monitors.target_for(choice));
+        }
+        overlay.set_follow_pointer(matches!(choice, DisplayChoice::FollowCursor));
+    }
+
     /// Select a monitor, persist it once, and point the live overlay at it.
     pub fn set_display(&mut self, choice: DisplayChoice) -> bool {
         if choice == DisplayChoice::Secondary && !self.monitors.has_secondary() {
@@ -907,8 +1022,7 @@ impl SettingsWindowState {
         self.display = choice;
         self.persist();
         if let Some(overlay) = &self.overlay {
-            overlay.set_display(self.monitors.target_for(choice));
-            overlay.set_follow_pointer(matches!(choice, DisplayChoice::FollowCursor));
+            self.apply_notch_display(overlay, choice);
             overlay.update(move |state, _| state.settings.display = choice);
         }
         true
@@ -1249,8 +1363,7 @@ impl SettingsWindowState {
             defaults.resolved_bar_theme(),
         );
         if let Some(overlay) = &self.overlay {
-            overlay.set_display(self.monitors.target_for(defaults.display));
-            overlay.set_follow_pointer(false);
+            self.apply_notch_display(overlay, defaults.display);
             overlay.set_exclude_from_capture(defaults.exclude_from_capture);
             overlay.update(move |state, _| state.apply_settings(&defaults));
         }
@@ -1762,6 +1875,13 @@ impl SettingsWindowState {
     }
 }
 
+/// Lock one mutex without panicking on poisoning.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Parse a `#RRGGBB` or `RRGGBB` hex colour into straight sRGB bytes.
 pub(super) fn parse_hex_color(raw: &str) -> Option<[u8; 3]> {
     let trimmed = raw.trim();
@@ -1809,5 +1929,175 @@ const fn progress_key(style: ProgressStyle) -> &'static str {
         ProgressStyle::Line => "line",
         ProgressStyle::Segments => "segments",
         ProgressStyle::Slim => "slim",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openotch_ui::rune::NativeDisplayId;
+
+    fn display(position: (i32, i32), size: (u32, u32), scale: f64, primary: bool) -> Display {
+        Display {
+            id: None,
+            name: None,
+            position,
+            size,
+            scale,
+            primary,
+        }
+    }
+
+    fn rect(x: f32, y: f32, width: f32, height: f32) -> OverlayPlacement {
+        OverlayPlacement::Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn fake_secondary() -> DisplayTarget {
+        DisplayTarget::Native(NativeDisplayId::Windows(42))
+    }
+
+    #[test]
+    fn notch_placement_centers_the_rect_on_the_primary_display() {
+        let displays = [display((0, 0), (1920, 1080), 1.0, true)];
+        let targets = MonitorTargets::from_displays(&displays);
+        let placement = targets.notch_placement(&displays, DisplayChoice::Primary);
+        assert_eq!(
+            placement,
+            rect(
+                (1920.0 - tokens::NOTCH_OVERLAY_WIDTH) / 2.0,
+                0.0,
+                tokens::NOTCH_OVERLAY_WIDTH,
+                tokens::NOTCH_OVERLAY_HEIGHT,
+            )
+        );
+        assert_eq!(
+            targets.target_for(DisplayChoice::Primary),
+            DisplayTarget::Primary
+        );
+    }
+
+    #[test]
+    fn notch_placement_centers_on_an_offset_secondary_display_in_local_points() {
+        // The secondary is 5120 px at 200% = 2560 pt wide and sits left and up
+        // in desktop pixels. Rect x/y are display-local points, so the desktop
+        // offset never shifts the centered rect.
+        let displays = [
+            display((0, 0), (1920, 1080), 1.0, true),
+            display((-2560, -360), (5120, 2880), 2.0, false),
+        ];
+        let targets = MonitorTargets {
+            primary: DisplayTarget::Primary,
+            secondary: Some(fake_secondary()),
+            follow: DisplayTarget::UnderPointer,
+        };
+        assert_eq!(
+            targets.notch_placement(&displays, DisplayChoice::Secondary),
+            rect(
+                (2560.0 - tokens::NOTCH_OVERLAY_WIDTH) / 2.0,
+                0.0,
+                tokens::NOTCH_OVERLAY_WIDTH,
+                tokens::NOTCH_OVERLAY_HEIGHT,
+            )
+        );
+        assert_eq!(
+            targets.target_for(DisplayChoice::Secondary),
+            fake_secondary()
+        );
+    }
+
+    #[test]
+    fn notch_placement_clamps_to_a_narrow_or_short_display() {
+        let narrow = [display((0, 0), (480, 1080), 1.0, true)];
+        let narrow_targets = MonitorTargets::from_displays(&narrow);
+        assert_eq!(
+            narrow_targets.notch_placement(&narrow, DisplayChoice::Primary),
+            rect(0.0, 0.0, 480.0, tokens::NOTCH_OVERLAY_HEIGHT)
+        );
+
+        let short = [display((0, 0), (1920, 240), 1.0, true)];
+        let short_targets = MonitorTargets::from_displays(&short);
+        assert_eq!(
+            short_targets.notch_placement(&short, DisplayChoice::Primary),
+            rect(
+                (1920.0 - tokens::NOTCH_OVERLAY_WIDTH) / 2.0,
+                0.0,
+                tokens::NOTCH_OVERLAY_WIDTH,
+                240.0,
+            )
+        );
+
+        // Logical width follows DPI: 800 px at 200% is 400 pt.
+        let scaled = [display((0, 0), (800, 400), 2.0, true)];
+        let scaled_targets = MonitorTargets::from_displays(&scaled);
+        assert_eq!(
+            scaled_targets.notch_placement(&scaled, DisplayChoice::Primary),
+            rect(0.0, 0.0, 400.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn notch_placement_falls_back_to_primary_when_secondary_is_absent_or_offline() {
+        let primary_only = [display((0, 0), (1920, 1080), 1.0, true)];
+        let expected = rect(
+            (1920.0 - tokens::NOTCH_OVERLAY_WIDTH) / 2.0,
+            0.0,
+            tokens::NOTCH_OVERLAY_WIDTH,
+            tokens::NOTCH_OVERLAY_HEIGHT,
+        );
+
+        // No secondary display reported: targets built from the list resolve to
+        // Primary and the rect centers on the primary display.
+        let targets = MonitorTargets::from_displays(&primary_only);
+        assert!(!targets.has_secondary());
+        assert_eq!(
+            targets.target_for(DisplayChoice::Secondary),
+            DisplayTarget::Primary
+        );
+        assert_eq!(
+            targets.notch_placement(&primary_only, DisplayChoice::Secondary),
+            expected
+        );
+
+        // A stale secondary target with no matching display also falls back to
+        // the primary rect instead of placing a rect on a missing monitor.
+        let stale = MonitorTargets {
+            primary: DisplayTarget::Primary,
+            secondary: Some(fake_secondary()),
+            follow: DisplayTarget::UnderPointer,
+        };
+        assert_eq!(
+            stale.notch_placement(&primary_only, DisplayChoice::Secondary),
+            expected
+        );
+
+        // A secondary display reported without a secondary target entry falls
+        // back to primary as well.
+        let both = [
+            display((0, 0), (1920, 1080), 1.0, true),
+            display((1920, 0), (2560, 1440), 1.0, false),
+        ];
+        assert_eq!(
+            MonitorTargets::default().notch_placement(&both, DisplayChoice::Secondary),
+            expected
+        );
+    }
+
+    #[test]
+    fn notch_placement_follows_the_cursor_with_a_full_screen_surface() {
+        let displays = [display((0, 0), (1920, 1080), 1.0, true)];
+        let targets = MonitorTargets::from_displays(&displays);
+        assert_eq!(
+            targets.notch_placement(&displays, DisplayChoice::FollowCursor),
+            OverlayPlacement::FullScreen
+        );
+        assert_eq!(
+            targets.target_for(DisplayChoice::FollowCursor),
+            DisplayTarget::UnderPointer
+        );
     }
 }

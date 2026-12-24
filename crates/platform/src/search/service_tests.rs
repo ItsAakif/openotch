@@ -1011,3 +1011,86 @@ fn empty_or_disabled_index_feed_produces_no_files_section() {
     shutdown(tx, handle);
     clean(&dir);
 }
+
+#[test]
+fn adopt_files_reuses_valid_feed_arc_and_sanitizes_invalid_input() {
+    let entries: Arc<[SearchFile]> = Arc::from(vec![
+        file_entry("a.txt", r"C:\Openotch\a.txt", false),
+        file_entry("b.txt", r"C:\Openotch\b.txt", true),
+    ]);
+    let adopted = adopt_files(Arc::clone(&entries));
+    assert!(Arc::ptr_eq(&adopted, &entries), "valid feed keeps its Arc");
+    assert!(adopted[0].ptr_eq(&entries[0]));
+
+    // Case-insensitive duplicates are rejected by the sanitizer instead.
+    let duplicate: Arc<[SearchFile]> = Arc::from(vec![
+        file_entry("a.txt", r"C:\Openotch\a.txt", false),
+        file_entry("A.txt", r"C:\Openotch\A.txt", false),
+    ]);
+    let cleaned = adopt_files(Arc::clone(&duplicate));
+    assert!(!Arc::ptr_eq(&cleaned, &duplicate), "invalid feed is copied");
+    assert_eq!(cleaned.len(), 1);
+    assert_eq!(cleaned[0].path, r"C:\Openotch\a.txt");
+
+    // Control characters, untrimmed paths and unclean names fall back.
+    let dirty: Arc<[SearchFile]> = Arc::from(vec![
+        file_entry("  spaced  name.txt ", r" C:\Openotch\bad.txt ", false),
+        file_entry("bad.txt", "C:\\Openotch\\bad\u{0001}.txt", false),
+    ]);
+    let cleaned = adopt_files(dirty);
+    assert_eq!(cleaned.len(), 1);
+    assert_eq!(cleaned[0].name, "spaced name.txt");
+    assert_eq!(cleaned[0].path, r"C:\Openotch\bad.txt");
+
+    // Unsorted feeds are copied in their original order.
+    let unsorted: Arc<[SearchFile]> = Arc::from(vec![
+        file_entry("b.txt", r"C:\Openotch\b.txt", false),
+        file_entry("a.txt", r"C:\Openotch\a.txt", false),
+    ]);
+    let cleaned = adopt_files(Arc::clone(&unsorted));
+    assert!(!Arc::ptr_eq(&cleaned, &unsorted));
+    assert_eq!(&*cleaned, &*unsorted);
+
+    // Non-ASCII paths use the full sanitizer (Unicode case folding).
+    let unicode: Arc<[SearchFile]> = Arc::from(vec![
+        file_entry("\u{00fc}.txt", "C:\\Openotch\\\u{00dc}.txt", false),
+        file_entry("u.txt", "C:\\Openotch\\\u{00fc}.txt", false),
+    ]);
+    let cleaned = adopt_files(Arc::clone(&unicode));
+    assert!(!Arc::ptr_eq(&cleaned, &unicode));
+    assert_eq!(cleaned.len(), 1);
+
+    // Overlong paths are dropped exactly like the sanitizer does.
+    let overlong_path = format!("C:\\{}", "a".repeat(super::MAX_PATH_CHARS));
+    let overlong: Arc<[SearchFile]> =
+        Arc::from(vec![file_entry("long.txt", &overlong_path, false)]);
+    assert!(adopt_files(overlong).is_empty());
+}
+
+#[test]
+fn is_clean_text_agrees_with_clean_text() {
+    use crate::search::sanitize::{clean_text, is_clean_text};
+
+    for raw in [
+        "",
+        " ",
+        "a",
+        " a",
+        "a ",
+        "a b",
+        "a  b",
+        "a\tb",
+        "a\nb",
+        "a\u{0001}b",
+        "\u{00dc}ber",
+        "a\u{00a0}b",
+    ] {
+        for max in [0usize, 1, 2, 3, 5, 10] {
+            assert_eq!(
+                is_clean_text(raw, max),
+                clean_text(raw, max) == raw,
+                "{raw:?} max={max}"
+            );
+        }
+    }
+}

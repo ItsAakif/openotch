@@ -18,7 +18,7 @@ use windows::Win32::UI::Shell::FOLDERID_Recent;
 
 use super::taskbar::IconImage;
 use super::taskbar::icon_cache::IconCache;
-use super::taskbar::icons::{ComGuard, IconSource};
+use super::taskbar::icons::{ComGuard, IconSource, RECENT_ICON_PX};
 use super::taskbar::shortcut::{is_url, known_folder_path, open_path, resolve_shortcut, unix_secs};
 
 /// Longest recent-file list kept.
@@ -41,7 +41,7 @@ pub struct RecentEntry {
     pub path: PathBuf,
     /// Unix seconds when the Recent shortcut last changed.
     pub used_unix_secs: u64,
-    /// The extracted 192 px icon, when one was resolved.
+    /// The extracted 64 px icon, when one was resolved.
     pub icon: Option<IconImage>,
 }
 
@@ -420,7 +420,9 @@ fn scan_recent(cache: &mut IconCache) -> Result<RecentSnapshot, String> {
             used_unix_secs: link.used_unix_secs,
         });
     }
-    let entries = attach_recent_icons(&candidates, |source| cache.icon(source));
+    let entries = attach_recent_icons(&candidates, |source| {
+        cache.icon_sized(source, RECENT_ICON_PX)
+    });
     Ok(RecentSnapshot {
         entries,
         unavailable: None,

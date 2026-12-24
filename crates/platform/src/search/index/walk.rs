@@ -10,9 +10,10 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::super::settings::normalize_exclusions;
-use super::super::types::SearchFile;
+use super::super::types::{SearchFile, SearchFileData};
 
 /// Hard cap on indexed entries (OQ9 default).
 pub const MAX_INDEX_ENTRIES: u32 = 250_000;
@@ -28,8 +29,10 @@ pub const MAX_INDEX_NAME_CHARS: usize = 260;
 pub const ENTRY_DISK_OVERHEAD: usize = 7;
 /// Estimated per-entry allocator/map overhead for the memory budget.
 pub const ENTRY_MEMORY_OVERHEAD: usize = 64;
-/// Entries between background checkpoint callbacks during a crawl.
+/// Minimum new entries between background checkpoint callbacks during a crawl.
 pub const CHECKPOINT_ENTRY_INTERVAL: usize = 32_768;
+/// Minimum time between background checkpoint callbacks during a crawl.
+pub const CHECKPOINT_TIME_INTERVAL: Duration = Duration::from_secs(5);
 /// Default excluded directory components, matched case-insensitively.
 pub const DEFAULT_EXCLUDED_COMPONENTS: [&str; 11] = [
     "AppData",
@@ -182,7 +185,11 @@ pub struct CrawlOutcome {
 /// Estimated in-memory bytes for one entry with `name_len` and `path_len` bytes.
 #[must_use]
 pub const fn entry_memory_bytes(name_len: usize, path_len: usize) -> usize {
-    std::mem::size_of::<SearchFile>() + name_len + path_len + ENTRY_MEMORY_OVERHEAD
+    std::mem::size_of::<SearchFile>()
+        + std::mem::size_of::<SearchFileData>()
+        + name_len
+        + path_len
+        + ENTRY_MEMORY_OVERHEAD
 }
 
 /// Encoded on-disk bytes for one entry, matching the binary store layout.
@@ -399,7 +406,9 @@ pub fn walk_roots(
     )
 }
 
-/// Run one bounded crawl and call `on_checkpoint` every few thousand entries.
+/// Run one bounded crawl and call `on_checkpoint` at most every 32,768 new
+/// entries and five seconds, so a large crawl does not re-encode its whole
+/// prefix after every batch.
 pub fn walk_roots_with_checkpoint(
     roots: &[PathBuf],
     extra_exclusions: &[String],
@@ -407,6 +416,34 @@ pub fn walk_roots_with_checkpoint(
     reader: &dyn DirectoryReader,
     should_cancel: &dyn Fn() -> bool,
     on_checkpoint: &mut dyn FnMut(&[SearchFile]),
+) -> CrawlOutcome {
+    let started = Instant::now();
+    let mut now = || started.elapsed();
+    walk_roots_with_checkpoint_clock(
+        roots,
+        extra_exclusions,
+        limits,
+        reader,
+        should_cancel,
+        on_checkpoint,
+        &mut now,
+    )
+}
+
+/// Whether a crawl checkpoint is due for the entries and time since the last.
+fn checkpoint_due(entries_since_checkpoint: usize, elapsed_since_checkpoint: Duration) -> bool {
+    entries_since_checkpoint >= CHECKPOINT_ENTRY_INTERVAL
+        && elapsed_since_checkpoint >= CHECKPOINT_TIME_INTERVAL
+}
+
+fn walk_roots_with_checkpoint_clock(
+    roots: &[PathBuf],
+    extra_exclusions: &[String],
+    limits: CrawlLimits,
+    reader: &dyn DirectoryReader,
+    should_cancel: &dyn Fn() -> bool,
+    on_checkpoint: &mut dyn FnMut(&[SearchFile]),
+    now: &mut dyn FnMut() -> Duration,
 ) -> CrawlOutcome {
     let extras = normalize_exclusions(extra_exclusions);
     let mut outcome = CrawlOutcome::default();
@@ -417,6 +454,8 @@ pub fn walk_roots_with_checkpoint(
         }
     }
     let mut limit_reason: Option<String> = None;
+    let mut last_checkpoint_entries = 0usize;
+    let mut last_checkpoint_at = now();
     'walk: while let Some((dir, root_index)) = stack.pop() {
         if should_cancel() {
             outcome.cancelled = true;
@@ -509,8 +548,17 @@ pub fn walk_roots_with_checkpoint(
             if child.is_dir {
                 subdirs.push(child_path);
             }
-            if outcome.entries.len() % CHECKPOINT_ENTRY_INTERVAL == 0 {
-                on_checkpoint(&outcome.entries);
+            let entries_since = outcome
+                .entries
+                .len()
+                .saturating_sub(last_checkpoint_entries);
+            if entries_since >= CHECKPOINT_ENTRY_INTERVAL {
+                let at = now();
+                if checkpoint_due(entries_since, at.saturating_sub(last_checkpoint_at)) {
+                    on_checkpoint(&outcome.entries);
+                    last_checkpoint_entries = outcome.entries.len();
+                    last_checkpoint_at = at;
+                }
             }
         }
         subdirs.sort();

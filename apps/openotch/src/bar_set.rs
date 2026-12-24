@@ -1,10 +1,12 @@
 //! The per-display floating bar set and its shared workers.
 //!
 //! One overlay exists per connected display when `taskbar_all_displays` is on;
-//! otherwise the preferred notch display owns the only surface. The app roster,
-//! the native shell worker and the audio, radio, notification, brightness,
-//! media, network and power workers are created once and fanned out to every
-//! surface.
+//! otherwise the preferred notch display owns the only surface. The shared app,
+//! catalog, recent, audio, radio, notification, brightness and media workers
+//! are owned process-wide by the live service stack and only cloned into the
+//! bar, while the bar-only native shell, power, network, Wi-Fi, Bluetooth,
+//! tray-overflow and app-menu workers are created with the bar and fanned out
+//! to every surface.
 //! Only the primary surface draws the tray indicators and carries their command
 //! channels. A bar settings request only sets a thread-safe flag and wakes the
 //! overlay so the UI poll opens the host settings window on the UI thread.
@@ -36,9 +38,9 @@ use openotch_ui::rune::{
 use openotch_ui::{srgb8, tokens};
 
 use crate::bar_workers::{
-    BarWorkers, SearchFeedWorkers, spawn_pins_relay, spawn_pins_worker, spawn_search_feeds,
-    spawn_start_pins_worker,
+    BarWorkers, spawn_pins_relay, spawn_pins_worker, spawn_start_pins_worker,
 };
+use crate::live_services::LiveServiceChannels;
 use crate::search_host::SearchHost;
 
 #[cfg(test)]
@@ -488,6 +490,16 @@ impl SurfaceEntry {
     /// A fake surface whose updates apply straight to `state`, for fake-channel tests.
     #[cfg(test)]
     pub(crate) fn test_entry(name: &str, state: Arc<Mutex<bar::BarState>>) -> Self {
+        Self::test_entry_on(name, true, state)
+    }
+
+    /// A fake surface on either display role, for fake-channel fan-out tests.
+    #[cfg(test)]
+    pub(crate) fn test_entry_on(
+        name: &str,
+        primary: bool,
+        state: Arc<Mutex<bar::BarState>>,
+    ) -> Self {
         struct TestSurface(Arc<Mutex<bar::BarState>>);
         impl BarSurface for TestSurface {
             fn update_state(&self, apply: Box<dyn FnOnce(&mut bar::BarState) + Send>) {
@@ -501,7 +513,7 @@ impl SurfaceEntry {
         Self {
             key: DisplayKey::Name(name.to_ascii_lowercase()),
             name: name.to_ascii_lowercase(),
-            primary: true,
+            primary,
             surface: Box::new(TestSurface(state)),
         }
     }
@@ -575,7 +587,7 @@ pub(crate) struct LiveBarSet {
     start_pins_pipe: LazyPinPipe,
     clipboard_tx: Option<Sender<ClipboardWrite>>,
     search_host: SearchHost,
-    search_feeds: Option<SearchFeedWorkers>,
+    live_services: Option<LiveServiceChannels>,
     preview_host_tx: Option<mpsc::SyncSender<openotch_platform::preview::PreviewCommand>>,
     preview_overlay: Option<Arc<dyn bar::preview::PreviewOverlayController>>,
     all_displays: bool,
@@ -592,8 +604,20 @@ impl LiveBarSet {
         initial_start_pins: Vec<String>,
         persist: Option<PinsSink>,
         persist_start: Option<StartPinsSink>,
+        live_services: Option<&LiveServiceChannels>,
     ) -> Self {
-        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let (surfaces, roster, live_services) = match live_services {
+            Some(services) => (
+                Arc::clone(&services.surfaces),
+                Arc::clone(&services.roster),
+                Some(services.clone()),
+            ),
+            None => (
+                Arc::new(Mutex::new(Vec::new())),
+                Arc::new(Mutex::new(AppsSnapshot::default())),
+                None,
+            ),
+        };
         let pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_pins)));
         let start_pins = Arc::new(Mutex::new(sanitize_taskbar_pins(&initial_start_pins)));
         let pins_pipe = LazyPinPipe::new(
@@ -612,14 +636,14 @@ impl LiveBarSet {
             surfaces,
             factory,
             workers: None,
-            roster: Arc::new(Mutex::new(AppsSnapshot::default())),
+            roster,
             pins,
             start_pins,
             pins_pipe,
             start_pins_pipe,
             clipboard_tx: None,
             search_host: SearchHost::default(),
-            search_feeds: None,
+            live_services,
             preview_host_tx: None,
             preview_overlay: None,
             all_displays: true,
@@ -658,12 +682,13 @@ impl LiveBarSet {
     }
 
     /// Install the search host channels before or after surfaces exist.
+    ///
+    /// The catalog and recent workers and their search feeds stay owned by the
+    /// shared service stack, so this only shares the host's search channels.
     pub(crate) fn set_search_host(&mut self, host: SearchHost) {
         self.search_host = host;
         if let Some(workers) = self.workers.as_mut() {
             workers.install_search_host(&self.search_host);
-        } else {
-            self.sync_search_feeds();
         }
         let host = self.search_host.clone();
         let Some(workers) = self.workers.clone() else {
@@ -711,15 +736,6 @@ impl LiveBarSet {
         }
         if let Some(tx) = &self.preview_host_tx {
             let _ = tx.try_send(openotch_platform::preview::PreviewCommand::Shutdown);
-        }
-    }
-
-    /// Keep SearchService fed while the bar's own workers are not running.
-    fn sync_search_feeds(&mut self) {
-        if self.workers.is_some() {
-            self.search_feeds = None;
-        } else if self.search_feeds.is_none() {
-            self.search_feeds = Some(spawn_search_feeds(&self.search_host));
         }
     }
 
@@ -778,6 +794,9 @@ impl LiveBarSet {
     }
 
     /// The production set: each surface is a Rune overlay.
+    ///
+    /// `live_services` supplies the process-wide shared worker channels and
+    /// the shared roster and surface registry; tests pass `None`.
     pub(crate) fn live(
         app: AppHandle<NotchState>,
         initial_pins: Vec<String>,
@@ -785,6 +804,7 @@ impl LiveBarSet {
         persist: Option<PinsSink>,
         persist_start: Option<StartPinsSink>,
         clipboard_tx: Option<Sender<ClipboardWrite>>,
+        live_services: Option<LiveServiceChannels>,
     ) -> Self {
         let mut set = Self::new_with_pins(
             Box::new(move |spec, workers, prefs, roster| {
@@ -813,6 +833,7 @@ impl LiveBarSet {
             initial_start_pins,
             persist,
             persist_start,
+            live_services.as_ref(),
         );
         set.clipboard_tx = clipboard_tx;
         set
@@ -882,7 +903,6 @@ impl LiveBarSet {
             let _ = tx.try_send(openotch_platform::preview::PreviewCommand::Hide);
         }
         self.workers = None;
-        self.sync_search_feeds();
     }
 
     /// Reconcile the open surfaces with `displays` incrementally.
@@ -993,18 +1013,17 @@ impl LiveBarSet {
             self.start_pins_pipe.ensure_started();
             let mut workers = BarWorkers::start(
                 Arc::clone(&self.surfaces),
-                Arc::clone(&self.roster),
                 Arc::clone(&self.pins),
                 self.pins_pipe.sender(),
                 Arc::clone(&self.start_pins),
                 self.start_pins_pipe.sender(),
                 self.clipboard_tx.clone(),
                 self.search_host.clone(),
+                self.live_services.clone(),
             );
             workers
                 .install_preview_host(self.preview_host_tx.clone(), self.preview_overlay.clone());
             self.workers = Some(workers);
-            self.search_feeds = None;
         }
     }
 }
@@ -1378,6 +1397,27 @@ mod tests {
             persist: Option<PinsSink>,
             persist_start: Option<StartPinsSink>,
         ) -> LiveBarSet {
+            self.make_with(
+                initial_pins,
+                initial_start_pins,
+                persist,
+                persist_start,
+                None,
+            )
+        }
+
+        fn make_with_services(self: &Arc<Self>, live_services: &LiveServiceChannels) -> LiveBarSet {
+            self.make_with(Vec::new(), Vec::new(), None, None, Some(live_services))
+        }
+
+        fn make_with(
+            self: &Arc<Self>,
+            initial_pins: Vec<String>,
+            initial_start_pins: Vec<String>,
+            persist: Option<PinsSink>,
+            persist_start: Option<StartPinsSink>,
+            live_services: Option<&LiveServiceChannels>,
+        ) -> LiveBarSet {
             let factory = Arc::clone(self);
             LiveBarSet::new_with_pins(
                 Box::new(move |_spec, _workers, _prefs, _roster| {
@@ -1394,6 +1434,7 @@ mod tests {
                 initial_start_pins,
                 persist,
                 persist_start,
+                live_services,
             )
         }
     }
@@ -1436,10 +1477,21 @@ mod tests {
         }
     }
 
+    fn fake_tray_channels() -> LiveServiceChannels {
+        LiveServiceChannels {
+            audio_tx: Some(mpsc::channel().0),
+            media_tx: Some(mpsc::channel().0),
+            radios_tx: Some(mpsc::channel().0),
+            notifications_tx: Some(mpsc::channel().0),
+            brightness_tx: Some(mpsc::channel().0),
+            ..LiveServiceChannels::default()
+        }
+    }
+
     #[test]
     fn two_displays_open_two_surfaces_with_one_tray() {
         let factory = FakeFactory::new();
-        let mut set = factory.make();
+        let mut set = factory.make_with_services(&fake_tray_channels());
         let displays = [
             display("\\\\.\\DISPLAY1", true, (0, 0)),
             display("\\\\.\\DISPLAY2", false, (1920, 0)),
@@ -1501,7 +1553,7 @@ mod tests {
     #[test]
     fn a_primary_switch_moves_the_tray_owner_without_reopening() {
         let factory = FakeFactory::new();
-        let mut set = factory.make();
+        let mut set = factory.make_with_services(&fake_tray_channels());
         let displays = [
             display("\\\\.\\DISPLAY1", true, (0, 0)),
             display("\\\\.\\DISPLAY2", false, (1920, 0)),
@@ -3921,5 +3973,36 @@ mod tests {
         assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
         set.workers = None;
         assert!(!set.refresh_apps(), "closing the bar stops refreshes");
+    }
+
+    #[test]
+    fn bar_off_on_toggles_keep_the_same_shared_service_channel() {
+        let factory = FakeFactory::new();
+        let (apps_tx, apps_rx) = mpsc::sync_channel(8);
+        let channels = LiveServiceChannels {
+            apps_tx: Some(apps_tx),
+            ..LiveServiceChannels::default()
+        };
+        let mut set = factory.make_with_services(&channels);
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        set.show(&displays, prefs());
+        assert_eq!(
+            apps_rx.try_recv(),
+            Ok(AppsCommand::Refresh),
+            "showing the bar refreshes through the shared service channel"
+        );
+        assert!(set.refresh_apps());
+        assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+        assert!(apps_rx.try_recv().is_err());
+        set.close();
+        assert!(!set.refresh_apps(), "a closed bar holds no workers");
+        set.show(&displays, prefs());
+        assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+        assert!(set.refresh_apps());
+        assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+        assert!(
+            apps_rx.try_recv().is_err(),
+            "the reopened bar reuses the one shared apps worker"
+        );
     }
 }

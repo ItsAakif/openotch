@@ -55,15 +55,117 @@ fn filter_drop_paths_keeps_regular_files_in_order_up_to_the_cap() {
     assert_eq!(small, paths(&["file-0.txt", "file-1.txt"]));
 }
 
-#[test]
-fn window_matches_requires_own_process_visible_title_and_no_caption() {
-    let candidate = WindowCandidate {
+/// Extended style of the live notch overlay window (`ex=0x082C01B8`):
+/// tool window, topmost, layered, no redirection bitmap, app window,
+/// transparent and no-activate bits. Its retained `WS_CAPTION` style is not
+/// part of the candidate and never affects matching.
+const LIVE_OVERLAY_EX_STYLE: u32 = 0x082C_01B8;
+/// Extended style of the live `Openotch Settings` window (`ex=0x00040110`).
+const SETTINGS_EX_STYLE: u32 = 0x0004_0110;
+
+fn overlay_candidate() -> WindowCandidate<'static> {
+    WindowCandidate {
         pid: 42,
         visible: true,
         title: "Openotch",
-        has_caption: false,
-    };
-    assert!(window_matches(&candidate, 42, "Openotch"));
+        ex_style: LIVE_OVERLAY_EX_STYLE,
+    }
+}
+
+#[test]
+fn window_matches_accepts_the_live_notch_overlay() {
+    let candidate = overlay_candidate();
+    assert!(
+        window_matches(&candidate, 42, "Openotch"),
+        "the live overlay carries tool-window, topmost and layered/no-redirection markers"
+    );
+}
+
+#[test]
+fn window_matches_accepts_layered_or_no_redirection_markers() {
+    let base = overlay_candidate();
+    for ex_style in [
+        EX_STYLE_TOOLWINDOW | EX_STYLE_TOPMOST | EX_STYLE_LAYERED,
+        EX_STYLE_TOOLWINDOW | EX_STYLE_TOPMOST | EX_STYLE_NOREDIRECTIONBITMAP,
+    ] {
+        let candidate = WindowCandidate { ex_style, ..base };
+        assert!(
+            window_matches(&candidate, 42, "Openotch"),
+            "ex_style {ex_style:#010x} has tool-window, topmost and a composition marker"
+        );
+    }
+    assert!(
+        window_matches(&base, 42, "Openotch"),
+        "the live extra bits (app window, transparent, no-activate) are tolerated"
+    );
+}
+
+#[test]
+fn window_matches_rejects_windows_without_the_overlay_markers() {
+    let base = overlay_candidate();
+    assert!(
+        !window_matches(
+            &WindowCandidate {
+                title: "OpenotchBar",
+                ..base
+            },
+            42,
+            "Openotch"
+        ),
+        "the bar shares the markers but not the title"
+    );
+    assert!(
+        !window_matches(
+            &WindowCandidate {
+                ex_style: SETTINGS_EX_STYLE,
+                ..base
+            },
+            42,
+            "Openotch"
+        ),
+        "settings has no tool-window, topmost or layered/no-redirection marker"
+    );
+    assert!(
+        !window_matches(
+            &WindowCandidate {
+                ex_style: EX_STYLE_TOOLWINDOW | EX_STYLE_TOPMOST,
+                ..base
+            },
+            42,
+            "Openotch"
+        ),
+        "tool-window and topmost alone are not enough"
+    );
+    assert!(
+        !window_matches(
+            &WindowCandidate {
+                title: "Openotch Settings",
+                ..base
+            },
+            42,
+            "Openotch"
+        ),
+        "titles must match the overlay exactly"
+    );
+    for (reason, ex_style) in [
+        (
+            "without tool-window",
+            LIVE_OVERLAY_EX_STYLE & !EX_STYLE_TOOLWINDOW,
+        ),
+        ("without topmost", LIVE_OVERLAY_EX_STYLE & !EX_STYLE_TOPMOST),
+        (
+            "without layered or no-redirection",
+            LIVE_OVERLAY_EX_STYLE & !(EX_STYLE_LAYERED | EX_STYLE_NOREDIRECTIONBITMAP),
+        ),
+    ] {
+        let candidate = WindowCandidate { ex_style, ..base };
+        assert!(!window_matches(&candidate, 42, "Openotch"), "{reason}");
+    }
+}
+
+#[test]
+fn window_matches_requires_own_process_and_visibility() {
+    let candidate = overlay_candidate();
     assert!(
         !window_matches(&candidate, 7, "Openotch"),
         "another process is ignored"
@@ -78,28 +180,6 @@ fn window_matches_requires_own_process_visible_title_and_no_caption() {
             "Openotch"
         ),
         "hidden overlays are ignored"
-    );
-    assert!(
-        !window_matches(
-            &WindowCandidate {
-                has_caption: true,
-                ..candidate
-            },
-            42,
-            "Openotch"
-        ),
-        "caption windows such as Settings are ignored"
-    );
-    assert!(
-        !window_matches(
-            &WindowCandidate {
-                title: "Openotch Settings",
-                ..candidate
-            },
-            42,
-            "Openotch"
-        ),
-        "titles must match the overlay exactly"
     );
 }
 

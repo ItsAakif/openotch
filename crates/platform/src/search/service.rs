@@ -7,9 +7,11 @@
 //! query with the same request id and a higher revision. `RefreshAux` reads
 //! bookmarks at most once per five seconds using the injected clock.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +21,7 @@ use super::engine::{self, SearchCorpus};
 use super::index::FileIndexFeed;
 use super::sanitize::{
     MAX_NOTICE_CHARS, MAX_PATH_CHARS, MAX_SUBTITLE_CHARS, MAX_TITLE_CHARS, MAX_URL_CHARS,
-    clean_path, clean_text, is_http_url,
+    clean_path, clean_text, is_clean_text, is_http_url,
 };
 use super::settings::SearchSettings;
 use super::types::{
@@ -340,7 +342,7 @@ impl Worker {
                     dirty = true;
                 }
                 SearchCommand::SetIndex(feed) => {
-                    self.corpus.files = sanitize_files(&feed.entries);
+                    self.corpus.files = adopt_files(feed.entries);
                     self.corpus.index = feed.status;
                     self.bump_revision();
                     dirty = true;
@@ -509,6 +511,61 @@ fn sanitize_settings_entries(entries: Vec<SettingsEntry>) -> Vec<SettingsEntry> 
         });
     }
     out
+}
+
+/// Reuse the feed's shared entries when they already satisfy the sanitizer.
+///
+/// Worker feeds come from a sorted map whose entries are already cleaned,
+/// bounded and unique, so the hot path only validates them without allocating
+/// and keeps the same `Arc` slice. Any other caller falls back to the full
+/// sanitize pass, preserving the corpus guarantees.
+fn adopt_files(entries: Arc<[SearchFile]>) -> Arc<[SearchFile]> {
+    if valid_feed_files(&entries) {
+        return entries;
+    }
+    Arc::from(sanitize_files(&entries))
+}
+
+fn valid_feed_files(entries: &[SearchFile]) -> bool {
+    if entries.len() > MAX_CORPUS_FILES {
+        return false;
+    }
+    let mut previous: Option<&str> = None;
+    for entry in entries {
+        let path: &str = &entry.path;
+        let name: &str = &entry.name;
+        // Non-ASCII paths fall back to the sanitizer because full Unicode
+        // lowercasing (for example Greek final sigma) is contextual.
+        if path.is_empty()
+            || !path.is_ascii()
+            || path.trim() != path
+            || path.chars().any(char::is_control)
+            || path.chars().count() > MAX_PATH_CHARS
+            || name.is_empty()
+            || !is_clean_text(name, MAX_TITLE_CHARS)
+        {
+            return false;
+        }
+        if let Some(previous) = previous
+            && cmp_path_key(previous, path) != Ordering::Less
+        {
+            return false;
+        }
+        previous = Some(path);
+    }
+    true
+}
+
+fn fold_ascii_path(byte: u8) -> u8 {
+    let normalized = if byte == b'/' { b'\\' } else { byte };
+    normalized.to_ascii_lowercase()
+}
+
+/// Compare ASCII paths by the index key: separators normalized, lowercased.
+fn cmp_path_key(left: &str, right: &str) -> Ordering {
+    left.bytes()
+        .map(fold_ascii_path)
+        .cmp(right.bytes().map(fold_ascii_path))
 }
 
 fn sanitize_files(entries: &[SearchFile]) -> Vec<SearchFile> {

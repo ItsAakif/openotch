@@ -68,8 +68,8 @@ pub use settings::{
 pub use types::{
     ActionEntry, ActionTarget, AppId, CatalogLauncher, HitId, HitKind, IconRef, IndexPhase,
     IndexStatus, MAX_TARGET_PATH_CHARS, MAX_TARGET_URL_CHARS, QueryId, RecentFile, Revision,
-    SearchActionKind, SearchApp, SearchBookmark, SearchFile, SearchGlyph, SearchHit, SearchQuery,
-    SearchScope, SearchSection, SearchSnapshot, SectionKind, SettingsEntry,
+    SearchActionKind, SearchApp, SearchBookmark, SearchFile, SearchFileData, SearchGlyph,
+    SearchHit, SearchQuery, SearchScope, SearchSection, SearchSnapshot, SectionKind, SettingsEntry,
 };
 pub use usage::{
     MAX_USAGE_BYTES, MAX_USAGE_COUNT, MAX_USAGE_ENTRIES, USAGE_FILE_NAME, UsageEntry, UsageStore,

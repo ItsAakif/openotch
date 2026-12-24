@@ -9,6 +9,7 @@ mod hits;
 mod matching;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::settings::{MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings};
 use super::types::{
@@ -23,7 +24,8 @@ use hits::{
 };
 use matching::{
     DEPTH_PENALTY_STEP, MAX_FIELD_MATCH_CHARS, MAX_PATH_MATCH_CHARS, MatchInput, normalize_bounded,
-    path_depth, push_normalized, query_tokens, recency_boost, score_candidate, usage_boost,
+    normalized_contains_subsequence, path_depth, push_normalized, query_tokens, recency_boost,
+    score_candidate, usage_boost,
 };
 
 /// Longest normalized query kept, in characters.
@@ -59,8 +61,8 @@ pub struct SearchCorpus {
     pub pinned_apps: Vec<crate::taskbar::AppId>,
     /// Settings page/row entries.
     pub settings: Vec<SettingsEntry>,
-    /// Indexed files and folders.
-    pub files: Vec<SearchFile>,
+    /// Indexed files and folders, shared with the index snapshot.
+    pub files: Arc<[SearchFile]>,
     /// Recent files from the Recent worker snapshot.
     pub recent_files: Vec<RecentFile>,
     /// Browser bookmarks.
@@ -383,7 +385,10 @@ fn score_files(
     now_unix_secs: u64,
 ) -> Vec<ScoredHit> {
     let mut hits = Vec::new();
-    for file in &corpus.files {
+    for file in corpus.files.iter() {
+        if !file_may_match(file, tokens) {
+            continue;
+        }
         let Some(hit) = make_file_hit(file) else {
             continue;
         };
@@ -402,12 +407,25 @@ fn score_files(
         if let Some(used) = usage.get(&hit.target.target_key()) {
             score += usage_boost(used, now_unix_secs);
         }
-        if let Some(&used) = recent.get(&file.path.to_lowercase()) {
+        if !recent.is_empty()
+            && let Some(&used) = recent.get(&file.path.to_lowercase())
+        {
             score += recency_boost(now_unix_secs, used);
         }
         hits.push(scored(hit, score));
     }
     hits
+}
+
+/// Allocation-free necessary check before a file hit is built.
+///
+/// Every match tier the scorer awards implies each token appears in order in
+/// the normalized title or path, so this never drops a hit the scorer keeps.
+fn file_may_match(file: &SearchFile, tokens: &[&str]) -> bool {
+    tokens.iter().all(|token| {
+        normalized_contains_subsequence(&file.name, token)
+            || normalized_contains_subsequence(&file.path, token)
+    })
 }
 fn score_bookmarks(
     corpus: &SearchCorpus,

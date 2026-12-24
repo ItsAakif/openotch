@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use super::*;
 
@@ -441,4 +442,82 @@ fn roots_drop_contained_subfolders_and_signature_is_stable() {
     };
     assert_ne!(settings.signature(), other.signature());
     assert_eq!(settings.signature(), settings.clone().signature());
+}
+#[test]
+fn checkpoint_requires_both_entry_count_and_elapsed_time() {
+    assert!(!checkpoint_due(0, Duration::from_secs(60)));
+    assert!(!checkpoint_due(
+        CHECKPOINT_ENTRY_INTERVAL - 1,
+        Duration::from_secs(60)
+    ));
+    assert!(!checkpoint_due(
+        CHECKPOINT_ENTRY_INTERVAL,
+        CHECKPOINT_TIME_INTERVAL - Duration::from_millis(1)
+    ));
+    assert!(checkpoint_due(
+        CHECKPOINT_ENTRY_INTERVAL,
+        CHECKPOINT_TIME_INTERVAL
+    ));
+    assert!(checkpoint_due(
+        CHECKPOINT_ENTRY_INTERVAL * 2,
+        CHECKPOINT_TIME_INTERVAL * 2
+    ));
+}
+
+#[test]
+fn crawl_checkpoints_are_time_gated_and_keep_all_entries() {
+    let mut reader = FakeReader::new();
+    let r = key(r"C:\Openotch");
+    let total = CHECKPOINT_ENTRY_INTERVAL + 2;
+    reader.dir(
+        &r,
+        (0..total)
+            .map(|index| entry(&format!("f{index:05}.txt"), false))
+            .collect(),
+    );
+
+    let frozen = Duration::ZERO;
+    let mut frozen_now = || frozen;
+    let mut none = Vec::new();
+    let outcome = walk_roots_with_checkpoint_clock(
+        &[root()],
+        &[],
+        CrawlLimits::default(),
+        &reader,
+        &no_cancel,
+        &mut |entries: &[SearchFile]| none.push(entries.len()),
+        &mut frozen_now,
+    );
+    assert_eq!(outcome.entries.len(), total);
+    assert!(
+        none.is_empty(),
+        "a fast crawl below the time window takes no checkpoint"
+    );
+
+    let mut tick = Duration::ZERO;
+    let mut ticking_now = || {
+        tick += Duration::from_secs(10);
+        tick
+    };
+    let mut checkpoints = Vec::new();
+    let outcome = walk_roots_with_checkpoint_clock(
+        &[root()],
+        &[],
+        CrawlLimits::default(),
+        &reader,
+        &no_cancel,
+        &mut |entries: &[SearchFile]| checkpoints.push(entries.len()),
+        &mut ticking_now,
+    );
+    assert_eq!(outcome.entries.len(), total);
+    assert_eq!(
+        checkpoints,
+        vec![CHECKPOINT_ENTRY_INTERVAL],
+        "one checkpoint at the entry threshold per time window"
+    );
+    assert_eq!(outcome.entries[0].name, "f00000.txt");
+    assert_eq!(
+        outcome.entries[total - 1].name,
+        format!("f{:05}.txt", total - 1)
+    );
 }

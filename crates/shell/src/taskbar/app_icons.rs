@@ -17,11 +17,21 @@ use openotch_ui::rune::Pixels;
 pub const MAX_BOOK_ROSTER_ICONS: usize = 48;
 /// Longest catalog icon set kept in the book (matches the platform catalog cap).
 pub const MAX_BOOK_CATALOG_ICONS: usize = 160;
-/// Longest icon edge the book accepts, in pixels.
-pub const MAX_BOOK_ICON_EDGE: u32 = 192;
-/// Byte budget: 48 roster icons at 192 px plus 160 catalog icons at 64 px.
+/// Roster icon edge the book budgets for, in pixels (matches platform extraction).
+pub const MAX_BOOK_ICON_EDGE: u32 = 128;
+/// Catalog and recent icon edge the book budgets for, in pixels.
+const BOOK_CATALOG_ICON_EDGE: u32 = 64;
+/// Hard ingest edge for stored artwork, in pixels. Headless fixture artwork is
+/// still painted at 192 px; live extraction tops out at 128 px and the byte
+/// budget below evicts any oversized entries first.
+const MAX_INGEST_ICON_EDGE: u32 = 192;
+/// Byte budget: 48 roster icons at 128 px plus 160 catalog icons at 64 px.
 pub const MAX_BOOK_BYTES: usize =
-    MAX_BOOK_ROSTER_ICONS * 192 * 192 * 4 + MAX_BOOK_CATALOG_ICONS * 64 * 64 * 4;
+    MAX_BOOK_ROSTER_ICONS * (MAX_BOOK_ICON_EDGE as usize) * (MAX_BOOK_ICON_EDGE as usize) * 4
+        + MAX_BOOK_CATALOG_ICONS
+            * (BOOK_CATALOG_ICON_EDGE as usize)
+            * (BOOK_CATALOG_ICON_EDGE as usize)
+            * 4;
 /// Longest per-surface cache entries: the bounded roster plus catalog.
 pub const MAX_CACHE_ENTRIES: usize = MAX_BOOK_ROSTER_ICONS + MAX_BOOK_CATALOG_ICONS;
 /// Byte budget for one surface cache: the same computed icon budget.
@@ -30,7 +40,7 @@ pub const MAX_CACHE_BYTES: usize = MAX_BOOK_BYTES;
 /// Where one icon in the book came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppIconOrigin {
-    /// A running or pinned roster icon, extracted at 192 px.
+    /// A running or pinned roster icon, extracted at 128 px.
     Roster,
     /// An installed catalog icon, extracted at 64 px.
     Catalog,
@@ -298,8 +308,8 @@ fn same_contents(set: &IconSet, next: &[(AppId, IconImage)]) -> bool {
 fn valid_icon(image: &IconImage) -> bool {
     if image.width == 0
         || image.height == 0
-        || image.width > MAX_BOOK_ICON_EDGE
-        || image.height > MAX_BOOK_ICON_EDGE
+        || image.width > MAX_INGEST_ICON_EDGE
+        || image.height > MAX_INGEST_ICON_EDGE
     {
         return false;
     }
@@ -515,33 +525,57 @@ mod tests {
     }
 
     #[test]
+    fn book_budget_matches_the_128_px_roster_and_64_px_catalog_edges() {
+        assert_eq!(MAX_BOOK_ICON_EDGE, 128);
+        assert_eq!(
+            MAX_BOOK_BYTES,
+            MAX_BOOK_ROSTER_ICONS * 128 * 128 * 4 + MAX_BOOK_CATALOG_ICONS * 64 * 64 * 4
+        );
+        assert_eq!(MAX_BOOK_BYTES, 5_767_168);
+        assert_eq!(MAX_CACHE_BYTES, MAX_BOOK_BYTES);
+    }
+
+    #[test]
     fn book_enforces_the_byte_budget_evicting_catalog_first() {
+        let edge = MAX_BOOK_ICON_EDGE as usize;
+        let icon_bytes = edge * edge * 4;
         let mut book = AppIconBook::new();
         let roster: Vec<(AppId, IconImage)> = (0..MAX_BOOK_ROSTER_ICONS)
-            .map(|index| (id(&format!("r-{index:02}")), image(192, index as u8)))
+            .map(|index| {
+                (
+                    id(&format!("r-{index:02}")),
+                    image(MAX_BOOK_ICON_EDGE, index as u8),
+                )
+            })
             .collect();
         assert!(book.set_roster(roster));
-        assert_eq!(book.bytes(), MAX_BOOK_ROSTER_ICONS * 192 * 192 * 4);
+        assert_eq!(book.bytes(), MAX_BOOK_ROSTER_ICONS * icon_bytes);
 
-        let catalog: Vec<(AppId, IconImage)> = (0..20)
-            .map(|index| (id(&format!("c-{index:02}")), image(192, 100 + index as u8)))
+        let catalog: Vec<(AppId, IconImage)> = (0..60)
+            .map(|index| {
+                (
+                    id(&format!("c-{index:02}")),
+                    image(MAX_BOOK_ICON_EDGE, 100 + index as u8),
+                )
+            })
             .collect();
         assert!(book.set_catalog(catalog));
         assert!(book.bytes() <= MAX_BOOK_BYTES);
         assert_eq!(book.roster_len(), MAX_BOOK_ROSTER_ICONS);
         assert_eq!(
             book.catalog_len(),
-            17,
-            "three oldest catalog icons are evicted to fit the byte budget"
+            40,
+            "twenty oldest catalog icons are evicted to fit the byte budget"
         );
-        assert_eq!(book.bytes(), 65 * 192 * 192 * 4);
+        assert_eq!(book.bytes(), 88 * icon_bytes);
+        assert_eq!(book.bytes(), MAX_BOOK_BYTES);
         assert!(book.get(&id("c-00")).is_none());
-        assert!(book.get(&id("c-02")).is_none());
-        assert_eq!(book.origin(&id("c-03")), Some(AppIconOrigin::Catalog));
+        assert!(book.get(&id("c-19")).is_none());
+        assert_eq!(book.origin(&id("c-20")), Some(AppIconOrigin::Catalog));
         assert_eq!(book.origin(&id("r-00")), Some(AppIconOrigin::Roster));
         assert_eq!(
-            book.get(&id("c-19")),
-            Some(&image(192, 100 + 19)),
+            book.get(&id("c-59")),
+            Some(&image(MAX_BOOK_ICON_EDGE, 100 + 59)),
             "the newest catalog icon stays"
         );
     }
@@ -572,7 +606,8 @@ mod tests {
 
     #[test]
     fn book_rejects_invalid_icons_and_snapshots_map_icons() {
-        let bad_dimensions = IconImage::new(2, 2, vec![0u8; 16]).expect("valid base");
+        let oversized_edge = MAX_INGEST_ICON_EDGE + 1;
+        let oversized_bytes = (oversized_edge as usize) * (oversized_edge as usize) * 4;
         let invalid = [
             IconImage {
                 width: 0,
@@ -585,9 +620,9 @@ mod tests {
                 rgba: Arc::from(vec![0u8; 3]),
             },
             IconImage {
-                width: MAX_BOOK_ICON_EDGE + 1,
-                height: MAX_BOOK_ICON_EDGE + 1,
-                rgba: bad_dimensions.rgba.clone(),
+                width: oversized_edge,
+                height: oversized_edge,
+                rgba: Arc::from(vec![0u8; oversized_bytes]),
             },
         ];
         let mut book = AppIconBook::new();
@@ -600,6 +635,14 @@ mod tests {
             )
         );
         assert!(book.is_empty());
+        assert!(
+            book.set_roster(vec![(id("fixture"), image(MAX_INGEST_ICON_EDGE, 6))]),
+            "headless fixture artwork at the ingest edge is accepted"
+        );
+        assert_eq!(
+            book.get(&id("fixture")),
+            Some(&image(MAX_INGEST_ICON_EDGE, 6))
+        );
 
         let app = AppEntry {
             id: id("notepad"),
@@ -608,7 +651,7 @@ mod tests {
             running: true,
             foreground: false,
             windows: Vec::new(),
-            icon: Some(image(64, 4)),
+            icon: Some(image(MAX_BOOK_ICON_EDGE, 4)),
         };
         let snapshot = AppsSnapshot {
             apps: vec![app],
@@ -616,7 +659,10 @@ mod tests {
             unavailable: None,
         };
         assert!(book.apply_roster(&snapshot));
-        assert_eq!(book.get(&id("notepad")), Some(&image(64, 4)));
+        assert_eq!(
+            book.get(&id("notepad")),
+            Some(&image(MAX_BOOK_ICON_EDGE, 4))
+        );
 
         let entry = CatalogEntry {
             id: id("calc"),
@@ -721,20 +767,19 @@ mod tests {
         assert!(!entries.contains(&id("e-0")));
         assert!(entries.contains(&id(&format!("e-{}", MAX_CACHE_ENTRIES + 7))));
 
-        // Byte eviction: 192 px-sized entries fit 65 whole icons in the budget.
+        // Byte eviction: 128 px-sized entries fit 88 whole icons in the budget.
+        let edge = MAX_BOOK_ICON_EDGE as usize;
+        let icon_bytes = edge * edge * 4;
         let mut bytes_cache = AppIconCache::new();
-        for index in 0..70 {
-            bytes_cache.insert(
-                id(&format!("big-{index:02}")),
-                pixels.clone(),
-                192 * 192 * 4,
-            );
+        for index in 0..95 {
+            bytes_cache.insert(id(&format!("big-{index:02}")), pixels.clone(), icon_bytes);
         }
-        assert_eq!(bytes_cache.len(), 65);
-        assert_eq!(bytes_cache.bytes(), 65 * 192 * 192 * 4);
+        assert_eq!(bytes_cache.len(), 88);
+        assert_eq!(bytes_cache.bytes(), 88 * icon_bytes);
+        assert_eq!(bytes_cache.bytes(), MAX_CACHE_BYTES);
         assert!(bytes_cache.bytes() <= MAX_CACHE_BYTES);
         assert!(!bytes_cache.contains(&id("big-00")));
-        assert!(bytes_cache.contains(&id("big-69")));
+        assert!(bytes_cache.contains(&id("big-94")));
     }
 
     #[test]

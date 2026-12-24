@@ -11,15 +11,9 @@
 //! apps. No path panics or takes the overlay down with it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use openotch_platform::audio::AudioSnapshot;
-use openotch_platform::brightness::BrightnessSnapshot;
-use openotch_platform::media::MediaSnapshot;
-use openotch_platform::notifications::NotificationSnapshot;
-use openotch_platform::radios::RadioSnapshot;
-use openotch_platform::taskbar::AppsEvent;
 use openotch_platform::{appbar, clipboard, foreground};
 use openotch_shell::settings_window::TaskbarWriter;
 use openotch_shell::{ClipboardCount, NotchEvent, NotchState, collapse_unpinned, step};
@@ -379,133 +373,6 @@ fn install_clipboard_watcher(overlay: &OverlayHandle<NotchState>, count: Clipboa
         });
     if let Err(error) = spawned {
         eprintln!("openotch: clipboard apply thread unavailable: {error}");
-    }
-}
-
-/// Forward app snapshots and activation results from the taskbar worker.
-///
-/// The worker owns every Win32 enumeration and Shell icon call; this thread
-/// only hands immutable snapshots to the overlay, so the UI thread never
-/// enumerates a window or loads an icon.
-pub fn install_apps(overlay: OverlayHandle<NotchState>, events: Receiver<AppsEvent>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-apps-apply"))
-        .spawn(move || {
-            for event in events {
-                overlay.update(move |s, _| {
-                    s.apps.apply_event(event);
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: app apply thread unavailable: {error}");
-    }
-}
-
-/// Forward now-playing snapshots from the media worker into the overlay.
-///
-/// The worker owns the blocking WinRT calls; this thread only hands each
-/// snapshot to the overlay, so the UI thread never touches COM. `overlay.update`
-/// wakes the view, and applying a repeated snapshot changes nothing visible.
-pub fn install_media(overlay: OverlayHandle<NotchState>, snapshots: Receiver<MediaSnapshot>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-media-apply"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |s, _| {
-                    s.apply_media(snapshot);
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: media apply thread unavailable: {error}");
-    }
-}
-
-/// Forward output mute snapshots from the audio worker into the overlay.
-///
-/// The worker owns the blocking COM calls; this thread only hands each snapshot
-/// to the overlay, so the UI thread never touches COM. `overlay.update` wakes
-/// the view, and applying a repeated snapshot changes nothing visible.
-pub fn install_audio(overlay: OverlayHandle<NotchState>, snapshots: Receiver<AudioSnapshot>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-audio-apply"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |s, _| {
-                    s.audio.apply(snapshot);
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: audio apply thread unavailable: {error}");
-    }
-}
-
-/// Forward display-brightness snapshots from the worker into the overlay.
-///
-/// The worker owns the physical-monitor handles and the blocking DDC/CI calls;
-/// this thread only hands each snapshot to the overlay, so the UI thread never
-/// touches them. `overlay.update` wakes the view, and applying a repeated
-/// snapshot changes nothing visible.
-pub fn install_brightness(
-    overlay: OverlayHandle<NotchState>,
-    snapshots: Receiver<BrightnessSnapshot>,
-) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-brightness-apply"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |s, _| {
-                    s.brightness = snapshot;
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: brightness apply thread unavailable: {error}");
-    }
-}
-
-/// Forward Wi-Fi and Bluetooth radio snapshots from the worker into the overlay.
-///
-/// The worker owns the blocking WinRT calls; this thread only hands each
-/// snapshot to the overlay, so the UI thread never touches WinRT. `overlay.update`
-/// wakes the view, and applying a repeated snapshot changes nothing visible.
-pub fn install_radios(overlay: OverlayHandle<NotchState>, snapshots: Receiver<RadioSnapshot>) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-radios-apply"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |s, _| {
-                    s.radios = snapshot;
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: radios apply thread unavailable: {error}");
-    }
-}
-
-/// Forward toast-notification snapshots from the worker into the overlay.
-///
-/// The worker owns the blocking WinRT calls and the access request; this thread
-/// only hands each snapshot to the overlay, so the UI thread never touches
-/// WinRT. `overlay.update` wakes the view; the shell maps rows and icons.
-pub fn install_notifications(
-    overlay: OverlayHandle<NotchState>,
-    snapshots: Receiver<NotificationSnapshot>,
-) {
-    let spawned = std::thread::Builder::new()
-        .name(String::from("openotch-notifications-apply"))
-        .spawn(move || {
-            for snapshot in snapshots {
-                overlay.update(move |s, _| {
-                    s.apply_notifications(snapshot);
-                });
-            }
-        });
-    if let Err(error) = spawned {
-        eprintln!("openotch: notification apply thread unavailable: {error}");
     }
 }
 

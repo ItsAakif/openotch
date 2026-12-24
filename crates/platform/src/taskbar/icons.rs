@@ -1,11 +1,11 @@
-//! Program icon extraction at 192 px and 64 px and the per-thread COM guard.
+//! Program icon extraction at 128 px and 64 px and the per-thread COM guard.
 //!
 //! Enumeration resolves an [`IconSource`] from the app identity. The Shell
-//! image factory renders that source at 192 spatial pixels for the running
-//! roster (the dock's 96 pt hard peak at 200%, `96 DIP * 2`) or at 64 spatial
-//! pixels for installed catalog entries; the result is copied out of a 32-bit
-//! top-down DIB into straight-alpha RGBA. Every call stays on the worker thread,
-//! and the in-memory/disk caches live beside this module.
+//! image factory renders that source at 128 spatial pixels for the running
+//! roster, 64 spatial pixels for recent files and 64 spatial pixels for
+//! installed catalog entries; the result is copied out of a 32-bit top-down
+//! DIB into straight-alpha RGBA. Every call stays on the worker thread, and the
+//! in-memory/disk caches live beside this module.
 
 #![allow(unsafe_code)]
 
@@ -29,16 +29,19 @@ use windows::core::HSTRING;
 
 use super::IconImage;
 
-/// The requested roster icon edge, in spatial pixels. 192 covers the 96 pt
-/// dock peak at 200% DPI.
-pub const ICON_SIZE: u32 = 192;
+/// The requested roster icon edge, in spatial pixels. 128 covers the 36 DIP
+/// dock artwork up to ~355% scale (72 px at 200%, 108 px at 300%).
+pub const ROSTER_ICON_PX: u32 = 128;
 /// The requested catalog icon edge, in spatial pixels. Catalog entries are
 /// drawn in 24-44 pt slots, so 64 px covers 150% and keeps 160 icons bounded.
-pub const ICON_CATALOG_SIZE: u32 = 64;
+pub const CATALOG_ICON_PX: u32 = 64;
+/// The requested recent-file icon edge, in spatial pixels. Recommended rows
+/// draw file icons at 24-28 DIP, so 64 px covers 200% with headroom.
+pub const RECENT_ICON_PX: u32 = 64;
 /// Guard against a malformed bitmap from a shell extension.
-const MAX_ICON_EDGE: i32 = 192;
+const MAX_ICON_EDGE: i32 = ROSTER_ICON_PX as i32;
 
-/// Bound a requested icon edge to the supported `1..=192` spatial pixels.
+/// Bound a requested icon edge to the supported `1..=128` spatial pixels.
 fn bounded_icon_side(side: u32) -> Option<i32> {
     if side == 0 || side > MAX_ICON_EDGE as u32 {
         return None;
@@ -122,7 +125,7 @@ impl IconSource {
 /// Render an icon source as straight-alpha RGBA at `side` spatial pixels.
 ///
 /// Returns `None` for a missing source, an out-of-range edge (zero or above
-/// [`ICON_SIZE`]) or a Shell refusal; the view then draws its neutral glyph.
+/// [`ROSTER_ICON_PX`]) or a Shell refusal; the view then draws its neutral glyph.
 pub(crate) fn extract_sized(source: &IconSource, side: u32) -> Option<IconImage> {
     let side = bounded_icon_side(side)?;
     let parsing_name = match source {
@@ -240,22 +243,27 @@ mod tests {
 
     #[test]
     fn requested_icon_sides_are_bounded_to_the_extraction_edge() {
-        assert_eq!(bounded_icon_side(ICON_CATALOG_SIZE), Some(64));
-        assert_eq!(bounded_icon_side(ICON_SIZE), Some(192));
+        assert_eq!(ROSTER_ICON_PX, 128);
+        assert_eq!(CATALOG_ICON_PX, 64);
+        assert_eq!(RECENT_ICON_PX, 64);
+        assert_eq!(bounded_icon_side(CATALOG_ICON_PX), Some(64));
+        assert_eq!(bounded_icon_side(RECENT_ICON_PX), Some(64));
+        assert_eq!(bounded_icon_side(ROSTER_ICON_PX), Some(128));
         assert_eq!(bounded_icon_side(1), Some(1));
         assert_eq!(bounded_icon_side(0), None);
-        assert_eq!(bounded_icon_side(ICON_SIZE + 1), None);
+        assert_eq!(bounded_icon_side(ROSTER_ICON_PX + 1), None);
         assert_eq!(bounded_icon_side(u32::MAX), None);
     }
 
     #[test]
     fn missing_sources_and_invalid_sides_skip_the_shell() {
-        assert!(extract_sized(&IconSource::None, ICON_CATALOG_SIZE).is_none());
-        assert!(extract_sized(&IconSource::None, ICON_SIZE).is_none());
+        assert!(extract_sized(&IconSource::None, CATALOG_ICON_PX).is_none());
+        assert!(extract_sized(&IconSource::None, RECENT_ICON_PX).is_none());
+        assert!(extract_sized(&IconSource::None, ROSTER_ICON_PX).is_none());
         assert!(
             extract_sized(&IconSource::Path(PathBuf::from(r"C:\missing\none.exe")), 0).is_none(),
             "an invalid side never reaches the Shell image factory"
         );
-        assert!(extract_sized(&IconSource::None, ICON_SIZE + 1).is_none());
+        assert!(extract_sized(&IconSource::None, ROSTER_ICON_PX + 1).is_none());
     }
 }

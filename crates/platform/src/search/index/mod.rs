@@ -29,11 +29,11 @@ pub use usn::{
     MAX_JOURNAL_DELTA_EVENTS, SystemJournal, UsnError, plan_delta, validate_cursor,
 };
 pub use walk::{
-    CHECKPOINT_ENTRY_INTERVAL, CrawlLimits, CrawlOutcome, DEFAULT_EXCLUDED_COMPONENTS,
-    DirEntryInfo, DirectoryReader, MAX_INDEX_DISK_BYTES, MAX_INDEX_ENTRIES, MAX_INDEX_MEMORY_BYTES,
-    MAX_INDEX_NAME_CHARS, MAX_INDEX_PATH_CHARS, ReadDirError, StdDirectoryReader, is_excluded_name,
-    is_excluded_path, normalize_absolute_root, normalize_drive_root, normalize_drive_roots,
-    normalize_user_roots, walk_roots,
+    CHECKPOINT_ENTRY_INTERVAL, CHECKPOINT_TIME_INTERVAL, CrawlLimits, CrawlOutcome,
+    DEFAULT_EXCLUDED_COMPONENTS, DirEntryInfo, DirectoryReader, MAX_INDEX_DISK_BYTES,
+    MAX_INDEX_ENTRIES, MAX_INDEX_MEMORY_BYTES, MAX_INDEX_NAME_CHARS, MAX_INDEX_PATH_CHARS,
+    ReadDirError, StdDirectoryReader, is_excluded_name, is_excluded_path, normalize_absolute_root,
+    normalize_drive_root, normalize_drive_roots, normalize_user_roots, walk_roots,
 };
 pub use watch::{
     FakeWatcher, NotifyAction, NotifyEntry, SystemWatcher, WATCH_BUFFER_BYTES, WatchEvent,

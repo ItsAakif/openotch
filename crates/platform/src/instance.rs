@@ -13,7 +13,9 @@
 
 use std::fmt;
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE,
+};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 /// Why the process could not become the single instance.
@@ -35,6 +37,36 @@ impl fmt::Display for InstanceError {
 }
 
 impl std::error::Error for InstanceError {}
+
+/// What a live launch does with the single-instance mutex result.
+#[derive(Debug)]
+pub enum AcquireDecision {
+    /// This process owns the mutex; run with the guard held.
+    Run(InstanceGuard),
+    /// Another instance owns the app, or another integrity level denies this
+    /// launch access to its mutex; exit before creating any UI or worker.
+    Exit,
+    /// The mutex failed for an unexpected reason; log and run degraded.
+    ContinueDegraded(InstanceError),
+}
+
+/// Decide the live launch policy for one [`acquire`] result.
+///
+/// [`InstanceError::AlreadyRunning`] and [`InstanceError::Failed`] with
+/// [`ERROR_ACCESS_DENIED`] both mean a live instance likely owns the app: a
+/// second launch from another integrity level cannot open an elevated
+/// instance's mutex. Both exit before windows or workers are created. Any
+/// other failure returns the error for logging and a degraded run without a
+/// guard.
+#[must_use]
+pub fn acquire_decision(result: Result<InstanceGuard, InstanceError>) -> AcquireDecision {
+    match result {
+        Ok(guard) => AcquireDecision::Run(guard),
+        Err(InstanceError::AlreadyRunning) => AcquireDecision::Exit,
+        Err(InstanceError::Failed(ERROR_ACCESS_DENIED)) => AcquireDecision::Exit,
+        Err(error) => AcquireDecision::ContinueDegraded(error),
+    }
+}
 
 /// Owns the named mutex handle for as long as it is alive.
 ///
@@ -130,5 +162,29 @@ mod tests {
                 .contains("already running")
         );
         assert!(InstanceError::Failed(5).to_string().contains('5'));
+    }
+
+    #[test]
+    fn access_denied_and_already_running_exit_while_other_failures_degrade() {
+        assert_eq!(ERROR_ACCESS_DENIED, 5);
+        assert!(matches!(
+            acquire_decision(Err(InstanceError::AlreadyRunning)),
+            AcquireDecision::Exit
+        ));
+        assert!(matches!(
+            acquire_decision(Err(InstanceError::Failed(ERROR_ACCESS_DENIED))),
+            AcquireDecision::Exit
+        ));
+        let other = ERROR_ACCESS_DENIED + 1;
+        assert!(matches!(
+            acquire_decision(Err(InstanceError::Failed(other))),
+            AcquireDecision::ContinueDegraded(InstanceError::Failed(code)) if code == other
+        ));
+
+        let name = unique_name("decision");
+        match acquire_decision(acquire(&name)) {
+            AcquireDecision::Run(guard) => drop(guard),
+            other => panic!("expected Run, got {other:?}"),
+        }
     }
 }

@@ -5,6 +5,7 @@
 //! clock, network or filesystem.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::engine::{SearchCorpus, query};
 use super::settings::{DEFAULT_FILE_LIMIT, SearchSettings};
@@ -190,7 +191,7 @@ pub fn fixture_corpus() -> SearchCorpus {
         apps: vec![aurora, blueprint, cobalt, drift, ember, fjord],
         pinned_apps: vec![AppId::new(r"c:\openotch\apps\auroranotes.exe")],
         settings,
-        files,
+        files: Arc::from(files),
         recent_files,
         bookmarks,
         usage,

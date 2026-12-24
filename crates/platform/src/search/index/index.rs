@@ -15,9 +15,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::super::settings::normalize_exclusions;
 use super::super::types::{IndexPhase, IndexStatus, SearchFile};
@@ -35,6 +35,10 @@ use super::watch::{SystemWatcher, WatchEvent, WatchSession, WatchSink, Watcher, 
 pub const WATCHER_READ_DIRECTORY_CHANGES: &str = "ReadDirectoryChangesW";
 /// Internal command/event batch bound per worker wake.
 const MAX_INTERNAL_BATCH: usize = 128;
+/// Quiet window that ends a watch burst once no new event arrives.
+const WATCH_COALESCE_QUIET: Duration = Duration::from_millis(300);
+/// Hard cap on one coalesced watch burst so shutdown and status stay timely.
+const WATCH_COALESCE_MAX: Duration = Duration::from_millis(1_000);
 
 /// Settings applied to the filename index worker.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -148,7 +152,8 @@ pub enum FileIndexCommand {
 /// Immutable index entries and status for one generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileIndexSnapshot {
-    /// Indexed files and folders in stable path order.
+    /// Indexed files and folders in stable path order; each entry is a shared
+    /// handle, so cloning a snapshot never copies names or paths.
     pub entries: Arc<[SearchFile]>,
     /// Status captured with this snapshot.
     pub status: IndexStatus,
@@ -171,7 +176,7 @@ impl FileIndexSnapshot {
 /// Bounded feed of file records handed to `SearchService`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileIndexFeed {
-    /// Indexed files and folders.
+    /// Indexed files and folders; the shared slice from the snapshot.
     pub entries: Arc<[SearchFile]>,
     /// Index status copied into the search corpus/snapshot.
     pub status: IndexStatus,
@@ -425,21 +430,89 @@ fn run_service(
     while let Ok(first) = internal_rx.recv() {
         let mut batch = Vec::with_capacity(16);
         batch.push(first);
-        while batch.len() < MAX_INTERNAL_BATCH {
-            match internal_rx.try_recv() {
-                Ok(message) => batch.push(message),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    disconnected = true;
-                    break;
-                }
-            }
+        drain_internal(&internal_rx, &mut batch, &mut disconnected);
+        if !disconnected && watch_burst_needs_coalescing(&batch) {
+            coalesce_watch_burst(&internal_rx, &mut batch, &mut disconnected);
         }
         if service.process_batch(batch) || disconnected {
             break;
         }
     }
     service.shutdown();
+}
+
+fn drain_internal(
+    internal_rx: &Receiver<InternalMessage>,
+    batch: &mut Vec<InternalMessage>,
+    disconnected: &mut bool,
+) {
+    while batch.len() < MAX_INTERNAL_BATCH {
+        match internal_rx.try_recv() {
+            Ok(message) => batch.push(message),
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                *disconnected = true;
+                break;
+            }
+        }
+    }
+}
+
+fn is_ordinary_watch(message: &InternalMessage) -> bool {
+    matches!(
+        message,
+        InternalMessage::Watch { event, .. }
+            if !matches!(event, WatchEvent::Overflow | WatchEvent::Failed { .. })
+    )
+}
+
+/// Whether a batch should wait for the rest of a watch burst before acting.
+///
+/// Only batches made purely of ordinary watch events wait. Commands, build
+/// results, overflow and failure events are processed immediately.
+fn watch_burst_needs_coalescing(batch: &[InternalMessage]) -> bool {
+    !batch.is_empty() && batch.iter().all(is_ordinary_watch)
+}
+
+/// Whether the coalescing window should keep waiting for another event.
+fn should_keep_draining_watch_burst(elapsed_total: Duration, quiet_elapsed: Duration) -> bool {
+    elapsed_total < WATCH_COALESCE_MAX && quiet_elapsed < WATCH_COALESCE_QUIET
+}
+
+/// Pull follow-up events into `batch` until the burst goes quiet or hits its cap.
+fn coalesce_watch_burst(
+    internal_rx: &Receiver<InternalMessage>,
+    batch: &mut Vec<InternalMessage>,
+    disconnected: &mut bool,
+) {
+    let started = Instant::now();
+    let mut last_event = started;
+    while batch.len() < MAX_INTERNAL_BATCH {
+        let now = Instant::now();
+        let elapsed_total = now.saturating_duration_since(started);
+        let quiet_elapsed = now.saturating_duration_since(last_event);
+        if !should_keep_draining_watch_burst(elapsed_total, quiet_elapsed) {
+            break;
+        }
+        let remaining_quiet = WATCH_COALESCE_QUIET.saturating_sub(quiet_elapsed);
+        let remaining_total = WATCH_COALESCE_MAX.saturating_sub(elapsed_total);
+        let wait = remaining_quiet.min(remaining_total);
+        match internal_rx.recv_timeout(wait) {
+            Ok(message) => {
+                let ordinary_watch = is_ordinary_watch(&message);
+                batch.push(message);
+                if !ordinary_watch {
+                    break;
+                }
+                last_event = Instant::now();
+            }
+            Err(RecvTimeoutError::Timeout) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                *disconnected = true;
+                break;
+            }
+        }
+    }
 }
 
 impl Service {
@@ -479,6 +552,8 @@ impl Service {
     }
 
     fn entries_snapshot(&self) -> Arc<[SearchFile]> {
+        // Cloning a SearchFile only bumps its reference count; the snapshot
+        // slice shares the map's records instead of copying their strings.
         Arc::from(self.entries.values().cloned().collect::<Vec<_>>())
     }
 
@@ -1094,23 +1169,22 @@ fn apply_watch_event(map: &mut BTreeMap<String, SearchFile>, event: &WatchEvent)
                     .filter(|(key, _)| key.starts_with(&old_prefix))
                     .map(|(key, entry)| (key.clone(), entry.clone()))
                     .collect();
-                for (old_key, mut entry) in moved {
+                for (old_key, entry) in moved {
                     map.remove(&old_key);
                     let rest = entry
                         .path
                         .strip_prefix(&old_dir_path)
                         .map_or_else(String::new, |suffix| suffix.to_owned());
-                    entry.path = format!("{}{}", to_text.trim_end_matches('\\'), rest);
-                    let new_key = path_key(&entry.path);
-                    map.insert(new_key, entry);
+                    let new_path = format!("{}{}", to_text.trim_end_matches('\\'), rest);
+                    let new_entry = SearchFile::new(entry.name.clone(), new_path, entry.is_dir);
+                    let new_key = path_key(&new_entry.path);
+                    map.insert(new_key, new_entry);
                     changed = true;
                 }
             }
-            if let Some(mut entry) = existing {
-                entry.path = to_text.to_owned();
-                entry.name = leaf_name(to_text, &entry.name);
-                entry.is_dir = was_dir;
-                map.insert(to_key, entry);
+            if let Some(entry) = existing {
+                let name = leaf_name(to_text, &entry.name);
+                map.insert(to_key, SearchFile::new(name, to_text.to_owned(), was_dir));
                 changed = true;
             } else if upsert_entry(map, to, was_dir) {
                 changed = true;

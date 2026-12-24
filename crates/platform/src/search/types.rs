@@ -1,6 +1,7 @@
 //! Search DTOs shared by the engine, workers and later shell views.
 
 use std::fmt;
+use std::sync::Arc;
 
 use super::sanitize::{MAX_PATH_CHARS, MAX_URL_CHARS};
 pub use crate::taskbar::{AppId, CatalogLauncher};
@@ -376,8 +377,16 @@ impl SettingsEntry {
 }
 
 /// One indexed file or folder record in the search corpus.
+///
+/// Cheap to clone: the record lives behind one reference count, so index
+/// snapshots and the search corpus hand out shared handles instead of
+/// deep-copying every name and path.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SearchFile(Arc<SearchFileData>);
+
+/// Immutable fields shared by every handle to one indexed file or folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchFile {
+pub struct SearchFileData {
     /// Leaf display name.
     pub name: String,
     /// Absolute path.
@@ -386,15 +395,41 @@ pub struct SearchFile {
     pub is_dir: bool,
 }
 
+impl fmt::Debug for SearchFile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SearchFile")
+            .field("name", &self.0.name)
+            .field("path", &self.0.path)
+            .field("is_dir", &self.0.is_dir)
+            .finish()
+    }
+}
+
+impl std::ops::Deref for SearchFile {
+    type Target = SearchFileData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 impl SearchFile {
     /// Build a file record for `path` and `name`.
     #[must_use]
     pub fn new(name: impl Into<String>, path: impl Into<String>, is_dir: bool) -> Self {
-        Self {
+        Self(Arc::new(SearchFileData {
             name: name.into(),
             path: path.into(),
             is_dir,
-        }
+        }))
+    }
+
+    /// Whether two handles point at the same shared record.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 

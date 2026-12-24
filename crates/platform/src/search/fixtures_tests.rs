@@ -25,7 +25,7 @@ fn fixture_corpus_is_synthetic_and_deterministic() {
             CatalogLauncher::Aumid(value) => assert!(value.starts_with("Openotch.Synthetic.")),
         }
     }
-    for file in &corpus.files {
+    for file in corpus.files.iter() {
         assert!(file.path.starts_with(r"C:\Openotch"), "{}", file.path);
     }
     assert!(

@@ -455,6 +455,20 @@ pub const PANEL_HEIGHT: f32 = 250.0;
 /// Corner radius of the open panel in points.
 pub const PANEL_RADIUS: f32 = 22.0;
 
+/// Width of the live notch overlay window in points.
+///
+/// Bounds the widest notch content: the 500 pt open panel plus the opening
+/// spring's roughly 1.11% overshoot (about 505.6 pt) with margin, so the live
+/// overlay is a bounded top-center rect instead of a full-display surface.
+pub const NOTCH_OVERLAY_WIDTH: f32 = 528.0;
+/// Height of the live notch overlay window in points.
+///
+/// Bounds the tallest notch content: the 250 pt open panel plus the opening
+/// spring's roughly 1.11% overshoot (about 252.8 pt), the 6 pt Island top gap
+/// and the 14 pt contact shadow with margin, so every silhouette and spring
+/// phase stays inside the bounded surface.
+pub const NOTCH_OVERLAY_HEIGHT: f32 = 272.0;
+
 /// Width of the separate settings window in points.
 pub const SETTINGS_WIDTH: f32 = 720.0;
 /// Height of the separate settings window in points.
@@ -5262,5 +5276,53 @@ mod tests {
         assert_eq!(TRAY_OVERFLOW_MONOGRAM_TEXT.size, 10.0);
         assert_eq!(TRAY_OVERFLOW_BODY_TEXT.size, 11.0);
         assert_eq!(TRAY_OVERFLOW_SCROLL_FADE, 12.0);
+    }
+
+    #[test]
+    fn notch_overlay_bounds_cover_panel_overshoot_island_gap_and_shadow() {
+        assert_eq!(NOTCH_OVERLAY_WIDTH, 528.0);
+        assert_eq!(NOTCH_OVERLAY_HEIGHT, 272.0);
+        // Damping 0.82 peaks at about 1.11% overshoot:
+        // exp(-PI * 0.82 / sqrt(1 - 0.82^2)).
+        let overshoot = 1.011_1_f32;
+        let overshot_width = PANEL_WIDTH * overshoot;
+        assert!(
+            NOTCH_OVERLAY_WIDTH > overshot_width,
+            "overlay width {NOTCH_OVERLAY_WIDTH} must clear the overshot panel {overshot_width}"
+        );
+        let overshot_bottom = PANEL_HEIGHT * overshoot + ISLAND_TOP_GAP;
+        assert!(
+            NOTCH_OVERLAY_HEIGHT > overshot_bottom,
+            "overlay height {NOTCH_OVERLAY_HEIGHT} must clear the overshot island panel {overshot_bottom}"
+        );
+        let shadow_bottom =
+            PANEL_HEIGHT + ISLAND_TOP_GAP + PANEL_DROP_SHADOW.y + PANEL_DROP_SHADOW.spread;
+        assert!(
+            NOTCH_OVERLAY_HEIGHT > shadow_bottom,
+            "overlay height {NOTCH_OVERLAY_HEIGHT} must clear the contact shadow {shadow_bottom}"
+        );
+        for (label, actual, overlay) in [
+            (
+                "collapsed notch width",
+                NOTCH_COLLAPSED_WIDTH,
+                NOTCH_OVERLAY_WIDTH,
+            ),
+            (
+                "collapsed notch height",
+                NOTCH_COLLAPSED_HEIGHT,
+                NOTCH_OVERLAY_HEIGHT,
+            ),
+            ("collapsed pill width", PILL_WIDTH, NOTCH_OVERLAY_WIDTH),
+            (
+                "collapsed pill height with island gap",
+                PILL_HEIGHT + ISLAND_TOP_GAP,
+                NOTCH_OVERLAY_HEIGHT,
+            ),
+        ] {
+            assert!(
+                actual < overlay,
+                "{label} {actual} must stay inside the overlay bound {overlay}"
+            );
+        }
     }
 }

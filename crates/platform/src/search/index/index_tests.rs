@@ -738,3 +738,162 @@ fn crawl_budget_limit_surfaces_partial_status() {
     running.shutdown();
     clean(&data);
 }
+#[test]
+fn watch_burst_coalescing_decision_is_bounded() {
+    let ordinary = |path: &str| InternalMessage::Watch {
+        generation: 1,
+        event: WatchEvent::Created {
+            path: PathBuf::from(path),
+            is_dir: false,
+        },
+    };
+    assert!(watch_burst_needs_coalescing(&[ordinary(r"C:\Openotch\a")]));
+    assert!(watch_burst_needs_coalescing(&[
+        ordinary(r"C:\Openotch\a"),
+        ordinary(r"C:\Openotch\b")
+    ]));
+    assert!(!watch_burst_needs_coalescing(&[]));
+    assert!(!watch_burst_needs_coalescing(&[InternalMessage::Watch {
+        generation: 1,
+        event: WatchEvent::Overflow,
+    }]));
+    assert!(!watch_burst_needs_coalescing(&[InternalMessage::Watch {
+        generation: 1,
+        event: WatchEvent::Failed {
+            reason: String::from("lost")
+        },
+    }]));
+    assert!(!watch_burst_needs_coalescing(&[
+        ordinary(r"C:\Openotch\a"),
+        InternalMessage::Command(FileIndexCommand::Shutdown),
+    ]));
+    assert!(should_keep_draining_watch_burst(
+        Duration::ZERO,
+        Duration::ZERO
+    ));
+    assert!(should_keep_draining_watch_burst(
+        WATCH_COALESCE_MAX - Duration::from_millis(1),
+        WATCH_COALESCE_QUIET - Duration::from_millis(1)
+    ));
+    assert!(!should_keep_draining_watch_burst(
+        WATCH_COALESCE_MAX,
+        Duration::ZERO
+    ));
+    assert!(!should_keep_draining_watch_burst(
+        Duration::ZERO,
+        WATCH_COALESCE_QUIET
+    ));
+}
+
+#[test]
+fn watch_burst_yields_one_snapshot_and_shares_unchanged_entry_handles() {
+    let data = temp_dir("coalesce");
+    let root = PathBuf::from(r"C:\Openotch");
+    let reader = Arc::new(FakeReader::new());
+    reader.set(&root, vec![info("a.txt", false), info("b.txt", false)]);
+    let watcher = FakeWatcher::new();
+    let journal = FakeJournal::new();
+    let running = Running::start(runtime(&data, reader, &watcher, &journal));
+    running
+        .tx
+        .send(FileIndexCommand::ApplySettings(enabled(vec![root.clone()])))
+        .expect("apply");
+    let first = running.next_snapshot();
+    assert_eq!(first.entries.len(), 2);
+    let a_before = first
+        .entries
+        .iter()
+        .find(|entry| entry.name == "a.txt")
+        .expect("a before");
+    let b_before = first
+        .entries
+        .iter()
+        .find(|entry| entry.name == "b.txt")
+        .expect("b before");
+
+    // A rapid burst inside one quiet window produces one republish.
+    assert!(watcher.emit(WatchEvent::Created {
+        path: root.join("c.txt"),
+        is_dir: false,
+    }));
+    assert!(watcher.emit(WatchEvent::Modified {
+        path: root.join("a.txt"),
+        is_dir: false,
+    }));
+    assert!(watcher.emit(WatchEvent::Created {
+        path: root.join("d.txt"),
+        is_dir: false,
+    }));
+    let second = running.next_snapshot();
+    assert_eq!(second.entries.len(), 4);
+    assert_eq!(second.generation, first.generation);
+    let a_after = second
+        .entries
+        .iter()
+        .find(|entry| entry.name == "a.txt")
+        .expect("a after");
+    let b_after = second
+        .entries
+        .iter()
+        .find(|entry| entry.name == "b.txt")
+        .expect("b after");
+    assert!(
+        a_before.ptr_eq(a_after),
+        "modified-but-identical entry keeps its shared record"
+    );
+    assert!(
+        b_before.ptr_eq(b_after),
+        "untouched entry shares its record across snapshots"
+    );
+    match running
+        .rx
+        .recv_timeout(Duration::from_millis(450))
+        .expect_err("burst emits exactly one snapshot")
+    {
+        std::sync::mpsc::RecvTimeoutError::Timeout => {}
+        other => panic!("unexpected receive result: {other:?}"),
+    }
+    let stored = load_from(&data)
+        .expect("load")
+        .expect("persisted burst update");
+    assert_eq!(stored.entries.len(), 4, "one save per burst");
+    running.shutdown();
+    clean(&data);
+}
+
+#[test]
+fn persisted_build_recovers_entries_when_roots_are_unreadable() {
+    let data = temp_dir("recover");
+    let root = PathBuf::from(r"C:\Openotch");
+    let settings = enabled(vec![root.clone()]);
+    let reader = Arc::new(FakeReader::new());
+    reader.set(&root, vec![info("kept.txt", false)]);
+    let watcher = FakeWatcher::new();
+    let journal = FakeJournal::new();
+    let first = Running::start(runtime(&data, reader, &watcher, &journal));
+    first
+        .tx
+        .send(FileIndexCommand::ApplySettings(settings.clone()))
+        .expect("apply");
+    let built = first.next_snapshot();
+    assert_eq!(built.entries.len(), 1);
+    assert_eq!(built.entries[0].name, "kept.txt");
+    assert!(!built.status.partial);
+    first.shutdown();
+
+    let unreadable = Arc::new(FakeReader::new());
+    let second = Running::start(runtime(&data, unreadable, &watcher, &journal));
+    second
+        .tx
+        .send(FileIndexCommand::ApplySettings(settings))
+        .expect("apply");
+    let recovered = second.next_snapshot();
+    assert_eq!(recovered.entries.len(), 1);
+    assert_eq!(recovered.entries[0].name, "kept.txt");
+    assert!(
+        recovered.status.partial,
+        "recovered index is marked partial"
+    );
+    second.shutdown();
+    clean(&data);
+}

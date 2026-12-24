@@ -12,18 +12,18 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use super::IconImage;
-use super::icons::{ICON_SIZE, IconSource, extract_sized};
+use super::icons::{IconSource, extract_sized};
 
 /// Maximum cached icons: the 160-entry catalog bound with headroom for the
-/// 48-entry roster; the byte bound still caps large 192 px icons.
+/// 48-entry roster; the byte bound still caps larger artwork.
 const MAX_ENTRIES: usize = 160;
-/// Maximum cached RGBA bytes: about 56 roster icons at 192 px or all 160
-/// catalog icons at 64 px.
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum cached RGBA bytes: about 64 roster icons at 128 px, or all 160
+/// catalog and recent icons at 64 px with headroom.
+const MAX_BYTES: usize = 4 * 1024 * 1024;
 /// On-disk header magic: "OTIC" (Openotch icon cache).
 const MAGIC: [u8; 4] = *b"OTIC";
 /// On-disk header version. Version 4 keys entries by icon edge so the 64 px
-/// catalog and 192 px roster icons never overwrite each other on disk.
+/// catalog/recent and 128 px roster icons never overwrite each other on disk.
 const VERSION: u32 = 4;
 /// Header length: magic, version, width, height, stamp.
 const HEADER: usize = 4 + 4 + 4 + 4 + 8;
@@ -50,11 +50,6 @@ impl IconCache {
             bytes: 0,
             dir,
         }
-    }
-
-    /// Return the 192 px roster icon for a source, from memory, disk or extraction.
-    pub(crate) fn icon(&mut self, source: &IconSource) -> Option<IconImage> {
-        self.icon_sized(source, ICON_SIZE)
     }
 
     /// Return the icon for a source at `side` spatial pixels.
@@ -272,11 +267,36 @@ mod tests {
 
     #[test]
     fn icon_cache_keys_separate_the_catalog_and_roster_sizes() {
+        use super::super::icons::{CATALOG_ICON_PX, RECENT_ICON_PX, ROSTER_ICON_PX};
+
         let source = IconSource::ParsingName(String::from("shell:AppsFolder\\App!Id"));
-        let catalog = cache_key(&source, 64);
-        let roster = cache_key(&source, 192);
-        assert_ne!(catalog, roster, "64 px and 192 px entries never collide");
+        let catalog = cache_key(&source, CATALOG_ICON_PX);
+        let recent = cache_key(&source, RECENT_ICON_PX);
+        let roster = cache_key(&source, ROSTER_ICON_PX);
+        assert_ne!(catalog, roster, "64 px and 128 px entries never collide");
+        assert_eq!(catalog, recent, "catalog and recent share the 64 px edge");
         assert!(catalog.ends_with("@64"));
-        assert!(roster.ends_with("@192"));
+        assert!(roster.ends_with("@128"));
+    }
+
+    #[test]
+    fn byte_budget_evicts_oldest_icons_at_the_128_px_roster_edge() {
+        use super::super::icons::ROSTER_ICON_PX;
+
+        let mut cache = IconCache::with_dir(temp_dir("byte-bound"));
+        let edge = ROSTER_ICON_PX as usize;
+        let bytes = edge * edge * 4;
+        let image = IconImage::new(ROSTER_ICON_PX, ROSTER_ICON_PX, vec![7u8; bytes])
+            .expect("128 x 128 RGBA");
+        let kept = MAX_BYTES / bytes;
+        assert_eq!(kept, 64, "4 MiB holds 64 icons at 128 px");
+        for index in 0..(kept + 6) {
+            cache.insert(format!("roster-{index}"), image.clone());
+        }
+        assert_eq!(cache.entries.len(), kept);
+        assert_eq!(cache.bytes, kept * bytes);
+        assert!(cache.bytes <= MAX_BYTES);
+        assert!(!cache.entries.contains_key("roster-0"));
+        assert!(cache.entries.contains_key(&format!("roster-{}", kept + 5)));
     }
 }

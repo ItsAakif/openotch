@@ -1,8 +1,9 @@
 //! Openotch's composition root.
 //!
-//! Live: `App::windowless` runs a full-display, region-input Rune overlay plus a
-//! 1x1 hidden host window. Only the shape marked `.hit()` takes input; every
-//! other click lands on the desktop.
+//! Live: `App::windowless` runs a bounded top-center, region-input Rune overlay
+//! (full display only while following the cursor) plus a 1x1 hidden host
+//! window. Only the shape marked `.hit()` takes input; every other click lands
+//! on the desktop.
 //!
 //! Headless: Rune's `--snap`/`--tree` cannot export native overlay surfaces, so
 //! the same state and view render through `WindowOptions::overlay` on a
@@ -16,6 +17,7 @@ mod bar_set;
 mod bar_workers;
 mod file_index_host;
 mod focus_bridge;
+mod live_services;
 mod preview_host;
 mod search_host;
 mod shell_integration;
@@ -28,9 +30,7 @@ use std::time::Duration;
 use openotch_platform::drop_bridge::{ShelfDropBridge, ShelfDropEvent, start_shelf_drop_bridge};
 use openotch_platform::hotkey::{HotkeyRegistration, WinKeyAction, WinKeyHook, WinKeyHookService};
 use openotch_platform::instance;
-use openotch_platform::{
-    accent, appbar, audio, brightness, clipboard, media, notifications, radios, store, taskbar,
-};
+use openotch_platform::{accent, appbar, clipboard, store, taskbar};
 use openotch_shell::config::{
     AccentSource, BarTheme, DockSize, TaskbarLayout, sanitize_taskbar_pins,
 };
@@ -38,6 +38,7 @@ use openotch_shell::settings_window::{SearchSettingsApplier, TaskbarWriter};
 use openotch_shell::taskbar as bar;
 
 use bar_set::{BarPrefs, DisplayKey, LiveBarSet, PinsSink, StartPinsSink, SurfaceEntry};
+use live_services::{LiveServiceChannels, LiveServices};
 use openotch_shell::notch::ShelfSection;
 use openotch_shell::{
     ClipboardCount, DisplayChoice, LastTool, LiveAppBarWriter, MonitorTargets, NotchState,
@@ -46,8 +47,8 @@ use openotch_shell::{
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tx, WindowHandle,
-    WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
+    OverlayInput, OverlayOptions, OverlaySpec, RunOptions, Tx, WindowHandle, WindowOptions,
+    WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -70,6 +71,8 @@ const RESTORE_TASKBAR_FLAG: &str = "--restore-taskbar";
 const APPS_DUMP_FLAG: &str = "--apps-dump";
 /// Per-session named mutex that makes a second live launch exit immediately.
 const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
+/// Live display choice and display list shared with the settings window.
+type NotchLive = Arc<Mutex<(DisplayChoice, Vec<Display>)>>;
 
 fn main() {
     // The watchdog is a separate, detached, windowless run of this binary. It
@@ -143,19 +146,22 @@ fn main() {
     // Live runs claim the single-instance mutex before any window, tray or
     // worker exists. Headless exports skip it so two renders can run at once.
     // Holding the guard for the rest of `main` keeps the name for this process.
+    // An access-denied mutex failure is treated like an existing instance: a
+    // launch at another integrity level cannot open the first instance's mutex
+    // and must not start a duplicate full UI.
     let _instance_guard = if headless {
         None
     } else {
-        match instance::acquire(SINGLE_INSTANCE) {
-            Ok(guard) => Some(guard),
-            Err(instance::InstanceError::AlreadyRunning) => {
-                // The first instance owns the tray and overlay; this one exits
-                // before doing anything.
+        match instance::acquire_decision(instance::acquire(SINGLE_INSTANCE)) {
+            instance::AcquireDecision::Run(guard) => Some(guard),
+            instance::AcquireDecision::Exit => {
+                // Another instance owns the tray and overlay; this one exits
+                // before creating windows or workers.
                 std::process::exit(0);
             }
-            Err(error) => {
-                // A denied mutex must not stop the app from starting; log the
-                // degradation and continue without the guard.
+            instance::AcquireDecision::ContinueDegraded(error) => {
+                // An unexpected mutex failure must not stop the app from
+                // starting; log the degradation and continue without the guard.
                 eprintln!("openotch: single-instance guard unavailable: {error}");
                 None
             }
@@ -368,6 +374,7 @@ impl LiveTaskbarWriter {
         settings: &Settings,
         settings_writer: SettingsWriter,
         clipboard_tx: Option<Sender<clipboard::ClipboardWrite>>,
+        live_services: Option<LiveServiceChannels>,
     ) -> Self {
         let prefs = Arc::new(Mutex::new(BarPrefs {
             resolved: settings.resolved_bar_theme(),
@@ -405,6 +412,7 @@ impl LiveTaskbarWriter {
             Some(pins_sink),
             Some(start_pins_sink),
             clipboard_tx,
+            live_services,
         );
         bars.set_preferred(preferred);
         bars.set_follow_pointer(follow_pointer);
@@ -1477,6 +1485,9 @@ struct SettingsOpener {
     last_tool: LastTool,
     display: DisplayChoice,
     monitors: MonitorTargets,
+    /// Live display choice and display list shared with the settings window,
+    /// so a runtime choice change re-centers the notch without a relaunch.
+    notch_live: NotchLive,
     clipboard_count: ClipboardCount,
     settings_tx: Sender<Settings>,
     copy_tx: Option<Sender<clipboard::ClipboardWrite>>,
@@ -1572,6 +1583,7 @@ impl SettingsOpener {
                 preview_middle_click_close: settings.preview_middle_click_close,
                 clipboard_count: Some(self.clipboard_count.clone()),
                 monitors: self.monitors.clone(),
+                notch_live: Some(Arc::clone(&self.notch_live)),
                 launch_at_startup: settings.launch_at_startup,
                 reserve_space: settings.reserve_space,
                 exclude_from_capture: settings.exclude_from_capture,
@@ -1925,7 +1937,7 @@ fn install_glass_spike(state: &mut NotchState) {
     state.glass_spike = Some(Arc::new(spike));
 }
 
-/// Live path: a windowless app whose full-display overlay takes input only on the shape.
+/// Live path: a windowless app whose bounded notch overlay takes input only on the shape.
 fn live_window(
     display: &Display,
     displays: &[Display],
@@ -1934,22 +1946,24 @@ fn live_window(
     secondary_target: Option<DisplayTarget>,
     deliberate_takeover: bool,
 ) -> AnyWindowSpec {
+    let monitor_targets = MonitorTargets {
+        primary: DisplayTarget::Primary,
+        secondary: secondary_target,
+        follow: DisplayTarget::UnderPointer,
+    };
     // Resolve the saved monitor choice against this session's displays. A stale
     // Secondary choice on a single-monitor machine falls back to Primary.
     let display_choice = match settings.display {
-        DisplayChoice::Secondary if secondary_target.is_none() => DisplayChoice::Primary,
+        DisplayChoice::Secondary if monitor_targets.secondary.is_none() => DisplayChoice::Primary,
         choice => choice,
     };
-    let primary_target = DisplayTarget::Primary;
-    let follow_target = DisplayTarget::UnderPointer;
-    let display_target = match display_choice {
-        DisplayChoice::Primary => primary_target.clone(),
-        DisplayChoice::Secondary => secondary_target
-            .clone()
-            .unwrap_or_else(|| primary_target.clone()),
-        DisplayChoice::FollowCursor => follow_target.clone(),
-    };
+    let display_target = monitor_targets.target_for(display_choice);
     let follow_pointer = matches!(display_choice, DisplayChoice::FollowCursor);
+    let notch_placement = monitor_targets.notch_placement(displays, display_choice);
+    // Shared live monitor choice and display list: the settings window updates
+    // the choice and the display-change handler updates the list, so both can
+    // recompute the notch placement from the current choice without relaunching.
+    let notch_live: NotchLive = Arc::new(Mutex::new((display_choice, displays.to_vec())));
     // The bar shares the notch's display choice when it is not on every display.
     let preferred_display = match display_choice {
         DisplayChoice::Primary | DisplayChoice::FollowCursor => displays
@@ -1986,51 +2000,12 @@ fn live_window(
         eprintln!("openotch: could not reserve top space: {error}");
     }
 
-    // Live-only now-playing worker. Headless runs never start it, so snapshots
-    // stay deterministic and the test process touches no media session.
-    let media_service = match media::MediaService::start() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: media service unavailable: {error}");
-            None
-        }
-    };
-    // Live-only toast-notification worker. Headless runs start nothing, so a
-    // snapshot never requests Windows notification access.
-    let notification_service = match notifications::NotificationService::start() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: notification service unavailable: {error}");
-            None
-        }
-    };
-    // Live-only output mute worker. Headless runs start nothing, so snapshots
-    // stay deterministic and no test touches the real endpoint.
-    let audio_service = match audio::AudioService::start() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: audio service unavailable: {error}");
-            None
-        }
-    };
-    // Live-only display brightness worker. Headless runs start nothing, so
-    // snapshots stay deterministic and no test touches a real display.
-    let brightness_service = match brightness::BrightnessService::start() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: brightness service unavailable: {error}");
-            None
-        }
-    };
-    // Live-only Wi-Fi and Bluetooth radio worker. Headless runs start nothing,
-    // so snapshots stay deterministic and no test touches a real radio.
-    let radio_service = match radios::RadioService::start() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: radio service unavailable: {error}");
-            None
-        }
-    };
+    // One shared service stack for the notch and any live bar: taskbar apps,
+    // media, notifications, audio, brightness, radios, catalog and recent
+    // workers start once and are fanned out to both consumers. Headless runs
+    // never reach `live_window`; the test build starts no OS worker.
+    let mut live_services = LiveServices::start();
+    let service_channels = live_services.channels();
     let settings_writer = spawn_settings_writer(settings.clone());
     let settings_tx = settings_writer.settings_tx();
     let clipboard_count = ClipboardCount::new();
@@ -2047,16 +2022,6 @@ fn live_window(
     // its diagnostics block; the bar search Copy path action shares it too.
     let settings_copy_tx = clipboard_copy_tx.clone();
     let bar_copy_tx = clipboard_copy_tx.clone();
-    // Live-only running-app worker. Headless runs never start it, so snapshots
-    // stay deterministic and no test enumerates the real desktop.
-    let apps_service = match taskbar::spawn() {
-        Ok(service) => Some(service),
-        Err(error) => {
-            eprintln!("openotch: app worker unavailable: {error}");
-            None
-        }
-    };
-    let apps_tx = apps_service.as_ref().map(|(tx, _)| tx.clone());
     // Live runs read the current Windows accent once at startup; DWM failing or
     // reporting no colour keeps the deterministic cyan default. Headless runs
     // never reach this path, so their accent stays the default too.
@@ -2065,15 +2030,15 @@ fn live_window(
     let accent_color = srgb8(windows_accent[0], windows_accent[1], windows_accent[2]);
     let mut state = NotchState {
         accent: accent_color,
-        media_tx: media_service.as_ref().map(|(tx, _)| tx.clone()),
-        audio_tx: audio_service.as_ref().map(|(tx, _)| tx.clone()),
-        brightness_tx: brightness_service.as_ref().map(|(tx, _)| tx.clone()),
-        radios_tx: radio_service.as_ref().map(|(tx, _)| tx.clone()),
-        notifications_tx: notification_service.as_ref().map(|(tx, _)| tx.clone()),
+        media_tx: service_channels.media_tx.clone(),
+        audio_tx: service_channels.audio_tx.clone(),
+        brightness_tx: service_channels.brightness_tx.clone(),
+        radios_tx: service_channels.radios_tx.clone(),
+        notifications_tx: service_channels.notifications_tx.clone(),
         settings_tx: Some(settings_tx.clone()),
         clipboard_count: clipboard_count.clone(),
         clipboard_copy_tx,
-        apps_tx,
+        apps_tx: service_channels.apps_tx.clone(),
         ..NotchState::default()
     };
     state.apply_settings(&settings);
@@ -2084,11 +2049,11 @@ fn live_window(
     let overlay = app.overlay(
         OverlaySpec::new(
             "Openotch",
-            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            (tokens::NOTCH_OVERLAY_WIDTH, tokens::NOTCH_OVERLAY_HEIGHT),
             view,
         )
         .options(OverlayOptions {
-            placement: Some(OverlayPlacement::FullScreen),
+            placement: Some(notch_placement),
             display: display_target,
             follow_pointer,
             input: OverlayInput::Regions,
@@ -2096,10 +2061,10 @@ fn live_window(
             exclude_from_capture: settings.exclude_from_capture,
             ..Default::default()
         })
-        // No hidden prewarm at startup: the full-display surface exists only
-        // while the notch is shown, and hiding gives it back. Content sizing
-        // cannot shrink this overlay because its root is the full-display
-        // canvas the shape is centred in.
+        // No hidden prewarm at startup: the bounded top-center surface exists
+        // only while the notch is shown, and hiding gives it back. Its logical
+        // size is fixed to the notch overlay bounds; only FollowCursor switches
+        // placement to FullScreen so Rune can follow the pointer across displays.
         .release_gpu_when_hidden()
         // Live-only: the overlay owns the artwork image cache. Headless window
         // specs never install this, so their scenes use the detached cache.
@@ -2119,30 +2084,13 @@ fn live_window(
     // Live-only: Explorer file drops reach the overlay through the OLE bridge.
     start_shelf_drop_bridge_live(overlay.clone());
 
-    if let Some((_commands, events)) = apps_service {
-        shell_integration::install_apps(overlay.clone(), events);
-    }
-    if let Some((_command_tx, snapshots)) = media_service {
-        // The overlay state already holds its own command sender, so this local
-        // handle can be dropped once the snapshot bridge owns the receiver.
-        shell_integration::install_media(overlay.clone(), snapshots);
-    }
-    if let Some((_command_tx, snapshots)) = audio_service {
-        shell_integration::install_audio(overlay.clone(), snapshots);
-    }
-    if let Some((_command_tx, snapshots)) = brightness_service {
-        shell_integration::install_brightness(overlay.clone(), snapshots);
-    }
-    if let Some((_command_tx, snapshots)) = radio_service {
-        shell_integration::install_radios(overlay.clone(), snapshots);
-    }
-    if let Some((_command_tx, snapshots)) = notification_service {
-        shell_integration::install_notifications(overlay.clone(), snapshots);
-    }
+    // One fan-out per shared stream feeds the notch overlay and any live bar
+    // surfaces; no service is started a second time when the bar opens.
+    live_services.attach_overlay(overlay.clone());
 
     // Stage B: the optional floating bottom bar. The controller creates the
     // overlay on the first enable and closes it on disable, so an off bar owns
-    // no surface, worker or GPU and enabling never needs a restart.
+    // no surface, GPU or bar-only worker, and enabling never needs a restart.
     let bar_monitor = appbar::Monitor {
         left: display.position.0,
         top: display.position.1,
@@ -2160,6 +2108,7 @@ fn live_window(
         &settings,
         settings_writer,
         bar_copy_tx.clone(),
+        Some(service_channels.clone()),
     ));
     // Live-only unified search, HyperSearch shortcuts and hidden per-display
     // overlays. The host shares the bar surface list and the FocusService with
@@ -2211,6 +2160,7 @@ fn live_window(
         app: app.handle(),
         displays,
         settings: &settings,
+        icon_book: live_services.icon_book(),
         surfaces: taskbar.search_surfaces(),
         pins: taskbar.search_pins(),
         pin_tx: pin_sender,
@@ -2222,6 +2172,7 @@ fn live_window(
         open_settings: show_settings,
         index_status_sink,
     });
+    live_services.install_search_host(&search_runtime.host);
     taskbar.set_search_host(search_runtime.host.clone());
     // Live-only hover-preview host: native thumbHost worker, Rune preview
     // overlay controller and the host event pump. Headless runs never start it.
@@ -2244,10 +2195,29 @@ fn live_window(
     // query.
     let bar_for_displays = Arc::clone(&taskbar);
     let search_for_displays = search_runtime.clone();
+    let notch_for_displays = Arc::clone(&notch_live);
+    let overlay_for_displays = overlay.clone();
     app = app.on_displays(move |_event, displays| {
         bar_for_displays.on_displays(displays);
         search_for_displays.on_displays(displays);
         refresh_shelf_drop_bridge();
+        // Re-resolve the notch placement for the current monitor choice on the
+        // updated display list: a disconnected secondary falls back to the
+        // primary rect, and FollowCursor stays FullScreen.
+        let (placement, target, follow_pointer) = {
+            let mut live = lock(&notch_for_displays);
+            live.1 = displays.to_vec();
+            let choice = live.0;
+            let targets = MonitorTargets::from_displays(displays);
+            (
+                targets.notch_placement(displays, choice),
+                targets.target_for(choice),
+                matches!(choice, DisplayChoice::FollowCursor),
+            )
+        };
+        overlay_for_displays.set_placement(Some(placement));
+        overlay_for_displays.set_display(target);
+        overlay_for_displays.set_follow_pointer(follow_pointer);
     });
     // Startup: an acknowledged replacement hides the Windows taskbar and draws
     // the Openotch bar. It may hide only when every display gets a bar; otherwise
@@ -2299,11 +2269,8 @@ fn live_window(
         windows_accent,
         last_tool,
         display: display_choice,
-        monitors: MonitorTargets {
-            primary: primary_target,
-            secondary: secondary_target,
-            follow: follow_target,
-        },
+        monitors: monitor_targets,
+        notch_live: Arc::clone(&notch_live),
         clipboard_count: clipboard_count.clone(),
         settings_tx,
         copy_tx: settings_copy_tx,

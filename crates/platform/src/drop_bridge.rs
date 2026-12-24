@@ -3,11 +3,12 @@
 //! Rune installs its OLE drop target only on standard window hosts, so a live
 //! Openotch overlay never receives Explorer file drops through the runtime.
 //! This module registers a minimal COM IDropTarget on the own-process overlay
-//! window found by title while the Shelf Files drop zone is accepting, reads
-//! bounded CF_HDROP paths on its worker thread, and forwards hover and drop
-//! events to the UI thread over a bounded channel. The worker blocks on its
-//! message queue between changes and never polls; tests use the pure filters
-//! and a fake channel, never OLE or a real registration.
+//! while Shelf Files is accepting, reads bounded CF_HDROP paths on its worker
+//! thread, and forwards hover and drop events to the UI thread over a bounded
+//! channel. Undecorated Rune/winit overlays keep WS_CAPTION, so the overlay is
+//! matched by exact title plus tool-window, topmost and layered-or-no-redirection
+//! markers; the worker blocks on its message queue and never polls. Tests use
+//! pure filters and a fake channel, never OLE or real windows.
 
 #![allow(unsafe_code)]
 
@@ -151,21 +152,30 @@ impl Drop for ShelfDropBridge {
     }
 }
 
+// Win32 extended window styles used by the pure overlay matcher.
+const EX_STYLE_TOOLWINDOW: u32 = 0x0000_0080;
+const EX_STYLE_TOPMOST: u32 = 0x0000_0008;
+const EX_STYLE_LAYERED: u32 = 0x0008_0000;
+const EX_STYLE_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
+
 /// One candidate top-level window reduced to what the overlay lookup needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WindowCandidate<'a> {
     pid: u32,
     visible: bool,
     title: &'a str,
-    has_caption: bool,
+    ex_style: u32,
 }
 
-/// Whether this window is the own-process, visible, caption-less overlay.
+/// Whether this window is the own-process, visible overlay; undecorated
+/// overlays keep `WS_CAPTION`, so matching requires the extended-style markers.
 fn window_matches(candidate: &WindowCandidate<'_>, own_pid: u32, wanted_title: &str) -> bool {
     candidate.pid == own_pid
         && candidate.visible
-        && !candidate.has_caption
         && candidate.title == wanted_title
+        && (candidate.ex_style & EX_STYLE_TOOLWINDOW) != 0
+        && (candidate.ex_style & EX_STYLE_TOPMOST) != 0
+        && (candidate.ex_style & (EX_STYLE_LAYERED | EX_STYLE_NOREDIRECTIONBITMAP)) != 0
 }
 
 /// Keep bounded existing regular files from dropped paths, preserving order.
@@ -244,9 +254,10 @@ mod imp {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, EnumWindows, GWL_STYLE, GetMessageW, GetWindowLongPtrW, GetWindowTextW,
+        DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetMessageW, GetWindowLongPtrW, GetWindowTextW,
         GetWindowThreadProcessId, IsWindow, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW,
-        PostThreadMessageW, TranslateMessage, WM_APP, WS_CAPTION,
+        PostThreadMessageW, TranslateMessage, WM_APP, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
     use windows::core::{BOOL, GUID, HRESULT, Interface};
 
@@ -254,6 +265,13 @@ mod imp {
         DropBridgeError, DropShared, EVENT_QUEUE_CAPACITY, MAX_DROP_FILES, MAX_DROP_PATH_CHARS,
         MAX_RAW_DROP_ENTRIES, ShelfDropBridge, ShelfDropEvent, WindowCandidate, drop_allowed,
         filter_drop_paths, window_matches,
+    };
+
+    const _: () = {
+        assert!(super::EX_STYLE_TOOLWINDOW == WS_EX_TOOLWINDOW.0);
+        assert!(super::EX_STYLE_TOPMOST == WS_EX_TOPMOST.0);
+        assert!(super::EX_STYLE_LAYERED == WS_EX_LAYERED.0);
+        assert!(super::EX_STYLE_NOREDIRECTIONBITMAP == WS_EX_NOREDIRECTIONBITMAP.0);
     };
 
     const IID_IUNKNOWN: GUID = GUID::from_u128(0x0000_0000_0000_0000_c000_0000_0000_0046);
@@ -607,12 +625,12 @@ mod imp {
         let length = unsafe { GetWindowTextW(hwnd, &mut buffer) }.max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]);
         // SAFETY: hwnd is valid.
-        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+        let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
         let candidate = WindowCandidate {
             pid,
             visible: true,
             title: &title,
-            has_caption: (style & WS_CAPTION.0) == WS_CAPTION.0,
+            ex_style,
         };
         if window_matches(&candidate, search.pid, search.title) {
             search.found = Some(hwnd);
@@ -638,6 +656,7 @@ mod imp {
         title: &'static str,
         shared: Arc<DropShared>,
         registered: Option<HWND>,
+        missing_overlay_logged: bool,
     }
 
     impl WorkerState {
@@ -658,9 +677,15 @@ mod imp {
                     self.shared.set_hover(false);
                 }
             }
-            if self.registered.is_none()
-                && let Some(hwnd) = find_overlay_window(std::process::id(), self.title)
-            {
+            if self.registered.is_none() {
+                let Some(hwnd) = find_overlay_window(std::process::id(), self.title) else {
+                    if !self.missing_overlay_logged {
+                        self.missing_overlay_logged = true;
+                        eprintln!("openotch: shelf drop bridge could not find the overlay window");
+                    }
+                    return;
+                };
+                self.missing_overlay_logged = false;
                 match register_drop_target(hwnd, Arc::clone(&self.shared)) {
                     Ok(()) => {
                         self.registered = Some(hwnd);
@@ -679,6 +704,7 @@ mod imp {
                 // SAFETY: hwnd was registered by this worker thread.
                 let _ = unsafe { RevokeDragDrop(hwnd) };
             }
+            self.missing_overlay_logged = false;
             self.shared.registered.store(false, Ordering::Release);
             self.shared.set_hover(false);
         }
@@ -708,6 +734,7 @@ mod imp {
             title,
             shared: Arc::clone(&shared),
             registered: None,
+            missing_overlay_logged: false,
         };
         state.reconcile();
         if !shared.shutting_down.load(Ordering::Acquire) {

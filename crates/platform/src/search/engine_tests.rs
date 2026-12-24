@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::*;
 use crate::search::sanitize::{MAX_SUBTITLE_CHARS, MAX_TITLE_CHARS};
@@ -15,6 +16,12 @@ fn app(id: &str, name: &str) -> SearchApp {
         name,
         CatalogLauncher::Exe(PathBuf::from(format!(r"C:\Openotch\Apps\{id}.exe"))),
     )
+}
+
+fn push_file(corpus: &mut SearchCorpus, file: SearchFile) {
+    let mut files = corpus.files.to_vec();
+    files.push(file);
+    corpus.files = Arc::from(files);
 }
 
 fn request(text: &str, scope: SearchScope) -> SearchQuery {
@@ -88,11 +95,10 @@ fn overlong_control_and_unicode_inputs_never_panic_and_stay_bounded() {
     let mut dirty_path = String::from(r"C:\Openotch\Docs\");
     dirty_path.push_str(&"x".repeat(1000));
     dirty_path.push('\u{0004}');
-    corpus.files.push(SearchFile::new(
-        format!("{}\u{0003}", "F".repeat(400)),
-        dirty_path,
-        false,
-    ));
+    push_file(
+        &mut corpus,
+        SearchFile::new(format!("{}\u{0003}", "F".repeat(400)), dirty_path, false),
+    );
     let long_query = SearchQuery {
         request: QueryId(9),
         text: format!(" {}\t\u{0007} ", "A\u{00dc}".repeat(5_000)),
@@ -154,7 +160,7 @@ fn match_tiers_rank_exact_prefix_word_start_substring_initials_and_path() {
         ("P R O J", r"C:\Openotch\Notes\P R O J"),
         ("notes", r"C:\Openotch\Projects\notes"),
     ] {
-        files.files.push(SearchFile::new(name, path, false));
+        push_file(&mut files, SearchFile::new(name, path, false));
     }
     let snapshot = query(&files, &request("proj", SearchScope::Start), 1_796_550_060);
     assert_eq!(
@@ -166,14 +172,14 @@ fn match_tiers_rank_exact_prefix_word_start_substring_initials_and_path() {
 #[test]
 fn path_depth_penalty_prefers_shallower_files() {
     let mut corpus = SearchCorpus::default();
-    corpus.files.push(SearchFile::new(
-        "report",
-        r"C:\Openotch\A\B\C\report",
-        false,
-    ));
-    corpus
-        .files
-        .push(SearchFile::new("report", r"C:\Openotch\report", false));
+    push_file(
+        &mut corpus,
+        SearchFile::new("report", r"C:\Openotch\A\B\C\report", false),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new("report", r"C:\Openotch\report", false),
+    );
     let snapshot = query(
         &corpus,
         &request("report", SearchScope::Start),
@@ -198,16 +204,14 @@ fn path_depth_penalty_prefers_shallower_files() {
 fn recent_file_recency_boost_ranks_matching_files() {
     let now = 1_796_550_060;
     let mut corpus = SearchCorpus::default();
-    corpus.files.push(SearchFile::new(
-        "Report A.txt",
-        r"C:\Openotch\Documents\Report A.txt",
-        false,
-    ));
-    corpus.files.push(SearchFile::new(
-        "Report B.txt",
-        r"C:\Openotch\Documents\Report B.txt",
-        false,
-    ));
+    push_file(
+        &mut corpus,
+        SearchFile::new("Report A.txt", r"C:\Openotch\Documents\Report A.txt", false),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new("Report B.txt", r"C:\Openotch\Documents\Report B.txt", false),
+    );
     corpus.recent_files.push(RecentFile {
         name: String::from("Report B.txt"),
         path: String::from(r"C:\Openotch\Documents\Report B.txt"),
@@ -228,12 +232,14 @@ fn multi_token_requires_every_token_and_prefers_title_matches() {
     let mut split = app("a3", "Notes Archive");
     split.publisher = Some(String::from("Blue"));
     corpus.apps.push(split);
-    corpus
-        .files
-        .push(SearchFile::new("notes", r"C:\Openotch\Blue\notes", false));
-    corpus
-        .files
-        .push(SearchFile::new("blue", r"C:\Openotch\Other\blue", false));
+    push_file(
+        &mut corpus,
+        SearchFile::new("notes", r"C:\Openotch\Blue\notes", false),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new("blue", r"C:\Openotch\Other\blue", false),
+    );
     let snapshot = query(
         &corpus,
         &request("blue notes", SearchScope::Start),
@@ -368,11 +374,14 @@ fn matching_corpus(files: usize) -> SearchCorpus {
         ));
     }
     for index in 0..files {
-        corpus.files.push(SearchFile::new(
-            format!("match {index}"),
-            format!(r"C:\Openotch\Files\match {index}.txt"),
-            false,
-        ));
+        push_file(
+            &mut corpus,
+            SearchFile::new(
+                format!("match {index}"),
+                format!(r"C:\Openotch\Files\match {index}.txt"),
+                false,
+            ),
+        );
     }
     for index in 0..5 {
         corpus.bookmarks.push(SearchBookmark {
@@ -651,21 +660,26 @@ fn actions_are_computed_per_hit_kind_and_capability() {
         "Probe Packaged",
         CatalogLauncher::Aumid(String::from("Openotch.Synthetic.Probe!App")),
     ));
-    corpus.files.push(SearchFile::new(
-        "Probe Setup.exe",
-        r"C:\Openotch\Files\Probe Setup.exe",
-        false,
-    ));
-    corpus.files.push(SearchFile::new(
-        "Probe Notes.txt",
-        r"C:\Openotch\Files\Probe Notes.txt",
-        false,
-    ));
-    corpus.files.push(SearchFile::new(
-        "Probe Docs",
-        r"C:\Openotch\Files\Probe Docs",
-        true,
-    ));
+    push_file(
+        &mut corpus,
+        SearchFile::new(
+            "Probe Setup.exe",
+            r"C:\Openotch\Files\Probe Setup.exe",
+            false,
+        ),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new(
+            "Probe Notes.txt",
+            r"C:\Openotch\Files\Probe Notes.txt",
+            false,
+        ),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new("Probe Docs", r"C:\Openotch\Files\Probe Docs", true),
+    );
     corpus.settings.push(SettingsEntry::new(
         "search",
         "Search",
@@ -777,14 +791,14 @@ fn actions_are_computed_per_hit_kind_and_capability() {
 #[test]
 fn file_and_folder_ties_break_by_kind_order_and_clean_titles() {
     let mut corpus = SearchCorpus::default();
-    corpus
-        .files
-        .push(SearchFile::new("Alpha", r"C:\Openotch\Things\Alpha", true));
-    corpus.files.push(SearchFile::new(
-        "Alpha",
-        r"C:\Openotch\Things\Alpha.txt",
-        false,
-    ));
+    push_file(
+        &mut corpus,
+        SearchFile::new("Alpha", r"C:\Openotch\Things\Alpha", true),
+    );
+    push_file(
+        &mut corpus,
+        SearchFile::new("Alpha", r"C:\Openotch\Things\Alpha.txt", false),
+    );
     let snapshot = query(
         &corpus,
         &request("alpha", SearchScope::Start),
@@ -813,4 +827,188 @@ fn settings_and_apps_metadata_and_subtitles_are_sanitized() {
     assert_eq!(hit.subtitle, "Openotch Labs - 2.4.0");
     assert_eq!(hit.kind, HitKind::App);
     assert_eq!(hit.primary, SearchActionKind::Open);
+}
+fn score_files_reference(
+    corpus: &SearchCorpus,
+    tokens: &[&str],
+    whole: &str,
+    usage: &BTreeMap<String, &UsageEntry>,
+    recent: &BTreeMap<String, u64>,
+    now_unix_secs: u64,
+) -> Vec<ScoredHit> {
+    let mut hits = Vec::new();
+    for file in corpus.files.iter() {
+        let Some(hit) = make_file_hit(file) else {
+            continue;
+        };
+        let title = normalize_bounded(&hit.title, MAX_FIELD_MATCH_CHARS);
+        let path = normalize_bounded(&file.path, MAX_PATH_MATCH_CHARS);
+        let input = MatchInput {
+            title: &title,
+            secondary: &[],
+            path: Some(&path),
+        };
+        let Some(base) = score_candidate(tokens, whole, &input) else {
+            continue;
+        };
+        let mut score = base + KIND_WEIGHT_FILE;
+        score -= path_depth(&file.path) * DEPTH_PENALTY_STEP;
+        if let Some(used) = usage.get(&hit.target.target_key()) {
+            score += usage_boost(used, now_unix_secs);
+        }
+        if let Some(&used) = recent.get(&file.path.to_lowercase()) {
+            score += recency_boost(now_unix_secs, used);
+        }
+        hits.push(scored(hit, score));
+    }
+    hits
+}
+
+fn keyed_hits(hits: &[ScoredHit]) -> Vec<(i64, String, String, SearchHit)> {
+    hits.iter()
+        .map(|entry| {
+            (
+                entry.score,
+                entry.title_key.clone(),
+                entry.id_key.clone(),
+                entry.hit.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn file_prefilter_matches_the_allocating_reference_exactly() {
+    let now = 1_796_550_060;
+    let mut corpus = SearchCorpus::default();
+    let long_path = format!(r"C:\Openotch\{}\far.txt", r"deep\".repeat(300));
+    let entries: Vec<SearchFile> = vec![
+        SearchFile::new(
+            "Report Q1.txt",
+            r"C:\Openotch\Documents\Report Q1.txt",
+            false,
+        ),
+        SearchFile::new(
+            "Quarterly Report.pdf",
+            r"C:\Openotch\Archive\Quarterly Report.pdf",
+            false,
+        ),
+        SearchFile::new("Report Docs", r"C:\Openotch\Report Docs", true),
+        SearchFile::new(
+            "Classic Alarm List.txt",
+            r"C:\Openotch\Tools\Classic Alarm List.txt",
+            false,
+        ),
+        SearchFile::new(
+            "opaque.txt",
+            r"C:\Openotch\Hidden\Needle Folder\opaque.txt",
+            false,
+        ),
+        SearchFile::new(
+            "\u{00dc}ber Bericht.txt",
+            "C:\\Openotch\\\u{00dc}ber Bericht.txt",
+            false,
+        ),
+        SearchFile::new(
+            "  Foo\u{0002}  Bar.txt ",
+            "C:\\Openotch\\  Foo\u{0002}  Bar.txt ",
+            false,
+        ),
+        SearchFile::new("", r"C:\Openotch\Leaf Only.txt", false),
+        SearchFile::new(
+            "control\u{0001}.txt",
+            "C:\\Openotch\\bad\u{0003}path",
+            false,
+        ),
+        SearchFile::new("far.txt", &long_path, false),
+    ];
+    corpus.files = Arc::from(entries);
+    corpus.recent_files.push(RecentFile {
+        name: String::from("Report Q1.txt"),
+        path: String::from(r"C:\Openotch\Documents\Report Q1.txt"),
+        used_unix_secs: now - 60,
+    });
+    corpus.recent_files.push(RecentFile {
+        name: String::from("Quarterly Report.pdf"),
+        path: String::from(r"C:\OPENOTCH\ARCHIVE\quarterly report.pdf"),
+        used_unix_secs: now - 600,
+    });
+    corpus.usage.push(UsageEntry {
+        target: ActionTarget::File {
+            path: String::from(r"C:\Openotch\Documents\Report Q1.txt"),
+        },
+        count: 2,
+        last_used_unix_secs: now - 30,
+    });
+    let usage = usage_index(&corpus);
+    let recent = recent_file_index(&corpus);
+    assert!(!recent.is_empty());
+    let empty_recent = BTreeMap::new();
+    for text in [
+        "report",
+        "rep q1",
+        "cal",
+        "foo bar",
+        "needle",
+        "leaf",
+        "bericht",
+        "\u{00fc}ber",
+        "deep",
+        "far",
+        "zzz",
+        "control",
+    ] {
+        let normalized = normalize_query(text);
+        let tokens = query_tokens(&normalized);
+        let got = score_files(&corpus, &tokens, &normalized, &usage, &recent, now);
+        let want = score_files_reference(&corpus, &tokens, &normalized, &usage, &recent, now);
+        assert_eq!(keyed_hits(&got), keyed_hits(&want), "query {text:?}");
+        let got_empty = score_files(&corpus, &tokens, &normalized, &usage, &empty_recent, now);
+        let want_empty =
+            score_files_reference(&corpus, &tokens, &normalized, &usage, &empty_recent, now);
+        assert_eq!(
+            keyed_hits(&got_empty),
+            keyed_hits(&want_empty),
+            "empty recent query {text:?}"
+        );
+    }
+
+    let normalized = normalize_query("report");
+    let tokens = query_tokens(&normalized);
+    let hits = score_files(&corpus, &tokens, &normalized, &usage, &recent, now);
+    assert!(!hits.is_empty(), "report matches files");
+    let empty_hits = score_files(&corpus, &tokens, &normalized, &usage, &empty_recent, now);
+    assert!(!empty_hits.is_empty(), "empty recent still matches files");
+    assert_eq!(
+        empty_hits[0].hit.title, "Report Q1.txt",
+        "usage boost still ranks the opened file first"
+    );
+    let cal = normalize_query("cal");
+    let cal_hits = score_files(
+        &corpus,
+        &query_tokens(&cal),
+        &cal,
+        &usage,
+        &empty_recent,
+        now,
+    );
+    assert!(
+        cal_hits
+            .iter()
+            .any(|entry| entry.hit.title == "Classic Alarm List.txt"),
+        "acronym match survives the prefilter"
+    );
+}
+
+#[test]
+fn file_prefilter_rejects_only_non_matching_candidates() {
+    let mut corpus = SearchCorpus::default();
+    push_file(
+        &mut corpus,
+        SearchFile::new("notes.txt", r"C:\Openotch\Documents\notes.txt", false),
+    );
+    let tokens = ["report"];
+    assert!(!file_may_match(&corpus.files[0], &tokens));
+    let tokens = ["nts"];
+    assert!(file_may_match(&corpus.files[0], &tokens));
 }

@@ -71,6 +71,14 @@ impl SearchFeed {
         }
     }
 
+    /// Build a feed with no search command channel yet, sharing `icon_book`.
+    pub(crate) fn without_commands(icon_book: SharedAppIconBook) -> Self {
+        Self {
+            commands: None,
+            icon_book,
+        }
+    }
+
     /// Replace the shared raw catalog icons without cloning them into apps.
     pub(crate) fn set_catalog_icons(&self, entries: &[CatalogEntry]) {
         let mut book = lock(&self.icon_book);
@@ -526,6 +534,8 @@ pub(crate) struct LiveSearchStart<'a> {
     pub(crate) displays: &'a [Display],
     /// Normalized launch settings.
     pub(crate) settings: &'a Settings,
+    /// The single raw icon book created by the shared service stack.
+    pub(crate) icon_book: SharedAppIconBook,
     /// The live bar surface registry shared with the focus bridge.
     pub(crate) surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     /// Shared persisted dock pin values.
@@ -1398,6 +1408,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         app,
         displays,
         settings,
+        icon_book,
         surfaces,
         pins,
         pin_tx,
@@ -1409,7 +1420,6 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         open_settings,
         index_status_sink,
     } = live;
-    let icon_book = SharedAppIconBook::default();
     let (search_tx, search_events) = match SearchService::start() {
         Ok((tx, rx)) => (Some(tx), Some(rx)),
         Err(error) => {
@@ -1418,10 +1428,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         }
     };
     let feed = search_tx.as_ref().map_or_else(
-        || SearchFeed {
-            commands: None,
-            icon_book: Arc::clone(&icon_book),
-        },
+        || SearchFeed::without_commands(Arc::clone(&icon_book)),
         |tx| SearchFeed::new(tx.clone(), Arc::clone(&icon_book)),
     );
     feed.send(SearchCommand::SetSettings(search_entries()));
@@ -1646,6 +1653,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         app,
         displays,
         settings,
+        icon_book,
         surfaces,
         pins,
         pin_tx,
@@ -1661,6 +1669,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         app,
         displays,
         settings,
+        icon_book,
         surfaces,
         pins,
         pin_tx,
