@@ -525,7 +525,9 @@ fn right_click_opens_the_app_menu_on_every_taskbar_theme() {
         state.islands = false;
         let mut rt = runtime(state);
         rt.frame(0.0);
-        let (x, y) = rt.find("bar-app-1").expect("Nothing app plate");
+        let (x, y) = rt
+            .find(r"bar-app-c:\windows\system32\notepad.exe")
+            .expect("Nothing app plate");
         right_press(&mut rt, x, y);
         let menu = rt.state.menu.as_ref().expect("Nothing app menu");
         assert_eq!(
@@ -543,7 +545,7 @@ fn right_click_opens_the_app_menu_on_every_taskbar_theme() {
         let mut rt = runtime(state);
         rt.frame(0.0);
         let (x, y) = rt
-            .find("bar-app-1")
+            .find(r"bar-app-c:\windows\system32\notepad.exe")
             .unwrap_or_else(|| panic!("{theme:?} app target"));
         right_press(&mut rt, x, y);
         let menu = rt
@@ -622,15 +624,35 @@ fn menu_actions_queue_pin_runas_launch_and_window_activation() {
         Ok(AppMenuCommand::Perform {
             app,
             launcher,
-            hwnd,
+            hwnds,
             action,
         }) => {
             assert_eq!(app, explorer);
             assert_eq!(launcher, expected_launcher);
-            assert_eq!(hwnd, 102);
+            assert_eq!(
+                hwnds,
+                vec![102, 103],
+                "every app window is forwarded in foreground-first order"
+            );
             assert_eq!(action, AppMenuAction::RunAsAdmin);
         }
         other => panic!("expected one RunAsAdmin command, got {other:?}"),
+    }
+    assert!(rt.state.menu.is_none());
+
+    // End task forwards every candidate window of the app, not just the first.
+    rt.update(|state, _tx| open_on(state, 0, fixture_jump_list()));
+    rt.frame(0.0);
+    press(&mut rt, "app-menu-endtask");
+    match command_rx.try_recv() {
+        Ok(AppMenuCommand::Perform {
+            app, hwnds, action, ..
+        }) => {
+            assert_eq!(app, explorer);
+            assert_eq!(hwnds, vec![102, 103]);
+            assert_eq!(action, AppMenuAction::EndTask);
+        }
+        other => panic!("expected one EndTask command, got {other:?}"),
     }
     assert!(rt.state.menu.is_none());
 
@@ -755,6 +777,73 @@ fn worker_events_accept_only_the_open_menu_and_report_failed_actions() {
         action: openotch_platform::taskbar::AppMenuActionKind::FitToScreen,
         result: Ok(()),
     }));
+}
+
+#[test]
+fn finished_roster_changing_actions_request_a_roster_refresh() {
+    use openotch_platform::taskbar::AppMenuActionKind;
+
+    let mut state = menu_state(Theme::Ios, 1920.0, 744.0);
+    let app = state.apps.snapshot.apps[0].id.clone();
+    for action in [AppMenuActionKind::EndTask, AppMenuActionKind::CloseWindow] {
+        state.apps.requested = true;
+        let finished = AppMenuEvent::Finished {
+            app: app.clone(),
+            action,
+            result: Ok(()),
+        };
+        assert!(
+            state.apply_app_menu_event(finished.clone()),
+            "{action:?} clears the per-showing guard"
+        );
+        assert!(
+            !state.apps.requested,
+            "{action:?} asks the next poll for one fresh roster"
+        );
+        assert!(
+            !state.apply_app_menu_event(finished),
+            "{action:?} is idempotent while the refresh is already pending"
+        );
+    }
+
+    // Window-state actions leave the roster guard alone and change nothing.
+    state.apps.requested = true;
+    assert!(!state.apply_app_menu_event(AppMenuEvent::Finished {
+        app: app.clone(),
+        action: AppMenuActionKind::FitToScreen,
+        result: Ok(()),
+    }));
+    assert!(state.apps.requested);
+
+    // The next visible poll consumes the cleared guard with one Refresh.
+    let (apps_tx, apps_rx) = mpsc::sync_channel(4);
+    state.apps_tx = Some(apps_tx);
+    state.apps.requested = false;
+    let (hour, minute, _) = openotch_platform::clock::now_hms();
+    state.set_clock(hour, minute);
+    state.tray.requested = true;
+    let mut tx = openotch_ui::rune::Tx::default();
+    let _ = super::poll(&mut state, 0.0, &mut tx);
+    assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
+    assert!(state.apps.requested, "the poll re-arms the guard");
+    let _ = super::poll(&mut state, 0.0, &mut tx);
+    assert!(
+        apps_rx.try_recv().is_err(),
+        "an armed guard sends no second refresh"
+    );
+
+    // A failed action still surfaces its notice and leaves the guard alone.
+    state.apps.requested = true;
+    assert!(state.apply_app_menu_event(AppMenuEvent::Finished {
+        app: app.clone(),
+        action: AppMenuActionKind::EndTask,
+        result: Err(String::from("explorer.exe is a protected Windows process")),
+    }));
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("Could not end the task: explorer.exe is a protected Windows process")
+    );
+    assert!(state.apps.requested);
 }
 
 #[test]

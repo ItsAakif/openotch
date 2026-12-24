@@ -231,7 +231,7 @@ pub(super) fn slot(
     let height = island.slot_height.max(width);
     let foreground = app.foreground;
     let running = app.running || app.foreground;
-    let hovered = state.hovered == Some(index);
+    let hovered = super::super::view::hovered_app_index(state) == Some(index);
     let dragged = state.drag.as_ref().is_some_and(|drag| drag.app == app.id);
     let fill = if foreground {
         island.state_focus

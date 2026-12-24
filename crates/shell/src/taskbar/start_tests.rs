@@ -248,6 +248,48 @@ fn recommended_reads_recent_files_with_relative_times_and_activates() {
 }
 
 #[test]
+fn recommended_files_render_real_icons_and_keep_the_fallback_glyph() {
+    let mut state = ios_state();
+    let mut snapshot = openotch_platform::recent::RecentSnapshot::fixture();
+    let art = openotch_platform::taskbar::IconImage::new(4, 4, [200u8, 40, 24, 255].repeat(16))
+        .expect("valid 4 x 4 fixture icon");
+    snapshot.entries[0].icon = Some(art);
+    state.recent.apply(snapshot);
+    let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    let pixels = element(&rt, "start-recent-pixels-0");
+    let panel = PanelTokens::ios();
+    assert!(
+        (pixels.rect[2] - panel.recent_icon).abs() <= 0.05
+            && (pixels.rect[3] - panel.recent_icon).abs() <= 0.05,
+        "the real icon fills the {} pt box, got {:?}",
+        panel.recent_icon,
+        pixels.rect
+    );
+    assert!(rt.find("start-recent-glyph-0").is_none());
+    assert!(rt.find("start-recent-pixels-1").is_none());
+    assert!(rt.find("start-recent-glyph-1").is_some());
+}
+
+#[test]
+fn recommended_files_more_line_names_files_not_apps() {
+    let mut state = ios_state();
+    let mut snapshot = openotch_platform::recent::RecentSnapshot::fixture();
+    let extras: Vec<_> = snapshot.entries.iter().take(2).cloned().collect();
+    for (index, mut entry) in extras.into_iter().enumerate() {
+        entry.name = format!("Extra {index}.txt");
+        entry.path = std::path::PathBuf::from(format!(r"C:\Openotch\Documents\Extra {index}.txt"));
+        snapshot.entries.push(entry);
+    }
+    assert_eq!(snapshot.entries.len(), 8);
+    state.recent.apply(snapshot);
+    let state = open_start(state, 720.0);
+    let rt = runtime_sized(state, TEST_WIDTH, 720.0);
+    assert!(has_text(&rt, "2 more files"));
+    assert!(!has_text(&rt, "2 more apps"));
+}
+
+#[test]
 fn recommended_fallback_relative_clock_unavailable_and_empty_states() {
     let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);

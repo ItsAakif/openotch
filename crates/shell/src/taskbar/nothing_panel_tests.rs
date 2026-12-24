@@ -384,8 +384,9 @@ fn nothing_start_planner_uses_fill_room_and_renders_six_columns() {
     assert!(keyed(&rt, "start-app-").len() <= 6);
     let gear = element(&rt, "start-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
-    assert!(!gear.focusable);
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(gear.focusable, "the Windows Settings gear is always active");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     let power = element(&rt, "start-power");
     assert_eq!((power.rect[2], power.rect[3]), (28.0, 28.0));
     let user = text_element(&rt, "Openotch");
@@ -465,32 +466,23 @@ fn nothing_search_empty_copy_and_all_apps_header_use_nothing_tokens() {
 }
 
 #[test]
-fn nothing_start_footer_gear_opens_settings_and_honours_availability() {
+fn nothing_start_footer_gear_opens_windows_settings() {
     let (tx, rx) = mpsc::channel();
     let mut state = nothing_state(720.0, 540.0);
-    state.settings_available = false;
-    state.shell_tx = Some(tx.clone());
-    let mut rt = runtime(state);
-    rt.frame(0.0);
-    press(&mut rt, "bar-start");
-    let gear = element(&rt, "start-gear");
-    assert!(!gear.focusable);
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
-    press(&mut rt, "start-gear");
-    assert!(rx.try_recv().is_err(), "disabled gear sends nothing");
-    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Start));
-
-    let mut state = nothing_state(720.0, 540.0);
-    state.settings_available = true;
+    assert!(
+        !state.settings_available,
+        "the gear opens Windows Settings without the host opener"
+    );
     state.shell_tx = Some(tx);
     let mut rt = runtime(state);
     rt.frame(0.0);
     press(&mut rt, "bar-start");
     let gear = element(&rt, "start-gear");
-    assert!(gear.focusable);
+    assert!(gear.focusable, "the Windows Settings gear is always active");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     press(&mut rt, "start-gear");
-    assert_eq!(rx.try_recv(), Ok(super::ShellAction::OpenSettings));
+    assert_eq!(rx.try_recv(), Ok(super::ShellAction::WindowsSettings));
     assert_eq!(
         rt.state.flyout.kind(),
         None,
@@ -871,7 +863,8 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     // Right-clicking an app plate opens the jump menu, not the bar menu.
     let mut rt = runtime(nothing_state(720.0, 540.0));
     rt.frame(0.0);
-    let (ax, ay) = rt.find("bar-app-1").expect("foreground app plate");
+    let notepad_key = format!("bar-app-{}", rt.state.apps.snapshot.apps[1].id);
+    let (ax, ay) = rt.find(&notepad_key).expect("foreground app plate");
     rt.secondary_down(ax, ay);
     rt.secondary_up(ax, ay);
     rt.frame(0.0);

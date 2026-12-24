@@ -3539,8 +3539,12 @@ pub const M3E_SEARCH_WIDTH: f32 = 236.0;
 pub const M3E_NAV_PAD: f32 = 8.0;
 /// One nav slot width: the paint and hit box of an app.
 pub const M3E_NAV_ITEM: f32 = 56.0;
-/// Width of the active nav indicator.
-pub const M3E_NAV_INDICATOR_W: f32 = 56.0;
+/// Width of the active nav indicator: a compact chip hugging the 24 pt icon.
+///
+/// 44 pt leaves 6 pt side margins inside the 56 pt nav slot, with the
+/// indicator's corner radius the shared M3E medium shape (12 pt), never a
+/// full-width capsule.
+pub const M3E_NAV_INDICATOR_W: f32 = 44.0;
 /// Height of the active nav indicator: 32 inside the 52 pt plate.
 pub const M3E_NAV_INDICATOR_H: f32 = 32.0;
 /// Gap between nav slots.
@@ -4732,17 +4736,25 @@ mod tests {
         assert_eq!(BAR_ISLAND_PEAK_FACTOR, 1.2);
         assert_eq!(BAR_HEIGHT, 44.0);
         assert_eq!(
-            M3E_NAV_ITEM, M3E_NAV_INDICATOR_W,
-            "the indicator spans the slot width"
+            M3E_NAV_INDICATOR_W, 44.0,
+            "the indicator hugs the 24 pt icon with 10 pt of padding each side"
         );
         assert_eq!(
+            M3E_NAV_ITEM - M3E_NAV_INDICATOR_W,
+            12.0,
+            "the chip keeps 6 pt side margins inside the 56 pt slot"
+        );
+        assert_eq!(
+            M3E_NAV_INDICATOR_W,
+            M3E_ICON + 20.0,
+            "the indicator is icon plus 20 pt, clamped inside a slot minus 8"
+        );
+        assert_eq!(M3E_SHAPE_MD, 12.0, "the shared medium shape radius");
+        assert_eq!(M3E_NAV_INDICATOR_H / 2.0, 16.0, "half the indicator height");
+        assert_ne!(
+            M3E_SHAPE_MD,
             M3E_NAV_INDICATOR_H / 2.0,
-            M3E_SHAPE_LG,
-            "the indicator's radius is half its height, so it is a full pill"
-        );
-        assert_eq!(
-            M3E_NAV_INDICATOR_W, M3E_NAV_ITEM,
-            "the indicator spans the slot"
+            "the indicator is a rounded chip (M3E_SHAPE_MD), never a full capsule"
         );
         assert_eq!(
             M3E_NAV_INDICATOR_H, 32.0,

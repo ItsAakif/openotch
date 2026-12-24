@@ -92,6 +92,21 @@ fn press(rt: &mut Runtime<BarState>, key: &str) {
     rt.frame(0.0);
 }
 
+/// The stable view key of the app at one snapshot index.
+fn app_key(state: &BarState, index: usize) -> String {
+    format!("bar-app-{}", state.apps.snapshot.apps[index].id)
+}
+
+/// The stable view key of the app's persistent hover wash.
+fn app_hover_key(state: &BarState, index: usize) -> String {
+    format!("bar-app-hover-{}", state.apps.snapshot.apps[index].id)
+}
+
+/// The stable view key of the app's artwork or fallback glyph.
+fn app_icon_key(state: &BarState, index: usize) -> String {
+    format!("bar-icon-{}", state.apps.snapshot.apps[index].id)
+}
+
 #[test]
 fn nothing_date_formats_the_short_upper_mono_date() {
     assert_eq!(nothing_date("Sunday, December 6"), "SUN, DEC 6");
@@ -157,13 +172,14 @@ fn nothing_paints_two_opaque_hairline_capsules_with_dark_plates() {
         "capsules keep the 8 pt cluster gap"
     );
 
-    for key in [
-        "bar-start",
-        "bar-search",
-        "bar-app-1",
-        "bar-app-3",
-        "bar-app-0",
-    ] {
+    let keys = [
+        String::from("bar-start"),
+        String::from("bar-search"),
+        app_key(&rt.state, 1),
+        app_key(&rt.state, 3),
+        app_key(&rt.state, 0),
+    ];
+    for key in &keys {
         let plate = element(&rt, key);
         assert!(
             (plate.rect[2] - tokens::NOTHING_PLATE).abs() < 0.6
@@ -249,7 +265,8 @@ fn nothing_artwork_is_26_and_the_fallback_is_the_20_folder_not_a_monogram() {
     rt.frame(0.0);
 
     // Real artwork: the 26 pt pixels node with no theme tint fill.
-    let notepad = children_of(&rt, "bar-app-1");
+    let notepad_key = app_key(&rt.state, 1);
+    let notepad = children_of(&rt, &notepad_key);
     let art = notepad
         .iter()
         .find(|element| {
@@ -269,7 +286,8 @@ fn nothing_artwork_is_26_and_the_fallback_is_the_20_folder_not_a_monogram() {
     );
 
     // Missing artwork: the shared 20 pt folder glyph in secondary ink, no letter.
-    let fallback = children_of(&rt, &format!("bar-app-{missing}"));
+    let fallback_key = app_key(&rt.state, missing);
+    let fallback = children_of(&rt, &fallback_key);
     let glyph = fallback
         .iter()
         .find(|element| {
@@ -550,7 +568,8 @@ fn nothing_state_marks_use_the_red_dot_and_foreground_capsule() {
     let mut rt = runtime(state);
     rt.frame(0.0);
     // Notepad (index 1) is the fixture's foreground app; its capsule is 12 x 4.
-    let foreground = children_of(&rt, "bar-app-1");
+    let foreground_key = app_key(&rt.state, 1);
+    let foreground = children_of(&rt, &foreground_key);
     let capsule = foreground
         .iter()
         .find(|element| {
@@ -560,7 +579,7 @@ fn nothing_state_marks_use_the_red_dot_and_foreground_capsule() {
         .expect("the 12 x 4 foreground capsule");
     assert_eq!(capsule.fill, tokens::NOTHING_ACCENT);
     assert!((capsule.radius - 2.0).abs() < 0.01);
-    let plate = element(&rt, "bar-app-1");
+    let plate = element(&rt, &foreground_key);
     let inset = plate.rect[1] + plate.rect[3] - (capsule.rect[1] + capsule.rect[3]);
     assert!(
         (inset - tokens::NOTHING_STATE_INSET).abs() < 0.6,
@@ -568,7 +587,8 @@ fn nothing_state_marks_use_the_red_dot_and_foreground_capsule() {
     );
 
     // Media Player (index 3) is running, not foreground: a 4 pt dot instead.
-    let running = children_of(&rt, "bar-app-3");
+    let running_key = app_key(&rt.state, 3);
+    let running = children_of(&rt, &running_key);
     let dot = running
         .iter()
         .find(|element| {
@@ -579,7 +599,8 @@ fn nothing_state_marks_use_the_red_dot_and_foreground_capsule() {
     assert_eq!(dot.fill, tokens::NOTHING_ACCENT);
 
     // Terminal (index 4) is pinned only: no state mark.
-    let idle = children_of(&rt, "bar-app-4");
+    let idle_key = app_key(&rt.state, 4);
+    let idle = children_of(&rt, &idle_key);
     assert!(
         idle.iter()
             .all(|element| element.fill != tokens::NOTHING_ACCENT),
@@ -707,20 +728,22 @@ fn nothing_overflow_roster_and_centres_follow_the_split_capsule_capacity() {
 }
 
 #[test]
-fn nothing_hover_uses_the_persistent_wash_and_smooth_magnify() {
+fn nothing_hover_uses_the_persistent_wash_and_ios_magnify_spring() {
     let mut rt = runtime(nothing_state(960.0, 540.0));
     rt.frame(0.0);
-    let (x, y) = rt.find("bar-app-1").expect("first app");
+    let plate_key = app_key(&rt.state, 1);
+    let wash_key = app_hover_key(&rt.state, 1);
+    let (x, y) = rt.find(&plate_key).expect("first app");
     // The hover wash exists before the pointer arrives, fully transparent.
-    let idle = element(&rt, "bar-app-hover-1");
+    let idle = element(&rt, &wash_key);
     assert_eq!(idle.opacity, 0.0, "the idle hover wash is transparent");
-    assert!((element(&rt, "bar-app-1").scale - 1.0).abs() < 0.001);
+    assert!((element(&rt, &plate_key).scale - 1.0).abs() < 0.001);
 
     rt.pointer_move(x, y);
     rt.frame(0.0);
     assert_eq!(rt.state.hovered, Some(1), "the pointer hovers Notepad");
-    let start_opacity = element(&rt, "bar-app-hover-1").opacity;
-    let start_scale = element(&rt, "bar-app-1").scale;
+    let start_opacity = element(&rt, &wash_key).opacity;
+    let start_scale = element(&rt, &plate_key).scale;
     assert!(
         start_opacity < 1.0,
         "the hover wash fades in: {start_opacity}"
@@ -730,36 +753,42 @@ fn nothing_hover_uses_the_persistent_wash_and_smooth_magnify() {
         "the plate grows: {start_scale}"
     );
     let mut previous_opacity = start_opacity;
-    let mut previous_scale = start_scale;
-    for _ in 0..30 {
+    let mut peak_scale = start_scale;
+    let mut overshot = false;
+    for _ in 0..72 {
         rt.frame(1.0 / 120.0);
-        let opacity = element(&rt, "bar-app-hover-1").opacity;
-        let scale = element(&rt, "bar-app-1").scale;
+        let opacity = element(&rt, &wash_key).opacity;
+        let scale = element(&rt, &plate_key).scale;
         assert!(
-            (0.0..=1.0).contains(&opacity),
+            (0.0..=1.0 + 1e-3).contains(&opacity),
             "the hover wash never overshoots: {opacity}"
         );
         assert!(
-            opacity + 1e-4 >= previous_opacity,
+            opacity + 1e-3 >= previous_opacity,
             "the hover wash fades monotonically: {previous_opacity} -> {opacity}"
         );
-        assert!(
-            scale + 1e-4 >= previous_scale,
-            "Nothing magnification rises monotonically without a spring: {previous_scale} -> {scale}"
-        );
-        assert!(
-            scale <= tokens::BAR_MAGNIFY + 1e-3,
-            "Nothing magnification never overshoots BAR_MAGNIFY: {scale}"
-        );
+        if scale > tokens::BAR_MAGNIFY + 1e-4 {
+            overshot = true;
+        }
+        if scale > peak_scale {
+            peak_scale = scale;
+        }
         previous_opacity = opacity;
-        previous_scale = scale;
     }
-    assert!((previous_opacity - 1.0).abs() <= 0.01, "wash lands on 1.0");
     assert!(
-        (previous_scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
-        "plate lands on BAR_MAGNIFY: {previous_scale}"
+        previous_opacity >= 0.99,
+        "the wash lands on fully opaque: {previous_opacity}"
     );
-    let plate = element(&rt, "bar-app-1");
+    let settled_scale = element(&rt, &plate_key).scale;
+    assert!(
+        (settled_scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+        "plate lands on BAR_MAGNIFY: {settled_scale}"
+    );
+    assert!(
+        overshot,
+        "the iOS POP magnify spring overshoots BAR_MAGNIFY before settling: peak {peak_scale}"
+    );
+    let plate = element(&rt, &plate_key);
     let capsule = element(&rt, "bar-body").rect;
     let painted_h = plate.rect[3] * plate.scale;
     assert!(
@@ -768,26 +797,26 @@ fn nothing_hover_uses_the_persistent_wash_and_smooth_magnify() {
         capsule[3]
     );
 
-    // Leaving the plate fades the same persistent layer out and shrinks back.
+    // Leaving the plate fades the same persistent layer out and springs back.
     rt.pointer_move(4.0, 4.0);
     rt.frame(0.0);
     assert_eq!(rt.state.hovered, None);
-    let leaving = element(&rt, "bar-app-hover-1").opacity;
+    let leaving = element(&rt, &wash_key).opacity;
     assert!(leaving <= previous_opacity + 1e-3, "leaving never pops");
-    for _ in 0..30 {
+    for _ in 0..72 {
         rt.frame(1.0 / 120.0);
-        let opacity = element(&rt, "bar-app-hover-1").opacity;
+        let opacity = element(&rt, &wash_key).opacity;
         assert!(
             (0.0..=leaving + 1e-3).contains(&opacity),
             "the fade-out never jumps: {opacity}"
         );
     }
     assert!(
-        element(&rt, "bar-app-hover-1").opacity <= 0.01,
+        element(&rt, &wash_key).opacity <= 0.01,
         "the wash returns to transparent"
     );
     assert!(
-        (element(&rt, "bar-app-1").scale - 1.0).abs() <= 0.01,
+        (element(&rt, &plate_key).scale - 1.0).abs() <= 0.01,
         "the plate returns to rest"
     );
 }
@@ -1122,9 +1151,9 @@ fn nothing_app_plate_centre_tracks_visible_slots_for_every_affordance() {
         let indices: Vec<usize> = state.apps.ordered();
         let index = indices[1];
         let centre = app_plate_centre(&state, &bar, index).expect("slot is on the bar");
-        let key = format!("bar-app-{index}");
         let mut rt = runtime(state);
         rt.frame(0.0);
+        let key = app_key(&rt.state, index);
         // The painted plate must sit centred on the computed x.
         let plate = element(&rt, &key);
         assert!(
@@ -1247,9 +1276,9 @@ fn nothing_app_hover_wash_shares_the_plate_box_and_keeps_the_icon_centred() {
         state.hovered = hovered;
         let mut rt = runtime(state);
         rt.frame(0.0);
-        let target = element(&rt, "bar-app-1");
-        let wash = element(&rt, "bar-app-hover-1");
-        let icon = element(&rt, "bar-icon-1");
+        let target = element(&rt, &app_key(&rt.state, 1));
+        let wash = element(&rt, &app_hover_key(&rt.state, 1));
+        let icon = element(&rt, &app_icon_key(&rt.state, 1));
         for (index, value) in wash.rect.iter().enumerate() {
             assert!(
                 (value - target.rect[index]).abs() <= 0.6,
@@ -1290,7 +1319,7 @@ fn nothing_app_hover_wash_shares_the_plate_box_and_keeps_the_icon_centred() {
         }
         // Neighbours keep their own plates: the absolute wash never widens
         // the in-flow target or overlaps the next app.
-        let next = element(&rt, "bar-app-2");
+        let next = element(&rt, &app_key(&rt.state, 2));
         assert!(
             target.rect[0] + target.rect[2] <= next.rect[0] + 0.6,
             "hover {hovered:?}: plates must not overlap"
@@ -1333,4 +1362,192 @@ fn nothing_capacity_grows_with_display_width_past_the_old_sixteen_cap() {
     assert!(!hidden.is_empty());
     assert_eq!(visible.len() + hidden.len(), 24);
     assert!(visible.len() < 16, "width limits the narrow capsule");
+}
+
+/// App targets in the current tree: stable key, accessible label and rect.
+fn app_tiles(rt: &Runtime<BarState>) -> Vec<(String, String, [f32; 4])> {
+    let mut tiles: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|element| {
+            let key = element.key?;
+            if !key.starts_with("bar-app-") || key.starts_with("bar-app-hover-") {
+                return None;
+            }
+            Some((key, element.label.unwrap_or_default(), element.rect))
+        })
+        .collect();
+    tiles.sort_by(|left, right| left.0.cmp(&right.0));
+    tiles
+}
+
+/// One legacy (non-island) bar for a theme at a wide display.
+fn legacy_bar_state(theme: Theme) -> BarState {
+    let mut state = nothing_state(1920.0, 540.0);
+    state.theme = theme;
+    state.islands = false;
+    state.accent = if theme == Theme::Ios {
+        tokens::ACCENT_CYAN
+    } else {
+        tokens::NOTHING_ACCENT
+    };
+    state.apps = BarApps::fixture();
+    state.sync_start_pins(&BarApps::fixture_base_start_pins());
+    state
+}
+
+#[test]
+fn app_targets_keep_their_identity_keys_and_hover_across_a_roster_permutation() {
+    let notepad = BarApps::fixture().snapshot.apps[1].id.clone();
+    let notepad_key = format!("bar-app-{notepad}");
+    for theme in [Theme::Nthing, Theme::Material, Theme::Ios] {
+        let mut rt = runtime(legacy_bar_state(theme));
+        rt.frame(0.0);
+        let before = app_tiles(&rt);
+        assert_eq!(before.len(), 6, "{theme:?}: every fixture app is keyed");
+        assert!(
+            before
+                .iter()
+                .any(|(key, label, _)| key == &notepad_key && label.starts_with("Notepad")),
+            "{theme:?}: the key carries the stable app id, not the snapshot index: {before:?}"
+        );
+        assert!(
+            before.iter().all(|(key, _, _)| {
+                let suffix = key.strip_prefix("bar-app-").unwrap_or_default();
+                !(!suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
+            }),
+            "{theme:?}: no app target is keyed by a bare snapshot index: {before:?}"
+        );
+        let order_before = rt.state.apps.ordered_ids();
+        if theme != Theme::Ios {
+            // Hover Notepad before the permutation; legacy app buttons track
+            // the pointer through state.hovered and preview_hover_app.
+            let (x, y) = rt.find(&notepad_key).expect("Notepad target");
+            rt.pointer_move(x, y);
+            rt.frame(0.0);
+            for _ in 0..72 {
+                rt.frame(1.0 / 120.0);
+            }
+            assert_eq!(
+                rt.state.hovered,
+                Some(1),
+                "{theme:?}: hover starts on Notepad's snapshot index"
+            );
+            assert_eq!(
+                rt.state.preview_hover_app.as_ref(),
+                Some(&notepad),
+                "{theme:?}: the live hover identity names Notepad"
+            );
+            assert!(
+                (element(&rt, &notepad_key).scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+                "{theme:?}: Notepad magnifies under the pointer"
+            );
+        }
+        // The worker re-enumerates foreground-first: snapshot indices permute
+        // while the stable display order keeps every tile in its slot.
+        let mut permuted = rt.state.apps.snapshot.clone();
+        let position = permuted
+            .apps
+            .iter()
+            .position(|app| app.foreground)
+            .expect("fixture foreground app");
+        let moved = permuted.apps.remove(position);
+        permuted.apps.insert(0, moved);
+        rt.update(|state, _tx| state.apps.apply(permuted));
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.apps.ordered_ids(),
+            order_before,
+            "{theme:?}: display order stays fixed"
+        );
+        let after = app_tiles(&rt);
+        assert_eq!(
+            before.len(),
+            after.len(),
+            "{theme:?}: no target appears or disappears"
+        );
+        for (old, new) in before.iter().zip(after.iter()) {
+            assert_eq!(old.0, new.0, "{theme:?}: the key set is unchanged");
+            assert_eq!(
+                old.1, new.1,
+                "{theme:?}: key {} stays bound to the same app label",
+                new.0
+            );
+            let old_centre = [old.2[0] + old.2[2] / 2.0, old.2[1] + old.2[3] / 2.0];
+            let new_centre = [new.2[0] + new.2[2] / 2.0, new.2[1] + new.2[3] / 2.0];
+            assert!(
+                (old_centre[0] - new_centre[0]).abs() <= 0.01
+                    && (old_centre[1] - new_centre[1]).abs() <= 0.01,
+                "{theme:?}: key {} stays centred in its painted slot: {:?} -> {:?}",
+                new.0,
+                old.2,
+                new.2
+            );
+            if theme == Theme::Ios || new.0 != notepad_key {
+                for (a, b) in old.2.iter().zip(new.2.iter()) {
+                    assert!(
+                        (a - b).abs() <= 0.01,
+                        "{theme:?}: key {} keeps its slot rect: {:?} -> {:?}",
+                        new.0,
+                        old.2,
+                        new.2
+                    );
+                }
+            }
+        }
+        if theme != Theme::Ios {
+            let stale_owner = &rt.state.apps.snapshot.apps[1];
+            assert_ne!(
+                stale_owner.id, notepad,
+                "{theme:?}: snapshot index 1 now names another app"
+            );
+            // state.hovered still holds the pre-permutation index; the live
+            // hover identity must keep the magnify on Notepad's key.
+            assert_eq!(
+                rt.state.hovered,
+                Some(1),
+                "{theme:?}: the recorded index is stale until the pointer moves"
+            );
+            assert!(
+                (element(&rt, &notepad_key).scale - tokens::BAR_MAGNIFY).abs() <= 0.005,
+                "{theme:?}: hover stays on Notepad's identity after the permute"
+            );
+            let other_key = format!("bar-app-{}", stale_owner.id);
+            assert!(
+                (element(&rt, &other_key).scale - 1.0).abs() <= 0.001,
+                "{theme:?}: the app now at the stale index is not magnified"
+            );
+            if theme == Theme::Nthing {
+                let wash = format!("bar-app-hover-{notepad}");
+                let other_wash = format!("bar-app-hover-{}", stale_owner.id);
+                assert!(
+                    (element(&rt, &wash).opacity - 1.0).abs() <= 0.01,
+                    "the wash stays on Notepad's key"
+                );
+                assert!(
+                    element(&rt, &other_wash).opacity <= 0.01,
+                    "the app now at the stale index gets no hover wash"
+                );
+            }
+            // Leaving the bar clears the hover even though state.hovered still
+            // holds the pre-permutation snapshot index.
+            rt.pointer_move(4.0, 4.0);
+            rt.frame(0.0);
+            assert_eq!(
+                rt.state.hovered, None,
+                "{theme:?}: leaving clears the stale hover index"
+            );
+            assert!(
+                rt.state.preview_hover_app.is_none(),
+                "{theme:?}: leaving clears the hover identity"
+            );
+            for _ in 0..72 {
+                rt.frame(1.0 / 120.0);
+            }
+            assert!(
+                (element(&rt, &notepad_key).scale - 1.0).abs() <= 0.01,
+                "{theme:?}: Notepad's plate returns to rest"
+            );
+        }
+    }
 }

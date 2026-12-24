@@ -58,30 +58,38 @@ pub fn click_app(state: &mut BarState) -> bool {
     apply_preview_event(state, PreviewEvent::Click, 0)
 }
 
-/// Apply one bar-body hover change; auto-hide waits for an open preview to close.
+/// Apply one bar-body hover change; auto-hide waits for an open preview or
+/// flyout to close.
 ///
 /// Leaving the bar body always clears the live hover target and feeds
 /// `AppHover(None)`: a visible preview enters its 300 ms close grace (an
 /// overlay entry inside that grace revives it) so a stale bar-hover record can
 /// never keep a preview alive after the pointer is gone. While a preview is
-/// visible the bar body may also lose hover to the separate preview overlay
-/// window without sliding to peek; once the preview hides the next poll slides
-/// the bar to peek if the pointer never returned.
+/// visible or a flyout is open the bar body never slides to peek; once both
+/// close the next poll slides the bar to peek if the pointer never returned.
 pub fn bar_hover_change(state: &mut BarState, inside: bool, now_ms: u64) -> bool {
     use super::super::state::{Event, State, step as visibility_step};
     if inside {
         state.preview_deferred_peek = false;
+        state.flyout_deferred_peek = false;
     } else {
         state.preview_hover_app = None;
         state.hovered = None;
         state.pointer_x = None;
         let mut changed = apply_preview_event(state, PreviewEvent::AppHover(None), now_ms);
-        if state.preview_state.is_visible() {
+        let flyout_open = state.flyout.is_open();
+        if state.preview_state.is_visible() || flyout_open {
             if state.auto_hide && state.visibility == State::Shown {
-                state.preview_deferred_peek = true;
+                if flyout_open {
+                    state.preview_deferred_peek = false;
+                    state.flyout_deferred_peek = true;
+                } else {
+                    state.preview_deferred_peek = true;
+                }
             }
             return changed;
         }
+        state.flyout_deferred_peek = false;
         let (next, effects) =
             visibility_step(state.visibility, Event::Hover(false), state.auto_hide);
         if effects.changed {

@@ -3,8 +3,10 @@
 //! This is the headless Stage A port behind the panel's Apps tab. One worker
 //! thread owns `EnumWindows`, the Shell property store, icon extraction and
 //! the bounded icon cache; the UI thread only receives immutable snapshots and
-//! sends short commands. Nothing here hides, moves or restyles the native
-//! taskbar.
+//! sends short commands. The worker also pumps top-level WinEvent hooks so
+//! bursts of window changes coalesce into one live roster refresh, without
+//! polling while the desktop is quiet. Nothing here hides, moves or restyles
+//! the native taskbar.
 //!
 //! The public contract uses no Win32 type: a window is an `i64` handle kept
 //! opaque by the shell, and every failure is a typed `TaskbarError`. Callers
@@ -13,9 +15,16 @@
 
 #![allow(unsafe_code)]
 
+use std::collections::VecDeque;
 use std::fmt;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    TranslateMessage, WM_APP, WM_TIMER,
+};
 
 mod activate;
 pub mod app_menu;
@@ -28,6 +37,7 @@ pub mod native;
 pub mod shell;
 pub(crate) mod shortcut;
 pub mod takeover;
+mod watch;
 
 pub use app_menu::{
     AppJumpItem, AppJumpList, AppJumpSection, AppJumpTarget, AppMenuAction, AppMenuActionKind,
@@ -54,6 +64,10 @@ pub const MAX_WINDOWS_PER_APP: usize = 8;
 const COMMAND_QUEUE: usize = 8;
 /// Event queue bound. Snapshots are replaced, never accumulated.
 const EVENT_QUEUE: usize = 4;
+/// Posted thread message: the relay queued one or more worker commands.
+const WM_APPS_COMMAND: u32 = WM_APP + 1;
+/// Posted thread message: the command sender is gone or the worker must stop.
+const WM_APPS_STOP: u32 = WM_APP + 2;
 
 /// A stable app identity.
 ///
@@ -288,7 +302,10 @@ impl std::error::Error for TaskbarError {}
 ///
 /// The worker thread ends when the returned request sender is dropped; it owns
 /// every Win32 and Shell call, so a caller never enumerates or loads an icon on
-/// the UI thread.
+/// the UI thread. Its message loop also watches top-level window events and
+/// coalesces bursts into one live roster refresh, so new and closed apps appear
+/// while the bar stays visible. If the hooks cannot be installed the worker
+/// logs and keeps answering explicit refreshes without live updates.
 ///
 /// # Errors
 ///
@@ -296,13 +313,20 @@ impl std::error::Error for TaskbarError {}
 pub fn spawn() -> Result<(SyncSender<AppsCommand>, Receiver<AppsEvent>), TaskbarError> {
     let (commands_tx, commands_rx) = mpsc::sync_channel(COMMAND_QUEUE);
     let (events_tx, events_rx) = mpsc::sync_channel(EVENT_QUEUE);
+    let (ready_tx, ready_rx) = mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name(String::from("openotch-apps"))
-        .spawn(move || worker(commands_rx, events_tx))
+        .spawn(move || run_worker(commands_rx, events_tx, ready_tx))
         .map_err(|error| {
             TaskbarError::Thread(format!("the app worker thread could not start: {error}"))
         })?;
-    Ok((commands_tx, events_rx))
+    match ready_rx.recv() {
+        Ok(Ok(())) => Ok((commands_tx, events_rx)),
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err(TaskbarError::Thread(String::from(
+            "the app worker thread stopped before it was ready",
+        ))),
+    }
 }
 
 /// Enumerate the desktop once on a dedicated thread.
@@ -378,41 +402,181 @@ pub fn dump_json() -> Result<String, TaskbarError> {
     })
 }
 
-/// The worker loop: refresh, activate, refresh, or stop.
-fn worker(commands: Receiver<AppsCommand>, events: SyncSender<AppsEvent>) {
+/// The worker loop: pump commands, debounced live refreshes and stop.
+///
+/// The public command receiver lives in the relay thread, so the worker itself
+/// blocks in `GetMessageW` where the relay's thread messages, the debounce
+/// `WM_TIMER` and the WinEvent hooks are delivered. Dropping every command
+/// sender ends the relay, which posts `WM_APPS_STOP`; `Shutdown` also ends the
+/// relay. Either way the loop exits and [`watch::WatchGuard`] unhooks and kills
+/// any pending timer on drop.
+fn run_worker(
+    commands: Receiver<AppsCommand>,
+    events: SyncSender<AppsEvent>,
+    ready: SyncSender<Result<(), TaskbarError>>,
+) {
     let mut cache = icon_cache::IconCache::new();
     let mut last = AppsSnapshot::default();
-    while let Ok(command) = commands.recv() {
-        match command {
-            AppsCommand::Refresh => refresh(&mut cache, &mut last, &events),
-            AppsCommand::Activate { app, hwnd } => {
-                match activate::activate_window(hwnd) {
-                    Ok(minimized) => {
-                        // A full event queue means the shell will refresh again;
-                        // dropping the report never changes the OS state.
-                        let _ = events
-                            .try_send(AppsEvent::Activated(ActivationReport { app, minimized }));
+    let mut message = MSG::default();
+    // SAFETY: `message` is writable and `PM_NOREMOVE` only creates this
+    // thread's message queue so the relay and debounce timer can post to it.
+    unsafe {
+        let _ = PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+    }
+    // SAFETY: no arguments; returns the calling thread's id.
+    let thread_id = unsafe { GetCurrentThreadId() };
+    let queue = Arc::new(Mutex::new(VecDeque::new()));
+    if !spawn_relay(commands, thread_id, Arc::clone(&queue)) {
+        let _ = ready.send(Err(TaskbarError::Thread(String::from(
+            "the app worker relay thread could not start",
+        ))));
+        return;
+    }
+    // Hook installation failure degrades honestly: explicit refreshes and
+    // commands keep working, only live updates stop.
+    let _watch = match watch::WatchGuard::install() {
+        Some(guard) => Some(guard),
+        None => {
+            eprintln!(
+                "openotch: running-app live refresh unavailable: WinEvent hooks could not be installed"
+            );
+            None
+        }
+    };
+    if ready.send(Ok(())).is_err() {
+        return;
+    }
+    loop {
+        // SAFETY: `message` is writable and a null window handle requests this
+        // thread's queue, where relay posts, hook timers and hook callbacks
+        // arrive. `GetMessageW` blocks without polling while nothing happens.
+        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        if result <= 0 {
+            break;
+        }
+        if message.hwnd.is_null() {
+            match message.message {
+                WM_APPS_COMMAND => {
+                    let Some(batch) = drain_queue(&queue) else {
+                        break;
+                    };
+                    let mut running = true;
+                    for command in batch {
+                        if !handle_command(command, &mut cache, &mut last, &events) {
+                            running = false;
+                            break;
+                        }
                     }
-                    Err(error) => {
-                        let _ = events.try_send(AppsEvent::Failed(error.to_string()));
+                    if !running {
+                        break;
                     }
+                    continue;
                 }
-                refresh(&mut cache, &mut last, &events);
-            }
-            AppsCommand::Close { app: _app, hwnd } => {
-                match activate::close_window(hwnd) {
-                    // The refresh below removes the closed app and proves the
-                    // request took effect; no separate report is invented.
-                    Ok(()) => {}
-                    Err(error) => {
-                        let _ = events.try_send(AppsEvent::Failed(error.to_string()));
+                WM_APPS_STOP => break,
+                WM_TIMER => {
+                    // One debounced burst fires exactly one refresh through the
+                    // same handler as a single `AppsCommand::Refresh`.
+                    if watch::on_timer() {
+                        let _ =
+                            handle_command(AppsCommand::Refresh, &mut cache, &mut last, &events);
                     }
+                    continue;
                 }
-                refresh(&mut cache, &mut last, &events);
+                _ => {}
             }
-            AppsCommand::Shutdown => break,
+        }
+        // SAFETY: `GetMessageW` filled `message` for this thread; translation
+        // is best-effort and its result is intentionally unused.
+        unsafe {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
         }
     }
+}
+
+/// Forward commands from the bounded public channel into the worker queue and
+/// wake the worker message loop with a posted thread message.
+///
+/// The relay owns the public receiver. When the caller drops every command
+/// sender, or sends `Shutdown`, the relay stops holding the receiver and posts
+/// `WM_APPS_STOP`, so the worker exits and no sender clone keeps it alive.
+fn spawn_relay(
+    commands: Receiver<AppsCommand>,
+    thread_id: u32,
+    queue: Arc<Mutex<VecDeque<AppsCommand>>>,
+) -> bool {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("openotch-apps-relay"))
+        .spawn(move || {
+            for command in commands {
+                let shutdown = matches!(command, AppsCommand::Shutdown);
+                let Ok(mut queue) = queue.lock() else {
+                    return;
+                };
+                queue.push_back(command);
+                drop(queue);
+                // SAFETY: `thread_id` belongs to the worker thread whose queue
+                // was created before the relay started; the payload is unused.
+                if unsafe { PostThreadMessageW(thread_id, WM_APPS_COMMAND, 0, 0) } == 0 {
+                    return;
+                }
+                if shutdown {
+                    // The worker stops after draining this batch; release the
+                    // receiver so later sends fail like a stopped worker.
+                    break;
+                }
+            }
+            // SAFETY: same worker thread queue as above; waking it ends the
+            // pump when the command sender is dropped. The worker may already
+            // have exited, so a failed post needs no recovery.
+            let _ = unsafe { PostThreadMessageW(thread_id, WM_APPS_STOP, 0, 0) };
+        });
+    spawned.is_ok()
+}
+
+/// Drain every queued command; `None` when the queue was poisoned.
+fn drain_queue(queue: &Arc<Mutex<VecDeque<AppsCommand>>>) -> Option<Vec<AppsCommand>> {
+    let mut queue = queue.lock().ok()?;
+    Some(queue.drain(..).collect())
+}
+
+/// Handle one command; false when the worker must stop.
+fn handle_command(
+    command: AppsCommand,
+    cache: &mut icon_cache::IconCache,
+    last: &mut AppsSnapshot,
+    events: &SyncSender<AppsEvent>,
+) -> bool {
+    match command {
+        AppsCommand::Refresh => refresh(cache, last, events),
+        AppsCommand::Activate { app, hwnd } => {
+            match activate::activate_window(hwnd) {
+                Ok(minimized) => {
+                    // A full event queue means the shell will refresh again;
+                    // dropping the report never changes the OS state.
+                    let _ =
+                        events.try_send(AppsEvent::Activated(ActivationReport { app, minimized }));
+                }
+                Err(error) => {
+                    let _ = events.try_send(AppsEvent::Failed(error.to_string()));
+                }
+            }
+            refresh(cache, last, events);
+        }
+        AppsCommand::Close { app: _app, hwnd } => {
+            match activate::close_window(hwnd) {
+                // The refresh below removes the closed app and proves the
+                // request took effect; no separate report is invented.
+                Ok(()) => {}
+                Err(error) => {
+                    let _ = events.try_send(AppsEvent::Failed(error.to_string()));
+                }
+            }
+            refresh(cache, last, events);
+        }
+        AppsCommand::Shutdown => return false,
+    }
+    true
 }
 
 /// One refresh, keeping the last good roster when this pass fails.

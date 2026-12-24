@@ -11,7 +11,8 @@ use openotch_ui::theme::{BarTokens, PanelTokens};
 
 use super::flyout::{FlyoutEvent, FlyoutKind, step as flyout_step};
 use super::geometry::{Rect, Size};
-use super::{BarState, StartPage};
+use super::state::{Event, State, step as visibility_step};
+use super::{BarMode, BarState, StartPage};
 
 mod host;
 mod overflow;
@@ -61,6 +62,21 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
 /// refreshes media.
 pub(crate) fn open_panel(state: &mut BarState, kind: FlyoutKind, anchor: Rect) {
     state.arm_focus();
+    // A panel owns the bar while it is open: a resting Peek bar must come back
+    // on screen instead of closing the new flyout on the next poll. The existing
+    // visibility machine keeps Off hidden and leaves a disabled bar untouched;
+    // when the bar returns from Peek with auto-hide on, poll slides it back once
+    // the flyout closes while the pointer is still gone.
+    if state.mode != BarMode::Off {
+        let (next, effects) =
+            visibility_step(state.visibility, Event::Hover(true), state.auto_hide);
+        if effects.changed {
+            if state.visibility == State::Peek && state.auto_hide {
+                state.flyout_deferred_peek = true;
+            }
+            state.visibility = next;
+        }
+    }
     let (next, _) = flyout_step(&state.flyout, FlyoutEvent::Open(kind, anchor));
     state.flyout = next;
     state.hovered = None;

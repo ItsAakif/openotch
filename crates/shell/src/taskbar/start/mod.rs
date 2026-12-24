@@ -292,7 +292,7 @@ fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<St
                     .map(|index| StartFocus::Hit(AppHit::Running(index)))
                     .collect()
             };
-            append_footer_focus(state, panel, &mut items);
+            append_footer_focus(panel, &mut items);
             items
         }
         StartPage::Home => {
@@ -314,18 +314,18 @@ fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<St
                 }
                 plan::RecentFeed::Unavailable(_) | plan::RecentFeed::Empty => {}
             }
-            append_footer_focus(state, panel, &mut items);
+            append_footer_focus(panel, &mut items);
             items
         }
     }
 }
 
 /// Add the footer targets that can take keyboard focus.
-fn append_footer_focus(state: &BarState, panel: &PanelTokens, items: &mut Vec<StartFocus>) {
+fn append_footer_focus(panel: &PanelTokens, items: &mut Vec<StartFocus>) {
     if panel.avatar_initial || panel.footer_gear {
         items.push(StartFocus::Footer(StartFooter::User));
     }
-    if panel.footer_gear && state.settings_available {
+    if panel.footer_gear {
         items.push(StartFocus::Footer(StartFooter::Gear));
     }
     items.push(StartFocus::Footer(StartFooter::Power));
@@ -473,9 +473,7 @@ fn activate_focused(state: &mut BarState, room: PanelRoom) {
             account_menu::apply(state, AccountMenuEvent::Toggle);
         }
         StartFocus::Footer(StartFooter::Gear) => {
-            if state.settings_available {
-                request_shell(state, ShellAction::OpenSettings);
-            }
+            request_shell(state, ShellAction::WindowsSettings);
         }
         StartFocus::Footer(StartFooter::Power) => {
             super::power_menu::apply(state, super::power_menu::PowerMenuEvent::Toggle);

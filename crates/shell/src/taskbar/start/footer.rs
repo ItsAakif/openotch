@@ -1,7 +1,7 @@
 //! Start's footer: avatar, user name, settings gear and power target.
 //!
-//! The iOS footer shows the user's initial and a gear gated by the host
-//! opener plus the power target that toggles the shared power menu. The legacy
+//! The iOS footer shows the user's initial, the gear that opens Windows
+//! Settings and the power target that toggles the shared power menu. The legacy
 //! footer paints its measured neutral avatar, product name and power ring.
 
 use openotch_ui::rune::{Align, El, el, icon, row, text};
@@ -95,44 +95,25 @@ pub(crate) fn user_initial(name: &str) -> Option<char> {
         .and_then(|character| character.to_uppercase().next())
 }
 
-/// The 28 pt settings gear, enabled only when the host installed an opener.
+/// The 28 pt Windows Settings gear, active on every surface.
 fn gear_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
-    let enabled = state.settings_available;
     let size = panel.footer_target;
-    let ink = if enabled {
-        bar.text_secondary
-    } else {
-        bar.text_secondary.alpha(panel.disabled_alpha)
-    };
-    let label = if enabled {
-        "Settings"
-    } else {
-        "Settings: unavailable"
-    };
-    let help = if enabled {
-        "Open settings"
-    } else {
-        "Settings: unavailable"
-    };
     let focused = state.start_focus == Some(StartFocus::Footer(StartFooter::Gear));
     let mut target = el()
         .size(size, size)
         .key("start-gear")
         .radius(size / 2.0)
         .center()
+        .hit()
         .role("button")
-        .label_static(label)
-        .help(help)
-        .focusable(enabled)
-        .child(icon(&icons::GEAR, panel.power_menu.glyph).color(ink));
-    if enabled {
-        target = target
-            .hit()
-            .hover(panel.state_hover)
-            .press_scale(tokens::PRESS_SCALE)
-            .on_press(|s: &mut BarState| request_shell(s, ShellAction::OpenSettings));
-    }
-    if focused && enabled {
+        .label_static("Settings")
+        .help("Open Windows Settings")
+        .focusable(true)
+        .hover(panel.state_hover)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press(|s: &mut BarState| request_shell(s, ShellAction::WindowsSettings))
+        .child(icon(&icons::GEAR, panel.power_menu.glyph).color(bar.text_secondary));
+    if focused {
         target = target.border(panel.focus_ring, focus_ink(bar, panel));
     }
     target

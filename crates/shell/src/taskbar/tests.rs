@@ -77,6 +77,11 @@ fn element(rt: &Runtime<BarState>, key: &str) -> ElementInfo {
         .unwrap_or_else(|| panic!("missing {key}"))
 }
 
+/// The stable identity key of snapshot app `index`.
+fn app_key(state: &BarState, index: usize) -> String {
+    format!("bar-app-{}", state.apps.snapshot.apps[index].id)
+}
+
 #[test]
 fn the_visibility_machine_has_one_path_per_mode() {
     // Off shows, hides silently and toggles.
@@ -149,7 +154,7 @@ fn every_theme_draws_the_same_ordered_targets() {
         );
 
         for index in visible {
-            let key = format!("bar-app-{index}");
+            let key = app_key(&rt.state, index);
             let target = rt
                 .elements()
                 .into_iter()
@@ -212,7 +217,8 @@ fn every_legacy_theme_magnifies_the_hovered_app_on_bar_magnify_motion() {
     for theme in [Theme::Material, Theme::Nthing] {
         let mut rt = runtime(bar(theme));
         rt.frame(0.0);
-        let (x, y) = rt.find("bar-app-1").expect("first app target");
+        let first_key = app_key(&rt.state, 1);
+        let (x, y) = rt.find(&first_key).expect("first app target");
         rt.pointer_move(x, y);
         rt.frame(0.0);
         assert_eq!(
@@ -220,7 +226,7 @@ fn every_legacy_theme_magnifies_the_hovered_app_on_bar_magnify_motion() {
             Some(1),
             "{theme:?} tracks the hovered app"
         );
-        let start = element(&rt, "bar-app-1").scale;
+        let start = element(&rt, &first_key).scale;
         assert!(
             start < tokens::BAR_MAGNIFY,
             "{theme:?} starts below the magnified scale: {start}"
@@ -228,7 +234,7 @@ fn every_legacy_theme_magnifies_the_hovered_app_on_bar_magnify_motion() {
         for _ in 0..90 {
             rt.frame(1.0 / 120.0);
         }
-        let settled = element(&rt, "bar-app-1").scale;
+        let settled = element(&rt, &first_key).scale;
         assert!(
             (settled - tokens::BAR_MAGNIFY).abs() <= 0.005,
             "{theme:?} lands on BAR_MAGNIFY, got {settled}"
@@ -240,7 +246,7 @@ fn every_legacy_theme_magnifies_the_hovered_app_on_bar_magnify_motion() {
                 element.key.as_deref().is_some_and(|key| {
                     key.starts_with("bar-app-")
                         && !key.starts_with("bar-app-hover-")
-                        && key != "bar-app-1"
+                        && key != first_key
                 })
             })
             .unwrap_or_else(|| panic!("{theme:?} draws another app target"));
@@ -261,12 +267,12 @@ fn pressing_an_app_sends_one_activation() {
     rt.frame(0.0);
     // iOS icons are paint-only: the strip maps the pointer x to an index, so
     // move the pointer over the tile before pressing.
-    let (x, y) = rt.find("bar-app-1").expect("first app tile");
+    let key = app_key(&rt.state, 1);
+    let (x, y) = rt.find(&key).expect("first app tile");
     rt.pointer_move(x, y);
     rt.frame(0.0);
-    // Keys carry the snapshot index; Notepad is snapshot entry 1 but draws
-    // first because it is pinned.
-    press(&mut rt, "bar-app-1");
+    // Notepad is snapshot entry 1 but draws first because it is pinned.
+    press(&mut rt, &key);
     assert_eq!(
         rx.try_recv(),
         Ok(AppsCommand::Activate {
@@ -367,7 +373,8 @@ fn hiding_the_search_affordance_removes_the_target_and_layout_gap() {
     );
     assert!(rx.try_recv().is_err(), "nothing is sent on mount");
     let start = rt.find("bar-start").expect("start stays");
-    let first_app = rt.find("bar-app-1").expect("apps stay");
+    let first_key = app_key(&rt.state, 1);
+    let first_app = rt.find(&first_key).expect("apps stay");
     assert!(
         start.0 < first_app.0,
         "apps follow Start directly with no search slot between"
@@ -534,7 +541,8 @@ fn a_centered_bar_joins_start_search_and_apps_and_flushes_the_tray_right() {
         .expect("body");
     let start = rt.find("bar-start").expect("start");
     let search = rt.find("bar-search").expect("search");
-    let first_app = rt.find("bar-app-1").expect("first app");
+    let first_key = app_key(&rt.state, 1);
+    let first_app = rt.find(&first_key).expect("first app");
     assert!(
         start.0 < search.0 && search.0 < first_app.0,
         "Start, Search and the apps must form one contiguous cluster"
@@ -848,8 +856,9 @@ fn the_overflow_button_opens_the_extra_apps_and_never_scrolls() {
         "a press opens the second row"
     );
     let last = *overflow.last().expect("the overflow roster is non-empty");
+    let last_key = app_key(&rt.state, last);
     assert!(
-        rt.find(&format!("bar-app-{last}")).is_some(),
+        rt.find(&last_key).is_some(),
         "the extra apps are drawable from the flyout"
     );
 }
@@ -898,10 +907,8 @@ fn ios_dock_draws_only_apps_with_one_separator_and_a_peak_label() {
         "no tray plate by default"
     );
     for index in 0..6 {
-        assert!(
-            rt.find(&format!("bar-app-{index}")).is_some(),
-            "the dock draws app {index}"
-        );
+        let key = app_key(&rt.state, index);
+        assert!(rt.find(&key).is_some(), "the dock draws app {index}");
     }
     assert!(
         rt.elements()
@@ -919,12 +926,13 @@ fn ios_dock_apps_are_paint_only_but_the_strip_is_the_hit_region() {
     assert_eq!(strip.role, "toolbar");
     assert!(strip.focusable, "the strip owns keyboard focus and hits");
     for index in 0..6 {
-        let tile = element(&rt, &format!("bar-app-{index}"));
-        assert!(!tile.focusable, "bar-app-{index} must be paint-only");
+        let key = app_key(&rt.state, index);
+        let tile = element(&rt, &key);
+        assert!(!tile.focusable, "{key} must be paint-only");
         assert_eq!(tile.role, "button", "the label stays readable");
         assert!(
             tile.label.as_deref().is_some_and(|label| !label.is_empty()),
-            "bar-app-{index} keeps its accessible name"
+            "{key} keeps its accessible name"
         );
     }
 }
@@ -987,7 +995,8 @@ fn ios_dock_tiles_are_small_and_the_peak_is_bounded() {
     state.pointer_x = Some(tokens::BAR_DOCK_MEDIUM_TILE / 2.0);
     let mut rt = runtime(state);
     rt.frame(0.0);
-    let tile = element(&rt, "bar-app-1");
+    let first_key = app_key(&rt.state, 1);
+    let tile = element(&rt, &first_key);
     assert!(tile.rect[2] >= tokens::BAR_DOCK_MEDIUM_TILE);
 }
 
@@ -1001,7 +1010,8 @@ fn pressing_the_warped_dock_strip_activates_the_mapped_app() {
     state.pointer_x = Some(dock_hover_pointer(&state));
     let mut rt = runtime(state);
     rt.frame(0.0);
-    let (x, y) = rt.find("bar-app-3").expect("Media Player tile");
+    let key = app_key(&rt.state, 3);
+    let (x, y) = rt.find(&key).expect("Media Player tile");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
@@ -1031,7 +1041,7 @@ fn every_dock_tile_center_activates_its_own_app() {
         state.pointer_x = Some(dock_hover_pointer(&state));
         let mut rt = runtime(state);
         rt.frame(0.0);
-        let key = format!("bar-app-{index}");
+        let key = app_key(&rt.state, index);
         let (x, y) = rt
             .find(&key)
             .unwrap_or_else(|| panic!("missing {key} at its painted centre"));
@@ -1673,6 +1683,179 @@ fn win_key_routes_open_openotch_start_and_never_native_start_menu() {
 }
 
 #[test]
+fn win_key_start_from_peek_raises_and_holds_against_poll_and_pointer_leave() {
+    use super::flyout::FlyoutKind;
+    use openotch_platform::focus::{FocusCommand, OverlayFocusId};
+    use openotch_ui::rune::Tx;
+
+    let owner = OverlayFocusId(41);
+    let (focus_tx, focus_rx) = mpsc::channel();
+    let mut state = bar(Theme::Material);
+    state.overlay_id = owner;
+    state.focus_tx = Some(focus_tx);
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+
+    assert!(state.open_windows_key_entry());
+    assert_eq!(state.visibility, State::Shown, "Peek is raised for Start");
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert_eq!(focus_rx.try_recv(), Ok(FocusCommand::Arm { owner }));
+    assert!(state.flyout_deferred_peek);
+
+    let mut tx = Tx::default();
+    let _ = super::poll(&mut state, 0.0, &mut tx);
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(
+        state.flyout.kind(),
+        Some(FlyoutKind::Start),
+        "a poll after Win open never closes Start or peeks"
+    );
+
+    let _ = super::preview::bar_hover_change(&mut state, false, 0);
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(state.flyout_deferred_peek);
+
+    assert!(super::dismiss_transient(
+        &mut state,
+        super::DismissReason::Action
+    ));
+    assert_eq!(state.flyout.kind(), None);
+    let mut tx = Tx::default();
+    assert!(
+        super::poll(&mut state, 0.0, &mut tx),
+        "closing Start with the pointer gone peeks the bar"
+    );
+    assert_eq!(state.visibility, State::Peek);
+    assert!(!state.flyout_deferred_peek);
+}
+
+#[test]
+fn win_key_start_toggles_open_close_open_repeatedly() {
+    use super::flyout::FlyoutKind;
+    use openotch_ui::rune::Tx;
+
+    let mut state = bar(Theme::Material);
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+    assert!(state.open_windows_key_entry());
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(state.open_windows_key_entry());
+    assert_eq!(
+        state.flyout.kind(),
+        None,
+        "the second Win press closes Start"
+    );
+    let mut tx = Tx::default();
+    let _ = super::poll(&mut state, 0.0, &mut tx);
+    assert_eq!(state.visibility, State::Peek);
+    assert!(state.open_windows_key_entry());
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(state.open_windows_key_entry());
+    assert_eq!(state.flyout.kind(), None);
+}
+
+#[test]
+fn pointer_leave_while_start_is_open_does_not_peek_and_after_dismiss_does() {
+    use super::flyout::FlyoutKind;
+    use super::geometry::Rect;
+    use openotch_ui::rune::Tx;
+
+    let mut state = bar(Theme::Material);
+    state.auto_hide = true;
+    super::panels::open_panel(
+        &mut state,
+        FlyoutKind::Start,
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+    );
+    let _ = super::preview::bar_hover_change(&mut state, false, 0);
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(super::dismiss_transient(
+        &mut state,
+        super::DismissReason::Action
+    ));
+    let mut tx = Tx::default();
+    assert!(super::poll(&mut state, 0.0, &mut tx));
+    assert_eq!(state.visibility, State::Peek);
+
+    // After dismissal a fresh leave slides immediately without waiting for poll.
+    let mut state = bar(Theme::Material);
+    state.auto_hide = true;
+    super::panels::open_panel(
+        &mut state,
+        FlyoutKind::Start,
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+    );
+    let _ = super::preview::bar_hover_change(&mut state, false, 0);
+    assert!(super::dismiss_transient(
+        &mut state,
+        super::DismissReason::Action
+    ));
+    let _ = super::preview::bar_hover_change(&mut state, false, 10);
+    assert_eq!(state.visibility, State::Peek);
+}
+
+#[test]
+fn windows_engine_win_s_start_from_peek_raises_and_holds() {
+    use super::SearchEngine;
+    use super::flyout::FlyoutKind;
+    use openotch_ui::rune::Tx;
+
+    let mut state = bar(Theme::Material);
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+    state.search_engine = SearchEngine::Windows;
+    assert!(state.open_system_search_entry());
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+    let mut tx = Tx::default();
+    let _ = super::poll(&mut state, 0.0, &mut tx);
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.flyout.kind(), Some(FlyoutKind::Start));
+}
+
+#[test]
+fn opening_a_panel_leaves_off_and_disabled_bars_unchanged() {
+    use super::flyout::FlyoutKind;
+    use super::geometry::Rect;
+    use openotch_ui::rune::Tx;
+
+    let anchor = Rect::new(0.0, 0.0, 10.0, 10.0);
+    let mut off_state = bar(Theme::Material);
+    off_state.auto_hide = true;
+    off_state.visibility = State::Off;
+    super::panels::open_panel(&mut off_state, FlyoutKind::Start, anchor);
+    assert_eq!(off_state.visibility, State::Off, "Off stays hidden");
+
+    let mut disabled = bar(Theme::Material);
+    disabled.mode = BarMode::Off;
+    disabled.auto_hide = true;
+    disabled.visibility = State::Peek;
+    super::panels::open_panel(&mut disabled, FlyoutKind::Start, anchor);
+    assert_eq!(
+        disabled.visibility,
+        State::Peek,
+        "mode Off never force-shows"
+    );
+
+    let mut peek_with_flyout = bar(Theme::Material);
+    peek_with_flyout.auto_hide = true;
+    peek_with_flyout.visibility = State::Peek;
+    peek_with_flyout.flyout = FlyoutState::open(FlyoutKind::Start, anchor);
+    let mut tx = Tx::default();
+    let _ = super::poll(&mut peek_with_flyout, 0.0, &mut tx);
+    assert_eq!(peek_with_flyout.visibility, State::Shown);
+    assert_eq!(
+        peek_with_flyout.flyout.kind(),
+        Some(FlyoutKind::Start),
+        "poll promotes Peek instead of closing an open flyout"
+    );
+}
+
+#[test]
 fn system_search_entry_routes_hypersearch_or_openotch_start_without_native_win_s() {
     use super::SearchEngine;
     use super::flyout::FlyoutKind;
@@ -1864,8 +2047,9 @@ fn legacy_capacity_grows_with_width_past_the_old_sixteen_cap() {
         "no ... tile when every app fits"
     );
     for index in 0..24usize {
+        let key = app_key(&rt.state, index);
         assert!(
-            rt.find(&format!("bar-app-{index}")).is_some(),
+            rt.find(&key).is_some(),
             "app {index} renders without a fixed cap"
         );
     }
@@ -1906,10 +2090,8 @@ fn ios_dock_capacity_follows_width_and_overflows_only_when_needed() {
         "no overflow tile at 1280"
     );
     for index in 0..18usize {
-        assert!(
-            rt.find(&format!("bar-app-{index}")).is_some(),
-            "app {index} renders in the dock"
-        );
+        let key = app_key(&rt.state, index);
+        assert!(rt.find(&key).is_some(), "app {index} renders in the dock");
     }
 
     let mut narrow = bar(Theme::Ios);
@@ -1946,8 +2128,9 @@ fn ios_dock_capacity_follows_width_and_overflows_only_when_needed() {
         "the overflow row lists the hidden apps"
     );
     for index in &hidden {
+        let key = app_key(&rt.state, *index);
         assert!(
-            rt.find(&format!("bar-app-{index}")).is_some(),
+            rt.find(&key).is_some(),
             "hidden app {index} reaches the overflow row"
         );
     }

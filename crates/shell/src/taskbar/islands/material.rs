@@ -70,11 +70,14 @@ pub(super) fn plate(
 /// One nav slot with the Material state indicator.
 ///
 /// The paint and hit box is 56 pt wide and fills the 52 pt plate; the
-/// indicator is a 56 x 32 pill centred in it. An idle slot is transparent, a running app carries the
-/// 4 pt on-surface-variant dot, and the foreground app carries the filled
-/// primary-container pill with a 24 pt on-primary-container icon and a 4 pt
-/// primary dot. The hovered slot scales by `BAR_MAGNIFY` on the bar's
-/// `magnify_motion` curve, matching the iOS dock's hover magnification.
+/// indicator is a compact 44 x 32 chip centred in it, with 6 pt side margins
+/// and the shared medium corner radius (`M3E_SHAPE_MD`), never a full-width
+/// capsule. An idle slot is transparent, a running app carries the 4 pt
+/// on-surface-variant dot, and the foreground app carries the filled
+/// primary-container chip with a 24 pt on-primary-container icon and a 4 pt
+/// primary dot. Non-foreground slots reuse the same inset chip for their
+/// hover/drag state layer. The hovered slot scales by `BAR_MAGNIFY` on the
+/// bar's `magnify_motion` curve, matching the iOS dock's hover magnification.
 ///
 /// The eight parameters are the slot's whole input on purpose: the strip calls
 /// the iOS or the Material painter with one expression.
@@ -92,10 +95,15 @@ pub(super) fn slot(
     let height = island.slot_height;
     let foreground = app.foreground;
     let running = app.running || app.foreground;
-    let hovered = state.hovered == Some(index);
+    let hovered = super::super::view::hovered_app_index(state) == Some(index);
     let dragged = state.drag.as_ref().is_some_and(|drag| drag.app == app.id);
+    // The chip hugs the icon: a token width/height, clamped to the slot so a
+    // scaled or narrow slot can never overflow. Its radius is the slot radius,
+    // the shared M3E medium shape, never half the height.
     let indicator_w = island.indicator_width.min(width);
-    let indicator_h = island.indicator_height;
+    let indicator_h = island.indicator_height.min(height);
+    let indicator_x = (width - indicator_w) / 2.0;
+    let indicator_y = (height - indicator_h) / 2.0;
     let layer = if dragged {
         tokens::MATERIAL_STATE_DRAGGED
     } else if hovered {
@@ -133,9 +141,9 @@ pub(super) fn slot(
         // The running/foreground indicator keeps its spatial spring motion.
         body = body.child(
             el().size(indicator_w, indicator_h)
-                .radius(indicator_h / 2.0)
+                .radius(island.slot_radius)
                 .fill(fill)
-                .absolute((width - indicator_w) / 2.0, (height - indicator_h) / 2.0)
+                .absolute(indicator_x, indicator_y)
                 .key(format!("island-indicator-{slot}"))
                 .transition(Transition::opacity())
                 .transition_motion(tokens::M3E_SPATIAL_FAST, tokens::M3E_SPATIAL_FAST),
@@ -147,9 +155,9 @@ pub(super) fn slot(
         let opacity = if layer > 0.0 { 1.0 } else { 0.0 };
         body = body.child(
             el().size(indicator_w, indicator_h)
-                .radius(indicator_h / 2.0)
+                .radius(island.slot_radius)
                 .fill(fill)
-                .absolute((width - indicator_w) / 2.0, (height - indicator_h) / 2.0)
+                .absolute(indicator_x, indicator_y)
                 .key(format!("island-slot-layer-{slot}"))
                 .opacity(opacity)
                 .opacity_motion(tokens::M3E_HOVER_LAYER_FADE),

@@ -1416,6 +1416,17 @@ fn material_hover_layer_is_persistent_and_tweens_without_overshoot() {
             layer.opacity, 0.0,
             "idle hover layers are fully transparent"
         );
+        assert_eq!(
+            (layer.rect[2], layer.rect[3]),
+            (tokens::M3E_NAV_INDICATOR_W, tokens::M3E_NAV_INDICATOR_H),
+            "the hover layer is the same compact chip as the indicator: {:?}",
+            layer.rect
+        );
+        assert!(
+            (layer.radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
+            "the hover chip is r12, never the old capsule: {}",
+            layer.radius
+        );
     }
 
     let key = format!("island-slot-layer-{slot}");
@@ -1486,17 +1497,40 @@ fn material_indicator_is_only_on_the_foreground_app() {
         1,
         "exactly one filled indicator: {indicators:?}"
     );
-    let pill = indicators[0].rect;
-    assert_eq!(pill[2], 56.0, "the indicator is 56 wide: {pill:?}");
-    assert_eq!(pill[3], 32.0, "the indicator is 32 high: {pill:?}");
-    let tile = element(&rt, &format!("island-app-{slot}")).rect;
-    assert!(
-        (pill[0] - tile[0]).abs() <= 0.5,
-        "the indicator sits in the foreground slot: {pill:?} vs {tile:?}"
+    let chip = indicators[0].rect;
+    assert_eq!(
+        chip[2],
+        tokens::M3E_NAV_INDICATOR_W,
+        "the indicator is the compact chip width, not the 56 pt slot: {chip:?}"
     );
     assert!(
-        (pill[1] + pill[3] / 2.0 - (tile[1] + tile[3] / 2.0)).abs() <= 0.5,
-        "the indicator is centred in its slot: {pill:?} vs {tile:?}"
+        chip[2] <= tokens::M3E_NAV_ITEM - 8.0,
+        "the chip leaves visible side margins inside the slot: {chip:?}"
+    );
+    assert_eq!(
+        chip[3],
+        tokens::M3E_NAV_INDICATOR_H,
+        "the chip keeps the 32 pt indicator height: {chip:?}"
+    );
+    assert!(
+        (indicators[0].radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
+        "the chip is the shared r12 rounded rect, never a capsule: {}",
+        indicators[0].radius
+    );
+    assert!(
+        (indicators[0].radius - chip[3] / 2.0).abs() > 1.0,
+        "the radius is not half the height"
+    );
+    let tile = element(&rt, &format!("island-app-{slot}")).rect;
+    let left_margin = chip[0] - tile[0];
+    let right_margin = tile[0] + tile[2] - (chip[0] + chip[2]);
+    assert!(
+        left_margin >= 4.0 && (left_margin - right_margin).abs() <= 0.5,
+        "the chip is centred with visible side margins: chip {chip:?} in slot {tile:?}"
+    );
+    assert!(
+        (chip[1] + chip[3] / 2.0 - (tile[1] + tile[3] / 2.0)).abs() <= 0.5,
+        "the chip is centred in its slot: {chip:?} vs {tile:?}"
     );
 }
 
@@ -2752,6 +2786,26 @@ fn island_dock_size_scales_heights_widths_hit_targets_and_reservation() {
                 tile[3] >= 32.0,
                 "{theme:?} {size:?}: app slot height stays >= 32: {tile:?}"
             );
+            if theme == Theme::Material {
+                let chip = element(&rt, "island-indicator-0");
+                assert_eq!(
+                    (chip.rect[2], chip.rect[3]),
+                    (tokens::M3E_NAV_INDICATOR_W, tokens::M3E_NAV_INDICATOR_H),
+                    "{size:?}: the chip keeps its compact token geometry"
+                );
+                assert!(
+                    (chip.rect[0] - tile[0] >= 4.0)
+                        && (tile[0] + tile[2] - (chip.rect[0] + chip.rect[2]) >= 4.0)
+                        && (chip.rect[1] >= tile[1])
+                        && (chip.rect[1] + chip.rect[3] <= tile[1] + tile[3]),
+                    "{size:?}: the chip stays inset and inside the slot: chip {:?}, slot {tile:?}",
+                    chip.rect
+                );
+                assert!(
+                    (chip.radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
+                    "{size:?}: the chip keeps its r12 corners"
+                );
+            }
             let reservation = super::view::islands_resting_height_for(theme, size);
             assert!(
                 (reservation - (frame.left.height.max(frame.middle.height) + base.margin)).abs()

@@ -119,7 +119,7 @@ pub(crate) fn app_plate_rect(state: &BarState, bar: &BarTokens, index: usize) ->
 
 /// The hovered app plate's centre and the capsule top for the preview card.
 fn preview_anchor(state: &BarState, bar: &BarTokens) -> Option<(f32, f32)> {
-    let index = state.hovered?;
+    let index = super::super::hovered_app_index(state)?;
     let centre = app_plate_centre(state, bar, index)?;
     let layout = anchors(state, bar);
     Some((centre, layout.capsule.y))

@@ -455,7 +455,7 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
 /// and the hover-label top so the preview stacks above the hovered app label
 /// in both the proxy and the live overlay presentation.
 pub(super) fn preview_target_rect(state: &BarState, bar: &BarTokens) -> Option<Rect> {
-    let index = state.hovered?;
+    let index = super::hovered_app_index(state)?;
     let pointer = state.pointer_x?;
     let (visible, hidden) = app_plan_for(state, bar);
     if !visible.contains(&index) {
@@ -671,7 +671,9 @@ fn app_tile(
     let mut tile = el()
         .w(width)
         .h(width)
-        .key(format!("bar-app-{index}"))
+        // Stable app identity, never the snapshot index: a foreground
+        // refresh permutes the snapshot while the dock order stays fixed.
+        .key(format!("bar-app-{}", app.id))
         .role("button")
         .label(app_label(app))
         .help(app_label(app))

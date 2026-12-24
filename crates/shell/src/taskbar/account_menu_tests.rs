@@ -195,8 +195,9 @@ fn avatar_is_a_real_target_and_opens_the_account_menu_above_start() {
         "the scene starts without an opener"
     );
     let gear = element(&rt, "start-gear");
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
-    assert!(!gear.focusable);
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
+    assert!(gear.focusable, "the Windows Settings gear is always active");
 
     press(&mut rt, "start-avatar");
     assert!(matches!(
@@ -444,7 +445,7 @@ fn dismissal_closes_the_account_menu_and_never_releases_focus_for_focus_loss() {
 }
 
 #[test]
-fn all_four_theme_account_scenes_render_the_menu_with_a_disabled_gear() {
+fn all_four_theme_account_scenes_render_the_menu_with_an_active_settings_gear() {
     for (name, spec, theme) in [
         (
             "taskbar-islands-start-account",
@@ -493,12 +494,8 @@ fn all_four_theme_account_scenes_render_the_menu_with_a_disabled_gear() {
         assert_eq!(menu.label.as_deref(), Some("Account menu"), "{name}");
         assert!(has_text(&rt, "Account: Openotch"), "{name}");
         let gear = element(&rt, "start-gear");
-        assert_eq!(
-            gear.label.as_deref(),
-            Some("Settings: unavailable"),
-            "{name}"
-        );
-        assert!(!gear.focusable, "{name}");
+        assert_eq!(gear.label.as_deref(), Some("Settings"), "{name}");
+        assert!(gear.focusable, "{name}");
         for key in ["account-settings", "account-folder", "account-lock"] {
             assert!(element(&rt, key).focusable, "{name}: {key}");
         }

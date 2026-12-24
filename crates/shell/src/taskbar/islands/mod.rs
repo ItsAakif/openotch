@@ -841,7 +841,7 @@ pub fn preview_target_rect(
 
 /// The preview's display-coordinate anchor centre and bottom edge.
 fn preview_anchor(state: &BarState, strip: &Strip, middle: Rect) -> Option<(f32, f32)> {
-    let index = state.hovered?;
+    let index = super::view::hovered_app_index(state)?;
     let _ = entry(state, index)?;
     let preview = state.tokens().panel().preview;
     // Anchor on the hovered tile's painted centre, not the display centre.

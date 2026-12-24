@@ -260,7 +260,7 @@ pub(crate) fn legacy_preview_rect(state: &BarState, bar: &BarTokens) -> Option<R
     match state.theme {
         Theme::Ios => dock::preview_target_rect(state, bar),
         Theme::Material => {
-            let index = state.hovered?;
+            let index = hovered_app_index(state)?;
             let slot = app_slot_rect(state, bar, index)?;
             // `app_slot_rect` is bar-local; lift it onto the bottom-anchored
             // body in display coordinates.
@@ -668,14 +668,47 @@ pub(super) fn program_icon_untainted(
     frame.child(icon(&icons_material::FOLDER, size).color(bar.text_secondary))
 }
 
+/// Whether a Rune innermost hover key belongs to an app target, wash or icon.
+///
+/// App targets are keyed by stable identity (`bar-app-{id}`, `bar-app-hover-{id}`,
+/// `bar-icon-{id}`), so any key with one of these prefixes names an app.
+fn is_app_hover_key(key: &str) -> bool {
+    key.starts_with("bar-app-") || key.starts_with("bar-icon-")
+}
+
+/// The snapshot index of the app currently under the pointer.
+///
+/// `state.hovered` is a snapshot index, and a roster refresh (for example the
+/// foreground-first re-enumeration after activating an app) can permute those
+/// indices while the pointer never moves. `preview_hover_app` carries the
+/// live hovered app's stable identity, so it follows the app across that
+/// permutation; when it is unset (pinned-only hovers and deterministic test
+/// scenes that set `hovered` directly) the recorded snapshot index is used.
+pub(super) fn hovered_app_index(state: &BarState) -> Option<usize> {
+    if let Some(id) = &state.preview_hover_app
+        && let Some(index) = state
+            .apps
+            .snapshot
+            .apps
+            .iter()
+            .position(|app| &app.id == id)
+    {
+        return Some(index);
+    }
+    state.hovered
+}
+
 /// Make one app target pressable, focusable and magnifying.
 ///
 /// Every theme magnifies the hovered target by [`tokens::BAR_MAGNIFY`] on the
 /// theme's `bar.magnify_motion` curve, like the iOS dock. Nothing swaps the
-/// Rune hover overlay for a persistent tweened wash built by [`app_target`] so
-/// its hover never pops on the spring curve. `hover_target` is the target's
-/// bar-window-local rectangle when it is a live bar target that may open a
-/// hover preview; overflow-flyout copies pass `None`.
+/// Rune hover overlay for a persistent wash built by [`app_target`], so its
+/// hover behaves like the iOS dock's magnified tile. The target is keyed by the
+/// app's stable identity, never the snapshot index: a foreground refresh
+/// permutes snapshot indices while the display order stays fixed, and index
+/// keys would make Rune rematch icons across slots and animate them swapping.
+/// `hover_target` is the target's bar-window-local rectangle when it is a live
+/// bar target that may open a hover preview; overflow-flyout copies pass `None`.
 pub(super) fn app_button(
     state: &BarState,
     index: usize,
@@ -689,8 +722,9 @@ pub(super) fn app_button(
     let preview_app = entry.id.clone();
     let menu_app = entry.id.clone();
     let running = entry.running;
+    let hovered = hovered_app_index(state) == Some(index);
     let mut button = target
-        .key(format!("bar-app-{index}"))
+        .key(format!("bar-app-{}", entry.id))
         .hit()
         .role("button")
         .label(app_label(entry))
@@ -698,11 +732,7 @@ pub(super) fn app_button(
         .focusable(true)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .scale(if state.hovered == Some(index) {
-            tokens::BAR_MAGNIFY
-        } else {
-            1.0
-        })
+        .scale(if hovered { tokens::BAR_MAGNIFY } else { 1.0 })
         .scale_motion(bar.magnify_motion)
         .on_press(move |s: &mut BarState| {
             let _ = preview::click_app(s);
@@ -714,12 +744,25 @@ pub(super) fn app_button(
         .on_hover_change(move |s: &mut BarState, inside, tx| {
             let now = preview::now_ms(tx.clock());
             if inside {
-                s.hovered = Some(index);
+                // Resolve the app by identity: the snapshot may have
+                // permuted since this handler was mounted.
+                if let Some(current) = s
+                    .apps
+                    .snapshot
+                    .apps
+                    .iter()
+                    .position(|candidate| candidate.id == preview_app)
+                {
+                    s.hovered = Some(current);
+                }
                 if let Some(rect) = hover_target {
                     let _ = preview::hover_app(s, &preview_app, rect, running, now);
                 }
             } else {
-                if s.hovered == Some(index) {
+                // Rune delivers the new hover target in this transaction:
+                // moving directly to another app leaves the clear to that
+                // app's enter handler; everywhere else clears the index.
+                if !tx.hovered().is_some_and(is_app_hover_key) {
                     s.hovered = None;
                 }
                 let _ = preview::leave_app(s, &preview_app, now);
@@ -768,6 +811,7 @@ pub(super) const fn shell_key(action: &ShellAction) -> &'static str {
         ShellAction::TaskManager => "bar-menu-taskmgr",
         ShellAction::TaskbarSettings => "bar-menu-taskbar",
         ShellAction::OpenSettings => "bar-settings",
+        ShellAction::WindowsSettings => "bar-windows-settings",
         ShellAction::QuickSettings => "bar-quick-settings",
         ShellAction::NotificationCenter => "bar-notifications-centre",
         ShellAction::ShowDesktop => "bar-show-desktop",
@@ -1323,19 +1367,21 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
         Theme::Nthing => {
             target = target.fill(bar.chip).press(bar.press);
             // Nothing's hover wash is a persistent opacity layer tweened on
-            // the theme's fade curve: no mount pop, no spring retarget and no
-            // exit jump when the pointer moves between plates. It is absolute
-            // so it covers the plate's exact box without taking flow space
-            // from the centred icon: icon centre stays on plate centre.
-            let hovered = state.hovered == Some(index);
+            // the bar's hover motion (the iOS dock's critically damped snap):
+            // no mount pop and no exit jump when the pointer moves between
+            // plates. It is absolute so it covers the plate's exact box
+            // without taking flow space from the centred icon: icon centre
+            // stays on plate centre. The key is the stable app identity so a
+            // snapshot permutation can never hand the wash to another app.
+            let hovered = hovered_app_index(state) == Some(index);
             target = target.child(
                 el().absolute(0.0, 0.0)
                     .size(width, height)
                     .radius(bar.tile_radius)
                     .fill(bar.hover)
                     .opacity(if hovered { 1.0 } else { 0.0 })
-                    .opacity_motion(tokens::NOTHING_FADE)
-                    .key(format!("bar-app-hover-{index}")),
+                    .opacity_motion(bar.hover_motion)
+                    .key(format!("bar-app-hover-{}", entry.id)),
             );
         }
         Theme::Material if entry.foreground => {
@@ -1351,7 +1397,7 @@ pub(super) fn app_target(state: &BarState, index: usize, entry: &AppEntry, bar: 
         _ => {}
     }
     let icon = if state.theme == Theme::Nthing {
-        program_icon(state, entry, bar).key(format!("bar-icon-{index}"))
+        program_icon(state, entry, bar).key(format!("bar-icon-{}", entry.id))
     } else {
         program_icon(state, entry, bar)
     };

@@ -2,6 +2,7 @@
 
 use std::sync::mpsc;
 
+use openotch_platform::focus::{FocusCommand, OverlayFocusId};
 use openotch_platform::search::{
     FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchCommand, SearchScope,
     fixture_snapshot,
@@ -171,23 +172,30 @@ fn keyboard_focus_footer_gear_and_power_and_escape_priority() {
     let mut state = ios_state();
     let (tx, rx) = mpsc::channel();
     state.shell_tx = Some(tx);
-    state.settings_available = true;
+    assert!(
+        !state.settings_available,
+        "the gear opens Windows Settings without the host opener"
+    );
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let gear = element(&rt, "start-gear");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     assert!(gear.focusable);
     focus_field(&mut rt);
     rt.update(|s, _| s.start_focus = Some(StartFocus::Footer(StartFooter::Gear)));
     rt.frame(0.0);
     key(&mut rt, Key::Enter);
-    assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
+    assert_eq!(rx.try_recv(), Ok(ShellAction::WindowsSettings));
 
     let state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let gear = element(&rt, "start-gear");
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
-    assert!(!gear.focusable, "the disabled gear never takes focus");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert!(
+        gear.focusable,
+        "the Windows Settings gear is always focusable"
+    );
 
     let mut state = open_start(ios_state(), tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.power_menu = PowerMenuState::Open {
@@ -225,7 +233,7 @@ fn keyboard_focus_footer_gear_and_power_and_escape_priority() {
 }
 
 #[test]
-fn footer_initial_and_user_name_render_and_disabled_gear_is_dim() {
+fn footer_initial_and_user_name_render() {
     assert_eq!(super::start::user_initial("Openotch"), Some('O'));
     assert_eq!(super::start::user_initial("  ada"), Some('A'));
     assert_eq!(super::start::user_initial("123"), None);
@@ -321,11 +329,11 @@ fn typing_edits_the_panel_field_and_escape_closes_in_one_press() {
 }
 
 #[test]
-fn enabled_gear_press_opens_settings_and_closes_start() {
+fn gear_press_opens_windows_settings_and_closes_start() {
     let mut state = ios_state();
     let (tx, rx) = mpsc::channel();
     state.shell_tx = Some(tx);
-    state.settings_available = true;
+    assert!(!state.settings_available);
     let state = open_start(state, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     assert_eq!(
@@ -333,8 +341,57 @@ fn enabled_gear_press_opens_settings_and_closes_start() {
         Some("Settings")
     );
     press(&mut rt, "start-gear");
-    assert_eq!(rx.try_recv(), Ok(ShellAction::OpenSettings));
+    assert_eq!(rx.try_recv(), Ok(ShellAction::WindowsSettings));
     assert!(!rt.state.flyout.is_open());
+}
+
+#[test]
+fn start_button_from_a_peek_bar_raises_it_and_focuses_the_field() {
+    let mut state = ios_state();
+    state.visibility = State::Peek;
+    state.auto_hide = false;
+    state.bar_height = tokens::BAR_ISLAND_WINDOW_HEIGHT;
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    press(&mut rt, "island-start");
+    assert_eq!(rt.state.visibility, State::Shown);
+    assert_eq!(rt.state.flyout.kind(), Some(FlyoutKind::Start));
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.key.as_deref() == Some("start-search-field") && element.focused
+        }),
+        "the Start button focuses the search field"
+    );
+}
+
+#[test]
+fn win_key_start_arms_focus_and_overlay_focus_focuses_the_search_field() {
+    let owner = OverlayFocusId(0x51);
+    let (focus_tx, focus_rx) = mpsc::channel();
+    let mut state = ios_state();
+    state.overlay_id = owner;
+    state.focus_tx = Some(focus_tx);
+    state.auto_hide = true;
+    state.visibility = State::Peek;
+    state.bar_height = tokens::BAR_ISLAND_WINDOW_HEIGHT;
+    assert!(state.open_windows_key_entry());
+    assert_eq!(focus_rx.try_recv(), Ok(FocusCommand::Arm { owner }));
+    assert_eq!(state.visibility, State::Shown);
+    assert_eq!(state.open_panel_focus_key(), Some("start-search-field"));
+    let mut rt = runtime_sized(state, TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    rt.update(|_, tx| tx.focus_when_shown("start-power", false));
+    rt.frame(0.0);
+    rt.update(|state, tx| super::overlay_focus(state, true, tx));
+    rt.frame(0.0);
+    assert_eq!(
+        focus_rx.try_recv(),
+        Ok(FocusCommand::OverlayFocused { owner })
+    );
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.key.as_deref() == Some("start-search-field") && element.focused
+        }),
+        "Win-key Start focuses the search field once the overlay reports focus"
+    );
 }
 
 #[test]

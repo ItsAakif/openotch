@@ -15,14 +15,9 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 
 use windows::Win32::UI::Shell::{SHOP_FILEPATH, SHObjectProperties};
 use windows::core::PCWSTR;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND};
-use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    TerminateProcess,
-};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetWindowThreadProcessId, IsWindow, IsZoomed, SW_MAXIMIZE, SW_RESTORE,
-    ShowWindowAsync,
+    GetClassNameW, IsWindow, IsZoomed, SW_MAXIMIZE, SW_RESTORE, ShowWindowAsync,
 };
 
 use super::catalog::launch_launcher;
@@ -30,8 +25,10 @@ use super::icons::ComGuard;
 use super::shortcut::{open_path, resolve_shortcut, reveal_path, run_as_admin, wide};
 use super::{AppId, CatalogLauncher, TaskbarError};
 
+mod end_task;
 mod jump_list;
 
+use end_task::end_task;
 pub use jump_list::{
     MAX_JUMP_ITEMS, MAX_JUMP_SECTIONS, MAX_JUMP_TITLE_CHARS, normalize_jump_sections,
 };
@@ -155,11 +152,12 @@ pub enum AppMenuAction {
     OpenFileLocation,
     /// Show the file properties dialog for the app's exe or shortcut.
     Properties,
-    /// Maximize the app's window, or restore it when already maximized.
+    /// Maximize the app's first live window, or restore it when already
+    /// maximized.
     FitToScreen,
-    /// Post `WM_CLOSE` to the app's window so the app keeps its prompts.
+    /// Post `WM_CLOSE` to each live app window so the app keeps its prompts.
     CloseWindow,
-    /// Terminate the app's process after the conservative guards pass.
+    /// Terminate the app's live processes after the conservative guards pass.
     EndTask,
     /// Open one jump-list item target.
     Launch(AppJumpTarget),
@@ -191,14 +189,15 @@ pub enum AppMenuCommand {
         /// The catalog launcher, when the app is installed.
         launcher: Option<CatalogLauncher>,
     },
-    /// Execute one menu action for one app target and window.
+    /// Execute one menu action for one app and its candidate windows.
     Perform {
         /// The app the action targets.
         app: AppId,
         /// The launch target resolved from the catalog or roster.
         launcher: Option<CatalogLauncher>,
-        /// The app's window handle from the roster, or `0` when none is open.
-        hwnd: i64,
+        /// The app's open window handles from the roster, foreground-first;
+        /// empty when none is open. Closed handles are skipped on the worker.
+        hwnds: Vec<i64>,
         /// The action to execute.
         action: AppMenuAction,
     },
@@ -267,9 +266,9 @@ trait AppMenuBackend: Send {
     fn resolve_shortcut_target(&mut self, shortcut: &Path) -> Option<PathBuf>;
     fn path_exists(&mut self, path: &Path) -> bool;
     fn properties(&mut self, path: &Path) -> Result<(), String>;
-    fn fit_to_screen(&mut self, hwnd: i64) -> Result<(), String>;
-    fn close_window(&mut self, hwnd: i64) -> Result<(), String>;
-    fn end_task(&mut self, hwnd: i64) -> Result<(), String>;
+    fn fit_to_screen(&mut self, hwnds: &[i64]) -> Result<(), String>;
+    fn close_window(&mut self, hwnds: &[i64]) -> Result<(), String>;
+    fn end_task(&mut self, app: &AppId, hwnds: &[i64]) -> Result<(), String>;
 }
 
 /// The production backend: COM, ShellExecute and guarded Win32 window calls.
@@ -341,16 +340,16 @@ impl AppMenuBackend for RealBackend {
         }
     }
 
-    fn fit_to_screen(&mut self, hwnd: i64) -> Result<(), String> {
-        fit_to_screen(hwnd)
+    fn fit_to_screen(&mut self, hwnds: &[i64]) -> Result<(), String> {
+        fit_to_screen(hwnds)
     }
 
-    fn close_window(&mut self, hwnd: i64) -> Result<(), String> {
-        super::activate::close_window(hwnd).map_err(|error| error.to_string())
+    fn close_window(&mut self, hwnds: &[i64]) -> Result<(), String> {
+        close_window(hwnds)
     }
 
-    fn end_task(&mut self, hwnd: i64) -> Result<(), String> {
-        end_task(hwnd)
+    fn end_task(&mut self, app: &AppId, hwnds: &[i64]) -> Result<(), String> {
+        end_task(app, hwnds)
     }
 }
 
@@ -380,11 +379,11 @@ fn run_worker<B: AppMenuBackend>(
             AppMenuCommand::Perform {
                 app,
                 launcher,
-                hwnd,
+                hwnds,
                 action,
             } => {
                 let kind = action.kind();
-                let result = execute_action(&mut backend, launcher.as_ref(), hwnd, &action);
+                let result = execute_action(&mut backend, &app, launcher.as_ref(), &hwnds, &action);
                 // A full event queue drops a stale completion notice; the
                 // action itself already ran or failed with its own OS result.
                 let _ = events.try_send(AppMenuEvent::Finished {
@@ -398,11 +397,17 @@ fn run_worker<B: AppMenuBackend>(
     }
 }
 
+/// Whether the roster carried at least one usable window handle.
+fn has_window(hwnds: &[i64]) -> bool {
+    hwnds.iter().any(|&hwnd| hwnd != 0)
+}
+
 /// Execute one planned action against the backend after the input guards.
 fn execute_action<B: AppMenuBackend>(
     backend: &mut B,
+    app: &AppId,
     launcher: Option<&CatalogLauncher>,
-    hwnd: i64,
+    hwnds: &[i64],
     action: &AppMenuAction,
 ) -> Result<(), String> {
     match action {
@@ -453,22 +458,22 @@ fn execute_action<B: AppMenuBackend>(
             backend.properties(&path)
         }
         AppMenuAction::FitToScreen => {
-            if hwnd == 0 {
+            if !has_window(hwnds) {
                 return Err(String::from("This app has no open window"));
             }
-            backend.fit_to_screen(hwnd)
+            backend.fit_to_screen(hwnds)
         }
         AppMenuAction::CloseWindow => {
-            if hwnd == 0 {
+            if !has_window(hwnds) {
                 return Err(String::from("This app has no window to close"));
             }
-            backend.close_window(hwnd)
+            backend.close_window(hwnds)
         }
         AppMenuAction::EndTask => {
-            if hwnd == 0 {
+            if !has_window(hwnds) {
                 return Err(String::from("This app has no running window to end"));
             }
-            backend.end_task(hwnd)
+            backend.end_task(app, hwnds)
         }
         AppMenuAction::Launch(target) => {
             let target = validate_jump_target(target)?;
@@ -660,86 +665,71 @@ fn window_class(window: HWND) -> Result<String, String> {
     Ok(String::from_utf16_lossy(&buffer[..length as usize]))
 }
 
-/// Maximize an unmaximized window or restore a maximized one.
-fn fit_to_screen(hwnd: i64) -> Result<(), String> {
-    if hwnd == 0 {
+/// Maximize the first live candidate window, or restore it when maximized.
+///
+/// Closed handles are skipped in roster order, so a stale first handle falls
+/// through to the next live window of the same app.
+fn fit_to_screen(hwnds: &[i64]) -> Result<(), String> {
+    if !has_window(hwnds) {
         return Err(String::from("This app has no open window"));
     }
-    let window = hwnd as HWND;
-    // SAFETY: `window` is an opaque handle from our own snapshot; every call
-    // below is a read or a posted window-state request.
-    unsafe {
-        if IsWindow(window) == 0 {
-            return Err(String::from("The app window has closed"));
+    for &hwnd in hwnds {
+        if hwnd == 0 {
+            continue;
         }
-        guard_shell_class(&window_class(window)?)?;
-        let command = if IsZoomed(window) != 0 {
-            SW_RESTORE
-        } else {
-            SW_MAXIMIZE
-        };
-        if ShowWindowAsync(window, command) == 0 {
-            return Err(String::from("Windows did not change the app window size"));
+        let window = hwnd as HWND;
+        // SAFETY: `window` is an opaque handle from our own snapshot; every
+        // call below is a read or a posted window-state request.
+        unsafe {
+            if IsWindow(window) == 0 {
+                continue;
+            }
+            guard_shell_class(&window_class(window)?)?;
+            let command = if IsZoomed(window) != 0 {
+                SW_RESTORE
+            } else {
+                SW_MAXIMIZE
+            };
+            if ShowWindowAsync(window, command) == 0 {
+                return Err(String::from("Windows did not change the app window size"));
+            }
         }
+        return Ok(());
     }
-    Ok(())
+    Err(String::from("The app window has closed"))
 }
 
-/// Terminate one app window's process after the conservative guards pass.
-fn end_task(hwnd: i64) -> Result<(), String> {
-    if hwnd == 0 {
-        return Err(String::from("This app has no running window to end"));
+/// Ask every live candidate window to close; closed handles are skipped.
+///
+/// The request is posted to each window so the app keeps its prompts. Success
+/// requires at least one live window and no refused request.
+fn close_window(hwnds: &[i64]) -> Result<(), String> {
+    if !has_window(hwnds) {
+        return Err(String::from("This app has no window to close"));
     }
-    let window = hwnd as HWND;
-    // SAFETY: `window` is an opaque handle from our own snapshot; the pid and
-    // process handle are used only after the guards and closed before return.
-    unsafe {
-        if IsWindow(window) == 0 {
-            return Err(String::from("The app window has closed"));
+    let mut attempted = false;
+    let mut first_failure: Option<String> = None;
+    for &hwnd in hwnds {
+        if hwnd == 0 {
+            continue;
         }
-        guard_shell_class(&window_class(window)?)?;
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(window, &mut pid);
-        if pid == 0 {
-            return Err(String::from("The app process could not be identified"));
+        // SAFETY: `hwnd` is an opaque handle from our own snapshot and
+        // `IsWindow` only checks whether it still names a live window.
+        if unsafe { IsWindow(hwnd as HWND) } == 0 {
+            continue;
         }
-        if pid == std::process::id() {
-            return Err(String::from("Openotch cannot end its own process"));
+        attempted = true;
+        if let Err(error) = super::activate::close_window(hwnd)
+            && first_failure.is_none()
+        {
+            first_failure = Some(error.to_string());
         }
-        let process = OpenProcess(
-            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
-            0,
-            pid,
-        );
-        if process.is_null() {
-            return Err(String::from("Windows refused access to end this app"));
-        }
-        let outcome = end_opened_process(process, pid);
-        CloseHandle(process);
-        outcome
     }
-}
-
-/// Verify a process image and terminate it, using an already opened handle.
-fn end_opened_process(process: HANDLE, pid: u32) -> Result<(), String> {
-    let mut buffer = [0u16; 1024];
-    let mut length = buffer.len() as u32;
-    // SAFETY: `process` is a live handle opened with
-    // PROCESS_QUERY_LIMITED_INFORMATION and `buffer` is writable for its length.
-    let ok = unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) };
-    if ok == 0 {
-        return Err(String::from(
-            "The app process could not be verified, so it was not ended",
-        ));
+    match first_failure {
+        Some(reason) => Err(reason),
+        None if attempted => Ok(()),
+        None => Err(String::from("The app window has closed")),
     }
-    let image = String::from_utf16_lossy(&buffer[..length as usize]);
-    guard_process(pid, std::process::id(), &image)?;
-    // SAFETY: `process` is a live handle opened with PROCESS_TERMINATE and the
-    // guards above accepted the process.
-    if unsafe { TerminateProcess(process, 1) } == 0 {
-        return Err(String::from("Windows refused to end this app"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

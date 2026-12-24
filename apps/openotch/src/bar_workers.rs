@@ -723,6 +723,8 @@ trait ShellBackend: Send {
     fn open_task_manager(&mut self) -> Result<(), String>;
     /// Open the taskbar settings page.
     fn open_taskbar_settings(&mut self) -> Result<(), String>;
+    /// Open the Windows Settings home page.
+    fn open_windows_settings(&mut self) -> Result<(), String>;
     /// Open Windows Quick Settings.
     fn open_quick_settings(&mut self) -> Result<(), String>;
     /// Open the Windows notification centre.
@@ -745,6 +747,16 @@ trait ShellBackend: Send {
     fn open_location_privacy_settings(&mut self) -> Result<(), String>;
     /// Open the user's profile folder in Explorer.
     fn open_personal_folder(&mut self) -> Result<(), String>;
+}
+
+/// The URI that opens the Windows Settings home page.
+const WINDOWS_SETTINGS_URI: &str = "ms-settings:";
+
+/// Build the Explorer command that opens one `ms-settings:` page on a worker.
+fn settings_uri_command(uri: &str) -> Command {
+    let mut command = Command::new("explorer.exe");
+    command.arg(uri);
+    command
 }
 
 /// The production backend: platform Shell helpers and child processes.
@@ -777,6 +789,13 @@ impl ShellBackend for RealShellBackend {
     fn open_taskbar_settings(&mut self) -> Result<(), String> {
         Command::new("explorer.exe")
             .arg("ms-settings:taskbar")
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    fn open_windows_settings(&mut self) -> Result<(), String> {
+        settings_uri_command(WINDOWS_SETTINGS_URI)
             .spawn()
             .map(|_| ())
             .map_err(|error| error.to_string())
@@ -864,6 +883,7 @@ fn dispatch<B: ShellBackend>(
         bar::ShellAction::SearchText(text) => backend.open_search_with_text(&text),
         bar::ShellAction::TaskManager => backend.open_task_manager(),
         bar::ShellAction::TaskbarSettings => backend.open_taskbar_settings(),
+        bar::ShellAction::WindowsSettings => backend.open_windows_settings(),
         bar::ShellAction::QuickSettings => backend.open_quick_settings(),
         bar::ShellAction::NotificationCenter => backend.open_notification_center(),
         bar::ShellAction::ShowDesktop => backend.show_desktop(),
@@ -920,6 +940,7 @@ mod tests {
         SearchText(String),
         TaskManager,
         TaskbarSettings,
+        WindowsSettings(String),
         QuickSettings,
         NotificationCenter,
         ShowDesktop,
@@ -961,6 +982,17 @@ mod tests {
 
         fn open_taskbar_settings(&mut self) -> Result<(), String> {
             self.record(Recorded::TaskbarSettings)
+        }
+
+        fn open_windows_settings(&mut self) -> Result<(), String> {
+            let command = super::settings_uri_command(super::WINDOWS_SETTINGS_URI);
+            let uri = command
+                .get_args()
+                .next()
+                .and_then(|arg| arg.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            self.record(Recorded::WindowsSettings(uri))
         }
 
         fn open_quick_settings(&mut self) -> Result<(), String> {
@@ -1119,6 +1151,28 @@ mod tests {
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::NightLightSettings));
         assert_eq!(seen_rx.try_recv(), Ok(Recorded::LocationPrivacySettings));
         assert!(seen_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn windows_settings_action_invokes_the_ms_settings_home_uri() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let surfaces = Arc::new(Mutex::new(Vec::new()));
+        let mut backend = FakeShellBackend {
+            recorded: seen_tx,
+            fail: None,
+        };
+        dispatch(bar::ShellAction::WindowsSettings, &surfaces, &mut backend);
+        assert_eq!(
+            seen_rx.try_recv(),
+            Ok(Recorded::WindowsSettings(String::from("ms-settings:")))
+        );
+        assert!(seen_rx.try_recv().is_err());
+        let command = super::settings_uri_command(super::WINDOWS_SETTINGS_URI);
+        assert_eq!(command.get_program(), std::ffi::OsStr::new("explorer.exe"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec![std::ffi::OsStr::new("ms-settings:")]
+        );
     }
 
     #[test]

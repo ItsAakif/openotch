@@ -160,6 +160,8 @@ pub enum ShellAction {
     TaskbarSettings,
     /// Open Openotch's settings window through the host opener.
     OpenSettings,
+    /// Open Windows Settings at its home page (`ms-settings:`).
+    WindowsSettings,
     /// The real Windows Quick Settings surface (Win+A): Wi-Fi, volume, battery.
     QuickSettings,
     /// The real Windows notification centre (Win+N): the clock and the bell.
@@ -394,6 +396,13 @@ pub struct BarState {
     /// Auto-hide waits for the preview to close before sliding to peek, so the
     /// bar never slides out from under an open preview.
     pub preview_deferred_peek: bool,
+    /// Whether the pointer left the bar body or the bar rested in Peek while a
+    /// flyout was open.
+    ///
+    /// Auto-hide waits for the flyout to close before sliding to peek, so an
+    /// open panel never slides away; the next poll after the flyout closes
+    /// slides a still-shown auto-hidden bar to Peek.
+    pub flyout_deferred_peek: bool,
     /// Whether a fullscreen foreground window currently hides previews.
     pub fullscreen: bool,
     /// The pointer's x within the iOS dock strip, in strip-local points.
@@ -528,6 +537,7 @@ impl Default for BarState {
             preview_inbox: VecDeque::new(),
             preview_host_outbox: VecDeque::new(),
             preview_deferred_peek: false,
+            flyout_deferred_peek: false,
             fullscreen: false,
             pointer_x: None,
             dock_bounce: None,
@@ -1326,48 +1336,59 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         return false;
     }
     if !state.visible() {
-        // A hidden bar arms no wake and forgets the last showing, so the next
-        // show asks the workers exactly once more.
-        state.apps.requested = false;
-        state.catalog.requested = false;
-        state.recent.requested = false;
-        state.tray.requested = false;
-        state.hovered = None;
-        let _ = preview::clear_preview(state);
-        state.preview_hover = None;
-        state.preview_hover_app = None;
-        state.preview_deferred_peek = false;
-        state.preview_inbox.clear();
-        state.pointer_x = None;
-        state.dock_bounce = None;
-        state.drag = None;
-        state.start_focus = None;
-        state.menu = None;
-        state.app_menu.clear();
-        state.radio_pending = None;
-        if state.quick_page == QuickPage::Wifi || state.wifi_watching || state.wifi_password.open {
-            control_centre::stop_wifi_watch(state);
-        }
-        if state.quick_page == QuickPage::Bluetooth || state.bluetooth_watching {
-            control_centre::stop_bluetooth_watch(state);
-        }
-        state.quick_page = QuickPage::Root;
-        state.wifi_focus = None;
-        state.wifi_connecting = None;
-        state.bluetooth_focus = None;
-        state.icon_cache.clear();
-        state.flyout.close();
-        state.close_power_menu();
-        state.close_account_menu();
-        if !state.preview_host_outbox.is_empty() {
-            let _ = preview::flush_outbox(state);
-            if !state.preview_host_outbox.is_empty() {
-                // A full host channel retries shortly; the wake ends as soon
-                // as the queued Hide reaches the worker.
-                tx.wake_after(std::time::Duration::from_millis(20));
+        if state.visibility == State::Peek && state.flyout.is_open() && state.mode != BarMode::Off {
+            // A flyout owns the bar while it is open: keep it shown instead of
+            // closing the panel merely because auto-hide left the resting
+            // state in Peek before the panel could promote it.
+            state.visibility = State::Shown;
+        } else {
+            // A hidden bar arms no wake and forgets the last showing, so the
+            // next show asks the workers exactly once more.
+            state.apps.requested = false;
+            state.catalog.requested = false;
+            state.recent.requested = false;
+            state.tray.requested = false;
+            state.hovered = None;
+            let _ = preview::clear_preview(state);
+            state.preview_hover = None;
+            state.preview_hover_app = None;
+            state.preview_deferred_peek = false;
+            state.flyout_deferred_peek = false;
+            state.preview_inbox.clear();
+            state.pointer_x = None;
+            state.dock_bounce = None;
+            state.drag = None;
+            state.start_focus = None;
+            state.menu = None;
+            state.app_menu.clear();
+            state.radio_pending = None;
+            if state.quick_page == QuickPage::Wifi
+                || state.wifi_watching
+                || state.wifi_password.open
+            {
+                control_centre::stop_wifi_watch(state);
             }
+            if state.quick_page == QuickPage::Bluetooth || state.bluetooth_watching {
+                control_centre::stop_bluetooth_watch(state);
+            }
+            state.quick_page = QuickPage::Root;
+            state.wifi_focus = None;
+            state.wifi_connecting = None;
+            state.bluetooth_focus = None;
+            state.icon_cache.clear();
+            state.flyout.close();
+            state.close_power_menu();
+            state.close_account_menu();
+            if !state.preview_host_outbox.is_empty() {
+                let _ = preview::flush_outbox(state);
+                if !state.preview_host_outbox.is_empty() {
+                    // A full host channel retries shortly; the wake ends as soon
+                    // as the queued Hide reaches the worker.
+                    tx.wake_after(std::time::Duration::from_millis(20));
+                }
+            }
+            return false;
         }
-        return false;
     }
     let first_clock = state.clock_hhmm == u16::MAX;
     let (hour, minute, second) = clock::now_hms();
@@ -1455,6 +1476,27 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         60 - u64::from(second)
     };
     tx.wake_after(std::time::Duration::from_secs(wait_seconds));
+    if state.flyout.is_open() {
+        // A flyout keeps the bar up even after the pointer left or a preview
+        // handed over its deferred peek; remember the pending peek so the poll
+        // after the flyout closes slides the bar back if the pointer is gone.
+        if state.preview_deferred_peek && state.auto_hide && state.visibility == State::Shown {
+            state.flyout_deferred_peek = true;
+        }
+        state.preview_deferred_peek = false;
+    } else if state.flyout_deferred_peek {
+        if state.auto_hide && state.visibility == State::Shown {
+            if state.preview_state.is_visible() {
+                state.preview_deferred_peek = true;
+            } else {
+                state.visibility = State::Peek;
+                state.hovered = None;
+                state.pointer_x = None;
+                changed = true;
+            }
+        }
+        state.flyout_deferred_peek = false;
+    }
     changed |= preview::poll_preview(state, t, tx);
     changed
 }

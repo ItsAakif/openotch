@@ -3,7 +3,7 @@
 //! Relative times read the stored clock value; the view never calls a clock.
 
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{Align, El, ScrollSpec, col, el, icon, row, text};
+use openotch_ui::rune::{Align, El, ScrollSpec, SurfaceFit, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::{icons, tokens};
 
@@ -85,11 +85,15 @@ pub(super) fn home(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room:
         }
     }
     if plan.recent_more_line {
+        let noun = match &feed {
+            RecentFeed::Files(_) => "files",
+            RecentFeed::Apps(_) | RecentFeed::Unavailable(_) | RecentFeed::Empty => "apps",
+        };
         body = body.child(more_row(
             bar,
             panel,
             "start-recent-more",
-            format!("{} more apps", plan.recent_more),
+            format!("{} more {noun}", plan.recent_more),
         ));
     }
     body
@@ -272,10 +276,26 @@ fn recent_file_grid(state: &BarState, bar: &BarTokens, panel: &PanelTokens, show
             continue;
         };
         let detail = relative_time(state.now_unix_secs as i64, entry.used_unix_secs as i64);
-        let icon_el = el()
+        let frame = el()
             .size(panel.recent_icon, panel.recent_icon)
             .center()
-            .child(icon(&icons::FILE, panel.recent_icon).color(bar.text_secondary));
+            .key(format!("start-recent-icon-{index}"));
+        let icon_el = match state.recent.icon(index).filter(|pixels| {
+            let (width, height) = pixels.size();
+            width > 0 && height > 0
+        }) {
+            Some(pixels) => frame.child(
+                el().w_full()
+                    .h_full()
+                    .key(format!("start-recent-pixels-{index}"))
+                    .pixels_fit(pixels, SurfaceFit::Fit),
+            ),
+            None => frame.child(
+                icon(&icons::FILE, panel.recent_icon)
+                    .key(format!("start-recent-glyph-{index}"))
+                    .color(bar.text_secondary),
+            ),
+        };
         let label = format!("Open {}", entry.name);
         let name = entry.name.clone();
         let focus = StartFocus::RecentFile(index);

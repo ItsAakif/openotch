@@ -235,8 +235,9 @@ fn haze_start_renders_560_header_grid_footer_and_avatar() {
     assert!(has_text(&rt, "O"), "the avatar shows the initial");
     let gear = element(&rt, "start-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
-    assert!(!gear.focusable);
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
+    assert!(gear.focusable, "the Windows Settings gear is always active");
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     let power = element(&rt, "start-power");
     assert_eq!((power.rect[2], power.rect[3]), (28.0, 28.0));
 }
@@ -245,24 +246,19 @@ fn haze_start_renders_560_header_grid_footer_and_avatar() {
 fn haze_footer_gear_and_power_menu_use_the_shared_actions() {
     let (shell_tx, shell_rx) = mpsc::channel();
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    state.settings_available = false;
-    state.shell_tx = Some(shell_tx.clone());
-    open_start(&mut state);
-    let mut rt = runtime(state);
-    press(&mut rt, "start-gear");
-    assert!(shell_rx.try_recv().is_err(), "disabled gear sends nothing");
-    assert!(matches!(rt.state.flyout, FlyoutState::Start { .. }));
-
-    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    state.settings_available = true;
+    assert!(
+        !state.settings_available,
+        "the gear opens Windows Settings without the host opener"
+    );
     state.shell_tx = Some(shell_tx);
     open_start(&mut state);
     let mut rt = runtime(state);
     let gear = element(&rt, "start-gear");
-    assert!(gear.focusable);
+    assert!(gear.focusable, "the Windows Settings gear is always active");
     assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     press(&mut rt, "start-gear");
-    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::OpenSettings));
+    assert_eq!(shell_rx.try_recv(), Ok(ShellAction::WindowsSettings));
     assert_eq!(rt.state.flyout.kind(), None, "settings closes Start");
 
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);

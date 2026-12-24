@@ -521,9 +521,11 @@ impl BarState {
     /// Apply one app-menu worker event to this surface.
     ///
     /// A jump list is accepted only while its app's menu is open; a stale
-    /// answer for a closed or switched menu changes nothing. A failed action
-    /// records an honest notice naming the action and reason. Returns whether
-    /// visible state changed.
+    /// answer for a closed or switched menu changes nothing. A successful
+    /// End task or Close window clears the per-showing app guard so the next
+    /// poll asks the app worker for a fresh roster. A failed action records an
+    /// honest notice naming the action and reason. Returns whether visible
+    /// state changed.
     pub fn apply_app_menu_event(&mut self, event: AppMenuEvent) -> bool {
         match event {
             AppMenuEvent::JumpList { app, list } => {
@@ -557,7 +559,18 @@ impl BarState {
                 action,
                 result,
             } => match result {
-                Ok(()) => false,
+                Ok(()) => match action {
+                    AppMenuActionKind::EndTask | AppMenuActionKind::CloseWindow => {
+                        // The roster changed on the worker: clearing the
+                        // per-showing guard makes the next poll send one
+                        // AppsCommand::Refresh so the killed or closed app
+                        // disappears without waiting for a new showing.
+                        let pending = self.apps.requested;
+                        self.apps.requested = false;
+                        pending
+                    }
+                    _ => false,
+                },
                 Err(reason) => {
                     let notice = failure_notice(action, &reason);
                     if self.notice.as_deref() == Some(notice.as_str()) {
@@ -572,9 +585,10 @@ impl BarState {
 
     /// Execute one app-menu action through the app-menu worker.
     ///
-    /// Closes the menu first. Returns whether the command was queued; a
-    /// missing, full or stopped worker records an honest notice. The worker
-    /// performs its own guards and reports a refusal through
+    /// Closes the menu first and forwards every open window of the app in
+    /// foreground-first order (empty when none is open). Returns whether the
+    /// command was queued; a missing, full or stopped worker records an honest
+    /// notice. The worker performs its own guards and reports a refusal through
     /// [`BarState::apply_app_menu_event`].
     pub fn perform_app_menu_action(
         &mut self,
@@ -596,12 +610,14 @@ impl BarState {
             self.notice = Some(String::from("That app is no longer in the app list"));
             return false;
         };
-        let hwnd = entry.windows.first().map_or(0, |window| window.hwnd);
+        // Forward every roster window in foreground-first order: the worker
+        // skips handles that closed since enumeration and uses the rest.
+        let hwnds: Vec<i64> = entry.windows.iter().map(|window| window.hwnd).collect();
         let launcher = self.app_launcher(app);
         let command = AppMenuCommand::Perform {
             app: app.clone(),
             launcher,
-            hwnd,
+            hwnds,
             action,
         };
         match tx.try_send(command) {

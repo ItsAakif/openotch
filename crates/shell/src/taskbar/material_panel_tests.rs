@@ -294,8 +294,8 @@ fn material_start_header_footer_and_focus_ring() {
     assert_eq!(style(&rt, "Openotch"), (14.0, 500.0));
     let gear = element(&rt, "start-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
-    assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
-    assert!(!gear.focusable);
+    assert_eq!(gear.label.as_deref(), Some("Settings"));
+    assert!(gear.focusable, "the Windows Settings gear is always active");
     let power = element(&rt, "start-power");
     assert_eq!((power.rect[2], power.rect[3]), (40.0, 40.0));
     assert!(power.focusable);
@@ -317,7 +317,7 @@ fn material_start_header_footer_and_focus_ring() {
 #[test]
 fn material_start_footer_gear_power_and_power_menu() {
     let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
-    state.settings_available = true;
+    assert!(!state.settings_available);
     let (shell_tx, shell_rx) = mpsc::channel();
     state.shell_tx = Some(shell_tx);
     let mut rt = runtime(state);
@@ -325,7 +325,7 @@ fn material_start_footer_gear_power_and_power_menu() {
     assert_eq!(gear.label.as_deref(), Some("Settings"));
     assert!(gear.focusable);
     press(&mut rt, "start-gear");
-    assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::OpenSettings));
+    assert_eq!(shell_rx.try_recv(), Ok(super::ShellAction::WindowsSettings));
 
     let mut state = open_flyout(FlyoutKind::Start, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     state.catalog = BarCatalog::fixture();

@@ -1,5 +1,6 @@
 //! Platform app-menu worker tests using a fake backend.
 
+use super::end_task::{WindowCandidate, process_owned_by, select_end_task_targets};
 use super::*;
 use std::time::Duration;
 
@@ -11,9 +12,9 @@ enum Recorded {
     Reveal(PathBuf),
     Resolve(PathBuf),
     Properties(PathBuf),
-    Fit(i64),
-    Close(i64),
-    EndTask(i64),
+    Fit(Vec<i64>),
+    Close(Vec<i64>),
+    EndTask(Vec<i64>),
 }
 
 struct FakeBackend {
@@ -81,18 +82,18 @@ impl AppMenuBackend for FakeBackend {
         self.result()
     }
 
-    fn fit_to_screen(&mut self, hwnd: i64) -> Result<(), String> {
-        self.recorded.push(Recorded::Fit(hwnd));
+    fn fit_to_screen(&mut self, hwnds: &[i64]) -> Result<(), String> {
+        self.recorded.push(Recorded::Fit(hwnds.to_vec()));
         self.result()
     }
 
-    fn close_window(&mut self, hwnd: i64) -> Result<(), String> {
-        self.recorded.push(Recorded::Close(hwnd));
+    fn close_window(&mut self, hwnds: &[i64]) -> Result<(), String> {
+        self.recorded.push(Recorded::Close(hwnds.to_vec()));
         self.result()
     }
 
-    fn end_task(&mut self, hwnd: i64) -> Result<(), String> {
-        self.recorded.push(Recorded::EndTask(hwnd));
+    fn end_task(&mut self, _app: &AppId, hwnds: &[i64]) -> Result<(), String> {
+        self.recorded.push(Recorded::EndTask(hwnds.to_vec()));
         self.result()
     }
 }
@@ -118,32 +119,55 @@ fn aumid() -> CatalogLauncher {
     CatalogLauncher::Aumid(String::from("Contoso.Sample_123!App"))
 }
 
+fn app() -> AppId {
+    AppId::new("fixture")
+}
+
+/// Run one action through the production guard path with a fixture app id.
+fn run(
+    backend: &mut FakeBackend,
+    launcher: Option<&CatalogLauncher>,
+    hwnds: &[i64],
+    action: &AppMenuAction,
+) -> Result<(), String> {
+    execute_action(backend, &app(), launcher, hwnds, action)
+}
+
 #[test]
 fn run_as_admin_requires_a_desktop_executable_that_exists() {
     let mut backend = FakeBackend::new();
-    let error = execute_action(&mut backend, Some(&aumid()), 0, &AppMenuAction::RunAsAdmin)
-        .expect_err("packaged app");
+    let error = run(
+        &mut backend,
+        Some(&aumid()),
+        &[],
+        &AppMenuAction::RunAsAdmin,
+    )
+    .expect_err("packaged app");
     assert!(error.contains("desktop apps"), "{error}");
-    let error = execute_action(&mut backend, None, 0, &AppMenuAction::RunAsAdmin)
-        .expect_err("unknown launcher");
+    let error =
+        run(&mut backend, None, &[], &AppMenuAction::RunAsAdmin).expect_err("unknown launcher");
     assert!(error.contains("unknown"), "{error}");
     let document = CatalogLauncher::Exe(PathBuf::from(r"C:\Apps\notes.txt"));
-    let error = execute_action(&mut backend, Some(&document), 0, &AppMenuAction::RunAsAdmin)
-        .expect_err("non executable");
+    let error = run(
+        &mut backend,
+        Some(&document),
+        &[],
+        &AppMenuAction::RunAsAdmin,
+    )
+    .expect_err("non executable");
     assert!(error.contains("executable-like"), "{error}");
     backend.missing = true;
-    let error = execute_action(&mut backend, Some(&exe()), 0, &AppMenuAction::RunAsAdmin)
-        .expect_err("missing file");
+    let error =
+        run(&mut backend, Some(&exe()), &[], &AppMenuAction::RunAsAdmin).expect_err("missing file");
     assert!(error.contains("does not exist"), "{error}");
     assert!(backend.recorded.is_empty());
 
     backend.missing = false;
-    execute_action(&mut backend, Some(&exe()), 0, &AppMenuAction::RunAsAdmin)
-        .expect("elevation records");
-    execute_action(
+    run(&mut backend, Some(&exe()), &[], &AppMenuAction::RunAsAdmin).expect("elevation records");
+    run(
         &mut backend,
         Some(&shortcut()),
-        0,
+        &[],
         &AppMenuAction::RunAsAdmin,
     )
     .expect("shortcut elevation records");
@@ -159,34 +183,34 @@ fn run_as_admin_requires_a_desktop_executable_that_exists() {
 #[test]
 fn open_file_location_reveals_exe_or_resolved_shortcut() {
     let mut backend = FakeBackend::new();
-    execute_action(
+    run(
         &mut backend,
         Some(&exe()),
-        0,
+        &[],
         &AppMenuAction::OpenFileLocation,
     )
     .expect("exe reveal");
     backend.target = Some(PathBuf::from(r"C:\Apps\Real\Program.exe"));
-    execute_action(
+    run(
         &mut backend,
         Some(&shortcut()),
-        0,
+        &[],
         &AppMenuAction::OpenFileLocation,
     )
     .expect("shortcut target reveal");
     backend.target = None;
-    let error = execute_action(
+    let error = run(
         &mut backend,
         Some(&shortcut()),
-        0,
+        &[],
         &AppMenuAction::OpenFileLocation,
     )
     .expect_err("unresolved shortcut");
     assert!(error.contains("could not be resolved"), "{error}");
-    let error = execute_action(
+    let error = run(
         &mut backend,
         Some(&aumid()),
-        0,
+        &[],
         &AppMenuAction::OpenFileLocation,
     )
     .expect_err("packaged app");
@@ -205,19 +229,24 @@ fn open_file_location_reveals_exe_or_resolved_shortcut() {
 #[test]
 fn properties_requires_an_existing_desktop_target() {
     let mut backend = FakeBackend::new();
-    execute_action(
+    run(
         &mut backend,
         Some(&shortcut()),
-        0,
+        &[],
         &AppMenuAction::Properties,
     )
     .expect("shortcut properties");
-    let error = execute_action(&mut backend, Some(&aumid()), 0, &AppMenuAction::Properties)
-        .expect_err("packaged app");
+    let error = run(
+        &mut backend,
+        Some(&aumid()),
+        &[],
+        &AppMenuAction::Properties,
+    )
+    .expect_err("packaged app");
     assert!(error.contains("desktop apps"), "{error}");
     backend.missing = true;
-    let error = execute_action(&mut backend, Some(&exe()), 0, &AppMenuAction::Properties)
-        .expect_err("missing path");
+    let error =
+        run(&mut backend, Some(&exe()), &[], &AppMenuAction::Properties).expect_err("missing path");
     assert!(error.contains("does not exist"), "{error}");
     assert_eq!(
         backend.recorded,
@@ -226,31 +255,34 @@ fn properties_requires_an_existing_desktop_target() {
 }
 
 #[test]
-fn window_actions_require_a_window_and_forward_the_handle() {
+fn window_actions_require_windows_and_forward_every_candidate_handle() {
     let mut backend = FakeBackend::new();
     for action in [
         AppMenuAction::FitToScreen,
         AppMenuAction::CloseWindow,
         AppMenuAction::EndTask,
     ] {
-        let error = execute_action(&mut backend, None, 0, &action)
-            .expect_err("missing window is a typed refusal");
-        assert!(!error.is_empty(), "{action:?}");
+        for hwnds in [Vec::new(), vec![0]] {
+            let error = run(&mut backend, None, &hwnds, &action)
+                .expect_err("missing window is a typed refusal");
+            assert!(!error.is_empty(), "{action:?} with {hwnds:?}");
+        }
     }
-    execute_action(&mut backend, None, 101, &AppMenuAction::FitToScreen).expect("fit");
-    execute_action(&mut backend, None, 102, &AppMenuAction::CloseWindow).expect("close");
-    execute_action(&mut backend, None, 103, &AppMenuAction::EndTask).expect("end task");
+    run(&mut backend, None, &[101, 100], &AppMenuAction::FitToScreen).expect("fit");
+    run(&mut backend, None, &[102, 99], &AppMenuAction::CloseWindow).expect("close");
+    run(&mut backend, None, &[103, 104], &AppMenuAction::EndTask).expect("end task");
     assert_eq!(
         backend.recorded,
         vec![
-            Recorded::Fit(101),
-            Recorded::Close(102),
-            Recorded::EndTask(103)
-        ]
+            Recorded::Fit(vec![101, 100]),
+            Recorded::Close(vec![102, 99]),
+            Recorded::EndTask(vec![103, 104]),
+        ],
+        "every candidate handle is forwarded in foreground-first order"
     );
 
     backend.fail = Some(String::from("Windows refused access to end this app"));
-    let error = execute_action(&mut backend, None, 104, &AppMenuAction::EndTask)
+    let error = run(&mut backend, None, &[105, 106], &AppMenuAction::EndTask)
         .expect_err("backend refusal propagates");
     assert!(error.contains("refused access"), "{error}");
 }
@@ -259,20 +291,20 @@ fn window_actions_require_a_window_and_forward_the_handle() {
 fn launch_validates_jump_targets_before_opening() {
     let mut backend = FakeBackend::new();
     let jump_path = AppJumpTarget::Path(PathBuf::from(r"C:\Projects\plan.md"));
-    execute_action(
+    run(
         &mut backend,
         None,
-        0,
+        &[],
         &AppMenuAction::Launch(jump_path.clone()),
     )
     .expect("valid path");
     let url = AppJumpTarget::Url(String::from("https://example.com/docs"));
-    execute_action(&mut backend, None, 0, &AppMenuAction::Launch(url.clone())).expect("valid url");
+    run(&mut backend, None, &[], &AppMenuAction::Launch(url.clone())).expect("valid url");
     let packaged = AppJumpTarget::Aumid(String::from("Contoso.Sample_123!App"));
-    execute_action(
+    run(
         &mut backend,
         None,
-        0,
+        &[],
         &AppMenuAction::Launch(packaged.clone()),
     )
     .expect("valid aumid");
@@ -285,7 +317,7 @@ fn launch_validates_jump_targets_before_opening() {
         AppJumpTarget::Aumid(String::from("no-bang")),
     ] {
         assert!(
-            execute_action(&mut backend, None, 0, &AppMenuAction::Launch(bad.clone())).is_err(),
+            run(&mut backend, None, &[], &AppMenuAction::Launch(bad.clone())).is_err(),
             "{bad:?} must be rejected"
         );
     }
@@ -328,6 +360,115 @@ fn guards_reject_own_process_protected_images_and_shell_classes() {
     }
     assert!(guard_shell_class("Notepad").is_ok());
     assert!(guard_shell_class("Chrome_WidgetWin_1").is_ok());
+}
+
+#[test]
+fn end_task_selection_skips_dead_windows_and_dedupes_pids() {
+    let dead_first = [
+        WindowCandidate {
+            hwnd: 10,
+            pid: 0,
+            live: false,
+            owned: false,
+        },
+        WindowCandidate {
+            hwnd: 11,
+            pid: 500,
+            live: true,
+            owned: true,
+        },
+        WindowCandidate {
+            hwnd: 12,
+            pid: 500,
+            live: true,
+            owned: true,
+        },
+        WindowCandidate {
+            hwnd: 13,
+            pid: 600,
+            live: true,
+            owned: true,
+        },
+    ];
+    assert_eq!(
+        select_end_task_targets(&dead_first, 1_000),
+        Ok(vec![500, 600]),
+        "a stale first handle falls through to the next live windows; pids are unique in order"
+    );
+
+    let all_dead = [
+        WindowCandidate {
+            hwnd: 1,
+            pid: 500,
+            live: false,
+            owned: true,
+        },
+        WindowCandidate {
+            hwnd: 0,
+            pid: 0,
+            live: false,
+            owned: false,
+        },
+    ];
+    let error = select_end_task_targets(&all_dead, 1_000).expect_err("all windows are closed");
+    assert_eq!(error, "The app window has closed");
+
+    let recycled = [
+        WindowCandidate {
+            hwnd: 2,
+            pid: 700,
+            live: true,
+            owned: false,
+        },
+        WindowCandidate {
+            hwnd: 3,
+            pid: 800,
+            live: true,
+            owned: true,
+        },
+    ];
+    assert_eq!(
+        select_end_task_targets(&recycled, 1_000),
+        Ok(vec![800]),
+        "a live window whose process no longer owns the app is skipped"
+    );
+
+    let own_window = [
+        WindowCandidate {
+            hwnd: 4,
+            pid: 1_000,
+            live: true,
+            owned: true,
+        },
+        WindowCandidate {
+            hwnd: 5,
+            pid: 900,
+            live: true,
+            owned: true,
+        },
+    ];
+    assert_eq!(
+        select_end_task_targets(&own_window, 1_000),
+        Err(String::from("Openotch cannot end its own process")),
+        "the own process is never terminated"
+    );
+}
+
+#[test]
+fn process_ownership_matches_desktop_paths_and_accepts_packaged_identities() {
+    let desktop = AppId::new(r"c:\apps\sample.exe");
+    assert!(
+        process_owned_by(r"C:\Apps\Sample.EXE", &desktop),
+        "Windows paths compare case-insensitively"
+    );
+    assert!(!process_owned_by(r"C:\Apps\Other.exe", &desktop));
+    let packaged = AppId::new("shell:AppsFolder\\Contoso.Sample_123!App");
+    assert!(
+        process_owned_by(r"C:\Windows\System32\ApplicationFrameHost.exe", &packaged),
+        "packaged identities carry no executable path"
+    );
+    let pid_only = AppId::new("process:42");
+    assert!(process_owned_by(r"C:\Apps\anything.exe", &pid_only));
 }
 
 #[test]
@@ -489,7 +630,7 @@ fn worker_answers_jump_list_and_actions_over_fake_channels() {
         .send(AppMenuCommand::Perform {
             app: app.clone(),
             launcher: Some(exe()),
-            hwnd: 55,
+            hwnds: vec![55],
             action: AppMenuAction::FitToScreen,
         })
         .expect("queue action");
@@ -508,7 +649,7 @@ fn worker_answers_jump_list_and_actions_over_fake_channels() {
         .send(AppMenuCommand::Perform {
             app: app.clone(),
             launcher: Some(aumid()),
-            hwnd: 0,
+            hwnds: Vec::new(),
             action: AppMenuAction::RunAsAdmin,
         })
         .expect("queue refusal");

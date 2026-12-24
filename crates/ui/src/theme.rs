@@ -487,11 +487,13 @@ impl BarTokens {
                 glass: false,
                 grain: false,
                 shadow: tokens::BAR_DROP_SHADOW,
-                // Nothing is springless: hover, press and magnification share
-                // the 120 ms ease-out fade instead of a bouncy spring.
-                hover_motion: tokens::NOTHING_FADE,
-                press_motion: tokens::NOTHING_FADE,
-                magnify_motion: tokens::NOTHING_FADE,
+                // The dock runs the iOS motion set: a critically damped
+                // snap for hover and press, and the POP spring for the
+                // magnified plate, so selecting an app feels like the iOS
+                // island dock instead of a springless fade.
+                hover_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                press_motion: Curve::Spring(rune::tok::motion::SNAPPY),
+                magnify_motion: Curve::Spring(rune::tok::motion::POP),
                 clock_text: tokens::NOTHING_BAR_CLOCK_TEXT,
                 date_text: tokens::NOTHING_DATE_TEXT,
                 date_style: BarDateStyle::CompactUpper,
@@ -565,9 +567,9 @@ pub struct IslandTokens {
     pub start_width: f32,
     /// Height of one app slot.
     pub slot_height: f32,
-    /// Corner radius of an app slot's hover fill.
+    /// Corner radius of an app slot's hover fill and its active indicator.
     pub slot_radius: f32,
-    /// Width of the active nav indicator.
+    /// Width of the active nav indicator chip.
     pub indicator_width: f32,
     /// Height of the active nav indicator.
     pub indicator_height: f32,
@@ -4323,14 +4325,15 @@ mod tests {
     }
 
     #[test]
-    fn nothing_bar_motion_is_a_springless_fade() {
+    fn nothing_bar_motion_matches_the_ios_dock() {
         use crate::tokens;
         let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
-        assert_eq!(nothing.hover_motion, tokens::NOTHING_FADE);
-        assert_eq!(nothing.press_motion, tokens::NOTHING_FADE);
-        assert_eq!(nothing.magnify_motion, tokens::NOTHING_FADE);
         let ios = ThemeTokens::for_theme(Theme::Ios).bar();
-        assert_ne!(ios.magnify_motion, tokens::NOTHING_FADE);
+        assert_eq!(nothing.hover_motion, ios.hover_motion);
+        assert_eq!(nothing.press_motion, ios.press_motion);
+        assert_eq!(nothing.magnify_motion, ios.magnify_motion);
+        assert_ne!(nothing.hover_motion, tokens::NOTHING_FADE);
+        assert_ne!(nothing.magnify_motion, tokens::NOTHING_FADE);
     }
 
     #[test]
@@ -5376,8 +5379,18 @@ mod tests {
             island.slot_height, 52.0,
             "slot height fills the 52 pt plate"
         );
-        assert_eq!(island.indicator_width, 56.0);
+        assert_eq!(island.indicator_width, 44.0);
+        assert_eq!(
+            island.indicator_width,
+            tokens::M3E_NAV_INDICATOR_W,
+            "the Material indicator reads the compact chip token"
+        );
         assert_eq!(island.indicator_height, 32.0);
+        assert_eq!(
+            island.slot_radius,
+            tokens::M3E_SHAPE_MD,
+            "the active indicator's corner radius is the shared medium shape"
+        );
         assert_eq!(island.indicator, tokens::MATERIAL_PRIMARY_CONTAINER);
         assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
         assert_eq!(island.state_hover.hex(), "#1f3032ff");
