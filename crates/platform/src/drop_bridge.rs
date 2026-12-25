@@ -9,6 +9,15 @@
 //! matched by exact title plus tool-window, topmost and layered-or-no-redirection
 //! markers; the worker blocks on its message queue and never polls. Tests use
 //! pure filters and a fake channel, never OLE or real windows.
+//!
+//! Round-12 target conflict: Rune's overlay leaves winit drag-and-drop enabled,
+//! so winit registers its own (unused) OLE drop target on every overlay HWND at
+//! creation. Our `RegisterDragDrop` would fail with
+//! `DRAGDROP_E_ALREADYREGISTERED`, so the worker must revoke any pre-existing
+//! target before registering ours; `RevokeDragDrop` from the worker removes the
+//! winit handler even though it may report `RPC_E_WRONG_THREAD` because the UI
+//! thread registered it. A best-effort diagnostic trace is written by the
+//! worker thread only to `%LOCALAPPDATA%\Openotch\drop.log`.
 
 #![allow(unsafe_code)]
 
@@ -237,6 +246,7 @@ mod imp {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::mpsc::{self, SyncSender};
     use std::time::Duration;
@@ -280,6 +290,63 @@ mod imp {
     /// Worker wake-up message; posted only when acceptance or registration
     /// changes and drained from the worker's message queue.
     const WAKE_MESSAGE: u32 = WM_APP + 0x51;
+
+    /// Resolved once per process: `%LOCALAPPDATA%\Openotch\drop.log`.
+    static TRACE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+    /// Path of the drop diagnostic log, if the user profile is known.
+    fn trace_path() -> Option<&'static Path> {
+        TRACE_PATH
+            .get_or_init(|| {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(|base| PathBuf::from(base).join("Openotch").join("drop.log"))
+            })
+            .as_deref()
+    }
+
+    /// Truncate the drop log at bridge start and write its header line.
+    ///
+    /// Runs on the worker thread so the UI thread never touches files; every
+    /// error is ignored so diagnostics can never affect dropping.
+    fn reset_trace() {
+        let Some(path) = trace_path() else {
+            return;
+        };
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        // Best effort: an unwritable diagnostic log only loses the log.
+        let _ = std::fs::write(path, "drop bridge start\n");
+    }
+
+    /// Append one short, content-free trace line; worker thread only, best effort.
+    fn trace(line: &str) {
+        let Some(path) = trace_path() else {
+            return;
+        };
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        else {
+            return;
+        };
+        use std::io::Write;
+        let mut entry = String::with_capacity(line.len() + 1);
+        entry.push_str(line);
+        entry.push('\n');
+        // Best effort: a failed append only loses this diagnostic line.
+        let _ = file.write_all(entry.as_bytes());
+    }
 
     /// Post one wake to the bridge worker thread; best effort.
     pub(super) fn post_wake(thread_id: u32) {
@@ -501,7 +568,11 @@ mod imp {
             };
             let has_files = has_hdrop(data);
             object.drag_has_files.store(has_files, Ordering::Release);
-            let allowed = drop_allowed(object.shared.accepting.load(Ordering::Acquire), has_files);
+            let accepting = object.shared.accepting.load(Ordering::Acquire);
+            let allowed = drop_allowed(accepting, has_files);
+            trace(&format!(
+                "drag_enter has_files={has_files} accepting={accepting} allowed={allowed}"
+            ));
             object.shared.set_hover(allowed);
             effect_for(allowed)
         }))
@@ -523,7 +594,12 @@ mod imp {
             };
             let allowed = object.shared.accepting.load(Ordering::Acquire)
                 && object.drag_has_files.load(Ordering::Acquire);
+            let was_allowed = object.shared.hovering.load(Ordering::Acquire);
             object.shared.set_hover(allowed);
+            // DragOver fires continuously; trace only allowed-state transitions.
+            if was_allowed != allowed {
+                trace(&format!("drag_over allowed={allowed}"));
+            }
             effect_for(allowed)
         }))
         .unwrap_or(DROPEFFECT_NONE);
@@ -537,6 +613,7 @@ mod imp {
             if let Some(object) = unsafe { (this as *const DropTargetObject).as_ref() } {
                 object.drag_has_files.store(false, Ordering::Release);
                 object.shared.set_hover(false);
+                trace("drag_leave");
             }
         }));
         S_OK
@@ -556,17 +633,24 @@ mod imp {
             };
             object.drag_has_files.store(false, Ordering::Release);
             let has_files = has_hdrop(data);
-            let allowed = drop_allowed(object.shared.accepting.load(Ordering::Acquire), has_files);
+            let accepting = object.shared.accepting.load(Ordering::Acquire);
+            let allowed = drop_allowed(accepting, has_files);
             if !allowed {
                 object.shared.set_hover(false);
+                trace(&format!(
+                    "drop paths=0 delivered=false has_files={has_files} accepting={accepting}"
+                ));
                 return DROPEFFECT_NONE;
             }
             let paths = read_hdrop_paths(data);
+            let path_count = paths.len();
             object.shared.set_hover(false);
-            if paths.is_empty() || !object.shared.deliver_files(paths) {
-                DROPEFFECT_NONE
-            } else {
+            let delivered = !paths.is_empty() && object.shared.deliver_files(paths);
+            trace(&format!("drop paths={path_count} delivered={delivered}"));
+            if delivered {
                 DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_NONE
             }
         }))
         .unwrap_or(DROPEFFECT_NONE);
@@ -592,7 +676,40 @@ mod imp {
         let result = unsafe { RegisterDragDrop(hwnd, &target) };
         // Release our initial reference; OLE keeps the registration reference.
         drop(target);
-        result.map_err(|error| format!("RegisterDragDrop failed: {error}"))
+        match result {
+            Ok(()) => {
+                trace("register ok");
+                Ok(())
+            }
+            Err(error) => {
+                let hresult = error.code().0 as u32;
+                trace(&format!("register fail hr={hresult:#010X}"));
+                Err(format!(
+                    "RegisterDragDrop failed: {error} (HRESULT {hresult:#010X})"
+                ))
+            }
+        }
+    }
+
+    /// Make our IDropTarget the overlay's OLE drop target.
+    ///
+    /// Rune's overlay leaves winit drag-and-drop enabled, so winit registers its
+    /// own unused OLE handler on every overlay HWND at creation, and a recreated
+    /// HWND can carry a stale registration. Our `RegisterDragDrop` would fail
+    /// with `DRAGDROP_E_ALREADYREGISTERED`, so revoke first: `RevokeDragDrop`
+    /// from this worker removes the existing target even when the UI thread
+    /// registered it, and may report `RPC_E_WRONG_THREAD` in that case, which is
+    /// expected and ignored.
+    fn register_overlay_target(hwnd: HWND, shared: Arc<DropShared>) -> Result<(), String> {
+        // SAFETY: hwnd is a valid own-process overlay window; revoking any
+        // pre-existing target is best effort and a failure surfaces from
+        // RegisterDragDrop below with its own HRESULT.
+        let revoked = unsafe { RevokeDragDrop(hwnd) };
+        match revoked {
+            Ok(()) => trace("revoke ok"),
+            Err(error) => trace(&format!("revoke hr={:#010X}", error.code().0 as u32)),
+        }
+        register_drop_target(hwnd, shared)
     }
 
     struct WindowSearch<'a> {
@@ -672,6 +789,7 @@ mod imp {
                 if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
                     // SAFETY: best effort revoke of a window that may be gone.
                     let _ = unsafe { RevokeDragDrop(hwnd) };
+                    trace("revoke stale window");
                     self.registered = None;
                     self.shared.registered.store(false, Ordering::Release);
                     self.shared.set_hover(false);
@@ -681,12 +799,13 @@ mod imp {
                 let Some(hwnd) = find_overlay_window(std::process::id(), self.title) else {
                     if !self.missing_overlay_logged {
                         self.missing_overlay_logged = true;
+                        trace("find_overlay_window miss");
                         eprintln!("openotch: shelf drop bridge could not find the overlay window");
                     }
                     return;
                 };
                 self.missing_overlay_logged = false;
-                match register_drop_target(hwnd, Arc::clone(&self.shared)) {
+                match register_overlay_target(hwnd, Arc::clone(&self.shared)) {
                     Ok(()) => {
                         self.registered = Some(hwnd);
                         self.shared.registered.store(true, Ordering::Release);
@@ -702,7 +821,14 @@ mod imp {
         fn revoke(&mut self) {
             if let Some(hwnd) = self.registered.take() {
                 // SAFETY: hwnd was registered by this worker thread.
-                let _ = unsafe { RevokeDragDrop(hwnd) };
+                let revoked = unsafe { RevokeDragDrop(hwnd) };
+                match revoked {
+                    Ok(()) => trace("revoke registered ok"),
+                    Err(error) => trace(&format!(
+                        "revoke registered hr={:#010X}",
+                        error.code().0 as u32
+                    )),
+                }
             }
             self.missing_overlay_logged = false;
             self.shared.registered.store(false, Ordering::Release);
@@ -715,6 +841,10 @@ mod imp {
         shared: Arc<DropShared>,
         ready: SyncSender<Result<(), String>>,
     ) {
+        // Truncate the diagnostic log per bridge launch on the worker thread,
+        // so the UI thread calling `start` never touches files.
+        reset_trace();
+        trace("worker started");
         // SAFETY: OLE needs STA initialization on the thread calling
         // RegisterDragDrop; OleUninitialize below balances this success.
         if let Err(error) = unsafe { OleInitialize(None) } {
