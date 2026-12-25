@@ -6,7 +6,9 @@
 //! the local mic test and the honest missing-port rows.
 
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Align, El, Key, ScrollSpec, col, el, icon, row, text, text_input};
+use openotch_ui::rune::{
+    Align, DragItem, El, Key, ScrollSpec, col, el, icon, row, text, text_input,
+};
 use openotch_ui::{components, icons_haze, tokens};
 
 use openotch_platform::clipboard::ClipboardWrite;
@@ -786,6 +788,9 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
         return el();
     };
     let name = super::shelf::display_name(path);
+    // The drag closure is `'static`, so it owns the path instead of borrowing state.
+    let drag_path = path.clone();
+    let dragging = state.shelf_dragging == Some(index);
     let size = state
         .shelf_sizes
         .get(index)
@@ -798,7 +803,11 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::CARD_GAP)
         .radius(tokens::CONTROL_RADIUS)
-        .fill(palette.hover)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
         .hover(tokens::HAZE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -808,6 +817,9 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
         .on_press_tx(move |state: &mut NotchState, tx| {
             super::shelf::open_file(state, index, tx);
         })
+        .drag_out(move |_state: &NotchState| Some(DragItem::new().file(drag_path.clone())))
+        .on_drag_start(move |s: &mut NotchState, _tx| shelf_drag_started(s, index))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| shelf_drag_ended(s, index))
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .child(icon(&icons_haze::FILES, tokens::HAZE_TILE_GLYPH).color(palette.outline_secondary))
@@ -845,6 +857,18 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
             "Remove from Shelf",
             false,
         ))
+}
+
+/// Mark the Shelf file row at `index` as the active drag source.
+fn shelf_drag_started(state: &mut NotchState, index: usize) {
+    state.shelf_dragging = Some(index);
+}
+
+/// Clear the drag source marker once its session ends.
+fn shelf_drag_ended(state: &mut NotchState, index: usize) {
+    if state.shelf_dragging == Some(index) {
+        state.shelf_dragging = None;
+    }
 }
 
 /// One compact Shelf action chip; \`reveal\` selects the Explorer reveal path.
@@ -1028,5 +1052,125 @@ fn output_status(state: &NotchState) -> String {
         )
     } else {
         String::from("Unavailable")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notch::{Visibility, view};
+    use openotch_ui::rune::{Env, PathAction, Runtime};
+    use openotch_ui::theme::Theme;
+    use std::path::{Path, PathBuf};
+
+    fn render(state: NotchState) -> Runtime<NotchState> {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    fn element(rt: &Runtime<NotchState>, key: &str) -> openotch_ui::rune::ElementInfo {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+    }
+
+    fn shelf_files_state(files: &[&str], dragging: Option<usize>) -> NotchState {
+        let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Files,
+            theme: Theme::Haze,
+            shelf_sizes: vec![1024; files.len()],
+            shelf_files: files,
+            shelf_dragging: dragging,
+            ..NotchState::default()
+        }
+    }
+
+    #[test]
+    fn shelf_file_rows_expose_drag_out_and_keep_click_to_open() {
+        let mut rt = render(shelf_files_state(
+            &["Design brief.pdf", "Budget FY27.xlsx"],
+            None,
+        ));
+        let palette = rt.state.palette();
+        for index in 0..2 {
+            let row = element(&rt, &format!("shelf-file-{index}"));
+            assert!(
+                row.drag_out,
+                "Haze shelf file row {index} is a drag-out source"
+            );
+            assert_eq!(
+                row.fill, palette.hover,
+                "an idle Haze shelf row {index} keeps its hover fill"
+            );
+        }
+        for key in ["shelf-reveal-0", "shelf-remove-0", "shelf-drop-list"] {
+            assert!(
+                !element(&rt, key).drag_out,
+                "Haze {key} stays a click or drop target, not a drag source"
+            );
+        }
+
+        let (x, y) = rt.find("shelf-file-0").expect("shelf file row");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        let requests = rt.take_path_requests();
+        assert!(
+            requests.iter().any(|request| {
+                request.path.as_path() == Path::new("Design brief.pdf")
+                    && request.action == PathAction::Open
+            }),
+            "a plain click still opens the file: {requests:?}"
+        );
+
+        // Dragging past Rune's threshold starts a drag-out instead of opening the
+        // file; the headless session is cancelled, so the source marker ends clear.
+        let (x, y) = rt.find("shelf-file-0").expect("shelf file row");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 20.0, y);
+        rt.pointer_up(x + 20.0, y);
+        rt.frame(0.0);
+        assert!(
+            rt.take_path_requests().is_empty(),
+            "a drag past the threshold does not open the file"
+        );
+        assert_eq!(
+            rt.state.shelf_dragging, None,
+            "the cancelled headless drag leaves no source marker"
+        );
+    }
+
+    #[test]
+    fn shelf_drag_marker_tracks_one_row_and_tints_only_that_row() {
+        let mut state = NotchState::default();
+        shelf_drag_started(&mut state, 7);
+        assert_eq!(state.shelf_dragging, Some(7));
+        shelf_drag_ended(&mut state, 8);
+        assert_eq!(state.shelf_dragging, Some(7), "a stale end is ignored");
+        shelf_drag_ended(&mut state, 7);
+        assert_eq!(state.shelf_dragging, None);
+
+        let rt = render(shelf_files_state(
+            &["Design brief.pdf", "Budget FY27.xlsx"],
+            Some(1),
+        ));
+        let palette = rt.state.palette();
+        assert_eq!(
+            element(&rt, "shelf-file-0").fill,
+            palette.hover,
+            "the row beside the drag keeps its hover fill"
+        );
+        assert_eq!(
+            element(&rt, "shelf-file-1").fill,
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
+            "the dragged Haze row takes the accent tint"
+        );
     }
 }

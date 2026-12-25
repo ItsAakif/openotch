@@ -403,7 +403,11 @@ pub struct BarState {
     /// open panel never slides away; the next poll after the flyout closes
     /// slides a still-shown auto-hidden bar to Peek.
     pub flyout_deferred_peek: bool,
-    /// Whether a fullscreen foreground window currently hides previews.
+    /// Whether a fullscreen foreground window currently hides this surface.
+    ///
+    /// The live set hides the overlay and dismisses open previews and
+    /// transients while this is true; the user's Peek/Shown intent in
+    /// [`Self::visibility`] is preserved so leaving fullscreen restores the bar.
     pub fullscreen: bool,
     /// The pointer's x within the iOS dock strip, in strip-local points.
     ///
@@ -1339,8 +1343,11 @@ pub fn poll(state: &mut BarState, t: f64, tx: &mut Tx) -> bool {
         if state.visibility == State::Peek && state.flyout.is_open() && state.mode != BarMode::Off {
             // A flyout owns the bar while it is open: keep it shown instead of
             // closing the panel merely because auto-hide left the resting
-            // state in Peek before the panel could promote it.
+            // state in Peek before the panel could promote it. Remember the
+            // pending peek so the poll after the flyout closes slides the bar
+            // back if the pointer never returned to the bar body.
             state.visibility = State::Shown;
+            state.flyout_deferred_peek = true;
         } else {
             // A hidden bar arms no wake and forgets the last showing, so the
             // next show asks the workers exactly once more.

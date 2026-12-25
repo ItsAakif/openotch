@@ -93,6 +93,8 @@ pub(crate) struct BarPrefs {
     pub(crate) preview_size_percent: u8,
     /// Whether middle-clicking a preview card closes its window.
     pub(crate) preview_middle_click_close: bool,
+    /// Whether a fullscreen foreground window currently hides every bar surface.
+    pub(crate) fullscreen: bool,
 }
 
 impl Default for BarPrefs {
@@ -122,6 +124,7 @@ impl Default for BarPrefs {
             preview_enabled: true,
             preview_size_percent: openotch_shell::config::DEFAULT_PREVIEW_SIZE_PERCENT,
             preview_middle_click_close: false,
+            fullscreen: false,
         }
     }
 }
@@ -528,6 +531,9 @@ pub(crate) trait BarSurface: Send + Sync {
     fn place(&self, rect: geometry::Rect);
     /// Show the overlay.
     fn show(&self);
+    /// Hide the overlay without destroying its surface, e.g. for a fullscreen
+    /// foreground window.
+    fn hide(&self) {}
     /// Close the overlay.
     fn close(&self);
     /// Reapply the whole-window acrylic backdrop on a live surface.
@@ -553,6 +559,12 @@ impl BarSurface for OverlaySurface {
 
     fn show(&self) {
         self.0.show();
+    }
+
+    fn hide(&self) {
+        // Rune's hide stops presentation and, with `release_gpu_when_hidden`,
+        // releases the surface and swapchain while keeping the handle alive.
+        self.0.hide();
     }
 
     fn close(&self) {
@@ -866,11 +878,51 @@ impl LiveBarSet {
     }
 
     /// Show one surface per desired display and start the shared workers.
+    ///
+    /// While a fullscreen foreground window is up the surfaces are created and
+    /// updated but stay hidden until fullscreen exits.
     pub(crate) fn show(&mut self, displays: &[Display], prefs: BarPrefs) {
         self.visible = true;
         self.sync(displays, prefs);
+        if prefs.fullscreen {
+            return;
+        }
         for entry in lock(&self.surfaces).iter() {
             entry.surface.show();
+        }
+    }
+
+    /// Hide every surface while a fullscreen foreground window is up, or
+    /// reveal them again once it leaves.
+    ///
+    /// Entering fullscreen hides every live surface and dismisses open
+    /// transients and previews without touching `state.visibility`, so the
+    /// user's Peek or Shown intent survives the fullscreen window. Exiting
+    /// fullscreen re-places and shows the surfaces only while the bar is
+    /// active; an off or closed bar stays closed.
+    pub(crate) fn set_fullscreen(
+        &mut self,
+        fullscreen: bool,
+        displays: &[Display],
+        prefs: BarPrefs,
+    ) {
+        self.update_all(move |state| apply_fullscreen(state, fullscreen));
+        if fullscreen {
+            for entry in lock(&self.surfaces).iter() {
+                entry.surface.hide();
+            }
+            if let Some(overlay) = &self.preview_overlay {
+                overlay.hide();
+            }
+            if let Some(tx) = &self.preview_host_tx {
+                let _ = tx.try_send(openotch_platform::preview::PreviewCommand::Hide);
+            }
+            return;
+        }
+        if self.visible && prefs.mode != BarMode::Off {
+            // `sync` re-places and updates every surface and shows them again
+            // because the bar is visible and `prefs.fullscreen` is now false.
+            self.sync(displays, prefs);
         }
     }
 
@@ -959,7 +1011,7 @@ impl LiveBarSet {
                     apply_surface(state, prefs, &state_spec, &workers);
                 }));
                 entry.surface.place(spec.placement);
-                if self.visible {
+                if self.visible && !prefs.fullscreen {
                     entry.surface.show();
                 }
                 next.push(entry);
@@ -976,7 +1028,7 @@ impl LiveBarSet {
                 entry.surface.update_state(Box::new(move |state| {
                     apply_surface(state, prefs, &state_spec, &workers);
                 }));
-                if self.visible {
+                if self.visible && !prefs.fullscreen {
                     entry.surface.show();
                 }
                 next.push(entry);
@@ -1070,6 +1122,55 @@ fn bar_poll(state: &mut bar::BarState, t: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+/// Apply the auto-hide transition to one surface without touching the overlay.
+///
+/// Enabling auto-hide dismisses an open preview, clears stale hover and
+/// deferred-peek flags, and rests the bar in `Peek`. An open flyout stays open
+/// with `flyout_deferred_peek` set so the bar returns to `Peek` once the panel
+/// closes instead of staying `Shown`.
+pub(crate) fn apply_auto_hide(state: &mut bar::BarState, enabled: bool) {
+    state.auto_hide = enabled;
+    if enabled {
+        let _ = bar::preview::apply_preview_event(
+            state,
+            bar::preview::PreviewEvent::Dismiss(bar::preview::PreviewDismiss::BarHidden),
+            0,
+        );
+        state.visibility = bar::State::Peek;
+        state.hovered = None;
+        state.pointer_x = None;
+        state.dock_bounce = None;
+        state.preview_hover = None;
+        state.preview_hover_app = None;
+        state.preview_deferred_peek = false;
+        state.flyout_deferred_peek = state.flyout.is_open();
+        state.drag = None;
+    } else if state.visibility == bar::State::Peek {
+        state.visibility = bar::State::Shown;
+    }
+}
+
+/// Apply the fullscreen policy to one surface's state.
+///
+/// Entering fullscreen dismisses previews and open transients without changing
+/// `state.visibility`, so the Peek or Shown intent survives until the
+/// foreground leaves fullscreen.
+fn apply_fullscreen(state: &mut bar::BarState, fullscreen: bool) {
+    state.fullscreen = fullscreen;
+    if !fullscreen {
+        return;
+    }
+    let _ = bar::dismiss_transient(state, bar::DismissReason::FocusLost);
+    state.preview_hover = None;
+    state.preview_hover_app = None;
+    state.preview_deferred_peek = false;
+    state.flyout_deferred_peek = false;
+    state.hovered = None;
+    state.pointer_x = None;
+    state.dock_bounce = None;
+    state.drag = None;
+}
+
 /// Build the initial state for one surface; icon upload happens on the UI
 /// thread inside the overlay's build closure.
 fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::BarState {
@@ -1087,6 +1188,7 @@ fn state_for(spec: &SurfaceSpec, workers: &BarWorkers, prefs: BarPrefs) -> bar::
         accent: accent_for(&prefs),
         material_dynamic: prefs.material_dynamic,
         auto_hide: prefs.auto_hide,
+        fullscreen: prefs.fullscreen,
         search_affordance: prefs.search_affordance,
         search_engine: prefs.search_engine,
         reduce_motion: prefs.reduce_motion,
@@ -1176,6 +1278,7 @@ fn apply_surface(
     let previous_display_height = state.display_height;
     let previous_origin_x = state.window_origin_x;
     let previous_origin_y = state.window_origin_y;
+    let auto_hide_enabled = prefs.auto_hide && !state.auto_hide;
     state.mode = prefs.mode;
     state.theme = prefs.resolved;
     state.layout = prefs.layout;
@@ -1184,6 +1287,7 @@ fn apply_surface(
     state.accent = accent_for(&prefs);
     state.material_dynamic = prefs.material_dynamic;
     state.auto_hide = prefs.auto_hide;
+    state.fullscreen = prefs.fullscreen;
     state.reduce_motion = prefs.reduce_motion;
     state.acrylic = prefs.acrylic;
     let next_preview = bar::preview::PreviewSettings {
@@ -1192,6 +1296,9 @@ fn apply_surface(
         middle_click_close: prefs.preview_middle_click_close,
     };
     let _ = bar::preview::apply_settings(state, next_preview, 0);
+    if auto_hide_enabled {
+        apply_auto_hide(state, true);
+    }
     state.display.clone_from(&spec.name);
     state.user_name = live_user_name();
     state.settings_available = crate::settings_available();
@@ -1316,12 +1423,15 @@ mod tests {
         catalog: bool,
         recent: bool,
         placement: Option<geometry::Rect>,
+        fullscreen: bool,
     }
 
     struct FakeSurface {
         record: Arc<Mutex<FakeRecord>>,
         shown: Arc<AtomicBool>,
         closed: Arc<AtomicBool>,
+        shows: Arc<AtomicUsize>,
+        hides: Arc<AtomicUsize>,
     }
 
     impl BarSurface for FakeSurface {
@@ -1350,6 +1460,7 @@ mod tests {
             record.start_search_pinned = start_search_pinned;
             record.catalog = state.catalog_tx.is_some();
             record.recent = state.recent_tx.is_some();
+            record.fullscreen = state.fullscreen;
         }
 
         fn place(&self, rect: geometry::Rect) {
@@ -1358,6 +1469,11 @@ mod tests {
 
         fn show(&self) {
             self.shown.store(true, Ordering::SeqCst);
+            self.shows.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn hide(&self) {
+            self.hides.fetch_add(1, Ordering::SeqCst);
         }
 
         fn close(&self) {
@@ -1426,6 +1542,8 @@ mod tests {
                         record: Arc::new(Mutex::new(FakeRecord::default())),
                         shown: Arc::new(AtomicBool::new(false)),
                         closed: Arc::new(AtomicBool::new(false)),
+                        shows: Arc::new(AtomicUsize::new(0)),
+                        hides: Arc::new(AtomicUsize::new(0)),
                     });
                     lock(&factory.surfaces).push(Arc::clone(&surface));
                     Some(Box::new(FakeSurfaceHandle(surface)))
@@ -1452,6 +1570,10 @@ mod tests {
 
         fn show(&self) {
             self.0.show();
+        }
+
+        fn hide(&self) {
+            self.0.hide();
         }
 
         fn close(&self) {
@@ -3973,6 +4095,425 @@ mod tests {
         assert_eq!(apps_rx.try_recv(), Ok(AppsCommand::Refresh));
         set.workers = None;
         assert!(!set.refresh_apps(), "closing the bar stops refreshes");
+    }
+
+    #[derive(Default)]
+    struct FakePreviewOverlay {
+        hides: AtomicUsize,
+    }
+
+    impl bar::preview::PreviewOverlayController for FakePreviewOverlay {
+        fn show(&self, _presentation: &bar::preview::PreviewPresentation) {}
+
+        fn relayout(&self, _presentation: &bar::preview::PreviewPresentation) {}
+
+        fn hide(&self) {
+            self.hides.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn preview_hover_target(app: &AppId) -> bar::preview::PreviewHoverTarget {
+        bar::preview::PreviewHoverTarget {
+            app: app.clone(),
+            rect: geometry::Rect::new(100.0, 400.0, 40.0, 40.0),
+        }
+    }
+
+    fn ready_preview(app: &AppId) -> bar::preview::PreviewState {
+        bar::preview::PreviewState::Shown {
+            app: app.clone(),
+            windows: bar::preview::PreviewWindows::Ready {
+                windows: Vec::new(),
+                overflow: 0,
+            },
+            pointer: bar::preview::PreviewPointer::Icon,
+            hover_target: Some(app.clone()),
+            scale_percent: 100,
+        }
+    }
+
+    #[test]
+    fn fullscreen_on_hides_every_surface_and_dismisses_transients() {
+        let app = AppId::new("calc");
+        let mut state = bar::BarState {
+            visibility: bar::State::Shown,
+            flyout: bar::FlyoutState::open(
+                bar::FlyoutKind::Start,
+                geometry::Rect::new(10.0, 10.0, 100.0, 40.0),
+            ),
+            menu: Some(bar::MenuState {
+                x: 4.0,
+                y: 8.0,
+                app: None,
+            }),
+            preview_hover: Some(preview_hover_target(&app)),
+            preview_hover_app: Some(app.clone()),
+            preview_state: ready_preview(&app),
+            preview_deferred_peek: true,
+            flyout_deferred_peek: true,
+            hovered: Some(0),
+            pointer_x: Some(12.0),
+            dock_bounce: Some((0, 0.5)),
+            ..bar::BarState::default()
+        };
+        apply_fullscreen(&mut state, true);
+        assert!(state.fullscreen);
+        assert_eq!(
+            state.visibility,
+            bar::State::Shown,
+            "fullscreen must not change the user's visibility intent"
+        );
+        assert_eq!(state.flyout.kind(), None, "the open flyout closes");
+        assert!(state.menu.is_none(), "the context menu closes");
+        assert!(
+            matches!(
+                state.preview_state,
+                bar::preview::PreviewState::Hidden { .. }
+            ),
+            "a visible preview is dismissed"
+        );
+        assert!(state.preview_hover.is_none());
+        assert!(state.preview_hover_app.is_none());
+        assert!(!state.preview_deferred_peek);
+        assert!(!state.flyout_deferred_peek);
+        assert!(state.hovered.is_none());
+        assert!(state.pointer_x.is_none());
+        assert!(state.dock_bounce.is_none());
+
+        let mut peek = bar::BarState {
+            visibility: bar::State::Peek,
+            ..bar::BarState::default()
+        };
+        apply_fullscreen(&mut peek, true);
+        assert_eq!(peek.visibility, bar::State::Peek);
+        apply_fullscreen(&mut peek, false);
+        assert!(!peek.fullscreen);
+        assert_eq!(peek.visibility, bar::State::Peek);
+
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.show(&displays, prefs());
+        let baseline: Vec<usize> = lock(&factory.surfaces)
+            .iter()
+            .map(|surface| surface.shows.load(Ordering::SeqCst))
+            .collect();
+        let (hide_tx, hide_rx) = mpsc::sync_channel(4);
+        let overlay = Arc::new(FakePreviewOverlay::default());
+        set.preview_host_tx = Some(hide_tx);
+        set.preview_overlay =
+            Some(Arc::clone(&overlay) as Arc<dyn bar::preview::PreviewOverlayController>);
+        let full = BarPrefs {
+            fullscreen: true,
+            ..prefs()
+        };
+        set.set_fullscreen(true, &displays, full);
+        let surfaces = lock(&factory.surfaces);
+        assert_eq!(surfaces.len(), 2);
+        for (index, surface) in surfaces.iter().enumerate() {
+            assert_eq!(
+                surface.hides.load(Ordering::SeqCst),
+                1,
+                "fullscreen hides every surface"
+            );
+            assert_eq!(
+                surface.shows.load(Ordering::SeqCst),
+                baseline[index],
+                "hiding never re-shows a surface"
+            );
+            assert!(
+                lock(&surface.record).fullscreen,
+                "the surface state carries fullscreen"
+            );
+        }
+        assert_eq!(overlay.hides.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            hide_rx.try_recv(),
+            Ok(openotch_platform::preview::PreviewCommand::Hide),
+            "the preview host receives Hide on fullscreen entry"
+        );
+    }
+
+    #[test]
+    fn fullscreen_keeps_surfaces_hidden_across_sync_and_new_displays_until_exit() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let first = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+        ];
+        set.show(&first, prefs());
+        let baseline: Vec<usize> = lock(&factory.surfaces)
+            .iter()
+            .map(|surface| surface.shows.load(Ordering::SeqCst))
+            .collect();
+        let full = BarPrefs {
+            fullscreen: true,
+            ..prefs()
+        };
+        set.set_fullscreen(true, &first, full);
+        let three = [
+            display("\\\\.\\DISPLAY1", true, (0, 0)),
+            display("\\\\.\\DISPLAY2", false, (1920, 0)),
+            Display {
+                size: (2560, 1440),
+                scale: 1.25,
+                ..display("\\\\.\\DISPLAY3", false, (3840, 0))
+            },
+        ];
+        set.sync(&three, full);
+        assert_eq!(set.len(), 3);
+        {
+            let surfaces = lock(&factory.surfaces);
+            assert_eq!(
+                surfaces[0].shows.load(Ordering::SeqCst),
+                baseline[0],
+                "an existing surface is not re-shown while fullscreen"
+            );
+            assert_eq!(surfaces[1].shows.load(Ordering::SeqCst), baseline[1]);
+            assert_eq!(
+                surfaces[2].shows.load(Ordering::SeqCst),
+                0,
+                "a surface created during fullscreen stays hidden"
+            );
+            assert!(
+                lock(&surfaces[2].record).fullscreen,
+                "the new surface state carries fullscreen"
+            );
+            assert!(
+                lock(&surfaces[2].record).placement.is_some(),
+                "a new surface is still placed while hidden"
+            );
+        }
+        let clear = BarPrefs {
+            fullscreen: false,
+            ..prefs()
+        };
+        set.set_fullscreen(false, &three, clear);
+        {
+            let surfaces = lock(&factory.surfaces);
+            assert_eq!(surfaces[0].shows.load(Ordering::SeqCst), baseline[0] + 1);
+            assert_eq!(surfaces[1].shows.load(Ordering::SeqCst), baseline[1] + 1);
+            assert_eq!(
+                surfaces[2].shows.load(Ordering::SeqCst),
+                1,
+                "fullscreen exit shows the surface created while hidden"
+            );
+            for surface in surfaces.iter() {
+                assert!(!lock(&surface.record).fullscreen);
+            }
+        }
+
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        set.show(&first, full);
+        assert_eq!(set.len(), 2);
+        for surface in lock(&factory.surfaces).iter() {
+            assert_eq!(
+                surface.shows.load(Ordering::SeqCst),
+                0,
+                "show() never reveals a surface while fullscreen"
+            );
+            assert!(lock(&surface.record).fullscreen);
+        }
+        set.set_fullscreen(false, &first, clear);
+        for surface in lock(&factory.surfaces).iter() {
+            assert_eq!(surface.shows.load(Ordering::SeqCst), 1);
+            assert!(!lock(&surface.record).fullscreen);
+        }
+    }
+
+    #[test]
+    fn fullscreen_exit_does_not_show_an_off_or_closed_bar() {
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        let displays = [display("\\\\.\\DISPLAY1", true, (0, 0))];
+        let full = BarPrefs {
+            fullscreen: true,
+            ..prefs()
+        };
+        let clear = BarPrefs {
+            fullscreen: false,
+            ..prefs()
+        };
+        set.set_fullscreen(true, &displays, full);
+        set.set_fullscreen(false, &displays, clear);
+        assert!(
+            lock(&set.surfaces).is_empty(),
+            "an off bar creates no surfaces on fullscreen exit"
+        );
+
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        set.show(&displays, prefs());
+        set.close();
+        set.set_fullscreen(true, &displays, full);
+        set.set_fullscreen(false, &displays, clear);
+        assert_eq!(
+            set.len(),
+            0,
+            "a closed bar is not recreated by fullscreen exit"
+        );
+
+        let factory = FakeFactory::new();
+        let mut set = factory.make();
+        set.show(&displays, prefs());
+        let before = lock(&factory.surfaces)[0].shows.load(Ordering::SeqCst);
+        let off_hidden = BarPrefs {
+            mode: BarMode::Off,
+            fullscreen: true,
+            ..prefs()
+        };
+        let off = BarPrefs {
+            mode: BarMode::Off,
+            ..prefs()
+        };
+        set.set_fullscreen(true, &displays, off_hidden);
+        assert_eq!(lock(&factory.surfaces)[0].hides.load(Ordering::SeqCst), 1);
+        set.set_fullscreen(false, &displays, off);
+        assert_eq!(
+            lock(&factory.surfaces)[0].shows.load(Ordering::SeqCst),
+            before,
+            "a disabled bar never re-shows on fullscreen exit"
+        );
+    }
+
+    #[test]
+    fn state_for_and_apply_surface_carry_fullscreen() {
+        let workers = workers_with_focus(None);
+        let spec = focus_spec("primary");
+        let full = BarPrefs {
+            fullscreen: true,
+            ..prefs()
+        };
+        let mut state = state_for(&spec, &workers, full);
+        assert!(
+            state.fullscreen,
+            "a surface created during fullscreen knows it is hidden"
+        );
+        let clear = BarPrefs {
+            fullscreen: false,
+            ..prefs()
+        };
+        apply_surface(&mut state, clear, &spec, &workers);
+        assert!(!state.fullscreen);
+        apply_surface(&mut state, full, &spec, &workers);
+        assert!(state.fullscreen);
+    }
+
+    #[test]
+    fn auto_hide_toggle_clears_stale_flags_and_peeks_after_an_open_flyout_closes() {
+        let app = AppId::new("calc");
+        let mut state = bar::BarState {
+            visibility: bar::State::Shown,
+            preview_state: ready_preview(&app),
+            preview_hover: Some(preview_hover_target(&app)),
+            preview_hover_app: Some(app.clone()),
+            preview_deferred_peek: true,
+            flyout_deferred_peek: true,
+            hovered: Some(1),
+            pointer_x: Some(20.0),
+            dock_bounce: Some((1, 0.25)),
+            ..bar::BarState::default()
+        };
+        apply_auto_hide(&mut state, true);
+        assert!(state.auto_hide);
+        assert_eq!(state.visibility, bar::State::Peek);
+        assert!(matches!(
+            state.preview_state,
+            bar::preview::PreviewState::Hidden { .. }
+        ));
+        assert!(state.preview_hover.is_none());
+        assert!(state.preview_hover_app.is_none());
+        assert!(!state.preview_deferred_peek);
+        assert!(!state.flyout_deferred_peek);
+        assert!(state.hovered.is_none());
+        assert!(state.pointer_x.is_none());
+        assert!(state.dock_bounce.is_none());
+        let mut tx = openotch_ui::rune::Tx::default();
+        let _ = bar::poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            state.visibility,
+            bar::State::Peek,
+            "no stale preview or deferred flag keeps the bar shown"
+        );
+
+        let anchor = geometry::Rect::new(10.0, 10.0, 100.0, 40.0);
+        let mut state = bar::BarState {
+            visibility: bar::State::Shown,
+            flyout: bar::FlyoutState::open(bar::FlyoutKind::Start, anchor),
+            preview_state: ready_preview(&app),
+            preview_hover: Some(preview_hover_target(&app)),
+            preview_hover_app: Some(app.clone()),
+            preview_deferred_peek: true,
+            ..bar::BarState::default()
+        };
+        apply_auto_hide(&mut state, true);
+        assert_eq!(state.visibility, bar::State::Peek);
+        assert!(state.flyout.is_open());
+        assert!(state.flyout_deferred_peek);
+        assert!(!state.preview_deferred_peek);
+        assert!(state.preview_hover.is_none());
+        assert!(state.preview_hover_app.is_none());
+        let _ = bar::poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            state.visibility,
+            bar::State::Shown,
+            "an open flyout keeps the bar on screen"
+        );
+        assert!(state.flyout_deferred_peek);
+        state.flyout.close();
+        let _ = bar::poll(&mut state, 0.0, &mut tx);
+        assert_eq!(
+            state.visibility,
+            bar::State::Peek,
+            "closing the flyout returns the bar to Peek"
+        );
+        assert!(!state.flyout_deferred_peek);
+    }
+
+    #[test]
+    fn apply_surface_auto_hide_transition_clears_preview_and_flyout_state() {
+        let workers = workers_with_focus(None);
+        let spec = focus_spec("primary");
+        let manual = BarPrefs {
+            auto_hide: false,
+            ..prefs()
+        };
+        let app = AppId::new("calc");
+        let anchor = geometry::Rect::new(10.0, 10.0, 100.0, 40.0);
+        let mut state = state_for(&spec, &workers, manual);
+        state.visibility = bar::State::Shown;
+        state.flyout = bar::FlyoutState::open(bar::FlyoutKind::Start, anchor);
+        state.preview_state = ready_preview(&app);
+        state.preview_hover = Some(preview_hover_target(&app));
+        state.preview_hover_app = Some(app.clone());
+        state.preview_deferred_peek = true;
+        apply_surface(&mut state, prefs(), &spec, &workers);
+        assert!(state.auto_hide);
+        assert_eq!(state.visibility, bar::State::Peek);
+        assert!(state.flyout.is_open());
+        assert!(state.flyout_deferred_peek);
+        assert!(!state.preview_deferred_peek);
+        assert!(state.preview_hover.is_none());
+        assert!(state.preview_hover_app.is_none());
+        assert!(matches!(
+            state.preview_state,
+            bar::preview::PreviewState::Hidden { .. }
+        ));
+
+        let mut closed = state_for(&spec, &workers, manual);
+        closed.visibility = bar::State::Shown;
+        closed.flyout_deferred_peek = true;
+        apply_surface(&mut closed, prefs(), &spec, &workers);
+        assert_eq!(closed.visibility, bar::State::Peek);
+        assert!(
+            !closed.flyout_deferred_peek,
+            "a stale deferred peek is cleared when no flyout is open"
+        );
     }
 
     #[test]

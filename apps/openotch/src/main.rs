@@ -399,6 +399,7 @@ impl LiveTaskbarWriter {
             preview_enabled: settings.preview_enabled,
             preview_size_percent: settings.preview_size_percent,
             preview_middle_click_close: settings.preview_middle_click_close,
+            fullscreen: false,
         }));
         let preview_writer = settings_writer.clone();
         let start_writer = settings_writer.clone();
@@ -886,24 +887,8 @@ impl TaskbarWriter for LiveTaskbarWriter {
 
     fn set_auto_hide(&self, enabled: bool) {
         self.prefs().auto_hide = enabled;
-        self.bars().update_all(move |state| {
-            state.auto_hide = enabled;
-            if enabled {
-                // The next idle state is the hidden one; the slide is animated
-                // by the view, so enabling never leaves a static bar visible.
-                let _ = bar::preview::apply_preview_event(
-                    state,
-                    bar::preview::PreviewEvent::Dismiss(bar::preview::PreviewDismiss::BarHidden),
-                    0,
-                );
-                state.visibility = bar::State::Peek;
-                state.hovered = None;
-                state.pointer_x = None;
-                state.dock_bounce = None;
-            } else if state.visibility == bar::State::Peek {
-                state.visibility = bar::State::Shown;
-            }
-        });
+        self.bars()
+            .update_all(move |state| bar_set::apply_auto_hide(state, enabled));
         // On reserves nothing and releases any strip; Off keeps the bar
         // visible and reserves its visible height.
         self.apply_reservation();
@@ -974,9 +959,13 @@ impl TaskbarWriter for LiveTaskbarWriter {
     }
 
     fn set_fullscreen(&self, fullscreen: bool) {
-        self.bars().update_all(move |state| {
-            state.fullscreen = fullscreen;
-        });
+        let prefs = {
+            let mut prefs = self.prefs();
+            prefs.fullscreen = fullscreen;
+            *prefs
+        };
+        let displays = self.displays();
+        self.bars().set_fullscreen(fullscreen, &displays, prefs);
     }
 
     fn set_layout(&self, layout: TaskbarLayout) {
@@ -2343,21 +2332,24 @@ fn live_window(
         opener.show();
     }
 
-    if startup_mode != openotch_shell::config::BarMode::Off
-        && let Err(reason) = taskbar.set_mode(startup_mode)
-    {
-        eprintln!("openotch: {reason}");
-    }
-
-    // Live-only shell integration: the tray icon, its Settings item and the
-    // global show/hide shortcut. Headless runs never reach `live_window`.
+    // Live-only shell integration: the tray icon, its Settings item, the
+    // global show/hide shortcut and the fullscreen watcher. Install it before
+    // the startup bar surfaces are created so the watcher's initial fullscreen
+    // reading can keep them hidden instead of flashing over a fullscreen app.
+    // Headless runs never reach `live_window`.
     shell_integration::install(
         overlay.clone(),
         app.handle(),
         Some(Arc::clone(&opener)),
         clipboard_count,
-        Some(taskbar as Arc<dyn TaskbarWriter>),
+        Some(Arc::clone(&taskbar) as Arc<dyn TaskbarWriter>),
     );
+
+    if startup_mode != openotch_shell::config::BarMode::Off
+        && let Err(reason) = taskbar.set_mode(startup_mode)
+    {
+        eprintln!("openotch: {reason}");
+    }
 
     // Rune keeps the event loop alive through a host window even when the app
     // is windowless. Keep it 1x1, hidden, non-activating and out of the taskbar.

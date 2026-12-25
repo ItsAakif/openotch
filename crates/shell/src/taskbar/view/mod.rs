@@ -94,11 +94,7 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         body_height,
         state.edge_inset,
     );
-    let leave_delay = if state.theme == Theme::Ios {
-        Duration::from_millis(tokens::BAR_IOS_AUTO_HIDE_MS)
-    } else {
-        Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
-    };
+    let leave_delay = auto_hide_leave_delay(state.theme);
     let mut body = body
         .offset(0.0, slide)
         .offset_motion(motion::SMOOTH)
@@ -456,6 +452,17 @@ pub fn islands_resting_height(theme: Theme) -> f32 {
 #[must_use]
 pub fn islands_resting_height_for(theme: Theme, dock_size: DockSize) -> f32 {
     super::dock_scale::islands_rest_height(theme, dock_size)
+}
+
+/// How long the pointer must stay away from the bar body before auto-hide
+/// slides it to `Peek`. The iOS dock keeps its longer measured grace; every
+/// other theme uses the shared leave delay.
+pub(super) fn auto_hide_leave_delay(theme: Theme) -> Duration {
+    if theme == Theme::Ios {
+        Duration::from_millis(tokens::BAR_IOS_AUTO_HIDE_MS)
+    } else {
+        Duration::from_millis(tokens::BAR_AUTO_HIDE_MS)
+    }
 }
 
 /// The distance the body has slid below the bottom edge.

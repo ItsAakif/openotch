@@ -12,6 +12,8 @@
 //! enumerates, reads a sensor or blocks. No panel opens a timer, so an idle
 //! dock still presents zero frames.
 
+use std::time::Duration;
+
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_platform::radios::RadioCommand;
@@ -51,14 +53,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .w_full()
         .h_full()
         .key("island-root")
-        .on_key_preview(super::input::key_preview)
-        .on_hover_change(|s: &mut BarState, inside, tx| {
-            if hover_preview::bar_hover_change(s, inside, hover_preview::now_ms(tx.clock()))
-                && !s.reduce_motion
-            {
-                tx.animated();
-            }
-        });
+        .on_key_preview(super::input::key_preview);
     let display = display_rect(state);
     let slid = state.auto_hide && state.visibility == Visibility::Peek;
     if slid {
@@ -77,6 +72,15 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
     } else {
         display.right()
     };
+    let band_top = frame.left.y.min(frame.middle.y).min(frame.right.y);
+    // The dock content sits in an origin container inside the hover band so
+    // its absolute display-local coordinates stay unchanged while the band's
+    // own bounds cover only the visible dock strip: plate top through the
+    // bottom margin. The band paints nothing and takes no press or hit.
+    let mut dock = el()
+        .absolute(-frame.left.x, -band_top)
+        .w(display.width)
+        .h(display.height);
     let bridge = el()
         .absolute(frame.left.x, frame.middle.y)
         .w((right_edge - frame.left.x).max(0.0))
@@ -84,7 +88,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         .key("island-hover-band")
         .fill(tokens::HIT_TARGET_FILL)
         .hit();
-    root = root.child(bridge).child(side_island(
+    dock = dock.child(bridge).child(side_island(
         state,
         bar,
         &island,
@@ -94,7 +98,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         Kind::Left,
     ));
     if middle_painted {
-        root = root.child(middle_island(
+        dock = dock.child(middle_island(
             state,
             bar,
             &island,
@@ -105,7 +109,7 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         ));
     }
     if frame.right.width > 0.0 {
-        root = root.child(side_island(
+        dock = dock.child(side_island(
             state,
             bar,
             &island,
@@ -115,6 +119,23 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             Kind::Right,
         ));
     }
+    let band = el()
+        .absolute(frame.left.x, band_top)
+        .w((right_edge - frame.left.x).max(0.0))
+        .h((display.bottom() - band_top).max(0.0))
+        .on_hover_change(|s: &mut BarState, inside, tx| {
+            if hover_preview::bar_hover_change(s, inside, hover_preview::now_ms(tx.clock()))
+                && !s.reduce_motion
+            {
+                tx.animated();
+            }
+        })
+        .hover_delays(
+            Duration::ZERO,
+            super::view::auto_hide_leave_delay(state.theme),
+        )
+        .child(dock);
+    root = root.child(band);
     if middle_painted {
         if let Some(label) = magnify_label(state, bar, &strip, frame.middle) {
             root = root.child(label);

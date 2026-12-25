@@ -389,6 +389,47 @@ fn preview_hover_defers_auto_hide_peek_until_the_preview_closes() {
 }
 
 #[test]
+fn preview_close_timer_peeks_an_auto_hidden_bar_after_the_300ms_grace() {
+    let a = app("fixture-app");
+    let rect = Rect::new(100.0, 300.0, 40.0, 40.0);
+    let mut state = BarState {
+        visibility: super::State::Shown,
+        auto_hide: true,
+        preview_state: ready_state(&a, vec![PreviewWindow::fixture(a.clone(), 1, "Doc")], 0),
+        ..BarState::default()
+    };
+    assert!(hover_app(&mut state, &a, rect, true, 0));
+    assert!(bar_hover_change(&mut state, false, 1000));
+    assert_eq!(state.visibility, super::State::Shown);
+    assert!(state.preview_deferred_peek);
+    assert!(matches!(
+        state.preview_state,
+        PreviewState::PendingClose { .. }
+    ));
+    let timer = state
+        .preview_state
+        .active_timer()
+        .cloned()
+        .expect("close grace timer");
+    assert_eq!(timer.deadline_ms(), 1300, "the close grace is 300 ms");
+    let mut rune_tx = Tx::default();
+    assert!(!poll_preview(&mut state, 1.299, &mut rune_tx));
+    assert_eq!(
+        state.visibility,
+        super::State::Shown,
+        "the bar waits for the preview close grace"
+    );
+    assert!(poll_preview(&mut state, 1.3, &mut rune_tx));
+    assert!(matches!(state.preview_state, PreviewState::Hidden { .. }));
+    assert_eq!(
+        state.visibility,
+        super::State::Peek,
+        "once the preview is not covering the bar, auto-hide peeks"
+    );
+    assert!(!state.preview_deferred_peek);
+}
+
+#[test]
 fn host_pointer_recheck_keeps_preview_while_the_bar_icon_stays_hovered() {
     let a = app("fixture-app");
     let b = app("fixture-other");

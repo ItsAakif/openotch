@@ -471,6 +471,8 @@ pub struct NotchState {
     pub shelf_sizes: Vec<u64>,
     /// Whether a file drag is hovering a Shelf drop target.
     pub shelf_hover: bool,
+    /// The index of the Shelf file row currently being dragged out.
+    pub shelf_dragging: Option<usize>,
     /// Whether a Shelf user edit awaits persistence.
     pub shelf_dirty: bool,
     /// The stable id of the clipboard row currently being dragged out.
@@ -581,6 +583,7 @@ impl Default for NotchState {
             shelf_files: Vec::new(),
             shelf_sizes: Vec::new(),
             shelf_hover: false,
+            shelf_dragging: None,
             shelf_dirty: false,
             clipboard_dragging: None,
             calls: crate::panel::calls::CallsState::default(),
@@ -1040,6 +1043,11 @@ impl NotchState {
         if index < self.shelf_sizes.len() {
             self.shelf_sizes.remove(index);
         }
+        match self.shelf_dragging {
+            Some(dragging) if dragging == index => self.shelf_dragging = None,
+            Some(dragging) if dragging > index => self.shelf_dragging = Some(dragging - 1),
+            _ => {}
+        }
         self.shelf_dirty = true;
         true
     }
@@ -1051,6 +1059,7 @@ impl NotchState {
         }
         self.shelf_files.clear();
         self.shelf_sizes.clear();
+        self.shelf_dragging = None;
         self.shelf_dirty = true;
         true
     }
@@ -7436,6 +7445,89 @@ mod tests {
             assert!(has_text(&rt, "Drop files here") || has_text(&rt, "DROP FILES HERE"));
             let _ = std::fs::remove_file(file);
         }
+    }
+
+    #[test]
+    fn shelf_file_rows_expose_drag_out_and_keep_click_to_open() {
+        let first = temp_shelf_file("shelf-drag-one.txt", b"shelf drag payload");
+        let second = temp_shelf_file("shelf-drag-two.txt", b"second shelf payload");
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Files,
+            ..Default::default()
+        };
+        let _ = state.set_shelf_files(vec![first.clone(), second.clone()]);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        for index in 0..2 {
+            let row = element(&rt, &format!("shelf-file-{index}")).expect("shelf file row");
+            assert!(row.drag_out, "shelf file row {index} is a drag-out source");
+        }
+        assert!(
+            !element(&rt, "shelf-reveal-0")
+                .expect("reveal button")
+                .drag_out,
+            "Reveal stays a click target, not a drag source"
+        );
+        assert!(
+            !element(&rt, "shelf-remove-0")
+                .expect("remove button")
+                .drag_out,
+            "Remove stays a click target, not a drag source"
+        );
+        let list = element(&rt, "shelf-drop-list").expect("shelf drop list");
+        assert!(!list.drag_out, "the file list stays a drop target");
+
+        press(&mut rt, "shelf-file-0");
+        let requests = rt.take_path_requests();
+        assert!(
+            requests.iter().any(|request| request.path == first
+                && request.action == openotch_ui::rune::PathAction::Open),
+            "a plain click still opens the file: {requests:?}"
+        );
+
+        // Dragging past Rune's threshold starts a drag-out instead of opening the
+        // file; the headless session is cancelled, so the source marker ends clear.
+        let (x, y) = rt.find("shelf-file-0").expect("shelf file row");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 20.0, y);
+        rt.pointer_up(x + 20.0, y);
+        rt.frame(0.0);
+        assert!(
+            rt.take_path_requests().is_empty(),
+            "a drag past the threshold does not open the file"
+        );
+        assert_eq!(
+            rt.state.shelf_dragging, None,
+            "the cancelled headless drag leaves no source marker"
+        );
+
+        // The dragged source row is tinted while its drag is active, while a
+        // fresh, unhovered render isolates the row's state fill.
+        let mut dragged = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Files,
+            ..Default::default()
+        };
+        let _ = dragged.set_shelf_files(vec![first.clone(), second.clone()]);
+        dragged.shelf_dragging = Some(0);
+        let mut rt = Runtime::new(dragged, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let palette = rt.state.palette();
+        assert_eq!(
+            element(&rt, "shelf-file-0").expect("row 0").fill,
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        );
+        assert_eq!(
+            element(&rt, "shelf-file-1").expect("row 1").fill,
+            palette.hover
+        );
+        let _ = std::fs::remove_file(first);
+        let _ = std::fs::remove_file(second);
     }
 
     #[test]

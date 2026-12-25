@@ -1119,6 +1119,165 @@ fn the_auto_hidden_edge_trigger_stays_on_the_bottom_at_150_percent() {
     );
 }
 
+fn island_leave_delay_ms(theme: Theme) -> u64 {
+    if theme == Theme::Ios {
+        tokens::BAR_IOS_AUTO_HIDE_MS
+    } else {
+        tokens::BAR_AUTO_HIDE_MS
+    }
+}
+
+#[test]
+fn auto_hide_band_peeks_after_the_leave_delay_when_the_pointer_leaves_the_dock() {
+    for theme in [Theme::Ios, Theme::Material] {
+        let mut state = themed_islands(theme);
+        state.auto_hide = true;
+        let mut rt = runtime(state);
+        let middle = element(&rt, "island-middle").rect;
+        let (ix, iy) = (middle[0] + middle[2] / 2.0, middle[1] + middle[3] / 2.0);
+        rt.pointer_move(ix, iy);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: hovering the dock keeps it shown"
+        );
+        let delay = island_leave_delay_ms(theme);
+        // The empty overlay area above the dock band is inside the window but
+        // outside the band: the bar must still show before the delay, then
+        // peek after it.
+        rt.pointer_move(TEST_WIDTH / 2.0, middle[1] - 80.0);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: empty band area stays shown before the leave delay"
+        );
+        rt.frame((delay as f64 - 60.0) / 1000.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: still shown inside the leave delay"
+        );
+        rt.frame(0.1);
+        assert_eq!(
+            rt.state.visibility,
+            State::Peek,
+            "{theme:?}: leaving into the empty area above the dock peeks after {delay} ms"
+        );
+
+        // The bottom edge trigger reveals it again; resting in the bottom
+        // margin stays inside the band instead of bouncing back to Peek.
+        let edge = element(&rt, "island-edge").rect;
+        let (ex, ey) = (edge[0] + edge[2] / 2.0, edge[1] + edge[3] / 2.0);
+        rt.pointer_move(ex, ey);
+        rt.frame(0.0);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: the bottom edge trigger reveals the dock"
+        );
+        rt.frame(0.2);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: the bottom margin is inside the hover band"
+        );
+
+        // Leaving the window entirely behaves the same as the empty interior.
+        rt.pointer_move(ix, iy);
+        rt.frame(0.0);
+        assert_eq!(rt.state.visibility, State::Shown);
+        rt.pointer_move(-40.0, -40.0);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: leaving the window waits out the delay"
+        );
+        rt.frame(delay as f64 / 1000.0 + 0.01);
+        assert_eq!(
+            rt.state.visibility,
+            State::Peek,
+            "{theme:?}: leaving the window peeks after the delay"
+        );
+    }
+}
+
+#[test]
+fn peek_stays_peek_over_the_empty_band_and_reveals_only_from_the_bottom_edge() {
+    for theme in [Theme::Ios, Theme::Material] {
+        let mut state = themed_islands(theme);
+        state.auto_hide = true;
+        state.visibility = State::Peek;
+        let frame = super::islands::frame(&state);
+        let mut rt = runtime(state);
+        assert!(rt.find("island-edge").is_some());
+        assert!(
+            rt.find("island-middle").is_none(),
+            "{theme:?}: Peek mounts only the bottom edge trigger"
+        );
+        rt.pointer_move(frame.middle.center_x(), frame.middle.y - 20.0);
+        rt.frame(0.0);
+        rt.frame(0.6);
+        assert_eq!(
+            rt.state.visibility,
+            State::Peek,
+            "{theme:?}: the empty band area never reveals a peeked dock"
+        );
+        let edge = element(&rt, "island-edge").rect;
+        rt.pointer_move(edge[0] + edge[2] / 2.0, edge[1] + edge[3] / 2.0);
+        rt.frame(0.0);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: the bottom edge trigger reveals the dock"
+        );
+        assert!(
+            rt.find("island-middle").is_some(),
+            "{theme:?}: the revealed dock mounts the islands again"
+        );
+    }
+}
+
+#[test]
+fn pressing_an_app_tile_then_leaving_still_peeks_after_the_leave_delay() {
+    for theme in [Theme::Ios, Theme::Material] {
+        let mut state = themed_islands(theme);
+        state.auto_hide = true;
+        let mut rt = runtime(state);
+        let tile = element(&rt, "island-app-0").rect;
+        let (tx, ty) = (tile[0] + tile[2] / 2.0, tile[1] + tile[3] / 2.0);
+        rt.pointer_move(tx, ty);
+        rt.frame(0.0);
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: pressing an app tile keeps the dock shown"
+        );
+        let frame = super::islands::frame(&rt.state);
+        rt.pointer_move(frame.middle.center_x(), frame.middle.y - 40.0);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.visibility,
+            State::Shown,
+            "{theme:?}: still shown before the leave delay"
+        );
+        let delay = island_leave_delay_ms(theme);
+        rt.frame(delay as f64 / 1000.0 + 0.01);
+        assert_eq!(
+            rt.state.visibility,
+            State::Peek,
+            "{theme:?}: a press does not cancel the leave delay; the dock peeks after {delay} ms"
+        );
+    }
+}
+
 #[test]
 fn every_island_scene_is_named_and_reusable() {
     let spec = super::island_app_spec();

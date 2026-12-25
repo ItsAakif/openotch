@@ -3,16 +3,18 @@
 //!
 //! Dropping files reads each existing file's name and size once, keeps at most
 //! [`MAX_SHELF_FILES`] paths and never moves or copies the file itself. Rows
-//! open through Rune's `open_path`, reveal in Explorer through `reveal_path`
-//! and can be removed one by one. The `Send to phone` pill stays visibly
-//! disabled with its honest reason because this build has no phone handoff.
-//! The clipboard history shares the same bounded scroll region so the separate
-//! Clipboard rail tab is gone; both sections stay reachable in one page.
+//! open through Rune's `open_path`, reveal in Explorer through `reveal_path`,
+//! drag out through Rune's `drag_out` (files carried as `CF_HDROP` for
+//! Explorer and other apps) and can be removed one by one. The `Send to phone`
+//! pill stays visibly disabled with its honest reason because this build has
+//! no phone handoff. The clipboard history shares the same bounded scroll
+//! region so the separate Clipboard rail tab is gone; both sections stay
+//! reachable in one page.
 
 use std::path::{Path, PathBuf};
 
 use openotch_ui::rune::tok::{motion, type_};
-use openotch_ui::rune::{El, col, el, icon, row, text};
+use openotch_ui::rune::{DragItem, El, col, el, icon, row, text};
 use openotch_ui::{components, icons_ios, icons_material, tokens};
 
 use crate::notch::{NotchState, ShelfSection};
@@ -433,6 +435,9 @@ fn file_row(state: &NotchState, index: usize) -> El {
         return el();
     };
     let name = display_name(path);
+    // The drag closure is `'static`, so it owns the path instead of borrowing state.
+    let drag_path = path.clone();
+    let dragging = state.shelf_dragging == Some(index);
     let size = state
         .shelf_sizes
         .get(index)
@@ -450,7 +455,11 @@ fn file_row(state: &NotchState, index: usize) -> El {
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::CARD_GAP)
         .radius(radius)
-        .fill(palette.hover)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -462,6 +471,9 @@ fn file_row(state: &NotchState, index: usize) -> El {
         .on_press_tx(move |state: &mut NotchState, tx| {
             open_file(state, index, tx);
         })
+        .drag_out(move |_state: &NotchState| Some(DragItem::new().file(drag_path.clone())))
+        .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, index))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, index))
         .child(components::small_icon_chip(
             themed_glyph(state, &icons_material::FILE, &icons_ios::FILE_ICON),
             tokens::ACCENT_BLUE,
@@ -504,6 +516,18 @@ fn file_row(state: &NotchState, index: usize) -> El {
                 let _ = state.remove_shelf_file(index);
             },
         ))
+}
+
+/// Mark the Shelf file row at `index` as the active drag source.
+fn drag_started(state: &mut NotchState, index: usize) {
+    state.shelf_dragging = Some(index);
+}
+
+/// Clear the drag source marker once its session ends.
+fn drag_ended(state: &mut NotchState, index: usize) {
+    if state.shelf_dragging == Some(index) {
+        state.shelf_dragging = None;
+    }
 }
 
 /// Open the saved file at `index` in its default application.
@@ -605,5 +629,57 @@ mod tests {
         let missing = std::env::temp_dir().join("openotch-shelf-missing-file.tmp");
         assert!(inspect_file(&missing).is_none());
         assert!(inspect_file(&std::env::temp_dir()).is_none());
+    }
+
+    #[test]
+    fn drag_start_and_end_track_the_source_row_once() {
+        let mut state = NotchState::default();
+        assert_eq!(state.shelf_dragging, None);
+        drag_started(&mut state, 7);
+        assert_eq!(state.shelf_dragging, Some(7));
+        drag_ended(&mut state, 8);
+        assert_eq!(state.shelf_dragging, Some(7), "a stale end is ignored");
+        drag_ended(&mut state, 7);
+        assert_eq!(state.shelf_dragging, None);
+    }
+
+    #[test]
+    fn removing_or_clearing_shelf_files_keeps_the_drag_index_valid() {
+        let mut state = NotchState {
+            shelf_files: vec![
+                PathBuf::from("first.txt"),
+                PathBuf::from("second.txt"),
+                PathBuf::from("third.txt"),
+            ],
+            shelf_sizes: vec![1, 2, 3],
+            shelf_dragging: Some(2),
+            ..Default::default()
+        };
+        assert!(state.remove_shelf_file(0));
+        assert_eq!(
+            state.shelf_dragging,
+            Some(1),
+            "a later dragged row shifts down"
+        );
+        assert!(state.remove_shelf_file(1));
+        assert_eq!(
+            state.shelf_dragging, None,
+            "removing the dragged row clears it"
+        );
+
+        state.shelf_files = vec![PathBuf::from("first.txt"), PathBuf::from("second.txt")];
+        state.shelf_sizes = vec![1, 2];
+        state.shelf_dragging = Some(0);
+        assert!(state.remove_shelf_file(1));
+        assert_eq!(
+            state.shelf_dragging,
+            Some(0),
+            "removing a later row keeps the source"
+        );
+        assert!(state.clear_shelf_files());
+        assert_eq!(
+            state.shelf_dragging, None,
+            "clearing the shelf clears the source"
+        );
     }
 }
