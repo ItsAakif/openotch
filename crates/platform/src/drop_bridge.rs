@@ -3,7 +3,7 @@
 //! Rune installs its OLE drop target only on standard window hosts, so a live
 //! Openotch overlay never receives Explorer file drops through the runtime.
 //! This module registers a minimal COM IDropTarget on the own-process overlay
-//! while Shelf Files is accepting and forwards hover and drop events to the UI
+//! for the overlay's lifetime and forwards hover and drop events to the UI
 //! poll over a bounded channel. Undecorated Rune/winit overlays keep
 //! WS_CAPTION, so the overlay is matched by exact title plus tool-window,
 //! topmost and layered-or-no-redirection markers.
@@ -22,7 +22,8 @@
 //! creation. Our RegisterDragDrop would fail with DRAGDROP_E_ALREADYREGISTERED,
 //! so the bridge revokes any pre-existing target on the owning UI thread before
 //! registering ours. A best-effort diagnostic trace is appended to
-//! %LOCALAPPDATA%\Openotch\drop.log on state transitions only, never per frame.
+//! %LOCALAPPDATA%\Openotch\drop.log on state transitions and applied drops
+//! only, never per frame.
 
 #![allow(unsafe_code)]
 
@@ -223,8 +224,8 @@ impl ShelfDropBridge {
     ///
     /// Must be called on the thread that owns the overlay window. When
     /// acceptance changes, the OLE target is registered or revoked
-    /// synchronously before this returns, so an accepting Shelf Files zone is
-    /// registered in the same poll that opened it.
+    /// synchronously before this returns, so the whole-notch drop field is
+    /// registered in the same poll that first enables it.
     pub fn set_accepting(&self, accepting: bool) {
         let accepting = accepting && !self.shared.shutting_down.load(Ordering::Acquire);
         if self.shared.set_accepting(accepting) {
@@ -384,6 +385,18 @@ fn trace(line: &str) {
     imp::trace(line);
 }
 
+/// Append one short, content-free diagnostic note to the drop log; best effort.
+///
+/// The note must be a single line without file paths or names. It goes to
+/// `%LOCALAPPDATA%\Openotch\drop.log` on Windows; I/O errors and non-Windows
+/// targets are ignored so diagnostics can never affect dropping.
+pub fn trace_note(note: &str) {
+    #[cfg(target_os = "windows")]
+    imp::trace(note);
+    #[cfg(not(target_os = "windows"))]
+    let _ = note;
+}
+
 // Win32 extended window styles used by the pure overlay matcher.
 const EX_STYLE_TOOLWINDOW: u32 = 0x0000_0080;
 const EX_STYLE_TOPMOST: u32 = 0x0000_0008;
@@ -432,9 +445,9 @@ fn drop_allowed(accepting: bool, has_files: bool) -> bool {
 ///
 /// Must be called on the overlay UI thread. Construction allocates the bounded
 /// event channel and truncates the diagnostic trace; no thread or OLE call
-/// happens until Shelf > Files becomes accepting. on_event is called after an
-/// event is queued; it only wakes the UI. Returns the bridge handle and the
-/// bounded event receiver drained by the UI poll.
+/// happens until the first poll marks the bridge accepting. on_event is called
+/// after an event is queued; it only wakes the UI. Returns the bridge handle
+/// and the bounded event receiver drained by the UI poll.
 ///
 /// # Errors
 ///
