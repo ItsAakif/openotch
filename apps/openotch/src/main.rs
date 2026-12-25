@@ -1332,32 +1332,41 @@ fn live_settings_visibility(state: &mut SettingsWindowState, visible: bool, tx: 
     after_settings_visibility_change(visible);
 }
 
-/// The live shelf OLE drop bridge; started eagerly at live launch with
-/// `accepting=false` so opening Shelf > Files never pays spawn or OLE setup.
+/// The live shelf OLE drop bridge; created eagerly at live launch with
+/// `accepting=false` and no thread or OLE call, so opening Shelf > Files only
+/// registers the overlay's OLE target on the UI thread.
 static SHELF_DROP_BRIDGE: OnceLock<Arc<ShelfDropBridge>> = OnceLock::new();
 /// Bounded drop events drained on the notch overlay's UI poll.
 static SHELF_DROP_RX: OnceLock<Mutex<Option<Receiver<ShelfDropEvent>>>> = OnceLock::new();
-/// Waker installed by `live_window` for the drop worker started at launch.
+/// Waker installed by `live_window` for the drop bridge created at launch.
 static SHELF_DROP_WAKER: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
-/// Set when a start attempt failed so an unavailable OLE worker is not retried
+/// Set when a start attempt failed so an unavailable bridge is not retried
 /// on every poll.
 static SHELF_DROP_START_FAILED: AtomicBool = AtomicBool::new(false);
+/// The overlay UI thread that owns the OLE drop target; recorded at live launch.
+static SHELF_DROP_UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
+/// Set when shutdown is requested off the UI thread; the next UI poll revokes
+/// the OLE registration on its owning thread.
+static SHELF_DROP_SHUTDOWN_PENDING: AtomicBool = AtomicBool::new(false);
 
-/// Install the live drop-bridge waker and start the OLE worker eagerly.
+/// Install the live drop-bridge waker and create the bridge eagerly.
 ///
-/// The worker, its COM apartment and the overlay's OLE drop target come up at
-/// live launch, before the overlay accepts anything, so opening Shelf > Files
-/// never pays spawn or OLE-init latency. The bridge starts non-accepting;
-/// `sync_shelf_drop` flips `accepting` only while the Shelf Files zone is open.
-/// Once running the worker blocks on its message queue, and drop and hover
-/// events wake the overlay once through its UI-thread update queue so no idle
-/// frames run. Unit tests never spawn OLE: `ensure_shelf_drop_bridge` returns
-/// `None` under `cfg(test)`.
+/// The bridge handle and its bounded event channel are created at live launch,
+/// before the overlay accepts anything. Creation spawns no thread and makes no
+/// OLE call; the bridge starts non-accepting, and `sync_shelf_drop` registers
+/// or revokes the overlay's OLE drop target synchronously on this UI thread
+/// only while the Shelf Files zone is open. Drop and hover events wake the
+/// overlay once through its UI-thread update queue so no idle frames run. Unit
+/// tests never touch OLE: `ensure_shelf_drop_bridge` returns `None` under
+/// `cfg(test)`.
 fn start_shelf_drop_bridge_live(overlay: OverlayHandle<NotchState>) {
     let on_event: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         overlay.update(|_, _| {});
     });
     let _ = SHELF_DROP_WAKER.set(on_event);
+    // OLE registration must run on the thread that owns the overlay HWND;
+    // `live_window` runs on that thread, and poll runs on it too.
+    let _ = SHELF_DROP_UI_THREAD.set(std::thread::current().id());
     // The waker is installed first so the eager start can use it; a failed
     // start is remembered in SHELF_DROP_START_FAILED and never retried.
     let _ = ensure_shelf_drop_bridge();
@@ -1372,11 +1381,11 @@ fn shelf_drop_should_start(accepting: bool, installed: bool, failed: bool) -> bo
     accepting && !installed && !failed
 }
 
-/// Start the OLE drop bridge worker, returning the installed handle.
+/// Create the OLE drop bridge handle, returning the installed handle.
 ///
 /// Called eagerly from `start_shelf_drop_bridge_live` at live launch and as a
 /// fallback from `sync_shelf_drop` when Shelf > Files becomes accepting. Unit
-/// tests never spawn OLE threads; `cfg(test)` returns `None`.
+/// tests never create OLE state; `cfg(test)` returns `None`.
 fn ensure_shelf_drop_bridge() -> Option<Arc<ShelfDropBridge>> {
     if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
         return Some(Arc::clone(bridge));
@@ -1394,7 +1403,7 @@ fn ensure_shelf_drop_bridge() -> Option<Arc<ShelfDropBridge>> {
             let bridge = Arc::new(bridge);
             match SHELF_DROP_BRIDGE.set(Arc::clone(&bridge)) {
                 Ok(()) => Some(bridge),
-                // Another path won the race; dropping ours shuts its worker down.
+                // Another path won the race; ours never registered, so dropping it is safe.
                 Err(_) => SHELF_DROP_BRIDGE.get().map(Arc::clone),
             }
         }
@@ -1406,17 +1415,41 @@ fn ensure_shelf_drop_bridge() -> Option<Arc<ShelfDropBridge>> {
     }
 }
 
-/// Ask the drop worker to re-check the overlay window, e.g. after a display change.
+/// Reconcile the overlay's OLE drop target, e.g. after a display change.
+///
+/// Runs on the overlay UI thread through Rune's display hook.
 fn refresh_shelf_drop_bridge() {
     if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
         bridge.refresh();
     }
 }
 
-/// Stop the drop worker and revoke its OLE registration.
+/// Whether the current thread is the overlay UI thread that owns the OLE target.
+fn shelf_drop_on_ui_thread() -> bool {
+    SHELF_DROP_UI_THREAD
+        .get()
+        .is_some_and(|ui_thread| *ui_thread == std::thread::current().id())
+}
+
+/// Stop accepting drops and revoke the OLE registration on its owning UI thread.
+///
+/// `LiveTaskbarWriter::shutdown` runs from Rune's tray callback, which on
+/// Windows is the tray worker thread, while `RevokeDragDrop` belongs on the
+/// window-owning thread. An off-thread request is deferred to the next overlay
+/// poll; a UI-thread call revokes synchronously.
 fn shutdown_shelf_drop_bridge() {
-    if let Some(bridge) = SHELF_DROP_BRIDGE.get() {
+    let Some(bridge) = SHELF_DROP_BRIDGE.get() else {
+        return;
+    };
+    if shelf_drop_on_ui_thread() {
         bridge.shutdown();
+        return;
+    }
+    // Off the UI thread: wake the overlay so the next poll calls `shutdown`
+    // on the thread that owns the OLE registration.
+    SHELF_DROP_SHUTDOWN_PENDING.store(true, Ordering::Release);
+    if let Some(waker) = SHELF_DROP_WAKER.get() {
+        waker();
     }
 }
 
@@ -1448,13 +1481,20 @@ fn apply_shelf_drop_event(state: &mut NotchState, event: ShelfDropEvent) -> bool
 
 /// Sync the drop bridge with the Shelf drop zone and drain queued drops.
 ///
-/// Runs only from the overlay poll, so an idle notch posts nothing and blocks
-/// on nothing; reading the bounded event channel is non-blocking. The OLE
-/// worker normally starts eagerly at live launch with `accepting=false`; this
-/// sets `accepting` from the Shelf Files zone and asks the worker to refresh
-/// while accepting and not yet registered. `shelf_drop_should_start` remains
-/// the fallback start path if live launch installed no bridge.
+/// Runs only from the overlay poll on the overlay UI thread, so an idle notch
+/// posts nothing and blocks on nothing; reading the bounded event channel is
+/// non-blocking. `set_accepting` registers or revokes the OLE target
+/// synchronously on this thread (the thread that owns the overlay HWND), and
+/// `refresh` reconciles the registration while accepting and not yet
+/// registered, e.g. after the overlay window was recreated. A shutdown deferred
+/// from an off-thread call revokes here as well. `shelf_drop_should_start`
+/// remains the fallback start path if live launch installed no bridge.
 fn sync_shelf_drop(state: &mut NotchState) -> bool {
+    if SHELF_DROP_SHUTDOWN_PENDING.swap(false, Ordering::AcqRel)
+        && let Some(bridge) = SHELF_DROP_BRIDGE.get()
+    {
+        bridge.shutdown();
+    }
     let accepting = shelf_drop_accepting(state);
     let installed = SHELF_DROP_BRIDGE.get().is_some();
     let failed = SHELF_DROP_START_FAILED.load(Ordering::Acquire);
@@ -2091,8 +2131,9 @@ fn live_window(
         state,
     );
     overlay.show();
-    // Live-only: Explorer file drops reach the overlay through the eagerly
-    // started OLE bridge; it runs non-accepting until Shelf > Files opens.
+    // Live-only: Explorer file drops reach the overlay through the drop bridge
+    // created here on the overlay UI thread; it stays unregistered until
+    // Shelf > Files opens.
     start_shelf_drop_bridge_live(overlay.clone());
 
     // One fan-out per shared stream feeds the notch overlay and any live bar
@@ -2635,13 +2676,14 @@ mod takeover_order_tests {
 
 #[cfg(test)]
 mod integration_tests {
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
 
     use super::{
-        SETTINGS_VISIBILITY_HOOK, SHELF_DROP_BRIDGE, SHELF_DROP_WAKER,
+        SETTINGS_VISIBILITY_HOOK, SHELF_DROP_BRIDGE, SHELF_DROP_SHUTDOWN_PENDING, SHELF_DROP_WAKER,
         after_settings_visibility_change, apply_shelf_drop_event, lock, persist_notch_edits,
         reservation_height, settings_memory_policy, shelf_drop_accepting, shelf_drop_should_start,
-        sync_shelf_drop,
+        shutdown_shelf_drop_bridge, sync_shelf_drop,
     };
     use crate::bar_set::BarPrefs;
     use openotch_platform::drop_bridge::ShelfDropEvent;
@@ -2765,8 +2807,8 @@ mod integration_tests {
         assert!(!shelf_drop_should_start(true, false, true));
         assert!(shelf_drop_should_start(true, false, false));
 
-        // Live launch starts the worker eagerly with accepting=false; under
-        // cfg(test) ensure_shelf_drop_bridge returns None, so sync never spawns
+        // Live launch creates the bridge eagerly with accepting=false; under
+        // cfg(test) ensure_shelf_drop_bridge returns None, so sync never touches
         // OLE and leaves the bridge static unset on every surface.
         let mut state = NotchState::default();
         for (visibility, panel, section) in [
@@ -2781,14 +2823,14 @@ mod integration_tests {
             assert!(!sync_shelf_drop(&mut state));
             assert!(
                 SHELF_DROP_BRIDGE.get().is_none(),
-                "no drop worker is installed by sync under cfg(test)"
+                "no drop bridge is installed by sync under cfg(test)"
             );
         }
         assert!(
             SHELF_DROP_WAKER.get().is_none(),
-            "tests install no live waker that could start the worker"
+            "tests install no live waker that could start the bridge"
         );
-        // Even when the Shelf Files zone accepts, tests never spawn OLE.
+        // Even when the Shelf Files zone accepts, tests never touch OLE.
         state.visibility = Visibility::Open;
         state.panel = PanelTab::Shelf;
         state.shelf_section = ShelfSection::Files;
@@ -2796,8 +2838,19 @@ mod integration_tests {
         assert!(!sync_shelf_drop(&mut state));
         assert!(
             SHELF_DROP_BRIDGE.get().is_none(),
-            "unit tests never spawn the OLE worker"
+            "unit tests never create the OLE bridge"
         );
+    }
+
+    #[test]
+    fn shelf_drop_shutdown_without_a_bridge_is_a_no_op() {
+        assert!(SHELF_DROP_BRIDGE.get().is_none());
+        shutdown_shelf_drop_bridge();
+        assert!(
+            !SHELF_DROP_SHUTDOWN_PENDING.load(Ordering::Acquire),
+            "no bridge means nothing to defer to the UI poll"
+        );
+        assert!(SHELF_DROP_BRIDGE.get().is_none());
     }
 
     #[test]

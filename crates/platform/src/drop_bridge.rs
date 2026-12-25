@@ -3,55 +3,60 @@
 //! Rune installs its OLE drop target only on standard window hosts, so a live
 //! Openotch overlay never receives Explorer file drops through the runtime.
 //! This module registers a minimal COM IDropTarget on the own-process overlay
-//! while Shelf Files is accepting, reads bounded CF_HDROP paths on its worker
-//! thread, and forwards hover and drop events to the UI thread over a bounded
-//! channel. Undecorated Rune/winit overlays keep WS_CAPTION, so the overlay is
-//! matched by exact title plus tool-window, topmost and layered-or-no-redirection
-//! markers; the worker blocks on its message queue and never polls. Tests use
-//! pure filters and a fake channel, never OLE or real windows.
+//! while Shelf Files is accepting and forwards hover and drop events to the UI
+//! poll over a bounded channel. Undecorated Rune/winit overlays keep
+//! WS_CAPTION, so the overlay is matched by exact title plus tool-window,
+//! topmost and layered-or-no-redirection markers.
+//!
+//! OLE delivers IDropTarget callbacks on the thread that owns the window and
+//! registered the target: RegisterDragDrop must be called on that UI thread,
+//! which also pumps messages. A cross-thread registration can return S_OK yet
+//! never receive DragEnter. The bridge is therefore driven synchronously from
+//! sync_shelf_drop in the overlay's Rune poll: set_accepting registers or
+//! revokes on the overlay UI thread, and the OLE callbacks run there too. They
+//! read only bounded CF_HDROP strings and never touch the filesystem; the
+//! Shelf validates regular files when it adds them.
 //!
 //! Round-12 target conflict: Rune's overlay leaves winit drag-and-drop enabled,
 //! so winit registers its own (unused) OLE drop target on every overlay HWND at
-//! creation. Our `RegisterDragDrop` would fail with
-//! `DRAGDROP_E_ALREADYREGISTERED`, so the worker must revoke any pre-existing
-//! target before registering ours; `RevokeDragDrop` from the worker removes the
-//! winit handler even though it may report `RPC_E_WRONG_THREAD` because the UI
-//! thread registered it. A best-effort diagnostic trace is written by the
-//! worker thread only to `%LOCALAPPDATA%\Openotch\drop.log`.
+//! creation. Our RegisterDragDrop would fail with DRAGDROP_E_ALREADYREGISTERED,
+//! so the bridge revokes any pre-existing target on the owning UI thread before
+//! registering ours. A best-effort diagnostic trace is appended to
+//! %LOCALAPPDATA%\Openotch\drop.log on state transitions only, never per frame.
 
 #![allow(unsafe_code)]
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Most files one drop accepts; matches the Shelf's own file cap.
 pub const MAX_DROP_FILES: usize = 64;
-/// Bound on raw CF_HDROP entries read before filtering, so a huge selection
-/// cannot make the OLE thread read unbounded path strings.
+/// Bound on raw CF_HDROP entries read before truncating to the Shelf cap, so a
+/// huge selection cannot make the UI-thread OLE callback read unbounded paths.
 #[cfg(target_os = "windows")]
 const MAX_RAW_DROP_ENTRIES: usize = MAX_DROP_FILES * 4;
 /// Longest single dropped path accepted, in UTF-16 code units.
 #[cfg(target_os = "windows")]
 const MAX_DROP_PATH_CHARS: usize = 32_768;
-/// Capacity of the bounded worker-to-UI event queue.
+/// Capacity of the bounded OLE-to-UI event queue.
 const EVENT_QUEUE_CAPACITY: usize = 16;
 
-/// One event the drop worker sends to the UI thread.
+/// One event the drop bridge sends to the UI poll.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShelfDropEvent {
     /// A file drag entered, stayed over, or left the overlay.
     Hover(bool),
-    /// Regular files were dropped; the UI thread validates and adds them.
+    /// Dropped paths were read; the UI poll bounds, validates and adds them.
     Files(Vec<PathBuf>),
 }
 
-/// Why the shelf drop bridge could not start.
+/// Why the shelf drop bridge could not be created.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DropBridgeError {
-    /// The OLE apartment or worker thread is unavailable, with the reason.
+    /// The OLE bridge is unavailable on this platform, with the reason.
     Unavailable(String),
 }
 
@@ -65,13 +70,12 @@ impl fmt::Display for DropBridgeError {
 
 impl std::error::Error for DropBridgeError {}
 
-/// State shared between the UI handle, the worker and the COM callbacks.
+/// State shared between the bridge handle and the COM callbacks.
 struct DropShared {
     accepting: AtomicBool,
     registered: AtomicBool,
     shutting_down: AtomicBool,
     hovering: AtomicBool,
-    thread_id: AtomicU32,
     events: SyncSender<ShelfDropEvent>,
     waker: Arc<dyn Fn() + Send + Sync>,
 }
@@ -86,7 +90,7 @@ impl DropShared {
         previous != accepting
     }
 
-    /// Emit one event without blocking; wake the UI thread only on success.
+    /// Emit one event without blocking; wake the UI only on success.
     fn emit(&self, event: ShelfDropEvent) -> bool {
         if self.events.try_send(event).is_ok() {
             (self.waker)();
@@ -113,45 +117,258 @@ impl DropShared {
     }
 }
 
-/// Handle to the live shelf drop worker; dropping or shutting it down revokes.
+/// What one registration sync must do for the current accepting/registration state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegistrationPlan {
+    /// The current registration state is already correct.
+    Hold,
+    /// Find the overlay window and register the OLE drop target.
+    Register,
+    /// Revoke the current OLE drop target and stay unregistered.
+    Revoke,
+    /// Revoke a stale target whose window is gone, then register again.
+    Reregister,
+}
+
+/// Decide what one registration sync must do.
+///
+/// valid_hwnd is true when a registered window handle still names a live
+/// window; it is ignored when no window is registered. A shut-down bridge is
+/// treated as not accepting before this is called.
+fn registration_plan(accepting: bool, registered: bool, valid_hwnd: bool) -> RegistrationPlan {
+    if !accepting {
+        if registered {
+            RegistrationPlan::Revoke
+        } else {
+            RegistrationPlan::Hold
+        }
+    } else if !registered {
+        RegistrationPlan::Register
+    } else if valid_hwnd {
+        RegistrationPlan::Hold
+    } else {
+        RegistrationPlan::Reregister
+    }
+}
+
+/// OLE apartment readiness of the overlay UI thread for this bridge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OleState {
+    /// OleInitialize has not been called by this bridge yet.
+    Pending,
+    /// OleInitialize succeeded, or winit already initialized this thread.
+    Ready,
+    /// OleInitialize failed; no registration is attempted on this thread.
+    Failed,
+}
+
+/// Registration state owned by the bridge and touched on the UI thread only.
+struct BridgeState {
+    /// Window handle carrying our OLE target, stored as a raw isize.
+    registered: Option<isize>,
+    /// One-shot trace/log guard for a missing overlay per accepting period.
+    missing_overlay_logged: bool,
+    /// One-shot trace/log guard for a failed registration per accepting period.
+    register_failure_logged: bool,
+    ole: OleState,
+}
+
+impl BridgeState {
+    fn new() -> Self {
+        Self {
+            registered: None,
+            missing_overlay_logged: false,
+            register_failure_logged: false,
+            ole: OleState::Pending,
+        }
+    }
+}
+
+/// Lock the bridge state without panicking on poisoning.
+fn lock_state(mutex: &Mutex<BridgeState>) -> MutexGuard<'_, BridgeState> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Handle to the shelf OLE drop target; every method runs on the overlay UI thread.
+///
+/// OLE delivers IDropTarget callbacks on the thread that owns the overlay
+/// window and registered the target, so registration and revocation happen
+/// synchronously here rather than on a worker thread. Dropping the handle
+/// revokes the target.
 pub struct ShelfDropBridge {
     shared: Arc<DropShared>,
+    title: &'static str,
+    state: Mutex<BridgeState>,
 }
 
 impl ShelfDropBridge {
+    /// Build the bridge around fresh shared state; makes no OLE call.
+    fn new(shared: Arc<DropShared>, title: &'static str) -> Self {
+        Self {
+            shared,
+            title,
+            state: Mutex::new(BridgeState::new()),
+        }
+    }
+
     /// Whether an OLE drag target is currently registered on the overlay.
     #[must_use]
     pub fn is_registered(&self) -> bool {
         self.shared.registered.load(Ordering::Acquire)
     }
 
-    /// Accept or stop accepting file drops; idempotent and non-blocking.
+    /// Accept or stop accepting file drops on the overlay UI thread.
+    ///
+    /// Must be called on the thread that owns the overlay window. When
+    /// acceptance changes, the OLE target is registered or revoked
+    /// synchronously before this returns, so an accepting Shelf Files zone is
+    /// registered in the same poll that opened it.
     pub fn set_accepting(&self, accepting: bool) {
+        let accepting = accepting && !self.shared.shutting_down.load(Ordering::Acquire);
         if self.shared.set_accepting(accepting) {
-            self.post_wake();
+            self.sync_registration();
         }
     }
 
-    /// Ask the worker to re-check its window registration, for example after
-    /// a display change or when the overlay window appears.
+    /// Reconcile the OLE registration with the overlay window.
+    ///
+    /// Must be called on the overlay UI thread, for example after a display
+    /// change or when the overlay window was recreated.
     pub fn refresh(&self) {
-        self.post_wake();
+        self.sync_registration();
     }
 
-    /// Stop the worker and revoke the OLE registration; idempotent.
+    /// Stop accepting drops and revoke the OLE registration; idempotent.
+    ///
+    /// Must be called on the overlay UI thread.
     pub fn shutdown(&self) {
         self.shared.shutting_down.store(true, Ordering::Release);
         self.shared.set_accepting(false);
-        self.post_wake();
+        self.sync_registration();
     }
 
-    fn post_wake(&self) {
-        let thread_id = self.shared.thread_id.load(Ordering::Acquire);
-        if thread_id == 0 {
-            return;
+    /// Reconcile registration with acceptance and the live overlay window.
+    fn sync_registration(&self) {
+        let accepting = self.shared.accepting.load(Ordering::Acquire)
+            && !self.shared.shutting_down.load(Ordering::Acquire);
+        let mut state = lock_state(&self.state);
+        if !accepting {
+            state.missing_overlay_logged = false;
+            state.register_failure_logged = false;
         }
         #[cfg(target_os = "windows")]
-        imp::post_wake(thread_id);
+        {
+            let valid = state.registered.is_some_and(imp::is_window);
+            match registration_plan(accepting, state.registered.is_some(), valid) {
+                RegistrationPlan::Hold => {}
+                RegistrationPlan::Revoke => self.revoke_registered(&mut state),
+                RegistrationPlan::Register => self.register_overlay(&mut state),
+                RegistrationPlan::Reregister => {
+                    self.revoke_stale(&mut state);
+                    self.register_overlay(&mut state);
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = &mut state;
+        }
+    }
+
+    /// Revoke our own target, if any, on the owning UI thread.
+    #[cfg(target_os = "windows")]
+    fn revoke_registered(&self, state: &mut BridgeState) {
+        let Some(hwnd) = state.registered.take() else {
+            self.shared.registered.store(false, Ordering::Release);
+            self.shared.set_hover(false);
+            return;
+        };
+        // SAFETY: hwnd was registered by this bridge on this UI thread.
+        match imp::revoke_drag_drop(hwnd) {
+            Ok(()) => trace("revoke registered ok"),
+            // Best effort: the window may already be gone; the flag is cleared below.
+            Err(hresult) => trace(&format!("revoke registered hr={hresult:#010X}")),
+        }
+        self.shared.registered.store(false, Ordering::Release);
+        self.shared.set_hover(false);
+    }
+
+    /// Revoke a registration whose window is gone, best effort.
+    #[cfg(target_os = "windows")]
+    fn revoke_stale(&self, state: &mut BridgeState) {
+        let Some(hwnd) = state.registered.take() else {
+            self.shared.registered.store(false, Ordering::Release);
+            self.shared.set_hover(false);
+            return;
+        };
+        trace("revoke stale window");
+        // SAFETY: hwnd was registered by this bridge on this UI thread.
+        // Best effort: the window is gone, so a failure is traced and ignored.
+        if let Err(hresult) = imp::revoke_drag_drop(hwnd) {
+            trace(&format!("revoke stale hr={hresult:#010X}"));
+        }
+        self.shared.registered.store(false, Ordering::Release);
+        self.shared.set_hover(false);
+    }
+
+    /// Find the overlay window and register our drop target on the UI thread.
+    #[cfg(target_os = "windows")]
+    fn register_overlay(&self, state: &mut BridgeState) {
+        match state.ole {
+            OleState::Failed => return,
+            OleState::Pending => match imp::ole_initialize() {
+                Ok(()) => {
+                    state.ole = OleState::Ready;
+                    trace("ole init ok");
+                }
+                Err(hresult) => {
+                    state.ole = OleState::Failed;
+                    trace(&format!("ole init fail hr={hresult:#010X}"));
+                    eprintln!(
+                        "openotch: shelf drop bridge unavailable: OLE initialization failed on the overlay thread (HRESULT {hresult:#010X})"
+                    );
+                    return;
+                }
+            },
+            OleState::Ready => {}
+        }
+        let Some(hwnd) = imp::find_overlay_window(std::process::id(), self.title) else {
+            if !state.missing_overlay_logged {
+                state.missing_overlay_logged = true;
+                trace("find_overlay_window miss");
+                eprintln!("openotch: shelf drop bridge could not find the overlay window");
+            }
+            return;
+        };
+        state.missing_overlay_logged = false;
+        // Rune's overlay leaves winit drag-and-drop enabled, so winit
+        // registered its own unused OLE target on this HWND at creation.
+        // Revoke it first; on the owning UI thread this normally returns S_OK.
+        match imp::revoke_drag_drop(hwnd) {
+            Ok(()) => trace("revoke ok"),
+            // Best effort: a stale or absent target is tolerated.
+            Err(hresult) => trace(&format!("revoke hr={hresult:#010X}")),
+        }
+        match imp::register_drag_drop(hwnd, Arc::clone(&self.shared)) {
+            Ok(()) => {
+                state.registered = Some(hwnd);
+                state.register_failure_logged = false;
+                self.shared.registered.store(true, Ordering::Release);
+                trace(&format!("register ok hwnd={hwnd:#X}"));
+            }
+            Err(hresult) => {
+                self.shared.registered.store(false, Ordering::Release);
+                if !state.register_failure_logged {
+                    state.register_failure_logged = true;
+                    trace(&format!("register fail hr={hresult:#010X}"));
+                    eprintln!(
+                        "openotch: shelf drop bridge unavailable: RegisterDragDrop failed (HRESULT {hresult:#010X})"
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -159,6 +376,12 @@ impl Drop for ShelfDropBridge {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// Append one short, content-free trace line from the UI thread; best effort.
+#[cfg(target_os = "windows")]
+fn trace(line: &str) {
+    imp::trace(line);
 }
 
 // Win32 extended window styles used by the pure overlay matcher.
@@ -177,7 +400,7 @@ struct WindowCandidate<'a> {
 }
 
 /// Whether this window is the own-process, visible overlay; undecorated
-/// overlays keep `WS_CAPTION`, so matching requires the extended-style markers.
+/// overlays keep WS_CAPTION, so matching requires the extended-style markers.
 fn window_matches(candidate: &WindowCandidate<'_>, own_pid: u32, wanted_title: &str) -> bool {
     candidate.pid == own_pid
         && candidate.visible
@@ -187,25 +410,17 @@ fn window_matches(candidate: &WindowCandidate<'_>, own_pid: u32, wanted_title: &
         && (candidate.ex_style & (EX_STYLE_LAYERED | EX_STYLE_NOREDIRECTIONBITMAP)) != 0
 }
 
-/// Keep bounded existing regular files from dropped paths, preserving order.
-fn filter_drop_paths<I, F>(paths: I, is_regular_file: F, cap: usize) -> Vec<PathBuf>
+/// Keep bounded non-empty dropped paths, preserving order; pure, so the OLE
+/// drop callback never touches the filesystem on the UI thread.
+fn bound_drop_paths<I>(paths: I, cap: usize) -> Vec<PathBuf>
 where
     I: IntoIterator<Item = PathBuf>,
-    F: Fn(&std::path::Path) -> bool,
 {
-    let mut kept = Vec::new();
-    for path in paths {
-        if kept.len() >= cap {
-            break;
-        }
-        if path.as_os_str().is_empty() {
-            continue;
-        }
-        if is_regular_file(&path) {
-            kept.push(path);
-        }
-    }
-    kept
+    paths
+        .into_iter()
+        .filter(|path| !path.as_os_str().is_empty())
+        .take(cap)
+        .collect()
 }
 
 /// Whether an OLE drag carrying files may target the overlay right now.
@@ -213,23 +428,24 @@ fn drop_allowed(accepting: bool, has_files: bool) -> bool {
     accepting && has_files
 }
 
-/// Start the shelf drop bridge for the overlay with `window_title`.
+/// Create the shelf drop bridge for the overlay titled window_title.
 ///
-/// `on_event` is called from the worker thread after an event is queued; it
-/// must only wake the UI, never block. Returns the bridge handle and the
+/// Must be called on the overlay UI thread. Construction allocates the bounded
+/// event channel and truncates the diagnostic trace; no thread or OLE call
+/// happens until Shelf > Files becomes accepting. on_event is called after an
+/// event is queued; it only wakes the UI. Returns the bridge handle and the
 /// bounded event receiver drained by the UI poll.
 ///
 /// # Errors
 ///
-/// Returns [`DropBridgeError::Unavailable`] when the OLE worker thread or
-/// apartment cannot start.
+/// Returns [DropBridgeError::Unavailable] on non-Windows platforms.
 pub fn start_shelf_drop_bridge(
     window_title: &'static str,
     on_event: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<(ShelfDropBridge, Receiver<ShelfDropEvent>), DropBridgeError> {
     #[cfg(target_os = "windows")]
     {
-        imp::start(window_title, on_event)
+        Ok(imp::create_bridge(window_title, on_event))
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -244,37 +460,31 @@ pub fn start_shelf_drop_bridge(
 mod imp {
     use std::ffi::c_void;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-    use std::sync::OnceLock;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::sync::mpsc::{self, SyncSender};
-    use std::time::Duration;
+    use std::sync::mpsc::{self, Receiver};
+    use std::sync::{Arc, OnceLock};
 
-    use windows::Win32::Foundation::{
-        E_NOINTERFACE, E_POINTER, HWND, LPARAM, POINTL, S_OK, WPARAM,
-    };
+    use windows::Win32::Foundation::{E_NOINTERFACE, E_POINTER, HWND, LPARAM, POINTL, S_OK};
     use windows::Win32::System::Com::{
         DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL,
     };
     use windows::Win32::System::Ole::{
         CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, OleInitialize,
-        OleUninitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
+        RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
     };
-    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetMessageW, GetWindowLongPtrW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindow, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW,
-        PostThreadMessageW, TranslateMessage, WM_APP, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindow, IsWindowVisible, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST,
     };
     use windows::core::{BOOL, GUID, HRESULT, Interface};
 
     use super::{
-        DropBridgeError, DropShared, EVENT_QUEUE_CAPACITY, MAX_DROP_FILES, MAX_DROP_PATH_CHARS,
-        MAX_RAW_DROP_ENTRIES, ShelfDropBridge, ShelfDropEvent, WindowCandidate, drop_allowed,
-        filter_drop_paths, window_matches,
+        DropShared, EVENT_QUEUE_CAPACITY, MAX_DROP_FILES, MAX_DROP_PATH_CHARS,
+        MAX_RAW_DROP_ENTRIES, ShelfDropBridge, ShelfDropEvent, WindowCandidate, bound_drop_paths,
+        drop_allowed, window_matches,
     };
 
     const _: () = {
@@ -287,15 +497,11 @@ mod imp {
     const IID_IUNKNOWN: GUID = GUID::from_u128(0x0000_0000_0000_0000_c000_0000_0000_0046);
     const IID_IDROPTARGET: GUID = GUID::from_u128(0x0000_0122_0000_0000_c000_0000_0000_0046);
 
-    /// Worker wake-up message; posted only when acceptance or registration
-    /// changes and drained from the worker's message queue.
-    const WAKE_MESSAGE: u32 = WM_APP + 0x51;
-
-    /// Resolved once per process: `%LOCALAPPDATA%\Openotch\drop.log`.
+    /// Resolved once per process: %LOCALAPPDATA%\Openotch\drop.log.
     static TRACE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
 
     /// Path of the drop diagnostic log, if the user profile is known.
-    fn trace_path() -> Option<&'static Path> {
+    fn trace_path() -> Option<&'static std::path::Path> {
         TRACE_PATH
             .get_or_init(|| {
                 std::env::var_os("LOCALAPPDATA")
@@ -304,10 +510,10 @@ mod imp {
             .as_deref()
     }
 
-    /// Truncate the drop log at bridge start and write its header line.
+    /// Truncate the drop log at bridge creation and write its header line.
     ///
-    /// Runs on the worker thread so the UI thread never touches files; every
-    /// error is ignored so diagnostics can never affect dropping.
+    /// Runs once on the overlay UI thread at live launch; every error is
+    /// ignored so diagnostics can never affect dropping.
     fn reset_trace() {
         let Some(path) = trace_path() else {
             return;
@@ -322,8 +528,9 @@ mod imp {
         let _ = std::fs::write(path, "drop bridge start\n");
     }
 
-    /// Append one short, content-free trace line; worker thread only, best effort.
-    fn trace(line: &str) {
+    /// Append one short, content-free trace line; UI-thread state transitions
+    /// only, best effort.
+    pub(super) fn trace(line: &str) {
         let Some(path) = trace_path() else {
             return;
         };
@@ -348,14 +555,7 @@ mod imp {
         let _ = file.write_all(entry.as_bytes());
     }
 
-    /// Post one wake to the bridge worker thread; best effort.
-    pub(super) fn post_wake(thread_id: u32) {
-        // SAFETY: the thread id belongs to our live worker with a message queue.
-        let posted = unsafe { PostThreadMessageW(thread_id, WAKE_MESSAGE, WPARAM(0), LPARAM(0)) };
-        let _ = posted;
-    }
-
-    /// One minimal COM IDropTarget object on the OLE worker stack.
+    /// One minimal COM IDropTarget object; callbacks run on the overlay UI thread.
     #[repr(C)]
     struct DropTargetObject {
         vtbl: *const DropTargetVtbl,
@@ -500,10 +700,6 @@ mod imp {
         )
     }
 
-    fn is_regular_file(path: &Path) -> bool {
-        std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
-    }
-
     /// Read the HDROP entries inside a held CF_HDROP medium, bounded.
     unsafe fn read_medium_paths(medium: &STGMEDIUM) -> Vec<PathBuf> {
         // SAFETY: the caller verified the medium is a CF_HDROP HGLOBAL.
@@ -532,7 +728,10 @@ mod imp {
         paths
     }
 
-    /// Read and bound the regular files carried by one dropped data object.
+    /// Read the bounded raw paths carried by one dropped data object.
+    ///
+    /// Reads only the in-memory CF_HDROP strings and never touches the
+    /// filesystem; the Shelf validates regular files when it adds them.
     fn read_hdrop_paths(data: *mut c_void) -> Vec<PathBuf> {
         if data.is_null() {
             return Vec::new();
@@ -551,7 +750,7 @@ mod imp {
         };
         // SAFETY: medium came from GetData and is released exactly once.
         unsafe { ReleaseStgMedium(&mut medium) };
-        filter_drop_paths(raw_paths, is_regular_file, MAX_DROP_FILES)
+        bound_drop_paths(raw_paths, MAX_DROP_FILES)
     }
 
     unsafe extern "system" fn drag_enter(
@@ -658,8 +857,40 @@ mod imp {
         S_OK
     }
 
-    /// Boxed target pointer passed to RegisterDragDrop; owns one initial ref.
-    fn register_drop_target(hwnd: HWND, shared: Arc<DropShared>) -> Result<(), String> {
+    fn hwnd_from_raw(raw: isize) -> HWND {
+        HWND(raw as *mut c_void)
+    }
+
+    fn hwnd_to_raw(hwnd: HWND) -> isize {
+        hwnd.0 as isize
+    }
+
+    /// Whether a previously registered handle still names a window.
+    pub(super) fn is_window(raw: isize) -> bool {
+        // SAFETY: IsWindow accepts any handle value and validates it without dereferencing.
+        unsafe { IsWindow(Some(hwnd_from_raw(raw))) }.as_bool()
+    }
+
+    /// Initialize OLE on the overlay UI thread; S_FALSE (already initialized by
+    /// winit) is success. Deliberately no matching OleUninitialize: winit owns
+    /// the overlay thread's OLE lifetime.
+    pub(super) fn ole_initialize() -> Result<(), u32> {
+        // SAFETY: initializes the single-threaded OLE apartment on this UI thread.
+        unsafe { OleInitialize(None) }.map_err(|error| error.code().0 as u32)
+    }
+
+    /// Revoke whichever drop target is registered on raw, best effort.
+    pub(super) fn revoke_drag_drop(raw: isize) -> Result<(), u32> {
+        // SAFETY: raw is an own-process overlay window handle on this UI thread;
+        // RevokeDragDrop only removes a registration and reports failure by HRESULT.
+        unsafe { RevokeDragDrop(hwnd_from_raw(raw)) }.map_err(|error| error.code().0 as u32)
+    }
+
+    /// Create our drop target object and register it on raw.
+    ///
+    /// The initial COM reference is released before returning; OLE keeps its
+    /// own reference only on success.
+    pub(super) fn register_drag_drop(raw: isize, shared: Arc<DropShared>) -> Result<(), u32> {
         let object = Box::new(DropTargetObject {
             vtbl: &DROP_TARGET_VTBL,
             refs: AtomicU32::new(1),
@@ -667,49 +898,16 @@ mod imp {
             shared,
         });
         // SAFETY: Box::into_raw transfers ownership of the initial reference.
-        let raw = Box::into_raw(object) as *mut c_void;
-        // SAFETY: raw points to a COM object whose vtable is IUnknown followed
-        // by IDropTarget; from_raw takes ownership of the initial reference.
-        let target: IDropTarget = unsafe { <IDropTarget as Interface>::from_raw(raw) };
-        // SAFETY: OLE is initialized as an STA on this thread and hwnd is a
-        // valid own-process window; OLE adds its own reference on success.
-        let result = unsafe { RegisterDragDrop(hwnd, &target) };
+        let raw_object = Box::into_raw(object) as *mut c_void;
+        // SAFETY: raw_object points to a COM object whose vtable is IUnknown
+        // followed by IDropTarget; from_raw takes ownership of the initial reference.
+        let target: IDropTarget = unsafe { <IDropTarget as Interface>::from_raw(raw_object) };
+        // SAFETY: OLE is initialized on this UI thread and raw is an own-process
+        // overlay HWND owned by this thread; OLE adds its own reference on success.
+        let result = unsafe { RegisterDragDrop(hwnd_from_raw(raw), &target) };
         // Release our initial reference; OLE keeps the registration reference.
         drop(target);
-        match result {
-            Ok(()) => {
-                trace("register ok");
-                Ok(())
-            }
-            Err(error) => {
-                let hresult = error.code().0 as u32;
-                trace(&format!("register fail hr={hresult:#010X}"));
-                Err(format!(
-                    "RegisterDragDrop failed: {error} (HRESULT {hresult:#010X})"
-                ))
-            }
-        }
-    }
-
-    /// Make our IDropTarget the overlay's OLE drop target.
-    ///
-    /// Rune's overlay leaves winit drag-and-drop enabled, so winit registers its
-    /// own unused OLE handler on every overlay HWND at creation, and a recreated
-    /// HWND can carry a stale registration. Our `RegisterDragDrop` would fail
-    /// with `DRAGDROP_E_ALREADYREGISTERED`, so revoke first: `RevokeDragDrop`
-    /// from this worker removes the existing target even when the UI thread
-    /// registered it, and may report `RPC_E_WRONG_THREAD` in that case, which is
-    /// expected and ignored.
-    fn register_overlay_target(hwnd: HWND, shared: Arc<DropShared>) -> Result<(), String> {
-        // SAFETY: hwnd is a valid own-process overlay window; revoking any
-        // pre-existing target is best effort and a failure surfaces from
-        // RegisterDragDrop below with its own HRESULT.
-        let revoked = unsafe { RevokeDragDrop(hwnd) };
-        match revoked {
-            Ok(()) => trace("revoke ok"),
-            Err(error) => trace(&format!("revoke hr={:#010X}", error.code().0 as u32)),
-        }
-        register_drop_target(hwnd, shared)
+        result.map_err(|error| error.code().0 as u32)
     }
 
     struct WindowSearch<'a> {
@@ -756,7 +954,7 @@ mod imp {
         BOOL(1)
     }
 
-    fn find_overlay_window(pid: u32, title: &str) -> Option<HWND> {
+    pub(super) fn find_overlay_window(pid: u32, title: &str) -> Option<isize> {
         let mut search = WindowSearch {
             pid,
             title,
@@ -765,165 +963,28 @@ mod imp {
         let pointer = (&raw mut search) as isize;
         // SAFETY: pointer stays live for the synchronous EnumWindows call; the
         // callback runs only during it and never retains the pointer.
+        // Best effort: the callback captures findings, so a failure leaves found as None.
         let _ = unsafe { EnumWindows(Some(enum_windows_proc), LPARAM(pointer)) };
-        search.found
+        search.found.map(hwnd_to_raw)
     }
 
-    struct WorkerState {
-        title: &'static str,
-        shared: Arc<DropShared>,
-        registered: Option<HWND>,
-        missing_overlay_logged: bool,
-    }
-
-    impl WorkerState {
-        fn reconcile(&mut self) {
-            let shutting_down = self.shared.shutting_down.load(Ordering::Acquire);
-            let accepting = self.shared.accepting.load(Ordering::Acquire);
-            if shutting_down || !accepting {
-                self.revoke();
-                return;
-            }
-            if let Some(hwnd) = self.registered {
-                // SAFETY: hwnd was returned by EnumWindows and registered here.
-                if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-                    // SAFETY: best effort revoke of a window that may be gone.
-                    let _ = unsafe { RevokeDragDrop(hwnd) };
-                    trace("revoke stale window");
-                    self.registered = None;
-                    self.shared.registered.store(false, Ordering::Release);
-                    self.shared.set_hover(false);
-                }
-            }
-            if self.registered.is_none() {
-                let Some(hwnd) = find_overlay_window(std::process::id(), self.title) else {
-                    if !self.missing_overlay_logged {
-                        self.missing_overlay_logged = true;
-                        trace("find_overlay_window miss");
-                        eprintln!("openotch: shelf drop bridge could not find the overlay window");
-                    }
-                    return;
-                };
-                self.missing_overlay_logged = false;
-                match register_overlay_target(hwnd, Arc::clone(&self.shared)) {
-                    Ok(()) => {
-                        self.registered = Some(hwnd);
-                        self.shared.registered.store(true, Ordering::Release);
-                    }
-                    Err(error) => {
-                        self.shared.registered.store(false, Ordering::Release);
-                        eprintln!("openotch: shelf drop bridge unavailable: {error}");
-                    }
-                }
-            }
-        }
-
-        fn revoke(&mut self) {
-            if let Some(hwnd) = self.registered.take() {
-                // SAFETY: hwnd was registered by this worker thread.
-                let revoked = unsafe { RevokeDragDrop(hwnd) };
-                match revoked {
-                    Ok(()) => trace("revoke registered ok"),
-                    Err(error) => trace(&format!(
-                        "revoke registered hr={:#010X}",
-                        error.code().0 as u32
-                    )),
-                }
-            }
-            self.missing_overlay_logged = false;
-            self.shared.registered.store(false, Ordering::Release);
-            self.shared.set_hover(false);
-        }
-    }
-
-    fn worker_main(
-        title: &'static str,
-        shared: Arc<DropShared>,
-        ready: SyncSender<Result<(), String>>,
-    ) {
-        // Truncate the diagnostic log per bridge launch on the worker thread,
-        // so the UI thread calling `start` never touches files.
-        reset_trace();
-        trace("worker started");
-        // SAFETY: OLE needs STA initialization on the thread calling
-        // RegisterDragDrop; OleUninitialize below balances this success.
-        if let Err(error) = unsafe { OleInitialize(None) } {
-            let _ = ready.send(Err(format!("OLE unavailable: {error}")));
-            return;
-        }
-        let mut message = MSG::default();
-        // SAFETY: creates this thread's message queue so PostThreadMessageW works.
-        unsafe {
-            let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-        }
-        // SAFETY: no preconditions beyond a live thread.
-        let thread_id = unsafe { GetCurrentThreadId() };
-        shared.thread_id.store(thread_id, Ordering::Release);
-        let _ = ready.send(Ok(()));
-        let mut state = WorkerState {
-            title,
-            shared: Arc::clone(&shared),
-            registered: None,
-            missing_overlay_logged: false,
-        };
-        state.reconcile();
-        if !shared.shutting_down.load(Ordering::Acquire) {
-            loop {
-                // SAFETY: message is a writable MSG; GetMessageW blocks without polling.
-                let result = unsafe { GetMessageW(&mut message, None, 0, 0) }.0;
-                if result <= 0 {
-                    break;
-                }
-                // SAFETY: message was filled by GetMessageW.
-                unsafe {
-                    let _ = TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-                if message.message == WAKE_MESSAGE {
-                    state.reconcile();
-                    if shared.shutting_down.load(Ordering::Acquire) {
-                        break;
-                    }
-                }
-            }
-        }
-        state.revoke();
-        // SAFETY: balances the successful OleInitialize on this thread after
-        // all COM references have been revoked and released.
-        unsafe { OleUninitialize() };
-    }
-
-    pub(super) fn start(
+    /// Build the bridge and its bounded event channel; no thread, no OLE.
+    pub(super) fn create_bridge(
         window_title: &'static str,
         on_event: Arc<dyn Fn() + Send + Sync>,
-    ) -> Result<(ShelfDropBridge, std::sync::mpsc::Receiver<ShelfDropEvent>), DropBridgeError> {
-        let (events_tx, events_rx) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    ) -> (ShelfDropBridge, Receiver<ShelfDropEvent>) {
+        reset_trace();
+        trace("bridge created");
+        let (events, receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let shared = Arc::new(DropShared {
             accepting: AtomicBool::new(false),
             registered: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
             hovering: AtomicBool::new(false),
-            thread_id: AtomicU32::new(0),
-            events: events_tx,
+            events,
             waker: on_event,
         });
-        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let worker_shared = Arc::clone(&shared);
-        let spawned = std::thread::Builder::new()
-            .name(String::from("openotch-shelf-drop"))
-            .spawn(move || worker_main(window_title, worker_shared, ready_tx));
-        if let Err(error) = spawned {
-            return Err(DropBridgeError::Unavailable(format!(
-                "the shelf drop worker could not start: {error}"
-            )));
-        }
-        match ready_rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(Ok(())) => Ok((ShelfDropBridge { shared }, events_rx)),
-            Ok(Err(reason)) => Err(DropBridgeError::Unavailable(reason)),
-            Err(_) => Err(DropBridgeError::Unavailable(String::from(
-                "the shelf drop worker did not start",
-            ))),
-        }
+        (ShelfDropBridge::new(shared, window_title), receiver)
     }
 }
 
