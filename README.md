@@ -21,13 +21,29 @@ Click any image to open the full-size render.
 ## What it does
 
 - Optional Windows taskbar replacement with four themes: the iOS Dock,
-  Material 3 Expressive, Haze floating sheets and the Nthing capsule.
+  Material 3 Expressive, Haze floating sheets and the Nthing capsule. The dock
+  is width-driven: every app that fits shows directly, overflow only when the
+  width runs out; the live roster refreshes as windows open, close or change
+  focus, and right-click End task terminates the app.
+- Tray icons from a `Shell_TrayWnd` host in front of Explorer, with a compact
+  icon-only overflow strip behind the chevron (toggle open/closed).
 - Full Start, All apps, Search, Quick Settings, notification centre with month
-  calendar, power menu, overflow and menus across the four taskbar themes.
+  calendar, power menu, overflow and app menus across all four taskbar themes.
+  The Start gear opens Windows Settings; Win opens/closes Start reliably even
+  with auto-hide on.
 - Two silhouettes: a 220 x 28 bar flush with the top edge, or a 132 x 30
-  floating island. Both open into the same 500 x 250 panel.
+  floating island, both opening into the same 500 x 250 panel. Hover opens at
+  the top edge and collapses cleanly after leaving; `Ctrl + Alt + N` closes and
+  snoozes the notch for 35 seconds.
+- File Shelf: drag files from Explorer onto the shelf (the whole notch is a
+  drop field and opens Shelf > Files), then drag them back out to Explorer or
+  other apps. Dropped files persist across restarts.
+- Focused app previews on hover, with app-icon fallback for minimized or
+  no-redirection windows, and HyperSearch (`Alt + Space`) with a shared file
+  index, fuzzy app/file results and the bar search entry.
 - Timer with a 25 minute ring, start/pause and reset.
-- Clipboard history for text and images, with pinning, filters and copy-back.
+- Clipboard history for text and images, with pinning, filters, drag-out and
+  copy-back.
 - Now playing from any Windows media app: cover art, transport, progress and
   drag-to-seek.
 - System tiles for CPU, memory and battery.
@@ -37,7 +53,11 @@ Click any image to open the full-size render.
   clipboard, accessibility and advanced pages.
 - Black, Graphite and translucent Glass surfaces; accents follow Windows.
 - Tray icon, `Ctrl + Alt + N`, launch at login, top-strip reservation, capture
-  exclusion and fullscreen hiding.
+  exclusion, fullscreen hiding for notch and dock, and an auto-hide bar that
+  leaves the pointer promptly.
+- Memory-conscious: notch overlay uses a bounded top-center GPU surface,
+  services are shared between notch and taskbar, the search index shares one
+  string set, and icons are sized for the dock (128 px roster, 64 px recent).
 
 ## Build and run
 
