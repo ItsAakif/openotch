@@ -1341,6 +1341,9 @@ static SHELF_DROP_BRIDGE: OnceLock<Arc<ShelfDropBridge>> = OnceLock::new();
 static SHELF_DROP_RX: OnceLock<Mutex<Option<Receiver<ShelfDropEvent>>>> = OnceLock::new();
 /// Waker installed by `live_window` for the drop bridge created at launch.
 static SHELF_DROP_WAKER: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// Waker installed by `live_window` for the memory worker; each event wakes the
+/// overlay so its next poll drains the bounded event channel.
+static MEMORY_WAKER: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// Set when a start attempt failed so an unavailable bridge is not retried
 /// on every poll.
 static SHELF_DROP_START_FAILED: AtomicBool = AtomicBool::new(false);
@@ -1775,6 +1778,9 @@ pub(crate) fn open_settings_from_ui(state: &mut bar::BarState) -> bool {
 /// nothing when it is empty, so the handle is filled when the panel first
 /// opens: the gear can only be pressed after that.
 fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
+    // Attach or release the memory worker before the shell poll so a gate turned
+    // on this frame can send its one refresh in the same pass.
+    let memory = ensure_memory_service(state);
     let changed = SHELL_POLL
         .get()
         .copied()
@@ -1789,7 +1795,31 @@ fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     };
     let dropped = sync_shelf_drop(state);
     let persisted = persist_notch_edits(state);
-    changed || created || dropped || persisted
+    changed || created || dropped || persisted || memory
+}
+
+/// Keep the memory worker attached exactly while `extras.memory_panel` is on.
+///
+/// The worker starts on the first poll after the gate turns on, so a gate-off
+/// run spawns no thread or channel; turning the gate off drops the channels so
+/// the worker exits. The gate can be toggled at runtime without a restart.
+/// Tests and headless runs never start a worker.
+fn ensure_memory_service(state: &mut NotchState) -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    if !state.extras.memory_panel {
+        return state
+            .memory_panel
+            .ensure_service(false, || Err(String::from("the memory panel is disabled")));
+    }
+    let Some(waker) = MEMORY_WAKER.get().cloned() else {
+        return false;
+    };
+    state.memory_panel.ensure_service(true, || {
+        openotch_platform::memory_service::MemoryService::start(waker)
+            .map_err(|error| error.to_string())
+    })
 }
 
 /// Fold notch-panel user edits (timer duration, links, Shelf files) into the
@@ -2175,6 +2205,13 @@ fn live_window(
         }),
         state,
     );
+    // Live-only: the gated memory worker wakes the overlay after each event so
+    // the next poll drains its bounded channel. Installed before the first show
+    // so a gate enabled at launch starts immediately on the first poll.
+    let memory_waker_overlay = overlay.clone();
+    let _ = MEMORY_WAKER.set(Arc::new(move || {
+        memory_waker_overlay.update(|_, _| {});
+    }));
     overlay.show();
     // Live-only: Explorer file drops reach the overlay through the drop bridge
     // created here on the overlay UI thread; the first poll registers it on

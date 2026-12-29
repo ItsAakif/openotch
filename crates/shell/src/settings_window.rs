@@ -36,6 +36,7 @@ mod search_tests;
 mod state;
 #[cfg(test)]
 mod tests;
+mod wallpaper;
 
 pub use self::pages::search_entries;
 pub use self::scenes::{SCENES, Scene};
@@ -44,6 +45,11 @@ pub use self::state::{
     AppBarWriter, DriveListReply, LiveAppBarWriter, MonitorTargets, PickFolderReply,
     ReservePending, ResetState, SearchSettingsApplier, SettingsWindowState, StartupWriter,
     TaskbarWriter, clamped_size,
+};
+pub use self::wallpaper::{
+    LiveWallpaperBackend, LoadedWallpaper, WallpaperBackend, WallpaperCard, WallpaperLoad,
+    WallpaperLoadPending, WallpaperLoadReply, WallpaperNotice, WallpaperSetPending,
+    WallpaperWriteReply,
 };
 
 /// Settle a pending top-space worker result, clear an expired search highlight
@@ -57,6 +63,7 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= state.poll_index_page(tx);
+    changed |= state.poll_wallpaper(tx);
     changed |= state.poll_reset(t);
     if state.highlight.is_some() {
         if state.highlight_armed {
@@ -75,6 +82,9 @@ fn poll(state: &mut SettingsWindowState, t: f64, tx: &mut Tx) -> bool {
 /// drops pending worker replies, so closing it never arms an index wake.
 pub fn on_visibility(state: &mut SettingsWindowState, visible: bool, _tx: &mut Tx) {
     state.set_window_visible(visible);
+    if !visible {
+        state.cancel_wallpaper_work();
+    }
 }
 
 /// `Ctrl+F` or `Ctrl+K` focuses search; `Esc` cancels an armed reset or
@@ -153,11 +163,16 @@ fn rail_caption() -> El {
         )
 }
 
-/// The scrolling category list. Thirteen rows scroll when the rail is short.
+/// The scrolling category list. Rows scroll when the rail is short, and the
+/// Wallpaper row appears only while its extras gate is on.
 fn nav(state: &SettingsWindowState) -> El {
     let mut items = col().w_full().py(st::NAV_PADDING_Y).gap(st::NAV_ITEM_GAP);
+    let selected_page = pages::effective_page(state.page, &state.extras);
     for spec in pages::PAGE_SPECS {
-        items = items.child(nav_item(state, spec.page, spec.title));
+        if spec.page == Page::Wallpaper && !state.extras.wallpaper_picker {
+            continue;
+        }
+        items = items.child(nav_item(spec.page, spec.title, selected_page));
     }
     col()
         .key("settings-nav")
@@ -173,8 +188,8 @@ fn nav(state: &SettingsWindowState) -> El {
 }
 
 /// One category row: icon, label and a small accent dot on the selected pill.
-fn nav_item(state: &SettingsWindowState, page: Page, title: &'static str) -> El {
-    let selected = state.page == page;
+fn nav_item(page: Page, title: &'static str, selected_page: Page) -> El {
+    let selected = selected_page == page;
     row()
         .key(nav_key(page))
         .w_full()
@@ -244,6 +259,7 @@ fn page_icon(page: Page) -> &'static openotch_ui::rune::Icon {
         Page::SearchIndex => &icons::FOLDER,
         Page::Clipboard => &icons::CLIPBOARD,
         Page::Extras => &icons::SLIDERS,
+        Page::Wallpaper => &icons::FOLDER,
         Page::Accessibility => &icons::ACCESSIBILITY,
         Page::Advanced => &icons::SLIDERS,
         Page::About => &glyphs::INFO,
@@ -259,7 +275,7 @@ fn main_column(state: &SettingsWindowState) -> El {
         .h_full()
         .min_h(0.0)
         .child(title_bar())
-        .child(page_header(state.page))
+        .child(page_header(state))
         .child(content(state))
 }
 
@@ -291,7 +307,8 @@ fn title_bar() -> El {
 }
 
 /// The fixed 86 pt page header: caption, large title and muted subtitle.
-fn page_header(page: Page) -> El {
+fn page_header(state: &SettingsWindowState) -> El {
+    let page = pages::effective_page(state.page, &state.extras);
     el().key("settings-page-header")
         .w_full()
         .h(st::PAGE_HEADER_HEIGHT)

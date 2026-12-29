@@ -1,13 +1,13 @@
 //! The mounted settings pages.
 //!
-//! Thirteen pages ship. The registry below is the only source for the nav and
-//! the search index, so a page that is not listed here cannot appear in either.
+//! The registry below is the only source for the nav and the search index, so
+//! a page that is not listed here cannot appear in either.
 
 use openotch_platform::search::SettingsEntry;
 use openotch_ui::rune::{El, col, el, text};
 use openotch_ui::{settings_tokens as st, tokens};
 
-use crate::config::CURRENT_SCHEMA;
+use crate::config::{CURRENT_SCHEMA, Extras};
 use crate::notch::{CollapsedStyle, NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
@@ -53,6 +53,8 @@ pub enum Page {
     Clipboard,
     /// Opt-in extra features and widgets.
     Extras,
+    /// Desktop wallpapers from the user's own pictures, while gated on.
+    Wallpaper,
     /// Motion preferences.
     Accessibility,
     /// Diagnostics, the settings file and the reset action.
@@ -75,6 +77,7 @@ impl Page {
             Page::SearchIndex => "search-index",
             Page::Clipboard => "clipboard",
             Page::Extras => "extras",
+            Page::Wallpaper => "wallpaper",
             Page::Accessibility => "accessibility",
             Page::Advanced => "advanced",
             Page::About => "about",
@@ -705,6 +708,40 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     },
 ];
 
+const WALLPAPER_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "pictures-folder",
+        title: "Pictures folder",
+        description: "Choose a folder of your own pictures",
+        synonyms: &[
+            "wallpaper",
+            "desktop",
+            "background",
+            "picture",
+            "pictures",
+            "folder",
+        ],
+        keywords: &["wallpaper", "folder"],
+    },
+    RowSpec {
+        key: "fit",
+        title: "Fit",
+        description: "How Windows scales the picture on your desktop",
+        synonyms: &[
+            "wallpaper",
+            "desktop",
+            "background",
+            "fill",
+            "stretch",
+            "center",
+            "centre",
+            "span",
+            "scale",
+        ],
+        keywords: &["wallpaper", "fit"],
+    },
+];
+
 const ACCESSIBILITY_ROWS: &[RowSpec] = &[RowSpec {
     key: "reduce-motion",
     title: "Reduce motion",
@@ -831,6 +868,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: EXTRAS_ROWS,
     },
     PageSpec {
+        page: Page::Wallpaper,
+        title: "Wallpaper",
+        subtitle: "Choose a desktop wallpaper from your own pictures",
+        rows: WALLPAPER_ROWS,
+    },
+    PageSpec {
         page: Page::Accessibility,
         title: "Accessibility",
         subtitle: "Motion preferences.",
@@ -904,9 +947,20 @@ pub fn title(page: Page) -> &'static str {
         .map_or("Settings", |spec| spec.title)
 }
 
+/// The page the window actually shows: Wallpaper falls back to Extras while
+/// its `extras.wallpaper_picker` gate is off.
+#[must_use]
+pub fn effective_page(page: Page, extras: &Extras) -> Page {
+    if page == Page::Wallpaper && !extras.wallpaper_picker {
+        Page::Extras
+    } else {
+        page
+    }
+}
+
 /// The page body for the selected page.
 pub fn view(state: &SettingsWindowState) -> El {
-    match state.page {
+    match effective_page(state.page, &state.extras) {
         Page::General => general(state),
         Page::Appearance => appearance(state),
         Page::Motion => motion(state),
@@ -917,6 +971,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::SearchIndex => super::search_index::view(state),
         Page::Clipboard => clipboard(state),
         Page::Extras => extras(state),
+        Page::Wallpaper => super::wallpaper::view(state),
         Page::Accessibility => accessibility(state),
         Page::Advanced => advanced(state),
         Page::About => about(),

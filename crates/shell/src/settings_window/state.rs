@@ -16,6 +16,7 @@ use openotch_platform::search::{
     FixedDrive, FolderPick, IndexStatus, MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchEngine,
     SearchSettings, UninstallMode,
 };
+use openotch_platform::wallpaper::WallpaperFit;
 use openotch_ui::rune::{Display, DisplayTarget, OverlayHandle, OverlayPlacement, TextEdit, Tx};
 use openotch_ui::{settings_tokens as st, tokens};
 
@@ -30,6 +31,10 @@ use crate::panel::links::SavedLink;
 use super::pages::Page;
 use super::rows::nav_key;
 use super::search::{Hit, SearchIndex};
+use super::wallpaper::{
+    WallpaperBackend, WallpaperCard, WallpaperLoad, WallpaperLoadPending, WallpaperNotice,
+    WallpaperSetPending, WallpaperWriteReply, default_wallpaper_backend,
+};
 
 /// How often the settings window checks a pending top-space worker result.
 pub(super) const RESERVE_POLL_MS: u64 = 16;
@@ -582,6 +587,26 @@ pub struct SettingsWindowState {
     pub weather_city_input: TextEdit,
     /// The Extras GitHub user field model.
     pub github_user_input: TextEdit,
+    /// How Windows scales the wallpaper chosen on the Wallpaper page.
+    pub wallpaper_fit: WallpaperFit,
+    /// The Wallpaper page folder field model.
+    pub wallpaper_folder_input: TextEdit,
+    /// What the Wallpaper page currently shows for its folder.
+    pub wallpaper_load: WallpaperLoad,
+    /// Loaded wallpaper picture cards.
+    pub wallpaper_cards: Vec<WallpaperCard>,
+    /// The desktop wallpaper path marked as current on the grid.
+    pub wallpaper_current: Option<PathBuf>,
+    /// The last wallpaper status notice: set, or a typed error.
+    pub wallpaper_notice: Option<WallpaperNotice>,
+    /// Pending folder loader reply, settled by `poll_wallpaper`.
+    pub wallpaper_load_pending: Option<WallpaperLoadPending>,
+    /// Pending wallpaper setter request, settled by `poll_wallpaper`.
+    pub wallpaper_set_pending: Option<WallpaperSetPending>,
+    /// Pending fit-registry worker reply, settled by `poll_wallpaper`.
+    pub wallpaper_fit_pending: Option<Receiver<WallpaperWriteReply>>,
+    /// Wallpaper worker backend; live runs use the platform worker.
+    pub wallpaper_backend: Option<Arc<dyn WallpaperBackend>>,
 }
 
 impl Default for SettingsWindowState {
@@ -666,6 +691,16 @@ impl Default for SettingsWindowState {
             extras: crate::config::Extras::default(),
             weather_city_input: TextEdit::default(),
             github_user_input: TextEdit::default(),
+            wallpaper_fit: WallpaperFit::Fill,
+            wallpaper_folder_input: TextEdit::default(),
+            wallpaper_load: WallpaperLoad::Idle,
+            wallpaper_cards: Vec::new(),
+            wallpaper_current: None,
+            wallpaper_notice: None,
+            wallpaper_load_pending: None,
+            wallpaper_set_pending: None,
+            wallpaper_fit_pending: None,
+            wallpaper_backend: default_wallpaper_backend(),
         }
     }
 }
@@ -770,7 +805,12 @@ impl SettingsWindowState {
     /// Open a page, clear the query and drop any highlight.
     ///
     /// Leaving Advanced also cancels an armed reset, as the contract requires.
+    /// The Wallpaper page falls back to Extras while its extras gate is off.
     pub fn select_page(&mut self, page: Page) -> bool {
+        let page = super::pages::effective_page(page, &self.extras);
+        if self.page == Page::Wallpaper && page != Page::Wallpaper {
+            self.cancel_wallpaper_work();
+        }
         if page != Page::Advanced {
             self.cancel_reset();
         }
@@ -783,15 +823,23 @@ impl SettingsWindowState {
 
     /// Navigate to a search hit, focus its nav item and reveal its row.
     pub fn open_hit(&mut self, hit: Hit, tx: &mut Tx) -> bool {
-        if hit.page != Page::Advanced {
+        let page = super::pages::effective_page(hit.page, &self.extras);
+        let gated = page != hit.page;
+        if self.page == Page::Wallpaper && page != Page::Wallpaper {
+            self.cancel_wallpaper_work();
+        }
+        if page != Page::Advanced {
             self.cancel_reset();
         }
-        self.page = hit.page;
+        self.page = page;
         self.sync_index_page();
         self.search.clear();
-        self.highlight = Some(hit.row);
+        self.highlight = if gated { None } else { Some(hit.row) };
         self.highlight_armed = false;
-        tx.focus(nav_key(hit.page), true);
+        tx.focus(nav_key(page), true);
+        if gated {
+            return true;
+        }
         tx.scroll_into_view(format!("settings-row-{}", hit.row));
         true
     }
@@ -1368,6 +1416,10 @@ impl SettingsWindowState {
         self.extras = defaults.extras.clone();
         self.weather_city_input = TextEdit::new(defaults.extras.weather_city.clone());
         self.github_user_input = TextEdit::new(defaults.extras.github_user.clone());
+        self.reset_wallpaper();
+        if self.page == Page::Wallpaper && !self.extras.wallpaper_picker {
+            self.page = Page::Extras;
+        }
         self.persist();
         let default_accent = (
             defaults.accent_source,
@@ -1911,6 +1963,12 @@ impl SettingsWindowState {
         }
         if github_changed {
             self.github_user_input = TextEdit::new(next.github_user.clone());
+        }
+        if !self.extras.wallpaper_picker {
+            self.cancel_wallpaper_work();
+            if self.page == Page::Wallpaper {
+                self.page = Page::Extras;
+            }
         }
         self.persist();
         if let Some(overlay) = &self.overlay {

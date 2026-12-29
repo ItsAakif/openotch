@@ -4552,6 +4552,45 @@ pub fn state_layer(base: Color, tint: Color, fraction: f32) -> Color {
     }
 }
 
+/// Height of one Memory & storage action pill in points.
+pub const MEMORY_ACTION_HEIGHT: f32 = 28.0;
+/// Corner radius of a Memory & storage action pill in points.
+pub const MEMORY_ACTION_RADIUS: f32 = 14.0;
+/// Horizontal padding inside a Memory & storage action pill in points.
+pub const MEMORY_ACTION_PADDING: f32 = 10.0;
+/// Gap between Memory & storage action pills in points.
+pub const MEMORY_ACTION_GAP: f32 = 6.0;
+/// Inner padding of a Memory & storage card in points.
+pub const MEMORY_CARD_PADDING: f32 = 6.0;
+/// Gap between Memory & storage cards and columns in points.
+pub const MEMORY_CARD_GAP: f32 = 8.0;
+/// Height of one memory app row in points.
+pub const MEMORY_ROW_HEIGHT: f32 = 16.0;
+/// Gap between memory app rows in points.
+pub const MEMORY_ROW_GAP: f32 = 2.0;
+/// Height of the RAM usage bar in points.
+pub const MEMORY_BAR_HEIGHT: f32 = 4.0;
+/// Corner radius of the RAM usage bar in points.
+pub const MEMORY_BAR_RADIUS: f32 = 2.0;
+/// Width of the Memory & storage storage column in points.
+pub const MEMORY_STORAGE_WIDTH: f32 = 236.0;
+/// Gap between the RAM usage row and its bar in points.
+pub const MEMORY_BAR_GAP: f32 = 4.0;
+/// Opacity of a Memory & storage action while its request is pending.
+pub const MEMORY_DISABLED_OPACITY: f32 = 0.5;
+/// Memory usage headline: 15 pt at 650 weight on a 17 pt line.
+pub const MEMORY_USAGE_TEXT: TextStyle = TextStyle::new(15.0, 650.0).lh(17.0);
+/// Card section caption: 10 pt at 600 weight with wide tracking.
+pub const MEMORY_SECTION_TEXT: TextStyle = TextStyle::new(10.0, 600.0).tracking(0.5);
+/// Compact monospace app row name: 11 pt at 500 weight, tabular.
+pub const MEMORY_ROW_TEXT: TextStyle = TextStyle::new(11.0, 500.0).mono();
+/// Monospace working-set value: 11 pt at 600 weight, tabular.
+pub const MEMORY_ROW_VALUE_TEXT: TextStyle = TextStyle::new(11.0, 600.0).mono();
+/// Memory panel action pill label: 11 pt at 600 weight.
+pub const MEMORY_ACTION_TEXT: TextStyle = TextStyle::new(11.0, 600.0);
+/// Memory panel notice and hint line: 11 pt at 500 weight.
+pub const MEMORY_NOTICE_TEXT: TextStyle = TextStyle::new(11.0, 500.0);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -34,6 +34,7 @@ mod haze_extra;
 pub mod links;
 mod material_controls;
 mod media;
+pub mod memory;
 mod nothing;
 mod nothing_calc;
 mod nothing_controls;
@@ -49,6 +50,8 @@ mod controls_tests;
 mod haze_tests;
 #[cfg(test)]
 mod media_tests;
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod rail_tests;
 #[cfg(test)]
@@ -150,6 +153,15 @@ fn panel_surface(body: El) -> El {
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
     let theme = ThemeTokens::for_theme(state.theme);
+    // The gated Memory & storage tools replace the System tab body only while
+    // `extras.memory_panel` is on; every theme keeps its own rail and footer.
+    if state.panel == PanelTab::System && state.extras.memory_panel {
+        match theme.icon_set {
+            IconSet::Haze => return panel_surface(memory::haze_view(state)),
+            IconSet::Nothing => return panel_surface(memory::nothing_view(state)),
+            IconSet::Ios | IconSet::Material => {}
+        }
+    }
     if theme.icon_set == IconSet::Haze {
         return panel_surface(haze::view(state));
     }
@@ -166,6 +178,10 @@ pub(crate) fn view(state: &NotchState) -> El {
             }
         },
         PanelTab::Media => with_footer(media::panel(state), media::footer(state)),
+        PanelTab::System if state.extras.memory_panel => with_footer(
+            scroll_region(state, "memory-panel", memory::panel(state)),
+            memory::footer(state),
+        ),
         PanelTab::System => with_footer(system::panel(state), system::footer(state)),
         PanelTab::Controls => with_footer(controls::panel(state), controls::footer(state)),
         // The keypad needs every point of the body, so it carries no footer.

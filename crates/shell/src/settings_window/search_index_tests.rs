@@ -1057,7 +1057,7 @@ fn index_status_copy_covers_every_phase() {
 
 #[test]
 fn search_index_nav_entries_and_scenes_are_registered() {
-    assert_eq!(pages::PAGE_SPECS.len(), 13, "thirteen mounted pages");
+    assert_eq!(pages::PAGE_SPECS.len(), 14, "fourteen mounted pages");
     let entries = pages::search_entries();
     let index_entries: Vec<_> = entries
         .iter()

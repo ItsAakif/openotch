@@ -1,5 +1,6 @@
 //! Headless snapshot scenes for the mounted settings pages and search states.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
@@ -7,11 +8,13 @@ use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{
     FixedDrive, FolderPick, IndexPhase, IndexStatus, SearchSettings, UninstallMode, fixture_drive,
 };
-use openotch_ui::rune::TextEdit;
+use openotch_platform::wallpaper::WallpaperFit;
+use openotch_ui::rune::{Pixels, TextEdit};
 
 use super::SettingsWindowState;
 use super::pages::Page;
 use super::state::{DriveListReply, PickFolderReply, SearchSettingsApplier};
+use super::wallpaper::{WallpaperCard, WallpaperLoad, WallpaperNotice};
 use crate::notch::CollapsedStyle;
 
 /// One named headless scene.
@@ -95,6 +98,67 @@ fn search_index_unavailable(state: &mut SettingsWindowState) {
     };
 }
 
+/// Generated gradient fixture thumbnail for the wallpaper scene.
+///
+/// The bytes are fixture picture data only, not UI colours; they never leave
+/// the headless scene.
+fn wallpaper_fixture_thumbnail(top: [u8; 3], bottom: [u8; 3]) -> Pixels {
+    const WIDTH: u32 = 48;
+    const HEIGHT: u32 = 26;
+    let mut rgba = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let vertical = (y * 255 / (HEIGHT - 1)) as u16;
+            let horizontal = (x * 255 / (WIDTH - 1)) as u16;
+            let blend = (vertical * 3 + horizontal) / 4;
+            for channel in 0..3 {
+                let start = u16::from(top[channel]);
+                let end = u16::from(bottom[channel]);
+                let value = (start * (255 - blend) + end * blend) / 255;
+                rgba.push(value as u8);
+            }
+            rgba.push(255);
+        }
+    }
+    let pixels = Pixels::new();
+    pixels.set(WIDTH, HEIGHT, rgba);
+    pixels
+}
+
+/// Fixture wallpaper cards with neutral generic paths and generated gradients.
+fn wallpaper_fixture_cards(folder: &Path) -> Vec<WallpaperCard> {
+    let specs: [(&str, [u8; 3], [u8; 3]); 6] = [
+        ("Aurora.png", [0x1F, 0x6F, 0x8B], [0x8E, 0xD3, 0xB5]),
+        ("Harbor.jpg", [0x2B, 0x3A, 0x67], [0xD9, 0x86, 0x6A]),
+        ("Orchid.png", [0x4A, 0x2C, 0x6B], [0xC9, 0x8A, 0xC2]),
+        ("Meadow.jpg", [0x3B, 0x6B, 0x3A], [0xCF, 0xD8, 0x8A]),
+        ("Nightfall.png", [0x10, 0x14, 0x24], [0x4B, 0x5A, 0x8C]),
+        ("Valley.jpg", [0x5A, 0x4A, 0x3A], [0xE0, 0xC9, 0x9E]),
+    ];
+    specs
+        .into_iter()
+        .map(|(name, top, bottom)| WallpaperCard {
+            path: folder.join(name),
+            name: String::from(name),
+            thumbnail: Some(wallpaper_fixture_thumbnail(top, bottom)),
+        })
+        .collect()
+}
+
+/// Wallpaper page scene: six generated thumbnails, Fill fit and a set notice.
+fn wallpaper_scene(state: &mut SettingsWindowState) {
+    const FOLDER: &str = r"C:\Pictures\Wallpapers";
+    let folder = PathBuf::from(FOLDER);
+    state.page = Page::Wallpaper;
+    state.extras.wallpaper_picker = true;
+    state.wallpaper_folder_input = TextEdit::new(FOLDER);
+    state.wallpaper_current = Some(folder.join("Aurora.png"));
+    state.wallpaper_cards = wallpaper_fixture_cards(&folder);
+    state.wallpaper_load = WallpaperLoad::Loaded { folder };
+    state.wallpaper_fit = WallpaperFit::Fill;
+    state.wallpaper_notice = Some(WallpaperNotice::Set);
+}
+
 /// Headless snapshot scenes for the mounted pages and search states.
 pub const SCENES: &[Scene] = &[
     ("settings-general", |state| {
@@ -143,6 +207,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-extras", |state| {
         state.page = Page::Extras;
     }),
+    ("settings-wallpaper", wallpaper_scene),
     ("settings-accessibility", |state| {
         state.page = Page::Accessibility;
     }),

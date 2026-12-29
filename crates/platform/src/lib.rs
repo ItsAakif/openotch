@@ -15,6 +15,8 @@
 //! worker performs lock, sleep, restart and shut down on request and reports
 //! failures honestly; the
 //! system sampler reads CPU, memory and battery on the caller's schedule; the
+//! memory worker runs RAM trimming, the deep clean and cache storage cleaning
+//! off the UI thread on request; the
 //! network worker summarizes Ethernet adapters through `GetAdaptersAddresses`
 //! on a worker thread; the Wi-Fi worker reads the WLAN connection, available
 //! networks and saved-profile connects through the Windows WLAN API on a
@@ -55,6 +57,7 @@ pub mod hotkey;
 pub mod instance;
 pub mod media;
 pub mod memory;
+pub mod memory_service;
 pub mod network;
 pub mod notifications;
 pub mod paths;

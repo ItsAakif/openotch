@@ -1,10 +1,12 @@
 //! Unit and headless tests for the settings window.
 
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 
 use openotch_platform::appbar::AppBarError;
 use openotch_platform::clipboard::ClipboardWrite;
+use openotch_platform::wallpaper::{Thumbnail, WallpaperError, WallpaperFit};
 use openotch_ui::rune::{
     DisplayTarget, ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime, TextEdit,
 };
@@ -2625,7 +2627,7 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 13] = [
+const ALL_PAGES: [Page; 14] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
@@ -2636,10 +2638,23 @@ const ALL_PAGES: [Page; 13] = [
     Page::SearchIndex,
     Page::Clipboard,
     Page::Extras,
+    Page::Wallpaper,
     Page::Accessibility,
     Page::Advanced,
     Page::About,
 ];
+
+/// A state showing `page`, with the Wallpaper gate on for its own page.
+fn page_state(page: Page) -> SettingsWindowState {
+    SettingsWindowState {
+        page,
+        extras: Extras {
+            wallpaper_picker: page == Page::Wallpaper,
+            ..Extras::default()
+        },
+        ..SettingsWindowState::default()
+    }
+}
 
 #[test]
 fn every_page_content_is_a_scrolling_bounded_column() {
@@ -2654,18 +2669,12 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::SearchIndex, "settings-row-excluded-folders"),
         (Page::Clipboard, "settings-row-clipboard-clear"),
         (Page::Extras, "settings-row-dock-extras"),
+        (Page::Wallpaper, "settings-row-fit"),
         (Page::Accessibility, "settings-row-reduce-motion"),
         (Page::Advanced, "settings-row-reset-settings"),
         (Page::About, "settings-row-local-only"),
     ] {
-        let mut rt = render_sized(
-            SettingsWindowState {
-                page,
-                ..SettingsWindowState::default()
-            },
-            st::WINDOW_WIDTH,
-            380.0,
-        );
+        let mut rt = render_sized(page_state(page), st::WINDOW_WIDTH, 380.0);
         let content = element(&rt, "settings-content");
         assert!(
             content.scroll_axes[1],
@@ -2700,15 +2709,8 @@ fn every_page_content_is_a_scrolling_bounded_column() {
 fn every_page_row_stays_inside_the_bounded_content_column() {
     for page in ALL_PAGES {
         for scale in [1.0, 1.5] {
-            let rt = render_scaled_sized(
-                SettingsWindowState {
-                    page,
-                    ..SettingsWindowState::default()
-                },
-                scale,
-                st::WINDOW_WIDTH,
-                st::WINDOW_HEIGHT,
-            );
+            let rt =
+                render_scaled_sized(page_state(page), scale, st::WINDOW_WIDTH, st::WINDOW_HEIGHT);
             let content = element(&rt, "settings-content");
             let left = content.rect[0];
             let right = content.rect[0] + content.rect[2];
@@ -4369,5 +4371,669 @@ fn extras_rows_are_searchable_for_every_feature_area() {
     assert!(
         search_entry_exists("extras", "dock-extras"),
         "dock extras is in the static corpus"
+    );
+}
+
+/// Recording wallpaper backend: replies are deferred so tests drive both
+/// channels without touching the real desktop wallpaper.
+#[derive(Clone, Default)]
+struct FakeWallpaperBackend {
+    inner: Arc<Mutex<FakeWallpaper>>,
+}
+
+#[derive(Default)]
+struct FakeWallpaper {
+    loads: Vec<PathBuf>,
+    sets: Vec<(PathBuf, WallpaperFit)>,
+    fits: Vec<WallpaperFit>,
+    load_replies: Vec<Sender<WallpaperLoadReply>>,
+    set_replies: Vec<Sender<WallpaperWriteReply>>,
+    fit_replies: Vec<Sender<WallpaperWriteReply>>,
+    current: Option<PathBuf>,
+    default_folder: Option<PathBuf>,
+}
+
+impl FakeWallpaperBackend {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn with_current(self, path: Option<&str>) -> Self {
+        self.inner.lock().expect("fake wallpaper lock").current = path.map(PathBuf::from);
+        self
+    }
+
+    fn with_default_folder(self, folder: &str) -> Self {
+        self.inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .default_folder = Some(PathBuf::from(folder));
+        self
+    }
+
+    fn loads(&self) -> Vec<PathBuf> {
+        self.inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .loads
+            .clone()
+    }
+
+    fn sets(&self) -> Vec<(PathBuf, WallpaperFit)> {
+        self.inner.lock().expect("fake wallpaper lock").sets.clone()
+    }
+
+    fn fits(&self) -> Vec<WallpaperFit> {
+        self.inner.lock().expect("fake wallpaper lock").fits.clone()
+    }
+
+    fn release_load(&self, result: WallpaperLoadReply) {
+        let sender = self
+            .inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .load_replies
+            .pop()
+            .expect("pending load reply");
+        let _ = sender.send(result);
+    }
+
+    fn release_set(&self, result: WallpaperWriteReply) {
+        let sender = self
+            .inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .set_replies
+            .pop()
+            .expect("pending set reply");
+        let _ = sender.send(result);
+    }
+
+    fn release_fit(&self, result: WallpaperWriteReply) {
+        let sender = self
+            .inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .fit_replies
+            .pop()
+            .expect("pending fit reply");
+        let _ = sender.send(result);
+    }
+}
+
+impl WallpaperBackend for FakeWallpaperBackend {
+    fn load(&self, folder: PathBuf, reply: Sender<WallpaperLoadReply>) {
+        let mut inner = self.inner.lock().expect("fake wallpaper lock");
+        inner.loads.push(folder);
+        inner.load_replies.push(reply);
+    }
+
+    fn set(&self, path: PathBuf, fit: WallpaperFit, reply: Sender<WallpaperWriteReply>) {
+        let mut inner = self.inner.lock().expect("fake wallpaper lock");
+        inner.sets.push((path, fit));
+        inner.set_replies.push(reply);
+    }
+
+    fn apply_fit(&self, fit: WallpaperFit, reply: Sender<WallpaperWriteReply>) {
+        let mut inner = self.inner.lock().expect("fake wallpaper lock");
+        inner.fits.push(fit);
+        inner.fit_replies.push(reply);
+    }
+
+    fn current(&self) -> Option<PathBuf> {
+        self.inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .current
+            .clone()
+    }
+
+    fn default_folder(&self) -> PathBuf {
+        self.inner
+            .lock()
+            .expect("fake wallpaper lock")
+            .default_folder
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(r"C:\Pictures\Wallpapers"))
+    }
+}
+
+fn press(rt: &mut Runtime<SettingsWindowState>, key: &str) {
+    let target = key.to_owned();
+    rt.update(move |_state, tx| {
+        tx.scroll_into_view(&target);
+    });
+    rt.frame(0.5);
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.5);
+}
+
+fn fixture_thumbnail() -> Thumbnail {
+    Thumbnail {
+        width: 2,
+        height: 1,
+        rgba: vec![10, 20, 30, 255, 40, 50, 60, 255],
+    }
+}
+
+fn wallpaper_state(fake: &FakeWallpaperBackend) -> SettingsWindowState {
+    SettingsWindowState {
+        page: Page::Wallpaper,
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        wallpaper_backend: Some(Arc::new(fake.clone())),
+        ..SettingsWindowState::default()
+    }
+}
+
+#[test]
+fn wallpaper_gate_off_hides_nav_and_falls_back_to_extras() {
+    let rt = render(SettingsWindowState::default());
+    assert!(
+        rt.find("settings-nav-wallpaper").is_none(),
+        "the gate-off rail omits the Wallpaper row"
+    );
+    assert_eq!(element(&rt, "settings-nav-extras").role, "tab");
+
+    let mut state = SettingsWindowState::default();
+    assert!(state.select_page(Page::Wallpaper));
+    assert_eq!(
+        state.page,
+        Page::Extras,
+        "selecting the gated page falls back to Extras"
+    );
+
+    let mut gated = SettingsWindowState {
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        ..SettingsWindowState::default()
+    };
+    assert!(gated.select_page(Page::Wallpaper));
+    assert_eq!(gated.page, Page::Wallpaper);
+    assert!(gated.update_extras(|extras| extras.wallpaper_picker = false));
+    assert_eq!(
+        gated.page,
+        Page::Extras,
+        "turning the gate off while on Wallpaper falls back to Extras"
+    );
+}
+
+#[test]
+fn wallpaper_gate_on_shows_nav_and_page() {
+    let state = SettingsWindowState {
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        wallpaper_backend: None,
+        ..SettingsWindowState::default()
+    };
+    let mut rt = render(state);
+    let nav = element(&rt, "settings-nav-wallpaper");
+    assert_eq!(nav.role, "tab");
+    assert_eq!(nav.label.as_deref(), Some("Wallpaper"));
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("settings-nav-wallpaper");
+    });
+    rt.frame(0.5);
+    let (x, y) = rt.find("settings-nav-wallpaper").expect("wallpaper nav");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert_eq!(rt.state.page, Page::Wallpaper);
+    assert_eq!(
+        element(&rt, "settings-page-title").text.as_deref(),
+        Some("Wallpaper")
+    );
+    assert_eq!(
+        element(&rt, "settings-page-subtitle").text.as_deref(),
+        Some("Choose a desktop wallpaper from your own pictures")
+    );
+    for key in [
+        "settings-row-pictures-folder",
+        "settings-wallpaper-folder",
+        "settings-wallpaper-refresh",
+        "settings-wallpaper-status",
+        "settings-row-fit",
+        "settings-wallpaper-fit-fill",
+        "settings-wallpaper-fit-fit",
+        "settings-wallpaper-fit-stretch",
+        "settings-wallpaper-fit-center",
+        "settings-wallpaper-fit-span",
+    ] {
+        assert!(rt.find(key).is_some(), "Wallpaper page has {key}");
+    }
+    let input = element(&rt, "settings-wallpaper-folder");
+    assert_eq!(input.role, "textbox");
+    assert_eq!(input.label.as_deref(), Some("Pictures folder"));
+    assert_eq!(
+        element(&rt, "settings-wallpaper-refresh").label.as_deref(),
+        Some("Refresh pictures")
+    );
+}
+
+#[test]
+fn wallpaper_default_folder_uses_current_parent_or_windir_fallback() {
+    let exe = std::env::current_exe().expect("current exe path");
+    let parent = exe.parent().expect("exe parent").to_path_buf();
+    assert_eq!(
+        super::wallpaper::default_wallpaper_folder(Some(&exe)),
+        parent
+    );
+    let missing = std::env::temp_dir()
+        .join(format!("openotch-wallpaper-missing-{}", std::process::id()))
+        .join("pic.png");
+    let windir =
+        std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let fallback = windir.join("Web").join("Wallpaper");
+    assert_eq!(
+        super::wallpaper::default_wallpaper_folder(Some(&missing)),
+        fallback
+    );
+    assert_eq!(super::wallpaper::default_wallpaper_folder(None), fallback);
+}
+
+#[test]
+fn wallpaper_folder_commit_loads_a_changed_folder_and_refresh_reloads() {
+    let fake = FakeWallpaperBackend::new();
+    let mut state = wallpaper_state(&fake);
+    state.wallpaper_folder_input = TextEdit::new(r"  C:\Pictures\Harbor  ");
+    assert!(state.commit_wallpaper_folder());
+    assert_eq!(state.wallpaper_folder_input.text, r"C:\Pictures\Harbor");
+    assert_eq!(fake.loads(), vec![PathBuf::from(r"C:\Pictures\Harbor")]);
+    assert_eq!(
+        state.wallpaper_load,
+        WallpaperLoad::Loading {
+            folder: PathBuf::from(r"C:\Pictures\Harbor")
+        }
+    );
+    assert!(state.wallpaper_load_pending.is_some());
+    assert!(
+        !state.commit_wallpaper_folder(),
+        "the same folder commit is a no-op"
+    );
+    assert_eq!(fake.loads().len(), 1);
+
+    state.wallpaper_folder_input = TextEdit::new(r"C:\Pictures\Meadow");
+    assert!(state.commit_wallpaper_folder());
+    assert_eq!(fake.loads().len(), 2);
+    assert_eq!(
+        state.wallpaper_load,
+        WallpaperLoad::Loading {
+            folder: PathBuf::from(r"C:\Pictures\Meadow")
+        }
+    );
+    assert!(state.refresh_wallpaper());
+    assert_eq!(fake.loads().len(), 3, "Refresh reloads the current folder");
+    assert_eq!(fake.loads()[2], PathBuf::from(r"C:\Pictures\Meadow"));
+}
+
+#[test]
+fn wallpaper_loader_reply_populates_cards_with_thumbnail_and_placeholder() {
+    let fake = FakeWallpaperBackend::new()
+        .with_default_folder(r"C:\Pictures\Walls")
+        .with_current(Some(r"C:\Pictures\Walls\Aurora.png"));
+    let state = wallpaper_state(&fake);
+    let mut rt = app_render(state);
+    assert_eq!(
+        fake.loads(),
+        vec![PathBuf::from(r"C:\Pictures\Walls")],
+        "page entry starts one load"
+    );
+    assert_eq!(rt.state.wallpaper_folder_input.text, r"C:\Pictures\Walls");
+    assert_eq!(
+        rt.state.wallpaper_current,
+        Some(PathBuf::from(r"C:\Pictures\Walls\Aurora.png"))
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("Loading pictures...")
+    );
+    rt.frame(1.0);
+    assert_eq!(fake.loads().len(), 1, "poll starts the load once only");
+
+    fake.release_load(Ok(vec![
+        LoadedWallpaper {
+            path: PathBuf::from(r"C:\Pictures\Walls\Aurora.png"),
+            name: String::from("Aurora.png"),
+            thumbnail: Some(fixture_thumbnail()),
+        },
+        LoadedWallpaper {
+            path: PathBuf::from(r"C:\Pictures\Walls\Broken.jpg"),
+            name: String::from("Broken.jpg"),
+            thumbnail: None,
+        },
+    ]));
+    rt.frame(1.0);
+    assert_eq!(rt.state.wallpaper_cards.len(), 2);
+    assert!(rt.state.wallpaper_cards[0].thumbnail.is_some());
+    assert!(rt.state.wallpaper_cards[1].thumbnail.is_none());
+    assert_eq!(
+        rt.state.wallpaper_load,
+        WallpaperLoad::Loaded {
+            folder: PathBuf::from(r"C:\Pictures\Walls")
+        }
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("2 pictures")
+    );
+    assert!(rt.find("settings-wallpaper-card-0").is_some());
+    assert!(rt.find("settings-wallpaper-thumb-0").is_some());
+    assert!(rt.find("settings-wallpaper-card-1").is_some());
+    assert!(rt.find("settings-wallpaper-placeholder-1").is_some());
+    assert_eq!(
+        element(&rt, "settings-wallpaper-card-0").border_color,
+        Some(tokens::ACCENT_CYAN)
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-card-1").border_color,
+        Some(st::CARD_BORDER)
+    );
+
+    press(&mut rt, "settings-wallpaper-card-1");
+    assert_eq!(
+        fake.sets(),
+        vec![(
+            PathBuf::from(r"C:\Pictures\Walls\Broken.jpg"),
+            WallpaperFit::Fill
+        )],
+        "a decode-failed placeholder card stays selectable for set"
+    );
+}
+
+#[test]
+fn wallpaper_fit_segment_applies_and_card_click_sets_with_selected_fit() {
+    let fake = FakeWallpaperBackend::new();
+    let folder = PathBuf::from(r"C:\Pictures\Walls");
+    let state = SettingsWindowState {
+        page: Page::Wallpaper,
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        wallpaper_backend: Some(Arc::new(fake.clone())),
+        wallpaper_folder_input: TextEdit::new(r"C:\Pictures\Walls"),
+        wallpaper_load: WallpaperLoad::Loaded {
+            folder: folder.clone(),
+        },
+        wallpaper_cards: vec![
+            WallpaperCard {
+                path: folder.join("Aurora.png"),
+                name: String::from("Aurora.png"),
+                thumbnail: None,
+            },
+            WallpaperCard {
+                path: folder.join("Harbor.jpg"),
+                name: String::from("Harbor.jpg"),
+                thumbnail: None,
+            },
+        ],
+        ..SettingsWindowState::default()
+    };
+    let mut rt = app_render(state);
+    assert_eq!(rt.state.wallpaper_fit, WallpaperFit::Fill);
+    assert!(
+        fake.loads().is_empty(),
+        "a loaded page starts no further loader"
+    );
+
+    press(&mut rt, "settings-wallpaper-fit-stretch");
+    assert_eq!(rt.state.wallpaper_fit, WallpaperFit::Stretch);
+    assert_eq!(fake.fits(), vec![WallpaperFit::Stretch]);
+    assert!(rt.state.wallpaper_fit_pending.is_some());
+    assert_eq!(
+        element(&rt, "settings-wallpaper-fit-stretch").fill,
+        st::SEGMENTED_SELECTED_FILL
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-fit-fill").fill,
+        tokens::TRANSPARENT
+    );
+    fake.release_fit(Ok(()));
+    rt.frame(1.0);
+    assert!(rt.state.wallpaper_fit_pending.is_none());
+    assert!(rt.state.wallpaper_notice.is_none());
+
+    press(&mut rt, "settings-wallpaper-card-1");
+    assert_eq!(
+        fake.sets(),
+        vec![(folder.join("Harbor.jpg"), WallpaperFit::Stretch)]
+    );
+    assert!(rt.state.wallpaper_set_pending.is_some());
+    press(&mut rt, "settings-wallpaper-card-0");
+    assert_eq!(
+        fake.sets().len(),
+        1,
+        "a pending set ignores another card click"
+    );
+    fake.release_set(Ok(()));
+    rt.frame(1.0);
+    assert_eq!(rt.state.wallpaper_current, Some(folder.join("Harbor.jpg")));
+    assert_eq!(rt.state.wallpaper_notice, Some(WallpaperNotice::Set));
+    assert!(rt.state.wallpaper_set_pending.is_none());
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some("Wallpaper set")
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-card-1").border_color,
+        Some(tokens::ACCENT_CYAN)
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-card-0").border_color,
+        Some(st::CARD_BORDER)
+    );
+}
+
+#[test]
+fn wallpaper_set_and_fit_failures_show_the_typed_error_notice() {
+    let fake = FakeWallpaperBackend::new();
+    let folder = PathBuf::from(r"C:\Pictures\Walls");
+    let state = SettingsWindowState {
+        page: Page::Wallpaper,
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        wallpaper_backend: Some(Arc::new(fake.clone())),
+        wallpaper_folder_input: TextEdit::new(r"C:\Pictures\Walls"),
+        wallpaper_load: WallpaperLoad::Loaded {
+            folder: folder.clone(),
+        },
+        wallpaper_cards: vec![WallpaperCard {
+            path: folder.join("Aurora.png"),
+            name: String::from("Aurora.png"),
+            thumbnail: None,
+        }],
+        ..SettingsWindowState::default()
+    };
+    let mut rt = app_render(state);
+    press(&mut rt, "settings-wallpaper-card-0");
+    let failure = WallpaperError::Io {
+        path: folder.join("Aurora.png"),
+        message: String::from("access denied"),
+    };
+    let failure_text = failure.to_string();
+    fake.release_set(Err(failure));
+    rt.frame(1.0);
+    assert_eq!(
+        rt.state.wallpaper_notice,
+        Some(WallpaperNotice::Error(failure_text.clone()))
+    );
+    assert!(rt.state.wallpaper_current.is_none());
+    assert!(has_text(&rt, &failure_text));
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some(failure_text.as_str())
+    );
+
+    press(&mut rt, "settings-wallpaper-fit-center");
+    assert_eq!(rt.state.wallpaper_fit, WallpaperFit::Center);
+    let fit_error = WallpaperError::Registry {
+        call: "RegSetValueExW",
+        code: 5,
+    };
+    let fit_text = fit_error.to_string();
+    fake.release_fit(Err(fit_error));
+    rt.frame(1.0);
+    assert_eq!(
+        rt.state.wallpaper_notice,
+        Some(WallpaperNotice::Error(fit_text.clone()))
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some(fit_text.as_str())
+    );
+}
+
+#[test]
+fn wallpaper_loading_empty_failed_and_notice_states_render() {
+    let base = || SettingsWindowState {
+        page: Page::Wallpaper,
+        extras: Extras {
+            wallpaper_picker: true,
+            ..Extras::default()
+        },
+        wallpaper_backend: None,
+        ..SettingsWindowState::default()
+    };
+
+    let mut loading = base();
+    loading.wallpaper_load = WallpaperLoad::Loading {
+        folder: PathBuf::from(r"C:\Pictures\Walls"),
+    };
+    let rt = render(loading);
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("Loading pictures...")
+    );
+    assert!(rt.find("settings-wallpaper-folder").is_some());
+    assert!(rt.find("settings-wallpaper-refresh").is_some());
+
+    let mut empty = base();
+    empty.wallpaper_load = WallpaperLoad::Empty {
+        folder: PathBuf::from(r"C:\Pictures\Walls"),
+    };
+    let rt = render(empty);
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("No pictures in this folder")
+    );
+    assert!(
+        rt.find("settings-wallpaper-grid").is_none(),
+        "an empty folder shows no grid"
+    );
+
+    let mut failed = base();
+    let reason = WallpaperError::Io {
+        path: PathBuf::from(r"C:\Pictures\Missing"),
+        message: String::from("the system cannot find the file specified"),
+    }
+    .to_string();
+    failed.wallpaper_load = WallpaperLoad::Failed {
+        folder: PathBuf::from(r"C:\Pictures\Missing"),
+        reason: reason.clone(),
+    };
+    let rt = render(failed);
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some(reason.as_str())
+    );
+
+    let mut loaded = base();
+    loaded.wallpaper_load = WallpaperLoad::Loaded {
+        folder: PathBuf::from(r"C:\Pictures\Walls"),
+    };
+    loaded.wallpaper_cards = vec![WallpaperCard {
+        path: PathBuf::from(r"C:\Pictures\Walls\One.png"),
+        name: String::from("One.png"),
+        thumbnail: None,
+    }];
+    loaded.wallpaper_notice = Some(WallpaperNotice::Set);
+    let rt = render(loaded);
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("1 picture")
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some("Wallpaper set")
+    );
+    assert!(rt.find("settings-wallpaper-placeholder-0").is_some());
+
+    let mut error_notice = base();
+    error_notice.wallpaper_notice = Some(WallpaperNotice::Error(
+        WallpaperError::Unavailable.to_string(),
+    ));
+    let rt = render(error_notice);
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some("wallpaper is only available on Windows")
+    );
+
+    let mut unavailable = base();
+    assert!(unavailable.choose_wallpaper(PathBuf::from(r"C:\Pictures\Walls\One.png")));
+    assert_eq!(
+        unavailable.wallpaper_notice,
+        Some(WallpaperNotice::Error(
+            WallpaperError::Unavailable.to_string()
+        ))
+    );
+}
+
+#[test]
+fn wallpaper_scene_registers_fixture_cards_and_notice() {
+    let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    assert!(names.contains(&"settings-wallpaper"));
+    let mut state = SettingsWindowState::default();
+    for (name, scene) in SCENES {
+        if *name == "settings-wallpaper" {
+            scene(&mut state);
+        }
+    }
+    assert_eq!(state.page, Page::Wallpaper);
+    assert!(state.extras.wallpaper_picker);
+    assert_eq!(state.wallpaper_cards.len(), 6);
+    let rt = render(state);
+    assert_eq!(
+        element(&rt, "settings-page-title").text.as_deref(),
+        Some("Wallpaper")
+    );
+    assert_eq!(
+        element(&rt, "settings-page-subtitle").text.as_deref(),
+        Some("Choose a desktop wallpaper from your own pictures")
+    );
+    assert!(rt.find("settings-nav-wallpaper").is_some());
+    for index in 0..6 {
+        assert!(
+            rt.find(&format!("settings-wallpaper-card-{index}"))
+                .is_some(),
+            "scene card {index}"
+        );
+    }
+    assert!(rt.find("settings-wallpaper-thumb-0").is_some());
+    assert_eq!(
+        element(&rt, "settings-wallpaper-status").text.as_deref(),
+        Some("6 pictures")
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-notice").text.as_deref(),
+        Some("Wallpaper set")
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-card-0").border_color,
+        Some(tokens::ACCENT_CYAN)
+    );
+    assert_eq!(
+        element(&rt, "settings-wallpaper-fit-fill").fill,
+        st::SEGMENTED_SELECTED_FILL
     );
 }

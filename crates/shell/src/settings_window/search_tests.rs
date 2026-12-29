@@ -773,3 +773,44 @@ fn appearance_accent_keywords_reach_the_hex_and_preset_rows() {
         );
     }
 }
+
+#[test]
+fn wallpaper_page_rows_are_searchable() {
+    let index = SearchIndex::default();
+    for (query, row) in [
+        ("wallpaper", "pictures-folder"),
+        ("desktop", "pictures-folder"),
+        ("background", "fit"),
+        ("picture", "pictures-folder"),
+        ("folder", "pictures-folder"),
+        ("fit", "fit"),
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == Page::Wallpaper && hit.row == row),
+            "{query} should hit Wallpaper/{row}: {hits:?}"
+        );
+    }
+    let entries = super::pages::search_entries();
+    let wallpaper: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.page == "wallpaper")
+        .collect();
+    assert_eq!(wallpaper.len(), 2, "both Wallpaper rows are indexed");
+    assert!(
+        wallpaper
+            .iter()
+            .any(|entry| entry.title == "Pictures folder")
+    );
+    assert!(wallpaper.iter().any(|entry| entry.title == "Fit"));
+    let page = super::pages::PAGE_SPECS
+        .iter()
+        .find(|spec| spec.page == Page::Wallpaper)
+        .expect("Wallpaper page spec");
+    assert_eq!(page.title, "Wallpaper");
+    assert_eq!(
+        page.subtitle,
+        "Choose a desktop wallpaper from your own pictures"
+    );
+}

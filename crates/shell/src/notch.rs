@@ -18,6 +18,7 @@ use openotch_platform::brightness::{BrightnessCommand, BrightnessSnapshot};
 use openotch_platform::clipboard::ClipboardWrite;
 use openotch_platform::clock;
 use openotch_platform::media::{MediaCommand, MediaSnapshot};
+use openotch_platform::memory_service::MemoryCommand;
 use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 use openotch_platform::taskbar::AppsCommand;
@@ -443,6 +444,9 @@ pub struct NotchState {
     pub glass_spike: Option<Arc<openotch_platform::glass::GlassSpike>>,
     /// The CPU, memory and battery snapshot shown in the System tab.
     pub system: SystemState,
+    /// The gated Memory & storage System panel: status, top apps, storage and
+    /// the worker channels. Dormant while `extras.memory_panel` is off.
+    pub memory_panel: crate::panel::memory::MemoryPanelState,
     /// How the collapsed silhouette is drawn: the full bar or the minimal line.
     pub collapsed_style: CollapsedStyle,
     /// The battery charge shown in the collapsed bar, or `None` when absent.
@@ -573,6 +577,7 @@ impl Default for NotchState {
             #[cfg(all(feature = "glass-spike", target_os = "windows"))]
             glass_spike: None,
             system: SystemState::default(),
+            memory_panel: crate::panel::memory::MemoryPanelState::default(),
             collapsed_style: CollapsedStyle::default(),
             battery_percent: None,
             battery_charging: None,
@@ -1284,6 +1289,9 @@ pub fn poll_snooze(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
 /// While the System tab is open, the in-state sampler takes one reading at most
 /// once per second and the next second is armed. A collapsed surface, or any
 /// other tab, samples nothing, and headless runs return before any OS read.
+/// With `extras.memory_panel` on, worker events drain non-blocking every poll
+/// and opening the System tab sends one `MemoryCommand::Refresh`; no timer or
+/// wake is armed for it.
 ///
 /// After the shortcut closes an open notch, [`poll_snooze`] starts the snooze
 /// deadline here and arms one `wake_after` for the remaining time; reaching
@@ -1393,6 +1401,23 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_secs_f64(
             (state.system_next_sample - t).max(0.001),
         ));
+    }
+    // The gated Memory & storage panel drains worker events non-blocking and
+    // asks for one refresh when the System tab opens. It arms no wake and no
+    // periodic request: the worker's overlay waker brings the next frame.
+    if state.extras.memory_panel {
+        changed |= state.memory_panel.drain();
+        let open = state.visibility == Visibility::Open && state.panel == PanelTab::System;
+        if open {
+            if !state.memory_panel.refresh_requested {
+                state.memory_panel.refresh_requested = true;
+                changed |= state.memory_panel.send(MemoryCommand::Refresh);
+            }
+        } else {
+            state.memory_panel.refresh_requested = false;
+        }
+    } else {
+        state.memory_panel.refresh_requested = false;
     }
     if state.visibility == Visibility::Open
         && matches!(state.panel, PanelTab::Controls | PanelTab::Calls)
@@ -2474,6 +2499,24 @@ fn saved_links_scene(state: &mut NotchState, theme: Theme) {
 const HEADLESS_NOTIFICATIONS: &str =
     "Windows notification access is unavailable in this headless scene";
 
+/// Configure the gated Memory & storage System scene from fixture data.
+///
+/// No worker runs in a headless render, so the scene supplies the status, app
+/// rows and storage report itself and turns both gates on.
+fn memory_panel_scene(state: &mut NotchState) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.panel = PanelTab::System;
+    state.clock_label = "9:41".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.extras.memory_panel = true;
+    state.extras.storage_cleaner = true;
+    state.extras.memory_auto_clean = true;
+    state.extras.memory_auto_threshold = crate::config::DEFAULT_MEMORY_AUTO_THRESHOLD;
+    state.memory_panel = crate::panel::memory::MemoryPanelState::scene_fixture();
+}
+
 /// The Rune application specification, including every snapshot scene.
 pub fn app_spec() -> AppSpec<NotchState> {
     AppSpec {
@@ -2639,6 +2682,9 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.system_next_sample = 0.0;
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
+            }),
+            ("notch-memory-panel", |s| {
+                memory_panel_scene(s);
             }),
             ("notch-controls", |s| {
                 s.shape = Shape::Notch;
@@ -8181,6 +8227,46 @@ mod tests {
             assert!(element(&rt, "clipboard-meta-0").is_some());
             assert!(rt.find("clipboard-filter-files").is_none());
         }
+    }
+
+    #[test]
+    fn round16_memory_panel_scene_renders_with_gates_on() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let spec = app_spec();
+        let (_, apply) = spec
+            .scenes
+            .iter()
+            .find(|(scene, _)| *scene == "notch-memory-panel")
+            .expect("missing notch-memory-panel scene");
+        let mut state = NotchState::default();
+        apply(&mut state);
+        assert!(state.extras.memory_panel);
+        assert!(state.extras.storage_cleaner);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.state.extras.memory_panel);
+        assert!(element(&rt, "memory-panel-scroll-area").is_some());
+        assert!(element(&rt, "memory-panel").is_some());
+        assert_eq!(
+            element(&rt, "memory-usage")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("63% RAM")
+        );
+        for key in [
+            "memory-clean",
+            "memory-deep-clean",
+            "memory-apps",
+            "memory-app-0",
+            "memory-app-4",
+            "memory-storage",
+            "storage-scan",
+            "storage-clean",
+            "memory-notice",
+        ] {
+            assert!(element(&rt, key).is_some(), "scene mounts {key}");
+        }
+        assert!(rt.find("memory-app-5").is_none(), "five app rows at most");
     }
 
     #[test]
