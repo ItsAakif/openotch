@@ -70,6 +70,64 @@ pub(super) fn display_name(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
+/// Number of pages needed for `files` Shelf files in the tile layout.
+#[must_use]
+pub(crate) fn tile_page_count(files: usize) -> usize {
+    files.div_ceil(tokens::SHELF_TILES_PER_PAGE).max(1)
+}
+
+/// Clamp `page` to the last valid tile page for `files` files.
+#[must_use]
+pub(crate) fn clamp_shelf_page(page: usize, files: usize) -> usize {
+    page.min(tile_page_count(files) - 1)
+}
+
+/// The file index range shown on `page` for `files` files.
+#[must_use]
+pub(crate) fn tile_page_range(page: usize, files: usize) -> std::ops::Range<usize> {
+    let page = clamp_shelf_page(page, files);
+    let start = page * tokens::SHELF_TILES_PER_PAGE;
+    let end = (start + tokens::SHELF_TILES_PER_PAGE).min(files);
+    debug_assert_eq!(tile_page_for_index(start), page);
+    start..end
+}
+
+/// The tile page that contains the file at `index`.
+#[must_use]
+pub(crate) fn tile_page_for_index(index: usize) -> usize {
+    index / tokens::SHELF_TILES_PER_PAGE
+}
+
+/// Upper-case extension badge text for a file path, or `FILE` when absent.
+fn file_badge(path: &Path) -> String {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return String::from("FILE");
+    };
+    let badge: String = ext
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .take(4)
+        .map(|ch| ch.to_ascii_uppercase())
+        .collect();
+    if badge.is_empty() {
+        String::from("FILE")
+    } else {
+        badge
+    }
+}
+
+/// Whether a file path looks like an image by extension.
+fn is_image_path(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    [
+        "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "tif", "tiff", "ico",
+    ]
+    .iter()
+    .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+}
+
 /// Attach the Rune file-drop contract and native hit region to a Shelf surface.
 ///
 /// Only existing files are accepted by the drop handler; `accepts_drag` lets
@@ -159,7 +217,7 @@ pub(super) fn section_row(state: &NotchState) -> El {
             .press_scale(tokens::PRESS_SCALE)
             .child(text(label).font(tokens::PILL_TEXT).color(color))
     };
-    row()
+    let mut sections = row()
         .key("shelf-sections")
         .w_full()
         .gap(tokens::CHIP_LABEL_GAP)
@@ -175,7 +233,107 @@ pub(super) fn section_row(state: &NotchState) -> El {
             "Clipboard",
             ShelfSection::Clipboard,
             state.shelf_section == ShelfSection::Clipboard,
+        ));
+    if state.shelf_section == ShelfSection::Files
+        && state.extras.shelf_tiles
+        && !state.shelf_files.is_empty()
+    {
+        sections = sections.child(el().grow(1.0));
+        let pages = tile_page_count(state.shelf_files.len());
+        if pages > 1 {
+            sections = sections.child(pager_row(state, pages));
+        }
+        sections = sections.child(clear_button(state));
+    }
+    sections
+}
+
+/// The tile pager: previous/next chevrons around the page dots. Only rendered
+/// when the files span more than one page.
+fn pager_row(state: &NotchState, pages: usize) -> El {
+    let palette = state.palette();
+    let current = clamp_shelf_page(state.shelf_page, state.shelf_files.len());
+    let mut dots = row()
+        .key("shelf-page-dots")
+        .gap(tokens::SHELF_PAGER_DOT_GAP)
+        .items_center();
+    for page in 0..pages {
+        let active = page == current;
+        dots = dots.child(
+            el().key(format!("shelf-page-dot-{page}"))
+                .size(tokens::SHELF_PAGER_DOT_SIZE, tokens::SHELF_PAGER_DOT_SIZE)
+                .radius(tokens::SHELF_PAGER_DOT_SIZE / 2.0)
+                .fill(if active {
+                    palette.accent
+                } else {
+                    palette.outline_faint.alpha(0.45)
+                }),
+        );
+    }
+    row()
+        .key("shelf-pager")
+        .gap(tokens::SHELF_PAGER_DOT_GAP)
+        .items_center()
+        .child(pager_button(state, "shelf-page-prev", true, current == 0))
+        .child(dots)
+        .child(pager_button(
+            state,
+            "shelf-page-next",
+            false,
+            current + 1 >= pages,
         ))
+}
+
+/// One 28 pt pager chevron; disabled at the first and last page.
+fn pager_button(state: &NotchState, key: &'static str, previous: bool, disabled: bool) -> El {
+    let palette = state.palette();
+    let glyph = if previous {
+        themed_glyph(
+            state,
+            &icons_material::CHEVRON_LEFT,
+            &icons_ios::CHEVRON_LEFT_ICON,
+        )
+    } else {
+        themed_glyph(
+            state,
+            &icons_material::CHEVRON_RIGHT,
+            &icons_ios::CHEVRON_RIGHT_ICON,
+        )
+    };
+    let ink = if disabled {
+        palette.outline_faint
+    } else {
+        palette.outline_secondary
+    };
+    el().key(key)
+        .size(
+            tokens::SHELF_PAGER_BUTTON_SIZE,
+            tokens::SHELF_PAGER_BUTTON_SIZE,
+        )
+        .radius(tokens::SHELF_PAGER_BUTTON_SIZE / 2.0)
+        .fill(palette.hover)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(if previous {
+            "Previous page"
+        } else {
+            "Next page"
+        })
+        .focusable(!disabled)
+        .disabled(disabled)
+        .on_press(move |s: &mut NotchState| {
+            let files = s.shelf_files.len();
+            s.shelf_page = if previous {
+                clamp_shelf_page(s.shelf_page.saturating_sub(1), files)
+            } else {
+                clamp_shelf_page(s.shelf_page.saturating_add(1), files)
+            };
+        })
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(icon(glyph, tokens::CHIP_LABEL_GLYPH).color(ink))
 }
 
 /// The dropped-file section: its title and honest handoff above the compact
@@ -220,19 +378,23 @@ fn files_section(state: &NotchState) -> El {
         );
     let body = if empty {
         drop_zone(state)
+    } else if state.extras.shelf_tiles {
+        tile_list(state)
     } else {
         file_list(state)
     };
-    col()
+    let section = col()
         .key("shelf-files-section")
         .w_full()
         .gap(if palette.no_border {
             tokens::MATERIAL_PANEL_GAP
         } else {
             tokens::CARD_GAP
-        })
-        .child(header)
-        .child(body)
+        });
+    if empty || !state.extras.shelf_tiles {
+        return section.child(header).child(body);
+    }
+    section.child(body)
 }
 
 /// The small Clear chip shown when the Shelf holds files.
@@ -426,6 +588,201 @@ fn file_list(state: &NotchState) -> El {
         card.border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
     };
     drop_target(card.key("shelf-drop-list").child(list))
+}
+
+/// The gated tile card: a fixed-height drop target holding one row of tiles.
+fn tile_list(state: &NotchState) -> El {
+    let palette = state.palette();
+    let fill = if state.shelf_hover {
+        palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+    } else if palette.no_border {
+        palette.raised
+    } else {
+        tokens::HIT_TARGET_FILL
+    };
+    let radius = if palette.no_border {
+        tokens::MATERIAL_CARD_RADIUS
+    } else {
+        tokens::TILE_RADIUS
+    };
+    let card = el()
+        .radius(radius)
+        .fill(fill)
+        .w_full()
+        .h(tokens::SHELF_TILE_CARD_HEIGHT);
+    let card = if palette.no_border {
+        card
+    } else {
+        card.border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+    };
+    drop_target(card.key("shelf-drop-list").child(tile_strip(state)))
+}
+
+/// The fixed-height tile strip shared by the iOS, Haze and Nothing shelves.
+pub(super) fn tile_strip(state: &NotchState) -> El {
+    col()
+        .w_full()
+        .h(tokens::SHELF_TILE_CARD_HEIGHT)
+        .padding(tokens::CONTROL_PADDING)
+        .items_center()
+        .child(tile_row(state))
+}
+
+/// One row of up to five file tiles for the current page, without the fixed
+/// card wrapper, so Haze and Nothing can place it in their own drop zones.
+pub(super) fn tile_row(state: &NotchState) -> El {
+    let range = tile_page_range(state.shelf_page, state.shelf_files.len());
+    let mut tiles = row()
+        .w_full()
+        .gap(tokens::SHELF_TILE_GAP)
+        .items_start()
+        .justify_center();
+    for index in range {
+        tiles = tiles.child(file_tile(state, index));
+    }
+    tiles
+}
+
+/// One Shelf file tile: 76 pt square, extension badge, name and overlaid
+/// Reveal/Remove actions. The square keeps the `shelf-file-{index}` key so
+/// drag-out, open and highlight tests keep their target; the outer column is
+/// keyed `shelf-tile-{index}`.
+fn file_tile(state: &NotchState, index: usize) -> El {
+    let palette = state.palette();
+    let Some(path) = state.shelf_files.get(index) else {
+        return el();
+    };
+    let name = display_name(path);
+    // The drag closure is `'static`, so it owns the path instead of borrowing state.
+    let drag_path = path.clone();
+    let dragging = state.shelf_dragging == Some(index);
+    let glyph = if is_image_path(path) {
+        themed_glyph(state, &icons_material::CAMERA, &icons_ios::CAMERA_ICON)
+    } else {
+        themed_glyph(state, &icons_material::FILE, &icons_ios::FILE_ICON)
+    };
+    let badge = el()
+        .pin(
+            Some(tokens::SHELF_TILE_BADGE_INSET),
+            Some(tokens::SHELF_TILE_BADGE_INSET),
+            None,
+            None,
+        )
+        .h(tokens::SHELF_TILE_BADGE_HEIGHT)
+        .px(tokens::SHELF_TILE_BADGE_PADDING)
+        .radius(tokens::CHIP_RADIUS)
+        .fill(palette.raised)
+        .center()
+        .child(
+            text(file_badge(path))
+                .font(tokens::SHELF_TILE_BADGE_TEXT)
+                .color(palette.outline_secondary),
+        );
+    let reveal = tile_action(
+        state,
+        format!("shelf-reveal-{index}"),
+        "Reveal in Explorer",
+        icon(
+            themed_glyph(state, &icons_material::FOLDER, &icons_ios::FOLDER_ICON),
+            tokens::SHELF_TILE_ACTION_GLYPH,
+        )
+        .color(palette.outline_secondary),
+        move |state: &mut NotchState, tx: &mut openotch_ui::rune::Tx| {
+            reveal_file(state, index, tx);
+        },
+    );
+    let remove = tile_action(
+        state,
+        format!("shelf-remove-{index}"),
+        "Remove from Shelf",
+        text("x")
+            .font(tokens::CAPTION_TEXT)
+            .color(palette.outline_secondary),
+        move |state: &mut NotchState, _tx: &mut openotch_ui::rune::Tx| {
+            // A stale tile index after a newer edit removes nothing; the list stands.
+            let _ = state.remove_shelf_file(index);
+        },
+    );
+    let actions = row()
+        .pin(
+            None,
+            None,
+            Some(tokens::SHELF_TILE_ACTION_INSET),
+            Some(tokens::SHELF_TILE_ACTION_INSET),
+        )
+        .gap(tokens::SHELF_TILE_ACTION_GAP)
+        .items_center()
+        .child(reveal)
+        .child(remove);
+    let square = el()
+        .key(format!("shelf-file-{index}"))
+        .size(tokens::SHELF_TILE_SIZE, tokens::SHELF_TILE_SIZE)
+        .radius(tokens::SHELF_TILE_RADIUS)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .role("button")
+        .label(format!("Open {name}"))
+        .focusable(true)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .on_press_tx(move |state: &mut NotchState, tx| {
+            open_file(state, index, tx);
+        })
+        .drag_out(move |_state: &NotchState| Some(DragItem::new().file(drag_path.clone())))
+        .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, index))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, index))
+        .center()
+        .child(icon(glyph, tokens::SHELF_TILE_GLYPH).color(tokens::ACCENT_BLUE))
+        .child(badge)
+        .child(actions);
+    col()
+        .key(format!("shelf-tile-{index}"))
+        .w(tokens::SHELF_TILE_SIZE)
+        .min_w(0.0)
+        .items_center()
+        .gap(tokens::SHELF_TILE_NAME_GAP)
+        .child(square)
+        .child(
+            text(name)
+                .key(format!("shelf-name-{index}"))
+                .w_full()
+                .font(tokens::SHELF_TILE_NAME_TEXT)
+                .color(palette.outline)
+                .truncate(),
+        )
+}
+
+/// One overlaid tile action button: Reveal or Remove.
+fn tile_action(
+    state: &NotchState,
+    key: String,
+    accessible: &'static str,
+    content: El,
+    action: impl Fn(&mut NotchState, &mut openotch_ui::rune::Tx) + 'static,
+) -> El {
+    let palette = state.palette();
+    el().key(key)
+        .size(
+            tokens::SHELF_TILE_ACTION_SIZE,
+            tokens::SHELF_TILE_ACTION_SIZE,
+        )
+        .radius(tokens::SHELF_TILE_ACTION_SIZE / 2.0)
+        .fill(palette.raised)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(accessible)
+        .focusable(true)
+        .on_press_tx(action)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(content)
 }
 
 /// One dropped file: glyph, name, size, Reveal and Remove actions.
@@ -681,5 +1038,43 @@ mod tests {
             state.shelf_dragging, None,
             "clearing the shelf clears the source"
         );
+    }
+
+    #[test]
+    fn shelf_tile_paging_helpers_cover_five_files_per_page() {
+        assert_eq!(tile_page_count(0), 1);
+        assert_eq!(tile_page_count(1), 1);
+        assert_eq!(tile_page_count(5), 1);
+        assert_eq!(tile_page_count(6), 2);
+        assert_eq!(tile_page_count(64), 13);
+
+        assert_eq!(clamp_shelf_page(0, 0), 0);
+        assert_eq!(clamp_shelf_page(5, 0), 0);
+        assert_eq!(clamp_shelf_page(1, 6), 1);
+        assert_eq!(clamp_shelf_page(9, 11), 2);
+        assert_eq!(clamp_shelf_page(9, 64), 9);
+        assert_eq!(clamp_shelf_page(20, 64), 12);
+
+        assert_eq!(tile_page_range(0, 7), 0..5);
+        assert_eq!(tile_page_range(1, 7), 5..7);
+        assert_eq!(tile_page_range(9, 7), 5..7);
+        assert_eq!(tile_page_range(0, 0), 0..0);
+        assert_eq!(tile_page_for_index(0), 0);
+        assert_eq!(tile_page_for_index(4), 0);
+        assert_eq!(tile_page_for_index(5), 1);
+        assert_eq!(tile_page_for_index(14), 2);
+    }
+
+    #[test]
+    fn tile_badges_and_image_detection_follow_the_extension() {
+        assert_eq!(file_badge(Path::new("Design brief.pdf")), "PDF");
+        assert_eq!(file_badge(Path::new("Budget FY27.xlsx")), "XLSX");
+        assert_eq!(file_badge(Path::new("notes")), "FILE");
+        assert_eq!(file_badge(Path::new("archive.tar.gz")), "GZ");
+        assert_eq!(file_badge(Path::new("odd.abcdef")), "ABCD");
+        assert!(is_image_path(Path::new("team-photo.png")));
+        assert!(is_image_path(Path::new("PHOTO.JPG")));
+        assert!(!is_image_path(Path::new("Design brief.pdf")));
+        assert!(!is_image_path(Path::new("notes")));
     }
 }

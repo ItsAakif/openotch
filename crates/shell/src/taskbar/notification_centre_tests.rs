@@ -504,10 +504,43 @@ fn live_poll_updates_today_ymd_with_the_date_label() {
     assert_eq!(defaults.today_ymd, (2026, 12, 6));
     assert_eq!(defaults.centre_month, (2026, 12));
     let mut state = islands();
+    // Pick a fixture minute that differs from the local clock, so a run at
+    // 9:41 local time still sees a clock change and refreshes the date.
+    let (hour, minute, _) = openotch_platform::clock::now_hms();
+    state.set_clock((hour + 1) % 24, minute);
     state.tray.requested = true;
     let mut tx = openotch_ui::rune::Tx::default();
-    let _ = super::poll(&mut state, 0.0, &mut tx);
-    assert_eq!(state.today_ymd, openotch_platform::clock::today_ymd());
+    let before = (
+        openotch_platform::clock::today_ymd(),
+        openotch_platform::clock::today_label(),
+    );
+    let changed = super::poll(&mut state, 0.0, &mut tx);
+    let after = (
+        openotch_platform::clock::today_ymd(),
+        openotch_platform::clock::today_label(),
+    );
+    assert!(
+        changed,
+        "the fixture minute differs from the live clock and refreshes the bar"
+    );
+    assert!(
+        state.today_ymd == before.0 || state.today_ymd == after.0,
+        "today_ymd {:?} must match the live date {:?}..={:?}",
+        state.today_ymd,
+        before.0,
+        after.0
+    );
+    assert!(
+        state.date_label == before.1 || state.date_label == after.1,
+        "date_label {:?} must match the live label {:?}..={:?}",
+        state.date_label,
+        before.1,
+        after.1
+    );
+    if before == after {
+        assert_eq!(state.today_ymd, after.0);
+        assert_eq!(state.date_label, after.1);
+    }
 }
 
 #[test]

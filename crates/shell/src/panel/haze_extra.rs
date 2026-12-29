@@ -85,13 +85,21 @@ fn clipboard(state: &NotchState) -> El {
         .gap(tokens::TAB_DOT_GAP)
         .scroll(ScrollSpec::default());
     let mut matched = false;
-    for (index, entry) in state
-        .clipboard
-        .filtered(state.clipboard_filter, CLIPBOARD_ROWS)
-        .enumerate()
-    {
-        matched = true;
-        list = list.child(clipboard_row(state, index, entry));
+    if state.extras.clipboard_categories {
+        for (index, entry) in super::clipboard::ordered_filtered(state, CLIPBOARD_ROWS).enumerate()
+        {
+            matched = true;
+            list = list.child(clipboard_row(state, index, entry));
+        }
+    } else {
+        for (index, entry) in state
+            .clipboard
+            .filtered(state.clipboard_filter, CLIPBOARD_ROWS)
+            .enumerate()
+        {
+            matched = true;
+            list = list.child(clipboard_row(state, index, entry));
+        }
     }
     let body = if matched {
         list
@@ -126,7 +134,12 @@ fn filter_chip(
     selected: bool,
 ) -> El {
     let palette = state.palette();
-    let (fill, color) = if selected {
+    let (fill, color) = if selected && state.extras.clipboard_categories {
+        (
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
+            palette.accent,
+        )
+    } else if selected {
         (palette.selected, palette.on_selected)
     } else {
         (tokens::TRANSPARENT, palette.outline_secondary)
@@ -186,7 +199,11 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
     row()
         .key(format!("clipboard-row-{index}"))
         .w_full()
-        .min_h(tokens::HAZE_CHIP_HEIGHT)
+        .min_h(if state.extras.clipboard_categories {
+            tokens::CLIPBOARD_CATEGORY_ROW_HEIGHT
+        } else {
+            tokens::HAZE_CHIP_HEIGHT
+        })
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::CARD_GAP)
         .radius(tokens::CONTROL_RADIUS)
@@ -214,12 +231,44 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
         .child(clipboard_leading(state, entry, index))
-        .child(clipboard_label(entry, index))
+        .child(clipboard_label(state, entry, index))
         .child(clipboard_pin(state, index, entry))
 }
 
 /// The leading glyph or 24 pt thumbnail of a clipboard row.
 fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -> El {
+    if state.extras.clipboard_categories {
+        let size = tokens::CLIPBOARD_CATEGORY_TILE_SIZE;
+        let radius = tokens::CLIPBOARD_CATEGORY_TILE_RADIUS;
+        return match entry {
+            ClipboardEntry::Text { .. } => el()
+                .size(size, size)
+                .radius(radius)
+                .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
+                .center()
+                .child(
+                    icon(&icons_haze::CLIPBOARD, tokens::ICON_CHIP_GLYPH)
+                        .color(tokens::ACCENT_BLUE),
+                ),
+            ClipboardEntry::Image {
+                thumb: Some(art), ..
+            } => el()
+                .key(format!("clipboard-thumb-{index}"))
+                .size(size, size)
+                .radius(radius)
+                .clip_rounded(radius)
+                .child(art.el().size(size, size)),
+            ClipboardEntry::Image { thumb: None, .. } => el()
+                .key(format!("clipboard-thumb-{index}"))
+                .size(size, size)
+                .radius(radius)
+                .fill(state.palette().hover)
+                .center()
+                .child(
+                    icon(&icons_haze::CLIPBOARD, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT),
+                ),
+        };
+    }
     match entry {
         ClipboardEntry::Text { .. } => {
             icon(&icons_haze::CLIPBOARD, tokens::HAZE_TILE_GLYPH).color(tokens::ACCENT_BLUE)
@@ -246,7 +295,27 @@ fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -
 }
 
 /// The one-line title of a clipboard row.
-fn clipboard_label(entry: &ClipboardEntry, index: usize) -> El {
+fn clipboard_label(state: &NotchState, entry: &ClipboardEntry, index: usize) -> El {
+    if state.extras.clipboard_categories {
+        return col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(tokens::CLIPBOARD_CATEGORY_TEXT_GAP)
+            .child(
+                text(super::clipboard::preview_text(entry))
+                    .key(format!("clipboard-{index}"))
+                    .font(tokens::HAZE_CAPTION_TEXT)
+                    .color(tokens::TEXT_PRIMARY)
+                    .truncate(),
+            )
+            .child(
+                text(super::clipboard::meta_text(entry))
+                    .key(format!("clipboard-meta-{index}"))
+                    .font(tokens::CLIPBOARD_CATEGORY_META_TEXT)
+                    .color(tokens::TEXT_SECONDARY)
+                    .truncate(),
+            );
+    }
     match entry {
         ClipboardEntry::Text {
             text: entry_text, ..
@@ -752,15 +821,24 @@ fn shelf_files(state: &NotchState) -> El {
                 .font(tokens::HAZE_CAPTION_TEXT)
                 .color(palette.outline_faint),
         );
-    let mut list = col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(tokens::TAB_DOT_GAP)
-        .scroll(ScrollSpec::default());
-    for index in 0..state.shelf_files.len() {
-        list = list.child(shelf_row(state, index));
-    }
+    let list = if state.extras.shelf_tiles {
+        col()
+            .w_full()
+            .min_h(0.0)
+            .gap(tokens::TAB_DOT_GAP)
+            .child(super::shelf::tile_row(state))
+    } else {
+        let mut list = col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(tokens::TAB_DOT_GAP)
+            .scroll(ScrollSpec::default());
+        for index in 0..state.shelf_files.len() {
+            list = list.child(shelf_row(state, index));
+        }
+        list
+    };
     let mut zone = bento(state, "shelf-drop-list", 4, 2);
     if state.shelf_hover {
         zone = zone.child(
@@ -768,16 +846,18 @@ fn shelf_files(state: &NotchState) -> El {
                 .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
         );
     }
-    let zone = zone.padding(tokens::HAZE_TILE_PADDING).child(
-        col()
-            .w_full()
-            .h_full()
-            .min_h(0.0)
-            .gap(tokens::TAB_DOT_GAP)
-            .child(super::shelf::section_row(state))
-            .child(header)
-            .child(list),
-    );
+    let mut body = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(tokens::TAB_DOT_GAP)
+        .child(super::shelf::section_row(state));
+    if !state.extras.shelf_tiles {
+        body = body.child(header);
+    }
+    let zone = zone
+        .padding(tokens::HAZE_TILE_PADDING)
+        .child(body.child(list));
     super::shelf::drop_target(zone)
 }
 

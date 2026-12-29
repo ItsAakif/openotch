@@ -578,6 +578,10 @@ pub struct SettingsWindowState {
     pub reserve_pending: Option<ReservePending>,
     /// Extra feature gates preserved across saves; all off by default.
     pub extras: crate::config::Extras,
+    /// The Extras weather city field model.
+    pub weather_city_input: TextEdit,
+    /// The Extras GitHub user field model.
+    pub github_user_input: TextEdit,
 }
 
 impl Default for SettingsWindowState {
@@ -660,6 +664,8 @@ impl Default for SettingsWindowState {
             taskbar: None,
             reserve_pending: None,
             extras: crate::config::Extras::default(),
+            weather_city_input: TextEdit::default(),
+            github_user_input: TextEdit::default(),
         }
     }
 }
@@ -1359,6 +1365,9 @@ impl SettingsWindowState {
         self.preview_middle_click_close = defaults.preview_middle_click_close;
         self.taskbar_pins = defaults.taskbar_pins.clone();
         self.taskbar_error = None;
+        self.extras = defaults.extras.clone();
+        self.weather_city_input = TextEdit::new(defaults.extras.weather_city.clone());
+        self.github_user_input = TextEdit::new(defaults.extras.github_user.clone());
         self.persist();
         let default_accent = (
             defaults.accent_source,
@@ -1876,6 +1885,108 @@ impl SettingsWindowState {
         };
         self.hotkey_status = applier.retry_hotkey(&self.search_settings);
         self.hotkey_status.clone()
+    }
+
+    /// Replace the Extras block with a normalized copy, persist once and
+    /// mirror it onto the live notch.
+    ///
+    /// The threshold clamps to 50..=95 and both text fields are trimmed,
+    /// stripped of control characters and capped at 64 characters before they
+    /// reach the settings writer. A changed text value refreshes its field
+    /// model; an unchanged committed value leaves in-progress typing alone.
+    pub fn set_extras(&mut self, extras: crate::config::Extras) -> bool {
+        let mut next = extras;
+        next.memory_auto_threshold =
+            crate::config::clamp_memory_auto_threshold(next.memory_auto_threshold);
+        next.weather_city = crate::config::sanitize_extra_text(&next.weather_city);
+        next.github_user = crate::config::sanitize_extra_text(&next.github_user);
+        if self.extras == next {
+            return false;
+        }
+        let weather_changed = self.extras.weather_city != next.weather_city;
+        let github_changed = self.extras.github_user != next.github_user;
+        self.extras = next.clone();
+        if weather_changed {
+            self.weather_city_input = TextEdit::new(next.weather_city.clone());
+        }
+        if github_changed {
+            self.github_user_input = TextEdit::new(next.github_user.clone());
+        }
+        self.persist();
+        if let Some(overlay) = &self.overlay {
+            overlay.update(move |state, _| {
+                state.extras = next.clone();
+                state.settings.extras = next.clone();
+            });
+        }
+        true
+    }
+
+    /// Edit the Extras block in place and persist once when anything changed.
+    pub fn update_extras(&mut self, change: impl FnOnce(&mut crate::config::Extras)) -> bool {
+        let mut next = self.extras.clone();
+        change(&mut next);
+        self.set_extras(next)
+    }
+
+    /// Set the memory auto-clean threshold, clamped to 50..=95.
+    pub fn set_memory_auto_threshold(&mut self, value: u8) -> bool {
+        self.update_extras(|extras| extras.memory_auto_threshold = value)
+    }
+
+    /// Step the memory auto-clean threshold by `delta` percentage points.
+    pub fn step_memory_auto_threshold(&mut self, delta: i32) -> bool {
+        let next = (i32::from(self.extras.memory_auto_threshold) + delta).clamp(
+            i32::from(crate::config::MIN_MEMORY_AUTO_THRESHOLD),
+            i32::from(crate::config::MAX_MEMORY_AUTO_THRESHOLD),
+        ) as u8;
+        self.set_memory_auto_threshold(next)
+    }
+
+    /// Replace the weather city field model text without committing it.
+    pub fn set_weather_city_input(&mut self, value: impl Into<String>) -> bool {
+        let value = value.into();
+        if self.weather_city_input.text == value {
+            return false;
+        }
+        self.weather_city_input = TextEdit::new(value);
+        true
+    }
+
+    /// Commit the weather city field: trim, strip controls, cap at 64 and save.
+    pub fn commit_weather_city(&mut self) -> bool {
+        let mut next = self.extras.clone();
+        next.weather_city = self.weather_city_input.text.clone();
+        let saved = self.set_extras(next);
+        let sanitized = self.extras.weather_city.clone();
+        let field_changed = self.weather_city_input.text != sanitized;
+        if field_changed {
+            self.weather_city_input = TextEdit::new(sanitized);
+        }
+        saved || field_changed
+    }
+
+    /// Replace the GitHub user field model text without committing it.
+    pub fn set_github_user_input(&mut self, value: impl Into<String>) -> bool {
+        let value = value.into();
+        if self.github_user_input.text == value {
+            return false;
+        }
+        self.github_user_input = TextEdit::new(value);
+        true
+    }
+
+    /// Commit the GitHub user field: trim, strip controls, cap at 64 and save.
+    pub fn commit_github_user(&mut self) -> bool {
+        let mut next = self.extras.clone();
+        next.github_user = self.github_user_input.text.clone();
+        let saved = self.set_extras(next);
+        let sanitized = self.extras.github_user.clone();
+        let field_changed = self.github_user_input.text != sanitized;
+        if field_changed {
+            self.github_user_input = TextEdit::new(sanitized);
+        }
+        saved || field_changed
     }
 }
 

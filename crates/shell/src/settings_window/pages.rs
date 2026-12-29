@@ -1,7 +1,7 @@
 //! The mounted settings pages.
 //!
-//! Twelve pages ship. The registry below is the only source for the nav and the
-//! search index, so a page that is not listed here cannot appear in either.
+//! Thirteen pages ship. The registry below is the only source for the nav and
+//! the search index, so a page that is not listed here cannot appear in either.
 
 use openotch_platform::search::SettingsEntry;
 use openotch_ui::rune::{El, col, el, text};
@@ -12,17 +12,21 @@ use crate::notch::{CollapsedStyle, NotchMetrics, Shape, Surface, Visibility};
 
 use super::SettingsWindowState;
 use super::rows::{
-    accent_hex_row, accent_source_row, capture_row, clipboard_clear_row, clipboard_limit_row,
-    clock_seconds_row, close_delay_row, collapsed_style_row, copy_diagnostics_row,
-    dynamic_color_row, label_gap, media_progress_style_row, monitor_row, open_delay_row,
-    open_on_row, preview_enabled_row, preview_middle_click_row, preview_size_row,
+    accent_hex_row, accent_source_row, ai_usage_row, capture_row, capture_tools_row,
+    clipboard_categories_row, clipboard_clear_row, clipboard_limit_row, clipboard_manager_row,
+    clock_seconds_row, close_delay_row, collapsed_style_row, copy_diagnostics_row, dock_extras_row,
+    dynamic_color_row, github_row, github_user_row, label_gap, live_wallpaper_row,
+    media_lyrics_row, media_progress_style_row, memory_auto_clean_row, memory_auto_threshold_row,
+    memory_panel_row, monitor_row, open_delay_row, open_on_row, preview_enabled_row,
+    preview_middle_click_row, preview_size_row, quick_commands_row, quick_look_row,
     reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
     search_bookmarks_row, search_capture_row, search_engine_row, search_file_limit_row,
     search_hypersearch_row, search_recent_row, search_shortcut_row, search_uninstall_mode_row,
-    search_web_engine_row, secondary_color_row, section, section_label, shape_row, startup_row,
-    status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
-    taskbar_dock_size_row, taskbar_islands_row, taskbar_layout_row, taskbar_mode_row,
-    taskbar_search_affordance_row, taskbar_theme_row, taskbar_tray_row, theme_row,
+    search_web_engine_row, secondary_color_row, section, section_label, shape_row, shelf_tiles_row,
+    startup_row, status_row, storage_cleaner_row, system_widgets_row, taskbar_acrylic_row,
+    taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row, taskbar_islands_row,
+    taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row, taskbar_theme_row,
+    taskbar_tray_row, theme_row, todo_row, wallpaper_picker_row, weather_city_row, weather_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -47,6 +51,8 @@ pub enum Page {
     SearchIndex,
     /// In-memory clipboard history.
     Clipboard,
+    /// Opt-in extra features and widgets.
+    Extras,
     /// Motion preferences.
     Accessibility,
     /// Diagnostics, the settings file and the reset action.
@@ -68,6 +74,7 @@ impl Page {
             Page::Search => "search",
             Page::SearchIndex => "search-index",
             Page::Clipboard => "clipboard",
+            Page::Extras => "extras",
             Page::Accessibility => "accessibility",
             Page::Advanced => "advanced",
             Page::About => "about",
@@ -541,6 +548,163 @@ const CLIPBOARD_ROWS: &[RowSpec] = &[
     },
 ];
 
+const EXTRAS_ROWS: &[RowSpec] = &[
+    RowSpec {
+        key: "memory-panel",
+        title: "Memory panel",
+        description: "Show the Memory & storage tab in the notch",
+        synonyms: &["memory", "ram", "panel", "storage", "memory panel"],
+        keywords: &["extras", "memory", "ram"],
+    },
+    RowSpec {
+        key: "memory-auto-clean",
+        title: "Auto-clean RAM",
+        description: "Trim memory when usage passes the threshold",
+        synonyms: &["auto clean", "ram", "memory", "trim", "threshold"],
+        keywords: &["extras", "memory", "ram"],
+    },
+    RowSpec {
+        key: "memory-auto-threshold",
+        title: "Auto-clean threshold",
+        description: "Memory usage that triggers auto-clean",
+        synonyms: &["threshold", "memory", "ram", "percent", "auto clean"],
+        keywords: &["extras", "memory", "ram"],
+    },
+    RowSpec {
+        key: "storage-cleaner",
+        title: "Storage cleaner",
+        description: "Scan and clear temporary caches",
+        synonyms: &["storage", "temp", "cache", "temporary", "disk", "clean"],
+        keywords: &["extras", "storage", "temp"],
+    },
+    RowSpec {
+        key: "shelf-tiles",
+        title: "Shelf tile view",
+        description: "Show shelf files as a paged grid of tiles",
+        synonyms: &["shelf", "tiles", "grid", "files", "paged"],
+        keywords: &["extras", "shelf"],
+    },
+    RowSpec {
+        key: "clipboard-categories",
+        title: "Clipboard categories",
+        description: "Filter clipboard history by type and pinned items",
+        synonyms: &["clipboard", "categories", "filter", "pinned", "history"],
+        keywords: &["extras", "clipboard"],
+    },
+    RowSpec {
+        key: "clipboard-manager",
+        title: "Clipboard manager shortcut",
+        description: "Open clipboard history from a global shortcut",
+        synonyms: &["clipboard", "manager", "shortcut", "hotkey", "win v"],
+        keywords: &["extras", "clipboard"],
+    },
+    RowSpec {
+        key: "quick-look",
+        title: "Quick Look previews",
+        description: "Preview files with Space without opening them",
+        synonyms: &["quick look", "preview", "space", "files"],
+        keywords: &["extras", "preview"],
+    },
+    RowSpec {
+        key: "wallpaper-picker",
+        title: "Wallpaper picker",
+        description: "Choose desktop wallpapers from a thumbnail grid",
+        synonyms: &["wallpaper", "picker", "thumbnails", "desktop", "background"],
+        keywords: &["extras", "wallpaper"],
+    },
+    RowSpec {
+        key: "live-wallpaper",
+        title: "Live video wallpaper",
+        description: "Play a video behind the desktop (paused when covered)",
+        synonyms: &["wallpaper", "live", "video", "desktop", "background"],
+        keywords: &["extras", "wallpaper", "video"],
+    },
+    RowSpec {
+        key: "quick-commands",
+        title: "Quick commands",
+        description: "Math, units and commands in HyperSearch",
+        synonyms: &["commands", "math", "units", "calculator", "hypersearch"],
+        keywords: &["extras", "commands"],
+    },
+    RowSpec {
+        key: "system-widgets",
+        title: "System widgets",
+        description: "CPU, memory, disk and network widgets",
+        synonyms: &["widgets", "cpu", "memory", "disk", "network", "system"],
+        keywords: &["extras", "widgets"],
+    },
+    RowSpec {
+        key: "weather",
+        title: "Weather",
+        description: "Show the weather widget in the notch",
+        synonyms: &["weather", "forecast", "temperature", "widget"],
+        keywords: &["extras", "weather"],
+    },
+    RowSpec {
+        key: "weather-city",
+        title: "Weather city",
+        description: "City for the weather widget; empty uses your location",
+        synonyms: &["weather", "city", "location", "forecast"],
+        keywords: &["extras", "weather"],
+    },
+    RowSpec {
+        key: "github",
+        title: "GitHub contributions",
+        description: "Show your GitHub contribution graph",
+        synonyms: &["github", "contributions", "graph", "widget"],
+        keywords: &["extras", "github"],
+    },
+    RowSpec {
+        key: "github-user",
+        title: "GitHub user",
+        description: "GitHub username for the contributions graph",
+        synonyms: &["github", "user", "username", "contributions"],
+        keywords: &["extras", "github"],
+    },
+    RowSpec {
+        key: "ai-usage",
+        title: "AI usage monitor",
+        description: "Show local AI token usage in the notch",
+        synonyms: &["ai", "usage", "tokens", "monitor", "claude", "codex"],
+        keywords: &["extras", "ai"],
+    },
+    RowSpec {
+        key: "media-lyrics",
+        title: "Media lyrics",
+        description: "Fetch synced lyrics for the playing track",
+        synonyms: &["lyrics", "media", "music", "song"],
+        keywords: &["extras", "lyrics", "media"],
+    },
+    RowSpec {
+        key: "todo",
+        title: "To-do & reminders",
+        description: "Keep a local to-do list and reminders",
+        synonyms: &["todo", "to-do", "reminders", "tasks", "list"],
+        keywords: &["extras", "todo"],
+    },
+    RowSpec {
+        key: "capture-tools",
+        title: "Screenshot & colour picker",
+        description: "Take screenshots, pick colours and annotate",
+        synonyms: &["screenshot", "snip", "colour", "color", "picker", "capture"],
+        keywords: &["extras", "screenshot", "capture"],
+    },
+    RowSpec {
+        key: "dock-extras",
+        title: "Dock extras",
+        description: "Add dock magnification, Recycle Bin and window hotkeys",
+        synonyms: &[
+            "dock",
+            "magnify",
+            "magnification",
+            "recycle bin",
+            "hotkeys",
+            "taskbar",
+        ],
+        keywords: &["extras", "dock", "taskbar"],
+    },
+];
+
 const ACCESSIBILITY_ROWS: &[RowSpec] = &[RowSpec {
     key: "reduce-motion",
     title: "Reduce motion",
@@ -661,6 +825,12 @@ pub const PAGE_SPECS: &[PageSpec] = &[
         rows: CLIPBOARD_ROWS,
     },
     PageSpec {
+        page: Page::Extras,
+        title: "Extras",
+        subtitle: "Optional tools you choose to turn on",
+        rows: EXTRAS_ROWS,
+    },
+    PageSpec {
         page: Page::Accessibility,
         title: "Accessibility",
         subtitle: "Motion preferences.",
@@ -746,6 +916,7 @@ pub fn view(state: &SettingsWindowState) -> El {
         Page::Search => search(state),
         Page::SearchIndex => super::search_index::view(state),
         Page::Clipboard => clipboard(state),
+        Page::Extras => extras(state),
         Page::Accessibility => accessibility(state),
         Page::Advanced => advanced(state),
         Page::About => about(),
@@ -1100,6 +1271,51 @@ fn clipboard(state: &SettingsWindowState) -> El {
         "History",
         vec![clipboard_limit_row(state), clipboard_clear_row(state)],
     ))
+}
+
+/// Extras: opt-in tools grouped by the area they extend.
+fn extras(state: &SettingsWindowState) -> El {
+    col()
+        .w_full()
+        .gap(st::SECTION_GAP)
+        .child(section(
+            "Memory & storage",
+            vec![
+                memory_panel_row(state),
+                memory_auto_clean_row(state),
+                memory_auto_threshold_row(state),
+                storage_cleaner_row(state),
+            ],
+        ))
+        .child(section(
+            "Shelf & clipboard",
+            vec![
+                shelf_tiles_row(state),
+                clipboard_categories_row(state),
+                clipboard_manager_row(state),
+                quick_look_row(state),
+            ],
+        ))
+        .child(section(
+            "Wallpaper",
+            vec![wallpaper_picker_row(state), live_wallpaper_row(state)],
+        ))
+        .child(section(
+            "Tools & widgets",
+            vec![
+                quick_commands_row(state),
+                system_widgets_row(state),
+                weather_row(state),
+                weather_city_row(state),
+                github_row(state),
+                github_user_row(state),
+                ai_usage_row(state),
+                media_lyrics_row(state),
+                todo_row(state),
+                capture_tools_row(state),
+                dock_extras_row(state),
+            ],
+        ))
 }
 
 /// Accessibility: the reduce-motion switch.

@@ -13,7 +13,8 @@ use openotch_ui::settings_tokens as st;
 use super::*;
 use crate::clipboard::ClipboardCount;
 use crate::config::{
-    AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Settings, Theme,
+    AccentSource, BarTheme, DockSize, Extras, OpenTrigger, ProgressStyle, SearchAffordance,
+    Settings, Theme,
 };
 use crate::notch::{CollapsedStyle, DisplayChoice, LastTool, PanelTab, Shape, Surface, Visibility};
 
@@ -183,7 +184,7 @@ fn view_has_the_header_nav_and_search_frame() {
 }
 
 #[test]
-fn nav_mounts_the_twelve_shipped_pages_in_order() {
+fn nav_mounts_the_thirteen_shipped_pages_in_order() {
     let rt = render(SettingsWindowState::default());
     for (key, title) in [
         ("settings-nav-general", "General"),
@@ -195,6 +196,7 @@ fn nav_mounts_the_twelve_shipped_pages_in_order() {
         ("settings-nav-search", "Search"),
         ("settings-nav-search-index", "Search index"),
         ("settings-nav-clipboard", "Clipboard"),
+        ("settings-nav-extras", "Extras"),
         ("settings-nav-accessibility", "Accessibility"),
         ("settings-nav-advanced", "Advanced"),
         ("settings-nav-about", "About"),
@@ -1249,7 +1251,7 @@ fn search_indexes_the_panels_clipboard_and_motion_rows_without_removed_rows() {
     for (query, pages) in [
         ("tab", &[Page::Panels][..]),
         ("seconds", &[Page::Panels][..]),
-        ("clipboard", &[Page::Clipboard][..]),
+        ("clipboard", &[Page::Clipboard, Page::Extras][..]),
         ("history", &[Page::Clipboard][..]),
         ("reduce", &[Page::Accessibility][..]),
         ("motion", &[Page::Motion, Page::Accessibility][..]),
@@ -2509,7 +2511,12 @@ fn search_finds_rows_through_synonyms_and_descriptions() {
     assert_eq!(maximized[0].title, "Reserve top space");
 
     let monitor = search("monitor", &index);
-    assert_eq!(monitor[0].title, "Display");
+    assert!(
+        monitor
+            .iter()
+            .any(|hit| hit.page == Page::General && hit.title == "Display"),
+        "monitor opens the Display row: {monitor:?}"
+    );
 
     let theme = search("theme", &index);
     assert!(
@@ -2618,7 +2625,7 @@ fn clamped_size_respects_the_work_area_and_the_floor() {
 }
 
 /// Every mounted page, in navigation order.
-const ALL_PAGES: [Page; 12] = [
+const ALL_PAGES: [Page; 13] = [
     Page::General,
     Page::Appearance,
     Page::Motion,
@@ -2628,6 +2635,7 @@ const ALL_PAGES: [Page; 12] = [
     Page::Search,
     Page::SearchIndex,
     Page::Clipboard,
+    Page::Extras,
     Page::Accessibility,
     Page::Advanced,
     Page::About,
@@ -2645,6 +2653,7 @@ fn every_page_content_is_a_scrolling_bounded_column() {
         (Page::Search, "settings-row-search-capture"),
         (Page::SearchIndex, "settings-row-excluded-folders"),
         (Page::Clipboard, "settings-row-clipboard-clear"),
+        (Page::Extras, "settings-row-dock-extras"),
         (Page::Accessibility, "settings-row-reduce-motion"),
         (Page::Advanced, "settings-row-reset-settings"),
         (Page::About, "settings-row-local-only"),
@@ -3969,5 +3978,396 @@ fn openpixel_settings_chrome_uses_the_new_tokens() {
     assert!(
         hits.iter().any(|hit| hit.page == Page::Taskbar),
         "search still filters across the catalog"
+    );
+}
+
+/// One Extras toggle: element key and the flag it flips.
+type ExtrasToggle = (&'static str, fn(&Extras) -> bool);
+
+/// Every Extras toggle key and the flag it flips.
+const EXTRAS_TOGGLES: [ExtrasToggle; 19] = [
+    ("settings-extras-memory-panel", |extras| extras.memory_panel),
+    ("settings-extras-memory-auto-clean", |extras| {
+        extras.memory_auto_clean
+    }),
+    ("settings-extras-storage-cleaner", |extras| {
+        extras.storage_cleaner
+    }),
+    ("settings-extras-shelf-tiles", |extras| extras.shelf_tiles),
+    ("settings-extras-clipboard-categories", |extras| {
+        extras.clipboard_categories
+    }),
+    ("settings-extras-clipboard-manager", |extras| {
+        extras.clipboard_manager
+    }),
+    ("settings-extras-quick-look", |extras| extras.quick_look),
+    ("settings-extras-wallpaper-picker", |extras| {
+        extras.wallpaper_picker
+    }),
+    ("settings-extras-live-wallpaper", |extras| {
+        extras.live_wallpaper
+    }),
+    ("settings-extras-quick-commands", |extras| {
+        extras.quick_commands
+    }),
+    ("settings-extras-system-widgets", |extras| {
+        extras.system_widgets
+    }),
+    ("settings-extras-weather", |extras| extras.weather),
+    ("settings-extras-github", |extras| extras.github),
+    ("settings-extras-ai-usage", |extras| extras.ai_usage),
+    ("settings-extras-media-lyrics", |extras| extras.media_lyrics),
+    ("settings-extras-todo", |extras| extras.todo),
+    ("settings-extras-capture-tools", |extras| {
+        extras.capture_tools
+    }),
+    ("settings-extras-dock-extras", |extras| extras.dock_extras),
+    ("settings-extras-memory-panel", |extras| extras.memory_panel),
+];
+
+#[test]
+fn extras_page_renders_every_row_toggle_and_caption() {
+    let rt = render(SettingsWindowState {
+        page: Page::Extras,
+        ..SettingsWindowState::default()
+    });
+    assert_eq!(
+        element(&rt, "settings-page-title").text.as_deref(),
+        Some("Extras")
+    );
+    assert_eq!(
+        element(&rt, "settings-page-subtitle").text.as_deref(),
+        Some("Optional tools you choose to turn on")
+    );
+    for caption in [
+        "MEMORY & STORAGE",
+        "SHELF & CLIPBOARD",
+        "WALLPAPER",
+        "TOOLS & WIDGETS",
+    ] {
+        assert!(has_text(&rt, caption), "Extras caption {caption}");
+    }
+    for (key, label) in [
+        ("settings-extras-memory-panel", "Memory panel"),
+        ("settings-extras-memory-auto-clean", "Auto-clean RAM"),
+        ("settings-extras-storage-cleaner", "Storage cleaner"),
+        ("settings-extras-shelf-tiles", "Shelf tile view"),
+        (
+            "settings-extras-clipboard-categories",
+            "Clipboard categories",
+        ),
+        (
+            "settings-extras-clipboard-manager",
+            "Clipboard manager shortcut",
+        ),
+        ("settings-extras-quick-look", "Quick Look previews"),
+        ("settings-extras-wallpaper-picker", "Wallpaper picker"),
+        ("settings-extras-live-wallpaper", "Live video wallpaper"),
+        ("settings-extras-quick-commands", "Quick commands"),
+        ("settings-extras-system-widgets", "System widgets"),
+        ("settings-extras-weather", "Weather"),
+        ("settings-extras-github", "GitHub contributions"),
+        ("settings-extras-ai-usage", "AI usage monitor"),
+        ("settings-extras-media-lyrics", "Media lyrics"),
+        ("settings-extras-todo", "To-do & reminders"),
+        (
+            "settings-extras-capture-tools",
+            "Screenshot & colour picker",
+        ),
+        ("settings-extras-dock-extras", "Dock extras"),
+    ] {
+        let control = element(&rt, key);
+        assert_eq!(control.role, "switch", "{key} is a switch");
+        assert_eq!(control.label.as_deref(), Some(label), "{key} label");
+        assert!(control.focusable, "{key} is focusable");
+        assert_eq!(control.fill, st::TOGGLE_OFF_FILL, "{key} starts off");
+    }
+    for row in [
+        "memory-panel",
+        "memory-auto-clean",
+        "memory-auto-threshold",
+        "storage-cleaner",
+        "shelf-tiles",
+        "clipboard-categories",
+        "clipboard-manager",
+        "quick-look",
+        "wallpaper-picker",
+        "live-wallpaper",
+        "quick-commands",
+        "system-widgets",
+        "weather",
+        "weather-city",
+        "github",
+        "github-user",
+        "ai-usage",
+        "media-lyrics",
+        "todo",
+        "capture-tools",
+        "dock-extras",
+    ] {
+        assert!(
+            rt.find(&format!("settings-row-{row}")).is_some(),
+            "Extras has row {row}"
+        );
+    }
+    for key in [
+        "settings-extras-weather-city",
+        "settings-extras-github-user",
+    ] {
+        let input = element(&rt, key);
+        assert_eq!(input.role, "textbox", "{key} is a text box");
+        assert!(input.focusable, "{key} is focusable");
+    }
+    assert_eq!(
+        element(&rt, "settings-extras-weather-city")
+            .label
+            .as_deref(),
+        Some("Weather city")
+    );
+    assert_eq!(
+        element(&rt, "settings-extras-github-user").label.as_deref(),
+        Some("GitHub user")
+    );
+    assert_eq!(
+        element(&rt, "settings-extras-memory-auto-threshold-value")
+            .text
+            .as_deref(),
+        Some("82%")
+    );
+    assert!(
+        rt.find("settings-extras-memory-auto-threshold-decrease")
+            .is_some()
+    );
+    assert!(
+        rt.find("settings-extras-memory-auto-threshold-increase")
+            .is_some()
+    );
+    assert!(has_text(&rt, "Show the Memory & storage tab in the notch"));
+    assert!(has_text(
+        &rt,
+        "Play a video behind the desktop (paused when covered)"
+    ));
+    assert!(
+        SCENES.iter().any(|(name, _)| *name == "settings-extras"),
+        "the Extras page has a headless scene baseline"
+    );
+}
+
+#[test]
+fn extras_nav_switches_to_the_extras_page() {
+    let rt_state = SettingsWindowState::default();
+    let mut rt = render(rt_state);
+    let (x, y) = rt.find("settings-nav-extras").expect("extras nav");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert_eq!(rt.state.page, Page::Extras);
+    assert_eq!(
+        element(&rt, "settings-nav-extras").fill,
+        st::NAV_SELECTED_FILL
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-marker-extras").fill,
+        st::NAV_ACCENT
+    );
+    assert_eq!(
+        element(&rt, "settings-page-title").text.as_deref(),
+        Some("Extras")
+    );
+}
+
+#[test]
+fn extras_toggle_presses_flip_each_flag_and_persist_one_snapshot() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Extras,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    // Every distinct toggle except the first is exercised once; the first is
+    // toggled before and after the sweep so both directions persist.
+    let mut seen = std::collections::BTreeSet::new();
+    for (key, read) in EXTRAS_TOGGLES {
+        let target = key.to_owned();
+        rt.update(move |_state, tx| {
+            tx.scroll_into_view(&target);
+        });
+        rt.frame(0.5);
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        let first_press = seen.insert(key);
+        assert_eq!(
+            read(&rt.state.extras),
+            first_press,
+            "{key} flips its own flag only"
+        );
+        let snapshot = rx.try_recv().unwrap_or_else(|_| panic!("{key} persists"));
+        assert_eq!(
+            read(&snapshot.extras),
+            first_press,
+            "{key} snapshot carries the flag"
+        );
+        assert!(rx.try_recv().is_err(), "{key} sends one snapshot");
+    }
+    assert_eq!(seen.len(), 18, "all 18 unique toggles were swept");
+    assert!(
+        !rt.state.extras.memory_panel,
+        "the repeated first toggle flips back off"
+    );
+}
+
+#[test]
+fn extras_threshold_clamps_steps_and_persists() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        page: Page::Extras,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+    assert_eq!(state.extras.memory_auto_threshold, 82);
+    assert!(state.set_memory_auto_threshold(10));
+    assert_eq!(state.extras.memory_auto_threshold, 50);
+    assert!(state.set_memory_auto_threshold(120));
+    assert_eq!(state.extras.memory_auto_threshold, 95);
+    assert!(!state.set_memory_auto_threshold(95));
+    assert!(state.step_memory_auto_threshold(-1));
+    assert_eq!(state.extras.memory_auto_threshold, 94);
+    assert!(state.step_memory_auto_threshold(1000));
+    assert_eq!(state.extras.memory_auto_threshold, 95);
+    assert!(!state.step_memory_auto_threshold(1), "step clamps at 95");
+    assert!(state.step_memory_auto_threshold(-1000));
+    assert_eq!(state.extras.memory_auto_threshold, 50);
+    assert!(!state.step_memory_auto_threshold(-1), "step clamps at 50");
+    let written: Settings = rx.try_recv().expect("threshold persists");
+    assert_eq!(written.extras.memory_auto_threshold, 50);
+    assert!(rx.try_recv().is_ok(), "the sweep persisted each change");
+    while rx.try_recv().is_ok() {}
+
+    let mut rt = render(SettingsWindowState {
+        page: Page::Extras,
+        ..SettingsWindowState::default()
+    });
+    rt.update(|_state, tx| {
+        tx.scroll_into_view("settings-extras-memory-auto-threshold-increase");
+    });
+    rt.frame(0.5);
+    let (x, y) = rt
+        .find("settings-extras-memory-auto-threshold-increase")
+        .expect("threshold increase");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.extras.memory_auto_threshold, 83);
+    assert_eq!(
+        element(&rt, "settings-extras-memory-auto-threshold-value")
+            .text
+            .as_deref(),
+        Some("83%")
+    );
+}
+
+#[test]
+fn extras_text_fields_sanitize_cap_and_persist_on_commit() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut state = SettingsWindowState {
+        page: Page::Extras,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    };
+    state.set_weather_city_input("  New\nYork\u{0007}  ");
+    assert!(state.commit_weather_city());
+    assert_eq!(state.extras.weather_city, "NewYork");
+    assert_eq!(state.weather_city_input.text, "NewYork");
+    let written: Settings = rx.try_recv().expect("city commit persists");
+    assert_eq!(written.extras.weather_city, "NewYork");
+    assert!(
+        !state.commit_weather_city(),
+        "an unchanged commit is a no-op"
+    );
+
+    state.set_github_user_input("  octo\u{0000}cat  ");
+    assert!(state.commit_github_user());
+    assert_eq!(state.extras.github_user, "octocat");
+    assert_eq!(state.github_user_input.text, "octocat");
+    let written: Settings = rx.try_recv().expect("user commit persists");
+    assert_eq!(written.extras.github_user, "octocat");
+    assert!(rx.try_recv().is_err(), "one snapshot per commit");
+
+    state.set_weather_city_input("c".repeat(80));
+    assert!(state.commit_weather_city());
+    assert_eq!(state.extras.weather_city.chars().count(), 64);
+    assert_eq!(state.weather_city_input.text.chars().count(), 64);
+
+    // A direct set also normalizes the threshold, text and field models.
+    let mut direct = SettingsWindowState::default();
+    assert!(direct.set_extras(Extras {
+        memory_auto_threshold: 5,
+        weather_city: String::from("  Berlin\u{0001}  "),
+        github_user: String::from("  octo\u{0002}cat  "),
+        ..Extras::default()
+    }));
+    assert_eq!(direct.extras.memory_auto_threshold, 50);
+    assert_eq!(direct.extras.weather_city, "Berlin");
+    assert_eq!(direct.extras.github_user, "octocat");
+    assert_eq!(direct.weather_city_input.text, "Berlin");
+    assert_eq!(direct.github_user_input.text, "octocat");
+}
+
+#[test]
+fn extras_rows_are_searchable_for_every_feature_area() {
+    let index = SearchIndex::default();
+    for query in [
+        "memory",
+        "ram",
+        "storage",
+        "temp",
+        "shelf",
+        "clipboard",
+        "wallpaper",
+        "video",
+        "commands",
+        "widgets",
+        "weather",
+        "github",
+        "ai",
+        "lyrics",
+        "todo",
+        "screenshot",
+        "dock",
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter().any(|hit| hit.page == Page::Extras),
+            "{query} must find an Extras row: {hits:?}"
+        );
+    }
+    for (query, row) in [
+        ("memory", "memory-panel"),
+        ("wallpaper", "wallpaper-picker"),
+        ("weather", "weather"),
+    ] {
+        let hits = search(query, &index);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == Page::Extras && hit.row == row),
+            "{query} must find Extras/{row}: {hits:?}"
+        );
+    }
+    let entries = super::pages::search_entries();
+    let extras: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.page == "extras")
+        .collect();
+    assert_eq!(extras.len(), 21, "every Extras row is indexed");
+    assert!(
+        extras.iter().any(|entry| entry.row == "github-user"),
+        "the GitHub user field is indexed"
+    );
+    assert!(
+        search_entry_exists("extras", "dock-extras"),
+        "dock extras is in the static corpus"
     );
 }

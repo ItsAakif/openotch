@@ -69,4 +69,5 @@ pub mod store;
 pub mod system;
 pub mod taskbar;
 pub mod tray_overflow;
+pub mod wallpaper;
 pub mod wifi;

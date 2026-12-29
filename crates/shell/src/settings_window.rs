@@ -1,7 +1,7 @@
 //! The separate settings window, redesigned around an OpenPixel-style chrome.
 //!
 //! A 220 pt left rail holds the brand mark, version pill, pill search field and
-//! the twelve category rows; the right column carries a 40 pt title bar with the
+//! the thirteen category rows; the right column carries a 40 pt title bar with the
 //! close button, a fixed page header (caption, title, subtitle) and a scrolling
 //! body of grouped hairline cards. Search results replace the body when a query
 //! is non-empty. Search is a pure function over a static index built from the
@@ -153,7 +153,7 @@ fn rail_caption() -> El {
         )
 }
 
-/// The scrolling category list. Twelve rows fit at 720 pt and scroll when short.
+/// The scrolling category list. Thirteen rows scroll when the rail is short.
 fn nav(state: &SettingsWindowState) -> El {
     let mut items = col().w_full().py(st::NAV_PADDING_Y).gap(st::NAV_ITEM_GAP);
     for spec in pages::PAGE_SPECS {
@@ -243,6 +243,7 @@ fn page_icon(page: Page) -> &'static openotch_ui::rune::Icon {
         Page::Search => &icons::SEARCH,
         Page::SearchIndex => &icons::FOLDER,
         Page::Clipboard => &icons::CLIPBOARD,
+        Page::Extras => &icons::SLIDERS,
         Page::Accessibility => &icons::ACCESSIBILITY,
         Page::Advanced => &icons::SLIDERS,
         Page::About => &glyphs::INFO,

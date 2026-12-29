@@ -487,9 +487,19 @@ fn visible_poll_updates_the_stored_clock_on_the_first_reading() {
         state.now_unix_secs
     );
     let stored = state.now_unix_secs;
+    let minute = state.clock_hhmm;
     let _ = poll(&mut state, 0.0, &mut tx);
-    assert_eq!(state.now_unix_secs, stored, "same minute keeps the value");
-    assert!(!state.set_now_unix_secs(stored));
+    if state.clock_hhmm == minute {
+        assert_eq!(state.now_unix_secs, stored, "same minute keeps the value");
+    } else {
+        assert!(
+            state.now_unix_secs >= stored && state.now_unix_secs <= clock::now_unix_secs(),
+            "a minute rollover may advance the stored clock: {} from {stored}",
+            state.now_unix_secs
+        );
+    }
+    let current = state.now_unix_secs;
+    assert!(!state.set_now_unix_secs(current));
     assert!(state.set_now_unix_secs(stored + 60));
 }
 

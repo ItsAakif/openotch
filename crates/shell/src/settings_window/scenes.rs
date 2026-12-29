@@ -140,6 +140,9 @@ pub const SCENES: &[Scene] = &[
     ("settings-clipboard", |state| {
         state.page = Page::Clipboard;
     }),
+    ("settings-extras", |state| {
+        state.page = Page::Extras;
+    }),
     ("settings-accessibility", |state| {
         state.page = Page::Accessibility;
     }),

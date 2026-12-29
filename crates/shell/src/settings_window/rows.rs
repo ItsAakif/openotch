@@ -1513,6 +1513,368 @@ fn reset_button(label: &'static str, armed: bool) -> El {
     }
 }
 
+/// One Extras row: a toggle switch bound to a single opt-in flag.
+fn extras_toggle_row(
+    key: &'static str,
+    row_key: &'static str,
+    title: &'static str,
+    description: &'static str,
+    checked: bool,
+    on_toggle: impl Fn(&mut SettingsWindowState) + 'static,
+) -> El {
+    row_with_key(
+        row_key,
+        title,
+        description,
+        switch(
+            key,
+            title,
+            checked,
+            move |s: &mut SettingsWindowState, _tx| {
+                on_toggle(s);
+            },
+        ),
+    )
+}
+
+/// Extras: Memory panel gate.
+pub(super) fn memory_panel_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-memory-panel",
+        "memory-panel",
+        "Memory panel",
+        "Show the Memory & storage tab in the notch",
+        state.extras.memory_panel,
+        |s| {
+            s.update_extras(|extras| extras.memory_panel = !extras.memory_panel);
+        },
+    )
+}
+
+/// Extras: auto-clean RAM gate.
+pub(super) fn memory_auto_clean_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-memory-auto-clean",
+        "memory-auto-clean",
+        "Auto-clean RAM",
+        "Trim memory when usage passes the threshold",
+        state.extras.memory_auto_clean,
+        |s| {
+            s.update_extras(|extras| extras.memory_auto_clean = !extras.memory_auto_clean);
+        },
+    )
+}
+
+/// Extras: auto-clean threshold stepper, clamped to 50..=95 percent.
+pub(super) fn memory_auto_threshold_row(state: &SettingsWindowState) -> El {
+    row_with_key(
+        "memory-auto-threshold",
+        "Auto-clean threshold",
+        "Memory usage that triggers auto-clean",
+        stepper_value(
+            "extras-memory-auto-threshold",
+            "Auto-clean threshold, decrease",
+            "Auto-clean threshold, increase",
+            format!("{}%", state.extras.memory_auto_threshold),
+            |s, delta| {
+                s.step_memory_auto_threshold(delta);
+            },
+        ),
+    )
+}
+
+/// Extras: storage cleaner gate.
+pub(super) fn storage_cleaner_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-storage-cleaner",
+        "storage-cleaner",
+        "Storage cleaner",
+        "Scan and clear temporary caches",
+        state.extras.storage_cleaner,
+        |s| {
+            s.update_extras(|extras| extras.storage_cleaner = !extras.storage_cleaner);
+        },
+    )
+}
+
+/// Extras: Shelf tile view gate.
+pub(super) fn shelf_tiles_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-shelf-tiles",
+        "shelf-tiles",
+        "Shelf tile view",
+        "Show shelf files as a paged grid of tiles",
+        state.extras.shelf_tiles,
+        |s| {
+            s.update_extras(|extras| extras.shelf_tiles = !extras.shelf_tiles);
+        },
+    )
+}
+
+/// Extras: clipboard categories gate.
+pub(super) fn clipboard_categories_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-clipboard-categories",
+        "clipboard-categories",
+        "Clipboard categories",
+        "Filter clipboard history by type and pinned items",
+        state.extras.clipboard_categories,
+        |s| {
+            s.update_extras(|extras| extras.clipboard_categories = !extras.clipboard_categories);
+        },
+    )
+}
+
+/// Extras: clipboard manager shortcut gate.
+pub(super) fn clipboard_manager_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-clipboard-manager",
+        "clipboard-manager",
+        "Clipboard manager shortcut",
+        "Open clipboard history from a global shortcut",
+        state.extras.clipboard_manager,
+        |s| {
+            s.update_extras(|extras| extras.clipboard_manager = !extras.clipboard_manager);
+        },
+    )
+}
+
+/// Extras: Quick Look previews gate.
+pub(super) fn quick_look_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-quick-look",
+        "quick-look",
+        "Quick Look previews",
+        "Preview files with Space without opening them",
+        state.extras.quick_look,
+        |s| {
+            s.update_extras(|extras| extras.quick_look = !extras.quick_look);
+        },
+    )
+}
+
+/// Extras: wallpaper picker gate.
+pub(super) fn wallpaper_picker_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-wallpaper-picker",
+        "wallpaper-picker",
+        "Wallpaper picker",
+        "Choose desktop wallpapers from a thumbnail grid",
+        state.extras.wallpaper_picker,
+        |s| {
+            s.update_extras(|extras| extras.wallpaper_picker = !extras.wallpaper_picker);
+        },
+    )
+}
+
+/// Extras: live video wallpaper gate.
+pub(super) fn live_wallpaper_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-live-wallpaper",
+        "live-wallpaper",
+        "Live video wallpaper",
+        "Play a video behind the desktop (paused when covered)",
+        state.extras.live_wallpaper,
+        |s| {
+            s.update_extras(|extras| extras.live_wallpaper = !extras.live_wallpaper);
+        },
+    )
+}
+
+/// Extras: quick commands gate.
+pub(super) fn quick_commands_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-quick-commands",
+        "quick-commands",
+        "Quick commands",
+        "Math, units and commands in HyperSearch",
+        state.extras.quick_commands,
+        |s| {
+            s.update_extras(|extras| extras.quick_commands = !extras.quick_commands);
+        },
+    )
+}
+
+/// Extras: system widgets gate.
+pub(super) fn system_widgets_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-system-widgets",
+        "system-widgets",
+        "System widgets",
+        "CPU, memory, disk and network widgets",
+        state.extras.system_widgets,
+        |s| {
+            s.update_extras(|extras| extras.system_widgets = !extras.system_widgets);
+        },
+    )
+}
+
+/// Extras: weather widget gate.
+pub(super) fn weather_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-weather",
+        "weather",
+        "Weather",
+        "Show the weather widget in the notch",
+        state.extras.weather,
+        |s| {
+            s.update_extras(|extras| extras.weather = !extras.weather);
+        },
+    )
+}
+
+/// Extras: weather city field, committed on Enter or blur.
+pub(super) fn weather_city_row(state: &SettingsWindowState) -> El {
+    let input = text_input(&state.weather_city_input, st::TEXT_INPUT_TEXT)
+        .key("settings-extras-weather-city")
+        .size(st::ACCENT_HEX_INPUT_WIDTH, st::TEXT_INPUT_HEIGHT)
+        .radius(st::TEXT_INPUT_RADIUS)
+        .fill(st::TEXT_INPUT_FILL)
+        .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
+        .px(st::TEXT_INPUT_PADDING_X)
+        .single_line()
+        .align_y(Align::Center)
+        .placeholder("City", tokens::TEXT_FAINT)
+        .label_static("Weather city")
+        .on_edit(|s: &mut SettingsWindowState| &mut s.weather_city_input)
+        .on_input_key(|s: &mut SettingsWindowState, event, _tx| {
+            if event.key != Key::Enter {
+                return false;
+            }
+            s.commit_weather_city();
+            true
+        })
+        .on_focus_change(|s: &mut SettingsWindowState, focused, _tx| {
+            if !focused {
+                s.commit_weather_city();
+            }
+        });
+    row_with_key(
+        "weather-city",
+        "Weather city",
+        "City for the weather widget; empty uses your location",
+        input,
+    )
+}
+
+/// Extras: GitHub contributions gate.
+pub(super) fn github_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-github",
+        "github",
+        "GitHub contributions",
+        "Show your GitHub contribution graph",
+        state.extras.github,
+        |s| {
+            s.update_extras(|extras| extras.github = !extras.github);
+        },
+    )
+}
+
+/// Extras: GitHub user field, committed on Enter or blur.
+pub(super) fn github_user_row(state: &SettingsWindowState) -> El {
+    let input = text_input(&state.github_user_input, st::TEXT_INPUT_TEXT)
+        .key("settings-extras-github-user")
+        .size(st::ACCENT_HEX_INPUT_WIDTH, st::TEXT_INPUT_HEIGHT)
+        .radius(st::TEXT_INPUT_RADIUS)
+        .fill(st::TEXT_INPUT_FILL)
+        .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
+        .px(st::TEXT_INPUT_PADDING_X)
+        .single_line()
+        .align_y(Align::Center)
+        .placeholder("GitHub username", tokens::TEXT_FAINT)
+        .label_static("GitHub user")
+        .on_edit(|s: &mut SettingsWindowState| &mut s.github_user_input)
+        .on_input_key(|s: &mut SettingsWindowState, event, _tx| {
+            if event.key != Key::Enter {
+                return false;
+            }
+            s.commit_github_user();
+            true
+        })
+        .on_focus_change(|s: &mut SettingsWindowState, focused, _tx| {
+            if !focused {
+                s.commit_github_user();
+            }
+        });
+    row_with_key(
+        "github-user",
+        "GitHub user",
+        "GitHub username for the contributions graph",
+        input,
+    )
+}
+
+/// Extras: AI usage monitor gate.
+pub(super) fn ai_usage_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-ai-usage",
+        "ai-usage",
+        "AI usage monitor",
+        "Show local AI token usage in the notch",
+        state.extras.ai_usage,
+        |s| {
+            s.update_extras(|extras| extras.ai_usage = !extras.ai_usage);
+        },
+    )
+}
+
+/// Extras: media lyrics gate.
+pub(super) fn media_lyrics_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-media-lyrics",
+        "media-lyrics",
+        "Media lyrics",
+        "Fetch synced lyrics for the playing track",
+        state.extras.media_lyrics,
+        |s| {
+            s.update_extras(|extras| extras.media_lyrics = !extras.media_lyrics);
+        },
+    )
+}
+
+/// Extras: to-do and reminders gate.
+pub(super) fn todo_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-todo",
+        "todo",
+        "To-do & reminders",
+        "Keep a local to-do list and reminders",
+        state.extras.todo,
+        |s| {
+            s.update_extras(|extras| extras.todo = !extras.todo);
+        },
+    )
+}
+
+/// Extras: screenshot and colour picker gate.
+pub(super) fn capture_tools_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-capture-tools",
+        "capture-tools",
+        "Screenshot & colour picker",
+        "Take screenshots, pick colours and annotate",
+        state.extras.capture_tools,
+        |s| {
+            s.update_extras(|extras| extras.capture_tools = !extras.capture_tools);
+        },
+    )
+}
+
+/// Extras: dock extras gate.
+pub(super) fn dock_extras_row(state: &SettingsWindowState) -> El {
+    extras_toggle_row(
+        "settings-extras-dock-extras",
+        "dock-extras",
+        "Dock extras",
+        "Add dock magnification, Recycle Bin and window hotkeys",
+        state.extras.dock_extras,
+        |s| {
+            s.update_extras(|extras| extras.dock_extras = !extras.dock_extras);
+        },
+    )
+}
+
 /// The handler one stepper button calls with its direction.
 type StepFn = dyn Fn(&mut SettingsWindowState, i32);
 

@@ -475,6 +475,8 @@ pub struct NotchState {
     pub shelf_dragging: Option<usize>,
     /// Whether a Shelf user edit awaits persistence.
     pub shelf_dirty: bool,
+    /// Current page of the Shelf tile layout, five files per page.
+    pub shelf_page: usize,
     /// The stable id of the clipboard row currently being dragged out.
     pub clipboard_dragging: Option<u64>,
     /// The local Calls tab mic-test state.
@@ -498,6 +500,8 @@ pub struct NotchState {
     /// The full persisted snapshot used when a committed tab change writes
     /// `last_tool` off the UI thread.
     pub settings: Settings,
+    /// Opt-in round-16 feature gates copied from settings.
+    pub extras: crate::config::Extras,
     /// Forwards a committed tab change to the settings writer; `None` headless.
     pub settings_tx: Option<Sender<Settings>>,
     /// Shared count of live clipboard entries for the settings page. `None`
@@ -585,6 +589,7 @@ impl Default for NotchState {
             shelf_hover: false,
             shelf_dragging: None,
             shelf_dirty: false,
+            shelf_page: 0,
             clipboard_dragging: None,
             calls: crate::panel::calls::CallsState::default(),
             notifications: crate::panel::notifications::NotificationFeed::default(),
@@ -596,6 +601,7 @@ impl Default for NotchState {
             nothing_name: TextEdit::default(),
             nothing_name_editing: false,
             settings: Settings::default(),
+            extras: crate::config::Extras::default(),
             settings_tx: None,
             clipboard_count: ClipboardCount::default(),
             clipboard_copy_tx: None,
@@ -777,6 +783,7 @@ impl NotchState {
             self.nothing_name = TextEdit::new(settings.nothing_name.clone());
         }
         self.settings.clone_from(settings);
+        self.extras = settings.extras.clone();
         // Force the next poll to rebuild the clock text with or without seconds.
         self.clock_hhmm = u16::MAX;
         if settings.remember_last_tool {
@@ -1006,6 +1013,8 @@ impl NotchState {
         }
         self.shelf_files = paths;
         self.shelf_sizes = sizes;
+        self.shelf_page =
+            crate::panel::shelf::clamp_shelf_page(self.shelf_page, self.shelf_files.len());
         true
     }
 
@@ -1030,6 +1039,8 @@ impl NotchState {
         }
         if added > 0 {
             self.shelf_dirty = true;
+            self.shelf_page =
+                crate::panel::shelf::clamp_shelf_page(self.shelf_page, self.shelf_files.len());
         }
         added
     }
@@ -1048,6 +1059,8 @@ impl NotchState {
             Some(dragging) if dragging > index => self.shelf_dragging = Some(dragging - 1),
             _ => {}
         }
+        self.shelf_page =
+            crate::panel::shelf::clamp_shelf_page(self.shelf_page, self.shelf_files.len());
         self.shelf_dirty = true;
         true
     }
@@ -1060,6 +1073,7 @@ impl NotchState {
         self.shelf_files.clear();
         self.shelf_sizes.clear();
         self.shelf_dragging = None;
+        self.shelf_page = 0;
         self.shelf_dirty = true;
         true
     }
@@ -2345,6 +2359,57 @@ fn minimal_scene(state: &mut NotchState, shape: Shape) {
     state.battery_charging = Some(true);
 }
 
+/// Configure the gated iOS Shelf tile scene with seven fixture files.
+fn shelf_tiles_scene(state: &mut NotchState) {
+    shelf_files_scene(state, Theme::Ios);
+    state.extras.shelf_tiles = true;
+    state.shelf_page = 0;
+    state.shelf_files = vec![
+        PathBuf::from("Design brief.pdf"),
+        PathBuf::from("Budget FY27.xlsx"),
+        PathBuf::from("team-photo.png"),
+        PathBuf::from("Release notes.md"),
+        PathBuf::from("Invoice 0426.pdf"),
+        PathBuf::from("onboarding-flow.jpg"),
+        PathBuf::from("launch-plan.pptx"),
+    ];
+    state.shelf_sizes = vec![
+        2_411_724, 18_432, 3_145_728, 4_096, 512_000, 1_842_000, 96_000,
+    ];
+}
+
+/// Configure the gated iOS Clipboard categories scene: text, an image with a
+/// thumbnail, and one pinned entry that sorts first.
+fn shelf_clipboard_categories_scene(state: &mut NotchState) {
+    shelf_clipboard_scene(state, Shape::Notch, Theme::Ios);
+    state.extras.clipboard_categories = true;
+    state.clipboard.clear();
+    state.clipboard_filter = ClipboardFilter::All;
+    let cache = ArtworkCache::detached();
+    let (width, height, rgba, _accent) = media_fixture_rgba();
+    let thumb = cache.upload(width, height, rgba);
+    state.clipboard.push(String::from("Design tokens"));
+    let image = state
+        .clipboard
+        .push_image(1920, 1080, Arc::from(vec![0x33u8; 96]));
+    state.clipboard.attach_thumb(image, thumb);
+    state.clipboard.push(String::from("Ship round four"));
+    state
+        .clipboard
+        .push(String::from("https://doc.rust-lang.org"));
+    // Pin the image so the first visible categorized row shows the 32 pt
+    // thumbnail, kind/size meta and active pin treatment together.
+    let pinned = state
+        .clipboard
+        .recent(5)
+        .find(|entry| entry.text().is_none())
+        .map(|entry| entry.id());
+    if let Some(id) = pinned {
+        state.clipboard.toggle_pin(id);
+    }
+    state.art_cache = Some(cache);
+}
+
 /// Configure an open Shelf scene holding four fixture files.
 fn shelf_files_scene(state: &mut NotchState, theme: Theme) {
     state.shape = Shape::Notch;
@@ -2502,6 +2567,12 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-shelf-clipboard-pinned", |s| {
                 shelf_clipboard_pinned_scene(s, Shape::Notch, Theme::Ios);
+            }),
+            ("notch-shelf-tiles", |s| {
+                shelf_tiles_scene(s);
+            }),
+            ("notch-clipboard-categories", |s| {
+                shelf_clipboard_categories_scene(s);
             }),
             ("notch-media", |s| {
                 s.shape = Shape::Notch;
@@ -3333,6 +3404,7 @@ mod tests {
                 preview_size_percent: crate::config::DEFAULT_PREVIEW_SIZE_PERCENT,
                 preview_middle_click_close: false,
                 capture_windows_key: true,
+                extras: crate::config::Extras::default(),
             }
         );
         assert_eq!(
@@ -7668,5 +7740,486 @@ mod tests {
             element(&rt, "clipboard-row-1").expect("row 1").fill,
             palette.hover
         );
+    }
+
+    /// Fixture Shelf paths for the tile pager tests; no filesystem access.
+    fn fixture_tile_files(count: usize) -> Vec<PathBuf> {
+        (0..count)
+            .map(|index| PathBuf::from(format!("fixture-{index}.txt")))
+            .collect()
+    }
+
+    #[test]
+    fn apply_settings_copies_extras() {
+        let mut state = NotchState::default();
+        assert!(!state.extras.shelf_tiles);
+        assert!(!state.extras.clipboard_categories);
+        let settings = Settings {
+            extras: crate::config::Extras {
+                shelf_tiles: true,
+                clipboard_categories: true,
+                ..crate::config::Extras::default()
+            },
+            ..Settings::default()
+        };
+        state.apply_settings(&settings);
+        assert_eq!(state.extras, settings.extras);
+        assert!(state.extras.shelf_tiles && state.extras.clipboard_categories);
+        state.apply_settings(&Settings::default());
+        assert!(!state.extras.shelf_tiles);
+        assert!(!state.extras.clipboard_categories);
+    }
+
+    #[test]
+    fn shelf_page_clamps_when_files_shrink_or_clear() {
+        let mut state = NotchState {
+            shelf_files: fixture_tile_files(12),
+            shelf_sizes: vec![1; 12],
+            shelf_page: 2,
+            ..Default::default()
+        };
+        assert!(state.remove_shelf_file(11));
+        assert_eq!(state.shelf_files.len(), 11);
+        assert_eq!(state.shelf_page, 2, "eleven files still need three pages");
+        assert!(state.remove_shelf_file(10));
+        assert_eq!(state.shelf_files.len(), 10);
+        assert_eq!(state.shelf_page, 1, "ten files clamp from page 2 to page 1");
+        for _ in 0..5 {
+            assert!(state.remove_shelf_file(0));
+        }
+        assert_eq!(state.shelf_files.len(), 5);
+        assert_eq!(state.shelf_page, 0, "one page clamps the page to zero");
+        state.shelf_files = fixture_tile_files(6);
+        state.shelf_sizes = vec![1; 6];
+        state.shelf_page = 1;
+        assert!(state.clear_shelf_files());
+        assert_eq!(state.shelf_page, 0);
+    }
+
+    #[test]
+    fn shelf_tile_view_shows_five_tiles_and_pages() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Files,
+            extras: crate::config::Extras {
+                shelf_tiles: true,
+                ..crate::config::Extras::default()
+            },
+            shelf_files: fixture_tile_files(7),
+            shelf_sizes: vec![1024; 7],
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(state.clone(), view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let card = element(&rt, "shelf-drop-list").expect("tile card");
+        assert!(
+            (card.rect[3] - tokens::SHELF_TILE_CARD_HEIGHT).abs() < 0.6,
+            "tile card height {} must be 156",
+            card.rect[3]
+        );
+        for index in 0..5 {
+            let tile = element(&rt, &format!("shelf-tile-{index}")).expect("tile column");
+            let square = element(&rt, &format!("shelf-file-{index}")).expect("tile square");
+            assert!(
+                (square.rect[2] - tokens::SHELF_TILE_SIZE).abs() < 0.6
+                    && (square.rect[3] - tokens::SHELF_TILE_SIZE).abs() < 0.6,
+                "tile {index} is not 76x76: {:?}",
+                square.rect
+            );
+            assert!(
+                (square.radius - tokens::SHELF_TILE_RADIUS).abs() < 0.01,
+                "tile {index} radius {} must be 14",
+                square.radius
+            );
+            assert!(
+                (tile.rect[2] - tokens::SHELF_TILE_SIZE).abs() < 0.6,
+                "tile column {index} width {} must be 76",
+                tile.rect[2]
+            );
+            let name = element(&rt, &format!("shelf-name-{index}")).expect("tile name");
+            assert!(
+                name.rect[2] <= tokens::SHELF_TILE_SIZE + 0.6,
+                "tile name {index} width {} must stay within 76",
+                name.rect[2]
+            );
+        }
+        assert!(
+            element(&rt, "shelf-tile-5").is_none(),
+            "page 0 shows five tiles"
+        );
+        let prev = element(&rt, "shelf-page-prev").expect("previous page");
+        let next = element(&rt, "shelf-page-next").expect("next page");
+        assert_eq!(prev.role, "button");
+        assert_eq!(next.role, "button");
+        assert!((prev.rect[2] - 28.0).abs() < 0.6 && (prev.rect[3] - 28.0).abs() < 0.6);
+        assert!((next.rect[2] - 28.0).abs() < 0.6 && (next.rect[3] - 28.0).abs() < 0.6);
+        assert!(!prev.focusable, "previous is disabled on the first page");
+        assert!(next.focusable, "next is enabled while another page remains");
+        assert!(element(&rt, "shelf-page-dot-0").is_some());
+        assert!(element(&rt, "shelf-page-dot-1").is_some());
+
+        press(&mut rt, "shelf-page-prev");
+        assert_eq!(rt.state.shelf_page, 0, "disabled previous never wraps");
+        press(&mut rt, "shelf-page-next");
+        assert_eq!(rt.state.shelf_page, 1);
+        assert!(
+            element(&rt, "shelf-tile-5").is_some(),
+            "page 1 shows file 6"
+        );
+        assert!(
+            element(&rt, "shelf-tile-6").is_some(),
+            "page 1 shows file 7"
+        );
+        assert!(rt.find("shelf-tile-0").is_none(), "page 0 tiles unmount");
+        let prev = element(&rt, "shelf-page-prev").expect("previous page");
+        let next = element(&rt, "shelf-page-next").expect("next page");
+        assert!(prev.focusable, "previous is enabled on page 1");
+        assert!(!next.focusable, "next is disabled on the last page");
+        press(&mut rt, "shelf-page-next");
+        assert_eq!(rt.state.shelf_page, 1, "disabled next never wraps");
+        press(&mut rt, "shelf-page-prev");
+        assert_eq!(rt.state.shelf_page, 0);
+
+        let mut single = state;
+        single.shelf_files = fixture_tile_files(4);
+        single.shelf_sizes = vec![1; 4];
+        let mut rt = Runtime::new(single, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(
+            rt.find("shelf-page-prev").is_none(),
+            "one page hides previous"
+        );
+        assert!(rt.find("shelf-page-next").is_none(), "one page hides next");
+        assert!(rt.find("shelf-file-3").is_some());
+    }
+
+    #[test]
+    fn shelf_tile_view_keeps_drag_open_reveal_remove_and_highlight_across_skins() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let file = temp_shelf_file(&format!("tile-{theme:?}.txt"), b"tile payload");
+            let mut state = NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Shelf,
+                shelf_section: ShelfSection::Files,
+                theme,
+                extras: crate::config::Extras {
+                    shelf_tiles: true,
+                    ..crate::config::Extras::default()
+                },
+                ..Default::default()
+            };
+            let _ = state.set_shelf_files(vec![file.clone()]);
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert!(
+                rt.find("shelf-tile-0").is_some(),
+                "{theme:?} mounts shelf-tile-0"
+            );
+            let square = element(&rt, "shelf-file-0").expect("tile square");
+            assert!(square.drag_out, "{theme:?} tile stays a drag source");
+            let card = element(&rt, "shelf-drop-list").expect("drop card");
+            assert!(!card.drag_out, "{theme:?} card stays a drop target");
+            assert!(
+                !element(&rt, "shelf-reveal-0").expect("reveal").drag_out,
+                "{theme:?} Reveal is a click target"
+            );
+            assert!(
+                !element(&rt, "shelf-remove-0").expect("remove").drag_out,
+                "{theme:?} Remove is a click target"
+            );
+
+            press(&mut rt, "shelf-file-0");
+            let requests = rt.take_path_requests();
+            assert!(
+                requests.iter().any(|request| request.path == file
+                    && request.action == openotch_ui::rune::PathAction::Open),
+                "{theme:?} tile tap opens the file: {requests:?}"
+            );
+            press(&mut rt, "shelf-reveal-0");
+            let requests = rt.take_path_requests();
+            assert!(
+                requests.iter().any(|request| request.path == file
+                    && request.action == openotch_ui::rune::PathAction::Reveal),
+                "{theme:?} Reveal selects the file in Explorer: {requests:?}"
+            );
+
+            let (x, y) = rt.find("shelf-file-0").expect("tile square");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_move(x + 20.0, y);
+            rt.pointer_up(x + 20.0, y);
+            rt.frame(0.0);
+            assert!(
+                rt.take_path_requests().is_empty(),
+                "{theme:?} a drag past the threshold does not open the file"
+            );
+            assert_eq!(
+                rt.state.shelf_dragging, None,
+                "{theme:?} a cancelled drag clears the source marker"
+            );
+
+            let dragged = NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Shelf,
+                shelf_section: ShelfSection::Files,
+                theme,
+                extras: crate::config::Extras {
+                    shelf_tiles: true,
+                    ..crate::config::Extras::default()
+                },
+                shelf_files: vec![PathBuf::from("one.txt"), PathBuf::from("two.txt")],
+                shelf_sizes: vec![1, 2],
+                shelf_dragging: Some(0),
+                ..Default::default()
+            };
+            let mut rt_dragged = Runtime::new(dragged, view, viewport, Env::new(true, 1.0));
+            rt_dragged.frame(0.0);
+            let palette = rt_dragged.state.palette();
+            assert_eq!(
+                element(&rt_dragged, "shelf-file-0").expect("tile 0").fill,
+                palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
+                "{theme:?} dragged tile takes the accent tint"
+            );
+            assert_eq!(
+                element(&rt_dragged, "shelf-file-1").expect("tile 1").fill,
+                palette.hover,
+                "{theme:?} idle tile keeps the tonal fill"
+            );
+
+            let _ = rt.state.take_shelf_dirty();
+            press(&mut rt, "shelf-remove-0");
+            assert!(
+                rt.state.shelf_files.is_empty(),
+                "{theme:?} Remove drops the tile and file"
+            );
+            assert!(rt.state.take_shelf_dirty());
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn shelf_tile_gate_off_keeps_the_existing_list() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Files,
+            shelf_files: fixture_tile_files(3),
+            shelf_sizes: vec![1; 3],
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(element(&rt, "shelf-file-0").is_some());
+        assert!(
+            element(&rt, "shelf-tile-0").is_none(),
+            "flag off keeps list rows"
+        );
+        assert!(
+            rt.find("shelf-page-next").is_none(),
+            "flag off has no tile pager"
+        );
+    }
+
+    #[test]
+    fn clipboard_categories_render_chips_thumbnails_meta_and_pinned_first() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cache = ArtworkCache::detached();
+        let thumb = cache.upload(32, 32, Arc::from(vec![0u8; 32 * 32 * 4]));
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Shelf,
+            shelf_section: ShelfSection::Clipboard,
+            clipboard_copy_tx: Some(tx),
+            art_cache: Some(cache),
+            extras: crate::config::Extras {
+                clipboard_categories: true,
+                ..crate::config::Extras::default()
+            },
+            ..Default::default()
+        };
+        state.clipboard.push(String::from("oldest"));
+        state.clipboard.push(String::from("pinned"));
+        let pinned_id = state
+            .clipboard
+            .recent(3)
+            .find(|entry| entry.text() == Some("pinned"))
+            .expect("pinned fixture")
+            .id();
+        state.clipboard.toggle_pin(pinned_id);
+        let hash = state
+            .clipboard
+            .push_image(1920, 1080, Arc::from(vec![0x33u8; 96]));
+        state.clipboard.attach_thumb(hash, thumb);
+        state.clipboard.push(String::from("newest"));
+
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        for key in [
+            "clipboard-filter-all",
+            "clipboard-filter-text",
+            "clipboard-filter-images",
+            "clipboard-filter-pinned",
+        ] {
+            let chip = element(&rt, key).unwrap_or_else(|| panic!("missing {key}"));
+            assert_eq!(chip.role, "button");
+            assert!(chip.focusable, "{key} takes focus");
+        }
+        assert!(
+            rt.find("clipboard-filter-files").is_none(),
+            "no Files category exists without CF_HDROP clipboard payloads"
+        );
+        let palette = rt.state.palette();
+        assert_eq!(
+            element(&rt, "clipboard-filter-all").map(|chip| chip.fill),
+            Some(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
+            "All is selected with the accent tint"
+        );
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("pinned"));
+        assert_eq!(clipboard_row(&rt, 1).as_deref(), Some("newest"));
+        assert_eq!(clipboard_row(&rt, 2).as_deref(), Some("Image"));
+        assert_eq!(clipboard_row(&rt, 3).as_deref(), Some("oldest"));
+        for index in 0..4 {
+            let row = element(&rt, &format!("clipboard-row-{index}")).expect("category row");
+            assert!(
+                (48.0..=56.0).contains(&row.rect[3]),
+                "row {index} height {} must sit in 48..=56",
+                row.rect[3]
+            );
+        }
+        assert_eq!(
+            element(&rt, "clipboard-meta-0")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("Text")
+        );
+        assert_eq!(
+            element(&rt, "clipboard-meta-2")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("1920 x 1080")
+        );
+        let thumb_el = element(&rt, "clipboard-thumb-2").expect("image thumbnail");
+        assert!(thumb_el.clips, "the 32 pt thumbnail clips to its radius");
+        assert!(
+            (thumb_el.rect[2] - tokens::CLIPBOARD_CATEGORY_TILE_SIZE).abs() < 0.6
+                && (thumb_el.rect[3] - tokens::CLIPBOARD_CATEGORY_TILE_SIZE).abs() < 0.6,
+            "thumbnail is 32x32: {:?}",
+            thumb_el.rect
+        );
+
+        press(&mut rt, "clipboard-filter-images");
+        assert_eq!(rt.state.clipboard_filter, ClipboardFilter::Images);
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("Image"));
+        assert!(clipboard_row(&rt, 1).is_none());
+        press(&mut rt, "clipboard-filter-pinned");
+        assert_eq!(rt.state.clipboard_filter, ClipboardFilter::Pinned);
+        assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("pinned"));
+        assert!(clipboard_row(&rt, 1).is_none());
+        press(&mut rt, "clipboard-filter-all");
+        press(&mut rt, "clipboard-row-1");
+        match rx.try_recv() {
+            Ok(ClipboardWrite::Text(text)) => assert_eq!(text, "newest"),
+            other => panic!("category row press copies its own entry, got {other:?}"),
+        }
+        press(&mut rt, "clipboard-pin-1");
+        assert!(rx.try_recv().is_err(), "a pin press never copies");
+        let newest = rt
+            .state
+            .clipboard
+            .recent(5)
+            .find(|entry| entry.text() == Some("newest"))
+            .expect("newest entry");
+        assert!(
+            newest.is_pinned(),
+            "the category row pin still toggles by id"
+        );
+    }
+
+    #[test]
+    fn clipboard_categories_apply_in_haze_and_nothing_rows() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Haze, Theme::Nthing] {
+            let mut state = NotchState {
+                visibility: Visibility::Open,
+                panel: PanelTab::Shelf,
+                shelf_section: ShelfSection::Clipboard,
+                theme,
+                extras: crate::config::Extras {
+                    clipboard_categories: true,
+                    ..crate::config::Extras::default()
+                },
+                ..Default::default()
+            };
+            state.clipboard.push(String::from("older"));
+            state.clipboard.push(String::from("pinned"));
+            state.clipboard.push(String::from("newer"));
+            let pinned_id = state
+                .clipboard
+                .recent(3)
+                .find(|entry| entry.text() == Some("pinned"))
+                .expect("pinned fixture")
+                .id();
+            state.clipboard.toggle_pin(pinned_id);
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert_eq!(
+                clipboard_row(&rt, 0).as_deref(),
+                Some("pinned"),
+                "{theme:?} puts pinned entries first"
+            );
+            let row = element(&rt, "clipboard-row-0").expect("category row");
+            assert!(
+                (48.0..=56.0).contains(&row.rect[3]),
+                "{theme:?} row height {} must sit in 48..=56",
+                row.rect[3]
+            );
+            assert!(element(&rt, "clipboard-meta-0").is_some());
+            assert!(rt.find("clipboard-filter-files").is_none());
+        }
+    }
+
+    #[test]
+    fn round16_shelf_tiles_and_clipboard_categories_scenes_render() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let spec = app_spec();
+        for name in ["notch-shelf-tiles", "notch-clipboard-categories"] {
+            let (_, apply) = spec
+                .scenes
+                .iter()
+                .find(|(scene, _)| *scene == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = NotchState::default();
+            apply(&mut state);
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            match name {
+                "notch-shelf-tiles" => {
+                    assert!(rt.state.extras.shelf_tiles);
+                    assert_eq!(rt.state.shelf_files.len(), 7);
+                    assert!(rt.find("shelf-tile-0").is_some());
+                    assert!(rt.find("shelf-file-4").is_some());
+                    assert!(rt.find("shelf-tile-5").is_none());
+                    assert!(rt.find("shelf-page-next").is_some());
+                }
+                "notch-clipboard-categories" => {
+                    assert!(rt.state.extras.clipboard_categories);
+                    assert!(rt.find("clipboard-filter-all").is_some());
+                    assert!(rt.find("clipboard-row-0").is_some());
+                    assert_eq!(
+                        element(&rt, "clipboard-meta-0")
+                            .and_then(|entry| entry.text)
+                            .as_deref(),
+                        Some("1920 x 1080")
+                    );
+                    assert!(rt.find("clipboard-thumb-0").is_some());
+                }
+                _ => {}
+            }
+        }
     }
 }

@@ -49,8 +49,11 @@ use openotch_shell::{
 };
 use openotch_ui::rune::{
     AnyWindowSpec, App, AppHandle, Color, Display, DisplayTarget, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlaySpec, RunOptions, Tx, WindowHandle, WindowOptions,
-    WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
+    OverlayInput, OverlayOptions, OverlaySpec, RunOptions, TextEdit, Tx, WindowHandle,
+    WindowOptions, WindowSpec, WindowsWindowOptions, is_headless, open_window, run_windows_with,
+};
+use openotch_ui::settings_tokens::{
+    WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -71,6 +74,8 @@ const SETTINGS_FILE: &str = "settings.json";
 const RESTORE_TASKBAR_FLAG: &str = "--restore-taskbar";
 /// Write a JSON app snapshot and exit without a window (Stage A evidence).
 const APPS_DUMP_FLAG: &str = "--apps-dump";
+/// Elevated memory-clean helper: trims memory, prints one line and exits.
+const CLEAN_RAM_FLAG: &str = "--clean-ram";
 /// Per-session named mutex that makes a second live launch exit immediately.
 const SINGLE_INSTANCE: &str = "Local\\Openotch.SingleInstance";
 /// Live display choice and display list shared with the settings window.
@@ -93,6 +98,11 @@ fn main() {
             std::process::exit(1);
         }
         return;
+    }
+    // The elevated memory-clean helper is a separate, windowless run of this
+    // binary. It touches no settings, instance lock, GPU, tray or window.
+    if std::env::args().any(|arg| arg == CLEAN_RAM_FLAG) {
+        std::process::exit(openotch_platform::memory::run_clean_ram_helper());
     }
     // The kill switch runs before the single-instance lock, settings, the GPU
     // and every shell integration. It never reads the bar setting.
@@ -1668,6 +1678,9 @@ impl SettingsOpener {
                 startup: Some(StartupWriter),
                 appbar: Some(Arc::new(LiveAppBarWriter)),
                 taskbar: self.taskbar.clone(),
+                extras: settings.extras.clone(),
+                weather_city_input: TextEdit::new(settings.extras.weather_city.clone()),
+                github_user_input: TextEdit::new(settings.extras.github_user.clone()),
                 ..SettingsWindowState::default()
             })
             .options(WindowOptions {
@@ -1904,7 +1917,7 @@ fn headless_bar_window(display: &Display, class: bar::BarSceneClass) -> AnyWindo
         .into()
 }
 
-/// Headless settings export: the real 720 x 560 window and its scenes.
+/// Headless settings export: the real 1080 x 720 window and its scenes.
 ///
 /// `--scene settings-general` (or another `settings-*` name) selects this path
 /// instead of the notch, so the same `--snap`/`--tree` flags render the settings
@@ -1955,6 +1968,9 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         launch_at_startup: settings.launch_at_startup,
         reserve_space: settings.reserve_space,
         exclude_from_capture: settings.exclude_from_capture,
+        extras: settings.extras.clone(),
+        weather_city_input: TextEdit::new(settings.extras.weather_city.clone()),
+        github_user_input: TextEdit::new(settings.extras.github_user.clone()),
         ..SettingsWindowState::default()
     };
     WindowSpec::new("settings", settings_window::app_spec())
@@ -1963,8 +1979,8 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
             position: Some(display.position),
             borderless: false,
             resizable: false,
-            min_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
-            max_size: Some((tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT)),
+            min_size: Some((WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)),
+            max_size: Some((WINDOW_WIDTH, WINDOW_HEIGHT)),
             ..Default::default()
         })
         .into()

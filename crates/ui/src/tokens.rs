@@ -944,6 +944,57 @@ pub const TIMER_DURATION_WIDTH: f32 = 112.0;
 /// Height of the compact Shelf drop target above the clipboard section, in points.
 pub const SHELF_DROP_HEIGHT: f32 = 64.0;
 
+/// Height of the Shelf tile card in points.
+pub const SHELF_TILE_CARD_HEIGHT: f32 = 156.0;
+/// Edge length of one square Shelf file tile in points.
+pub const SHELF_TILE_SIZE: f32 = 76.0;
+/// Corner radius of a Shelf file tile in points.
+pub const SHELF_TILE_RADIUS: f32 = 14.0;
+/// Gap between Shelf file tiles in points.
+pub const SHELF_TILE_GAP: f32 = 8.0;
+/// Number of file tiles shown on one Shelf pager page.
+pub const SHELF_TILES_PER_PAGE: usize = 5;
+/// Gap between a Shelf file tile and its name in points.
+pub const SHELF_TILE_NAME_GAP: f32 = 4.0;
+/// Glyph size inside a Shelf file tile in points.
+pub const SHELF_TILE_GLYPH: f32 = 28.0;
+/// Height of the extension badge on a Shelf file tile in points.
+pub const SHELF_TILE_BADGE_HEIGHT: f32 = 16.0;
+/// Horizontal padding inside a Shelf tile badge in points.
+pub const SHELF_TILE_BADGE_PADDING: f32 = 4.0;
+/// Inset of the extension badge from the tile edge in points.
+pub const SHELF_TILE_BADGE_INSET: f32 = 6.0;
+/// Size of an overlaid Shelf tile action button in points.
+pub const SHELF_TILE_ACTION_SIZE: f32 = 20.0;
+/// Glyph size inside a Shelf tile action button in points.
+pub const SHELF_TILE_ACTION_GLYPH: f32 = 12.0;
+/// Gap between overlaid Shelf tile action buttons in points.
+pub const SHELF_TILE_ACTION_GAP: f32 = 2.0;
+/// Inset of the overlaid action row from the tile edge in points.
+pub const SHELF_TILE_ACTION_INSET: f32 = 4.0;
+/// Shelf tile filename text: 11.5 pt at 500 weight.
+pub const SHELF_TILE_NAME_TEXT: TextStyle = TextStyle::new(11.5, 500.0);
+/// Shelf tile extension badge text: 9 pt mono at 650 weight.
+pub const SHELF_TILE_BADGE_TEXT: TextStyle = TextStyle::new(9.0, 650.0).mono();
+/// Size of a Shelf pager chevron button in points.
+pub const SHELF_PAGER_BUTTON_SIZE: f32 = 28.0;
+/// Diameter of a Shelf pager page dot in points.
+pub const SHELF_PAGER_DOT_SIZE: f32 = 6.0;
+/// Gap between Shelf pager dots in points.
+pub const SHELF_PAGER_DOT_GAP: f32 = 4.0;
+/// Height of a categorized clipboard row in points.
+pub const CLIPBOARD_CATEGORY_ROW_HEIGHT: f32 = 52.0;
+/// Size of the leading tile on a categorized clipboard row in points.
+pub const CLIPBOARD_CATEGORY_TILE_SIZE: f32 = 32.0;
+/// Corner radius of the leading tile on a categorized clipboard row in points.
+pub const CLIPBOARD_CATEGORY_TILE_RADIUS: f32 = 10.0;
+/// Categorized clipboard meta line: 12 pt at 450 weight.
+pub const CLIPBOARD_CATEGORY_META_TEXT: TextStyle = TextStyle::new(12.0, 450.0);
+/// Horizontal padding inside a categorized clipboard filter chip in points.
+pub const CLIPBOARD_CATEGORY_CHIP_PADDING: f32 = 10.0;
+/// Gap between a categorized clipboard preview and its meta line in points.
+pub const CLIPBOARD_CATEGORY_TEXT_GAP: f32 = 2.0;
+
 /// Width of the media progress track in points (the card's text column).
 pub const MEDIA_PROGRESS_WIDTH: f32 = 360.0;
 /// Size of the media album-art placeholder in points.

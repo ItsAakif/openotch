@@ -54,6 +54,45 @@ pub(super) fn drag_ended(state: &mut NotchState, id: u64) {
     }
 }
 
+/// The matching entries in display order: pinned first, then the rest, both
+/// newest first. Used by the gated category views.
+pub(super) fn ordered_filtered(
+    state: &NotchState,
+    count: usize,
+) -> impl Iterator<Item = &ClipboardEntry> {
+    let total = state.clipboard.len();
+    let pinned = state
+        .clipboard
+        .filtered(state.clipboard_filter, total)
+        .filter(|entry| entry.is_pinned())
+        .take(count);
+    let unpinned = state
+        .clipboard
+        .filtered(state.clipboard_filter, total)
+        .filter(|entry| !entry.is_pinned())
+        .take(count);
+    pinned.chain(unpinned).take(count)
+}
+
+/// The one-line preview text of a clipboard entry.
+pub(super) fn preview_text(entry: &ClipboardEntry) -> String {
+    match entry {
+        ClipboardEntry::Text { text, .. } => text.clone(),
+        ClipboardEntry::Image { .. } => String::from("Image"),
+    }
+}
+
+/// The muted kind/size meta line of a clipboard entry. Clipboard entries carry
+/// no timestamp, so no time is invented.
+pub(super) fn meta_text(entry: &ClipboardEntry) -> String {
+    match entry {
+        ClipboardEntry::Text { .. } => String::from("Text"),
+        ClipboardEntry::Image { width, height, .. } => {
+            format!("{width} x {height}")
+        }
+    }
+}
+
 /// The clipboard history section: four filter chips plus Clear, then the
 /// newest matching entries as rows, or a compact honest empty block.
 pub(super) fn panel(state: &NotchState) -> El {
@@ -68,6 +107,9 @@ pub(super) fn panel(state: &NotchState) -> El {
                 "Nothing copied yet",
                 "Copy text in any app",
             ));
+    }
+    if state.extras.clipboard_categories {
+        return categories_panel(state);
     }
 
     let header = clipboard_header(state);
@@ -101,6 +143,213 @@ pub(super) fn panel(state: &NotchState) -> El {
         .clip_rounded(0.0)
         .child(header)
         .child(body)
+}
+
+/// The gated categorized clipboard view: segmented pill chips over 52 pt rows
+/// with a 32 pt leading tile, one-line preview, muted meta and pin button.
+/// Pinned entries sort first in every filter; no synthetic file category is
+/// offered because the platform clipboard only carries text and bitmaps.
+fn categories_panel(state: &NotchState) -> El {
+    let header = categories_header(state);
+    let mut rows = col()
+        .gap(tokens::LIST_ROW_GAP)
+        .w_full()
+        .px(tokens::LIST_ROW_INSET);
+    let mut matched = false;
+    for (index, entry) in ordered_filtered(state, CLIPBOARD_ROWS).enumerate() {
+        matched = true;
+        rows = rows.child(clipboard_category_row(state, index, entry));
+    }
+    let body = if matched {
+        rows
+    } else {
+        clipboard_empty(state, "Nothing in this filter", "Try another filter")
+    };
+    col()
+        .key("clipboard-panel")
+        .w_full()
+        .gap(tokens::CARD_GAP)
+        .clip_rounded(0.0)
+        .child(header)
+        .child(body)
+}
+
+/// The categorized header: a pill track of All/Text/Images/Pinned chips plus
+/// Clear. Files are intentionally absent while the platform copy port only
+/// watches CF_UNICODETEXT and CF_DIB.
+fn categories_header(state: &NotchState) -> El {
+    let palette = state.palette();
+    let track_height = tokens::CHIP_LABEL_HEIGHT + 2.0 * tokens::TAB_DOT_GAP;
+    let mut track = row()
+        .key("clipboard-categories")
+        .gap(tokens::TAB_DOT_GAP)
+        .padding(tokens::TAB_DOT_GAP)
+        .radius(track_height / 2.0)
+        .fill(palette.raised)
+        .items_center();
+    for (key, label, filter) in [
+        ("clipboard-filter-all", "All", ClipboardFilter::All),
+        ("clipboard-filter-text", "Text", ClipboardFilter::Text),
+        ("clipboard-filter-images", "Images", ClipboardFilter::Images),
+        ("clipboard-filter-pinned", "Pinned", ClipboardFilter::Pinned),
+    ] {
+        track = track.child(category_chip(
+            state,
+            key,
+            label,
+            filter,
+            state.clipboard_filter == filter,
+        ));
+    }
+    row()
+        .w_full()
+        .min_h(track_height)
+        .items_center()
+        .justify_between()
+        .child(track)
+        .child(clipboard_clear_button(state))
+}
+
+/// One segmented pill chip. The selected chip takes the accent tint and ink;
+/// idle chips stay transparent on the raised track.
+fn category_chip(
+    state: &NotchState,
+    key: &'static str,
+    label: &'static str,
+    filter: ClipboardFilter,
+    selected: bool,
+) -> El {
+    let palette = state.palette();
+    let (fill, color) = if selected {
+        (
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
+            palette.accent,
+        )
+    } else {
+        (tokens::TRANSPARENT, palette.outline_secondary)
+    };
+    el().key(key)
+        .min_h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CLIPBOARD_CATEGORY_CHIP_PADDING)
+        .radius(tokens::CHIP_LABEL_RADIUS)
+        .fill(fill)
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .center()
+        .role("button")
+        .label_static(label)
+        .checked(selected)
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| s.clipboard_filter = filter)
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(text(label).font(tokens::PILL_TEXT).color(color))
+}
+
+/// One categorized clipboard row: copy, drag-out, pin and clear behaviors stay
+/// the same as the list rows while the height, leading tile and meta change.
+fn clipboard_category_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El {
+    // The press closure is `'static`, so it owns a clone of the write request.
+    let write = match entry {
+        ClipboardEntry::Text { text, .. } => ClipboardWrite::Text(text.clone()),
+        ClipboardEntry::Image { dib, .. } => ClipboardWrite::Dib(dib.clone()),
+    };
+    let palette = state.palette();
+    let id = entry.id();
+    let dragging = state.clipboard_dragging == Some(id);
+    row()
+        .key(format!("clipboard-row-{index}"))
+        .w_full()
+        .min_h(tokens::CLIPBOARD_CATEGORY_ROW_HEIGHT)
+        .px(tokens::CONTROL_PADDING)
+        .gap(tokens::CARD_GAP)
+        .radius(tokens::LIST_ROW_RADIUS)
+        .fill(if dragging {
+            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+        } else {
+            palette.hover
+        })
+        .hover(tokens::TILE_HOVER)
+        .hover_motion(motion::SNAPPY, motion::SNAPPY)
+        .items_center()
+        .role("button")
+        .label_static("Copy")
+        .focusable(true)
+        .on_press(move |s: &mut NotchState| {
+            if let Some(tx) = &s.clipboard_copy_tx {
+                // A closed worker leaves the history intact; the press is inert.
+                let _ = tx.send(write.clone());
+            }
+        })
+        .drag_out(move |s: &NotchState| drag_item(s, id))
+        .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, id))
+        .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, id))
+        .press_motion(motion::SNAPPY, motion::SNAPPY)
+        .press_scale(tokens::PRESS_SCALE)
+        .child(category_leading(state, entry, index))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(tokens::CLIPBOARD_CATEGORY_TEXT_GAP)
+                .child(
+                    text(preview_text(entry))
+                        .key(format!("clipboard-{index}"))
+                        .font(openotch_ui::rune::tok::type_::BODY)
+                        .color(tokens::TEXT_PRIMARY)
+                        .truncate(),
+                )
+                .child(
+                    text(meta_text(entry))
+                        .key(format!("clipboard-meta-{index}"))
+                        .font(tokens::CLIPBOARD_CATEGORY_META_TEXT)
+                        .color(tokens::TEXT_SECONDARY)
+                        .truncate(),
+                ),
+        )
+        .child(clipboard_pin_button(state, index, entry))
+}
+
+/// The 32 pt leading tile of a categorized row: a tonal text glyph chip, the
+/// uploaded image thumbnail, or an honest missing-thumbnail fallback.
+fn category_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -> El {
+    let glyph = themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD);
+    match entry {
+        ClipboardEntry::Text { .. } => el()
+            .size(
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+            )
+            .radius(tokens::CLIPBOARD_CATEGORY_TILE_RADIUS)
+            .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
+            .center()
+            .child(icon(glyph, tokens::ICON_CHIP_GLYPH).color(tokens::ACCENT_BLUE)),
+        ClipboardEntry::Image {
+            thumb: Some(art), ..
+        } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+            )
+            .radius(tokens::CLIPBOARD_CATEGORY_TILE_RADIUS)
+            .clip_rounded(tokens::CLIPBOARD_CATEGORY_TILE_RADIUS)
+            .child(art.el().size(
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+            )),
+        ClipboardEntry::Image { thumb: None, .. } => el()
+            .key(format!("clipboard-thumb-{index}"))
+            .size(
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+                tokens::CLIPBOARD_CATEGORY_TILE_SIZE,
+            )
+            .radius(tokens::CLIPBOARD_CATEGORY_TILE_RADIUS)
+            .clip_rounded(tokens::CLIPBOARD_CATEGORY_TILE_RADIUS)
+            .fill(tokens::SURFACE_HOVER)
+            .center()
+            .child(icon(glyph, tokens::ICON_CHIP_GLYPH).color(tokens::TEXT_FAINT)),
+    }
 }
 
 /// A compact honest empty block inside the clipboard section.
@@ -477,5 +726,34 @@ mod tests {
         assert_eq!(state.clipboard_dragging, Some(7), "a stale end is ignored");
         drag_ended(&mut state, 7);
         assert_eq!(state.clipboard_dragging, None);
+    }
+
+    #[test]
+    fn category_order_puts_pinned_first_and_meta_stays_honest() {
+        let mut state = NotchState::default();
+        state.clipboard.push(String::from("oldest"));
+        state.clipboard.push(String::from("pinned"));
+        state.clipboard.push(String::from("newest"));
+        let pinned_id = state
+            .clipboard
+            .recent(3)
+            .find(|entry| entry.text() == Some("pinned"))
+            .expect("pinned fixture")
+            .id();
+        state.clipboard.toggle_pin(pinned_id);
+        let order: Vec<String> = ordered_filtered(&state, 10)
+            .filter_map(|entry| entry.text().map(str::to_string))
+            .collect();
+        assert_eq!(order, vec!["pinned", "newest", "oldest"]);
+        let texts: Vec<&ClipboardEntry> = ordered_filtered(&state, 10).collect();
+        assert_eq!(preview_text(texts[0]), "pinned");
+        assert_eq!(meta_text(texts[0]), "Text");
+
+        let _ = state
+            .clipboard
+            .push_image(640, 480, Arc::from(vec![0x33u8; 80]));
+        let image = state.clipboard.recent(1).next().expect("image fixture");
+        assert_eq!(preview_text(image), "Image");
+        assert_eq!(meta_text(image), "640 x 480");
     }
 }
