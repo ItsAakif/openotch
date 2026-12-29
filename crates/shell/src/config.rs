@@ -17,7 +17,7 @@ use crate::panel::shelf::MAX_SHELF_FILES;
 pub use openotch_ui::theme::Theme;
 
 /// The settings schema this build writes.
-pub const CURRENT_SCHEMA: u32 = 15;
+pub const CURRENT_SCHEMA: u32 = 16;
 
 /// The smallest persisted hover-preview scale percent.
 pub const MIN_PREVIEW_SIZE_PERCENT: u8 = 60;
@@ -43,6 +43,14 @@ pub const DEFAULT_CLIPBOARD_LIMIT: u16 = 50;
 pub const MAX_TASKBAR_PINS: usize = 64;
 /// Longest pinned bar app id kept in the settings file, in bytes.
 pub const MAX_TASKBAR_PIN_LEN: usize = 512;
+/// The smallest persisted memory auto-clean threshold percent.
+pub const MIN_MEMORY_AUTO_THRESHOLD: u8 = 50;
+/// The largest persisted memory auto-clean threshold percent.
+pub const MAX_MEMORY_AUTO_THRESHOLD: u8 = 95;
+/// The default memory auto-clean threshold percent.
+pub const DEFAULT_MEMORY_AUTO_THRESHOLD: u8 = 82;
+/// Longest persisted Extras text value, in characters.
+pub const MAX_EXTRAS_TEXT_CHARS: usize = 64;
 
 /// What opens the notch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,6 +327,85 @@ impl<'de> Deserialize<'de> for SearchAffordance {
     }
 }
 
+/// Opt-in feature gates for round-16 extras (schema 16).
+///
+/// Every flag ships off so upgrading changes nothing until the user turns an
+/// extra on. The block persists through the settings writer unchanged.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extras {
+    /// Whether the memory panel is enabled.
+    pub memory_panel: bool,
+    /// Whether memory auto-clean runs when usage crosses the threshold.
+    pub memory_auto_clean: bool,
+    /// Memory percentage that triggers auto-clean, clamped to 50..=95.
+    pub memory_auto_threshold: u8,
+    /// Whether the storage cleaner is enabled.
+    pub storage_cleaner: bool,
+    /// Whether the Shelf uses the square tile layout.
+    pub shelf_tiles: bool,
+    /// Whether clipboard entries are grouped into filter categories.
+    pub clipboard_categories: bool,
+    /// Whether the wallpaper picker is enabled.
+    pub wallpaper_picker: bool,
+    /// Whether the live wallpaper surface is enabled.
+    pub live_wallpaper: bool,
+    /// Whether quick commands are enabled.
+    pub quick_commands: bool,
+    /// Whether system widgets are enabled.
+    pub system_widgets: bool,
+    /// Whether the weather widget is enabled.
+    pub weather: bool,
+    /// The weather city, trimmed, sanitized and capped at 64 characters.
+    pub weather_city: String,
+    /// Whether the GitHub widget is enabled.
+    pub github: bool,
+    /// The GitHub user, trimmed, sanitized and capped at 64 characters.
+    pub github_user: String,
+    /// Whether the AI usage widget is enabled.
+    pub ai_usage: bool,
+    /// Whether media lyrics are enabled.
+    pub media_lyrics: bool,
+    /// Whether the todo list is enabled.
+    pub todo: bool,
+    /// Whether screenshot capture tools are enabled.
+    pub capture_tools: bool,
+    /// Whether the clipboard manager is enabled.
+    pub clipboard_manager: bool,
+    /// Whether Quick Look is enabled.
+    pub quick_look: bool,
+    /// Whether extra dock items are enabled.
+    pub dock_extras: bool,
+}
+
+impl Default for Extras {
+    fn default() -> Self {
+        Self {
+            memory_panel: false,
+            memory_auto_clean: false,
+            memory_auto_threshold: DEFAULT_MEMORY_AUTO_THRESHOLD,
+            storage_cleaner: false,
+            shelf_tiles: false,
+            clipboard_categories: false,
+            wallpaper_picker: false,
+            live_wallpaper: false,
+            quick_commands: false,
+            system_widgets: false,
+            weather: false,
+            weather_city: String::new(),
+            github: false,
+            github_user: String::new(),
+            ai_usage: false,
+            media_lyrics: false,
+            todo: false,
+            capture_tools: false,
+            clipboard_manager: false,
+            quick_look: false,
+            dock_extras: false,
+        }
+    }
+}
+
 /// The persisted shell settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -504,6 +591,9 @@ pub struct Settings {
     /// Search and HyperSearch preferences (D8 defaults; schema 14).
     #[serde(default)]
     pub search: SearchSettings,
+    /// Opt-in feature gates for round-16 extras (schema 16).
+    #[serde(default)]
+    pub extras: Extras,
 }
 
 impl Default for Settings {
@@ -555,6 +645,7 @@ impl Default for Settings {
             preview_middle_click_close: false,
             capture_windows_key: true,
             search: SearchSettings::default(),
+            extras: Extras::default(),
         }
     }
 }
@@ -571,6 +662,12 @@ impl Settings {
         } else {
             self.surface
         }
+    }
+
+    /// The opt-in feature gates for round-16 extras.
+    #[must_use]
+    pub const fn extras(&self) -> &Extras {
+        &self.extras
     }
 
     /// Whether the Material skin should blend the accent into its surfaces.
@@ -642,8 +739,17 @@ impl Settings {
             self.taskbar_tray = true;
             self.capture_windows_key = true;
         }
+        // Schema 15 and older files predate the opt-in extras block; every
+        // extra starts off so an upgrade changes no behaviour.
+        if previous_schema < 16 {
+            self.extras = Extras::default();
+        }
         self.start_pins = sanitize_taskbar_pins(&self.start_pins);
         self.preview_size_percent = clamp_preview_size_percent(self.preview_size_percent);
+        self.extras.memory_auto_threshold =
+            clamp_memory_auto_threshold(self.extras.memory_auto_threshold);
+        self.extras.weather_city = sanitize_extra_text(&self.extras.weather_city);
+        self.extras.github_user = sanitize_extra_text(&self.extras.github_user);
         self.taskbar_search_bar = self.taskbar_search_affordance == SearchAffordance::Field;
         // The iOS shell is always glass. A file that saved Black or Graphite
         // still loads, but its surface maps to glass in memory; the Material
@@ -763,6 +869,23 @@ pub const fn default_preview_size_percent() -> u8 {
 #[must_use]
 pub fn clamp_preview_size_percent(value: u8) -> u8 {
     value.clamp(MIN_PREVIEW_SIZE_PERCENT, MAX_PREVIEW_SIZE_PERCENT)
+}
+
+/// Clamp a memory auto-clean threshold percent into the supported 50..=95 range.
+#[must_use]
+pub fn clamp_memory_auto_threshold(value: u8) -> u8 {
+    value.clamp(MIN_MEMORY_AUTO_THRESHOLD, MAX_MEMORY_AUTO_THRESHOLD)
+}
+
+/// Trim, strip control characters and cap an Extras text field at 64 characters.
+#[must_use]
+pub fn sanitize_extra_text(value: &str) -> String {
+    value
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_EXTRAS_TEXT_CHARS)
+        .collect()
 }
 
 /// Clean a persisted pin list: trim, drop empty or malformed ids, dedupe first-wins and cap.
@@ -1375,10 +1498,10 @@ mod tests {
     #[test]
     fn a_higher_schema_is_left_alone() {
         let settings = Settings {
-            schema: 16,
+            schema: 17,
             ..Settings::default()
         };
-        assert_eq!(settings.normalize().schema, 16);
+        assert_eq!(settings.normalize().schema, 17);
     }
 
     #[test]
@@ -1466,7 +1589,7 @@ mod tests {
 
     #[test]
     fn schema_seven_round_trips_the_secondary_and_dynamic_colour() {
-        assert_eq!(CURRENT_SCHEMA, 15);
+        assert_eq!(CURRENT_SCHEMA, 16);
 
         let old: Settings = serde_json::from_str(
             r#"{"schema":6,"custom_accent":[17,34,51],"wallpaper_tint":true}"#,
@@ -1592,7 +1715,7 @@ mod tests {
 
     #[test]
     fn schema_eleven_round_trips_off_and_replacement_and_rejects_two_bars() {
-        assert_eq!(CURRENT_SCHEMA, 15);
+        assert_eq!(CURRENT_SCHEMA, 16);
         for (mode, key) in [(BarMode::Off, "off"), (BarMode::Takeover, "takeover")] {
             let settings = Settings {
                 taskbar_mode: mode,
@@ -1862,14 +1985,14 @@ mod tests {
     }
 
     #[test]
-    fn schema_twelve_loads_search_defaults_and_normalizes_to_fifteen() {
+    fn schema_twelve_loads_search_defaults_and_normalizes_to_sixteen() {
         use openotch_platform::search::{SearchSettings, SearchShortcut, WebEngine};
 
         let old: Settings = serde_json::from_str(r#"{"schema":12,"shape":"island"}"#)
             .expect("a schema-12 file must still load");
         assert_eq!(old.search, SearchSettings::default());
         let normalized = old.normalize();
-        assert_eq!(normalized.schema, 15);
+        assert_eq!(normalized.schema, 16);
         assert_eq!(normalized.schema, CURRENT_SCHEMA);
         assert_eq!(normalized.search, SearchSettings::default());
         assert!(normalized.search.hypersearch_enabled);
@@ -1889,7 +2012,7 @@ mod tests {
         )
         .expect("a hand-edited search block loads and normalizes");
         let normalized = edited.normalize();
-        assert_eq!(normalized.schema, 15);
+        assert_eq!(normalized.schema, 16);
         assert_eq!(normalized.search.file_limit, 14);
         assert!(!normalized.search.hypersearch_enabled);
         assert!(!normalized.search.windows_search_content);
@@ -1899,10 +2022,10 @@ mod tests {
             "schema 13 and older always migrate the old engine to Windows Search"
         );
         assert!(!normalized.search.bar_search_opens_hypersearch);
-        let json = serde_json::to_string(&normalized).expect("schema 15 serialises");
-        assert!(json.contains(r#""schema":15"#), "{json}");
+        let json = serde_json::to_string(&normalized).expect("schema 16 serialises");
+        assert!(json.contains(r#""schema":16"#), "{json}");
         assert!(json.contains(r#""search":{"#), "{json}");
-        let back: Settings = serde_json::from_str(&json).expect("schema 15 round-trips");
+        let back: Settings = serde_json::from_str(&json).expect("schema 16 round-trips");
         assert_eq!(back, normalized);
     }
 
@@ -2080,7 +2203,7 @@ mod tests {
         use crate::notch::CollapsedStyle;
 
         let defaults = Settings::default();
-        assert_eq!(defaults.schema, 15);
+        assert_eq!(defaults.schema, CURRENT_SCHEMA);
         assert_eq!(defaults.timer_duration_secs, 25 * 60);
         assert_eq!(defaults.collapsed_style, CollapsedStyle::Bar);
         assert!(defaults.shelf_files.is_empty());
@@ -2120,8 +2243,8 @@ mod tests {
             taskbar_tray: false,
             ..Settings::default()
         };
-        let encoded = serde_json::to_string(&settings).expect("schema 15 serialises");
-        assert!(encoded.contains(r#""schema":15"#), "{encoded}");
+        let encoded = serde_json::to_string(&settings).expect("schema 16 serialises");
+        assert!(encoded.contains(r#""schema":16"#), "{encoded}");
         assert!(
             encoded.contains(r#""collapsed_style":"minimalline""#),
             "{encoded}"
@@ -2130,7 +2253,7 @@ mod tests {
             encoded.contains(r#""capture_windows_key":false"#),
             "{encoded}"
         );
-        let back: Settings = serde_json::from_str(&encoded).expect("schema 15 round-trips");
+        let back: Settings = serde_json::from_str(&encoded).expect("schema 16 round-trips");
         assert_eq!(back.timer_duration_secs, 30 * 60);
         assert_eq!(back.collapsed_style, CollapsedStyle::MinimalLine);
         assert!(!back.capture_windows_key);
@@ -2228,13 +2351,13 @@ mod tests {
     }
 
     #[test]
-    fn schema_sixteen_is_left_untouched_with_canonical_fields() {
+    fn schema_seventeen_is_left_untouched_with_canonical_fields() {
         let higher: Settings = serde_json::from_str(
-            r#"{"schema":16,"taskbar_tray":false,"capture_windows_key":false,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"start_pins":["calc"],"preview_enabled":false,"preview_size_percent":250,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"direct"}}"#,
+            r#"{"schema":17,"taskbar_tray":false,"capture_windows_key":false,"taskbar_search_affordance":"icon","taskbar_search_bar":true,"start_pins":["calc"],"preview_enabled":false,"preview_size_percent":250,"search":{"bar_search_engine":"hypersearch","uninstall_mode":"direct"}}"#,
         )
         .expect("a future schema loads");
         let normalized = higher.normalize();
-        assert_eq!(normalized.schema, 16, "a higher schema stays untouched");
+        assert_eq!(normalized.schema, 17, "a higher schema stays untouched");
         assert!(!normalized.taskbar_tray, "a future schema keeps its tray");
         assert!(!normalized.capture_windows_key);
         assert_eq!(normalized.taskbar_search_affordance, SearchAffordance::Icon);
@@ -2285,5 +2408,164 @@ mod tests {
             let parsed: Settings = serde_json::from_str(&json).expect("known key loads");
             assert_eq!(parsed.taskbar_search_affordance, expected);
         }
+    }
+
+    #[test]
+    fn extras_default_every_flag_off_with_threshold_82() {
+        let defaults = Extras::default();
+        assert!(!defaults.memory_panel);
+        assert!(!defaults.memory_auto_clean);
+        assert_eq!(defaults.memory_auto_threshold, 82);
+        assert!(!defaults.storage_cleaner);
+        assert!(!defaults.shelf_tiles);
+        assert!(!defaults.clipboard_categories);
+        assert!(!defaults.wallpaper_picker);
+        assert!(!defaults.live_wallpaper);
+        assert!(!defaults.quick_commands);
+        assert!(!defaults.system_widgets);
+        assert!(!defaults.weather);
+        assert!(defaults.weather_city.is_empty());
+        assert!(!defaults.github);
+        assert!(defaults.github_user.is_empty());
+        assert!(!defaults.ai_usage);
+        assert!(!defaults.media_lyrics);
+        assert!(!defaults.todo);
+        assert!(!defaults.capture_tools);
+        assert!(!defaults.clipboard_manager);
+        assert!(!defaults.quick_look);
+        assert!(!defaults.dock_extras);
+
+        let settings = Settings::default();
+        assert_eq!(settings.extras, Extras::default());
+        assert_eq!(settings.extras(), &Extras::default());
+        assert_eq!(settings.schema, 16);
+    }
+
+    #[test]
+    fn extras_round_trip_with_enabled_flags() {
+        let extras = Extras {
+            memory_panel: true,
+            memory_auto_clean: true,
+            memory_auto_threshold: 70,
+            storage_cleaner: true,
+            shelf_tiles: true,
+            clipboard_categories: true,
+            wallpaper_picker: true,
+            live_wallpaper: true,
+            quick_commands: true,
+            system_widgets: true,
+            weather: true,
+            weather_city: String::from("Berlin"),
+            github: true,
+            github_user: String::from("octocat"),
+            ai_usage: true,
+            media_lyrics: true,
+            todo: true,
+            capture_tools: true,
+            clipboard_manager: true,
+            quick_look: true,
+            dock_extras: true,
+        };
+        let settings = Settings {
+            extras: extras.clone(),
+            ..Settings::default()
+        };
+        let encoded = serde_json::to_string(&settings).expect("settings serialise");
+        assert!(encoded.contains(r#""extras":{"#), "{encoded}");
+        assert!(encoded.contains(r#""weather_city":"Berlin""#), "{encoded}");
+        assert!(encoded.contains(r#""github_user":"octocat""#), "{encoded}");
+        let back: Settings = serde_json::from_str(&encoded).expect("settings round-trip");
+        assert_eq!(back.extras, extras);
+        assert_eq!(back.extras().memory_auto_threshold, 70);
+    }
+
+    #[test]
+    fn schema_fifteen_json_without_extras_defaults_and_upgrades_to_sixteen() {
+        let old: Settings = serde_json::from_str(
+            r#"{"schema":15,"shape":"island","clock_seconds":true,"timer_duration_secs":1800,"collapsed_style":"minimalline"}"#,
+        )
+        .expect("a schema-15 file must still load");
+        assert_eq!(old.extras, Extras::default());
+        let normalized = old.normalize();
+        assert_eq!(normalized.schema, 16);
+        assert_eq!(normalized.schema, CURRENT_SCHEMA);
+        assert_eq!(normalized.shape, Shape::Island);
+        assert!(normalized.clock_seconds);
+        assert_eq!(normalized.timer_duration_secs, 1800);
+        assert_eq!(normalized.collapsed_style, CollapsedStyle::MinimalLine);
+        assert_eq!(
+            normalized.extras,
+            Extras::default(),
+            "schema 15 upgrades with every extra off"
+        );
+
+        let stray: Settings = serde_json::from_str(
+            r#"{"schema":15,"extras":{"weather":true,"memory_auto_threshold":10}}"#,
+        )
+        .expect("a stray extras block still loads");
+        let migrated = stray.normalize();
+        assert_eq!(migrated.schema, 16);
+        assert_eq!(
+            migrated.extras,
+            Extras::default(),
+            "schema 15 ignores a stray extras block and migrates to defaults"
+        );
+    }
+
+    #[test]
+    fn extras_threshold_clamps_and_text_sanitizes() {
+        for (raw, expected) in [
+            (10u8, 50u8),
+            (49, 50),
+            (50, 50),
+            (82, 82),
+            (95, 95),
+            (96, 95),
+            (200, 95),
+        ] {
+            let settings = Settings {
+                extras: Extras {
+                    memory_auto_threshold: raw,
+                    ..Extras::default()
+                },
+                ..Settings::default()
+            };
+            assert_eq!(
+                settings.normalize().extras.memory_auto_threshold,
+                expected,
+                "raw {raw}"
+            );
+        }
+
+        let loaded: Settings = serde_json::from_str(
+            r#"{"schema":16,"extras":{"weather_city":"  New\nYork\u0007  ","github_user":"  octo\u0000cat  "}}"#,
+        )
+        .expect("hand-edited extras load");
+        let normalized = loaded.normalize();
+        assert_eq!(normalized.extras.weather_city, "NewYork");
+        assert_eq!(normalized.extras.github_user, "octocat");
+
+        let bounded = Settings {
+            extras: Extras {
+                weather_city: "c".repeat(80),
+                github_user: "u".repeat(80),
+                ..Extras::default()
+            },
+            ..Settings::default()
+        }
+        .normalize();
+        assert_eq!(
+            bounded.extras.weather_city.chars().count(),
+            MAX_EXTRAS_TEXT_CHARS
+        );
+        assert_eq!(
+            bounded.extras.github_user.chars().count(),
+            MAX_EXTRAS_TEXT_CHARS
+        );
+
+        let missing: Settings =
+            serde_json::from_str(r#"{"schema":15}"#).expect("missing extras defaults");
+        assert_eq!(missing.extras, Extras::default());
+        assert_eq!(missing.normalize().schema, 16);
     }
 }

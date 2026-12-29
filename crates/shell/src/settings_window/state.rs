@@ -17,7 +17,7 @@ use openotch_platform::search::{
     SearchSettings, UninstallMode,
 };
 use openotch_ui::rune::{Display, DisplayTarget, OverlayHandle, OverlayPlacement, TextEdit, Tx};
-use openotch_ui::tokens;
+use openotch_ui::{settings_tokens as st, tokens};
 
 use crate::clipboard::ClipboardCount;
 use crate::config::{
@@ -199,10 +199,10 @@ fn notch_rect(display: Option<&Display>) -> OverlayPlacement {
 /// content and nav scroll instead of clipping. The floor never exceeds the
 /// available work area, so Rune never rejects the min/max pair.
 pub fn clamped_size(work_width: f32, work_height: f32) -> (f32, f32) {
-    let avail_w = (work_width - tokens::SETTINGS_WINDOW_MARGIN).max(0.0);
-    let avail_h = (work_height - tokens::SETTINGS_WINDOW_MARGIN).max(0.0);
-    let width = tokens::SETTINGS_WIDTH.min(avail_w.max(tokens::SETTINGS_MIN_WIDTH.min(avail_w)));
-    let height = tokens::SETTINGS_HEIGHT.min(avail_h.max(tokens::SETTINGS_MIN_HEIGHT.min(avail_h)));
+    let avail_w = (work_width - st::WINDOW_MARGIN).max(0.0);
+    let avail_h = (work_height - st::WINDOW_MARGIN).max(0.0);
+    let width = st::WINDOW_WIDTH.min(avail_w.max(st::WINDOW_MIN_WIDTH.min(avail_w)));
+    let height = st::WINDOW_HEIGHT.min(avail_h.max(st::WINDOW_MIN_HEIGHT.min(avail_h)));
     (width, height)
 }
 
@@ -576,6 +576,8 @@ pub struct SettingsWindowState {
     pub taskbar: Option<Arc<dyn TaskbarWriter>>,
     /// A top-space request whose worker result has not arrived yet.
     pub reserve_pending: Option<ReservePending>,
+    /// Extra feature gates preserved across saves; all off by default.
+    pub extras: crate::config::Extras,
 }
 
 impl Default for SettingsWindowState {
@@ -657,6 +659,7 @@ impl Default for SettingsWindowState {
             appbar: None,
             taskbar: None,
             reserve_pending: None,
+            extras: crate::config::Extras::default(),
         }
     }
 }
@@ -715,6 +718,7 @@ impl SettingsWindowState {
             preview_size_percent: self.preview_size_percent,
             preview_middle_click_close: self.preview_middle_click_close,
             capture_windows_key: self.capture_windows_key,
+            extras: self.extras.clone(),
         }
     }
 

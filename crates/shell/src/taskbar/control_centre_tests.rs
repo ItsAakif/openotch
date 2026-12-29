@@ -64,7 +64,7 @@ fn open_for(theme: Theme) -> Runtime<BarState> {
 
 #[test]
 fn parity_grid_is_two_by_three_64_dip_tiles_with_round_icons_and_chevrons() {
-    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+    for theme in [Theme::Ios, Theme::Haze, Theme::Nthing] {
         let rt = open_for(theme);
         let panel = rt.state.tokens().panel();
         let quick = panel.quick;
@@ -242,7 +242,8 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
     let material = PanelTokens::material();
     assert_eq!(
         super::control_centre::panel_height(&state, &material, large),
-        504.0
+        460.0,
+        "the compact idle card is 460 pt tall"
     );
     assert_eq!(
         super::control_centre::panel_height(
@@ -253,7 +254,8 @@ fn panel_heights_follow_grid_plus_root_or_detail_content_and_clamp_to_room() {
                 height: 472.0
             }
         ),
-        472.0
+        460.0,
+        "the idle compact card fits the 472 pt room"
     );
     let nothing = PanelTokens::nothing();
     assert_eq!(

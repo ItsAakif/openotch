@@ -2441,9 +2441,13 @@ fn every_panel_fits_its_runtime_room_at_2x_and_150_percent() {
                 panel[1] >= 0.0,
                 "Material {key} stays below the display top"
             );
+            let material_gap = if kind == FlyoutKind::QuickSettings {
+                tokens::M3E_CONTROL_FLOAT_MARGIN
+            } else {
+                tokens::BAR_PANEL_ANCHOR_GAP
+            };
             assert!(
-                (panel[1] + panel[3] - (material_anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs()
-                    <= 0.5,
+                (panel[1] + panel[3] - (material_anchor.y - material_gap)).abs() <= 0.5,
                 "Material {key} stays anchored above its plate"
             );
 

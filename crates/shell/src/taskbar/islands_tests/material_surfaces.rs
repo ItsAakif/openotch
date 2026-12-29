@@ -3,8 +3,10 @@
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::notifications::NotificationAccess;
 use openotch_ui::rune::{Env, Runtime};
+use openotch_ui::theme::PanelTokens;
 use openotch_ui::tokens;
 
+use super::super::control_test_support::has_text;
 use super::super::panels::PanelRoom;
 use super::*;
 
@@ -102,8 +104,8 @@ fn material_panel_sizes_match_the_spec() {
     };
     assert_eq!(
         super::super::control_centre::panel_height(&state, &control, material_room),
-        472.0,
-        "the parity Material grid and root content clamp to the 472 room"
+        460.0,
+        "the compact Material card is 460 pt tall and fits the 472 room"
     );
     let ios_room = PanelRoom {
         width: tokens::BAR_PANEL_CONTROL_WIDTH,
@@ -123,12 +125,9 @@ fn material_panel_sizes_match_the_spec() {
     );
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-control");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 472.0));
-    assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
-    assert!(
-        panel.border_color.is_none(),
-        "no Material panel is outlined"
-    );
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 460.0));
+    assert_eq!(panel.fill, tokens::M3E_CONTROL_GLASS);
+    assert_eq!(panel.border_color, Some(tokens::M3E_CONTROL_RIM));
 
     let rt = runtime(right_panel(FlyoutKind::Notifications));
     let panel = element(&rt, "island-panel-notifications");
@@ -238,41 +237,79 @@ fn material_open_targets_use_the_srgb_state_layer() {
 }
 
 #[test]
-fn material_control_tiles_are_filled_not_outlined() {
+fn material_compact_control_pills_and_tiles_use_material_control_tokens() {
     let mut state = right_panel(FlyoutKind::QuickSettings);
+    state.tray.radios.wifi = Some(true);
     state.tray.radios.bluetooth = Some(false);
+    state.tray.audio.muted = true;
     let rt = runtime(state);
+    let card = PanelTokens::material()
+        .quick
+        .card
+        .expect("Material selects the compact card");
     let wifi = element(&rt, "control-wifi");
-    assert_eq!((wifi.rect[3], wifi.radius), (64.0, tokens::M3E_SHAPE_MD));
-    assert_eq!(wifi.fill, tokens::MATERIAL_PRIMARY_CONTAINER);
+    assert_eq!((wifi.rect[3], wifi.radius), (56.0, 18.0));
+    assert_eq!(wifi.fill, tokens::M3E_CONTROL_CONTAINER_HIGH);
     assert!(
         wifi.border_color.is_none(),
-        "an on tile is filled, never outlined"
+        "an active pill is filled, never outlined"
     );
-    assert_eq!(color(&rt, "HomeNet"), tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(color(&rt, "HomeNet"), tokens::M3E_CONTROL_ON_SURFACE_MUTED);
     let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!(bluetooth.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
-    assert!(bluetooth.border_color.is_none());
-    assert_eq!(color(&rt, "Bluetooth"), tokens::MATERIAL_TEXT);
-    let airplane = element(&rt, "control-airplane");
-    assert_eq!(airplane.fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
-    let tile_width = (328.0 - tokens::M3E_QS_TILE_GAP) / 2.0;
+    assert_eq!(bluetooth.fill, tokens::M3E_CONTROL_CONTAINER);
+    assert_eq!(color(&rt, "Bluetooth"), tokens::M3E_CONTROL_ON_SURFACE);
+    assert_eq!(
+        element(&rt, "control-sound").fill,
+        tokens::M3E_CONTROL_CONTAINER,
+        "a muted Sound pill rests on the tonal container"
+    );
+    assert_eq!(
+        element(&rt, "control-power-mode").fill,
+        tokens::M3E_CONTROL_CONTAINER
+    );
+    let pill_width = (360.0 - 28.0 - 10.0) / 2.0;
     for key in [
         "control-wifi",
         "control-bluetooth",
+        "control-sound",
+        "control-power-mode",
+    ] {
+        let pill = element(&rt, key);
+        assert!((pill.rect[2] - pill_width).abs() <= 0.5, "{key} width");
+        assert_eq!(pill.rect[3], 56.0, "{key} height");
+    }
+    assert!(
+        (wifi.rect[2] * 2.0 + 10.0 - 332.0).abs() <= 0.1,
+        "two pills and the 10 pt gap fill the 332 pt content width"
+    );
+    let tile_width = (332.0 - 30.0) / 4.0;
+    let tiles = [
         "control-airplane",
         "control-night-light",
         "control-cast",
         "control-accessibility",
-    ] {
+        "control-mute",
+        "control-lock-tile",
+        "control-task-manager",
+        "control-show-desktop",
+    ];
+    for (index, key) in tiles.iter().enumerate() {
         let tile = element(&rt, key);
-        assert!((tile.rect[2] - tile_width).abs() <= 0.05, "{key} width");
-        assert_eq!(tile.rect[3], 64.0, "{key} height");
+        assert!((tile.rect[2] - tile_width).abs() <= 0.5, "{key} width");
+        assert_eq!((tile.rect[3], tile.radius), (72.0, 18.0), "{key}");
+        if index == 4 {
+            assert_eq!(
+                tile.fill, card.accent,
+                "the muted Mute tile is active accent"
+            );
+            assert_eq!(color(&rt, "Mute"), card.on_accent);
+        } else {
+            assert_eq!(
+                tile.fill, card.container,
+                "{key} rests on the tonal container"
+            );
+        }
     }
-    assert!(
-        (wifi.rect[2] * 2.0 + tokens::M3E_QS_TILE_GAP - 328.0).abs() <= 0.1,
-        "two tiles and the 12 pt gap fill the 328 pt inner width"
-    );
 }
 
 #[test]
@@ -281,10 +318,15 @@ fn material_slider_is_drag_only_with_a_4_20_track() {
     let (tx, _rx) = mpsc::channel();
     state.tray.audio_tx = Some(tx);
     let rt = runtime(state);
-    assert_eq!(element(&rt, "control-volume-slider").rect[3], 48.0);
+    let card = PanelTokens::material()
+        .quick
+        .card
+        .expect("Material selects the compact card");
+    assert_eq!(element(&rt, "control-volume-slider").rect[3], 44.0);
+    assert_eq!(element(&rt, "control-volume-slider").radius, 22.0);
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
-    assert_eq!((track.rect[2], track.rect[3]), (328.0, 20.0));
+    assert_eq!((track.rect[2], track.rect[3]), (276.0, 20.0));
     let handle = element(&rt, "control-volume-handle");
     assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
     assert_eq!(handle.fill, tokens::MATERIAL_PRIMARY);
@@ -299,19 +341,16 @@ fn material_slider_is_drag_only_with_a_4_20_track() {
     let visual = rt
         .elements()
         .into_iter()
-        .find(|element| element.fill == tokens::MATERIAL_TRACK)
+        .find(|element| element.fill == card.track)
         .expect("the inactive track is painted");
     assert_eq!(visual.rect[3], 4.0, "the visible track is 4 high");
-    assert_eq!(
-        font(&rt, "Volume"),
-        (tokens::M3E_LABEL_LARGE.size, tokens::M3E_LABEL_LARGE.weight)
+    assert!(
+        !has_text(&rt, "Volume"),
+        "the compact pill has no label line"
     );
-    assert_eq!(
-        font(&rt, "62%"),
-        (
-            tokens::M3E_LABEL_MEDIUM.size,
-            tokens::M3E_LABEL_MEDIUM.weight
-        )
+    assert!(
+        !has_text(&rt, "62%"),
+        "the compact pill has no percent line"
     );
 }
 
@@ -442,8 +481,14 @@ fn material_preview_uses_the_parity_grid_with_no_caret() {
 #[test]
 fn material_panels_anchor_8_above_their_plate() {
     let frame = super::super::islands::frame(&material_islands());
+    let rt = runtime(right_panel(FlyoutKind::QuickSettings));
+    let control = element(&rt, "island-panel-control").rect;
+    assert!(
+        (control[1] + control[3] - (frame.right.y - tokens::M3E_CONTROL_FLOAT_MARGIN)).abs() <= 0.5,
+        "the compact control card floats 12 pt above its plate"
+    );
+    assert!(control[0] >= 0.0 && control[0] + control[2] <= TEST_WIDTH + 0.5);
     for (kind, key) in [
-        (FlyoutKind::QuickSettings, "island-panel-control"),
         (FlyoutKind::Notifications, "island-panel-notifications"),
         (FlyoutKind::Calendar, "island-panel-calendar"),
     ] {
@@ -656,21 +701,33 @@ fn material_control_centre_status_rows_are_honest() {
     state.tray.system.snapshot.battery_percent = None;
     state.tray.system.snapshot.charging = None;
     let rt = runtime(state);
-    assert_eq!(element(&rt, "control-status-strip").rect[3], 48.0);
+    assert!(rt.find("control-status-strip").is_none());
+    let readout = element(&rt, "control-status-battery");
+    assert_eq!(readout.role, "group");
+    assert_eq!(
+        readout.label.as_deref(),
+        Some("Battery: Battery unavailable")
+    );
     assert!(
         rt.elements()
             .iter()
             .any(|element| element.text.as_deref() == Some("Battery unavailable"))
     );
-    assert_eq!(
-        font(&rt, "Battery unavailable"),
-        (
-            tokens::M3E_QS_STATUS_VALUE_TEXT.size,
-            tokens::M3E_QS_STATUS_VALUE_TEXT.weight
-        )
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.text.as_deref() == Some("Battery unavailable")
+                && element.text_style.as_ref().is_some_and(|style| {
+                    (style.size, style.weight)
+                        == (
+                            tokens::M3E_CONTROL_FOOTER_TEXT.size,
+                            tokens::M3E_CONTROL_FOOTER_TEXT.weight,
+                        )
+                })
+        }),
+        "the footer battery text uses the 11.5 muted type"
     );
     let gear = element(&rt, "control-gear");
-    assert_eq!((gear.rect[2], gear.rect[3]), (40.0, 40.0));
+    assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     assert_eq!(gear.label.as_deref(), Some("Settings: unavailable"));
     assert!(!gear.focusable);
 }
@@ -704,39 +761,45 @@ fn material_empty_states_are_one_detail_line() {
 fn material_disabled_controls_use_the_disabled_tones() {
     let mut state = right_panel(FlyoutKind::QuickSettings);
     state.tray.radios.wifi = None;
+    state.tray.radios.bluetooth = None;
     state.tray.wifi =
         openotch_platform::wifi::WifiSnapshot::unavailable("Access denied by Windows");
+    state.tray.bluetooth =
+        openotch_platform::bluetooth::BluetoothSnapshot::unavailable("Access denied by Windows");
+    state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
     state.tray.brightness.supported = false;
     let rt = runtime(state);
-    let tile = element(&rt, "control-wifi");
+    let card = PanelTokens::material()
+        .quick
+        .card
+        .expect("Material selects the compact card");
+    for key in ["control-wifi", "control-bluetooth", "control-sound"] {
+        let pill = element(&rt, key);
+        assert_eq!(pill.fill, card.container, "{key}");
+        assert!(!pill.focusable, "{key} is not pressable");
+        assert!(
+            pill.label
+                .as_deref()
+                .is_some_and(|label| label.ends_with("unavailable"))
+        );
+    }
+    assert_eq!(color(&rt, "Wi-Fi"), card.text_disabled);
     assert_eq!(
-        tile.fill,
-        tokens::state_layer(
-            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-            tokens::MATERIAL_TEXT,
-            tokens::MATERIAL_STATE_DISABLED_CONTAINER
-        )
+        element(&rt, "control-wifi").label.as_deref(),
+        Some("Wi-Fi: unavailable")
     );
-    assert!(!tile.focusable, "an unknown radio is not pressable");
-    assert_eq!(
-        color(&rt, "Wi-Fi"),
-        tokens::state_layer(
-            tokens::MATERIAL_SURFACE_CONTAINER,
-            tokens::MATERIAL_TEXT,
-            tokens::MATERIAL_STATE_DISABLED
-        )
-    );
-    assert_eq!(tile.label.as_deref(), Some("Wi-Fi: unavailable"));
     assert!(
-        keyed(&rt, "control-brightness-handle").is_empty(),
+        keyed(&rt, "control-brightness-track")
+            .iter()
+            .all(|track| !track.focusable),
         "an unsupported brightness paints the track only"
     );
     assert!(
         rt.elements().iter().any(|element| {
             element.text.as_deref() == Some("Unavailable")
-                && element.text_color == Some(tokens::MATERIAL_TEXT_SECONDARY)
+                && element.text_color == Some(card.text_disabled)
         }),
-        "the unavailable slider value stays readable secondary ink"
+        "the unavailable pill subtitle stays visible disabled ink"
     );
 }
 

@@ -13,7 +13,7 @@ use openotch_platform::search::{
     fixture_drive,
 };
 use openotch_ui::rune::{ElementInfo, Env, Runtime};
-use openotch_ui::tokens;
+use openotch_ui::settings_tokens as st;
 
 use super::pages::{self, Page};
 use super::state::SettingsWindowState;
@@ -218,7 +218,7 @@ fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
     let mut rt = Runtime::new(
         state,
         view,
-        (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+        (st::WINDOW_WIDTH, st::WINDOW_HEIGHT),
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
@@ -228,10 +228,7 @@ fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
 fn app_render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
     let mut rt = openotch_ui::rune::App::new(app_spec())
         .init(move || state)
-        .headless_runtime(
-            (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
-            Env::new(true, 1.0),
-        );
+        .headless_runtime((st::WINDOW_WIDTH, st::WINDOW_HEIGHT), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }

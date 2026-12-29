@@ -1,9 +1,10 @@
 //! The static settings search index, its ranking and the result rows.
 
-use openotch_ui::rune::{El, col, el, row, text};
-use openotch_ui::tokens;
+use openotch_ui::rune::{El, col, row, text};
+use openotch_ui::{settings_tokens as st, tokens};
 
 use super::SettingsWindowState;
+use super::controls::{PillTone, pill_button};
 use super::pages::{self, Page};
 use super::rows::card;
 
@@ -164,7 +165,7 @@ pub(super) fn search_results(state: &SettingsWindowState) -> El {
     let mut list = col()
         .key("settings-results")
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
+        .gap(st::SECTION_GAP)
         .role("list")
         .label_static("Search results")
         .child(
@@ -192,11 +193,11 @@ fn result_row(state: &SettingsWindowState, hit: Hit) -> El {
     row()
         .key(format!("settings-result-{}", hit.row))
         .w_full()
-        .min_h(tokens::SETTINGS_ROW_HEIGHT)
-        .py(tokens::SETTINGS_CARD_PADDING_Y)
-        .gap(tokens::SETTINGS_NAV_MARKER_GAP)
+        .min_h(st::RESULT_MIN_HEIGHT)
+        .py(st::ROW_PADDING_Y)
+        .gap(st::SWATCH_GAP)
         .items_center()
-        .radius(tokens::SETTINGS_NAV_ITEM_RADIUS)
+        .radius(st::NAV_ROW_RADIUS)
         .fill(if highlighted {
             tokens::SURFACE_HOVER
         } else {
@@ -212,15 +213,15 @@ fn result_row(state: &SettingsWindowState, hit: Hit) -> El {
         .child(
             col()
                 .min_w(0.0)
-                .gap(tokens::SETTINGS_RESULT_GAP)
+                .gap(st::RESULT_GAP)
                 .child(
                     text(hit.title)
-                        .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                        .font(st::ROW_TITLE_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 )
                 .child(
                     text(page_title)
-                        .font(tokens::CAPTION_TEXT)
+                        .font(st::ROW_DESCRIPTION_TEXT)
                         .color(tokens::TEXT_SECONDARY),
                 ),
         )
@@ -231,39 +232,30 @@ fn no_results(state: &SettingsWindowState) -> El {
     let shown: String = state.query().chars().take(40).collect();
     col()
         .w_full()
-        .py(tokens::SETTINGS_CARD_PADDING_X)
-        .gap(tokens::SETTINGS_RESULT_ACTION_GAP)
+        .py(st::ROW_PADDING_Y)
+        .gap(st::RESULT_ACTION_GAP)
         .child(
             text(format!("No settings match \"{shown}\"."))
-                .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                .font(st::ROW_TITLE_TEXT)
                 .color(tokens::TEXT_PRIMARY)
                 .role("status"),
         )
         .child(
             text("Try \"startup\", \"capture\", or \"delay\".")
-                .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                .font(st::ROW_DESCRIPTION_TEXT)
                 .color(tokens::TEXT_SECONDARY),
         )
         .child(
-            el().key("settings-search-clear")
-                .w_fit()
-                .min_h(tokens::CONTROL_HEIGHT)
-                .px(tokens::BUTTON_PILL_PADDING)
-                .radius(tokens::BUTTON_PILL_RADIUS)
-                .fill(tokens::SURFACE_BASE)
-                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-                .hover(tokens::RAIL_HOVER)
-                .role("button")
-                .label_static("Clear search")
-                .focusable(true)
-                .on_press_tx(|s: &mut SettingsWindowState, tx| {
-                    s.clear_search();
-                    tx.focus("settings-search", true);
-                })
-                .child(
-                    text("Clear search")
-                        .font(tokens::PILL_TEXT)
-                        .color(tokens::TEXT_PRIMARY),
-                ),
+            pill_button(
+                "settings-search-clear",
+                "Clear search",
+                "Clear search",
+                true,
+                PillTone::Neutral,
+            )
+            .on_press_tx(|s: &mut SettingsWindowState, tx| {
+                s.clear_search();
+                tx.focus("settings-search", true);
+            }),
         )
 }

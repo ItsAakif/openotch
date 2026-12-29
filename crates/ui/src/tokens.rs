@@ -3833,6 +3833,186 @@ pub const M3E_QS_HEIGHT: f32 = M3E_PANEL_PADDING * 2.0
     + M3E_QS_BATTERY_H
     + M3E_PANEL_GAP * 4.0;
 
+// ---------------------------------------------------------------------------
+// Material control card (round 16 smooth quick settings)
+// ---------------------------------------------------------------------------
+
+/// Floating Material control card width: 360 pt.
+pub const M3E_CONTROL_WIDTH: f32 = 360.0;
+/// Authored maximum height of the floating Material control card: 420 pt.
+pub const M3E_CONTROL_MAX_HEIGHT: f32 = 420.0;
+/// Floating Material control card corner radius: 28 pt.
+pub const M3E_CONTROL_RADIUS: f32 = 28.0;
+/// Gap between the card and the tray island it floats above: 12 pt.
+pub const M3E_CONTROL_FLOAT_MARGIN: f32 = 12.0;
+/// Inner content padding of the Material control card: 14 pt.
+pub const M3E_CONTROL_PADDING: f32 = 14.0;
+/// Gap between control-card blocks and inside each block: 10 pt.
+pub const M3E_CONTROL_GAP: f32 = 10.0;
+/// Hairline rim width around the Material control card: 1 pt.
+pub const M3E_CONTROL_RIM_WIDTH: f32 = 1.0;
+/// Material surface base under the control ladder: measured page `#060606`.
+pub const M3E_CONTROL_SURFACE: Color = Color {
+    r: 0.001_821_2,
+    g: 0.001_821_2,
+    b: 0.001_821_2,
+    a: 1.0,
+};
+/// Glass card fill: surface-low lifted 4% toward white at 88% alpha.
+pub const M3E_CONTROL_GLASS: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_181_5,
+    a: 0.88,
+};
+/// Tonal container for pills and rest tiles: surface lifted 7% toward white.
+pub const M3E_CONTROL_CONTAINER: Color = Color {
+    r: 0.008_568_1,
+    g: 0.008_568_1,
+    b: 0.008_568_1,
+    a: 1.0,
+};
+/// Active connectivity pill and raised tone: surface lifted 11% toward white.
+pub const M3E_CONTROL_CONTAINER_HIGH: Color = Color {
+    r: 0.015_208_5,
+    g: 0.015_208_5,
+    b: 0.015_208_5,
+    a: 1.0,
+};
+/// Circular icon-chip tonal fill: surface lifted 15% toward white.
+pub const M3E_CONTROL_CHIP: Color = Color {
+    r: 0.024_157_6,
+    g: 0.024_157_6,
+    b: 0.024_157_6,
+    a: 1.0,
+};
+/// Hairline rim around the glass card: white at 10% alpha.
+pub const M3E_CONTROL_RIM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.10,
+};
+/// Secondary hairline inside the card: white at 8% alpha.
+pub const M3E_CONTROL_HAIRLINE: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.08,
+};
+/// Primary card text: 92% on-surface `#EBEBEB`.
+pub const M3E_CONTROL_ON_SURFACE: Color = Color {
+    r: 0.830_769_9,
+    g: 0.830_769_9,
+    b: 0.830_769_9,
+    a: 1.0,
+};
+/// Muted card text and subtitles: 62% on-surface `#9E9E9E`.
+pub const M3E_CONTROL_ON_SURFACE_MUTED: Color = Color {
+    r: 0.341_914_4,
+    g: 0.341_914_4,
+    b: 0.341_914_4,
+    a: 1.0,
+};
+/// Disabled card ink and glyphs: 38% on-surface `#616161`.
+pub const M3E_CONTROL_ON_SURFACE_DISABLED: Color = Color {
+    r: 0.119_538_4,
+    g: 0.119_538_4,
+    b: 0.119_538_4,
+    a: 1.0,
+};
+/// Unfilled slider track: on-surface at 12% alpha.
+pub const M3E_CONTROL_TRACK: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.12,
+};
+/// Soft shadow under the floating control card: black 35%, 8 pt down, 24 pt blur.
+pub const M3E_CONTROL_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: 8.0,
+    blur: 24.0,
+    spread: 0.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.35,
+    },
+};
+/// Connectivity pill height: 56 pt.
+pub const M3E_CONTROL_PILL_H: f32 = 56.0;
+/// Connectivity pill corner radius: 18 pt.
+pub const M3E_CONTROL_PILL_RADIUS: f32 = 18.0;
+/// Connectivity pill grid and inner gap: 10 pt.
+pub const M3E_CONTROL_PILL_GAP: f32 = 10.0;
+/// Horizontal padding inside a connectivity pill: 10 pt.
+pub const M3E_CONTROL_PILL_PAD: f32 = 10.0;
+/// Connectivity pill circular icon chip diameter: 34 pt.
+pub const M3E_CONTROL_ICON_CHIP: f32 = 34.0;
+/// Glyph size inside the pill icon chip: 20 pt.
+pub const M3E_CONTROL_CHIP_GLYPH: f32 = 20.0;
+/// Trailing detail chevron inside a pill: 14 pt.
+pub const M3E_CONTROL_CHEVRON: f32 = 14.0;
+/// Pill title: 14 / 18 semibold.
+pub const M3E_CONTROL_TITLE_TEXT: TextStyle = TextStyle::new(14.0, 600.0).lh(18.0);
+/// Pill subtitle: 12 / 16 muted.
+pub const M3E_CONTROL_SUBTITLE_TEXT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
+/// Slider pill height: 44 pt.
+pub const M3E_CONTROL_SLIDER_H: f32 = 44.0;
+/// Slider pill corner radius: 22 pt.
+pub const M3E_CONTROL_SLIDER_RADIUS: f32 = 22.0;
+/// Horizontal padding inside a slider pill: 12 pt.
+pub const M3E_CONTROL_SLIDER_PAD: f32 = 12.0;
+/// Gap between the embedded slider glyph and the track: 12 pt.
+pub const M3E_CONTROL_SLIDER_GAP: f32 = 12.0;
+/// Embedded slider glyph size: 20 pt.
+pub const M3E_CONTROL_SLIDER_GLYPH: f32 = 20.0;
+/// Slider pill track height: 4 pt.
+pub const M3E_CONTROL_SLIDER_TRACK_H: f32 = 4.0;
+/// Slider pill thumb diameter: 20 pt.
+pub const M3E_CONTROL_SLIDER_HANDLE: f32 = 20.0;
+/// Square tile height: 72 pt.
+pub const M3E_CONTROL_TILE_SIZE: f32 = 72.0;
+/// Square tile corner radius: 18 pt.
+pub const M3E_CONTROL_TILE_RADIUS: f32 = 18.0;
+/// Gap between tonal tiles: 10 pt.
+pub const M3E_CONTROL_TILE_GAP: f32 = 10.0;
+/// Centered tile glyph chip diameter: 34 pt.
+pub const M3E_CONTROL_TILE_CHIP: f32 = 34.0;
+/// Glyph size inside a tile chip: 20 pt.
+pub const M3E_CONTROL_TILE_GLYPH: f32 = 20.0;
+/// Tonal tile label under its chip: 11.5 / 14 medium.
+pub const M3E_CONTROL_TILE_LABEL_TEXT: TextStyle = TextStyle::new(11.5, 500.0).lh(14.0);
+/// Tonal tile grid columns: four.
+pub const M3E_CONTROL_TILE_COLUMNS: usize = 4;
+/// Tonal tile grid rows: two.
+pub const M3E_CONTROL_TILE_ROWS: usize = 2;
+/// Media pill height when something is playing: 56 pt.
+pub const M3E_CONTROL_MEDIA_H: f32 = 56.0;
+/// Media cover chip size: 34 pt.
+pub const M3E_CONTROL_MEDIA_ART: f32 = 34.0;
+/// Media cover chip corner radius: 10 pt.
+pub const M3E_CONTROL_MEDIA_ART_R: f32 = 10.0;
+/// Media transport button size: 32 pt.
+pub const M3E_CONTROL_MEDIA_ACTION: f32 = 32.0;
+/// Media transport glyph size: 18 pt.
+pub const M3E_CONTROL_MEDIA_GLYPH: f32 = 18.0;
+/// Footer row height: 28 pt.
+pub const M3E_CONTROL_FOOTER_H: f32 = 28.0;
+/// Footer ghost icon button size: 28 pt.
+pub const M3E_CONTROL_FOOTER_TARGET: f32 = 28.0;
+/// Footer ghost glyph size: 16 pt.
+pub const M3E_CONTROL_FOOTER_GLYPH: f32 = 16.0;
+/// Footer battery glyph box: 18 pt.
+pub const M3E_CONTROL_BATTERY_GLYPH: f32 = 18.0;
+/// Gap between the footer ghost buttons: 4 pt.
+pub const M3E_CONTROL_FOOTER_GAP: f32 = 4.0;
+/// Footer battery text: 11.5 / 16 medium.
+pub const M3E_CONTROL_FOOTER_TEXT: TextStyle = TextStyle::new(11.5, 500.0).lh(16.0);
+
 /// The six-week Material calendar block: header, weekday, weeks, events and
 /// the 8 pt title gap: 24 + 16 + 6 * 28 + 36 + 8 = 252 pt.
 pub const M3E_CAL_BLOCK_HEIGHT: f32 = M3E_CAL_HEADER

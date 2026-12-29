@@ -37,6 +37,10 @@ serde_json = "1"
 # new feature for slice F3 and its signatures need the already enabled Ndis
 # and Foundation modules. Only the used modules are enabled.
 windows-sys = { version = "0.61", features = [
+    # Memory optimizer: Toolhelp process snapshots and psapi working-set
+    # queries/trims (EmptyWorkingSet, GetProcessMemoryInfo).
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
     "Win32_NetworkManagement_WiFi",
     "Win32_Devices_Display",
     "Win32_Foundation",

@@ -15,6 +15,7 @@ pub mod icons_ios;
 pub mod icons_material;
 pub mod icons_ms;
 pub mod icons_nothing;
+pub mod settings_tokens;
 pub mod theme;
 pub mod tokens;
 

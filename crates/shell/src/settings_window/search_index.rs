@@ -11,10 +11,11 @@ use openotch_platform::clock::format_unix_minute;
 use openotch_platform::search::index::DEFAULT_EXCLUDED_COMPONENTS;
 use openotch_platform::search::{FixedDrive, IndexPhase, IndexStatus};
 use openotch_ui::rune::{El, col, el, row, text};
-use openotch_ui::{components, tokens};
+use openotch_ui::{settings_tokens as st, tokens};
 
 use super::SettingsWindowState;
-use super::pages::{Page, RowSpec};
+use super::controls::{PillTone, pill_button, switch};
+use super::pages::RowSpec;
 use super::rows::{row_with_key, section};
 
 /// The searchable rows for the Search index page.
@@ -218,8 +219,7 @@ pub(super) fn index_status_copy(status: &IndexStatus, fast_file_index: bool) -> 
 pub(super) fn view(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(super::pages::page_head(Page::SearchIndex))
+        .gap(st::SECTION_GAP)
         .child(section(
             "Filename index",
             vec![fast_index_row(state), hard_drives_row(state)],
@@ -238,7 +238,7 @@ fn fast_index_row(state: &SettingsWindowState) -> El {
         "fast-index",
         "Fast file search index",
         "Index file names from your folders for instant results",
-        components::switch(
+        switch(
             "search-fast-index-toggle",
             "Fast file search index",
             state.search_settings.fast_file_index,
@@ -260,7 +260,7 @@ fn hard_drives_row(state: &SettingsWindowState) -> El {
     } else {
         "Off keeps only your user folders; on adds selected fixed drives"
     };
-    let mut control = components::switch(
+    let mut control = switch(
         "search-hard-drives-toggle",
         "Index local hard drives",
         state.search_settings.index_hard_drives,
@@ -273,7 +273,7 @@ fn hard_drives_row(state: &SettingsWindowState) -> El {
         control = control
             .disabled(true)
             .focusable(false)
-            .opacity(tokens::SETTINGS_DISABLED_OPACITY);
+            .opacity(st::DISABLED_OPACITY);
     }
     row_with_key(
         "hard-drives",
@@ -327,7 +327,7 @@ fn drives_summary_row(state: &SettingsWindowState) -> El {
         &description,
         text(value)
             .key("settings-value-drives")
-            .font(tokens::SETTINGS_STATUS_TEXT)
+            .font(st::STATUS_TEXT)
             .color(tokens::TEXT_SECONDARY),
     )
 }
@@ -359,33 +359,27 @@ fn drive_row(state: &SettingsWindowState, drive: &FixedDrive) -> El {
     };
     let mut checkbox = el()
         .key(format!("search-drive-box-{}", drive.letter))
-        .size(
-            tokens::SETTINGS_CHECKBOX_SIZE,
-            tokens::SETTINGS_CHECKBOX_SIZE,
-        )
-        .radius(tokens::SETTINGS_CHECKBOX_RADIUS)
+        .size(st::CHECKBOX_SIZE, st::CHECKBOX_SIZE)
+        .radius(st::CHECKBOX_RADIUS)
         .fill(if selected {
-            tokens::PILL_BONE
+            st::CHECKBOX_CHECKED_FILL
         } else {
             tokens::TRANSPARENT
         })
         .border(
-            tokens::CARD_BORDER_WIDTH,
+            st::CARD_BORDER_WIDTH,
             if selected {
-                tokens::PILL_BONE
+                st::CHECKBOX_CHECKED_FILL
             } else {
-                tokens::CARD_BORDER
+                st::CARD_BORDER
             },
         )
         .center();
     if selected {
         checkbox = checkbox.child(
             el().key(format!("search-drive-check-{}", drive.letter))
-                .size(
-                    tokens::SETTINGS_CHECKBOX_MARK,
-                    tokens::SETTINGS_CHECKBOX_MARK,
-                )
-                .radius(tokens::SETTINGS_CHECKBOX_MARK_RADIUS)
+                .size(st::CHECKBOX_MARK_SIZE, st::CHECKBOX_MARK_SIZE)
+                .radius(st::CHECKBOX_MARK_RADIUS)
                 .fill(tokens::PILL_INK),
         );
     }
@@ -393,8 +387,8 @@ fn drive_row(state: &SettingsWindowState, drive: &FixedDrive) -> El {
     let mut item = row()
         .key(format!("settings-row-drive-{}", drive.letter))
         .w_full()
-        .min_h(tokens::SETTINGS_CHECK_ROW_HEIGHT)
-        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
+        .min_h(st::CHECK_ROW_HEIGHT)
+        .gap(st::ROW_GAP)
         .items_center()
         .role("checkbox")
         .label(format!("Index drive {title}"))
@@ -405,17 +399,19 @@ fn drive_row(state: &SettingsWindowState, drive: &FixedDrive) -> El {
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
-                .child(text(title).font(tokens::SETTINGS_ROW_TITLE_TEXT).color(
-                    if selectable || selected {
-                        tokens::TEXT_PRIMARY
-                    } else {
-                        tokens::TEXT_SECONDARY
-                    },
-                ))
+                .gap(st::ROW_TEXT_GAP)
+                .child(
+                    text(title)
+                        .font(st::ROW_TITLE_TEXT)
+                        .color(if selectable || selected {
+                            tokens::TEXT_PRIMARY
+                        } else {
+                            tokens::TEXT_SECONDARY
+                        }),
+                )
                 .child(
                     text(description)
-                        .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                        .font(st::ROW_DESCRIPTION_TEXT)
                         .color(tokens::TEXT_SECONDARY)
                         .wrap(),
                 ),
@@ -427,9 +423,7 @@ fn drive_row(state: &SettingsWindowState, drive: &FixedDrive) -> El {
                 s.toggle_indexed_drive(&root);
             });
     } else {
-        item = item
-            .disabled(true)
-            .opacity(tokens::SETTINGS_DISABLED_OPACITY);
+        item = item.disabled(true).opacity(st::DISABLED_OPACITY);
     }
     item
 }
@@ -457,7 +451,7 @@ fn index_status_row(state: &SettingsWindowState) -> El {
         &copy.detail,
         text(copy.headline)
             .key("settings-value-index-status")
-            .font(tokens::SETTINGS_STATUS_TEXT)
+            .font(st::STATUS_TEXT)
             .color(color)
             .role("status"),
     )
@@ -505,37 +499,11 @@ fn pill_action(
     enabled: bool,
     on_press: impl Fn(&mut SettingsWindowState) + 'static,
 ) -> El {
-    let mut button = el()
-        .key(key)
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(if enabled {
-            tokens::SURFACE_BASE
-        } else {
-            tokens::TRANSPARENT
-        })
-        .border(
-            tokens::CARD_BORDER_WIDTH,
-            if enabled {
-                tokens::CARD_BORDER
-            } else {
-                tokens::HAIRLINE
-            },
-        )
-        .role("button")
-        .label(label)
-        .focusable(enabled);
+    let mut button = pill_button(key, caption, label, enabled, PillTone::Neutral);
     if enabled {
-        button = button.hover(tokens::RAIL_HOVER).on_press(on_press);
-    } else {
-        button = button.disabled(true);
+        button = button.on_press(on_press);
     }
-    button.child(text(caption).font(tokens::PILL_TEXT).color(if enabled {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_FAINT
-    }))
+    button
 }
 
 fn exclusions_section(state: &SettingsWindowState) -> El {
@@ -554,29 +522,29 @@ fn excluded_names_row() -> El {
     row()
         .key("settings-row-excluded-names")
         .w_full()
-        .min_h(tokens::SETTINGS_ROW_HEIGHT)
+        .min_h(st::ROW_MIN_HEIGHT)
         .role("group")
         .label("Excluded names")
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+                .gap(st::ROW_TEXT_GAP)
                 .child(
                     text("Excluded names")
-                        .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                        .font(st::ROW_TITLE_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 )
                 .child(
                     text("Folder names skipped everywhere during indexing")
-                        .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                        .font(st::ROW_DESCRIPTION_TEXT)
                         .color(tokens::TEXT_SECONDARY)
                         .wrap(),
                 )
                 .child(
                     text(excluded_names_summary())
                         .key("settings-value-excluded-names")
-                        .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                        .font(st::ROW_DESCRIPTION_TEXT)
                         .color(tokens::TEXT_PRIMARY)
                         .wrap(),
                 ),
@@ -619,8 +587,8 @@ fn exclusion_row(index: usize, path: &str, enabled: bool) -> El {
     row()
         .key(format!("settings-row-exclusion-{index}"))
         .w_full()
-        .min_h(tokens::SETTINGS_ROW_HEIGHT)
-        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
+        .min_h(st::ROW_MIN_HEIGHT)
+        .gap(st::ROW_GAP)
         .items_center()
         .justify_between()
         .role("group")
@@ -628,7 +596,7 @@ fn exclusion_row(index: usize, path: &str, enabled: bool) -> El {
         .child(
             text(path)
                 .key(format!("settings-value-exclusion-{index}"))
-                .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                .font(st::ROW_DESCRIPTION_TEXT)
                 .color(tokens::TEXT_PRIMARY)
                 .grow(1.0)
                 .min_w(0.0)
@@ -650,14 +618,14 @@ fn note_row(key: &'static str, message: &str) -> El {
     row()
         .key(format!("settings-row-{key}"))
         .w_full()
-        .min_h(tokens::SETTINGS_ROW_HEIGHT)
+        .min_h(st::ROW_MIN_HEIGHT)
         .items_center()
         .role("status")
         .label(message)
         .child(
             text(message)
                 .key(format!("settings-value-{key}"))
-                .font(tokens::SETTINGS_ROW_DESCRIPTION_TEXT)
+                .font(st::ROW_DESCRIPTION_TEXT)
                 .color(tokens::ACCENT_RED)
                 .wrap(),
         )

@@ -203,7 +203,6 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
 #[test]
 fn every_theme_draws_the_live_status_strip_from_the_snapshot() {
     check_theme(Theme::Ios, tokens::ACCENT_CYAN, false);
-    check_theme(Theme::Material, tokens::ACCENT_CYAN, false);
     check_theme(Theme::Haze, tokens::HAZE_ACCENT, false);
     check_theme(Theme::Nthing, tokens::NOTHING_ACCENT, true);
 }
@@ -240,14 +239,19 @@ fn ethernet_copies_cover_connected_not_connected_and_unavailable() {
     material.tray.system.snapshot.battery_percent = None;
     material.tray.system.snapshot.charging = Some(false);
     let rt = open_control(material);
-    let not_connected = text_element(&rt, "Not connected");
     assert!(
-        !not_connected.text_cut,
-        "Material shows the full Not connected copy beside the gear"
+        rt.find("control-status-strip").is_none(),
+        "the compact card has no Ethernet strip"
     );
-    let no_battery = text_element(&rt, "No battery");
+    let no_battery = element(&rt, "control-status-battery");
+    assert_eq!(no_battery.label.as_deref(), Some("Battery: No battery"));
+    let no_battery_text = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some("No battery"))
+        .expect("the footer battery text mounts");
     assert!(
-        !no_battery.text_cut,
+        !no_battery_text.text_cut,
         "Material shows the full No battery copy"
     );
 
@@ -445,4 +449,17 @@ fn control_status_battery_glyph_fills_by_percent_and_marks_charging() {
     let rt = render(None, None);
     assert!(part(&rt, "battery-body").is_some());
     assert!(part(&rt, "battery-fill").is_none());
+}
+
+#[test]
+fn material_compact_footer_reads_the_battery_snapshot() {
+    let mut state = themed(Theme::Material, tokens::ACCENT_CYAN);
+    state.tray.system.snapshot.battery_percent = Some(31);
+    state.tray.system.snapshot.charging = Some(false);
+    let rt = open_control(state);
+    let readout = element(&rt, "control-status-battery");
+    assert_eq!(readout.role, "group");
+    assert_eq!(readout.label.as_deref(), Some("Battery: 31%"));
+    assert!(has_text(&rt, "31%"));
+    assert!(!has_text(&rt, "Ethernet"));
 }

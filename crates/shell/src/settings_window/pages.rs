@@ -5,7 +5,7 @@
 
 use openotch_platform::search::SettingsEntry;
 use openotch_ui::rune::{El, col, el, text};
-use openotch_ui::{components, tokens};
+use openotch_ui::{settings_tokens as st, tokens};
 
 use crate::config::CURRENT_SCHEMA;
 use crate::notch::{CollapsedStyle, NotchMetrics, Shape, Surface, Visibility};
@@ -19,10 +19,10 @@ use super::rows::{
     reduce_motion_row, remember_last_tool_row, reserve_row, reset_settings_row,
     search_bookmarks_row, search_capture_row, search_engine_row, search_file_limit_row,
     search_hypersearch_row, search_recent_row, search_shortcut_row, search_uninstall_mode_row,
-    search_web_engine_row, secondary_color_row, section, shape_row, startup_row, status_row,
-    taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row, taskbar_dock_size_row,
-    taskbar_islands_row, taskbar_layout_row, taskbar_mode_row, taskbar_search_affordance_row,
-    taskbar_theme_row, taskbar_tray_row, theme_row,
+    search_web_engine_row, secondary_color_row, section, section_label, shape_row, startup_row,
+    status_row, taskbar_acrylic_row, taskbar_all_displays_row, taskbar_auto_hide_row,
+    taskbar_dock_size_row, taskbar_islands_row, taskbar_layout_row, taskbar_mode_row,
+    taskbar_search_affordance_row, taskbar_theme_row, taskbar_tray_row, theme_row,
 };
 
 /// One mounted settings page, in navigation order.
@@ -752,38 +752,39 @@ pub fn view(state: &SettingsWindowState) -> El {
     }
 }
 
-/// The page title block shared by every page.
-pub(super) fn page_head(page: Page) -> El {
-    let spec = PAGE_SPECS
+/// The one-line subtitle for `page`.
+pub fn subtitle(page: Page) -> &'static str {
+    PAGE_SPECS
         .iter()
         .find(|spec| spec.page == page)
-        .expect("every mounted page has a spec");
+        .map_or("", |spec| spec.subtitle)
+}
+
+/// The fixed page title block: caption, large title and muted subtitle.
+pub(super) fn page_head(page: Page) -> El {
+    let heading = title(page);
     col()
         .key(format!("settings-page-{}", page.key()))
         .w_full()
-        .gap(tokens::SETTINGS_PAGE_HEAD_GAP)
+        .gap(st::PAGE_HEAD_GAP)
         .child(
-            col()
-                .w_full()
-                .gap(tokens::SETTINGS_PAGE_EYEBROW_GAP)
-                .child(
-                    text("SETTINGS")
-                        .key("settings-page-eyebrow")
-                        .font(tokens::SETTINGS_PAGE_EYEBROW_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                )
-                .child(
-                    text(spec.title)
-                        .key("settings-page-title")
-                        .font(tokens::SETTINGS_PAGE_TITLE_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
-                        .role("heading")
-                        .label(spec.title),
-                ),
+            text("SETTINGS")
+                .key("settings-page-eyebrow")
+                .font(st::PAGE_CAPTION_TEXT)
+                .color(tokens::TEXT_SECONDARY),
         )
         .child(
-            text(spec.subtitle)
-                .font(tokens::SETTINGS_PAGE_SUBTITLE_TEXT)
+            text(heading)
+                .key("settings-page-title")
+                .font(st::PAGE_TITLE_TEXT)
+                .color(tokens::TEXT_PRIMARY)
+                .role("heading")
+                .label(heading),
+        )
+        .child(
+            text(subtitle(page))
+                .key("settings-page-subtitle")
+                .font(st::PAGE_SUBTITLE_TEXT)
                 .color(tokens::TEXT_SECONDARY)
                 .wrap(),
         )
@@ -793,8 +794,7 @@ pub(super) fn page_head(page: Page) -> El {
 fn general(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::General))
+        .gap(st::SECTION_GAP)
         .child(section("Display", vec![monitor_row(state)]))
         .child(section("Startup", vec![startup_row(state)]))
         .child(section(
@@ -810,8 +810,7 @@ fn general(state: &SettingsWindowState) -> El {
 fn appearance(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Appearance))
+        .gap(st::SECTION_GAP)
         .child(preview_section(state))
         .child(section(
             "Appearance",
@@ -843,7 +842,7 @@ fn preview_section(state: &SettingsWindowState) -> El {
             .h(tokens::SETTINGS_PREVIEW_SCREEN_HEIGHT)
             .radius(tokens::SETTINGS_PREVIEW_SCREEN_RADIUS)
             .fill(tokens::SURFACE_RAISED)
-            .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+            .border(st::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
             .items_center()
             .justify_start()
             .child(preview_silhouette(state.shape, surface)),
@@ -852,20 +851,20 @@ fn preview_section(state: &SettingsWindowState) -> El {
     col()
         .key("settings-preview-section")
         .w_full()
-        .child(components::section_label("Live preview"))
+        .child(section_label("Live preview"))
         .child(label_gap())
         .child(
             col()
                 .w_full()
-                .gap(tokens::SETTINGS_LABEL_GAP)
+                .gap(st::SECTION_LABEL_GAP)
                 .child(
                     el().key("settings-preview")
                         .w_full()
-                        .py(tokens::SETTINGS_LABEL_GAP)
-                        .px(tokens::SETTINGS_CONTENT_PADDING)
-                        .radius(tokens::CARD_RADIUS)
+                        .py(st::SECTION_LABEL_GAP)
+                        .px(st::CONTENT_PADDING)
+                        .radius(st::CARD_RADIUS)
                         .fill(tokens::SURFACE_HOVER)
-                        .border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+                        .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
                         .center()
                         // A selection press lands the preview at once; the live notch keeps
                         // its own shape spring, but the settings stage must not lag the rows.
@@ -1001,26 +1000,21 @@ fn preview_caption(shape: Shape, surface: Surface, style: CollapsedStyle) -> &'s
 
 /// Motion: trigger and delays. Reduce motion lives on Accessibility.
 fn motion(state: &SettingsWindowState) -> El {
-    col()
-        .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Motion))
-        .child(section(
-            "Motion",
-            vec![
-                open_on_row(state),
-                open_delay_row(state),
-                close_delay_row(state),
-            ],
-        ))
+    col().w_full().gap(st::SECTION_GAP).child(section(
+        "Motion",
+        vec![
+            open_on_row(state),
+            open_delay_row(state),
+            close_delay_row(state),
+        ],
+    ))
 }
 
 /// Media: the progress style row.
 fn media(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Media))
+        .gap(st::SECTION_GAP)
         .child(section("Progress", vec![media_progress_style_row(state)]))
 }
 
@@ -1028,8 +1022,7 @@ fn media(state: &SettingsWindowState) -> El {
 fn panels(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Panels))
+        .gap(st::SECTION_GAP)
         .child(section(
             "Panel",
             vec![remember_last_tool_row(state), clock_seconds_row(state)],
@@ -1048,8 +1041,7 @@ fn panels(state: &SettingsWindowState) -> El {
 fn taskbar(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Taskbar))
+        .gap(st::SECTION_GAP)
         .child(section(
             "Bar",
             vec![
@@ -1081,8 +1073,7 @@ fn taskbar(state: &SettingsWindowState) -> El {
 fn search(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Search))
+        .gap(st::SECTION_GAP)
         .child(section(
             "HyperSearch",
             vec![search_hypersearch_row(state), search_shortcut_row(state)],
@@ -1105,22 +1096,17 @@ fn search(state: &SettingsWindowState) -> El {
 
 /// Clipboard: the retained-entry limit and Clear history.
 fn clipboard(state: &SettingsWindowState) -> El {
-    col()
-        .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Clipboard))
-        .child(section(
-            "History",
-            vec![clipboard_limit_row(state), clipboard_clear_row(state)],
-        ))
+    col().w_full().gap(st::SECTION_GAP).child(section(
+        "History",
+        vec![clipboard_limit_row(state), clipboard_clear_row(state)],
+    ))
 }
 
 /// Accessibility: the reduce-motion switch.
 fn accessibility(state: &SettingsWindowState) -> El {
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Accessibility))
+        .gap(st::SECTION_GAP)
         .child(section("Motion", vec![reduce_motion_row(state)]))
 }
 
@@ -1130,8 +1116,7 @@ fn advanced(state: &SettingsWindowState) -> El {
     let settings_file = format!("Schema {CURRENT_SCHEMA}, stored in the app data folder");
     col()
         .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::Advanced))
+        .gap(st::SECTION_GAP)
         .child(section(
             "Data",
             vec![status_row(
@@ -1147,32 +1132,28 @@ fn advanced(state: &SettingsWindowState) -> El {
 
 /// About: build, licence, source and the local-only statement.
 fn about() -> El {
-    col()
-        .w_full()
-        .gap(tokens::SETTINGS_SECTION_GAP)
-        .child(page_head(Page::About))
-        .child(section(
-            "About",
-            vec![
-                status_row("version", "Version", "Openotch 0.1.0", "0.1.0"),
-                status_row(
-                    "licence",
-                    "Licence",
-                    "Released under the MIT licence",
-                    "MIT",
-                ),
-                status_row(
-                    "repository",
-                    "Repository",
-                    "Source is public",
-                    "github.com/ItsAakif/openotch",
-                ),
-                status_row(
-                    "local-only",
-                    "Local only",
-                    "No account. No telemetry. Settings stay on this PC.",
-                    "On this PC",
-                ),
-            ],
-        ))
+    col().w_full().gap(st::SECTION_GAP).child(section(
+        "About",
+        vec![
+            status_row("version", "Version", "Openotch 0.1.0", "0.1.0"),
+            status_row(
+                "licence",
+                "Licence",
+                "Released under the MIT licence",
+                "MIT",
+            ),
+            status_row(
+                "repository",
+                "Repository",
+                "Source is public",
+                "github.com/ItsAakif/openotch",
+            ),
+            status_row(
+                "local-only",
+                "Local only",
+                "No account. No telemetry. Settings stay on this PC.",
+                "On this PC",
+            ),
+        ],
+    ))
 }

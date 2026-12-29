@@ -8,6 +8,7 @@ use openotch_platform::clipboard::ClipboardWrite;
 use openotch_ui::rune::{
     DisplayTarget, ElementInfo, Env, Key, KeyEvent, Mods, NativeDisplayId, Runtime, TextEdit,
 };
+use openotch_ui::settings_tokens as st;
 
 use super::*;
 use crate::clipboard::ClipboardCount;
@@ -67,12 +68,7 @@ fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
 
 /// Render at an explicit DPI scale so text rounding is exercised.
 fn render_scaled(state: SettingsWindowState, scale: f32) -> Runtime<SettingsWindowState> {
-    render_scaled_sized(
-        state,
-        scale,
-        tokens::SETTINGS_WIDTH,
-        tokens::SETTINGS_HEIGHT,
-    )
+    render_scaled_sized(state, scale, st::WINDOW_WIDTH, st::WINDOW_HEIGHT)
 }
 
 /// Render at an explicit size and 1x scale, for short-work-area tests.
@@ -100,10 +96,7 @@ fn render_scaled_sized(
 fn app_render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
     let mut rt = openotch_ui::rune::App::new(app_spec())
         .init(move || state)
-        .headless_runtime(
-            (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
-            Env::new(true, 1.0),
-        );
+        .headless_runtime((st::WINDOW_WIDTH, st::WINDOW_HEIGHT), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }
@@ -169,18 +162,23 @@ fn view_has_the_header_nav_and_search_frame() {
     let rt = render(SettingsWindowState::default());
 
     let header = element(&rt, "settings-header");
-    assert!((header.rect[3] - tokens::SETTINGS_HEADER_HEIGHT).abs() < 0.5);
+    assert!((header.rect[3] - st::RAIL_HEADER_HEIGHT).abs() < 0.5);
     let nav = element(&rt, "settings-nav");
-    assert!((nav.rect[2] - tokens::SETTINGS_NAV_WIDTH).abs() < 0.5);
+    assert!((nav.rect[2] - st::RAIL_WIDTH).abs() < 0.5);
+    let shell = element(&rt, "settings-search-shell");
+    assert!((shell.rect[2] - st::SEARCH_FIELD_WIDTH).abs() < 0.5);
+    assert!((shell.rect[3] - st::SEARCH_HEIGHT).abs() < 0.5);
     let search = element(&rt, "settings-search");
-    assert!((search.rect[2] - tokens::SETTINGS_SEARCH_WIDTH).abs() < 0.5);
-    assert!((search.rect[3] - tokens::SETTINGS_SEARCH_HEIGHT).abs() < 0.5);
     assert_eq!(search.role, "textbox");
     assert_eq!(search.label.as_deref(), Some("Search settings"));
     assert_eq!(nav.role, "tablist");
 
     assert!(has_text(&rt, "Openotch"));
-    assert!(has_text(&rt, "Settings · v0.1.0"));
+    assert!(has_text(&rt, "v0.1.0"));
+    assert_eq!(
+        element(&rt, "settings-page-eyebrow").text.as_deref(),
+        Some("SETTINGS")
+    );
     assert!(has_text(&rt, "Search settings") || rt.find("settings-search").is_some());
 }
 
@@ -204,18 +202,23 @@ fn nav_mounts_the_twelve_shipped_pages_in_order() {
         let item = element(&rt, key);
         assert_eq!(item.role, "tab", "{key}");
         assert_eq!(item.label.as_deref(), Some(title));
-        assert!((item.rect[3] - tokens::SETTINGS_NAV_ROW_HEIGHT).abs() < 0.5);
+        assert!((item.rect[3] - st::NAV_ROW_HEIGHT).abs() < 0.5);
     }
     let general = element(&rt, "settings-nav-general");
     assert_eq!(
         general.fill,
-        tokens::SURFACE_HOVER,
-        "the selected nav row uses the neutral raised fill"
+        st::NAV_SELECTED_FILL,
+        "the selected nav row uses the raised pill fill"
     );
     assert_eq!(
         element(&rt, "settings-nav-marker-general").fill,
-        tokens::PILL_BONE,
-        "the selected nav row carries the bone square"
+        st::NAV_ACCENT,
+        "the selected nav row carries the accent dot"
+    );
+    assert_eq!(
+        element(&rt, "settings-nav-icon-general").text_color,
+        Some(st::NAV_ACCENT),
+        "the selected nav icon uses the accent"
     );
     assert_eq!(
         element(&rt, "settings-nav-appearance").fill,
@@ -251,7 +254,7 @@ fn nav_mounts_the_twelve_shipped_pages_in_order() {
     );
     assert!(
         nav.scroll_axes[1],
-        "twelve nav rows make the navigation column scroll"
+        "the nav remains a vertical scroll viewport for short windows"
     );
 }
 
@@ -326,8 +329,8 @@ fn appearance_page_has_four_themes_and_the_accent_source() {
     assert!(has_text(&rt, "Custom accent hex"));
     assert_eq!(
         element(&rt, "settings-shape-notch").fill,
-        tokens::PILL_BONE,
-        "the selected segment uses the bone fill"
+        st::SEGMENTED_SELECTED_FILL,
+        "the selected segment uses the raised fill"
     );
 }
 
@@ -885,7 +888,7 @@ fn media_page_has_the_progress_style_without_dead_rows() {
     }
     assert_eq!(
         element(&rt, "media-progress-line").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Line is selected by default"
     );
     assert_eq!(
@@ -1049,7 +1052,7 @@ fn taskbar_page_has_the_replace_rows() {
     );
     assert_eq!(
         element(&rt, "settings-search-field").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Field is the fresh default"
     );
     assert!(
@@ -1077,7 +1080,7 @@ fn taskbar_page_has_the_replace_rows() {
     );
     assert_eq!(
         mode.fill,
-        tokens::SURFACE_HOVER,
+        st::TOGGLE_OFF_FILL,
         "a default file has not acknowledged takeover, so the switch starts off"
     );
     assert_eq!(
@@ -1086,12 +1089,12 @@ fn taskbar_page_has_the_replace_rows() {
     );
     assert_eq!(
         element(&rt, "taskbar-theme-follow").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Follow notch is selected by default"
     );
     assert_eq!(
         element(&rt, "taskbar-dock-medium").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Medium is the default dock size"
     );
     assert_eq!(
@@ -1104,7 +1107,7 @@ fn taskbar_page_has_the_replace_rows() {
     assert_eq!(auto_hide.label.as_deref(), Some("Auto-hide dock"));
     assert_eq!(
         element(&rt, "taskbar-autohide-toggle").fill,
-        tokens::PILL_BONE,
+        st::TOGGLE_ON_FILL,
         "the dock auto-hides on a default file"
     );
     assert_eq!(
@@ -1157,16 +1160,18 @@ fn clipboard_page_has_a_ten_to_two_hundred_stepper_and_disabled_clear() {
     assert!(has_text(&rt, "Clear history"), "the row title stays");
     let decrease = element(&rt, "settings-clipboard-limit-decrease");
     let value = element(&rt, "settings-clipboard-limit-value");
+    let value_pill = element(&rt, "settings-clipboard-limit-value-pill");
     let increase = element(&rt, "settings-clipboard-limit-increase");
     let gap = tokens::SETTINGS_STEPPER_GAP + 1.0;
     assert!(
-        value.rect[0] - (decrease.rect[0] + decrease.rect[2]) <= gap,
-        "the count sits beside minus: {value:?} vs {decrease:?}"
+        value_pill.rect[0] - (decrease.rect[0] + decrease.rect[2]) <= gap,
+        "the count pill sits beside minus: {value_pill:?} vs {decrease:?}"
     );
     assert!(
-        increase.rect[0] - (value.rect[0] + value.rect[2]) <= gap,
-        "the count sits beside plus: {value:?} vs {increase:?}"
+        increase.rect[0] - (value_pill.rect[0] + value_pill.rect[2]) <= gap,
+        "the count pill sits beside plus: {value_pill:?} vs {increase:?}"
     );
+    assert_eq!(value.text.as_deref(), Some("50"), "the count readout stays");
     assert!(
         !element(&rt, "settings-clear-history").focusable,
         "Clear is disabled while the history is empty"
@@ -1589,14 +1594,14 @@ fn settings_column_fits_the_fixed_window() {
 
     let content = element(&rt, "settings-content");
     assert!(
-        content.rect[0] + content.rect[2] <= tokens::SETTINGS_WIDTH + 0.5,
+        content.rect[0] + content.rect[2] <= st::WINDOW_WIDTH + 0.5,
         "content overflows the window: {:?}",
         content.rect
     );
 
     let capture = element(&rt, "capture-toggle");
-    assert!(capture.rect[0] > tokens::SETTINGS_NAV_WIDTH);
-    assert!(capture.rect[1] < tokens::SETTINGS_HEIGHT);
+    assert!(capture.rect[0] > st::RAIL_WIDTH);
+    assert!(capture.rect[1] < st::WINDOW_HEIGHT);
 }
 
 #[test]
@@ -2296,10 +2301,7 @@ fn reserve_toggle_press_settles_and_persists_one_settings() {
             appbar: Some(writer),
             ..SettingsWindowState::default()
         })
-        .headless_runtime(
-            (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
-            Env::new(true, 1.0),
-        );
+        .headless_runtime((st::WINDOW_WIDTH, st::WINDOW_HEIGHT), Env::new(true, 1.0));
     rt.frame(0.0);
 
     let (x, y) = rt.find("reserve-toggle").expect("reserve toggle");
@@ -2605,11 +2607,11 @@ fn open_hit_clears_search_and_sets_the_highlight() {
 
 #[test]
 fn clamped_size_respects_the_work_area_and_the_floor() {
-    assert_eq!(clamped_size(1920.0, 1040.0), (720.0, 560.0));
+    assert_eq!(clamped_size(1920.0, 1040.0), (1080.0, 720.0));
     assert_eq!(
         clamped_size(911.0, 512.0),
-        (720.0, 480.0),
-        "150% on 1366 x 768 clamps the height"
+        (879.0, 480.0),
+        "150% on 1366 x 768 clamps the width and height"
     );
     let tiny = clamped_size(600.0, 400.0);
     assert_eq!(tiny, (568.0, 368.0), "a tiny work area wins over the floor");
@@ -2652,8 +2654,8 @@ fn every_page_content_is_a_scrolling_bounded_column() {
                 page,
                 ..SettingsWindowState::default()
             },
-            tokens::SETTINGS_WIDTH,
-            420.0,
+            st::WINDOW_WIDTH,
+            380.0,
         );
         let content = element(&rt, "settings-content");
         assert!(
@@ -2695,8 +2697,8 @@ fn every_page_row_stays_inside_the_bounded_content_column() {
                     ..SettingsWindowState::default()
                 },
                 scale,
-                tokens::SETTINGS_WIDTH,
-                tokens::SETTINGS_HEIGHT,
+                st::WINDOW_WIDTH,
+                st::WINDOW_HEIGHT,
             );
             let content = element(&rt, "settings-content");
             let left = content.rect[0];
@@ -2723,11 +2725,11 @@ fn section_rows_are_grouped_in_neutral_cards() {
     let rt = render(SettingsWindowState::default());
     let card = element(&rt, "settings-card-startup");
     assert_eq!(card.role, "group");
-    assert_eq!(card.fill, tokens::SURFACE_RAISED);
-    assert_eq!(card.radius, tokens::SETTINGS_CARD_RADIUS);
+    assert_eq!(card.fill, st::CARD_FILL);
+    assert_eq!(card.radius, st::CARD_RADIUS);
     assert!(
-        card.rect[3] >= tokens::SETTINGS_ROW_HEIGHT,
-        "the card holds its 44 pt row"
+        card.rect[3] >= st::ROW_MIN_HEIGHT,
+        "the card holds its 58 pt row"
     );
 }
 
@@ -2748,7 +2750,7 @@ fn nav_selection_moves_between_pages_without_persisting() {
     assert_eq!(rt.state.page, Page::Appearance);
     assert_eq!(
         element(&rt, "settings-nav-appearance").fill,
-        tokens::SURFACE_HOVER
+        st::NAV_SELECTED_FILL
     );
     assert_eq!(
         element(&rt, "settings-nav-general").fill,
@@ -2756,8 +2758,8 @@ fn nav_selection_moves_between_pages_without_persisting() {
     );
     assert_eq!(
         element(&rt, "settings-nav-marker-appearance").fill,
-        tokens::PILL_BONE,
-        "the new page carries the bone square"
+        st::NAV_ACCENT,
+        "the new page carries the accent dot"
     );
     assert_eq!(
         element(&rt, "settings-nav-marker-general").fill,
@@ -3047,7 +3049,7 @@ fn search_results_are_grouped_in_a_card() {
     });
     let card = element(&rt, "settings-card-search-results");
     assert_eq!(card.role, "group");
-    assert_eq!(card.fill, tokens::SURFACE_RAISED);
+    assert_eq!(card.fill, st::CARD_FILL);
     assert!(rt.find("settings-result-open-delay").is_some());
 }
 
@@ -3119,7 +3121,7 @@ fn taskbar_switch_turns_replacement_on_with_implicit_ack_and_off_restores() {
     rt.frame(1.0);
     assert_eq!(
         element(&rt, "taskbar-mode-toggle").fill,
-        tokens::PILL_BONE,
+        st::TOGGLE_ON_FILL,
         "the switch now reads On"
     );
 
@@ -3178,7 +3180,7 @@ fn taskbar_switch_reports_a_live_guard_failure_and_stays_off() {
         "taskbar takeover unavailable: the takeover watchdog failed: denied"
     ));
     let mode = element(&rt, "taskbar-mode-toggle");
-    assert_eq!(mode.fill, tokens::SURFACE_HOVER);
+    assert_eq!(mode.fill, st::TOGGLE_OFF_FILL);
     assert!(mode.focusable, "a failure leaves the switch retryable");
     assert_eq!(fake.mode_calls(), vec![crate::config::BarMode::Takeover]);
 }
@@ -3199,7 +3201,7 @@ fn taskbar_switch_stays_enabled_when_a_display_is_uncovered() {
         mode.focusable,
         "a blocked takeover does not grey the switch"
     );
-    assert_eq!(mode.fill, tokens::SURFACE_HOVER);
+    assert_eq!(mode.fill, st::TOGGLE_OFF_FILL);
     assert_eq!(
         rt.state.takeover_block_reason(),
         Some("Replacement needs a bar on every connected display")
@@ -3547,10 +3549,10 @@ fn accent_hex_controls_share_one_height_centre_and_centered_apply_label() {
         let apply = element(&rt, "accent-hex-apply");
         for (name, control) in [("input", &input), ("apply", &apply)] {
             assert!(
-                (control.rect[3] - tokens::CONTROL_HEIGHT).abs() <= 0.5,
+                (control.rect[3] - st::BUTTON_HEIGHT).abs() <= 0.5,
                 "{scale}x: {name} is {} high, expected {}",
                 control.rect[3],
-                tokens::CONTROL_HEIGHT
+                st::BUTTON_HEIGHT
             );
         }
         assert!(
@@ -3570,8 +3572,8 @@ fn accent_hex_controls_share_one_height_centre_and_centered_apply_label() {
             (input_cy - preview_cy).abs() <= 0.75,
             "{scale}x: input centre {input_cy} vs preview centre {preview_cy}"
         );
-        assert_eq!(preview.rect[2], tokens::ACCENT_SWATCH_SIZE);
-        assert_eq!(preview.rect[3], tokens::ACCENT_SWATCH_SIZE);
+        assert_eq!(preview.rect[2], st::SWATCH_SIZE);
+        assert_eq!(preview.rect[3], st::SWATCH_SIZE);
         let label = rt
             .elements()
             .into_iter()
@@ -3667,7 +3669,7 @@ fn accent_hex_preview_tracks_input_and_error_sits_below_the_field() {
         error.rect[1]
     );
     assert!(
-        error.rect[1] - input_bottom <= tokens::CHIP_LABEL_GAP + 1.0,
+        error.rect[1] - input_bottom <= st::SWATCH_GAP + 1.0,
         "error sits directly below the field: {:?} vs {:?}",
         error.rect,
         input.rect
@@ -3892,4 +3894,80 @@ fn taskbar_dock_tray_and_island_rows_reflect_theme_capability() {
         &legacy,
         "Turn on Three floating islands to resize the Material dock plates"
     ));
+}
+
+#[test]
+fn openpixel_settings_chrome_uses_the_new_tokens() {
+    let rt = render(SettingsWindowState::default());
+    let rail = element(&rt, "settings-rail");
+    assert!(
+        (rail.rect[2] - st::RAIL_WIDTH).abs() <= 0.5,
+        "rail is 220 pt"
+    );
+    let header = element(&rt, "settings-header");
+    assert!((header.rect[2] - st::RAIL_WIDTH).abs() <= 0.5);
+    assert!((header.rect[3] - st::RAIL_HEADER_HEIGHT).abs() <= 0.5);
+    let titlebar = element(&rt, "settings-titlebar");
+    assert!((titlebar.rect[3] - st::TITLE_BAR_HEIGHT).abs() <= 0.5);
+    let close = element(&rt, "settings-close");
+    assert!((close.rect[2] - st::CLOSE_BUTTON_SIZE).abs() <= 0.5);
+    assert_eq!(close.role, "button");
+    assert_eq!(close.label.as_deref(), Some("Close settings"));
+    assert!(has_text(&rt, "v0.1.0"), "the rail carries the version pill");
+
+    let page_header = element(&rt, "settings-page-header");
+    assert!((page_header.rect[3] - st::PAGE_HEADER_HEIGHT).abs() <= 0.5);
+    assert_eq!(
+        element(&rt, "settings-page-eyebrow").text.as_deref(),
+        Some("SETTINGS")
+    );
+    assert_eq!(
+        element(&rt, "settings-page-title").text.as_deref(),
+        Some("General")
+    );
+    assert_eq!(
+        element(&rt, "settings-page-subtitle").text.as_deref(),
+        Some("Startup, display and window behaviour.")
+    );
+
+    let shell = element(&rt, "settings-search-shell");
+    assert!((shell.rect[2] - st::SEARCH_FIELD_WIDTH).abs() <= 0.5);
+    assert!((shell.rect[3] - st::SEARCH_HEIGHT).abs() <= 0.5);
+    assert_eq!(shell.radius, st::SEARCH_RADIUS);
+    assert_eq!(element(&rt, "settings-search").role, "textbox");
+
+    let card = element(&rt, "settings-card-display");
+    assert_eq!(card.fill, st::CARD_FILL);
+    assert_eq!(card.radius, st::CARD_RADIUS);
+    assert_eq!(card.border_color, Some(st::CARD_BORDER));
+    let row = element(&rt, "settings-row-display");
+    assert!(
+        row.rect[3] >= st::ROW_MIN_HEIGHT - 0.5,
+        "rows are at least 58 pt high: {:?}",
+        row.rect
+    );
+
+    let toggle = element(&rt, "startup-toggle");
+    assert_eq!(toggle.role, "switch");
+    assert!((toggle.rect[2] - st::TOGGLE_WIDTH).abs() <= 0.5);
+    assert!((toggle.rect[3] - st::TOGGLE_HEIGHT).abs() <= 0.5);
+    assert_eq!(toggle.fill, st::TOGGLE_OFF_FILL);
+    let mut rt = rt;
+    let (x, y) = rt.find("startup-toggle").expect("startup toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0);
+    let toggle = element(&rt, "startup-toggle");
+    assert_eq!(
+        toggle.fill,
+        st::TOGGLE_ON_FILL,
+        "the checked switch uses the accent track"
+    );
+    assert!(rt.state.launch_at_startup);
+
+    let hits = search("taskbar", &SearchIndex::default());
+    assert!(
+        hits.iter().any(|hit| hit.page == Page::Taskbar),
+        "search still filters across the catalog"
+    );
 }

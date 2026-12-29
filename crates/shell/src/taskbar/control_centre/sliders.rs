@@ -13,7 +13,7 @@ use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_ui::icons;
 use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
-use openotch_ui::theme::{BarTokens, PanelTokens, SliderStyle};
+use openotch_ui::theme::{BarTokens, ControlCardTokens, PanelTokens, SliderStyle};
 use openotch_ui::tokens;
 
 use super::super::BarState;
@@ -280,6 +280,195 @@ fn step_target(
             .on_press(move |s: &mut BarState| action(s));
     }
     target
+}
+
+/// The compact volume pill: glyph and full-width track, no label line.
+pub(super) fn compact_volume_pill(
+    state: &BarState,
+    _bar: &BarTokens,
+    card: &ControlCardTokens,
+) -> El {
+    let audio = &state.tray.audio;
+    let available = audio.available;
+    let percent = if available { audio.volume_percent } else { 0 };
+    let muted = available && audio.muted;
+    let fraction = if available && !muted {
+        f32::from(percent) / 100.0
+    } else {
+        0.0
+    };
+    let glyph: &'static Icon = if !available || muted {
+        &icons::MUTE
+    } else if percent < tokens::BAR_QS_VOLUME_LOW_BELOW {
+        &icons::VOLUME_DOWN
+    } else {
+        &icons::VOLUME_UP
+    };
+    compact_slider_pill(
+        card,
+        "control-volume",
+        "Volume",
+        glyph,
+        fraction,
+        percent,
+        available,
+        |s: &mut BarState, percent| request_audio(s, AudioCommand::SetPercent(percent)),
+    )
+}
+
+/// The compact brightness pill: glyph and full-width track, no label line.
+pub(super) fn compact_brightness_pill(
+    state: &BarState,
+    _bar: &BarTokens,
+    card: &ControlCardTokens,
+) -> El {
+    let brightness = &state.tray.brightness;
+    let supported = brightness.supported;
+    let percent = brightness.percent.unwrap_or(0);
+    let fraction = if supported {
+        f32::from(percent) / 100.0
+    } else {
+        0.0
+    };
+    compact_slider_pill(
+        card,
+        "control-brightness",
+        "Brightness",
+        &icons::SUN,
+        fraction,
+        percent,
+        supported,
+        |s: &mut BarState, percent| {
+            request_brightness(s, BrightnessCommand::SetPercent(percent));
+        },
+    )
+}
+
+/// One compact slider pill: an embedded glyph and a draggable token track.
+// The pill receives its tokens, key, glyph, value, enablement and set callback.
+#[allow(clippy::too_many_arguments)]
+fn compact_slider_pill<G>(
+    card: &ControlCardTokens,
+    key: &'static str,
+    title: &'static str,
+    glyph: &'static Icon,
+    fraction: f32,
+    percent: u8,
+    enabled: bool,
+    on_set: G,
+) -> El
+where
+    G: Fn(&mut BarState, u8) + Clone + 'static,
+{
+    let width = compact_track_width(card);
+    let ink = if enabled {
+        card.text_muted
+    } else {
+        card.text_disabled
+    };
+    let track = compact_track(card, key, title, width, fraction, percent, enabled, on_set);
+    col()
+        .w_full()
+        .h(card.slider_h)
+        .key(format!("{key}-slider"))
+        .radius(card.slider_radius)
+        .fill(card.container)
+        .px(card.slider_pad)
+        .gap(card.slider_gap)
+        .justify_center()
+        .role("group")
+        .label(format!("{title} control"))
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(card.slider_gap)
+                .child(icon(glyph, card.slider_glyph).color(ink))
+                .child(track),
+        )
+}
+
+/// The inner track width of one compact slider pill.
+fn compact_track_width(card: &ControlCardTokens) -> f32 {
+    (card.width - card.padding * 2.0 - card.slider_pad * 2.0 - card.slider_glyph - card.slider_gap)
+        .max(card.slider_handle)
+}
+
+/// The compact token track with accent fill, thumb and a drag slot.
+// The track receives its card tokens, key, width, fraction and set callback.
+#[allow(clippy::too_many_arguments)]
+fn compact_track<G>(
+    card: &ControlCardTokens,
+    key: &'static str,
+    title: &'static str,
+    width: f32,
+    fraction: f32,
+    percent: u8,
+    enabled: bool,
+    on_set: G,
+) -> El
+where
+    G: Fn(&mut BarState, u8) + Clone + 'static,
+{
+    let thumb = card.slider_handle;
+    let track_height = card.slider_track_h;
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let centre = thumb / 2.0 + fraction * (width - thumb).max(0.0);
+    let mut visual = el()
+        .w(width)
+        .h(track_height)
+        .radius(track_height / 2.0)
+        .fill(card.track);
+    if enabled && fraction > 0.0 {
+        visual = visual.child(
+            el().absolute(0.0, 0.0)
+                .w(centre)
+                .h(track_height)
+                .radius(track_height / 2.0)
+                .fill(card.accent),
+        );
+    }
+    if enabled {
+        visual = visual.child(
+            el().key(format!("{key}-handle"))
+                .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
+                .size(thumb, thumb)
+                .radius(thumb / 2.0)
+                .fill(card.accent),
+        );
+    }
+    let on_key_set = on_set.clone();
+    let mut slot = el()
+        .w(width)
+        .h(thumb.max(track_height))
+        .key(format!("{key}-track"))
+        .center()
+        .role("slider")
+        .label(format!("{title} slider"))
+        .focusable(enabled);
+    if enabled {
+        slot = slot
+            .hit()
+            .on_drag(move |s: &mut BarState, drag: &mut Drag, _tx| {
+                if matches!(drag.phase, Phase::Down) {
+                    drag.data = f32::from(percent) + 1.0;
+                }
+                let next = drag_percent(drag.x, drag.w, thumb);
+                let marker = f32::from(next) + 1.0;
+                if (drag.data - marker).abs() > f32::EPSILON {
+                    drag.data = marker;
+                    on_set(s, next);
+                }
+            })
+            .on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
+                drag_key(s, event, percent, &on_key_set)
+            });
+    }
+    slot.child(visual)
 }
 
 /// The width left for a track inside one slider row.

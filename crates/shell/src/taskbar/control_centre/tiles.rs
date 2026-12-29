@@ -39,7 +39,7 @@ pub(super) fn tiles(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> E
 }
 
 /// Expand, switch or collapse the inline detail card for one detail tile.
-fn toggle_detail(state: &mut BarState, feature: QuickFeature, tx: &mut Tx) {
+pub(super) fn toggle_detail(state: &mut BarState, feature: QuickFeature, tx: &mut Tx) {
     let Some(page) = feature.detail_page() else {
         return;
     };

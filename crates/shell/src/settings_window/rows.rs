@@ -1,7 +1,8 @@
 //! The settings window's shared row grammar.
 //!
-//! Header, search field, section wrapper, stepper and the individual rows the
-//! pages compose. Geometry, type and colour all come from `tokens`.
+//! Rail header, search field, stepper and the individual rows the pages
+//! compose. Geometry, type and colour come from `settings_tokens` and
+//! `tokens`.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -9,76 +10,119 @@ use std::time::Duration;
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{SearchEngine, UninstallMode};
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{Align, El, Key, Spring, col, el, row, text, text_input};
-use openotch_ui::{components, icons, tokens};
+use openotch_ui::rune::{Align, El, Key, Spring, col, el, icon, row, text, text_input};
+use openotch_ui::{components, icons, settings_tokens as st, tokens};
 
 use crate::config::{
     AccentSource, BarTheme, DockSize, OpenTrigger, ProgressStyle, SearchAffordance, Theme,
 };
 use crate::notch::{CollapsedStyle, DisplayChoice, Shape};
 
+use super::controls::{PillTone, pill_button, segmented, settings_row, switch, value_pill};
+pub(super) use super::controls::{card, label_gap, section, section_label};
 use super::state::parse_hex_color;
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
 
-/// The window header: wordmark, title and the search field.
-pub(super) fn header(state: &SettingsWindowState) -> El {
+/// The version text in the rail's version pill.
+const VERSION_LABEL: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
+/// The rail header: accent brand mark, wordmark and version pill.
+pub(super) fn header() -> El {
     row()
         .key("settings-header")
         .w_full()
-        .h(tokens::SETTINGS_HEADER_HEIGHT)
-        .px(tokens::SETTINGS_HEADER_PADDING_X)
-        .gap(tokens::SETTINGS_HEADER_GAP)
+        .h(st::RAIL_HEADER_HEIGHT)
+        .px(st::RAIL_PADDING_X)
+        .gap(st::RAIL_BRAND_GAP)
         .items_center()
-        .child(components::brand_tile(&icons::WORDMARK))
         .child(
-            col()
-                .gap(tokens::SETTINGS_ROW_TEXT_GAP)
+            el().key("settings-brand-mark")
+                .size(st::RAIL_BRAND_MARK_SIZE, st::RAIL_BRAND_MARK_SIZE)
+                .radius(st::RAIL_BRAND_MARK_RADIUS)
+                .fill(st::NAV_ACCENT)
+                .center()
+                .child(icon(&icons::WORDMARK, st::RAIL_BRAND_GLYPH).color(tokens::PILL_INK)),
+        )
+        .child(
+            text("Openotch")
+                .font(st::RAIL_BRAND_TEXT)
+                .color(tokens::TEXT_PRIMARY)
+                .role("heading")
+                .label_static("Openotch Settings"),
+        )
+        .child(
+            el().key("settings-version-pill")
+                .h(st::VERSION_PILL_HEIGHT)
+                .px(st::VERSION_PILL_PADDING_X)
+                .radius(st::VERSION_PILL_RADIUS)
+                .fill(st::VERSION_PILL_FILL)
+                .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
+                .center()
                 .child(
-                    text("Openotch")
-                        .font(tokens::SETTINGS_HEADER_TEXT)
-                        .color(tokens::TEXT_PRIMARY)
-                        .role("heading")
-                        .label_static("Openotch Settings"),
-                )
-                .child(
-                    text("Settings · v0.1.0")
-                        .font(tokens::CAPTION_TEXT)
+                    text(VERSION_LABEL)
+                        .font(st::VERSION_TEXT)
                         .color(tokens::TEXT_SECONDARY),
                 ),
         )
-        .child(el().grow(1.0))
-        .child(search_field(state))
 }
 
-/// The 240 x 32 search field, with its placeholder and caret vertically centred.
-fn search_field(state: &SettingsWindowState) -> El {
-    text_input(&state.search, tokens::SETTINGS_SEARCH_TEXT)
-        .key("settings-search")
-        .size(
-            tokens::SETTINGS_SEARCH_WIDTH,
-            tokens::SETTINGS_SEARCH_HEIGHT,
-        )
-        .radius(tokens::SETTINGS_SEARCH_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .px(tokens::SETTINGS_SEARCH_PADDING)
-        .single_line()
-        .align_y(Align::Center)
-        .placeholder("Search settings", tokens::TEXT_FAINT)
-        .label_static("Search settings")
-        .on_edit(|s: &mut SettingsWindowState| &mut s.search)
-        .on_input_key(|s: &mut SettingsWindowState, event, tx| {
-            if event.key != Key::Escape {
-                return false;
-            }
-            if s.query().is_empty() {
-                tx.blur();
-            } else {
-                s.clear_search();
-                tx.focus(nav_key(s.page), true);
-            }
-            true
-        })
+/// The pill search field with its magnifier, placeholder and clear action.
+pub(super) fn search_field(state: &SettingsWindowState) -> El {
+    let mut field = row()
+        .key("settings-search-shell")
+        .w(st::SEARCH_FIELD_WIDTH)
+        .h(st::SEARCH_HEIGHT)
+        .radius(st::SEARCH_RADIUS)
+        .fill(st::SEARCH_FILL)
+        .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
+        .px(st::SEARCH_PADDING_X)
+        .gap(st::SEARCH_GAP)
+        .items_center()
+        .child(icon(&icons::SEARCH, st::SEARCH_ICON_SIZE).color(tokens::TEXT_FAINT))
+        .child(
+            text_input(&state.search, st::SEARCH_TEXT)
+                .key("settings-search")
+                .grow(1.0)
+                .min_w(0.0)
+                .single_line()
+                .align_y(Align::Center)
+                .placeholder("Search settings", tokens::TEXT_FAINT)
+                .label_static("Search settings")
+                .on_edit(|s: &mut SettingsWindowState| &mut s.search)
+                .on_input_key(|s: &mut SettingsWindowState, event, tx| {
+                    if event.key != Key::Escape {
+                        return false;
+                    }
+                    if s.query().is_empty() {
+                        tx.blur();
+                    } else {
+                        s.clear_search();
+                        tx.focus(nav_key(s.page), true);
+                    }
+                    true
+                }),
+        );
+    if !state.query().is_empty() {
+        field = field.child(
+            el().key("settings-search-clear-field")
+                .size(st::SEARCH_CLEAR_SIZE, st::SEARCH_CLEAR_SIZE)
+                .radius(st::SEARCH_CLEAR_RADIUS)
+                .center()
+                .hover(tokens::RAIL_HOVER)
+                .role("button")
+                .label_static("Clear search")
+                .focusable(true)
+                .on_press_tx(|s: &mut SettingsWindowState, tx| {
+                    s.clear_search();
+                    tx.focus("settings-search", true);
+                })
+                .child(
+                    icon(&super::glyphs::CLOSE, st::SEARCH_CLEAR_GLYPH)
+                        .color(tokens::TEXT_SECONDARY),
+                ),
+        );
+    }
+    el().w_full().px(st::RAIL_PADDING_X).child(field)
 }
 
 /// The key for a page's nav item.
@@ -86,54 +130,9 @@ pub(super) fn nav_key(page: super::pages::Page) -> String {
     format!("settings-nav-{}", page.key())
 }
 
-/// The gap between a section label and its first row.
-pub(super) fn label_gap() -> El {
-    el().h(tokens::SETTINGS_LABEL_GAP)
-}
-
-/// One section: an uppercase label, then a grouped card of rows separated by
-/// inset hairlines.
-pub(super) fn section(label: &str, rows: Vec<El>) -> El {
-    let key = label.to_ascii_lowercase().replace(' ', "-");
-    col()
-        .w_full()
-        .child(components::section_label(label))
-        .child(label_gap())
-        .child(card(&key, rows))
-}
-
-/// A rounded group of rows, the iOS inset-list surface.
-///
-/// Rows keep their own hit rects; the card only supplies the shared fill,
-/// outline and inset hairlines, so there is one place to change the grouping.
-pub(super) fn card(key: &str, rows: Vec<El>) -> El {
-    let mut column = col()
-        .key(format!("settings-card-{key}"))
-        .w_full()
-        .radius(tokens::SETTINGS_CARD_RADIUS)
-        .fill(tokens::SURFACE_RAISED)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .py(tokens::SETTINGS_CARD_PADDING_Y)
-        .role("group");
-    for (index, row) in rows.into_iter().enumerate() {
-        if index > 0 {
-            column = column.child(card_hairline());
-        }
-        column = column.child(row.px(tokens::SETTINGS_CARD_PADDING_X));
-    }
-    column
-}
-
-/// A hairline inset to the card's text edge.
-pub(super) fn card_hairline() -> El {
-    el().w_full()
-        .px(tokens::SETTINGS_CARD_PADDING_X)
-        .child(components::hairline())
-}
-
 /// One settings row with its stable element key and accessibility name.
 pub(super) fn row_with_key(key: &str, title: &str, description: &str, control: El) -> El {
-    components::settings_row(title, description, control)
+    settings_row(title, description, control)
         .key(format!("settings-row-{key}"))
         .role("group")
         .label(title)
@@ -145,7 +144,7 @@ pub(super) fn shape_row(state: &SettingsWindowState) -> El {
         "shape",
         "Shape",
         "A bar at the top edge or a floating island",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "settings-shape-notch",
@@ -178,7 +177,7 @@ pub(super) fn theme_row(state: &SettingsWindowState) -> El {
         "theme",
         "Theme",
         "The shell drawn by the open panel and collapsed bar",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "theme-ios",
@@ -226,7 +225,7 @@ pub(super) fn collapsed_style_row(state: &SettingsWindowState) -> El {
         "collapsed-style",
         "Collapsed style",
         "The full bar, or a thin line that opens on hover",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "settings-collapsed-bar",
@@ -258,22 +257,26 @@ pub(super) fn collapsed_style_row(state: &SettingsWindowState) -> El {
 /// notch agree. Every shell accepts the live accent.
 pub(super) fn secondary_color_row(state: &SettingsWindowState) -> El {
     let mut swatches = row()
-        .gap(tokens::CHIP_LABEL_GAP)
+        .gap(st::SWATCH_GAP)
         .items_center()
         .key("secondary-swatches");
     for (index, preset) in tokens::SECONDARY_PRESETS.into_iter().enumerate() {
         let selected = state.material_secondary == preset;
         let swatch = el()
             .key(format!("secondary-{index}"))
-            .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
-            .radius(tokens::ACCENT_SWATCH_RADIUS)
+            .size(st::SWATCH_SIZE, st::SWATCH_SIZE)
+            .radius(st::SWATCH_RADIUS)
             .fill(openotch_ui::srgb8(preset[0], preset[1], preset[2]))
             .border(
-                tokens::CARD_BORDER_WIDTH,
                 if selected {
-                    tokens::TEXT_PRIMARY
+                    st::SWATCH_SELECTED_BORDER_WIDTH
                 } else {
-                    tokens::CARD_BORDER
+                    st::SWATCH_BORDER_WIDTH
+                },
+                if selected {
+                    st::SWATCH_SELECTED_BORDER
+                } else {
+                    st::CARD_BORDER
                 },
             )
             .role("button")
@@ -303,9 +306,9 @@ const SECONDARY_NAMES: [&str; 6] = ["Teal", "Cyan", "Mint", "Blue", "Lilac", "Ro
 /// Every shell accepts the accent, so the controls are always enabled.
 pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
     let control = row()
-        .gap(tokens::SETTINGS_ROW_CONTROL_GAP)
+        .gap(st::ROW_GAP)
         .items_center()
-        .child(components::segmented(
+        .child(segmented(
             &[
                 components::Segment {
                     key: "accent-windows",
@@ -330,10 +333,10 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
         ))
         .child(
             el().key("accent-swatch")
-                .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
-                .radius(tokens::ACCENT_SWATCH_RADIUS)
+                .size(st::SWATCH_SIZE, st::SWATCH_SIZE)
+                .radius(st::SWATCH_RADIUS)
                 .fill(state.accent_color())
-                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+                .border(st::SWATCH_BORDER_WIDTH, st::CARD_BORDER)
                 .role("image")
                 .label_static("Accent colour"),
         );
@@ -344,12 +347,6 @@ pub(super) fn accent_source_row(state: &SettingsWindowState) -> El {
         control,
     )
 }
-
-/// The custom hex field width, half again the old 96 pt field.
-///
-/// Derived from the two existing settings width tokens: 240 - 96 = 144 pt.
-const ACCENT_HEX_INPUT_WIDTH: f32 =
-    tokens::SETTINGS_SEARCH_WIDTH - tokens::SETTINGS_ACCENT_INPUT_WIDTH;
 
 /// The custom accent hex row: live preview swatch, `#RRGGBB` field, Apply
 /// button and inline error.
@@ -365,12 +362,12 @@ pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
     let (preview_fill, preview_border, preview_label) = match typed {
         Some(rgb) => (
             openotch_ui::srgb8(rgb[0], rgb[1], rgb[2]),
-            tokens::CARD_BORDER,
+            st::CARD_BORDER,
             "Typed accent colour",
         ),
         None if is_empty => (
             state.accent_color(),
-            tokens::CARD_BORDER,
+            st::CARD_BORDER,
             "Current accent colour",
         ),
         None => (
@@ -380,13 +377,13 @@ pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
         ),
     };
     let show_error = state.accent_hex_error.is_some() && typed.is_none();
-    let input = text_input(&state.accent_hex, tokens::SETTINGS_SEARCH_TEXT)
+    let input = text_input(&state.accent_hex, st::TEXT_INPUT_TEXT)
         .key("accent-hex-input")
-        .size(ACCENT_HEX_INPUT_WIDTH, tokens::CONTROL_HEIGHT)
-        .radius(tokens::SETTINGS_SEARCH_RADIUS)
-        .fill(tokens::SURFACE_BASE)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .px(tokens::SETTINGS_SEARCH_PADDING)
+        .size(st::ACCENT_HEX_INPUT_WIDTH, st::TEXT_INPUT_HEIGHT)
+        .radius(st::TEXT_INPUT_RADIUS)
+        .fill(st::TEXT_INPUT_FILL)
+        .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
+        .px(st::TEXT_INPUT_PADDING_X)
         .single_line()
         .align_y(Align::Center)
         .placeholder("#RRGGBB", tokens::TEXT_FAINT)
@@ -401,33 +398,31 @@ pub(super) fn accent_hex_row(state: &SettingsWindowState) -> El {
         });
     let preview = el()
         .key("accent-hex-preview")
-        .size(tokens::ACCENT_SWATCH_SIZE, tokens::ACCENT_SWATCH_SIZE)
-        .radius(tokens::ACCENT_SWATCH_RADIUS)
+        .size(st::SWATCH_SIZE, st::SWATCH_SIZE)
+        .radius(st::SWATCH_RADIUS)
         .fill(preview_fill)
-        .border(tokens::CARD_BORDER_WIDTH, preview_border)
+        .border(st::CARD_BORDER_WIDTH, preview_border)
         // The live swatch must show the typed colour on the next frame, not midfield.
         .motion(Spring::NONE)
         .role("image")
         .label_static(preview_label);
-    let apply = components::pill_button("Apply", false)
-        .key("accent-hex-apply")
-        .h(tokens::CONTROL_HEIGHT)
-        .role("button")
-        .label_static("Apply custom accent")
-        .focusable(true)
-        .on_press(|s: &mut SettingsWindowState| {
-            s.apply_accent_hex();
-        });
+    let apply = pill_button(
+        "accent-hex-apply",
+        "Apply",
+        "Apply custom accent",
+        true,
+        PillTone::Neutral,
+    )
+    .on_press(|s: &mut SettingsWindowState| {
+        s.apply_accent_hex();
+    });
     let control = row()
-        .gap(tokens::CHIP_LABEL_GAP)
+        .gap(st::SWATCH_GAP)
         .items_center()
         .child(input)
         .child(preview)
         .child(apply);
-    let mut stack = col()
-        .items_start()
-        .gap(tokens::CHIP_LABEL_GAP)
-        .child(control);
+    let mut stack = col().items_start().gap(st::SWATCH_GAP).child(control);
     if show_error {
         let message = state
             .accent_hex_error
@@ -461,7 +456,7 @@ pub(super) fn dynamic_color_row(state: &SettingsWindowState) -> El {
     } else {
         "Only the Material and Haze shells tint"
     };
-    let mut control = components::switch(
+    let mut control = switch(
         "material-dynamic-toggle",
         "Dynamic colour",
         state.material_dynamic,
@@ -487,7 +482,7 @@ pub(super) fn monitor_row(state: &SettingsWindowState) -> El {
         "display",
         "Display",
         description,
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "monitor-primary",
@@ -525,7 +520,7 @@ pub(super) fn startup_row(state: &SettingsWindowState) -> El {
         "startup",
         "Run at login",
         "Start Openotch when you sign in",
-        components::switch(
+        switch(
             "startup-toggle",
             "Run at login",
             state.launch_at_startup,
@@ -545,7 +540,7 @@ pub(super) fn reserve_row(state: &SettingsWindowState) -> El {
         "reserve",
         "Reserve top space",
         "Maximized windows start below the notch",
-        components::switch(
+        switch(
             "reserve-toggle",
             "Reserve top space",
             state.reserve_space,
@@ -564,7 +559,7 @@ pub(super) fn capture_row(state: &SettingsWindowState) -> El {
         "capture",
         "Exclude from capture",
         "Keep the notch out of screenshots and recordings",
-        components::switch(
+        switch(
             "capture-toggle",
             "Exclude from capture",
             state.exclude_from_capture,
@@ -581,7 +576,7 @@ pub(super) fn open_on_row(state: &SettingsWindowState) -> El {
         "open-on",
         "Open on",
         "Hover opens the notch; click opens it",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "settings-open-hover",
@@ -649,7 +644,7 @@ pub(super) fn media_progress_style_row(state: &SettingsWindowState) -> El {
         "media-progress",
         "Progress style",
         "How the media bar shows its position",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "media-progress-line",
@@ -687,7 +682,7 @@ pub(super) fn reduce_motion_row(state: &SettingsWindowState) -> El {
         "reduce-motion",
         "Reduce motion",
         "Remove the opening spring",
-        components::switch(
+        switch(
             "reduce-motion-toggle",
             "Reduce motion",
             state.reduce_motion,
@@ -707,7 +702,7 @@ pub(super) fn status_row(key: &str, title: &str, description: &str, value: &str)
         description,
         text(value)
             .key(format!("settings-value-{key}"))
-            .font(tokens::SETTINGS_STATUS_TEXT)
+            .font(st::STATUS_TEXT)
             .color(tokens::TEXT_SECONDARY),
     )
 }
@@ -718,7 +713,7 @@ pub(super) fn remember_last_tool_row(state: &SettingsWindowState) -> El {
         "remember-tool",
         "Remember last tool",
         "Open the panel on the tool you used last",
-        components::switch(
+        switch(
             "remember-tool-toggle",
             "Remember last tool",
             state.remember_last_tool,
@@ -736,7 +731,7 @@ pub(super) fn clock_seconds_row(state: &SettingsWindowState) -> El {
         "clock-seconds",
         "Clock seconds",
         "Show seconds; the notch repaints once a second",
-        components::switch(
+        switch(
             "clock-seconds-toggle",
             "Clock seconds",
             state.clock_seconds,
@@ -754,7 +749,7 @@ pub(super) fn preview_enabled_row(state: &SettingsWindowState) -> El {
         "preview-enabled",
         "Hover window previews",
         "Hover a running app to show its open window cards",
-        components::switch(
+        switch(
             "preview-enabled-toggle",
             "Hover window previews",
             state.preview_enabled,
@@ -777,7 +772,6 @@ pub(super) fn preview_size_row(state: &SettingsWindowState) -> El {
             "Preview size, decrease",
             "Preview size, increase",
             format!("{}%", state.preview_size_percent),
-            None,
             |s, delta| {
                 s.step_preview_size(delta);
             },
@@ -791,7 +785,7 @@ pub(super) fn preview_middle_click_row(state: &SettingsWindowState) -> El {
         "preview-middle-click",
         "Close on middle click",
         "Middle-click a preview card to close its window",
-        components::switch(
+        switch(
             "preview-middle-click-toggle",
             "Close on middle click",
             state.preview_middle_click_close,
@@ -815,7 +809,7 @@ pub(super) fn taskbar_mode_row(state: &SettingsWindowState) -> El {
         "taskbar-mode",
         "Replace Windows taskbar",
         description,
-        components::switch(
+        switch(
             "taskbar-mode-toggle",
             "Replace Windows taskbar",
             state.taskbar_on(),
@@ -843,7 +837,7 @@ pub(super) fn taskbar_all_displays_row(state: &SettingsWindowState) -> El {
     } else {
         "Draw one bar on every connected display"
     };
-    let mut control = components::switch(
+    let mut control = switch(
         "taskbar-all-displays-toggle",
         "All displays",
         state.taskbar_all_displays,
@@ -868,7 +862,7 @@ pub(super) fn taskbar_layout_row(state: &SettingsWindowState) -> El {
     } else {
         "Turn on the taskbar first"
     };
-    let mut control = components::segmented(
+    let mut control = segmented(
         &[
             components::Segment {
                 key: "taskbar-layout-centered",
@@ -903,7 +897,7 @@ pub(super) fn taskbar_theme_row(state: &SettingsWindowState) -> El {
         "taskbar-theme",
         "Theme",
         "Which shell the replacing bar draws",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "taskbar-theme-follow",
@@ -961,7 +955,7 @@ pub(super) fn taskbar_dock_size_row(state: &SettingsWindowState) -> El {
     } else {
         "Turn on Three floating islands to resize the Material dock plates"
     };
-    let mut control = components::segmented(
+    let mut control = segmented(
         &[
             components::Segment {
                 key: "taskbar-dock-small",
@@ -1010,7 +1004,7 @@ pub(super) fn taskbar_islands_row(state: &SettingsWindowState) -> El {
         Theme::Haze => "Haze always draws the three floating islands",
         Theme::Nthing => "Nothing keeps its split app and tray capsules",
     };
-    let mut control = components::switch(
+    let mut control = switch(
         "taskbar-islands-toggle",
         "Three floating islands",
         state.taskbar_islands,
@@ -1042,7 +1036,7 @@ pub(super) fn taskbar_tray_row(state: &SettingsWindowState) -> El {
     } else {
         "Turn on Three floating islands to show the tray with the Material bar"
     };
-    let mut control = components::switch(
+    let mut control = switch(
         "taskbar-tray-toggle",
         "Windows tray",
         state.taskbar_tray,
@@ -1068,7 +1062,7 @@ pub(super) fn taskbar_auto_hide_row(state: &SettingsWindowState) -> El {
         "taskbar-autohide",
         "Auto-hide dock",
         description,
-        components::switch(
+        switch(
             "taskbar-autohide-toggle",
             "Auto-hide dock",
             state.taskbar_auto_hide,
@@ -1086,7 +1080,7 @@ pub(super) fn taskbar_search_affordance_row(state: &SettingsWindowState) -> El {
         "taskbar-search",
         "Search control",
         "Show a search field, a search icon, or hide search on the bar",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "settings-search-field",
@@ -1124,7 +1118,7 @@ pub(super) fn taskbar_acrylic_row(state: &SettingsWindowState) -> El {
         "taskbar-acrylic",
         "Beta acrylic",
         "Uses Windows acrylic when supported; otherwise the glass tint",
-        components::switch(
+        switch(
             "taskbar-acrylic-toggle",
             "Beta acrylic",
             state.taskbar_acrylic,
@@ -1160,7 +1154,7 @@ pub(super) fn search_hypersearch_row(state: &SettingsWindowState) -> El {
         "hypersearch",
         "HyperSearch",
         "Open a global search overlay over apps, files and the web",
-        components::switch(
+        switch(
             "search-hypersearch-toggle",
             "HyperSearch",
             state.search_settings.hypersearch_enabled,
@@ -1196,7 +1190,7 @@ pub(super) fn search_shortcut_row(state: &SettingsWindowState) -> El {
     };
     let failed =
         settings.hypersearch_enabled && settings.global_shortcut_enabled && status.is_failure();
-    let mut control = row().gap(tokens::CHIP_LABEL_GAP).items_center().child(
+    let mut control = row().gap(st::SWATCH_GAP).items_center().child(
         text(status.label().to_owned())
             .key("search-shortcut-status")
             .font(tokens::CAPTION_TEXT)
@@ -1210,7 +1204,7 @@ pub(super) fn search_shortcut_row(state: &SettingsWindowState) -> El {
     if failed {
         control = control.child(retry_hotkey_button());
     }
-    control = control.child(components::switch(
+    control = control.child(switch(
         "search-shortcut-toggle",
         "Global shortcut",
         settings.global_shortcut_enabled,
@@ -1224,24 +1218,16 @@ pub(super) fn search_shortcut_row(state: &SettingsWindowState) -> El {
 
 /// A secondary Retry button shown when the shortcut registration failed.
 fn retry_hotkey_button() -> El {
-    el().key("search-shortcut-retry")
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(tokens::SURFACE_BASE)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .hover(tokens::RAIL_HOVER)
-        .role("button")
-        .label_static("Retry shortcut")
-        .focusable(true)
-        .on_press(|s: &mut SettingsWindowState| {
-            s.retry_search_hotkey();
-        })
-        .child(
-            text("Retry")
-                .font(tokens::PILL_TEXT)
-                .color(tokens::TEXT_PRIMARY),
-        )
+    pill_button(
+        "search-shortcut-retry",
+        "Retry",
+        "Retry shortcut",
+        true,
+        PillTone::Neutral,
+    )
+    .on_press(|s: &mut SettingsWindowState| {
+        s.retry_search_hotkey();
+    })
 }
 
 /// The Files section limit stepper: 1 to 14 results.
@@ -1278,7 +1264,7 @@ pub(super) fn search_bookmarks_row(state: &SettingsWindowState) -> El {
         "bookmarks",
         "Search browser bookmarks",
         "Include Chrome and Edge bookmarks in Global results",
-        components::switch(
+        switch(
             "search-bookmarks-toggle",
             "Search browser bookmarks",
             state.search_settings.search_bookmarks,
@@ -1296,7 +1282,7 @@ pub(super) fn search_recent_row(state: &SettingsWindowState) -> El {
         "recent",
         "Show recent items when empty",
         "Show recent apps and files before you type",
-        components::switch(
+        switch(
             "search-recent-toggle",
             "Show recent items when empty",
             state.search_settings.show_recent_when_empty,
@@ -1323,7 +1309,7 @@ pub(super) fn search_engine_row(state: &SettingsWindowState) -> El {
         "search-engine",
         "Search engine",
         description,
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "search-engine-windows",
@@ -1355,7 +1341,7 @@ pub(super) fn search_uninstall_mode_row(state: &SettingsWindowState) -> El {
         "uninstall-mode",
         "Uninstall mode",
         "Direct opens the app's uninstaller or MSI removal; Windows Settings opens Apps settings",
-        components::segmented(
+        segmented(
             &[
                 components::Segment {
                     key: "search-uninstall-direct",
@@ -1412,7 +1398,7 @@ pub(super) fn search_capture_row(state: &SettingsWindowState) -> El {
         "search-capture",
         "Capture Windows key and Win+S",
         &description,
-        components::switch(
+        switch(
             "search-capture-toggle",
             "Capture Windows key and Win+S",
             state.capture_windows_key,
@@ -1443,41 +1429,19 @@ pub(super) fn clipboard_clear_row(state: &SettingsWindowState) -> El {
 /// A secondary Clear button, muted and unfocusable when there is nothing to
 /// clear.
 fn clear_history_button(enabled: bool) -> El {
-    let mut button = el()
-        .key("settings-clear-history")
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(if enabled {
-            tokens::SURFACE_BASE
-        } else {
-            tokens::TRANSPARENT
-        })
-        .border(
-            tokens::CARD_BORDER_WIDTH,
-            if enabled {
-                tokens::CARD_BORDER
-            } else {
-                tokens::HAIRLINE
-            },
-        )
-        .role("button")
-        .label_static("Clear")
-        .focusable(enabled);
+    let mut button = pill_button(
+        "settings-clear-history",
+        "Clear",
+        "Clear",
+        enabled,
+        PillTone::Neutral,
+    );
     if enabled {
-        button = button
-            .hover(tokens::RAIL_HOVER)
-            .on_press(|s: &mut SettingsWindowState| {
-                s.clear_clipboard();
-            });
-    } else {
-        button = button.disabled(true);
+        button = button.on_press(|s: &mut SettingsWindowState| {
+            s.clear_clipboard();
+        });
     }
-    button.child(text("Clear").font(tokens::PILL_TEXT).color(if enabled {
-        tokens::TEXT_PRIMARY
-    } else {
-        tokens::TEXT_FAINT
-    }))
+    button
 }
 
 /// The advanced-page diagnostics row. The copy worker decides availability; a
@@ -1499,45 +1463,19 @@ pub(super) fn copy_diagnostics_row(state: &SettingsWindowState) -> El {
 
 /// The secondary Copy diagnostics button.
 fn copy_diagnostics_button(enabled: bool) -> El {
-    let mut button = el()
-        .key("settings-copy-diagnostics")
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(if enabled {
-            tokens::SURFACE_BASE
-        } else {
-            tokens::TRANSPARENT
-        })
-        .border(
-            tokens::CARD_BORDER_WIDTH,
-            if enabled {
-                tokens::CARD_BORDER
-            } else {
-                tokens::HAIRLINE
-            },
-        )
-        .role("button")
-        .label_static("Copy diagnostics")
-        .focusable(enabled);
+    let mut button = pill_button(
+        "settings-copy-diagnostics",
+        "Copy diagnostics",
+        "Copy diagnostics",
+        enabled,
+        PillTone::Neutral,
+    );
     if enabled {
-        button = button
-            .hover(tokens::RAIL_HOVER)
-            .on_press(|s: &mut SettingsWindowState| {
-                s.copy_diagnostics();
-            });
-    } else {
-        button = button.disabled(true);
+        button = button.on_press(|s: &mut SettingsWindowState| {
+            s.copy_diagnostics();
+        });
     }
-    button.child(
-        text("Copy diagnostics")
-            .font(tokens::PILL_TEXT)
-            .color(if enabled {
-                tokens::TEXT_PRIMARY
-            } else {
-                tokens::TEXT_FAINT
-            }),
-    )
+    button
 }
 
 /// The advanced-page reset row. Its description is the state machine's visible
@@ -1558,28 +1496,21 @@ pub(super) fn reset_settings_row(state: &SettingsWindowState) -> El {
 
 /// A destructive secondary button; it turns red while armed.
 fn reset_button(label: &'static str, armed: bool) -> El {
-    el().key("settings-reset-settings")
-        .min_h(tokens::CONTROL_HEIGHT)
-        .px(tokens::BUTTON_PILL_PADDING)
-        .radius(tokens::BUTTON_PILL_RADIUS)
-        .fill(if armed {
-            tokens::SURFACE_HOVER
-        } else {
-            tokens::SURFACE_BASE
-        })
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
-        .hover(tokens::RAIL_HOVER)
-        .role("button")
-        .label_static(label)
-        .focusable(true)
-        .on_press_tx(|s: &mut SettingsWindowState, tx| {
-            s.press_reset(tx);
-        })
-        .child(
-            text(label)
-                .font(tokens::PILL_TEXT)
-                .color(tokens::ACCENT_RED),
-        )
+    let button = pill_button(
+        "settings-reset-settings",
+        label,
+        label,
+        true,
+        PillTone::Danger,
+    )
+    .on_press_tx(|s: &mut SettingsWindowState, tx| {
+        s.press_reset(tx);
+    });
+    if armed {
+        button.fill(tokens::SURFACE_HOVER)
+    } else {
+        button
+    }
 }
 
 /// The handler one stepper button calls with its direction.
@@ -1598,7 +1529,6 @@ fn stepper(
         decrease_label,
         increase_label,
         format!("{value} ms"),
-        Some(tokens::SETTINGS_STEPPER_VALUE_WIDTH),
         on_step,
     )
 }
@@ -1616,41 +1546,31 @@ fn count_stepper(
         decrease_label,
         increase_label,
         value.to_string(),
-        None,
         on_step,
     )
 }
 
-/// A `- value +` stepper with a caller-formatted mono readout.
-///
-/// `value_width` fixes the readout column so the delay values share one width;
-/// `None` sizes the readout to its text, keeping a short count beside the
-/// buttons.
+/// A `- value +` stepper with a mono readout in a compact value pill.
 fn stepper_value(
     key: &'static str,
     decrease_label: &'static str,
     increase_label: &'static str,
     value: String,
-    value_width: Option<f32>,
     on_step: impl Fn(&mut SettingsWindowState, i32) + 'static,
 ) -> El {
     let on_step: Rc<StepFn> = Rc::new(on_step);
     let on_decrease = Rc::clone(&on_step);
     let on_increase = Rc::clone(&on_step);
-    let mut value_box = el();
-    if let Some(width) = value_width {
-        value_box = value_box.w(width).justify_end();
-    }
     row()
         .key(format!("settings-{key}-stepper"))
-        .gap(tokens::SETTINGS_STEPPER_GAP)
+        .gap(st::STEPPER_GAP)
         .items_center()
         .child(
             el().key(format!("settings-{key}-decrease"))
-                .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
-                .radius(tokens::CONTROL_RADIUS)
-                .fill(tokens::SURFACE_BASE)
-                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+                .size(st::STEPPER_BUTTON_SIZE, st::STEPPER_BUTTON_SIZE)
+                .radius(st::STEPPER_BUTTON_RADIUS)
+                .fill(st::BUTTON_FILL)
+                .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
                 .hover(tokens::RAIL_HOVER)
                 .role("button")
                 .label_static(decrease_label)
@@ -1659,24 +1579,22 @@ fn stepper_value(
                 .center()
                 .child(
                     text("-")
-                        .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                        .font(st::ROW_TITLE_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 ),
         )
-        .child(
-            value_box.child(
-                text(value)
-                    .key(format!("settings-{key}-value"))
-                    .font(tokens::SETTINGS_MONO_VALUE_TEXT)
-                    .color(tokens::TEXT_SECONDARY),
-            ),
-        )
+        .child(value_pill(
+            format!("settings-{key}-value-pill"),
+            Some(format!("settings-{key}-value")),
+            &value,
+            tokens::TEXT_PRIMARY,
+        ))
         .child(
             el().key(format!("settings-{key}-increase"))
-                .size(tokens::CONTROL_HEIGHT, tokens::CONTROL_HEIGHT)
-                .radius(tokens::CONTROL_RADIUS)
-                .fill(tokens::SURFACE_BASE)
-                .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+                .size(st::STEPPER_BUTTON_SIZE, st::STEPPER_BUTTON_SIZE)
+                .radius(st::STEPPER_BUTTON_RADIUS)
+                .fill(st::BUTTON_FILL)
+                .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
                 .hover(tokens::RAIL_HOVER)
                 .role("button")
                 .label_static(increase_label)
@@ -1685,7 +1603,7 @@ fn stepper_value(
                 .center()
                 .child(
                     text("+")
-                        .font(tokens::SETTINGS_ROW_TITLE_TEXT)
+                        .font(st::ROW_TITLE_TEXT)
                         .color(tokens::TEXT_PRIMARY),
                 ),
         )

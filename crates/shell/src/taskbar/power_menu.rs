@@ -212,26 +212,28 @@ pub(super) fn power_menu(
     panel: &PanelTokens,
     host: &PanelHost,
 ) -> Option<El> {
+    let quick_control =
+        state.flyout.kind() == Some(FlyoutKind::QuickSettings) && panel.quick.card.is_some();
     if !matches!(state.power_menu, PowerMenuState::Open { .. })
-        || state.flyout.kind() != Some(FlyoutKind::Start)
+        || (state.flyout.kind() != Some(FlyoutKind::Start) && !quick_control)
     {
         return None;
     }
     let menu = panel.power_menu;
     let available = state.tray.power_available();
     let height = menu_height(panel, available);
-    let panel_rect = start_panel_rect(state, panel, host);
-    let target = footer_power_target(panel_rect, panel);
     let safe = panel_display(host.display);
-    let placed = FlyoutState::anchor_for(
-        safe,
-        Size {
-            width: menu.width,
-            height,
-        },
-        target,
-        tokens::BAR_PANEL_ANCHOR_GAP,
-    );
+    let size = Size {
+        width: menu.width,
+        height,
+    };
+    let placed = if quick_control {
+        FlyoutState::anchor_for_trailing(safe, size, host.anchor, tokens::BAR_PANEL_ANCHOR_GAP)
+    } else {
+        let panel_rect = start_panel_rect(state, panel, host);
+        let target = footer_power_target(panel_rect, panel);
+        FlyoutState::anchor_for(safe, size, target, tokens::BAR_PANEL_ANCHOR_GAP)
+    };
     let mut rows = col().w_full().gap(menu.item_gap);
     for action in POWER_ACTIONS {
         rows = rows.child(action_row(state, bar, panel, action, available));

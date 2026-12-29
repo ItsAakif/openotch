@@ -18,6 +18,7 @@ use super::BarState;
 use super::panels::PanelRoom;
 
 mod bluetooth;
+mod compact;
 mod features;
 #[cfg(test)]
 mod features_tests;
@@ -60,8 +61,12 @@ pub(super) fn control_centre(state: &BarState, bar: &BarTokens, panel_width: f32
 }
 
 /// The shared parity Quick Settings body: tile grid plus either the root
-/// content or the expanded inline detail card.
+/// content or the expanded inline detail card. A theme with a compact control
+/// card token set paints the floating Material card instead.
 pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
+    if let Some(card) = panel.quick.card.as_ref() {
+        return compact::body(state, bar, panel, card);
+    }
     let quick = &panel.quick;
     let mut body = col()
         .w_full()
@@ -101,6 +106,9 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel
 /// scrolls when the root or card is taller than the room, never below the
 /// Start minimum.
 pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
+    if let Some(card) = panel.quick.card.as_ref() {
+        return compact::panel_height(state, panel, card, room);
+    }
     let natural = match state.quick_page {
         QuickPage::Root => root_height(panel),
         QuickPage::Wifi => detail_height(panel, wifi::card_height(state, panel)),

@@ -786,12 +786,19 @@ fn search_icon_target(bar: &BarTokens, island: &IslandTokens) -> El {
 /// move while Spotlight lands on the real field.
 fn panel_host(state: &BarState, frame: &IslandFrame, display: Rect) -> Option<PanelHost> {
     let kind = state.flyout.kind()?;
-    let anchor = match kind {
+    let mut anchor = match kind {
         FlyoutKind::QuickSettings | FlyoutKind::Notifications | FlyoutKind::Calendar => frame.right,
         FlyoutKind::Overflow => frame.middle,
         FlyoutKind::TrayOverflow => state.flyout.anchor().unwrap_or(frame.right),
         FlyoutKind::Start | FlyoutKind::Spotlight | FlyoutKind::Clipboard => frame.left,
     };
+    if kind == FlyoutKind::QuickSettings
+        && let Some(card) = state.tokens().panel().quick.card
+    {
+        // The compact control card floats its authored margin above the tray
+        // island instead of the shared panel anchor gap.
+        anchor.y -= (card.float_margin - tokens::BAR_PANEL_ANCHOR_GAP).max(0.0);
+    }
     let inset_x = if kind == FlyoutKind::Spotlight {
         search_field_left(anchor, &dock_scale::island_tokens_for(state)) - anchor.x
     } else {

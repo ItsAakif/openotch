@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use openotch_platform::hotkey::HotkeyRegistration;
 use openotch_platform::search::{MAX_FILE_LIMIT, MIN_FILE_LIMIT, SearchSettings};
 use openotch_ui::rune::{ElementInfo, Env, Runtime};
+use openotch_ui::settings_tokens as st;
 
 use super::pages::Page;
 use super::state::SettingsWindowState;
 use super::{SCENES, SearchIndex, SearchSettingsApplier, search, view};
 use crate::config::Settings;
-use openotch_ui::tokens;
 
 struct FakeApplier {
     applied: Mutex<Vec<SearchSettings>>,
@@ -100,7 +100,7 @@ fn render(state: SettingsWindowState) -> Runtime<SettingsWindowState> {
     let mut rt = Runtime::new(
         state,
         view,
-        (tokens::SETTINGS_WIDTH, tokens::SETTINGS_HEIGHT),
+        (st::WINDOW_WIDTH, st::WINDOW_HEIGHT),
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
@@ -163,22 +163,22 @@ fn search_page_has_every_row_and_only_real_controls() {
     }
     assert_eq!(
         element(&rt, "search-engine-windows").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Windows Search is selected by default"
     );
     assert_ne!(
         element(&rt, "search-engine-hypersearch").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "HyperSearch is opt-in"
     );
     assert_eq!(
         element(&rt, "search-uninstall-direct").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Direct is the default uninstall mode"
     );
     assert_ne!(
         element(&rt, "search-uninstall-windows-settings").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "Windows Settings is the alternative"
     );
     assert!(has_text_containing(
@@ -360,11 +360,11 @@ fn search_controls_write_through_the_writer_and_applier_once() {
     rt.frame(0.6);
     assert_eq!(
         element(&rt, "search-uninstall-windows-settings").fill,
-        tokens::PILL_BONE
+        st::SEGMENTED_SELECTED_FILL
     );
     assert_ne!(
         element(&rt, "search-uninstall-direct").fill,
-        tokens::PILL_BONE
+        st::SEGMENTED_SELECTED_FILL
     );
     press(&mut rt, "search-uninstall-direct");
     assert_eq!(
@@ -383,7 +383,7 @@ fn search_controls_write_through_the_writer_and_applier_once() {
     rt.frame(1.1);
     assert_eq!(
         element(&rt, "search-uninstall-direct").fill,
-        tokens::PILL_BONE
+        st::SEGMENTED_SELECTED_FILL
     );
     assert!(
         rx.try_recv().is_err(),
@@ -590,12 +590,12 @@ fn search_index_and_scenes_cover_the_new_page() {
     let alt_rt = render(alt);
     assert_eq!(
         element(&alt_rt, "search-uninstall-windows-settings").fill,
-        tokens::PILL_BONE,
+        st::SEGMENTED_SELECTED_FILL,
         "the scene shows Windows Settings selected"
     );
     assert_ne!(
         element(&alt_rt, "search-uninstall-direct").fill,
-        tokens::PILL_BONE
+        st::SEGMENTED_SELECTED_FILL
     );
     for (name, scene) in SCENES {
         let mut state = SettingsWindowState::default();

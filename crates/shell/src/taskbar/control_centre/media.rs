@@ -298,7 +298,7 @@ fn seek_key(state: &mut BarState, event: &KeyEvent, fraction: f32) -> bool {
 }
 
 /// Forward one transport command and report an honest failure notice.
-fn send_media(state: &mut BarState, command: MediaCommand) {
+pub(super) fn send_media(state: &mut BarState, command: MediaCommand) {
     if state.tray.send_media(command) {
         return;
     }

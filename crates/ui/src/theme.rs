@@ -914,6 +914,207 @@ pub enum SliderStyle {
     Drag,
 }
 
+/// The compact Material control-card tokens (round 16 smooth quick settings).
+///
+/// The card is one floating glass surface: 2x2 connectivity pills, two slider
+/// pills, a 2x4 tonal tile grid, a conditional media pill and a footer with
+/// battery and ghost actions. Every value comes from the `M3E_CONTROL_*`
+/// token set; the live accent fills active tiles, sliders and controls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlCardTokens {
+    /// Card width in points.
+    pub width: f32,
+    /// Authored maximum card height in points.
+    pub max_height: f32,
+    /// Card corner radius in points.
+    pub radius: f32,
+    /// Gap between the card and the tray island it floats above.
+    pub float_margin: f32,
+    /// Inner content padding.
+    pub padding: f32,
+    /// Gap between blocks and inside each block.
+    pub gap: f32,
+    /// Glass card fill.
+    pub surface: Color,
+    /// Hairline rim ink.
+    pub rim: Color,
+    /// Hairline rim width.
+    pub rim_width: f32,
+    /// Soft card shadow.
+    pub shadow: Shadow,
+    /// Tonal container for rest pills and tiles.
+    pub container: Color,
+    /// Raised tonal container for active connectivity pills.
+    pub container_high: Color,
+    /// Circular icon-chip tonal fill.
+    pub chip: Color,
+    /// Hover layer on a card control.
+    pub hover: Color,
+    /// Hover fill on an accent-active control.
+    pub active_hover: Color,
+    /// Primary card ink.
+    pub text: Color,
+    /// Muted card ink for subtitles and footer text.
+    pub text_muted: Color,
+    /// Disabled card ink and glyphs.
+    pub text_disabled: Color,
+    /// Unfilled slider track.
+    pub track: Color,
+    /// Live Material primary accent.
+    pub accent: Color,
+    /// Ink drawn on the accent.
+    pub on_accent: Color,
+    /// Active-tile glyph-chip fill over the accent.
+    pub active_chip: Color,
+    /// Connectivity pill height.
+    pub pill_h: f32,
+    /// Connectivity pill corner radius.
+    pub pill_radius: f32,
+    /// Connectivity pill grid and inner gap.
+    pub pill_gap: f32,
+    /// Horizontal padding inside a connectivity pill.
+    pub pill_pad: f32,
+    /// Connectivity pill icon-chip diameter.
+    pub chip_size: f32,
+    /// Glyph size inside the pill icon chip.
+    pub chip_glyph: f32,
+    /// Trailing detail chevron size.
+    pub chevron: f32,
+    /// Pill title type.
+    pub title_text: TextStyle,
+    /// Pill subtitle type.
+    pub subtitle_text: TextStyle,
+    /// Slider pill height.
+    pub slider_h: f32,
+    /// Slider pill corner radius.
+    pub slider_radius: f32,
+    /// Horizontal padding inside a slider pill.
+    pub slider_pad: f32,
+    /// Gap between the embedded glyph and the track.
+    pub slider_gap: f32,
+    /// Embedded slider glyph size.
+    pub slider_glyph: f32,
+    /// Slider track height.
+    pub slider_track_h: f32,
+    /// Slider thumb diameter.
+    pub slider_handle: f32,
+    /// Square tile height.
+    pub tile_h: f32,
+    /// Square tile corner radius.
+    pub tile_radius: f32,
+    /// Gap between tonal tiles.
+    pub tile_gap: f32,
+    /// Tile grid columns.
+    pub tile_columns: usize,
+    /// Tile grid rows.
+    pub tile_rows: usize,
+    /// Centered tile glyph-chip diameter.
+    pub tile_chip: f32,
+    /// Glyph size inside a tile chip.
+    pub tile_glyph: f32,
+    /// Tile label type.
+    pub tile_label_text: TextStyle,
+    /// Media pill height.
+    pub media_h: f32,
+    /// Media cover chip size.
+    pub media_art: f32,
+    /// Media cover chip corner radius.
+    pub media_art_radius: f32,
+    /// Media transport button size.
+    pub media_action: f32,
+    /// Media transport glyph size.
+    pub media_glyph: f32,
+    /// Footer row height.
+    pub footer_h: f32,
+    /// Footer ghost button size.
+    pub footer_target: f32,
+    /// Footer ghost glyph size.
+    pub footer_glyph: f32,
+    /// Footer battery glyph box.
+    pub battery_glyph: f32,
+    /// Gap between footer ghost buttons.
+    pub footer_gap: f32,
+    /// Footer battery text type.
+    pub footer_text: TextStyle,
+}
+
+impl ControlCardTokens {
+    /// The compact Material control card at the default accent.
+    #[must_use]
+    pub fn material() -> Self {
+        Self::material_with_accent(tokens::MATERIAL_SECONDARY)
+    }
+
+    /// The compact Material control card carrying the live accent.
+    #[must_use]
+    pub fn material_with_accent(accent: Color) -> Self {
+        let on_accent = tokens::MATERIAL_ON_PRIMARY;
+        Self {
+            width: tokens::M3E_CONTROL_WIDTH,
+            max_height: tokens::M3E_CONTROL_MAX_HEIGHT,
+            radius: tokens::M3E_CONTROL_RADIUS,
+            float_margin: tokens::M3E_CONTROL_FLOAT_MARGIN,
+            padding: tokens::M3E_CONTROL_PADDING,
+            gap: tokens::M3E_CONTROL_GAP,
+            surface: tokens::M3E_CONTROL_GLASS,
+            rim: tokens::M3E_CONTROL_RIM,
+            rim_width: tokens::M3E_CONTROL_RIM_WIDTH,
+            shadow: tokens::M3E_CONTROL_SHADOW,
+            container: tokens::M3E_CONTROL_CONTAINER,
+            container_high: tokens::M3E_CONTROL_CONTAINER_HIGH,
+            chip: tokens::M3E_CONTROL_CHIP,
+            hover: tokens::state_layer(
+                tokens::M3E_CONTROL_CONTAINER_HIGH,
+                tokens::M3E_CONTROL_ON_SURFACE,
+                tokens::MATERIAL_STATE_HOVER,
+            ),
+            active_hover: tokens::state_layer(accent, on_accent, tokens::MATERIAL_STATE_HOVER),
+            text: tokens::M3E_CONTROL_ON_SURFACE,
+            text_muted: tokens::M3E_CONTROL_ON_SURFACE_MUTED,
+            text_disabled: tokens::M3E_CONTROL_ON_SURFACE_DISABLED,
+            track: tokens::M3E_CONTROL_TRACK,
+            accent,
+            on_accent,
+            active_chip: tokens::state_layer(accent, tokens::M3E_CONTROL_ON_SURFACE, 0.18),
+            pill_h: tokens::M3E_CONTROL_PILL_H,
+            pill_radius: tokens::M3E_CONTROL_PILL_RADIUS,
+            pill_gap: tokens::M3E_CONTROL_PILL_GAP,
+            pill_pad: tokens::M3E_CONTROL_PILL_PAD,
+            chip_size: tokens::M3E_CONTROL_ICON_CHIP,
+            chip_glyph: tokens::M3E_CONTROL_CHIP_GLYPH,
+            chevron: tokens::M3E_CONTROL_CHEVRON,
+            title_text: tokens::M3E_CONTROL_TITLE_TEXT,
+            subtitle_text: tokens::M3E_CONTROL_SUBTITLE_TEXT,
+            slider_h: tokens::M3E_CONTROL_SLIDER_H,
+            slider_radius: tokens::M3E_CONTROL_SLIDER_RADIUS,
+            slider_pad: tokens::M3E_CONTROL_SLIDER_PAD,
+            slider_gap: tokens::M3E_CONTROL_SLIDER_GAP,
+            slider_glyph: tokens::M3E_CONTROL_SLIDER_GLYPH,
+            slider_track_h: tokens::M3E_CONTROL_SLIDER_TRACK_H,
+            slider_handle: tokens::M3E_CONTROL_SLIDER_HANDLE,
+            tile_h: tokens::M3E_CONTROL_TILE_SIZE,
+            tile_radius: tokens::M3E_CONTROL_TILE_RADIUS,
+            tile_gap: tokens::M3E_CONTROL_TILE_GAP,
+            tile_columns: tokens::M3E_CONTROL_TILE_COLUMNS,
+            tile_rows: tokens::M3E_CONTROL_TILE_ROWS,
+            tile_chip: tokens::M3E_CONTROL_TILE_CHIP,
+            tile_glyph: tokens::M3E_CONTROL_TILE_GLYPH,
+            tile_label_text: tokens::M3E_CONTROL_TILE_LABEL_TEXT,
+            media_h: tokens::M3E_CONTROL_MEDIA_H,
+            media_art: tokens::M3E_CONTROL_MEDIA_ART,
+            media_art_radius: tokens::M3E_CONTROL_MEDIA_ART_R,
+            media_action: tokens::M3E_CONTROL_MEDIA_ACTION,
+            media_glyph: tokens::M3E_CONTROL_MEDIA_GLYPH,
+            footer_h: tokens::M3E_CONTROL_FOOTER_H,
+            footer_target: tokens::M3E_CONTROL_FOOTER_TARGET,
+            footer_glyph: tokens::M3E_CONTROL_FOOTER_GLYPH,
+            battery_glyph: tokens::M3E_CONTROL_BATTERY_GLYPH,
+            footer_gap: tokens::M3E_CONTROL_FOOTER_GAP,
+            footer_text: tokens::M3E_CONTROL_FOOTER_TEXT,
+        }
+    }
+}
+
 /// The quick-settings tile, detail and status geometry.
 ///
 /// Every theme shares the parity framework: a 2x3 grid of 64 DIP feature
@@ -1077,6 +1278,8 @@ pub struct QuickTokens {
     pub status_strip_known_ink: Color,
     /// Unavailable value and glyph ink.
     pub status_strip_unavailable_ink: Color,
+    /// Compact floating Material control card; `None` keeps the parity body.
+    pub card: Option<ControlCardTokens>,
 }
 
 /// The device-page (Wi-Fi, Bluetooth) header, rows, card, toggle and button geometry.
@@ -2494,6 +2697,7 @@ impl PanelTokens {
                 status_strip_active_ink: accent,
                 status_strip_known_ink: tokens::TEXT_SECONDARY,
                 status_strip_unavailable_ink: tokens::BAR_QS_DISABLED_INK,
+                card: None,
             },
             jump: MenuTokens::jump_ios(),
             bar_menu: MenuTokens::bar_ios(),
@@ -2857,6 +3061,7 @@ impl PanelTokens {
                     tokens::MATERIAL_TEXT,
                     tokens::MATERIAL_STATE_DISABLED,
                 ),
+                card: Some(ControlCardTokens::material_with_accent(accent)),
             },
             jump: MenuTokens::jump_material(),
             bar_menu: MenuTokens::bar_material(),
@@ -3169,6 +3374,7 @@ impl PanelTokens {
                 status_strip_active_ink: tokens::NOTHING_TEXT,
                 status_strip_known_ink: tokens::NOTHING_TEXT,
                 status_strip_unavailable_ink: tokens::NOTHING_TEXT_FAINT,
+                card: None,
             },
             jump: MenuTokens::jump_nothing(),
             bar_menu: MenuTokens::bar_nothing(),
@@ -3474,6 +3680,7 @@ impl PanelTokens {
                 status_strip_active_ink: accent,
                 status_strip_known_ink: tokens::TEXT_SECONDARY,
                 status_strip_unavailable_ink: tokens::TEXT_SECONDARY,
+                card: None,
             },
             jump: MenuTokens::jump_haze(),
             bar_menu: MenuTokens::bar_haze(),

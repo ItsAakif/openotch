@@ -34,134 +34,157 @@ pub(super) fn panel_shell(
         FlyoutKind::TrayOverflow => tokens::TRAY_OVERFLOW_PADDING,
         _ => panel.padding,
     };
-    let shell = match panel.rim_style {
-        RimStyle::None => col()
+    let compact_card = if kind == FlyoutKind::QuickSettings {
+        panel.quick.card
+    } else {
+        None
+    };
+    let shell = if let Some(card) = compact_card {
+        col()
             .absolute(rect.x, rect.y)
             .w(rect.width)
             .h(rect.height)
-            .radius(panel.radius)
-            .fill(panel.surface)
-            .clip_rounded(panel.radius)
-            .padding(padding)
-            .gap(panel.gap)
+            .radius(card.radius)
+            .fill(card.surface)
+            .border(card.rim_width, card.rim)
+            .clip_rounded(card.radius)
+            .padding(card.padding)
+            .gap(0.0)
             .key(key)
             .hit()
             .role("dialog")
-            .child(body),
-        RimStyle::FilledPlate => {
-            // The rim is a filled plate one point larger than the panel: a
-            // stroked ring thickens where a continuous corner turns and a wide
-            // border is split into bands, so both leave a bright 1 px crescent
-            // at one corner. A filled outer plate has a single anti-aliased
-            // silhouette and stays uniform.
-            let inner = (panel.radius - panel.rim).max(0.0);
-            let mut shell = col()
-                .absolute(rect.x, rect.y)
-                .w(rect.width)
-                .h(rect.height)
-                .radius(panel.radius)
-                .fill(panel.rim_top)
-                .padding(panel.rim)
-                .key(key)
-                .hit()
-                .role("dialog")
-                .child(
-                    col()
-                        .w_full()
-                        .h_full()
-                        .radius(inner)
-                        .fill(panel.surface)
-                        .clip_rounded(inner)
-                        .padding(padding)
-                        .gap(panel.gap)
-                        .child(body),
-                );
-            if panel.crown {
-                // The same 1 px crown light the islands wear, so the top edge
-                // is the brightest part of the rim and every corner stays
-                // below it. It spans only the straight top run, so it never
-                // draws outside the corner arc.
-                shell = shell.child(
-                    el().absolute(inner, 0.0)
-                        .w((rect.width - panel.rim * 2.0 - inner * 2.0).max(0.0))
-                        .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
-                        .gradient(
-                            tokens::BAR_ISLAND_HIGHLIGHT_TOP,
-                            tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
-                        ),
-                );
-            }
-            if panel.shadow {
-                shell = shell.box_shadow(panel.drop_shadow);
-            }
-            shell
-        }
-        RimStyle::BorderGradient => {
-            // The outer element paints the rim and keeps its drop shadow
-            // unclipped; clipping this element would also clip its own outer
-            // shadow. The grain sits in its own rounded clip layer under the
-            // body, and the padded body stays inside the corner radius.
-            let mut shell = col()
+            .box_shadow(card.shadow)
+            .child(body)
+    } else {
+        match panel.rim_style {
+            RimStyle::None => col()
                 .absolute(rect.x, rect.y)
                 .w(rect.width)
                 .h(rect.height)
                 .radius(panel.radius)
                 .fill(panel.surface)
-                .gradient(panel.body_top, panel.body_bottom)
-                .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
-                .padding(padding)
-                .gap(panel.gap)
-                .key(key)
-                .hit()
-                .role("dialog");
-            if panel.crown {
-                shell = shell.box_shadow(tokens::PANEL_CROWN_LIGHT);
-            }
-            if panel.shadow {
-                shell = shell.box_shadow(panel.drop_shadow);
-            }
-            if panel.grain {
-                shell = shell.child(
-                    el().absolute(0.0, 0.0)
-                        .w(rect.width)
-                        .h(rect.height)
-                        .clip_rounded(panel.radius)
-                        .child(grain::grain_layer().pin(
-                            Some(0.0),
-                            Some(0.0),
-                            Some(0.0),
-                            Some(0.0),
-                        )),
-                );
-            }
-            shell.child(body)
-        }
-        RimStyle::Solid => {
-            let mut shell = col()
-                .absolute(rect.x, rect.y)
-                .w(rect.width)
-                .h(rect.height)
-                .radius(panel.radius)
-                .fill(panel.surface)
-                .border(panel.rim, panel.rim_top)
                 .clip_rounded(panel.radius)
                 .padding(padding)
                 .gap(panel.gap)
                 .key(key)
                 .hit()
-                .role("dialog");
-            if panel.shadow {
-                shell = shell.box_shadow(panel.drop_shadow);
+                .role("dialog")
+                .child(body),
+            RimStyle::FilledPlate => {
+                // The rim is a filled plate one point larger than the panel: a
+                // stroked ring thickens where a continuous corner turns and a wide
+                // border is split into bands, so both leave a bright 1 px crescent
+                // at one corner. A filled outer plate has a single anti-aliased
+                // silhouette and stays uniform.
+                let inner = (panel.radius - panel.rim).max(0.0);
+                let mut shell = col()
+                    .absolute(rect.x, rect.y)
+                    .w(rect.width)
+                    .h(rect.height)
+                    .radius(panel.radius)
+                    .fill(panel.rim_top)
+                    .padding(panel.rim)
+                    .key(key)
+                    .hit()
+                    .role("dialog")
+                    .child(
+                        col()
+                            .w_full()
+                            .h_full()
+                            .radius(inner)
+                            .fill(panel.surface)
+                            .clip_rounded(inner)
+                            .padding(padding)
+                            .gap(panel.gap)
+                            .child(body),
+                    );
+                if panel.crown {
+                    // The same 1 px crown light the islands wear, so the top edge
+                    // is the brightest part of the rim and every corner stays
+                    // below it. It spans only the straight top run, so it never
+                    // draws outside the corner arc.
+                    shell = shell.child(
+                        el().absolute(inner, 0.0)
+                            .w((rect.width - panel.rim * 2.0 - inner * 2.0).max(0.0))
+                            .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
+                            .gradient(
+                                tokens::BAR_ISLAND_HIGHLIGHT_TOP,
+                                tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
+                            ),
+                    );
+                }
+                if panel.shadow {
+                    shell = shell.box_shadow(panel.drop_shadow);
+                }
+                shell
             }
-            if panel.grain {
-                shell = shell.child(grain::grain_layer().pin(
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                    Some(0.0),
-                ));
+            RimStyle::BorderGradient => {
+                // The outer element paints the rim and keeps its drop shadow
+                // unclipped; clipping this element would also clip its own outer
+                // shadow. The grain sits in its own rounded clip layer under the
+                // body, and the padded body stays inside the corner radius.
+                let mut shell = col()
+                    .absolute(rect.x, rect.y)
+                    .w(rect.width)
+                    .h(rect.height)
+                    .radius(panel.radius)
+                    .fill(panel.surface)
+                    .gradient(panel.body_top, panel.body_bottom)
+                    .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
+                    .padding(padding)
+                    .gap(panel.gap)
+                    .key(key)
+                    .hit()
+                    .role("dialog");
+                if panel.crown {
+                    shell = shell.box_shadow(tokens::PANEL_CROWN_LIGHT);
+                }
+                if panel.shadow {
+                    shell = shell.box_shadow(panel.drop_shadow);
+                }
+                if panel.grain {
+                    shell = shell.child(
+                        el().absolute(0.0, 0.0)
+                            .w(rect.width)
+                            .h(rect.height)
+                            .clip_rounded(panel.radius)
+                            .child(grain::grain_layer().pin(
+                                Some(0.0),
+                                Some(0.0),
+                                Some(0.0),
+                                Some(0.0),
+                            )),
+                    );
+                }
+                shell.child(body)
             }
-            shell.child(body)
+            RimStyle::Solid => {
+                let mut shell = col()
+                    .absolute(rect.x, rect.y)
+                    .w(rect.width)
+                    .h(rect.height)
+                    .radius(panel.radius)
+                    .fill(panel.surface)
+                    .border(panel.rim, panel.rim_top)
+                    .clip_rounded(panel.radius)
+                    .padding(padding)
+                    .gap(panel.gap)
+                    .key(key)
+                    .hit()
+                    .role("dialog");
+                if panel.shadow {
+                    shell = shell.box_shadow(panel.drop_shadow);
+                }
+                if panel.grain {
+                    shell = shell.child(grain::grain_layer().pin(
+                        Some(0.0),
+                        Some(0.0),
+                        Some(0.0),
+                        Some(0.0),
+                    ));
+                }
+                shell.child(body)
+            }
         }
     };
     match panel.panel_motion {
