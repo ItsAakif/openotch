@@ -1258,8 +1258,10 @@ impl SettingsWriter {
 /// Receive shape changes and pin updates on one background writer thread.
 ///
 /// The unbounded settings channel is non-blocking for the UI. A failed save is
-/// reported on stderr only; it never interrupts the frame loop.
-fn spawn_settings_writer(initial: Settings) -> SettingsWriter {
+/// reported on stderr only; it never interrupts the frame loop. Every applied
+/// settings snapshot also refreshes the shared `extras.quick_commands` gate so
+/// HyperSearch sees the toggle without a restart.
+fn spawn_settings_writer(initial: Settings, quick_commands: Arc<AtomicBool>) -> SettingsWriter {
     let (command_tx, command_rx) = mpsc::sync_channel::<SettingsWrite>(8);
     let (settings_tx, settings_rx) = mpsc::channel::<Settings>();
     let proxy_tx = command_tx.clone();
@@ -1284,6 +1286,7 @@ fn spawn_settings_writer(initial: Settings) -> SettingsWriter {
             let mut core = SettingsWriterCore::new(initial);
             for write in command_rx {
                 let settings = core.apply(write);
+                quick_commands.store(settings.extras.quick_commands, Ordering::Release);
                 if let Err(error) = store::save(SETTINGS_FILE, &settings) {
                     eprintln!("openotch: could not save settings: {error}");
                 }
@@ -2131,7 +2134,10 @@ fn live_window(
     // never reach `live_window`; the test build starts no OS worker.
     let mut live_services = LiveServices::start();
     let service_channels = live_services.channels();
-    let settings_writer = spawn_settings_writer(settings.clone());
+    // Shared `extras.quick_commands` gate: seeded from launch settings and
+    // refreshed by the settings writer whenever the Extras toggle persists.
+    let quick_commands = Arc::new(AtomicBool::new(settings.extras.quick_commands));
+    let settings_writer = spawn_settings_writer(settings.clone(), Arc::clone(&quick_commands));
     let settings_tx = settings_writer.settings_tx();
     let clipboard_count = ClipboardCount::new();
     // Live-only clipboard copy worker. Headless runs start nothing, so a row
@@ -2305,7 +2311,12 @@ fn live_window(
         accent: accent_color,
         open_settings: show_settings,
         index_status_sink,
+        quick_commands,
     });
+    search_runtime
+        .host
+        .quick_commands
+        .store(settings.extras.quick_commands, Ordering::Release);
     live_services.install_search_host(&search_runtime.host);
     taskbar.set_search_host(search_runtime.host.clone());
     // Live-only hover-preview host: native thumbHost worker, Rune preview

@@ -10,6 +10,8 @@ use openotch_platform::search::{
     ActionEntry, ActionId, ActionTarget, CatalogLauncher, HitKind, SearchActionKind, SearchHit,
 };
 
+use super::commands;
+
 /// Reason used when an action row has no capability reason at all.
 pub const GENERIC_UNAVAILABLE_REASON: &str = "This action is unavailable";
 
@@ -40,6 +42,12 @@ pub const fn kind_label(kind: HitKind) -> &'static str {
         HitKind::Bookmark => "Bookmark",
         HitKind::Web => "Web",
     }
+}
+
+/// The kind label for one hit, distinguishing synthesized quick commands.
+#[must_use]
+pub fn hit_kind_label(hit: &SearchHit) -> &'static str {
+    commands::quick_hit_kind_label(hit).unwrap_or_else(|| kind_label(hit.kind))
 }
 
 /// The stable action key used for element keys and tests.
@@ -137,7 +145,7 @@ pub fn normalized_actions(hit: &SearchHit) -> Vec<ActionEntry> {
     let show_copy_path = matches!(
         hit.kind,
         HitKind::File | HitKind::Folder | HitKind::RecentFile
-    );
+    ) || commands::is_quick_command_hit(hit);
     let mut actions: Vec<ActionEntry> = hit
         .actions
         .iter()
@@ -337,7 +345,7 @@ pub(crate) fn action_pane<S: SearchSurface>(
         .gap(search.meta_gap)
         .child(title_row)
         .child(
-            text(kind_label(hit.kind).to_owned())
+            text(hit_kind_label(hit).to_owned())
                 .font(search.kind_text)
                 .color(bar.text_secondary)
                 .key("search-action-kind")

@@ -8,6 +8,7 @@ use openotch_ui::theme::{BarTokens, PanelTokens, SearchTokens};
 use openotch_ui::tokens;
 
 use super::actions;
+use super::commands;
 use super::results;
 use super::state::{SearchPane, SearchPhase, SearchUiState};
 use super::surface::SearchSurface;
@@ -129,7 +130,16 @@ fn footer_hints<S: SearchSurface>(
         hints.push(("Tab", "Results"));
         hints.push(("Esc", "Close"));
     } else {
-        hints.push(("Enter", "Open"));
+        let enter = ui.selected_hit().map_or("Open", |hit| {
+            if commands::is_quick_command_hit(hit)
+                && hit.primary == openotch_platform::search::SearchActionKind::CopyPath
+            {
+                "Copy"
+            } else {
+                "Open"
+            }
+        });
+        hints.push(("Enter", enter));
         if let Some(hit) = ui.selected_hit() {
             if actions::action_available(hit, openotch_platform::search::SearchActionKind::Reveal) {
                 hints.push(("Ctrl+Enter", "Reveal"));

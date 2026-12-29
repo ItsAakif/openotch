@@ -11,7 +11,7 @@
 
 #[cfg(not(test))]
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 #[cfg(not(test))]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
@@ -287,6 +287,8 @@ pub(crate) struct SearchHost {
     pub(crate) search_affordance: Arc<AtomicSearchAffordance>,
     /// Shared Files result limit pushed to every bar state.
     pub(crate) search_file_limit: Arc<AtomicU8>,
+    /// Shared `extras.quick_commands` gate for HyperSearch quick command rows.
+    pub(crate) quick_commands: Arc<AtomicBool>,
     /// Shared focus broker commands for the bar and HyperSearch overlays.
     pub(crate) focus_tx: Option<Sender<FocusCommand>>,
     /// Shared raw roster and catalog icon book used by bars and overlays.
@@ -307,6 +309,7 @@ impl Default for SearchHost {
             search_engine: Arc::new(AtomicSearchEngine::new(SearchEngine::Windows)),
             search_affordance: Arc::new(AtomicSearchAffordance::new(SearchAffordance::Field)),
             search_file_limit: Arc::new(AtomicU8::new(DEFAULT_FILE_LIMIT)),
+            quick_commands: Arc::new(AtomicBool::new(false)),
             focus_tx: None,
             icon_book: SharedAppIconBook::default(),
             catalog_refresh: CatalogRefresh::default(),
@@ -556,6 +559,8 @@ pub(crate) struct LiveSearchStart<'a> {
     pub(crate) open_settings: Arc<dyn Fn() + Send + Sync>,
     /// App-level index status listener wired by F11; tests pass `None`.
     pub(crate) index_status_sink: Option<IndexStatusSink>,
+    /// Shared `extras.quick_commands` gate updated by the settings writer.
+    pub(crate) quick_commands: Arc<AtomicBool>,
 }
 
 /// The host channels and live applier returned to the app.
@@ -890,6 +895,7 @@ struct LiveSearch {
     surfaces: Arc<Mutex<Vec<SurfaceEntry>>>,
     catalog_refresh: CatalogRefresh,
     appearance: SearchAppearance,
+    quick_commands: Arc<AtomicBool>,
     exclude_from_capture: bool,
 }
 
@@ -1063,6 +1069,7 @@ impl LiveSearch {
         let size = overlay_size(display);
         let display_target = display_target(display);
         let appearance = self.appearance.clone();
+        let quick_commands = Arc::clone(&self.quick_commands);
         let exclude_from_capture = self.exclude_from_capture;
         let mut channels = self.channels.clone();
         // Resolve the pin senders only when the first overlay is created, so
@@ -1076,6 +1083,7 @@ impl LiveSearch {
             let mut state = HyperSearchSurface::fixture(HyperSearchState::closed(), theme, accent);
             state.overlay_id = owner;
             state.channels = channels;
+            state.quick_commands = Arc::clone(&quick_commands);
             let options = OverlayOptions {
                 placement: Some(OverlayPlacement::FullScreen),
                 display: display_target,
@@ -1419,6 +1427,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         accent,
         open_settings,
         index_status_sink,
+        quick_commands,
     } = live;
     let (search_tx, search_events) = match SearchService::start() {
         Ok((tx, rx)) => (Some(tx), Some(rx)),
@@ -1522,6 +1531,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         surfaces: Arc::clone(&surfaces),
         catalog_refresh: catalog_refresh.clone(),
         appearance: appearance.clone(),
+        quick_commands: Arc::clone(&quick_commands),
         exclude_from_capture: settings.exclude_from_capture,
     });
     // The live host refreshes every open overlay whenever the settings window
@@ -1638,6 +1648,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         icon_book,
         catalog_refresh,
         appearance,
+        quick_commands,
     };
     SearchRuntime {
         host,
@@ -1664,6 +1675,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         accent,
         open_settings,
         index_status_sink,
+        quick_commands,
     } = live;
     let _ = (
         app,
@@ -1680,6 +1692,7 @@ pub(crate) fn start_live(live: LiveSearchStart<'_>) -> SearchRuntime {
         accent,
         open_settings,
         index_status_sink,
+        quick_commands,
     );
     SearchRuntime::disabled()
 }
@@ -1734,6 +1747,17 @@ mod tests {
         snapshot.request = request;
         snapshot.revision = Revision(1);
         snapshot
+    }
+
+    #[test]
+    fn search_host_quick_commands_gate_defaults_off_and_shares_one_atomic() {
+        let host = SearchHost::default();
+        assert!(
+            !host.quick_commands.load(Ordering::Acquire),
+            "search host gate defaults off"
+        );
+        host.quick_commands.store(true, Ordering::Release);
+        assert!(host.quick_commands.load(Ordering::Acquire));
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! Shared token-only search result list with section headers and hit rows.
 
-use openotch_platform::search::{IconRef, SearchGlyph, SearchHit, SectionKind};
+use openotch_platform::search::{IconRef, SearchGlyph, SearchHit, SearchSection, SectionKind};
 use openotch_ui::rune::{El, ScrollSpec, SurfaceFit, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, SearchTokens};
 use openotch_ui::{icons, tokens};
 
 use super::actions;
+use super::commands;
 use super::state::{SearchPane, SearchPhase, SearchUiEvent, SearchUiState};
 use super::surface::SearchSurface;
 
@@ -19,6 +20,15 @@ pub(crate) const fn section_key(kind: SectionKind) -> &'static str {
         SectionKind::Bookmarks => "bookmarks",
         SectionKind::Web => "web",
         SectionKind::Recent => "recent",
+    }
+}
+
+/// The section key, unique for the synthesized quick-command section.
+fn section_key_for(section: &SearchSection) -> &'static str {
+    if commands::is_quick_section(section) {
+        "quick-command"
+    } else {
+        section_key(section.kind)
     }
 }
 
@@ -143,7 +153,7 @@ pub(crate) fn results_pane<S: SearchSurface>(
         }
         let mut section_col = col()
             .w_full()
-            .key(format!("search-section-{}", section_key(section.kind)))
+            .key(format!("search-section-{}", section_key_for(section)))
             .gap(search.row_gap)
             .child(
                 row()
@@ -152,7 +162,7 @@ pub(crate) fn results_pane<S: SearchSurface>(
                     .items_center()
                     .key(format!(
                         "search-section-header-{}",
-                        section_key(section.kind)
+                        section_key_for(section)
                     ))
                     .child(
                         text(section.title.clone())
@@ -182,7 +192,7 @@ fn hit_row<S: SearchSurface>(
     let selected = ui.selected.as_ref() == Some(&hit.id);
     let focused = selected && ui.pane == SearchPane::Results;
     let subtitle = if hit.subtitle.trim().is_empty() {
-        actions::kind_label(hit.kind).to_owned()
+        actions::hit_kind_label(hit).to_owned()
     } else {
         hit.subtitle.clone()
     };

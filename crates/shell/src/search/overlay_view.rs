@@ -327,6 +327,16 @@ fn scene_unfocused(state: &mut HyperSearchSurface) {
     );
 }
 
+fn scene_quick_commands(state: &mut HyperSearchSurface) {
+    let ui = scene_search("10 km to miles");
+    let mut surface = scene_surface(
+        HyperSearchState::open_fixture(ui, SearchPane::Results),
+        Theme::Ios,
+    );
+    let _ = surface.set_quick_commands(true);
+    *state = surface;
+}
+
 fn scene_loading(state: &mut HyperSearchSurface) {
     let ui = SearchUiState {
         scope: SearchScope::Global,
@@ -392,6 +402,7 @@ pub type HyperSearchScene = (&'static str, fn(&mut HyperSearchSurface));
 /// Headless HyperSearch snapshot scenes shared by the app's spec and tests.
 pub const HYPERSEARCH_SCENES: &[HyperSearchScene] = &[
     ("hypersearch-recent", scene_recent),
+    ("hypersearch-quick-commands", scene_quick_commands),
     ("hypersearch-results", scene_results),
     ("hypersearch-actions", scene_actions),
     ("hypersearch-app-actions", scene_app_actions),

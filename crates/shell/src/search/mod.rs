@@ -5,6 +5,7 @@
 //! executes its typed effects through injected channels.
 
 pub mod actions;
+pub mod commands;
 mod confirm;
 mod key;
 pub mod overlay;
@@ -15,6 +16,7 @@ mod surface;
 mod view;
 
 pub use actions::GENERIC_UNAVAILABLE_REASON;
+pub use commands::{QuickCommand, evaluate};
 pub(crate) use confirm::{CONFIRM_NO_KEY, confirm_event, confirm_overlay};
 pub use key::{SearchKey, map_key};
 pub use overlay::{

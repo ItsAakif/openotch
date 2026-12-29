@@ -1,6 +1,7 @@
 //! Rune state, typed channels and effect execution for the HyperSearch overlay.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, SyncSender};
 use std::time::Duration;
 
@@ -101,6 +102,8 @@ pub struct HyperSearchSurface {
     pub channels: HyperSearchChannels,
     /// Armed one-shot grace timer: `(session, deadline_secs)`.
     pub grace: Option<(u64, f64)>,
+    /// Shared `extras.quick_commands` gate updated at runtime by the host.
+    pub quick_commands: Arc<AtomicBool>,
     empty: SearchUiState,
     icon_cache: AppIconCache,
 }
@@ -115,6 +118,7 @@ impl Default for HyperSearchSurface {
             overlay_id: OverlayFocusId(0),
             channels: HyperSearchChannels::default(),
             grace: None,
+            quick_commands: Arc::new(AtomicBool::new(false)),
             empty: SearchUiState::default(),
             icon_cache: AppIconCache::default(),
         }
@@ -215,6 +219,24 @@ impl HyperSearchSurface {
         self.icon_cache.ensure(&book, ids.iter())
     }
 
+    /// Re-sync the quick-command row against the current gate and query.
+    fn sync_quick_commands(&mut self, select_quick: bool) -> bool {
+        let enabled = self.quick_commands.load(Ordering::Acquire);
+        let Some(ui) = self.machine.search_mut() else {
+            return false;
+        };
+        crate::search::commands::sync_quick_command(ui, enabled, select_quick)
+    }
+
+    /// Set the quick-command gate and re-sync the visible row immediately.
+    ///
+    /// Used by headless scenes and tests; the live host shares the same
+    /// `AtomicBool` so runtime settings updates arrive without a restart.
+    pub fn set_quick_commands(&mut self, enabled: bool) -> bool {
+        self.quick_commands.store(enabled, Ordering::Release);
+        self.sync_quick_commands(enabled)
+    }
+
     /// Apply one event to the machine and execute its effects.
     pub fn apply_event(&mut self, event: HyperSearchEvent, tx: &mut Tx) -> bool {
         let refresh_icons = matches!(
@@ -223,6 +245,14 @@ impl HyperSearchSurface {
                 | HyperSearchEvent::OpenFromBar { .. }
                 | HyperSearchEvent::FocusGained
                 | HyperSearchEvent::Search(SearchUiEvent::Snapshot(_))
+        );
+        let select_quick = matches!(
+            &event,
+            HyperSearchEvent::HotkeyPressed { .. }
+                | HyperSearchEvent::OpenFromBar { .. }
+                | HyperSearchEvent::Search(
+                    SearchUiEvent::Snapshot(_) | SearchUiEvent::EditQuery(_)
+                )
         );
         let previous = self.machine.clone();
         let (next, effects) = step(previous.clone(), event);
@@ -235,6 +265,7 @@ impl HyperSearchSurface {
             self.input.replace_text(ui.query.clone());
             changed = true;
         }
+        changed |= self.sync_quick_commands(select_quick);
         if refresh_icons && self.machine.is_visible() {
             changed |= self.ensure_hit_icons() > 0;
         }
@@ -420,12 +451,27 @@ impl HyperSearchSurface {
                 false
             }
             SearchUiEffects::CopyPath(path) => {
+                let quick_result = self
+                    .machine
+                    .search()
+                    .and_then(|ui| ui.selected_hit())
+                    .is_some_and(|hit| {
+                        crate::search::commands::is_copy_quick_command_id(hit.id.as_str())
+                    });
                 let notice = match &self.channels.clipboard_tx {
                     Some(tx) if tx.send(ClipboardWrite::Text(path)).is_ok() => {
-                        String::from("Path copied")
+                        String::from(if quick_result {
+                            "Result copied"
+                        } else {
+                            "Path copied"
+                        })
                     }
                     Some(_) => String::from("The clipboard worker has stopped"),
-                    None => String::from("Copy path is unavailable in this run"),
+                    None => String::from(if quick_result {
+                        "Copy result is unavailable in this run"
+                    } else {
+                        "Copy path is unavailable in this run"
+                    }),
                 };
                 self.set_notice(&notice);
                 true
@@ -494,9 +540,14 @@ impl SearchSurface for HyperSearchSurface {
 
     fn apply_surface_event(&mut self, event: SearchUiEvent) {
         let snapshot_arrived = matches!(event, SearchUiEvent::Snapshot(_));
+        let select_quick = matches!(
+            event,
+            SearchUiEvent::Snapshot(_) | SearchUiEvent::EditQuery(_)
+        );
         let (next, effects) = step(self.machine.clone(), HyperSearchEvent::Search(event));
         self.machine = next;
         let _ = self.run_effects(effects, None);
+        let _ = self.sync_quick_commands(select_quick);
         if snapshot_arrived && self.machine.is_visible() {
             let _ = self.ensure_hit_icons();
         }
