@@ -50,24 +50,17 @@ fn island_glass_recipe(island: &IslandTokens) -> glass::GlassRecipe {
 /// secondary press opens the bar context menu.
 pub(super) fn plate(
     island: &IslandTokens,
-    native_material: bool,
+    native_glass: bool,
+    fixture_blur: f32,
     rect: Rect,
     key: &'static str,
 ) -> El {
     let radius = island.plate_radius.min(rect.height / 2.0);
     let recipe = island_glass_recipe(island);
-    // Headless fixture scenes have no live host backdrop; the fixture sigma
-    // frosts the in-window wallpaper. Live non-native overlays sit on a
-    // transparent backdrop, so the same blur pass is a no-op.
-    let fixture_blur = if native_material {
-        0.0
-    } else {
-        crate::glass::FIXTURE_GLASS_BLUR
-    };
     glass::glass_surface(
         el().absolute(rect.x, rect.y).w(rect.width).h(rect.height),
         &recipe,
-        native_material,
+        native_glass,
         fixture_blur,
     )
     .radius(radius)

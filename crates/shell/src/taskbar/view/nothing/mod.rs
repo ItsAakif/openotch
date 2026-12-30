@@ -484,7 +484,7 @@ fn overflow_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .child(
             text(String::from("..."))
                 .font(bar.label_text)
-                .color(if open { bar.accent } else { bar.text_secondary }),
+                .color(if open { bar.text } else { bar.text_secondary }),
         )
 }
 

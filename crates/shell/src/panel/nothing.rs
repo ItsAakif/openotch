@@ -1,13 +1,14 @@
 //! The Nothing panel: deep black glass, neutral glass tiles, 1 px hairlines
-//! and dot-matrix type.
+//! and restrained monochrome type.
 //!
 //! The skin keeps one 16 pt gutter, an 8 pt grid, 40 pt glass squircle rows
-//! and a single red accent reserved for live, active and error states. Cards
-//! and tiles take a neutral white wash (`NOTHING_GLASS`) with a soft 10%
-//! hairline; the selected rail entry is marked by a red dotted underline
-//! instead of a fill. The display face is dot-matrix, used only for the clock,
-//! titles and large values, while labels and body copy stay on the Geist Mono
-//! face. Motion is a 120 ms opacity fade, never a spring.
+//! and a single red accent reserved for running, playing, toggle-on, rail and
+//! error states. Cards and tiles take a neutral white wash (`NOTHING_GLASS`)
+//! with a soft hairline; the selected rail entry is marked by a red dotted
+//! underline instead of a fill. The dot-matrix face is display-only: the
+//! clock, timer and calculator numerals and the system readouts. Titles and
+//! rows use Geist sans; labels and captions stay on Geist Mono. Motion is a
+//! 120 ms opacity fade, never a spring.
 
 use std::time::Duration;
 
@@ -20,12 +21,29 @@ use super::nothing_calc;
 use super::nothing_controls;
 use super::nothing_extra;
 
-/// A 40 pt neutral glass squircle with the 1 px Nothing hairline.
+/// Height of one Nothing list row in points: the 40 pt row token plus half
+/// an 8 pt gap, matching the brief's 44 pt sans rows.
+pub(super) const ROW_HEIGHT: f32 = tokens::NOTHING_ROW_HEIGHT + tokens::NOTHING_PANEL_GAP * 0.5;
+
+/// Transport glyph size in points: the 12 pt mini glyph plus the 4 pt stack
+/// gap, giving the 16 pt media transport icon without a raw literal.
+const TRANSPORT_GLYPH: f32 = tokens::NOTHING_MINI_GLYPH + tokens::NOTHING_TILE_STACK_GAP;
+
+/// Diameter of the 6 pt live dot on the System live tile.
+const LIVE_DOT: f32 = tokens::NOTHING_MEDIA_DOT;
+
+/// The brief's 48 pt empty-state badge: the 40 pt badge token plus one gap.
+pub(super) const EMPTY_BADGE: f32 = tokens::NOTHING_EMPTY_BADGE + tokens::NOTHING_GAP;
+
+/// The brief's 24 pt empty-state glyph: the 18 pt glyph token plus one gap.
+pub(super) const EMPTY_GLYPH: f32 = tokens::NOTHING_EMPTY_GLYPH + tokens::NOTHING_TILE_GAP;
+
+/// A neutral glass tile with the 16 pt tile radius and 1 px hairline.
 #[must_use]
 pub(super) fn squircle(key: impl Into<String>, height: f32) -> El {
     el().key(key)
         .h(height)
-        .radius(tokens::NOTHING_RADIUS)
+        .radius(tokens::NOTHING_RADIUS_TILE)
         .fill(tokens::NOTHING_GLASS)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
 }
@@ -46,12 +64,13 @@ pub(super) fn dot(color: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(color)
 }
 
-/// The boxy Nothing media progress: equal blocks, no round knob.
+/// The boxy Nothing media progress: equal white blocks, no round knob.
 ///
 /// The blocks grow to fill the row, so the meter follows the content width and
-/// stays sharp at every DPI. Only the filled blocks take the state accent.
+/// stays sharp at every DPI. The meter stays white; red is reserved for the
+/// live playing dot and the play/pause glyph.
 #[must_use]
-pub(super) fn media_meter(fraction: f32, accent: Color) -> El {
+pub(super) fn media_meter(fraction: f32) -> El {
     let count = tokens::NOTHING_MEDIA_SEGMENTS;
     let filled = super::media::filled_segments(fraction, count);
     let mut bar = row()
@@ -66,7 +85,7 @@ pub(super) fn media_meter(fraction: f32, accent: Color) -> El {
                 .h_full()
                 .radius(tokens::NOTHING_MEDIA_BLOCK_RADIUS)
                 .fill(if index < filled {
-                    accent
+                    tokens::NOTHING_TEXT
                 } else {
                     tokens::NOTHING_TRACK
                 }),
@@ -75,9 +94,9 @@ pub(super) fn media_meter(fraction: f32, accent: Color) -> El {
     bar
 }
 
-/// A two-row dot meter: 16 dots, the first `fraction` lit.
+/// A two-row white dot meter: 16 dots, the first `fraction` lit.
 #[must_use]
-pub(super) fn dot_meter(fraction: f32, accent: Option<Color>) -> El {
+pub(super) fn dot_meter(fraction: f32) -> El {
     let f = if fraction.is_finite() {
         fraction.clamp(0.0, 1.0)
     } else {
@@ -85,7 +104,6 @@ pub(super) fn dot_meter(fraction: f32, accent: Option<Color>) -> El {
     };
     let total = tokens::NOTHING_METER_COLUMNS * tokens::NOTHING_METER_ROWS;
     let lit = (f * total as f32).round() as usize;
-    let colour = accent.unwrap_or(tokens::NOTHING_TEXT);
     let mut grid = col().gap(tokens::NOTHING_DOT_GAP);
     for index in 0..tokens::NOTHING_METER_ROWS {
         let mut line = row().gap(tokens::NOTHING_DOT_GAP);
@@ -93,7 +111,7 @@ pub(super) fn dot_meter(fraction: f32, accent: Option<Color>) -> El {
             let on = index * tokens::NOTHING_METER_COLUMNS + column < lit;
             line = line.child(dot(
                 if on {
-                    colour
+                    tokens::NOTHING_TEXT
                 } else {
                     tokens::NOTHING_TEXT_FAINT
                 },
@@ -124,24 +142,21 @@ pub(super) fn empty(
                 .justify_center()
                 .gap(tokens::NOTHING_GAP)
                 .child(
-                    el().size(tokens::NOTHING_EMPTY_BADGE, tokens::NOTHING_EMPTY_BADGE)
-                        .radius(tokens::NOTHING_EMPTY_RADIUS)
+                    el().size(EMPTY_BADGE, EMPTY_BADGE)
+                        .radius(EMPTY_BADGE / 2.0)
                         .fill(tokens::NOTHING_GLASS_RAISED)
                         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                         .center()
-                        .child(
-                            icon(glyph, tokens::NOTHING_EMPTY_GLYPH)
-                                .color(palette.outline_secondary),
-                        ),
+                        .child(icon(glyph, EMPTY_GLYPH).color(palette.outline_secondary)),
                 )
                 .child(
                     text(title)
-                        .font(tokens::NOTHING_TITLE_TEXT)
+                        .font(tokens::NOTHING_SANS_TITLE)
                         .color(palette.outline),
                 )
                 .child(
                     text(hint)
-                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline_faint),
                 ),
         )
@@ -182,11 +197,11 @@ fn footer(state: &NotchState) -> El {
                 .items_center()
                 .child(dot(
                     if live(state) {
-                        palette.accent
+                        tokens::NOTHING_TEXT
                     } else {
                         tokens::NOTHING_TEXT_FAINT
                     },
-                    4.0,
+                    tokens::NOTHING_DOT,
                 ))
                 .child(
                     text(status(state))
@@ -204,7 +219,7 @@ fn footer(state: &NotchState) -> El {
 fn name_plate(state: &NotchState) -> El {
     let palette = state.palette();
     if state.nothing_name_editing {
-        return text_input(&state.nothing_name, tokens::NOTHING_TITLE_TEXT)
+        return text_input(&state.nothing_name, tokens::NOTHING_SANS_TITLE)
             .key("nothing-name-input")
             .single_line()
             .max_len(tokens::NOTHING_NAME_MAX_CHARS)
@@ -219,8 +234,8 @@ fn name_plate(state: &NotchState) -> El {
     };
     el().key("nothing-name")
         .h(tokens::NOTHING_NAME_PLATE_HEIGHT)
-        .px(tokens::CONTROL_PADDING / 2.0)
-        .radius(tokens::NOTHING_RADIUS / 2.0)
+        .px(tokens::NOTHING_TILE_PAD)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .fill(tokens::TRANSPARENT)
         .hover(tokens::NOTHING_HOVER)
         .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
@@ -235,7 +250,7 @@ fn name_plate(state: &NotchState) -> El {
         .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
         .child(
             text(label)
-                .font(tokens::NOTHING_TITLE_TEXT)
+                .font(tokens::NOTHING_SANS_TITLE)
                 .color(palette.outline_secondary),
         )
 }
@@ -333,18 +348,14 @@ fn timer(state: &NotchState) -> El {
             text(state.timer.label())
                 .key("timer-value")
                 .font(tokens::NOTHING_TIMER_TEXT)
-                .color(if running {
-                    palette.accent
-                } else {
-                    palette.outline
-                }),
+                .color(palette.outline),
         )
         .child(
             text(hint)
                 .key("timer-notice")
                 .font(tokens::NOTHING_CAPTION_TEXT)
                 .color(if finished {
-                    palette.accent
+                    palette.outline
                 } else {
                     palette.outline_faint
                 }),
@@ -386,7 +397,7 @@ fn timer(state: &NotchState) -> El {
         .child(actions)
 }
 
-/// A 40 pt action squircle with a centred dot-matrix label.
+/// A 40 pt action tile with a centred mono caps label in white ink.
 pub(super) fn action_button(
     state: &NotchState,
     key: &'static str,
@@ -394,11 +405,6 @@ pub(super) fn action_button(
     primary: bool,
 ) -> El {
     let palette = state.palette();
-    let color = if primary {
-        palette.accent
-    } else {
-        palette.outline
-    };
     let base = control(key, tokens::NOTHING_TILE_HEIGHT);
     let base = if primary {
         base.fill(tokens::NOTHING_GLASS_RAISED)
@@ -406,13 +412,18 @@ pub(super) fn action_button(
     } else {
         base
     };
-    base.grow(1.0)
+    base.radius(tokens::NOTHING_RADIUS_CHIP)
+        .grow(1.0)
         .min_w(0.0)
         .center()
         .role("button")
         .label_static(label)
         .focusable(true)
-        .child(text(label).font(tokens::NOTHING_TITLE_TEXT).color(color))
+        .child(
+            text(label)
+                .font(tokens::NOTHING_LABEL_TEXT)
+                .color(palette.outline),
+        )
 }
 
 /// The Media tab: the cover is the panel backdrop, with the track, the boxy
@@ -446,7 +457,7 @@ fn media(state: &NotchState) -> El {
                     text(state.media.title.clone())
                         .key("media-title")
                         .w_full()
-                        .font(tokens::NOTHING_VALUE_TEXT)
+                        .font(tokens::NOTHING_SANS_TITLE)
                         .color(palette.outline)
                         .truncate(),
                 )
@@ -454,7 +465,7 @@ fn media(state: &NotchState) -> El {
                     text(state.media.artist.clone())
                         .key("media-artist")
                         .w_full()
-                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline_secondary)
                         .truncate(),
                 ),
@@ -479,7 +490,7 @@ fn media(state: &NotchState) -> El {
                 .h_full()
                 .justify_center()
                 .gap(tokens::NOTHING_TILE_STACK_GAP)
-                .child(media_meter(fraction, palette.accent))
+                .child(media_meter(fraction))
                 .child(
                     row()
                         .w_full()
@@ -538,11 +549,11 @@ fn media_art(state: &NotchState) -> El {
     let art = el()
         .key("media-art")
         .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART)
-        .radius(tokens::NOTHING_RADIUS)
+        .radius(tokens::NOTHING_RADIUS_TILE)
         .fill(tokens::NOTHING_GLASS_RAISED)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE);
     if let Some(album) = &state.art {
-        return art.clip_rounded(tokens::NOTHING_RADIUS).child(
+        return art.clip_rounded(tokens::NOTHING_RADIUS_TILE).child(
             album
                 .el()
                 .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART),
@@ -563,6 +574,7 @@ fn transport_button(
 ) -> El {
     let palette = state.palette();
     control(key, tokens::NOTHING_TILE_HEIGHT)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .grow(1.0)
         .min_w(0.0)
         .center()
@@ -574,10 +586,10 @@ fn transport_button(
                 let _ = tx.send(command);
             }
         })
-        .child(icon(glyph, 16.0).color(palette.outline))
+        .child(icon(glyph, TRANSPORT_GLYPH).color(palette.outline))
 }
 
-/// The play/pause key: the red live action.
+/// The play/pause key: red only while live, white ink while paused.
 fn media_toggle(state: &NotchState) -> El {
     let palette = state.palette();
     let (glyph, label, action) = if state.media.playing {
@@ -585,7 +597,13 @@ fn media_toggle(state: &NotchState) -> El {
     } else {
         (&icons_nothing::PLAY, "Play", "PLAY")
     };
+    let ink = if state.media.playing {
+        palette.accent
+    } else {
+        palette.outline
+    };
     control("media-toggle", tokens::NOTHING_TILE_HEIGHT)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .grow(1.0)
         .min_w(0.0)
         .center()
@@ -602,11 +620,11 @@ fn media_toggle(state: &NotchState) -> El {
                 .items_center()
                 .justify_center()
                 .gap(tokens::NOTHING_TIGHT_GAP)
-                .child(icon(glyph, 16.0).color(palette.accent))
+                .child(icon(glyph, TRANSPORT_GLYPH).color(ink))
                 .child(
                     text(action)
-                        .font(tokens::NOTHING_CAPTION_TEXT)
-                        .color(palette.accent),
+                        .font(tokens::NOTHING_LABEL_TEXT)
+                        .color(palette.outline),
                 ),
         )
 }
@@ -631,7 +649,7 @@ fn system(state: &NotchState) -> El {
         tokens::SMALL_CHIP_GLYPH,
         palette.outline_secondary,
         palette.outline_secondary,
-        palette.accent,
+        palette.outline,
     );
     col()
         .w_full()
@@ -726,15 +744,15 @@ fn readout(
                     text(value)
                         .key(key)
                         .w_full()
-                        .font(tokens::NOTHING_SMALL_VALUE_TEXT)
+                        .font(tokens::NOTHING_VALUE_TEXT)
                         .color(palette.outline)
                         .wrap(),
                 )
-                .child(dot_meter(fraction, None)),
+                .child(dot_meter(fraction)),
         )
 }
 
-/// The red live tile closes the System row.
+/// The live tile closes the System row; only its 6 pt live dot is red.
 fn live_tile(state: &NotchState) -> El {
     let palette = state.palette();
     squircle(
@@ -753,11 +771,11 @@ fn live_tile(state: &NotchState) -> El {
                 row()
                     .gap(tokens::NOTHING_TILE_GAP)
                     .items_center()
-                    .child(dot(palette.accent, 6.0))
+                    .child(dot(palette.accent, LIVE_DOT))
                     .child(
                         text("LIVE")
                             .font(tokens::NOTHING_CAPTION_TEXT)
-                            .color(palette.accent),
+                            .color(palette.outline),
                     ),
             )
             .child(
@@ -765,7 +783,7 @@ fn live_tile(state: &NotchState) -> El {
                     .font(tokens::NOTHING_VALUE_TEXT)
                     .color(palette.outline),
             )
-            .child(dot_meter(1.0, Some(palette.accent))),
+            .child(dot_meter(1.0)),
     )
 }
 
@@ -778,9 +796,10 @@ mod tests {
     #[test]
     fn nothing_rows_are_40_pt_squircles_on_an_8_pt_grid() {
         assert_eq!(tokens::NOTHING_TILE_HEIGHT, 40.0);
-        assert_eq!(tokens::NOTHING_RADIUS, 16.0);
+        assert_eq!(tokens::NOTHING_RADIUS_TILE, 16.0);
         assert_eq!(tokens::NOTHING_GAP, 8.0);
         assert_eq!(tokens::NOTHING_HAIRLINE_WIDTH, 1.0);
+        assert_eq!(ROW_HEIGHT, 44.0, "sans list rows are 44 pt high");
     }
 
     #[test]
@@ -937,5 +956,313 @@ mod tests {
                 "{panel:?} must draw the Nothing footer"
             );
         }
+    }
+
+    fn open_panel(panel: PanelTab) -> NotchState {
+        NotchState {
+            theme: Theme::Nthing,
+            panel,
+            visibility: crate::notch::Visibility::Open,
+            ..NotchState::default()
+        }
+    }
+
+    fn render_panel(state: NotchState) -> Runtime<NotchState> {
+        let mut runtime = Runtime::new(
+            state,
+            |state: &NotchState, _cx| view(state),
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        runtime
+    }
+
+    fn is_under(
+        elements: &[openotch_ui::rune::ElementInfo],
+        mut index: usize,
+        root: usize,
+    ) -> bool {
+        for _ in 0..elements.len() {
+            match elements[index].parent {
+                Some(parent) if parent == root => return true,
+                Some(parent) if parent != index => index = parent,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn nothing_titles_rows_and_labels_use_the_three_type_roles() {
+        let mut media = open_panel(PanelTab::Media);
+        media.media = crate::media::MediaState {
+            title: String::from("Track"),
+            artist: String::from("Artist"),
+            playing: false,
+            position_secs: 0,
+            duration_secs: 120,
+            available: true,
+        };
+        let rt = render_panel(media);
+        let title = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("Track"))
+            .and_then(|element| element.text_style)
+            .expect("media title");
+        assert_eq!(
+            (title.size, title.weight),
+            (
+                tokens::NOTHING_SANS_TITLE.size,
+                tokens::NOTHING_SANS_TITLE.weight
+            ),
+            "media titles use the 13/600 sans title role"
+        );
+        let artist = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("Artist"))
+            .and_then(|element| element.text_style)
+            .expect("media artist");
+        assert_eq!(
+            (artist.size, artist.weight),
+            (
+                tokens::NOTHING_SANS_BODY.size,
+                tokens::NOTHING_SANS_BODY.weight
+            ),
+            "media artists use the 12/500 sans body role"
+        );
+
+        // Empty state: 48 pt badge, sans title, 48% sans hint.
+        let rt = render_panel(open_panel(PanelTab::Media));
+        let elements = rt.elements();
+        assert!(
+            elements.iter().any(|element| {
+                (element.rect[2] - 48.0).abs() < 0.5
+                    && (element.rect[3] - 48.0).abs() < 0.5
+                    && (element.radius - 24.0).abs() < 0.5
+            }),
+            "the Nothing empty badge is 48 pt with a 24 pt radius"
+        );
+        let title = elements
+            .iter()
+            .find(|element| element.text.as_deref() == Some("NOTHING PLAYING"))
+            .expect("empty title");
+        let style = title.text_style.as_ref().expect("empty title style");
+        assert_eq!(
+            (style.size, style.weight),
+            (
+                tokens::NOTHING_SANS_TITLE.size,
+                tokens::NOTHING_SANS_TITLE.weight
+            ),
+            "empty titles use the sans title role"
+        );
+        assert_eq!(title.text_color, Some(tokens::NOTHING_TEXT));
+        let hint = elements
+            .iter()
+            .find(|element| element.text.as_deref() == Some("Play something in any app"))
+            .expect("empty hint");
+        let style = hint.text_style.as_ref().expect("empty hint style");
+        assert_eq!(
+            (style.size, style.weight),
+            (
+                tokens::NOTHING_SANS_BODY.size,
+                tokens::NOTHING_SANS_BODY.weight
+            ),
+            "empty hints use the sans body role"
+        );
+        assert_eq!(hint.text_color, Some(tokens::NOTHING_TEXT_FAINT));
+
+        // System readouts keep the 20 pt dot-matrix display face.
+        let rt = render_panel(open_panel(PanelTab::System));
+        let cpu = rt
+            .elements()
+            .into_iter()
+            .find(|element| {
+                element.key.as_deref() == Some("system-cpu") && element.text_style.is_some()
+            })
+            .expect("cpu readout value");
+        let style = cpu.text_style.as_ref().expect("cpu style");
+        assert_eq!(style.size, tokens::NOTHING_VALUE_TEXT.size);
+        assert_eq!(style.size, 20.0);
+        assert_eq!(cpu.text_color, Some(tokens::NOTHING_TEXT));
+
+        // Timer and calculator numerals stay on the 34 pt display face.
+        let rt = render_panel(open_panel(PanelTab::Timer));
+        let timer = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("timer-value"))
+            .expect("timer value");
+        let style = timer.text_style.as_ref().expect("timer style");
+        assert_eq!(style.size, tokens::NOTHING_TIMER_TEXT.size);
+        assert_eq!(style.size, 34.0);
+        assert_eq!(timer.text_color, Some(tokens::NOTHING_TEXT));
+
+        let rt = render_panel(open_panel(PanelTab::Calculator));
+        let value = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("calc-value"))
+            .expect("calc value");
+        let style = value.text_style.as_ref().expect("calc style");
+        assert_eq!(style.size, tokens::NOTHING_CALC_TEXT.size);
+        assert_eq!(style.size, 34.0);
+        let key = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("calc-7"))
+            .expect("calc key");
+        assert!(
+            key.rect[3] > 0.0 && key.rect[3] <= tokens::NOTHING_CALC_KEY_H,
+            "the calc key is capped by the 40 pt key token, got {}",
+            key.rect[3]
+        );
+        assert_eq!(key.radius, tokens::NOTHING_CALC_KEY_RADIUS);
+        let classes = rt.elements();
+        let equals = classes
+            .iter()
+            .find(|element| element.key.as_deref() == Some("calc-eq"))
+            .expect("equals key");
+        let footer = classes
+            .iter()
+            .find(|element| element.key.as_deref() == Some("nothing-footer"))
+            .expect("footer");
+        assert!(
+            equals.rect[1] + equals.rect[3] <= footer.rect[1] - tokens::NOTHING_PANEL_GAP + 0.5,
+            "the five keypad rows fit above the footer: {equals:?} vs {footer:?}",
+            equals = equals.rect,
+            footer = footer.rect
+        );
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("7"))
+            .and_then(|element| element.text_style)
+            .expect("calc key label");
+        assert_eq!(
+            (label.size, label.weight),
+            (
+                tokens::NOTHING_SANS_BODY.size,
+                tokens::NOTHING_SANS_BODY.weight
+            ),
+            "calc keys use the sans body role"
+        );
+    }
+
+    #[test]
+    fn nothing_red_is_restricted_to_state_marks_and_equals() {
+        let accent = tokens::NOTHING_ACCENT;
+        let red = |rt: &Runtime<NotchState>| {
+            let elements = rt.elements();
+            let mut fills = Vec::new();
+            let mut inks = Vec::new();
+            for element in &elements {
+                // The selected rail's three 2 pt underline dots are the one
+                // always-allowed red mark in every tab.
+                let rail_dot = (element.rect[2] - tokens::NOTHING_UNDERLINE_DOT).abs() < 0.1
+                    && (element.rect[3] - tokens::NOTHING_UNDERLINE_DOT).abs() < 0.1;
+                if element.fill == accent && !rail_dot {
+                    fills.push(element.clone());
+                }
+                if element.text_color == Some(accent) && !rail_dot {
+                    inks.push(element.clone());
+                }
+            }
+            (fills, inks)
+        };
+
+        let mut timer = open_panel(PanelTab::Timer);
+        timer.timer.toggle(0.0);
+        let rt = render_panel(timer);
+        let (fills, inks) = red(&rt);
+        assert!(
+            fills.is_empty() && inks.is_empty(),
+            "the Timer tab is monochrome, even while running"
+        );
+
+        let mut media = open_panel(PanelTab::Media);
+        media.media = crate::media::MediaState {
+            title: String::from("Track"),
+            artist: String::from("Artist"),
+            playing: true,
+            position_secs: 30,
+            duration_secs: 120,
+            available: true,
+        };
+        let rt = render_panel(media);
+        let elements = rt.elements();
+        let progress = elements
+            .iter()
+            .position(|element| element.key.as_deref() == Some("media-progress"))
+            .expect("media progress");
+        for (index, element) in elements.iter().enumerate() {
+            if is_under(&elements, index, progress) {
+                assert!(
+                    element.fill == tokens::NOTHING_TEXT || element.fill == tokens::NOTHING_TRACK,
+                    "the Nothing media meter is white, got {:?}",
+                    element.fill
+                );
+            }
+        }
+        let (fills, inks) = red(&rt);
+        assert_eq!(fills.len(), 1, "only the playing dot is a red fill");
+        assert_eq!(fills[0].rect[2], tokens::NOTHING_MEDIA_DOT);
+        assert_eq!(inks.len(), 1, "only the play/pause glyph is red ink");
+        assert_eq!(inks[0].role, "icon");
+
+        let rt = render_panel(open_panel(PanelTab::System));
+        let (fills, inks) = red(&rt);
+        assert_eq!(fills.len(), 1, "only the live dot is a red fill");
+        assert_eq!(fills[0].rect[2], 6.0);
+        assert!(
+            inks.is_empty(),
+            "System labels, values and meters are white"
+        );
+
+        let mut controls = open_panel(PanelTab::Controls);
+        controls.radios = openotch_platform::radios::RadioSnapshot {
+            wifi: Some(true),
+            bluetooth: Some(false),
+            reason: None,
+        };
+        let rt = render_panel(controls);
+        let elements = rt.elements();
+        let wifi = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("qs-wifi"))
+            .expect("wifi tile");
+        let bluetooth = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("qs-bluetooth"))
+            .expect("bluetooth tile");
+        assert_eq!(wifi.fill, accent, "an ON toggle fills with the red accent");
+        assert_eq!(
+            bluetooth.fill,
+            tokens::NOTHING_GLASS,
+            "an OFF toggle stays neutral glass"
+        );
+        let (fills, inks) = red(&rt);
+        assert_eq!(fills.len(), 1, "only the ON toggle fills red");
+        assert!(inks.is_empty(), "Controls values and rails stay white");
+
+        let rt = render_panel(open_panel(PanelTab::Links));
+        let (fills, inks) = red(&rt);
+        assert!(
+            fills.is_empty() && inks.is_empty(),
+            "the empty Links state has no red"
+        );
+        assert!(
+            rt.elements().iter().any(|element| element.role == "icon"
+                && element.text_color == Some(tokens::NOTHING_TEXT)),
+            "the Links empty-state plus is white"
+        );
+
+        let rt = render_panel(open_panel(PanelTab::Calculator));
+        let (fills, inks) = red(&rt);
+        assert_eq!(fills.len(), 1, "only the equals key fills red");
+        assert_eq!(fills[0].key.as_deref(), Some("calc-eq"));
+        assert!(inks.is_empty(), "calculator keys and value stay white");
     }
 }

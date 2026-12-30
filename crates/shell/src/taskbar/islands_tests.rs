@@ -2127,7 +2127,7 @@ fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
         + panel_tokens.field
         + panel_tokens.start_footer
         + body;
-    assert_eq!(parts, 456.0, "two pinned, four recent and the chrome");
+    assert_eq!(parts, 440.0, "two pinned, four recent and the chrome");
     assert_eq!(panel.rect[3], parts, "the panel is exactly its part sum");
     assert_eq!(panel.rect[3], plan.height);
     assert!(
@@ -2152,11 +2152,12 @@ fn material_start_height_is_the_full_part_sum_and_fits_the_room() {
             footer
         );
     }
-    assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
-    assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
-    assert!(
-        panel.border_color.is_none(),
-        "the Material panel paints no border"
+    assert_eq!(panel.fill, tokens::M3E_PANEL_GLASS_FALLBACK);
+    assert_eq!(panel.radius, tokens::M3E_PANEL_GLASS_RADIUS);
+    assert_eq!(
+        panel.border_color,
+        Some(tokens::M3E_PANEL_GLASS_RIM_TOP),
+        "the Material panel paints the glass rim gradient"
     );
     assert!(
         rt.elements()
@@ -2457,7 +2458,7 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
     let frame = super::islands::frame(&state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!(panel[3], 456.0, "the Material Start remains its part sum");
+    assert_eq!(panel[3], 440.0, "the Material Start remains its part sum");
     assert!(panel[3] <= tokens::M3E_PANEL_ROOM);
     assert!(panel[1] >= 0.0, "the panel top stays inside the display");
     assert!(
@@ -2471,7 +2472,7 @@ fn start_panels_clamp_to_the_runtime_room_at_2x_and_150_percent() {
     assert_eq!(room.height, 652.0);
     let rt = runtime_sized(state, TEST_WIDTH, 720.0);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!(panel[3], 456.0);
+    assert_eq!(panel[3], 440.0);
     assert!(panel[3] <= room.height);
     assert!(panel[1] >= 0.0);
     assert!((panel[1] + panel[3] - (anchor.y - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5);
@@ -2569,13 +2570,13 @@ fn material_start_grid_cells_are_81_33_with_six_columns() {
     assert_eq!(cells.len(), 2, "the fixture pins two apps");
     for cell in &cells {
         assert!(
-            (cell.rect[2] - 81.333_3).abs() <= 0.05,
-            "a Material grid cell is 81.33 wide: {:?}",
+            (cell.rect[2] - 82.0).abs() <= 0.05,
+            "a Material grid cell is 82 wide: {:?}",
             cell.rect
         );
         assert_eq!(
             (cell.rect[2].round(), cell.rect[3]),
-            (81.0, 76.0),
+            (82.0, 76.0),
             "a Material grid cell is 76 high: {:?}",
             cell.rect
         );
@@ -2585,7 +2586,7 @@ fn material_start_grid_cells_are_81_33_with_six_columns() {
     assert_eq!(
         panel_tokens.grid_columns as f32 * panel_tokens.grid_cell_width
             + (panel_tokens.grid_columns as f32 - 1.0) * tokens::M3E_GRID_GAP,
-        528.0
+        532.0
     );
     let field = element(&rt, "start-search-row");
     assert_eq!(field.rect[3], 48.0, "the Start field is 48 high");
@@ -2615,11 +2616,11 @@ fn material_search_panel_is_content_high_and_quotes_a_miss() {
         "the Material Search panel is 360 wide"
     );
     assert_eq!(
-        panel.rect[3], 280.0,
+        panel.rect[3], 272.0,
         "an empty result block is padding, header, field, body and footer hints"
     );
-    assert_eq!(panel.fill, tokens::MATERIAL_SURFACE_CONTAINER);
-    assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
+    assert_eq!(panel.fill, tokens::M3E_PANEL_GLASS_FALLBACK);
+    assert_eq!(panel.radius, tokens::M3E_PANEL_GLASS_RADIUS);
     assert!(
         rt.elements()
             .iter()
@@ -2637,14 +2638,14 @@ fn material_search_height_is_content_driven() {
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 396.0,
+        panel.rect[3], 388.0,
         "two sections with three fixture hits and footer hints drive the Material Search height"
     );
     let state = material_panel(FlyoutKind::Spotlight, "");
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-search");
     assert_eq!(
-        panel.rect[3], 280.0,
+        panel.rect[3], 272.0,
         "an empty query waits on the unified service without fabricated rows"
     );
     assert!(
@@ -2676,12 +2677,17 @@ fn material_start_fills_the_room_with_pinned_and_recent_rows() {
         4,
         "Recommended yields to two rows so the pinned row fits"
     );
+    assert_eq!(
+        keyed(&rt, "start-pinned-more").len(),
+        1,
+        "the 10 pt gaps leave room for the pinned more line"
+    );
     assert!(
-        keyed(&rt, "start-pinned-more").is_empty() && keyed(&rt, "start-recent-more").is_empty(),
-        "no more line fits the 12 pt slack in the 260 pt body"
+        keyed(&rt, "start-recent-more").is_empty(),
+        "the recent more line does not fit the room"
     );
     let panel = element(&rt, "island-panel-start");
-    assert_eq!(panel.rect[3], 456.0);
+    assert_eq!(panel.rect[3], 470.0);
     assert!(
         panel.rect[3] <= tokens::M3E_PANEL_ROOM,
         "a filled home still fits the 468 pt room: {}",

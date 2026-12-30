@@ -212,7 +212,7 @@ fn clock_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         .child(
             text(state.clock_label.clone())
                 .key("bar-clock")
-                .font(bar.clock_text)
+                .font(tokens::NOTHING_CLOCK_TEXT)
                 .color(bar.text),
         )
         .child(

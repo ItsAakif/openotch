@@ -535,7 +535,7 @@ fn material_compact_footer_actions_and_ios_branch_stay_independent() {
     assert!(ios.find("control-power-mode").is_none());
     assert_eq!(
         element(&ios, "island-panel-control").fill,
-        PanelTokens::ios().rim_top
+        openotch_ui::ios_tokens::IOS_GLASS_FALLBACK
     );
 }
 

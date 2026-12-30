@@ -146,8 +146,8 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
     let unfocused = state.machine.is_unfocused_hint();
     let card_h = (height - pixel::FIELD_H - pixel::GAP * 2.0 - search.footer).max(0.0);
     let recipe = haze::glass();
-    let native = crate::glass::current_native_glass();
-    let fixture_blur = 0.0;
+    let native = state.native_glass_available();
+    let fixture_blur = state.fixture_glass();
     let mut shell = col()
         .key("hypersearch-panel")
         .w(search.overlay_width)
@@ -177,7 +177,7 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
     if let Some(confirm) = state.search_ui().confirm_uninstall.as_ref() {
         shell = shell.child(crate::search::confirm_overlay(state, &bar, &panel, confirm));
     }
-    col()
+    let mut root = col()
         .key("hypersearch-canvas")
         .w_full()
         .h_full()
@@ -185,8 +185,11 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
         .items_center()
         .justify_start()
         .pt(search.overlay_top)
-        .on_key_preview(hypersearch_key_preview)
-        .child(shell)
+        .on_key_preview(hypersearch_key_preview);
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(crate::taskbar::scenes::backdrop::fixture_wallpaper());
+    }
+    root.child(shell)
 }
 
 /// The frosted neutral field pill with magnifier and real query input.

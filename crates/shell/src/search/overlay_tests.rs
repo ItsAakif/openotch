@@ -2110,3 +2110,57 @@ fn haze_overlay_field_and_card_use_the_glass_recipe() {
         "native Haze HyperSearch requests the Glass material"
     );
 }
+
+#[test]
+fn themed_hypersearch_scenes_frost_the_fixture_wallpaper() {
+    for theme in [Theme::Ios, Theme::Material, Theme::Nthing, Theme::Haze] {
+        let surface = HyperSearchSurface::fixture(
+            HyperSearchState::open_fixture(global_fixture("notes"), SearchPane::Results),
+            theme,
+            tokens::ACCENT_CYAN,
+        )
+        .with_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+        let rt = runtime(surface);
+        assert!(
+            rt.find("fixture-wallpaper").is_some(),
+            "{theme:?} HyperSearch scene paints the fixture wallpaper"
+        );
+        let key = if theme == Theme::Haze {
+            "hypersearch-field"
+        } else {
+            "hypersearch-panel"
+        };
+        let glass = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("{theme:?} {key} is laid out"));
+        assert_eq!(
+            glass.backdrop_blur,
+            crate::glass::FIXTURE_GLASS_BLUR,
+            "{theme:?} {key} frosts the fixture wallpaper"
+        );
+        assert!(
+            rt.system_materials().is_empty(),
+            "{theme:?} headless scene paints the dense fallback, not host Glass"
+        );
+
+        let mut native = HyperSearchSurface::fixture(
+            HyperSearchState::open_fixture(global_fixture("notes"), SearchPane::Results),
+            theme,
+            tokens::ACCENT_CYAN,
+        );
+        native.native_glass = true;
+        let rt = runtime(native);
+        assert!(
+            rt.find("fixture-wallpaper").is_none(),
+            "{theme:?} live overlay adds no wallpaper"
+        );
+        let expects_material = theme != Theme::Nthing;
+        assert_eq!(
+            !rt.system_materials().is_empty(),
+            expects_material,
+            "{theme:?} host Glass follows the theme recipe"
+        );
+    }
+}

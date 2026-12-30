@@ -604,7 +604,7 @@ pub(crate) fn context_menu(
         .fill(popover_fill(bar, menu.surface))
         .padding(menu.padding)
         .gap(menu.item_gap);
-    body = popover_outline(panel, bar, body);
+    body = popover_outline(panel, bar, menu.radius, body);
     if menu.animated {
         // The Material bar menu opens and closes on the same named curves as
         // the app jump menu.

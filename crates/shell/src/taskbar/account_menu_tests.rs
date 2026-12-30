@@ -563,6 +563,6 @@ fn material_and_nothing_account_menu_geometry_uses_their_tokens() {
     let menu = element(&rt, "island-account-menu");
     assert_eq!((menu.rect[2], menu.rect[3]), (260.0, 160.0));
     assert_eq!(menu.fill, tokens::NOTHING_BODY);
-    assert_eq!(menu.radius, tokens::NOTHING_PANEL_RADIUS);
+    assert_eq!(menu.radius, tokens::NOTHING_RADIUS_PANEL);
     assert_eq!(element(&rt, "account-settings").rect[3], 40.0);
 }

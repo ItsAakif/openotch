@@ -47,13 +47,13 @@ pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
     let search = panel.search;
     let height = overlay_height(state, &panel);
     let unfocused = state.machine.is_unfocused_hint();
-    let mut shell = col()
+    let native = state.native_glass_available();
+    let fixture_blur = state.fixture_glass();
+    let base = col()
         .key("hypersearch-panel")
         .w(search.overlay_width)
         .h(height)
         .radius(search.overlay_radius)
-        .fill(search.overlay_fill)
-        .clip_rounded(search.overlay_radius)
         .padding(panel.padding)
         .gap(search.overlay_field_gap)
         .hit()
@@ -64,16 +64,42 @@ pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
                 s.enter_focused(tx);
             }
         });
-    if search.overlay_rim_width > 0.0 {
-        shell = shell.border(search.overlay_rim_width, search.overlay_rim);
-    }
+    let (shell, sheen_color) = match state.theme {
+        Theme::Ios => {
+            let recipe = openotch_ui::glass::ios::glass();
+            let shell = openotch_ui::glass::glass_surface(base, &recipe, native, fixture_blur)
+                .radius(search.overlay_radius);
+            (shell, Some(recipe.sheen))
+        }
+        Theme::Material => {
+            let recipe = openotch_ui::glass::material::glass();
+            let shell = openotch_ui::glass::glass_surface(base, &recipe, native, fixture_blur)
+                .radius(search.overlay_radius);
+            (shell, Some(recipe.sheen))
+        }
+        Theme::Nthing => {
+            let recipe = openotch_ui::glass::nothing::glass();
+            let shell = openotch_ui::glass::glass_surface(base, &recipe, native, fixture_blur)
+                .radius(search.overlay_radius);
+            (shell, Some(recipe.sheen))
+        }
+        Theme::Haze => (base, None),
+    };
+    let mut shell = if let Some(sheen_color) = sheen_color {
+        shell.child(openotch_ui::glass::sheen(
+            search.overlay_radius,
+            sheen_color,
+        ))
+    } else {
+        shell
+    };
     shell = shell
         .child(overlay_field(state, &bar, &panel, unfocused))
         .child(view::search_body(state, &bar, &panel, search.overlay_width));
     if let Some(confirm) = state.search_ui().confirm_uninstall.as_ref() {
         shell = shell.child(crate::search::confirm_overlay(state, &bar, &panel, confirm));
     }
-    col()
+    let mut root = col()
         .key("hypersearch-canvas")
         .w_full()
         .h_full()
@@ -81,8 +107,11 @@ pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
         .items_center()
         .justify_start()
         .pt(search.overlay_top)
-        .on_key_preview(hypersearch_key_preview)
-        .child(shell)
+        .on_key_preview(hypersearch_key_preview);
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(crate::taskbar::scenes::backdrop::fixture_wallpaper());
+    }
+    root.child(shell)
 }
 
 fn overlay_field(
@@ -140,7 +169,9 @@ fn overlay_field(
 }
 
 /// Rune view entry point: derive the theme tokens and render the overlay.
-pub fn hypersearch_view(state: &HyperSearchSurface, _cx: &mut Cx<HyperSearchSurface>) -> El {
+pub fn hypersearch_view(state: &HyperSearchSurface, cx: &mut Cx<HyperSearchSurface>) -> El {
+    let native = crate::glass::glass_native(cx) || crate::glass::current_native_glass();
+    let _glass_scope = crate::glass::scope_glass_native(native);
     let tokens = ThemeTokens::for_accent(state.theme, state.accent, false);
     overlay_view(state, &tokens)
 }
@@ -180,6 +211,7 @@ fn fixture_icon_book() -> SharedAppIconBook {
 /// Build one scene surface with deterministic fixture icon pixels prefilled.
 fn scene_surface(machine: HyperSearchState, theme: Theme) -> HyperSearchSurface {
     let mut surface = HyperSearchSurface::fixture(machine, theme, scene_accent(theme));
+    surface.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
     surface.channels.icon_book = Some(fixture_icon_book());
     let _ = surface.ensure_hit_icons();
     surface

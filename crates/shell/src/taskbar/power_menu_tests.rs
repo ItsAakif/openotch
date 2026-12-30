@@ -344,7 +344,7 @@ fn shared_power_menu_surface_follows_the_panel_rim_style() {
     assert_eq!(menu.rect[3], 220.0);
     assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
     assert_eq!(menu.radius, tokens::M3E_MENU_RADIUS);
-    assert!(menu.border_color.is_none());
+    assert_eq!(menu.border_color, Some(tokens::M3E_PANEL_GLASS_RIM_TOP));
     let panel = PanelTokens::material();
     assert_eq!(panel.power_menu.width, 200.0);
 }

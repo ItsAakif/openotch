@@ -182,29 +182,32 @@ fn scene_builder(name: &'static str) -> fn(&mut BarState) {
 fn material_start_planner_fills_the_three_rooms() {
     let small = plan(20, 6, 472.0);
     assert_eq!((small.pinned_shown, small.recent_shown), (6, 4));
-    assert_eq!(small.height, 456.0);
-    assert!(!small.pinned_more_line && !small.recent_more_line);
+    assert_eq!(small.height, 470.0);
+    assert!(small.pinned_more_line && !small.recent_more_line);
 
     let tall = plan(20, 6, 652.0);
     assert_eq!((tall.pinned_shown, tall.recent_shown), (12, 6));
     assert_eq!(tall.pinned_more, 8);
     assert_eq!(tall.recent_more, 0);
-    assert!(tall.pinned_more_line, "the 8 more line fits 60 pt slack");
-    assert_eq!(tall.height, 620.0);
+    assert!(tall.pinned_more_line, "the 8 more line fits the room");
+    assert_eq!(tall.height, 602.0);
 
     let full = plan(20, 6, 676.0);
     assert_eq!((full.pinned_shown, full.recent_shown), (18, 6));
     assert_eq!(full.pinned_more, 2);
-    assert!(!full.pinned_more_line, "464 pt body leaves no 32 pt slack");
-    assert_eq!(full.height, 672.0);
+    assert!(
+        !full.pinned_more_line,
+        "the full body leaves no more-line slack"
+    );
+    assert_eq!(full.height, 656.0);
 }
 
 #[test]
 fn material_start_planner_outcomes_render_in_the_tree() {
     for (overlay_h, room_height, expected_cells, expected_recent, expected_height) in [
-        (540.0, 472.0, 6usize, 4usize, 456.0),
-        (720.0, 652.0, 12, 6, 620.0),
-        (744.0, 676.0, 18, 6, 672.0),
+        (540.0, 472.0, 6usize, 4usize, 470.0),
+        (720.0, 652.0, 12, 6, 602.0),
+        (744.0, 676.0, 18, 6, 656.0),
     ] {
         let mut state = material_state();
         state.bar_height = overlay_h;
@@ -231,7 +234,7 @@ fn material_start_planner_outcomes_render_in_the_tree() {
         assert!(panel[1] >= 0.0, "room {room_height}");
         assert_eq!(
             keyed(&rt, "start-pinned-more").len(),
-            usize::from(room_height == 652.0)
+            usize::from(room_height != 676.0)
         );
     }
 }
@@ -242,7 +245,7 @@ fn material_start_header_footer_and_focus_ring() {
     state.catalog = BarCatalog::fixture();
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!((panel[2], panel[3]), (560.0, 456.0));
+    assert_eq!((panel[2], panel[3]), (560.0, 440.0));
     let header_top = panel[1] + tokens::M3E_PANEL_PADDING;
     let title = text_element(&rt, "Start");
     assert_eq!(style(&rt, "Start"), (16.0, 500.0));
@@ -271,7 +274,7 @@ fn material_start_header_footer_and_focus_ring() {
 
     let cells = keyed(&rt, "start-app-");
     assert_eq!(cells.len(), 2);
-    assert!((cells[0].rect[2] - 81.333_3).abs() <= 0.05);
+    assert!((cells[0].rect[2] - 82.0).abs() <= 0.05);
     assert_eq!(cells[0].rect[3], 76.0);
     assert_eq!(style(&rt, "Notepad"), (12.0, 500.0));
 
@@ -339,9 +342,9 @@ fn material_start_footer_gear_power_and_power_menu() {
     assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 220.0));
     assert_eq!(
         (menu.radius, menu.fill),
-        (4.0, tokens::MATERIAL_MENU_SURFACE)
+        (tokens::M3E_MENU_RADIUS, tokens::MATERIAL_MENU_SURFACE)
     );
-    assert!(menu.border_color.is_none());
+    assert_eq!(menu.border_color, Some(tokens::M3E_PANEL_GLASS_RIM_TOP));
     let mut previous_bottom: Option<f32> = None;
     for (key, label) in [
         ("power-lock", "Lock"),
@@ -350,7 +353,7 @@ fn material_start_footer_gear_power_and_power_menu() {
         ("power-shutdown", "Shut down"),
     ] {
         let row = element(&rt, key);
-        assert_eq!((row.rect[3], row.radius), (48.0, 4.0), "{key}");
+        assert_eq!((row.rect[3], row.radius), (48.0, 16.0), "{key}");
         assert!(row.focusable, "{key}");
         assert!(has_text(&rt, label));
         if let Some(bottom) = previous_bottom {
@@ -404,7 +407,7 @@ fn material_all_apps_has_back_sections_rows_and_new_chip() {
     let rows = keyed(&rt, "start-app-row-");
     assert_eq!(rows.len(), 4);
     for row in &rows {
-        assert_eq!((row.rect[3], row.radius), (48.0, 12.0));
+        assert_eq!((row.rect[3], row.radius), (48.0, 16.0));
     }
     let chips = keyed(&rt, "start-new-");
     assert_eq!(chips.len(), 1, "Photos is the New app");
@@ -441,7 +444,7 @@ fn material_search_uses_shared_tokens_and_new_copy() {
     state.flyout = FlyoutState::open(FlyoutKind::Spotlight, frame.left);
     let rt = runtime(state);
     let panel_rect = element(&rt, "island-panel-search").rect;
-    assert_eq!((panel_rect[2], panel_rect[3]), (360.0, 280.0));
+    assert_eq!((panel_rect[2], panel_rect[3]), (360.0, 272.0));
     assert!(has_text(&rt, "Type to search apps, settings and files"));
     assert_eq!(element(&rt, "search-field-row").rect[3], 48.0);
     assert_eq!(element(&rt, "search-field-row").radius, 12.0);
@@ -467,7 +470,7 @@ fn material_search_uses_shared_tokens_and_new_copy() {
     let rows = keyed(&rt, "search-result-");
     assert!(!rows.is_empty());
     for row in &rows {
-        assert_eq!((row.rect[3], row.radius), (44.0, 12.0));
+        assert_eq!((row.rect[3], row.radius), (44.0, 16.0));
     }
     assert!(
         rt.elements()
@@ -789,7 +792,7 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
 
 #[test]
 fn material_centre_has_fixed_372_rows_and_calendar_geometry() {
-    for (room_height, expected_rows) in [(468.0, 1usize), (648.0, 3), (672.0, 4)] {
+    for (room_height, expected_rows) in [(468.0, 1usize), (648.0, 4), (672.0, 4)] {
         let mut state = material_state();
         state.tray.notifications = BarTray::fixture_notifications_many();
         let (state, _rx) = with_notifications_tx(state);
@@ -848,7 +851,7 @@ fn material_centre_has_fixed_372_rows_and_calendar_geometry() {
     let min_width = days.iter().map(|day| day.rect[2]).fold(f32::MAX, f32::min);
     let max_width = days.iter().map(|day| day.rect[2]).fold(0.0_f32, f32::max);
     assert!(max_width - min_width <= 0.5);
-    assert!((min_width - 328.0 / 7.0).abs() <= 0.1);
+    assert!((min_width - 332.0 / 7.0).abs() <= 0.1);
     for key in [
         "centre-calendar-prev",
         "centre-calendar-next",
@@ -895,7 +898,7 @@ fn material_centre_meta_line_clear_all_empty_and_denied() {
     let clear = element(&rt, "notifications-clear");
     assert_eq!(
         (clear.rect[3], clear.radius, clear.fill),
-        (40.0, 12.0, tokens::TRANSPARENT)
+        (40.0, 16.0, tokens::TRANSPARENT)
     );
     assert_eq!(color(&rt, "Clear all"), tokens::MATERIAL_PRIMARY);
     assert_eq!(style(&rt, "Clear all"), (14.0, 500.0));
@@ -906,7 +909,7 @@ fn material_centre_meta_line_clear_all_empty_and_denied() {
     assert_eq!(rt.state.tray.notifications.items.len(), 2);
 
     let rt = open_panel(material_state(), FlyoutKind::Notifications, 468.0);
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 460.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 454.0);
     assert!(rt.find("notifications-clear").is_none());
     assert_eq!(
         keyed(&rt, "notification-")
@@ -920,7 +923,7 @@ fn material_centre_meta_line_clear_all_empty_and_denied() {
     state.tray.notifications = BarTray::fixture_notifications_empty();
     let (state, _rx) = with_notifications_tx(state);
     let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 366.0);
     assert!(has_text(&rt, "No notifications"));
     assert!(rt.find("notifications-clear").is_none());
     assert!(
@@ -933,7 +936,7 @@ fn material_centre_meta_line_clear_all_empty_and_denied() {
     state.tray.notifications = BarTray::fixture_notifications_denied();
     let (state, _rx) = with_notifications_tx(state);
     let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 366.0);
     let reason = "Windows denied notification access. Allow Openotch in Settings > Privacy & security > Notifications.";
     assert!(has_text(&rt, reason));
     assert!(!has_text(&rt, "No notifications"));
@@ -947,7 +950,7 @@ fn material_centre_meta_line_clear_all_empty_and_denied() {
     let mut state = material_state();
     state.tray.notifications = NotificationSnapshot::empty();
     let rt = open_panel(state, FlyoutKind::Notifications, 468.0);
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 366.0);
     assert!(has_text(&rt, "Notifications unavailable"));
     assert!(rt.find("notifications-clear").is_none());
 }
@@ -972,7 +975,7 @@ fn material_jump_bar_and_preview_menus_use_their_surfaces() {
     );
     assert_eq!(
         (jump.radius, jump.fill),
-        (4.0, tokens::MATERIAL_MENU_SURFACE)
+        (tokens::M3E_MENU_RADIUS, tokens::MATERIAL_MENU_SURFACE)
     );
     for key in [
         "app-menu-runas",
@@ -985,7 +988,7 @@ fn material_jump_bar_and_preview_menus_use_their_surfaces() {
         "app-menu-endtask",
     ] {
         let row = element(&rt, key);
-        assert_eq!((row.rect[3], row.radius), (48.0, 4.0), "{key}");
+        assert_eq!((row.rect[3], row.radius), (48.0, 16.0), "{key}");
     }
 
     let mut state = material_state();
@@ -997,7 +1000,10 @@ fn material_jump_bar_and_preview_menus_use_their_surfaces() {
     let rt = runtime(state);
     let bar = element(&rt, "bar-context-menu");
     assert_eq!((bar.rect[2], bar.rect[3]), (200.0, 116.0));
-    assert_eq!((bar.radius, bar.fill), (4.0, tokens::MATERIAL_MENU_SURFACE));
+    assert_eq!(
+        (bar.radius, bar.fill),
+        (tokens::M3E_MENU_RADIUS, tokens::MATERIAL_MENU_SURFACE)
+    );
     assert_eq!(bar.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
 
     let mut state = material_state();
@@ -1181,7 +1187,7 @@ fn material_150_percent_scenes_fit_the_652_room() {
     scene_builder("taskbar-material-islands-start-pinned-many")(&mut start);
     let rt = runtime_sized(start, 1280.0, 720.0);
     let panel = element(&rt, "island-panel-start").rect;
-    assert_eq!((panel[2], panel[3]), (560.0, 620.0));
+    assert_eq!((panel[2], panel[3]), (560.0, 602.0));
     assert_eq!(keyed(&rt, "start-app-").len(), 12);
     assert!(has_text(&rt, "8 more pinned"));
 

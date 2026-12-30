@@ -84,17 +84,20 @@ fn material_panel_sizes_match_the_spec() {
     let panel = element(&rt, "island-panel-start");
     assert_eq!(
         (panel.rect[2], panel.rect[3]),
-        (560.0, 456.0),
+        (560.0, 440.0),
         "Start is 560 wide and fits two pinned and four recent rows"
     );
     assert_eq!(
         (panel.radius, panel.fill),
-        (tokens::M3E_SHAPE_XL, tokens::MATERIAL_SURFACE_CONTAINER)
+        (
+            tokens::M3E_PANEL_GLASS_RADIUS,
+            tokens::M3E_PANEL_GLASS_FALLBACK
+        )
     );
 
     let rt = runtime(super::material_panel(FlyoutKind::Spotlight, "zzz"));
     let panel = element(&rt, "island-panel-search");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 280.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 272.0));
 
     let state = right_panel(FlyoutKind::QuickSettings);
     let control = state.tokens().panel();
@@ -133,13 +136,13 @@ fn material_panel_sizes_match_the_spec() {
     let panel = element(&rt, "island-panel-notifications");
     assert_eq!(
         (panel.rect[2], panel.rect[3]),
-        (360.0, 460.0),
-        "the combined centre without a Clear-all command: 32 + 252 + 12 + 20 + 8 + 136"
+        (360.0, 454.0),
+        "the combined centre without a Clear-all command: 28 + 252 + 10 + 20 + 8 + 136"
     );
 
     let rt = runtime(right_panel(FlyoutKind::Calendar));
     let panel = element(&rt, "island-panel-calendar");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 460.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 454.0));
 
     let mut state = material_islands();
     // Fifteen apps at 1440 DIP overflow twelve resting slots by four rows.
@@ -148,7 +151,7 @@ fn material_panel_sizes_match_the_spec() {
     state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-overflow");
-    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 288.0));
+    assert_eq!((panel.rect[2], panel.rect[3]), (360.0, 282.0));
 
     let (state, middle_y, _slot) = preview_state();
     let rt = runtime(state);
@@ -175,9 +178,12 @@ fn material_panel_sizes_match_the_spec() {
     );
     assert_eq!(
         (menu.radius, menu.fill),
-        (4.0, tokens::MATERIAL_SURFACE_CONTAINER_LOW)
+        (
+            tokens::M3E_MENU_RADIUS,
+            tokens::MATERIAL_SURFACE_CONTAINER_LOW
+        )
     );
-    assert!(menu.border_color.is_none());
+    assert_eq!(menu.border_color, Some(tokens::M3E_PANEL_GLASS_RIM_TOP));
 
     let mut state = material_islands();
     state.islands = false;
@@ -200,7 +206,7 @@ fn material_panel_sizes_match_the_spec() {
     assert_eq!((menu.rect[2], menu.rect[3]), (200.0, 116.0));
     assert_eq!(
         (menu.radius, menu.fill),
-        (4.0, tokens::MATERIAL_MENU_SURFACE)
+        (tokens::M3E_MENU_RADIUS, tokens::MATERIAL_MENU_SURFACE)
     );
     assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
 }
@@ -244,17 +250,13 @@ fn material_dock_uses_the_glass_palette_and_neutral_chips() {
     let rt = runtime(state);
     for key in ["island-left", "island-middle", "island-right"] {
         let plate = element(&rt, key);
-        assert_eq!(plate.fill, tokens::M3E_DOCK_GLASS, "{key} glass fill");
         assert_eq!(
-            plate.border_color,
-            Some(tokens::M3E_DOCK_RIM),
-            "{key} hairline rim"
+            plate.fill,
+            tokens::M3E_PANEL_GLASS_FALLBACK,
+            "{key} dense glass fallback"
         );
-        assert_eq!(
-            plate.radius,
-            tokens::M3E_DOCK_RADIUS,
-            "{key} uses the 20 pt dock radius"
-        );
+        let radius = tokens::M3E_DOCK_RADIUS.min(tokens::M3E_ISLAND_HEIGHT / 2.0);
+        assert_eq!(plate.radius, radius, "{key} uses the shared dock radius");
     }
     let start = element(&rt, "island-start");
     assert_eq!(start.fill, tokens::M3E_DOCK_CONTAINER, "Start tonal circle");
@@ -285,11 +287,15 @@ fn material_dock_uses_the_glass_palette_and_neutral_chips() {
         .find(|element| element.text.as_deref() == Some("9:41 AM"))
         .expect("the dock clock is painted");
     assert_eq!(clock.text_color, Some(tokens::M3E_DOCK_ON_SURFACE));
-    assert!(
-        rt.elements()
-            .iter()
-            .all(|element| { element.text_color != Some(tokens::MATERIAL_ON_SURFACE_VARIANT) }),
-        "no Material dock glyph uses the teal on-surface-variant ink"
+    let date = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some("SUN, DEC 6"))
+        .expect("the dock date is painted");
+    assert_eq!(
+        date.text_color,
+        Some(tokens::M3E_DOCK_MUTED),
+        "the dock date uses neutral muted ink"
     );
 }
 
@@ -472,7 +478,7 @@ fn material_slider_is_clamped_at_0_and_100() {
 fn material_menus_are_four_radius_with_48_items() {
     let rt = runtime(jump_state());
     let menu = element(&rt, "app-menu");
-    assert_eq!((menu.rect[2], menu.radius), (200.0, 4.0));
+    assert_eq!((menu.rect[2], menu.radius), (200.0, 16.0));
     assert_eq!(menu.fill, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
     assert!(
         rt.elements()
@@ -491,7 +497,7 @@ fn material_menus_are_four_radius_with_48_items() {
         "app-menu-endtask",
     ] {
         let item = element(&rt, key);
-        assert_eq!((item.rect[3], item.radius), (48.0, 4.0), "{key}");
+        assert_eq!((item.rect[3], item.radius), (48.0, 16.0), "{key}");
     }
     assert_eq!(
         font(&rt, "Run as administrator").0,
@@ -606,7 +612,7 @@ fn material_notifications_are_tokenized_64_pt_rows() {
         rt.find("notifications-clear").is_none(),
         "no command, no Clear all footer"
     );
-    assert_eq!(panel[3], 460.0);
+    assert_eq!(panel[3], 454.0);
 
     let mut state = right_panel(FlyoutKind::Notifications);
     let (tx, _rx) = mpsc::channel();
@@ -633,7 +639,7 @@ fn material_notifications_are_tokenized_64_pt_rows() {
 fn material_calendar_is_the_252_pt_combined_block() {
     let rt = runtime(right_panel(FlyoutKind::Calendar));
     let panel = element(&rt, "island-panel-calendar").rect;
-    assert_eq!((panel[2], panel[3]), (360.0, 460.0));
+    assert_eq!((panel[2], panel[3]), (360.0, 454.0));
     assert_eq!(element(&rt, "centre-calendar").rect[3], 252.0);
     assert_eq!(element(&rt, "centre-calendar-header").rect[3], 24.0);
     assert_eq!(element(&rt, "centre-calendar-weekdays").rect[3], 16.0);
@@ -690,7 +696,7 @@ fn material_overflow_sizes_to_whole_rows_and_reports_the_rest() {
     state.flyout = FlyoutState::open(FlyoutKind::Overflow, frame.middle);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-overflow").rect;
-    assert_eq!(panel[3], 288.0);
+    assert_eq!(panel[3], 282.0);
     let rows = keyed(&rt, "overflow-app-");
     assert_eq!(rows.len(), 4, "four overflow rows are whole");
     for row in &rows {
@@ -807,7 +813,7 @@ fn material_empty_states_are_one_detail_line() {
             .iter()
             .all(|row| row.role != "article")
     );
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 372.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 366.0);
 }
 
 #[test]
@@ -1053,5 +1059,56 @@ fn material_focus_ring_is_keyboard_only_and_three_dips() {
             .iter()
             .any(|element| element.focusable && element.focus_visible),
         "Tab shows the keyboard focus ring"
+    );
+}
+
+#[test]
+fn material_glass_surfaces_request_host_glass_and_frost_the_fixture() {
+    use openotch_ui::rune::WindowBackdrop;
+
+    let mut state = material_islands();
+    state.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+    let frame = super::super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    let rt = runtime(state);
+    assert!(rt.find("fixture-wallpaper").is_some());
+    for key in ["island-left", "island-middle", "island-right"] {
+        let plate = element(&rt, key);
+        assert_eq!(
+            plate.fill,
+            tokens::M3E_PANEL_GLASS_FALLBACK,
+            "{key} fixture dense fallback"
+        );
+        assert!(
+            (plate.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01,
+            "{key} fixture blur reaches the plate"
+        );
+    }
+    let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.fill, tokens::M3E_PANEL_GLASS_FALLBACK);
+    assert!((panel.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    assert!(
+        rt.system_materials().is_empty(),
+        "headless paints the dense fallback, not host glass"
+    );
+
+    let mut state = material_islands();
+    let frame = super::super::islands::frame(&state);
+    state.flyout = FlyoutState::open(FlyoutKind::Start, frame.left);
+    let mut rt = runtime(state);
+    rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
+    rt.frame(1.0);
+    let plate = element(&rt, "island-left");
+    assert_eq!(plate.fill, tokens::M3E_PANEL_GLASS);
+    assert!((plate.fill.a - 0.88).abs() < 0.001, "translucent host tint");
+    let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.fill, tokens::M3E_PANEL_GLASS);
+    let draws = rt.system_materials();
+    assert!(!draws.is_empty(), "native Material requests host Glass");
+    assert!(
+        draws
+            .iter()
+            .all(|draw| draw.material == openotch_ui::rune::SystemMaterial::Glass),
+        "every Material native draw is Glass"
     );
 }

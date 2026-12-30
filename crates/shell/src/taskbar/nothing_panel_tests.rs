@@ -365,7 +365,7 @@ fn nothing_start_planner_uses_fill_room_and_renders_six_columns() {
     press(&mut rt, "bar-start");
     let title = text_element(&rt, "START");
     let style = title.text_style.expect("Start title style");
-    assert_eq!((style.size, style.weight), (16.0, 500.0));
+    assert_eq!((style.size, style.weight), (13.0, 600.0));
     assert!(has_text(&rt, "PINNED"));
     assert!(has_text(&rt, "RECOMMENDED"));
     let section = text_element(&rt, "PINNED")
@@ -460,7 +460,7 @@ fn nothing_search_empty_copy_and_all_apps_header_use_nothing_tokens() {
     assert!(has_text(&rt, "ALL APPS"));
     let title = text_element(&rt, "ALL APPS");
     let style = title.text_style.expect("All apps title");
-    assert_eq!((style.size, style.weight), (16.0, 500.0));
+    assert_eq!((style.size, style.weight), (13.0, 600.0));
     assert_eq!(element(&rt, "start-back").rect[2], 56.0);
     assert_eq!(element(&rt, "start-back").rect[3], 28.0);
 }
@@ -668,12 +668,12 @@ fn nothing_centre_combines_calendar_and_notifications_and_forwards_clear_all() {
     assert_eq!(element(&rt, "centre-calendar-weekdays").rect[3], 16.0);
     let title = text_element(&rt, "DECEMBER 2026");
     let style = title.text_style.expect("month style");
-    assert_eq!((style.size, style.weight), (13.0, 500.0));
+    assert_eq!((style.size, style.weight), (13.0, 600.0));
     let weekday = text_element(&rt, "Mo");
     assert_eq!(weekday.text_style.expect("weekday style").size, 9.0);
     let day = text_element(&rt, "6");
     let day_style = day.text_style.expect("day numeral style");
-    assert_eq!((day_style.size, day_style.weight), (13.0, 500.0));
+    assert_eq!((day_style.size, day_style.weight), (12.0, 500.0));
     let today = element(&rt, "centre-today");
     assert_eq!((today.rect[2], today.rect[3]), (22.0, 22.0));
     assert_eq!(today.fill, tokens::NOTHING_ACCENT);
@@ -743,7 +743,7 @@ fn nothing_centre_many_empty_and_denied_states_are_honest_and_clear_is_gated() {
     press(&mut rt, "bar-notifications");
     assert!(has_text(&rt, "No notifications"));
     assert!(rt.find("notifications-clear").is_none());
-    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 348.0);
+    assert_eq!(element(&rt, "island-panel-notifications").rect[3], 352.0);
 
     // Denied: reason row only; the sender cannot show Clear all.
     let mut state = nothing_state(720.0, 540.0);
@@ -796,7 +796,7 @@ fn nothing_overflow_uses_the_shared_panel_and_lists_the_hidden_apps() {
     );
     let more = text_element(&rt, "MORE APPS");
     let style = more.text_style.expect("overflow title style");
-    assert_eq!((style.size, style.weight), (13.0, 500.0));
+    assert_eq!((style.size, style.weight), (13.0, 600.0));
     for index in hidden {
         assert!(rt.find(&format!("overflow-app-{index}")).is_some());
     }
@@ -820,7 +820,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     rt.frame(0.0);
     let menu = element(&rt, "app-menu");
     assert_eq!(menu.rect[2], 220.0);
-    assert_eq!(menu.radius, 20.0);
+    assert_eq!(menu.radius, 24.0);
     assert!((panel_bottom(menu.rect) - 478.0).abs() <= 0.6);
     assert!((menu.rect[0] + menu.rect[2] / 2.0 - x).abs() <= 0.6);
     for key in [
@@ -896,7 +896,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     assert!((panel_bottom(preview.rect) - 478.0).abs() <= 0.6);
     assert!(
         rt.elements().iter().any(|element| {
-            element.radius == 20.0
+            element.radius == tokens::NOTHING_RADIUS_PANEL
                 && element.fill == tokens::NOTHING_BODY
                 && element.border_color == Some(tokens::NOTHING_HAIRLINE)
                 && element.rect[0] >= preview.rect[0] - 0.5
@@ -936,6 +936,22 @@ fn nothing_dotmatrix_fonts_only_render_short_uppercase_or_numerals() {
             if style.family.as_deref() == Some(mono) && text == "SUN, DEC 6" {
                 seen_mono_date = true;
             }
+            if text == "DECEMBER 2026" {
+                assert_eq!(
+                    style.family.as_deref(),
+                    Some(openotch_ui::fonts::SANS_FAMILY),
+                    "{name}: the calendar month uses the sans title face"
+                );
+                assert_eq!(
+                    (style.size, style.weight),
+                    (
+                        tokens::NOTHING_SANS_TITLE.size,
+                        tokens::NOTHING_SANS_TITLE.weight
+                    ),
+                    "{name}: the calendar month uses the 13/600 sans title role"
+                );
+                seen_month = true;
+            }
             if style.family.as_deref() != Some(display) {
                 continue;
             }
@@ -950,13 +966,13 @@ fn nothing_dotmatrix_fonts_only_render_short_uppercase_or_numerals() {
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || " .,:-".contains(c)),
                 "{name}: display text {text:?} breaks the uppercase/numerals rule"
             );
-            if text == "DECEMBER 2026" {
-                seen_month = true;
-            }
         }
     }
     assert!(seen_display_text, "the Nthing scenes paint dot-matrix text");
-    assert!(seen_month, "the calendar month uses the 13 pt display face");
+    assert!(
+        seen_month,
+        "the calendar month renders in the sans title face"
+    );
     assert!(seen_mono_date, "the bar date renders in Geist Mono");
     assert_eq!(
         tokens::NOTHING_DATE_TEXT.family,
@@ -965,7 +981,7 @@ fn nothing_dotmatrix_fonts_only_render_short_uppercase_or_numerals() {
     );
     assert_ne!(
         tokens::NOTHING_LABEL_TEXT.family,
-        tokens::NOTHING_START_TITLE_TEXT.family
+        tokens::NOTHING_SANS_TITLE.family
     );
 }
 

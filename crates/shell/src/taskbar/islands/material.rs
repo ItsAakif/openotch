@@ -14,6 +14,7 @@
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::taskbar::AppEntry;
+use openotch_ui::glass::{glass_surface, material, sheen};
 use openotch_ui::rune::{
     Color, El, PointerPress, Transition, col, el, icon, row, text, text_input,
 };
@@ -28,25 +29,29 @@ use super::super::panels::toggle_tray_overflow;
 use super::super::view::{apply_clock_align, compact_date};
 use super::{PlatePress, open_panel};
 
-/// One flat tonal island plate at a display-local rectangle.
+/// One Material glass island plate at a display-local rectangle.
 ///
-/// Radius 16, the low surface container and nothing else: no border, no rim,
-/// no shadow, no gradient and no native material. It is the plate's pointer
-/// target: a press either closes the open popover or opens Start.
+/// The plate uses the shared Smooth glass recipe: the translucent pane tint
+/// over Rune's native Glass material when the window supports it, the dense
+/// fallback otherwise, the 28 pt panel radius (clamped to the plate height),
+/// the gradient rim, the Soft + Tight shadows and the top sheen. Headless
+/// fixture scenes pass a blur so the wallpaper frosts behind the plate. It is
+/// the plate's pointer target: a press either closes the open popover or opens
+/// Start.
 pub(super) fn plate(
     island: &IslandTokens,
+    native_glass: bool,
+    fixture_blur: f32,
     rect: Rect,
     key: &'static str,
     action: PlatePress,
 ) -> El {
-    el().absolute(rect.x, rect.y)
+    let recipe = material::glass();
+    let radius = island.plate_radius.min(rect.height / 2.0);
+    let base = el()
+        .absolute(rect.x, rect.y)
         .w(rect.width)
         .h(rect.height)
-        .radius(island.plate_radius.min(rect.height / 2.0))
-        .fill(island.plate)
-        .border(tokens::M3E_DOCK_RIM_WIDTH, tokens::M3E_DOCK_RIM)
-        .clip_rounded(island.plate_radius.min(rect.height / 2.0))
-        .box_shadow(tokens::M3E_DOCK_SHADOW)
         .key(key)
         .hit()
         .on_press(move |s: &mut BarState| match action {
@@ -69,7 +74,10 @@ pub(super) fn plate(
             s.close_power_menu();
             s.close_account_menu();
             s.arm_focus();
-        })
+        });
+    glass_surface(base, &recipe, native_glass, fixture_blur)
+        .radius(radius)
+        .child(sheen(radius, recipe.sheen))
 }
 
 /// One nav slot with the Material active chip and accent underline.

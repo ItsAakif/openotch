@@ -1772,14 +1772,22 @@ fn collapsed_content(state: &NotchState) -> El {
                 .key("clock")
                 .font(tokens::NOTHING_CLOCK_TEXT)
                 .color(tokens::NOTHING_TEXT);
-            let clock = if state.media.available && state.media.playing {
+            // The collapsed state dot is white; it turns red only while the
+            // timer is running. A paused or playing media row stays white.
+            let running = state.timer.is_running();
+            let playing = state.media.available && state.media.playing;
+            let clock = if running || playing {
                 row()
                     .gap(tokens::NOTHING_TILE_GAP)
                     .items_center()
                     .child(
                         el().size(tokens::NOTHING_COLLAPSED_DOT, tokens::NOTHING_COLLAPSED_DOT)
                             .radius(tokens::NOTHING_COLLAPSED_DOT / 2.0)
-                            .fill(theme.accent),
+                            .fill(if running {
+                                theme.accent
+                            } else {
+                                tokens::NOTHING_TEXT
+                            }),
                     )
                     .child(clock_el)
             } else {
@@ -1791,7 +1799,7 @@ fn collapsed_content(state: &NotchState) -> El {
             let battery = collapsed_battery(
                 state,
                 tokens::NOTHING_TEXT,
-                theme.accent,
+                tokens::NOTHING_TEXT,
                 tokens::NOTHING_BODY_TEXT,
                 tokens::NOTHING_TEXT_SECONDARY,
                 compact,
@@ -1965,8 +1973,20 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let glass: Option<&openotch_ui::rune::NativeSurface> = None;
     let ios = state.theme == Theme::Ios;
     let nothing = state.theme == Theme::Nthing;
-    // Material and Haze share the sheet light model. iOS paints the Liquid
-    // Glass recipe and Nothing its hairline, so both stay untouched.
+    let material = state.theme == Theme::Material;
+    let haze = state.theme == Theme::Haze;
+    let haze_collapsed = haze && state.visibility == Visibility::Collapsed;
+    // Material paints the Smooth glass recipe on the shell in both states;
+    // Haze's open panel paints its glass sheet inside `panel::haze`, so the
+    // collapsed Haze pill is the only Haze shell using the recipe here.
+    let material_recipe = material.then(openotch_ui::glass::material::glass);
+    let shape_radius = material_recipe.map_or(metrics.radius, |recipe| {
+        if state.visibility == Visibility::Open {
+            recipe.radius
+        } else {
+            metrics.radius
+        }
+    });
     let lit = matches!(state.theme, Theme::Material | Theme::Haze);
     let mut shape = el()
         .key("notch")
@@ -2009,25 +2029,42 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 state.native_glass_available(),
                 state.fixture_glass(),
             );
+        } else if let Some(recipe) = material_recipe {
+            // Material paints the Smooth glass recipe on the shell: translucent
+            // tint and gradient over host Glass when native or the dense
+            // fallback otherwise, the 16/4.8% rim, Soft/Tight shadows and the
+            // fixture blur on the headless wallpaper.
+            shape = openotch_ui::glass::glass_surface(
+                shape,
+                &recipe,
+                state.native_glass_available(),
+                state.fixture_glass(),
+            );
+        } else if haze_collapsed {
+            // The collapsed Haze pill is frosted glass: the shared Haze recipe
+            // with the native host blur or dense fallback, rim and fixture blur.
+            // Its radius stays the measured pill metrics.
+            let recipe = openotch_ui::glass::haze::glass();
+            shape = openotch_ui::glass::glass_surface(
+                shape,
+                &recipe,
+                state.native_glass_available(),
+                state.fixture_glass(),
+            )
+            .radius(metrics.radius);
         } else {
-            // A vertical body gradient carries the painted surface. Material
-            // and Haze add the shared sheet light model below, while Nothing
-            // keeps its flat hairline body.
+            // Open Haze adds the shared sheet light model below; Nothing keeps
+            // its flat hairline body.
             shape = shape.gradient(body_top, body_bottom);
         }
     }
-    if lit {
+    if haze && state.visibility == Visibility::Open {
         shape = shape.border_gradient(
             tokens::PANEL_EDGE_WIDTH,
             tokens::PANEL_EDGE_TOP,
             tokens::PANEL_EDGE_BOTTOM,
         );
-        // The contact shadow reads as a plate/step under the 28 pt collapsed
-        // bar, so only the open sheet casts it. Collapsed keeps the rim and
-        // crown light, leaving the pill silhouette and nothing below it.
-        if state.visibility == Visibility::Open {
-            shape = shape.box_shadow(tokens::PANEL_DROP_SHADOW);
-        }
+        shape = shape.box_shadow(tokens::PANEL_DROP_SHADOW);
         shape = shape.box_shadow(tokens::PANEL_CROWN_LIGHT);
     }
     if !reduce_motion {
@@ -2073,17 +2110,29 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         }
     }
-    if ios && glass.is_none() {
+    if glass.is_none() {
         // Top-lit sheen over the glass body and any artwork bleed, under the
-        // content: white 10% fading to clear over the top 35% of the shape.
-        let recipe = openotch_ui::glass::ios::glass();
-        let layer = openotch_ui::glass::sheen(metrics.radius, recipe.sheen);
-        let layer = if state.shape == Shape::Notch {
-            layer.clip_corners(clip_radii(state.shape, metrics.radius))
+        // content: white fading to clear over the top 35% of the shape.
+        let sheen_layer = if ios {
+            let recipe = openotch_ui::glass::ios::glass();
+            Some((recipe.sheen, metrics.radius))
+        } else if let Some(recipe) = material_recipe {
+            Some((recipe.sheen, shape_radius))
+        } else if haze_collapsed {
+            let recipe = openotch_ui::glass::haze::glass();
+            Some((recipe.sheen, metrics.radius))
         } else {
-            layer
+            None
         };
-        shape = shape.child(layer.key("notch-sheen"));
+        if let Some((sheen_color, radius)) = sheen_layer {
+            let layer = openotch_ui::glass::sheen(radius, sheen_color);
+            let layer = if state.shape == Shape::Notch {
+                layer.clip_corners(clip_radii(state.shape, radius))
+            } else {
+                layer
+            };
+            shape = shape.child(layer.key("notch-sheen"));
+        }
     }
     shape = shape.child(content);
 
@@ -2103,31 +2152,28 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     }
 
     if nothing && state.visibility == Visibility::Open {
-        // The open Nothing surface is deep black glass: a soft contact shadow
-        // lifts it off the desktop while the hairline and top lip carry the
-        // silhouette. The collapsed pill stays flat with only the lip.
-        shape = shape.box_shadow(tokens::NOTHING_PANEL_SHADOW);
+        // The open Nothing surface is deep black glass: the panel tokens give
+        // it the bar drop shadow, a solid 1 px hairline rim and the 24 pt
+        // panel radius, so the shell and the hosted panels read as one object.
+        shape = shape.box_shadow(tokens::BAR_DROP_SHADOW);
     }
+    let nothing_radius = if state.visibility == Visibility::Open {
+        tokens::NOTHING_RADIUS_PANEL
+    } else {
+        metrics.radius
+    };
     let shape = match state.shape {
         Shape::Notch if nothing => shape
-            .border_gradient(
-                tokens::NOTHING_HAIRLINE_WIDTH,
-                tokens::NOTHING_LIP,
-                tokens::NOTHING_HAIRLINE,
-            )
-            .corners([0.0, 0.0, metrics.radius, metrics.radius]),
-        Shape::Notch if lit || ios => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .corners([0.0, 0.0, nothing_radius, nothing_radius]),
+        Shape::Notch if lit || ios => shape.corners([0.0, 0.0, shape_radius, shape_radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Island if nothing => shape
-            .border_gradient(
-                tokens::NOTHING_HAIRLINE_WIDTH,
-                tokens::NOTHING_LIP,
-                tokens::NOTHING_HAIRLINE,
-            )
-            .radius(metrics.radius),
-        Shape::Island if lit || ios => shape.radius(metrics.radius),
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .radius(nothing_radius),
+        Shape::Island if lit || ios => shape.radius(shape_radius),
         Shape::Island => shape
             .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
             .radius(metrics.radius),
@@ -3638,6 +3684,118 @@ mod tests {
     }
 
     #[test]
+    fn material_and_collapsed_haze_notch_use_the_glass_recipes() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let material = openotch_ui::glass::material::glass();
+        let haze = openotch_ui::glass::haze::glass();
+        for (name, state, recipe) in [
+            (
+                "material-open",
+                NotchState {
+                    theme: Theme::Material,
+                    visibility: Visibility::Open,
+                    ..Default::default()
+                },
+                material,
+            ),
+            (
+                "material-collapsed",
+                NotchState {
+                    theme: Theme::Material,
+                    visibility: Visibility::Collapsed,
+                    ..Default::default()
+                },
+                material,
+            ),
+            (
+                "haze-collapsed",
+                NotchState {
+                    theme: Theme::Haze,
+                    visibility: Visibility::Collapsed,
+                    ..Default::default()
+                },
+                haze,
+            ),
+        ] {
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            let notch = element(&rt, "notch").expect("{name}: the shape lays out");
+            assert_eq!(notch.fill, recipe.fallback, "{name}: dense fallback fill");
+            assert_eq!(
+                notch.border_color,
+                Some(recipe.rim_top),
+                "{name}: gradient rim top stop"
+            );
+            assert_eq!(notch.backdrop_blur, 0.0, "{name}: no fixture wallpaper");
+            assert!(
+                rt.find("notch-sheen").is_some(),
+                "{name}: paints the top sheen layer"
+            );
+            assert!(
+                rt.system_materials().is_empty(),
+                "{name}: headless never requests host Glass"
+            );
+        }
+
+        for (name, theme, visibility, recipe) in [
+            ("material", Theme::Material, Visibility::Open, material),
+            ("haze", Theme::Haze, Visibility::Collapsed, haze),
+        ] {
+            let state = NotchState {
+                theme,
+                visibility,
+                native_glass: true,
+                ..Default::default()
+            };
+            let mut native = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            native.frame(0.0);
+            let notch = element(&native, "notch").expect("{name}: the shape lays out");
+            assert_eq!(notch.fill, recipe.tint, "{name}: native translucent tint");
+            let draws = native.system_materials();
+            assert_eq!(draws.len(), 1, "{name}: requests one Glass material");
+            assert_eq!(draws[0].material, openotch_ui::rune::SystemMaterial::Glass);
+            assert_eq!(
+                draws[0].params().get_saturation(),
+                recipe
+                    .material
+                    .expect("recipe carries Material params")
+                    .get_saturation()
+            );
+
+            let fixture = NotchState {
+                theme,
+                visibility,
+                ..NotchState::default().with_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR)
+            };
+            let mut rt = Runtime::new(fixture, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            let notch = element(&rt, "notch").expect("{name}: the shape lays out");
+            assert_eq!(
+                notch.fill, recipe.fallback,
+                "{name}: fixture dense fallback"
+            );
+            assert_eq!(
+                notch.backdrop_blur,
+                crate::glass::FIXTURE_GLASS_BLUR,
+                "{name}: fixture blur frosts the wallpaper"
+            );
+        }
+
+        let open = NotchState {
+            theme: Theme::Haze,
+            visibility: Visibility::Open,
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(open, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let notch = element(&rt, "notch").expect("open Haze shape lays out");
+        assert_eq!(
+            notch.backdrop_blur, 0.0,
+            "the open Haze panel owns its inner glass sheet"
+        );
+    }
+
+    #[test]
     fn the_notch_clips_square_top_corners_and_the_island_a_uniform_radius() {
         let radius = 22.0;
         assert_eq!(
@@ -4587,8 +4745,8 @@ mod tests {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let custom = [0x7A, 0x9B, 0xFF];
         let expected = openotch_ui::srgb8(custom[0], custom[1], custom[2]);
-        // The iOS Clock tab draws the 72 pt ring; the Nothing timer colours its
-        // primary Start action with the accent instead of drawing a ring.
+        // The iOS Clock tab draws the 72 pt ring; the Nothing timer keeps its
+        // primary Start action in white ink, so only iOS rings take the accent.
         let accent_mark = |rt: &Runtime<NotchState>| -> Option<Color> {
             if rt.state.theme == Theme::Nthing {
                 rt.elements()
@@ -4614,10 +4772,15 @@ mod tests {
             let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
             rt.frame(0.0);
             assert_eq!(rt.state.resolved_accent(), expected, "{theme:?}");
+            let wanted = if theme == Theme::Nthing {
+                tokens::NOTHING_TEXT
+            } else {
+                expected
+            };
             assert_eq!(
                 accent_mark(&rt),
-                Some(expected),
-                "{theme:?} timer takes the resolved custom accent"
+                Some(wanted),
+                "{theme:?} timer ink follows the theme"
             );
 
             let mut plain = rt.state.clone();
@@ -4625,10 +4788,15 @@ mod tests {
             plain.accent = default_accent;
             let mut plain_rt = Runtime::new(plain, view, viewport, Env::new(true, 1.0));
             plain_rt.frame(0.0);
+            let wanted_plain = if theme == Theme::Nthing {
+                tokens::NOTHING_TEXT
+            } else {
+                default_accent
+            };
             assert_eq!(
                 accent_mark(&plain_rt),
-                Some(default_accent),
-                "{theme:?} default timer keeps its authored accent"
+                Some(wanted_plain),
+                "{theme:?} default timer ink stays theme-owned"
             );
         }
     }

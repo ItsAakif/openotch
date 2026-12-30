@@ -104,6 +104,15 @@ pub struct HyperSearchSurface {
     pub grace: Option<(u64, f64)>,
     /// Shared `extras.quick_commands` gate updated at runtime by the host.
     pub quick_commands: Arc<AtomicBool>,
+    /// Headless fixture wallpaper blur sigma; live runs keep `0.0`.
+    ///
+    /// Headless scenes set it through [`Self::set_fixture_wallpaper`] so the
+    /// overlay draws the in-window fixture wallpaper behind the panel and
+    /// glass surfaces frost it; live overlays leave it zero and draw no
+    /// wallpaper.
+    pub fixture_glass_blur: f32,
+    /// Explicit native host-glass override; live views scope the real answer.
+    pub native_glass: bool,
     empty: SearchUiState,
     icon_cache: AppIconCache,
 }
@@ -119,6 +128,8 @@ impl Default for HyperSearchSurface {
             channels: HyperSearchChannels::default(),
             grace: None,
             quick_commands: Arc::new(AtomicBool::new(false)),
+            fixture_glass_blur: 0.0,
+            native_glass: false,
             empty: SearchUiState::default(),
             icon_cache: AppIconCache::default(),
         }
@@ -141,6 +152,34 @@ impl HyperSearchSurface {
             input,
             ..Self::default()
         }
+    }
+
+    /// The headless fixture blur sigma; zero in live runs.
+    #[must_use]
+    pub fn fixture_glass(&self) -> f32 {
+        self.fixture_glass_blur
+    }
+
+    /// Whether host Glass is available for this overlay build.
+    ///
+    /// True for an explicit scene/test override or the live capability scoped
+    /// by [`crate::glass::glass_native`] while the view builds.
+    #[must_use]
+    pub fn native_glass_available(&self) -> bool {
+        self.native_glass || crate::glass::current_native_glass()
+    }
+
+    /// Opt this surface into the headless fixture wallpaper with `blur` sigma.
+    pub fn set_fixture_wallpaper(&mut self, blur: f32) {
+        self.fixture_glass_blur = if blur.is_finite() { blur.max(0.0) } else { 0.0 };
+        self.native_glass = false;
+    }
+
+    /// Builder form of [`Self::set_fixture_wallpaper`].
+    #[must_use]
+    pub fn with_fixture_wallpaper(mut self, blur: f32) -> Self {
+        self.set_fixture_wallpaper(blur);
+        self
     }
 
     /// Replace the live theme and accent without resetting the open search.

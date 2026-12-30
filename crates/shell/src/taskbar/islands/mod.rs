@@ -97,7 +97,6 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
         bar,
         &island,
         plate,
-        native_material,
         frame.left,
         Kind::Left,
     ));
@@ -108,7 +107,6 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             &island,
             plate,
             &strip,
-            native_material,
             frame.middle,
         ));
     }
@@ -118,7 +116,6 @@ pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
             bar,
             &island,
             plate,
-            native_material,
             frame.right,
             Kind::Right,
         ));
@@ -568,7 +565,6 @@ pub(super) enum PlatePress {
 fn plate(
     island: &IslandTokens,
     plate: IslandPlate,
-    native_material: bool,
     rect: Rect,
     key: &'static str,
     action: PlatePress,
@@ -576,8 +572,10 @@ fn plate(
     fixture_blur: f32,
 ) -> El {
     match plate {
-        IslandPlate::Glass => ios::plate(island, native_material, rect, key),
-        IslandPlate::Tonal => material::plate(island, rect, key, action),
+        IslandPlate::Glass => ios::plate(island, native_glass, fixture_blur, rect, key),
+        IslandPlate::Tonal => {
+            material::plate(island, native_glass, fixture_blur, rect, key, action)
+        }
         IslandPlate::Sheet => haze::plate(island, native_glass, fixture_blur, rect, key, action),
     }
 }
@@ -588,7 +586,6 @@ fn side_island(
     bar: &BarTokens,
     island: &IslandTokens,
     painter: IslandPlate,
-    native_material: bool,
     rect: Rect,
     kind: Kind,
 ) -> El {
@@ -601,7 +598,6 @@ fn side_island(
     let mut body = plate(
         island,
         painter,
-        native_material,
         rect,
         match kind {
             Kind::Left => "island-left",
@@ -1065,13 +1061,11 @@ fn middle_island(
     island: &IslandTokens,
     painter: IslandPlate,
     strip: &Strip,
-    native_material: bool,
     rect: Rect,
 ) -> El {
     let body = plate(
         island,
         painter,
-        native_material,
         rect,
         "island-middle",
         PlatePress::Close,

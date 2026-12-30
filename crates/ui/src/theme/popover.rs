@@ -166,12 +166,12 @@ impl MenuTokens {
         }
     }
 
-    /// The Nothing app jump menu: 220 wide, r22, header 44 and 36 pt rows.
+    /// The Nothing app jump menu: 220 wide, r24, header 44 and 36 pt rows.
     #[must_use]
     pub const fn jump_nothing() -> Self {
         Self {
             width: tokens::NOTHING_JUMP_WIDTH,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             padding: tokens::NOTHING_MENU_PADDING,
             header: tokens::NOTHING_JUMP_HEADER,
             header_icon: tokens::NOTHING_ROW_ICON,
@@ -179,7 +179,7 @@ impl MenuTokens {
             title_gap: 0.0,
             item: tokens::NOTHING_MENU_ITEM,
             item_gap: 0.0,
-            item_radius: tokens::NOTHING_RADIUS,
+            item_radius: tokens::NOTHING_RADIUS_TILE,
             glyph: tokens::NOTHING_MENU_GLYPH,
             row_padding: tokens::NOTHING_ROW_PADDING,
             header_text: tokens::NOTHING_ROW_TITLE_TEXT,
@@ -193,12 +193,12 @@ impl MenuTokens {
         }
     }
 
-    /// The Nothing bar context menu: 188 wide, r22, 6 pt pad and 36 pt rows.
+    /// The Nothing bar context menu: 188 wide, r24, 6 pt pad and 36 pt rows.
     #[must_use]
     pub const fn bar_nothing() -> Self {
         Self {
             width: tokens::NOTHING_BAR_MENU_WIDTH,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             padding: tokens::NOTHING_MENU_PADDING,
             header: 0.0,
             header_icon: 0.0,
@@ -206,7 +206,7 @@ impl MenuTokens {
             title_gap: 0.0,
             item: tokens::NOTHING_MENU_ITEM,
             item_gap: 0.0,
-            item_radius: tokens::NOTHING_RADIUS,
+            item_radius: tokens::NOTHING_RADIUS_TILE,
             glyph: 0.0,
             row_padding: tokens::NOTHING_ROW_PADDING,
             header_text: tokens::NOTHING_MENU_TEXT,
@@ -341,12 +341,12 @@ impl PowerMenuTokens {
         }
     }
 
-    /// The Nothing power menu: 220 wide, hairline r22, 8 pt pad and 40 pt rows.
+    /// The Nothing power menu: 220 wide, hairline r24, 8 pt pad and 40 pt rows.
     #[must_use]
     pub const fn nothing() -> Self {
         Self {
             width: tokens::NOTHING_POWER_WIDTH,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             padding: tokens::NOTHING_POWER_PADDING,
             item: tokens::NOTHING_POWER_ROW,
             item_gap: 0.0,
@@ -444,13 +444,13 @@ impl AccountMenuTokens {
         }
     }
 
-    /// The Nothing account menu: 260 wide, hairline r22, 8 pt pad, 24 pt
+    /// The Nothing account menu: 260 wide, hairline r24, 8 pt pad, 24 pt
     /// header and three 40 pt rows.
     #[must_use]
     pub const fn nothing() -> Self {
         Self {
             width: tokens::BAR_ACCOUNT_MENU_WIDTH,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             padding: tokens::NOTHING_POWER_PADDING,
             header: tokens::NOTHING_HEADER_HEIGHT,
             header_text: tokens::NOTHING_MENU_TEXT,
@@ -637,7 +637,7 @@ impl PreviewTokens {
         }
     }
 
-    /// The Nothing preview at the default accent: raised hairline plate, r22, 6x3 grid, no caret.
+    /// The Nothing preview at the default accent: raised hairline plate, r24, 6x3 grid, no caret.
     #[must_use]
     pub const fn nothing() -> Self {
         Self::nothing_with_accent(tokens::NOTHING_ACCENT)
@@ -656,7 +656,7 @@ impl PreviewTokens {
             rows: tokens::PREVIEW_GRID_ROWS,
             gap: tokens::PREVIEW_GRID_GAP,
             padding: tokens::PREVIEW_PADDING,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             skin: PreviewSkinKind::Nthing,
             title_text: tokens::NOTHING_ROW_TITLE_TEXT,
             body_text: tokens::NOTHING_ROW_TITLE_TEXT,
@@ -812,7 +812,7 @@ impl TrayOverflowTokens {
             plate_fill: tokens::NOTHING_RAISED,
             plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::NOTHING_LABEL_TEXT,
-            header_text: tokens::NOTHING_TITLE_TEXT,
+            header_text: tokens::NOTHING_SANS_TITLE,
             monogram_text: tokens::TRAY_OVERFLOW_MONOGRAM_TEXT,
             title: "HIDDEN ICONS",
         }

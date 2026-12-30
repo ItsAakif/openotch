@@ -1174,35 +1174,15 @@ pub const MATERIAL_BODY_BOTTOM: Color = MATERIAL_PAGE;
 /// value rather than replacing it, so the shell stays a dark surface.
 pub const MATERIAL_SURFACE: Color = MATERIAL_PAGE;
 
-/// The Material raised container for pills, tiles and cards: `#152124`.
-///
-/// The raised surface is deliberately darker than the bright primary fills: a
-/// Wi-Fi or Bluetooth pill and the segmented footer tray read as dark raised
-/// material, while the capsules and squricle tiles carry the vivid accent.
-pub const MATERIAL_CONTAINER: Color = Color {
-    r: 0.007_499_0,
-    g: 0.015_208_5,
-    b: 0.017_642_0,
-    a: 1.0,
-};
+/// The neutral Material tonal container: `#171717`, the Smooth card's
+/// rest container.
+pub const MATERIAL_CONTAINER: Color = M3E_PANEL_CONTAINER;
 
-/// The measured low Material container used by footers and tray pills:
-/// `#0F2123` in sRGB. Tiles use [`MATERIAL_CONTAINER`], the rail uses
-/// [`MATERIAL_PAGE`], so the three clusters never collapse into one role.
-pub const MATERIAL_CONTAINER_LOW: Color = Color {
-    r: 0.004_777_0,
-    g: 0.015_208_5,
-    b: 0.016_807_4,
-    a: 1.0,
-};
+/// The neutral low Material tonal container: `#0E0E0E`.
+pub const MATERIAL_CONTAINER_LOW: Color = M3E_PANEL_CONTAINER_LOW;
 
-/// The hovered Material container: `#182224`.
-pub const MATERIAL_CONTAINER_HOVER: Color = Color {
-    r: 0.009_134_1,
-    g: 0.015_996_3,
-    b: 0.017_642_0,
-    a: 1.0,
-};
+/// The neutral raised Material container: `#212121`.
+pub const MATERIAL_CONTAINER_HOVER: Color = M3E_PANEL_CONTAINER_HIGH;
 
 /// The fixed Material primary: measured `#7BBDC5` in sRGB.
 ///
@@ -1251,14 +1231,9 @@ pub const MATERIAL_SECONDARY: Color = MATERIAL_PRIMARY;
 /// The default Material secondary as straight sRGB bytes.
 pub const MATERIAL_SECONDARY_RGB: [u8; 3] = [0x7B, 0xBD, 0xC5];
 
-/// The measured Material inverse surface / high-emphasis inverse text:
-/// `#DBDEDB` in sRGB. This is also [`MATERIAL_TEXT`].
-pub const MATERIAL_INVERSE_SURFACE: Color = Color {
-    r: 0.708_375_8,
-    g: 0.730_460_7,
-    b: 0.708_375_8,
-    a: 1.0,
-};
+/// The neutral Material inverse surface / high-emphasis text: `#EBEBEB`,
+/// the Smooth card's primary ink.
+pub const MATERIAL_INVERSE_SURFACE: Color = M3E_CONTROL_ON_SURFACE;
 
 /// Material state-layer alphas: hover, focus, pressed, dragged.
 pub const MATERIAL_STATE_HOVER: f32 = 0.08;
@@ -1269,16 +1244,13 @@ pub const MATERIAL_STATE_PRESSED: f32 = 0.10;
 /// Material dragged state layer.
 pub const MATERIAL_STATE_DRAGGED: f32 = 0.16;
 
-/// The Material island plate: the measured low container `#0F2123`.
-///
-/// A plate is the lowest tonal step, so a floating island never out-shines the
-/// panel that opens from it.
-pub const MATERIAL_SURFACE_CONTAINER_LOW: Color = MATERIAL_CONTAINER_LOW;
+/// The Material glass menu surface: the Smooth dense glass fallback.
+pub const MATERIAL_SURFACE_CONTAINER_LOW: Color = M3E_PANEL_GLASS_FALLBACK;
 
-/// The Material panel surface: the measured container `#152124`.
+/// The Material panel container: the neutral `#171717` tonal step.
 pub const MATERIAL_SURFACE_CONTAINER: Color = MATERIAL_CONTAINER;
 
-/// A field, an off control tile, a menu or the preview card: `#182224`.
+/// A field, an off control tile or the preview card: neutral `#212121`.
 pub const MATERIAL_SURFACE_CONTAINER_HIGH: Color = MATERIAL_CONTAINER_HOVER;
 
 /// The filled on-state and the active nav indicator: the measured on-primary
@@ -1312,32 +1284,17 @@ pub const MATERIAL_ON_SURFACE_VARIANT: Color = MATERIAL_TEXT_SECONDARY;
 /// `#DBDEDB`. The selection is a light chip with dark ink, never the accent.
 pub const MATERIAL_RAIL_SELECTED: Color = MATERIAL_INVERSE_SURFACE;
 
-/// The ink drawn on [`MATERIAL_RAIL_SELECTED`]: on-primary `#004850`.
-pub const MATERIAL_ON_RAIL_SELECTED: Color = MATERIAL_ON_PRIMARY;
+/// The ink drawn on [`MATERIAL_RAIL_SELECTED`]: neutral `#060606`.
+pub const MATERIAL_ON_RAIL_SELECTED: Color = M3E_CONTROL_SURFACE;
 
-/// The Material secondary text: `#9FB6B8`.
-pub const MATERIAL_TEXT_SECONDARY: Color = Color {
-    r: 0.346_704_1,
-    g: 0.467_783_8,
-    b: 0.479_320_2,
-    a: 1.0,
-};
+/// The Material secondary text: neutral `#9E9E9E`.
+pub const MATERIAL_TEXT_SECONDARY: Color = M3E_CONTROL_ON_SURFACE_MUTED;
 
-/// The Material faint text and disabled glyphs: `#6C868A`.
-pub const MATERIAL_TEXT_FAINT: Color = Color {
-    r: 0.149_959_8,
-    g: 0.238_397_6,
-    b: 0.254_152_1,
-    a: 1.0,
-};
+/// The Material faint text and disabled glyphs: neutral `#616161`.
+pub const MATERIAL_TEXT_FAINT: Color = M3E_CONTROL_ON_SURFACE_DISABLED;
 
-/// The Material unfilled progress track: `#122A2D`.
-pub const MATERIAL_TRACK: Color = Color {
-    r: 0.006_048_8,
-    g: 0.023_153_4,
-    b: 0.026_241_2,
-    a: 1.0,
-};
+/// The Material unfilled progress track: the Smooth card's 12% white track.
+pub const MATERIAL_TRACK: Color = M3E_CONTROL_TRACK;
 
 /// Material menu surface: the low tonal container.
 pub const MATERIAL_MENU_SURFACE: Color = MATERIAL_SURFACE_CONTAINER_LOW;
@@ -1380,14 +1337,14 @@ pub const MATERIAL_SLAB_HEIGHT: f32 = 30.0;
 pub const MATERIAL_SLAB_RADIUS: f32 = 15.0;
 /// Height of one Material quick-settings tile in points.
 pub const MATERIAL_TILE_HEIGHT: f32 = 40.0;
-/// Corner radius of one Material quick-settings tile in points.
-pub const MATERIAL_TILE_RADIUS: f32 = 20.0;
-/// Corner radius of a Material card or row in points.
-pub const MATERIAL_CARD_RADIUS: f32 = 20.0;
+/// Corner radius of one Material quick-settings tile in points: 18 pt.
+pub const MATERIAL_TILE_RADIUS: f32 = 18.0;
+/// Corner radius of a Material card or row in points: 16 pt.
+pub const MATERIAL_CARD_RADIUS: f32 = 16.0;
 /// Height of a Material chip or footer pill in points.
 pub const MATERIAL_CHIP_HEIGHT: f32 = 30.0;
-/// Corner radius of a Material chip or footer pill in points.
-pub const MATERIAL_CHIP_RADIUS: f32 = 15.0;
+/// Corner radius of a Material chip or footer pill in points: 14 pt.
+pub const MATERIAL_CHIP_RADIUS: f32 = 14.0;
 /// The Material rail target width in points: the iOS 30 pt slot.
 pub const MATERIAL_RAIL_WIDTH: f32 = 30.0;
 /// The Material rail target height in points: the glyph plus its label.
@@ -1398,11 +1355,11 @@ pub const MATERIAL_RAIL_GAP: f32 = 6.0;
 pub const MATERIAL_ICON_SIZE: f32 = 18.0;
 /// Material rail label under the glyph: 8 pt / 600.
 pub const MATERIAL_NAV_LABEL_TEXT: TextStyle = TextStyle::new(8.0, 600.0);
-/// Inner padding of the Material panel in points.
-pub const MATERIAL_PANEL_PADDING: f32 = 12.0;
-/// Top gutter of the Material panel in points.
+/// Inner padding of the Material panel in points: 14 pt.
+pub const MATERIAL_PANEL_PADDING: f32 = 14.0;
+/// Top gutter of the Material panel in points: 8 pt.
 pub const MATERIAL_PANEL_PADDING_TOP: f32 = 8.0;
-/// Gap between the Material rail, content and footer in points.
+/// Gap between the Material rail, content and footer in points: 8 pt.
 pub const MATERIAL_PANEL_GAP: f32 = 8.0;
 /// Size of a Material quick-settings tile glyph in points.
 pub const MATERIAL_TILE_GLYPH: f32 = 18.0;
@@ -2148,8 +2105,6 @@ pub const NOTHING_LIVE_HALO: Color = Color {
 
 /// One Nothing content row or tile height in points.
 pub const NOTHING_TILE_HEIGHT: f32 = 40.0;
-/// The Nothing squircle corner radius in points.
-pub const NOTHING_RADIUS: f32 = 16.0;
 /// The Nothing grid gap in points.
 pub const NOTHING_GAP: f32 = 8.0;
 /// The Nothing rail target height in points: one 20 pt glyph over an 8 pt label.
@@ -2158,8 +2113,8 @@ pub const NOTHING_RAIL_HEIGHT: f32 = 40.0;
 pub const NOTHING_RAIL_WIDTH: f32 = 30.0;
 /// The Nothing rail glyph size in points; larger than the previous hairline pass.
 pub const NOTHING_RAIL_GLYPH: f32 = 20.0;
-/// Nothing rail label under the glyph: 8 pt mono.
-pub const NOTHING_NAV_LABEL_TEXT: TextStyle = TextStyle::new(8.0, 500.0).mono();
+/// Nothing rail label under the glyph: 9 pt / 600 mono.
+pub const NOTHING_NAV_LABEL_TEXT: TextStyle = TextStyle::new(9.0, 600.0).mono();
 /// Longest accepted Nothing name plate string, in characters.
 pub const NOTHING_NAME_MAX_CHARS: usize = 24;
 /// Height of the Nothing name plate in points.
@@ -2200,14 +2155,10 @@ pub const NOTHING_MEDIA_BLOCK_HEIGHT: f32 = 4.0;
 pub const NOTHING_MEDIA_BLOCK_GAP: f32 = 3.0;
 /// Corner radius of one Nothing media progress block in points.
 pub const NOTHING_MEDIA_BLOCK_RADIUS: f32 = 1.0;
-/// Height of a Nothing calculator key in points.
-pub const NOTHING_CALC_KEY_HEIGHT: f32 = 30.0;
-/// Height of the retuned Nothing calculator key: 40 DIP.
+/// Height of the Nothing calculator key: 40 DIP.
 pub const NOTHING_CALC_KEY_H: f32 = 40.0;
-/// Corner radius of the retuned Nothing calculator key: 12 DIP.
+/// Corner radius of the Nothing calculator key: 12 DIP.
 pub const NOTHING_CALC_KEY_RADIUS: f32 = 12.0;
-/// Gap between Nothing calculator keys in points.
-pub const NOTHING_CALC_KEY_GAP: f32 = 2.0;
 /// Width of the Nothing calculator keypad in points.
 pub const NOTHING_CALC_KEYPAD_WIDTH: f32 = 220.0;
 
@@ -2230,18 +2181,10 @@ pub const NOTHING_TIMER_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
 pub const NOTHING_CALC_TEXT: TextStyle = TextStyle::new(34.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(38.0);
-/// Nothing panel title and tab labels: 13 pt dot-matrix at 500 weight.
-pub const NOTHING_TITLE_TEXT: TextStyle = TextStyle::new(13.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(16.0);
 /// Nothing readout value: 20 pt dot-matrix at 500 weight.
 pub const NOTHING_VALUE_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(22.0);
-/// Nothing compact value: 15 pt dot-matrix at 500 weight.
-pub const NOTHING_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(15.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(18.0);
 /// Nothing sans title: 13 pt / 600 Geist, for panel titles and card headings.
 pub const NOTHING_SANS_TITLE: TextStyle = TextStyle::new(13.0, 600.0)
     .family(Family::Named(crate::fonts::SANS_FAMILY))
@@ -2266,8 +2209,6 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 pub const NOTHING_PLATE: f32 = 36.0;
 /// Corner radius of one 36 DIP Nothing plate: fully round at 18 DIP.
 pub const NOTHING_PLATE_RADIUS: f32 = 18.0;
-/// Corner radius of every Nothing panel, menu and preview card: 20 DIP.
-pub const NOTHING_PANEL_RADIUS: f32 = 20.0;
 /// Concentric Nothing radii: panel 24, tile 16, chip 10, mini 10 DIP.
 pub const NOTHING_RADIUS_PANEL: f32 = 24.0;
 /// Tile corner radius of the concentric Nothing radii set: 16 DIP.
@@ -2353,27 +2294,12 @@ pub const NOTHING_PRESS: Color = Color {
 pub const NOTHING_FOCUS_RING: f32 = 1.5;
 /// Nothing bar date and secondary mono caption: 9 pt / 500 Geist Mono.
 pub const NOTHING_DATE_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
-/// Nothing bar clock face: 20 pt dot-matrix at 500 weight.
-///
-/// Distinct from the 16 pt notch clock NOTHING_CLOCK_TEXT, so the bar restyle
-/// never moves the notch output.
-pub const NOTHING_BAR_CLOCK_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(22.0);
 /// Nothing list row title: 12 pt / 500 Geist.
 pub const NOTHING_ROW_TITLE_TEXT: TextStyle = TextStyle::new(12.0, 500.0);
 /// Nothing menu and dialog item label: 13 pt / 500 Geist.
 pub const NOTHING_MENU_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 /// Nothing user name in the Start footer: 13 pt / 600 Geist.
 pub const NOTHING_NAME_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
-/// Nothing Start and All apps title: 16 pt dot-matrix at 500 weight.
-pub const NOTHING_START_TITLE_TEXT: TextStyle = TextStyle::new(16.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(18.0);
-/// Nothing calendar day numeral: 13 pt dot-matrix at 500 weight.
-pub const NOTHING_DAY_TEXT: TextStyle = TextStyle::new(13.0, 500.0)
-    .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
-    .lh(15.0);
 /// Nothing New chip label: 9 pt / 600 Geist Mono.
 pub const NOTHING_CHIP_TEXT: TextStyle = TextStyle::new(9.0, 600.0).mono();
 /// Nothing media card and notification row title: 12 pt / 600 Geist.
@@ -2527,7 +2453,7 @@ pub const NOTHING_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// The Nothing quick-settings status strip height: the 40 pt battery row.
 pub const NOTHING_QS_STATUS_STRIP_H: f32 = NOTHING_QS_BATTERY_H;
 /// The Nothing status strip corner radius.
-pub const NOTHING_QS_STATUS_STRIP_RADIUS: f32 = NOTHING_RADIUS;
+pub const NOTHING_QS_STATUS_STRIP_RADIUS: f32 = NOTHING_RADIUS_TILE;
 /// The Nothing status strip horizontal padding; zero stays flush.
 pub const NOTHING_QS_STATUS_STRIP_PADDING: f32 = 0.0;
 /// Gap between the Nothing Ethernet and battery readouts.
@@ -2878,8 +2804,6 @@ pub const BAR_NOTHING_GAP: f32 = NOTHING_BAR_GAP;
 pub const BAR_NOTHING_GUTTER: f32 = NOTHING_BAR_GUTTER;
 /// Nthing running-state dot: 4 pt red.
 pub const BAR_NOTHING_DOT: f32 = NOTHING_STATE_DOT;
-/// Nthing bar clock face: 20 pt dot-matrix, distinct from the 22 pt notch clock.
-pub const BAR_NOTHING_CLOCK_TEXT: TextStyle = NOTHING_BAR_CLOCK_TEXT;
 
 /// Monogram fallback radius as a fraction of the icon slot.
 pub const BAR_MONOGRAM_RADIUS_FACTOR: f32 = 0.3;
@@ -3761,17 +3685,16 @@ pub const M3E_ISLAND_RESERVE: f32 = M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN;
 // near-black glass, hairline rim and soft shadow as the floating control card
 // so the dock and the quick-settings card read as one material.
 
-/// Material dock plate fill: the control card's near-black glass, `#101010`
-/// at 88% alpha.
-pub const M3E_DOCK_GLASS: Color = M3E_CONTROL_GLASS;
-/// Hairline rim around every Material dock plate: white at 10% alpha.
-pub const M3E_DOCK_RIM: Color = M3E_CONTROL_RIM;
+/// Material dock plate fill: the shared pane glass, `#101010` at 88% alpha.
+pub const M3E_DOCK_GLASS: Color = M3E_PANEL_GLASS;
+/// Hairline rim around every Material dock plate: the shared glass rim top.
+pub const M3E_DOCK_RIM: Color = M3E_PANEL_GLASS_RIM_TOP;
 /// Width of the Material dock rim in points: 1 pt.
-pub const M3E_DOCK_RIM_WIDTH: f32 = M3E_CONTROL_RIM_WIDTH;
+pub const M3E_DOCK_RIM_WIDTH: f32 = M3E_PANEL_GLASS_RIM_WIDTH;
 /// Soft contact shadow under every Material dock plate.
-pub const M3E_DOCK_SHADOW: Shadow = M3E_CONTROL_SHADOW;
-/// Corner radius of the three Material dock plates: 20 pt.
-pub const M3E_DOCK_RADIUS: f32 = 20.0;
+pub const M3E_DOCK_SHADOW: Shadow = M3E_PANEL_GLASS_SHADOW_SOFT;
+/// Corner radius of the three Material dock plates: the shared 28 pt panel radius.
+pub const M3E_DOCK_RADIUS: f32 = M3E_PANEL_GLASS_RADIUS;
 /// Tonal rest pill for Start, the search icon target and the search field:
 /// the control container tone.
 pub const M3E_DOCK_CONTAINER: Color = M3E_CONTROL_CONTAINER;
@@ -3873,10 +3796,10 @@ pub const M3E_DOCK_SEARCH_TEXT: TextStyle = M3E_LABEL_LARGE;
 
 /// The width shared by every Material panel.
 pub const M3E_PANEL_WIDTH: f32 = 360.0;
-/// Panel content padding.
-pub const M3E_PANEL_PADDING: f32 = 16.0;
-/// Gap between two panel sections.
-pub const M3E_PANEL_GAP: f32 = 12.0;
+/// Panel content padding: 14 pt.
+pub const M3E_PANEL_PADDING: f32 = 14.0;
+/// Gap between two panel sections: 10 pt.
+pub const M3E_PANEL_GAP: f32 = 10.0;
 /// The panel title line.
 pub const M3E_TITLE_LINE: f32 = 24.0;
 /// The gap between a panel title and its subtitle.
@@ -3891,8 +3814,8 @@ pub const M3E_SECTION_HEIGHT: f32 = 20.0;
 pub const M3E_TITLE_GAP: f32 = 8.0;
 /// A list row's height.
 pub const M3E_ROW_HEIGHT: f32 = 48.0;
-/// A list row's corner radius.
-pub const M3E_ROW_RADIUS: f32 = M3E_SHAPE_MD;
+/// A list row's corner radius: the 16 pt large shape.
+pub const M3E_ROW_RADIUS: f32 = M3E_SHAPE_LG;
 /// Space between two 48 pt rows in a dense list or menu.
 pub const M3E_ROW_GAP: f32 = 4.0;
 /// The notification row height.
@@ -3953,8 +3876,8 @@ pub const M3E_MENU_ITEM_H: f32 = 48.0;
 pub const M3E_MENU_TITLE: f32 = 20.0;
 /// The gap between a menu title and its items.
 pub const M3E_MENU_TITLE_GAP: f32 = 8.0;
-/// A menu item's corner radius: M3 extra-small.
-pub const M3E_MENU_RADIUS: f32 = 4.0;
+/// A menu's corner radius: the 16 pt large shape.
+pub const M3E_MENU_RADIUS: f32 = M3E_SHAPE_LG;
 /// The keyboard focus ring width.
 pub const M3E_FOCUS_RING: f32 = 3.0;
 /// The tallest panel a Material island can open above its plate at the 540 pt
@@ -4267,6 +4190,44 @@ pub const M3E_CONTROL_SLIDER_TRACK_H: f32 = 4.0;
 /// Slider pill thumb diameter: 20 pt.
 pub const M3E_CONTROL_SLIDER_HANDLE: f32 = 20.0;
 
+// Material quick-settings inline detail card. The owner-approved control card
+// keeps its measured Wi-Fi/Bluetooth detail surfaces, ink, radii and gaps so
+// the taskbar control shots stay pixel-identical outside the dock strip.
+/// Detail card container: measured `#152124`.
+pub const M3E_QS_DETAIL_CONTAINER: Color = Color {
+    r: 0.007_499_0,
+    g: 0.015_208_5,
+    b: 0.017_642_0,
+    a: 1.0,
+};
+/// Detail card raised surface: measured `#182224`.
+pub const M3E_QS_DETAIL_SURFACE: Color = Color {
+    r: 0.009_134_1,
+    g: 0.015_996_3,
+    b: 0.017_642_0,
+    a: 1.0,
+};
+/// Detail card primary ink: measured `#DBDEDB`.
+pub const M3E_QS_DETAIL_TEXT: Color = Color {
+    r: 0.708_375_8,
+    g: 0.730_460_7,
+    b: 0.708_375_8,
+    a: 1.0,
+};
+/// Detail card secondary ink: measured `#9FB6B8`.
+pub const M3E_QS_DETAIL_MUTED: Color = Color {
+    r: 0.346_704_1,
+    g: 0.467_783_8,
+    b: 0.479_320_2,
+    a: 1.0,
+};
+/// Detail card row radius: M3 medium 12 pt.
+pub const M3E_QS_DETAIL_ROW_RADIUS: f32 = M3E_SHAPE_MD;
+/// Detail card corner radius: M3 medium 12 pt.
+pub const M3E_QS_DETAIL_CARD_RADIUS: f32 = M3E_SHAPE_MD;
+/// Detail card section gap: 12 pt.
+pub const M3E_QS_DETAIL_SECTION_GAP: f32 = 12.0;
+
 // Material Smooth panel glass (round 18 fast-follow). Additive aliases of the
 // control card glass values plus the Smooth rim, shadow and saturation picks.
 /// Smooth panel glass: the control card's `#101010` at 88%.
@@ -4352,6 +4313,17 @@ pub const M3E_PANEL_GLASS_SHADOW_TIGHT: Shadow = Shadow {
 };
 /// Smooth panel corner radius: 28 pt.
 pub const M3E_PANEL_GLASS_RADIUS: f32 = M3E_SHAPE_XL;
+/// Neutral low tonal container: `#0E0E0E` in sRGB.
+pub const M3E_PANEL_CONTAINER_LOW: Color = Color {
+    r: 0.004_391_4,
+    g: 0.004_391_4,
+    b: 0.004_391_4,
+    a: 1.0,
+};
+/// Neutral Material tonal container: `#171717`, the control card container.
+pub const M3E_PANEL_CONTAINER: Color = M3E_CONTROL_CONTAINER;
+/// Neutral raised Material container: `#212121`, the control card high tone.
+pub const M3E_PANEL_CONTAINER_HIGH: Color = M3E_CONTROL_CONTAINER_HIGH;
 /// Square tile height: 72 pt.
 pub const M3E_CONTROL_TILE_SIZE: f32 = 72.0;
 /// Square tile corner radius: 18 pt.
@@ -4954,9 +4926,9 @@ mod tests {
             MATERIAL_TEXT,
             MATERIAL_STATE_DRAGGED,
         );
-        assert_eq!(hover.hex(), "#1f3032ff");
-        assert_eq!(focus.hex(), "#233435ff");
-        assert_eq!(drag.hex(), "#303f40ff");
+        assert_eq!(hover.hex(), "#222222f1");
+        assert_eq!(focus.hex(), "#262626f1");
+        assert_eq!(drag.hex(), "#333333f2");
         let linear = mix(
             MATERIAL_SURFACE_CONTAINER_LOW,
             MATERIAL_TEXT,
@@ -5052,7 +5024,7 @@ mod tests {
                 M3E_MENU_PADDING * 2.0 + M3E_MENU_ITEM_H * 2.0 + M3E_ROW_GAP,
             ),
         ];
-        let designs = [428.0, 300.0, 368.0, 248.0, 292.0, 196.0, 116.0];
+        let designs = [416.0, 292.0, 362.0, 238.0, 286.0, 196.0, 116.0];
         for ((name, height, parts), design) in panels.iter().zip(designs) {
             assert!(
                 (height - parts).abs() <= 0.001,
@@ -5204,11 +5176,7 @@ mod tests {
 
         close(M3E_START_WIDTH, 560.0, "Material Start width");
         assert_eq!(M3E_START_GRID_COLUMNS, 6);
-        close(
-            M3E_START_GRID_COL_WIDTH,
-            81.333_3,
-            "Material Start cell width",
-        );
+        close(M3E_START_GRID_COL_WIDTH, 82.0, "Material Start cell width");
         assert_eq!(M3E_RECENT_COLUMNS, 2);
         assert_eq!(M3E_RECENT_ROWS_MAX, 3);
         close(M3E_FOOTER_HEIGHT, 48.0, "Material footer height");
@@ -5216,7 +5184,7 @@ mod tests {
         close(M3E_BACK_TARGET, 40.0, "Material Back target");
         close(M3E_AVATAR, 28.0, "Material avatar");
         close(M3E_SEARCH_MAX_HEIGHT, 676.0, "Material search maximum");
-        close(M3E_START_MIN_HEIGHT, 256.0, "Material Start floor");
+        close(M3E_START_MIN_HEIGHT, 246.0, "Material Start floor");
         close(M3E_CHIP_HEIGHT, 24.0, "Material chip height");
         close(M3E_CHIP_RADIUS, 8.0, "Material chip radius");
         close(M3E_CHIP_PAD, 8.0, "Material chip pad");
@@ -5262,7 +5230,7 @@ mod tests {
                 "the 3-row parity grid and root content scroll inside the 472 pt room"
             )
         };
-        close(M3E_QS_HEIGHT, 504.0, "Material quick settings");
+        close(M3E_QS_HEIGHT, 492.0, "Material quick settings");
         close(M3E_QS_STATUS_STRIP_H, 48.0, "Material status strip");
         close(
             M3E_QS_STATUS_STRIP_RADIUS,
@@ -5298,7 +5266,7 @@ mod tests {
             "the month grid is six 28 pt rows"
         );
 
-        close(M3E_CENTRE_FIXED_HEIGHT, 372.0, "Material centre fixed base");
+        close(M3E_CENTRE_FIXED_HEIGHT, 366.0, "Material centre fixed base");
         const {
             assert!(M3E_CENTRE_FIXED_HEIGHT <= M3E_PANEL_ROOM);
             assert!(
@@ -5393,7 +5361,6 @@ mod tests {
     fn nothing_tokens_match_the_design() {
         assert_eq!(NOTHING_PLATE, 36.0);
         assert_eq!(NOTHING_PLATE_RADIUS, 18.0);
-        assert_eq!(NOTHING_PANEL_RADIUS, 20.0);
         assert_eq!(NOTHING_ROW_RADIUS, 16.0);
         assert_eq!(NOTHING_HAIRLINE.a, 0.14);
         assert_eq!(NOTHING_LIP.a, 0.18);
@@ -5436,14 +5403,9 @@ mod tests {
         assert_eq!(NOTHING_TRAY_GAP, 2.0);
         assert_eq!(NOTHING_TRAY_SECTION_GAP, 8.0);
         assert_eq!(NOTHING_CLOCK_WIDTH, 84.0);
-        assert_eq!(NOTHING_BAR_CLOCK_TEXT.size, 20.0);
-        assert_eq!(
-            NOTHING_BAR_CLOCK_TEXT.family,
-            Family::Named(crate::fonts::DISPLAY_FAMILY)
-        );
         assert_eq!(
             NOTHING_CLOCK_TEXT.size, 16.0,
-            "the notch clock uses the moderate 16 pt face"
+            "the dock and notch clock use the moderate 16 pt face"
         );
         assert_eq!(NOTHING_CLOCK_TEXT.line_height, 18.0);
         assert_eq!(NOTHING_CLOCK_TEXT.weight, 500.0);

@@ -369,7 +369,10 @@ fn nothing_tray_is_36_by_46_with_20_glyphs_and_a_84_clock() {
     let time = element(&rt, "bar-clock");
     assert_eq!(time.text.as_deref(), Some("9:41"));
     let time_style = time.text_style.as_ref().expect("clock text style");
-    assert_eq!(time_style.size, 20.0);
+    assert_eq!(
+        time_style.size, 16.0,
+        "the dock clock is the 16 pt dot-matrix face"
+    );
     assert_eq!(time.text_color, Some(tokens::NOTHING_TEXT));
     let date = element(&rt, "bar-date");
     assert_eq!(date.text.as_deref(), Some("SUN, DEC 6"));

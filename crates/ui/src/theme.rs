@@ -494,7 +494,7 @@ impl BarTokens {
                 hover_motion: Curve::Spring(rune::tok::motion::SNAPPY),
                 press_motion: Curve::Spring(rune::tok::motion::SNAPPY),
                 magnify_motion: Curve::Spring(rune::tok::motion::POP),
-                clock_text: tokens::NOTHING_BAR_CLOCK_TEXT,
+                clock_text: tokens::NOTHING_CLOCK_TEXT,
                 date_text: tokens::NOTHING_DATE_TEXT,
                 date_style: BarDateStyle::CompactUpper,
                 label_text: tokens::NOTHING_LABEL_TEXT,
@@ -1418,7 +1418,7 @@ impl DevicePageTokens {
             back_glyph: tokens::M3E_ICON,
             title_text: tokens::M3E_TITLE_MEDIUM,
             row: tokens::DEVICE_ROW,
-            row_radius: tokens::M3E_ROW_RADIUS,
+            row_radius: tokens::M3E_QS_DETAIL_ROW_RADIUS,
             row_padding: tokens::M3E_CONTROL_TILE_PAD,
             row_gap: tokens::M3E_TITLE_GAP,
             row_glyph: tokens::M3E_QS_TILE_ICON,
@@ -1429,35 +1429,35 @@ impl DevicePageTokens {
             row_meta_text: tokens::M3E_LABEL_SMALL,
             list_gap: tokens::M3E_ROW_GAP,
             card: tokens::DEVICE_CARD_H,
-            card_radius: tokens::M3E_SHAPE_MD,
+            card_radius: tokens::M3E_QS_DETAIL_CARD_RADIUS,
             card_padding: tokens::M3E_CONTROL_TILE_PAD,
             card_gap: tokens::M3E_TITLE_GAP,
-            card_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            card_fill: tokens::M3E_QS_DETAIL_SURFACE,
             card_title_text: tokens::M3E_LABEL_LARGE,
             card_detail_text: tokens::M3E_LABEL_MEDIUM,
             toggle_w: tokens::DEVICE_TOGGLE_W,
             toggle_h: tokens::DEVICE_TOGGLE_H,
             toggle_knob: tokens::DEVICE_TOGGLE_KNOB,
             toggle_on_fill: accent,
-            toggle_off_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            toggle_off_fill: tokens::M3E_QS_DETAIL_SURFACE,
             toggle_knob_on: tokens::MATERIAL_ON_PRIMARY,
-            toggle_knob_off: tokens::MATERIAL_TEXT,
+            toggle_knob_off: tokens::M3E_QS_DETAIL_TEXT,
             button_h: tokens::DEVICE_BUTTON_H,
             button_padding: tokens::M3E_CONTROL_TILE_PAD,
             button_radius: tokens::DEVICE_BUTTON_H / 2.0,
             button_fill: accent,
             button_ink: tokens::MATERIAL_ON_PRIMARY,
-            button_secondary_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
+            button_secondary_fill: tokens::M3E_QS_DETAIL_SURFACE,
             button_disabled_ink: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER,
-                tokens::MATERIAL_TEXT,
+                tokens::M3E_QS_DETAIL_CONTAINER,
+                tokens::M3E_QS_DETAIL_TEXT,
                 tokens::MATERIAL_STATE_DISABLED,
             ),
             button_text: tokens::M3E_LABEL_MEDIUM,
             empty_h: tokens::DEVICE_EMPTY_H,
             notice_h: tokens::DEVICE_NOTICE_H,
             note_text: tokens::M3E_LABEL_LARGE,
-            section_gap: tokens::M3E_PANEL_GAP,
+            section_gap: tokens::M3E_QS_DETAIL_SECTION_GAP,
             active_ink: accent,
         }
     }
@@ -1767,10 +1767,10 @@ impl SearchTokens {
             overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
             overlay_field_fill: tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
             overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
-            overlay_fill: tokens::MATERIAL_SURFACE_CONTAINER,
-            overlay_rim: tokens::TRANSPARENT,
-            overlay_rim_width: 0.0,
-            overlay_radius: tokens::M3E_SHAPE_XL,
+            overlay_fill: tokens::M3E_PANEL_GLASS_FALLBACK,
+            overlay_rim: tokens::M3E_PANEL_GLASS_RIM_TOP,
+            overlay_rim_width: tokens::M3E_PANEL_GLASS_RIM_WIDTH,
+            overlay_radius: tokens::M3E_PANEL_GLASS_RADIUS,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::state_layer(
                 tokens::MATERIAL_SURFACE_CONTAINER,
@@ -1848,7 +1848,7 @@ impl SearchTokens {
             overlay_fill: tokens::NOTHING_BODY,
             overlay_rim: tokens::NOTHING_HAIRLINE,
             overlay_rim_width: tokens::NOTHING_HAIRLINE_WIDTH,
-            overlay_radius: tokens::NOTHING_PANEL_RADIUS,
+            overlay_radius: tokens::NOTHING_RADIUS_PANEL,
             divider_width: tokens::SEARCH_DIVIDER_WIDTH,
             divider_color: tokens::NOTHING_HAIRLINE,
             pane_gap: tokens::SEARCH_PANE_GAP,
@@ -2686,12 +2686,11 @@ impl PanelTokens {
         }
     }
 
-    /// The Material panel chrome at the default accent: radius 28, padding 16
-    /// and no rim or shadow.
+    /// The Material panel chrome at the default accent: the Smooth neutral
+    /// glass sheet, radius 28, 14 pt padding and 10 pt gaps.
     ///
-    /// Every number is a named M3E token. The rim and the shadow are absent by
-    /// design, so `rim` stays zero and the shell paints one flat surface with no
-    /// border, gradient or elevation tint.
+    /// Every number is a named M3E token. The shell paints the shared glass
+    /// recipe with the Smooth rim, two shadows and sheen.
     #[must_use]
     pub fn material() -> Self {
         Self::material_with_accent(tokens::MATERIAL_SECONDARY)
@@ -2717,34 +2716,33 @@ impl PanelTokens {
             tokens::MATERIAL_ON_PRIMARY_CONTAINER,
         );
         Self {
-            surface: tokens::MATERIAL_SURFACE_CONTAINER,
-            // No rim and no shadow are the Material design, not a missing value.
-            rim: 0.0,
-            shadow: false,
-            style: PanelStyle::Tonal,
-            rim_style: RimStyle::None,
-            body_top: tokens::MATERIAL_SURFACE_CONTAINER,
-            body_bottom: tokens::MATERIAL_SURFACE_CONTAINER,
-            rim_top: tokens::TRANSPARENT,
-            rim_bottom: tokens::TRANSPARENT,
-            drop_shadow: tokens::BAR_DROP_SHADOW,
+            surface: tokens::M3E_PANEL_GLASS,
+            rim: tokens::M3E_PANEL_GLASS_RIM_WIDTH,
+            shadow: true,
+            style: PanelStyle::Glass,
+            rim_style: RimStyle::BorderGradient,
+            body_top: tokens::M3E_PANEL_GLASS_TOP,
+            body_bottom: tokens::M3E_PANEL_GLASS_BOTTOM,
+            rim_top: tokens::M3E_PANEL_GLASS_RIM_TOP,
+            rim_bottom: tokens::M3E_PANEL_GLASS_RIM_BOTTOM,
+            drop_shadow: tokens::M3E_PANEL_GLASS_SHADOW_SOFT,
             crown: false,
             grain: false,
             focus_ring_color: Some(accent),
             panel_motion: PanelMotionKind::Rise,
             state_hover: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER,
-                tokens::MATERIAL_TEXT,
+                tokens::M3E_QS_DETAIL_CONTAINER,
+                tokens::M3E_QS_DETAIL_TEXT,
                 tokens::MATERIAL_STATE_HOVER,
             ),
             state_focus: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER,
-                tokens::MATERIAL_TEXT,
+                tokens::M3E_QS_DETAIL_CONTAINER,
+                tokens::M3E_QS_DETAIL_TEXT,
                 tokens::MATERIAL_STATE_FOCUS,
             ),
             state_press: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER,
-                tokens::MATERIAL_TEXT,
+                tokens::M3E_QS_DETAIL_CONTAINER,
+                tokens::M3E_QS_DETAIL_TEXT,
                 tokens::MATERIAL_STATE_PRESSED,
             ),
             radius: tokens::M3E_SHAPE_XL,
@@ -3051,7 +3049,7 @@ impl PanelTokens {
     }
 
     /// The Nothing hairline panel at the default accent: opaque near-black,
-    /// 1 pt hairline and 22 pt corners.
+    /// 1 pt hairline and 24 pt corners.
     ///
     /// Every value comes from the Nothing tokens: Hairline style, a solid
     /// hairline rim, zero travel fade motion, white focus ring, 6 x 76 grid
@@ -3088,7 +3086,7 @@ impl PanelTokens {
             state_hover: tokens::NOTHING_HOVER,
             state_focus: tokens::NOTHING_HOVER,
             state_press: tokens::NOTHING_PRESS,
-            radius: tokens::NOTHING_PANEL_RADIUS,
+            radius: tokens::NOTHING_RADIUS_PANEL,
             padding: tokens::NOTHING_PANEL_PADDING,
             gap: tokens::NOTHING_PANEL_GAP,
             header: tokens::NOTHING_HEADER_HEIGHT,
@@ -3097,9 +3095,9 @@ impl PanelTokens {
             header_gap: 0.0,
             back_width: tokens::BAR_PANEL_BACK_WIDTH,
             back_height: tokens::BAR_PANEL_BACK_HEIGHT,
-            start_title_text: tokens::NOTHING_START_TITLE_TEXT,
-            search_title_text: tokens::NOTHING_TITLE_TEXT,
-            overflow_title_text: tokens::NOTHING_TITLE_TEXT,
+            start_title_text: tokens::NOTHING_SANS_TITLE,
+            search_title_text: tokens::NOTHING_SANS_TITLE,
+            overflow_title_text: tokens::NOTHING_SANS_TITLE,
             start_title: "START",
             all_apps_title: "ALL APPS",
             search_title: "SEARCH",
@@ -3120,7 +3118,7 @@ impl PanelTokens {
             row_radius: tokens::NOTHING_ROW_RADIUS,
             row_icon: tokens::NOTHING_ROW_ICON,
             row_padding: tokens::NOTHING_ROW_PADDING,
-            row_label_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            row_label_text: tokens::NOTHING_SANS_BODY,
             row_detail_text: tokens::NOTHING_LABEL_TEXT,
             row_dedup_detail: false,
             list_gap: tokens::NOTHING_PANEL_GAP,
@@ -3130,7 +3128,7 @@ impl PanelTokens {
             field_fill: tokens::NOTHING_GLASS_RAISED,
             field_icon: tokens::NOTHING_FIELD_ICON,
             field_gap: tokens::NOTHING_PANEL_GAP,
-            menu_radius: tokens::NOTHING_PANEL_RADIUS,
+            menu_radius: tokens::NOTHING_RADIUS_PANEL,
             menu_width: tokens::NOTHING_JUMP_WIDTH,
             menu_item: tokens::NOTHING_MENU_ITEM,
             tile: tokens::NOTHING_QS_TILE_H,
@@ -3160,14 +3158,14 @@ impl PanelTokens {
             recent_row_gap: tokens::BAR_LABEL_GAP,
             footer: tokens::NOTHING_FOOTER_H,
             start_footer: tokens::NOTHING_FOOTER_H,
-            empty: tokens::NOTHING_ROW_HEIGHT,
-            title_text: tokens::NOTHING_TITLE_TEXT,
-            label_text: tokens::NOTHING_ROW_TITLE_TEXT,
+            empty: tokens::NOTHING_ROW_HEIGHT + tokens::NOTHING_PANEL_GAP * 0.5,
+            title_text: tokens::NOTHING_SANS_TITLE,
+            label_text: tokens::NOTHING_SANS_BODY,
             detail_text: tokens::NOTHING_LABEL_TEXT,
             meta_text: tokens::NOTHING_LABEL_TEXT,
             section_text: tokens::NOTHING_LABEL_TEXT,
-            field_text: tokens::NOTHING_ROW_TITLE_TEXT,
-            empty_text: tokens::NOTHING_BODY_TEXT,
+            field_text: tokens::NOTHING_SANS_BODY,
+            empty_text: tokens::NOTHING_SANS_BODY,
             quote_query: true,
             centre_layout: CentreLayout::Combined,
             centre_width: tokens::NOTHING_CENTRE_WIDTH,
@@ -3225,10 +3223,10 @@ impl PanelTokens {
             recent_rows_max: tokens::NOTHING_RECENT_ROWS_MAX,
             start_plan: StartPlanKind::FillRoom,
             calendar: CalendarTokens {
-                month_text: tokens::NOTHING_TITLE_TEXT,
+                month_text: tokens::NOTHING_SANS_TITLE,
                 month_upper: true,
                 weekday_text: tokens::NOTHING_CAPTION_TEXT,
-                cell_text: tokens::NOTHING_DAY_TEXT,
+                cell_text: tokens::NOTHING_SANS_BODY,
                 today_text: tokens::NOTHING_LABEL_TEXT,
                 selected_ring: tokens::BAR_CAL_SELECTED_RING,
                 selected_ring_ink: tokens::NOTHING_TEXT,
@@ -3251,7 +3249,7 @@ impl PanelTokens {
                 week_radius: tokens::NOTHING_CAL_TODAY / 2.0,
                 active_fill: accent,
                 active_ink: Some(on_accent),
-                day_text: tokens::NOTHING_TITLE_TEXT,
+                day_text: tokens::NOTHING_SANS_BODY,
                 today_fill: tokens::NOTHING_RAISED,
                 today_padding: tokens::NOTHING_PANEL_GAP,
             },
@@ -3276,7 +3274,7 @@ impl PanelTokens {
                 columns: tokens::QUICK_TILE_COLUMNS,
                 grid_rows: tokens::QUICK_TILE_ROWS,
                 tile_inner_gap: tokens::NOTHING_PANEL_GAP,
-                tile_title_text: tokens::NOTHING_ROW_TITLE_TEXT,
+                tile_title_text: tokens::NOTHING_SANS_BODY,
                 tile_detail_text: tokens::NOTHING_LABEL_TEXT,
                 tile_off_ink: tokens::NOTHING_TEXT_SECONDARY,
                 tile_circle_on_fill: tokens::TRANSPARENT,
@@ -3295,7 +3293,7 @@ impl PanelTokens {
                 battery_charging_live_accent: false,
                 slider_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
                 status_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
-                tile_radius: tokens::NOTHING_RADIUS,
+                tile_radius: tokens::NOTHING_RADIUS_TILE,
                 tile_padding: tokens::NOTHING_QS_TILE_PADDING,
                 tile_glyph: tokens::NOTHING_QS_TOGGLE_GLYPH,
                 tile_circle: 0.0,
@@ -3328,7 +3326,7 @@ impl PanelTokens {
                 battery_row: tokens::NOTHING_QS_BATTERY_H,
                 power_row: 0.0,
                 battery_fill: tokens::TRANSPARENT,
-                battery_radius: tokens::NOTHING_RADIUS,
+                battery_radius: tokens::NOTHING_RADIUS_TILE,
                 battery_padding: 0.0,
                 battery_gap: tokens::NOTHING_PANEL_GAP,
                 battery_icon: tokens::NOTHING_TRAY_GLYPH,
@@ -3884,7 +3882,7 @@ impl ThemeTokens {
             outline_secondary: tokens::NOTHING_TEXT_SECONDARY,
             outline_faint: tokens::NOTHING_TEXT_FAINT,
             track: tokens::NOTHING_TRACK,
-            radius: tokens::NOTHING_RADIUS,
+            radius: tokens::NOTHING_RADIUS_TILE,
             gap: tokens::NOTHING_GAP,
             tile_height: tokens::NOTHING_TILE_HEIGHT,
             rail_width: tokens::NOTHING_RAIL_WIDTH,
@@ -3894,13 +3892,13 @@ impl ThemeTokens {
             panel_padding: tokens::NOTHING_PANEL_PADDING,
             panel_padding_top: tokens::NOTHING_PANEL_PADDING_TOP,
             panel_gap: tokens::NOTHING_PANEL_GAP,
-            tile_radius: tokens::NOTHING_RADIUS,
-            chip_radius: tokens::NOTHING_RADIUS,
-            card_radius: tokens::NOTHING_RADIUS,
+            tile_radius: tokens::NOTHING_RADIUS_TILE,
+            chip_radius: tokens::NOTHING_RADIUS_CHIP,
+            card_radius: tokens::NOTHING_RADIUS_TILE,
             type_scale: TypeScale {
                 clock: tokens::NOTHING_CLOCK_TEXT,
-                title: tokens::NOTHING_TITLE_TEXT,
-                body: tokens::NOTHING_BODY_TEXT,
+                title: tokens::NOTHING_SANS_TITLE,
+                body: tokens::NOTHING_SANS_BODY,
                 caption: tokens::NOTHING_CAPTION_TEXT,
             },
             icon_set: IconSet::Nothing,
@@ -3920,14 +3918,15 @@ impl ThemeTokens {
     }
     /// The neutral Material value used by const callers and tests.
     ///
-    /// The measured reference palette: a `#05090B` page, dark raised pills,
-    /// vivid pastel teal fills and an accent selected pill with ink content.
+    /// The Smooth neutral glass palette: the shared `#101010` glass tint with
+    /// its vertical gradient, neutral `#171717` containers, `#EBEBEB` /
+    /// `#9E9E9E` / `#616161` ink and the live teal accent for active state.
     const fn material_default() -> Self {
         Self {
-            surface: tokens::MATERIAL_PAGE,
-            body_top: tokens::MATERIAL_BODY_TOP,
-            body_bottom: tokens::MATERIAL_BODY_BOTTOM,
-            body_fill: tokens::MATERIAL_PAGE,
+            surface: tokens::M3E_PANEL_GLASS,
+            body_top: tokens::M3E_PANEL_GLASS_TOP,
+            body_bottom: tokens::M3E_PANEL_GLASS_BOTTOM,
+            body_fill: tokens::M3E_PANEL_GLASS,
             raised: tokens::MATERIAL_CONTAINER,
             hover: tokens::MATERIAL_CONTAINER_HOVER,
             selected: tokens::MATERIAL_LIGHT_CONTAINER,
@@ -3974,23 +3973,36 @@ impl ThemeTokens {
         let accent = tokens::bright_accent(accent, tokens::MATERIAL_SECONDARY);
         let base = Self::material_default();
         let surface = if dynamic_color {
-            tokens::mix(tokens::MATERIAL_PAGE, accent, tokens::MATERIAL_SURFACE_TINT)
-        } else {
-            tokens::MATERIAL_PAGE
-        };
-        let body_top = if dynamic_color {
             tokens::mix(
-                tokens::MATERIAL_BODY_TOP,
+                tokens::M3E_PANEL_GLASS,
                 accent,
                 tokens::MATERIAL_SURFACE_TINT,
             )
         } else {
-            tokens::MATERIAL_BODY_TOP
+            tokens::M3E_PANEL_GLASS
+        };
+        let body_top = if dynamic_color {
+            tokens::mix(
+                tokens::M3E_PANEL_GLASS_TOP,
+                accent,
+                tokens::MATERIAL_SURFACE_TINT,
+            )
+        } else {
+            tokens::M3E_PANEL_GLASS_TOP
+        };
+        let body_bottom = if dynamic_color {
+            tokens::mix(
+                tokens::M3E_PANEL_GLASS_BOTTOM,
+                accent,
+                tokens::MATERIAL_SURFACE_TINT,
+            )
+        } else {
+            tokens::M3E_PANEL_GLASS_BOTTOM
         };
         Self {
             surface,
             body_top,
-            body_bottom: surface,
+            body_bottom,
             body_fill: surface,
             raised: if dynamic_color {
                 tokens::mix(base.raised, accent, tokens::MATERIAL_RAISED_TINT)
@@ -4031,7 +4043,7 @@ mod tests {
         assert_eq!(nothing.selected, crate::tokens::TRANSPARENT);
         assert_eq!(nothing.gap, crate::tokens::NOTHING_GAP);
         assert_eq!(nothing.tile_height, crate::tokens::NOTHING_TILE_HEIGHT);
-        assert_eq!(nothing.tile_radius, crate::tokens::NOTHING_RADIUS);
+        assert_eq!(nothing.tile_radius, crate::tokens::NOTHING_RADIUS_TILE);
         assert_ne!(nothing.tile_radius, material.tile_radius);
         assert_ne!(nothing.selected, material.selected);
     }
@@ -4111,15 +4123,15 @@ mod tests {
     fn material_accent_blends_the_body_only_when_dynamic_is_on() {
         let accent = crate::srgb8(0x5B, 0xD7, 0xE8);
         let plain = ThemeTokens::for_accent(Theme::Material, accent, false);
-        assert_eq!(plain.surface, crate::tokens::MATERIAL_PAGE);
+        assert_eq!(plain.surface, crate::tokens::M3E_PANEL_GLASS);
         assert_eq!(plain.raised, crate::tokens::MATERIAL_CONTAINER);
 
         let tinted = ThemeTokens::for_accent(Theme::Material, accent, true);
         assert_ne!(tinted.surface, plain.surface);
         assert_ne!(tinted.raised, plain.raised);
-        assert_eq!(
+        assert_ne!(
             tinted.body_top, tinted.body_bottom,
-            "Material stays a flat tonal surface under the dynamic tint"
+            "Material keeps its glass gradient under the dynamic tint"
         );
         assert_eq!(
             plain.selected, plain.accent,
@@ -4149,44 +4161,58 @@ mod tests {
     }
 
     #[test]
-    fn material_uses_the_measured_teal_palette() {
+    fn material_uses_the_neutral_glass_palette() {
+        use crate::tokens;
         let material = ThemeTokens::for_theme(Theme::Material);
-        assert_eq!(material.surface, crate::tokens::MATERIAL_PAGE);
-        assert_eq!(material.body_top, crate::tokens::MATERIAL_BODY_TOP);
-        assert_eq!(material.body_bottom, crate::tokens::MATERIAL_BODY_BOTTOM);
-        assert_eq!(
+        assert_eq!(material.surface, tokens::M3E_PANEL_GLASS);
+        assert_eq!(material.surface, tokens::M3E_CONTROL_GLASS);
+        assert_eq!(material.body_top, tokens::M3E_PANEL_GLASS_TOP);
+        assert_eq!(material.body_bottom, tokens::M3E_PANEL_GLASS_BOTTOM);
+        assert_ne!(
             material.body_top, material.body_bottom,
-            "Material is a flat tonal surface, never a gloss"
+            "Material wears the Smooth vertical glass gradient"
         );
-        assert_eq!(material.raised, crate::tokens::MATERIAL_CONTAINER);
-        assert_eq!(material.hover, crate::tokens::MATERIAL_CONTAINER_HOVER);
-        assert_eq!(material.selected, crate::tokens::MATERIAL_LIGHT_CONTAINER);
+        assert_eq!(material.body_fill, tokens::M3E_PANEL_GLASS);
+        assert_eq!(material.raised, tokens::MATERIAL_CONTAINER);
+        assert_eq!(material.raised, tokens::M3E_PANEL_CONTAINER);
+        assert_eq!(material.hover, tokens::MATERIAL_CONTAINER_HOVER);
+        assert_eq!(material.hover, tokens::M3E_PANEL_CONTAINER_HIGH);
+        assert_eq!(material.selected, tokens::MATERIAL_LIGHT_CONTAINER);
         assert_eq!(
             material.selected,
-            crate::tokens::MATERIAL_PRIMARY_FIXED,
-            "the selected chip is the measured fixed primary"
+            tokens::MATERIAL_PRIMARY_FIXED,
+            "the selected chip is the fixed primary"
         );
         assert_ne!(material.selected, material.accent);
-        assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_CONTAINER);
-        assert_eq!(material.on_selected, crate::tokens::MATERIAL_ON_PRIMARY);
-        assert_eq!(material.accent, crate::tokens::MATERIAL_SECONDARY);
-        assert_eq!(material.accent, crate::tokens::MATERIAL_PRIMARY);
-        assert_eq!(material.outline, crate::tokens::MATERIAL_TEXT);
-        assert_eq!(material.outline, crate::tokens::MATERIAL_INVERSE_SURFACE);
-        assert_eq!(material.track, crate::tokens::MATERIAL_TRACK);
+        assert_eq!(material.on_selected, tokens::MATERIAL_ON_CONTAINER);
+        assert_eq!(material.on_selected, tokens::MATERIAL_ON_PRIMARY);
+        assert_eq!(material.accent, tokens::MATERIAL_SECONDARY);
+        assert_eq!(material.accent, tokens::MATERIAL_PRIMARY);
+        assert_eq!(material.outline, tokens::MATERIAL_TEXT);
+        assert_eq!(material.outline, tokens::M3E_CONTROL_ON_SURFACE);
+        assert_eq!(
+            material.outline_secondary,
+            tokens::M3E_CONTROL_ON_SURFACE_MUTED
+        );
+        assert_eq!(
+            material.outline_faint,
+            tokens::M3E_CONTROL_ON_SURFACE_DISABLED
+        );
+        assert_eq!(material.track, tokens::MATERIAL_TRACK);
+        assert_eq!(material.track, tokens::M3E_CONTROL_TRACK);
         assert_eq!(
             material.rail_selected,
-            crate::tokens::MATERIAL_INVERSE_SURFACE,
-            "the rail selection is the measured inverse surface"
+            tokens::MATERIAL_INVERSE_SURFACE,
+            "the rail selection is the neutral inverse surface"
         );
+        assert_eq!(material.rail_selected, tokens::M3E_CONTROL_ON_SURFACE);
         assert_eq!(
             material.on_rail_selected,
-            crate::tokens::MATERIAL_ON_PRIMARY,
-            "the rail ink is on-primary, not the accent"
+            tokens::M3E_CONTROL_SURFACE,
+            "the rail ink is neutral dark ink, not the accent"
         );
 
-        let dynamic =
-            ThemeTokens::for_accent(Theme::Material, crate::tokens::MATERIAL_SECONDARY, true);
+        let dynamic = ThemeTokens::for_accent(Theme::Material, tokens::MATERIAL_SECONDARY, true);
         assert_ne!(dynamic.surface, material.surface);
         assert_ne!(dynamic.raised, material.raised);
         assert_eq!(
@@ -4236,13 +4262,14 @@ mod tests {
     }
 
     #[test]
-    fn haze_gets_a_lit_body_while_material_ios_and_nothing_stay_flat() {
+    fn haze_gets_a_lit_body_while_material_wears_the_glass_gradient() {
         let material = ThemeTokens::for_theme(Theme::Material);
-        assert_eq!(
+        assert_ne!(
             material.body_top, material.body_bottom,
-            "Material must stay a flat tonal surface"
+            "Material wears the Smooth glass gradient"
         );
-        assert_eq!(material.body_bottom, material.surface);
+        assert_eq!(material.body_bottom, crate::tokens::M3E_PANEL_GLASS_BOTTOM);
+        assert_eq!(material.surface, crate::tokens::M3E_PANEL_GLASS);
 
         let haze = ThemeTokens::for_theme(Theme::Haze);
         assert_ne!(
@@ -4433,8 +4460,7 @@ mod tests {
         assert_eq!(nothing.chip.a, 0.07);
         assert_eq!(nothing.hover, tokens::NOTHING_HOVER);
         assert_eq!(nothing.press, tokens::NOTHING_PRESS);
-        assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
-        assert_ne!(nothing.clock_text, tokens::NOTHING_CLOCK_TEXT);
+        assert_eq!(nothing.clock_text, tokens::NOTHING_CLOCK_TEXT);
         assert_eq!(nothing.date_text, tokens::NOTHING_DATE_TEXT);
         assert_eq!(nothing.date_style, BarDateStyle::CompactUpper);
         assert_eq!(nothing.live, tokens::NOTHING_ACCENT);
@@ -4480,7 +4506,7 @@ mod tests {
             assert_eq!(bar.date_style, BarDateStyle::Full);
         }
         let nothing = ThemeTokens::for_theme(Theme::Nthing).bar();
-        assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
+        assert_eq!(nothing.clock_text, tokens::NOTHING_CLOCK_TEXT);
         assert_eq!(nothing.date_text, tokens::NOTHING_DATE_TEXT);
         assert_eq!(nothing.date_style, BarDateStyle::CompactUpper);
     }
@@ -4921,19 +4947,23 @@ mod tests {
         assert_eq!(material.width, tokens::M3E_MENU_WIDTH);
         assert_eq!(material.width, 200.0);
         assert_eq!(material.radius, tokens::M3E_MENU_RADIUS);
-        assert_eq!(material.radius, 4.0);
+        assert_eq!(material.radius, 16.0);
         assert_eq!(material.padding, tokens::M3E_MENU_PADDING);
         assert_eq!(material.padding, 8.0);
         assert_eq!(material.item, tokens::M3E_MENU_ITEM_H);
         assert_eq!(material.item, 48.0);
         assert_eq!(material.item_gap, tokens::M3E_ROW_GAP);
         assert_eq!(material.item_radius, tokens::M3E_MENU_RADIUS);
-        assert_eq!(material.item_radius, 4.0);
+        assert_eq!(material.item_radius, 16.0);
         assert_eq!(material.glyph, tokens::M3E_ICON);
         assert_eq!(material.text, tokens::M3E_LABEL_LARGE);
         assert_eq!(
             material.padding * 2.0 + material.item * 4.0 + material.item_gap * 3.0,
             220.0
+        );
+        assert_eq!(
+            material.radius, 16.0,
+            "Material menus use the 16 pt large shape"
         );
         assert_eq!(
             material.surface,
@@ -4944,7 +4974,7 @@ mod tests {
 
         let nothing = PowerMenuTokens::nothing();
         assert_eq!(nothing.width, tokens::NOTHING_POWER_WIDTH);
-        assert_eq!(nothing.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(nothing.radius, tokens::NOTHING_RADIUS_PANEL);
         assert_eq!(nothing.item, tokens::NOTHING_POWER_ROW);
         assert_eq!(nothing.item_gap, 0.0);
         assert_eq!(nothing.surface, Some(tokens::NOTHING_BODY));
@@ -5015,7 +5045,7 @@ mod tests {
 
         let nothing = AccountMenuTokens::nothing();
         assert_eq!(nothing.width, tokens::BAR_ACCOUNT_MENU_WIDTH);
-        assert_eq!(nothing.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(nothing.radius, tokens::NOTHING_RADIUS_PANEL);
         assert_eq!(nothing.padding, tokens::NOTHING_POWER_PADDING);
         assert_eq!(nothing.header, tokens::NOTHING_HEADER_HEIGHT);
         assert_eq!(nothing.item, tokens::NOTHING_POWER_ROW);
@@ -5567,8 +5597,17 @@ mod tests {
         assert_eq!(island.plate.a, 0.88, "the dock plate is the 88% glass");
         assert_eq!(island.plate_height, 52.0);
         assert_eq!(island.middle_height, 52.0);
-        assert_eq!(island.plate_radius, 20.0);
+        assert_eq!(island.plate_radius, 28.0);
         assert_eq!(island.plate_radius, tokens::M3E_DOCK_RADIUS);
+        assert_eq!(island.plate_radius, tokens::M3E_PANEL_GLASS_RADIUS);
+        assert_eq!(tokens::M3E_DOCK_GLASS, tokens::M3E_PANEL_GLASS);
+        assert_eq!(tokens::M3E_DOCK_RIM, tokens::M3E_PANEL_GLASS_RIM_TOP);
+        assert_eq!(
+            tokens::M3E_DOCK_RIM_WIDTH,
+            tokens::M3E_PANEL_GLASS_RIM_WIDTH
+        );
+        assert_eq!(tokens::M3E_DOCK_SHADOW, tokens::M3E_PANEL_GLASS_SHADOW_SOFT);
+        assert!((tokens::M3E_DOCK_CHIP.a - 0.11).abs() < 0.001);
         assert_eq!(island.pad, 4.0);
         assert_eq!(island.margin, 8.0);
         assert_eq!(island.space, 12.0);
@@ -6063,17 +6102,20 @@ mod tests {
     fn material_panel_tokens_match_the_spec() {
         use crate::tokens;
         let panel = PanelTokens::material();
-        assert_eq!(panel.surface, tokens::MATERIAL_SURFACE_CONTAINER);
-        assert_eq!(panel.surface, tokens::MATERIAL_CONTAINER);
-        assert_eq!(panel.rim, 0.0, "the Material panel has no rim");
-        assert!(!panel.shadow, "the Material panel has no shadow");
-        assert_eq!(panel.style, PanelStyle::Tonal);
-        assert_eq!(panel.rim_style, RimStyle::None);
-        assert_eq!(panel.body_top, tokens::MATERIAL_SURFACE_CONTAINER);
-        assert_eq!(panel.body_bottom, tokens::MATERIAL_SURFACE_CONTAINER);
-        assert_eq!(panel.rim_top, tokens::TRANSPARENT);
-        assert_eq!(panel.rim_bottom, tokens::TRANSPARENT);
-        assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
+        assert_eq!(panel.surface, tokens::M3E_PANEL_GLASS);
+        assert_eq!(panel.surface, tokens::M3E_CONTROL_GLASS);
+        assert_eq!(panel.surface, tokens::M3E_DOCK_GLASS);
+        assert_eq!(panel.rim, tokens::M3E_PANEL_GLASS_RIM_WIDTH);
+        assert_eq!(panel.rim, 1.0);
+        assert!(panel.shadow, "the Material panel casts the glass shadows");
+        assert_eq!(panel.style, PanelStyle::Glass);
+        assert_eq!(panel.rim_style, RimStyle::BorderGradient);
+        assert_eq!(panel.body_top, tokens::M3E_PANEL_GLASS_TOP);
+        assert_eq!(panel.body_bottom, tokens::M3E_PANEL_GLASS_BOTTOM);
+        assert_eq!(panel.rim_top, tokens::M3E_PANEL_GLASS_RIM_TOP);
+        assert_eq!(panel.rim_bottom, tokens::M3E_PANEL_GLASS_RIM_BOTTOM);
+        assert_eq!(panel.drop_shadow, tokens::M3E_PANEL_GLASS_SHADOW_SOFT);
+        assert_eq!(panel.drop_shadow, tokens::M3E_DOCK_SHADOW);
         assert!(!panel.crown);
         assert!(!panel.grain);
         assert_eq!(panel.focus_ring_color, Some(tokens::MATERIAL_PRIMARY));
@@ -6113,12 +6155,15 @@ mod tests {
         assert_eq!(panel.state_hover.hex(), "#253033ff");
         assert_eq!(panel.state_focus.hex(), "#293436ff");
         assert_eq!(panel.state_press.hex(), "#293436ff");
-        assert_eq!(panel.radius, tokens::M3E_SHAPE_XL);
+        assert_eq!(panel.radius, tokens::M3E_PANEL_GLASS_RADIUS);
+        assert_eq!(panel.radius, tokens::M3E_CONTROL_RADIUS);
         assert_eq!(panel.radius, 28.0, "M3 large");
         assert_eq!(panel.padding, tokens::M3E_PANEL_PADDING);
-        assert_eq!(panel.padding, 16.0);
+        assert_eq!(panel.padding, tokens::M3E_CONTROL_PADDING);
+        assert_eq!(panel.padding, 14.0);
         assert_eq!(panel.gap, tokens::M3E_PANEL_GAP);
-        assert_eq!(panel.gap, 12.0);
+        assert_eq!(panel.gap, tokens::M3E_CONTROL_GAP);
+        assert_eq!(panel.gap, 10.0);
         assert_eq!(panel.header, tokens::M3E_HEADER_HEIGHT);
         assert_eq!(panel.header, 44.0);
         assert_eq!(panel.start_header, tokens::M3E_HEADER_HEIGHT);
@@ -6138,7 +6183,7 @@ mod tests {
         assert_eq!(panel.row, tokens::M3E_ROW_HEIGHT);
         assert_eq!(panel.row, 48.0);
         assert_eq!(panel.row_radius, tokens::M3E_ROW_RADIUS);
-        assert_eq!(panel.row_radius, 12.0);
+        assert_eq!(panel.row_radius, 16.0);
         assert_eq!(panel.field, tokens::M3E_FIELD_HEIGHT);
         assert_eq!(panel.field, 48.0);
         assert_eq!(panel.field_radius, tokens::M3E_SHAPE_MD);
@@ -6152,7 +6197,7 @@ mod tests {
         assert_eq!(panel.start_max_height, tokens::M3E_START_MAX_HEIGHT);
         assert_eq!(panel.start_max_height, 676.0);
         assert_eq!(panel.start_min_height, tokens::M3E_START_MIN_HEIGHT);
-        assert_eq!(panel.start_min_height, 256.0);
+        assert_eq!(panel.start_min_height, 246.0);
         assert!(panel.start_min_height < panel.start_max_height);
         assert_eq!(panel.search_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.search_width, 360.0);
@@ -6162,14 +6207,14 @@ mod tests {
         assert_eq!(panel.search_min_height, 160.0);
         assert_eq!(panel.control_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.control_height, tokens::M3E_QS_HEIGHT);
-        assert_eq!(panel.control_height, 504.0);
+        assert_eq!(panel.control_height, 492.0);
         assert_eq!(panel.notifications_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.calendar_height, tokens::M3E_CALENDAR_PANEL_HEIGHT);
         assert_eq!(panel.overflow_width, tokens::M3E_PANEL_WIDTH);
         assert_eq!(panel.grid_cell, 76.0);
         assert_eq!(panel.grid_cell_width, tokens::M3E_START_GRID_COL_WIDTH);
-        assert!((panel.grid_cell_width - 81.333_3).abs() <= 0.001);
+        assert!((panel.grid_cell_width - 82.0).abs() <= 0.001);
         assert_eq!(
             panel.grid_cell_width * 6.0 + panel.grid_gap * 5.0,
             panel.start_width - panel.padding * 2.0,
@@ -6182,7 +6227,7 @@ mod tests {
         assert_eq!(panel.grid_text, tokens::M3E_GRID_LABEL);
         assert_eq!(panel.grid_text.tracking, 0.0);
         assert_eq!(panel.grid_text_width, tokens::M3E_START_GRID_COL_WIDTH);
-        assert!((panel.grid_text_width - 81.333_3).abs() <= 0.001);
+        assert!((panel.grid_text_width - 82.0).abs() <= 0.001);
         assert_eq!(panel.recent_height, 48.0);
         assert_eq!(panel.recent_icon, tokens::M3E_ICON);
         assert_eq!(panel.recent_icon, 24.0);
@@ -6452,7 +6497,7 @@ mod tests {
         assert_eq!(panel.jump.width, tokens::M3E_MENU_WIDTH);
         assert_eq!(panel.jump.width, 200.0);
         assert_eq!(panel.jump.radius, tokens::M3E_MENU_RADIUS);
-        assert_eq!(panel.jump.radius, 4.0);
+        assert_eq!(panel.jump.radius, 16.0);
         assert_eq!(panel.jump.padding, tokens::M3E_MENU_PADDING);
         assert_eq!(panel.jump.padding, 8.0);
         assert_eq!(panel.jump.header, tokens::M3E_MENU_TITLE);
@@ -6463,7 +6508,7 @@ mod tests {
         assert_eq!(panel.jump.item, tokens::M3E_MENU_ITEM_H);
         assert_eq!(panel.jump.item, 48.0);
         assert_eq!(panel.jump.item_gap, 4.0);
-        assert_eq!(panel.jump.item_radius, 4.0);
+        assert_eq!(panel.jump.item_radius, 16.0);
         assert_eq!(panel.jump.glyph, 24.0);
         assert_eq!(panel.jump.header_text, tokens::M3E_LABEL_LARGE);
         assert_eq!(panel.jump.text, tokens::M3E_LABEL_LARGE);
@@ -6478,7 +6523,7 @@ mod tests {
             tokens::M3E_BAR_MENU_HEIGHT,
             "the Material bar menu is 200 x 116"
         );
-        assert_eq!(panel.bar_menu.radius, 4.0);
+        assert_eq!(panel.bar_menu.radius, 16.0);
         assert_eq!(panel.bar_menu.item, 48.0);
         assert_eq!(panel.bar_menu.surface, Some(tokens::MATERIAL_MENU_SURFACE));
         assert_eq!(
@@ -6549,8 +6594,8 @@ mod tests {
         assert_eq!(panel.state_hover, tokens::NOTHING_HOVER);
         assert_eq!(panel.state_focus, tokens::NOTHING_HOVER);
         assert_eq!(panel.state_press, tokens::NOTHING_PRESS);
-        assert_eq!(panel.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(panel.radius, 20.0);
+        assert_eq!(panel.radius, tokens::NOTHING_RADIUS_PANEL);
+        assert_eq!(panel.radius, 24.0);
         assert_eq!(panel.padding, tokens::NOTHING_PANEL_PADDING);
         assert_eq!(panel.gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.header, tokens::NOTHING_HEADER_HEIGHT);
@@ -6564,7 +6609,7 @@ mod tests {
         assert_eq!(panel.row_icon, tokens::NOTHING_ROW_ICON);
         assert_eq!(panel.row_padding, tokens::NOTHING_ROW_PADDING);
         assert_eq!(panel.row_padding, 8.0);
-        assert_eq!(panel.row_label_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(panel.row_label_text, tokens::NOTHING_SANS_BODY);
         assert_eq!(panel.row_detail_text, tokens::NOTHING_LABEL_TEXT);
         assert!(!panel.row_dedup_detail);
         assert_eq!(panel.list_gap, tokens::NOTHING_PANEL_GAP);
@@ -6577,7 +6622,8 @@ mod tests {
         assert_eq!(panel.field_radius, panel.field / 2.0);
         assert_eq!(panel.field_icon, tokens::NOTHING_FIELD_ICON);
         assert_eq!(panel.field_gap, tokens::NOTHING_PANEL_GAP);
-        assert_eq!(panel.menu_radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(panel.menu_radius, tokens::NOTHING_RADIUS_PANEL);
+        assert_eq!(panel.menu_radius, 24.0);
         assert_eq!(panel.menu_width, tokens::NOTHING_JUMP_WIDTH);
         assert_eq!(panel.menu_item, tokens::NOTHING_MENU_ITEM);
         assert_eq!(panel.tile, tokens::NOTHING_QS_TILE_H);
@@ -6638,14 +6684,15 @@ mod tests {
         assert_eq!(panel.recent_row_gap, tokens::BAR_LABEL_GAP);
         assert_eq!(panel.start_header, tokens::NOTHING_START_HEADER_H);
         assert_eq!(panel.start_header, 40.0);
-        assert_eq!(panel.start_title_text, tokens::NOTHING_START_TITLE_TEXT);
-        assert_eq!(panel.start_title_text.size, 16.0);
+        assert_eq!(panel.start_title_text, tokens::NOTHING_SANS_TITLE);
+        assert_eq!(panel.start_title_text.size, 13.0);
+        assert_eq!(panel.start_title_text.weight, 600.0);
         assert_eq!(
             panel.search_title_text,
-            tokens::NOTHING_TITLE_TEXT,
-            "search and overflow headers keep the 13 pt dot-matrix face"
+            tokens::NOTHING_SANS_TITLE,
+            "search and overflow headers use the sans title face"
         );
-        assert_eq!(panel.overflow_title_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.overflow_title_text, tokens::NOTHING_SANS_TITLE);
         assert_eq!(panel.start_title, "START");
         assert_eq!(panel.all_apps_title, "ALL APPS");
         assert_eq!(panel.search_title, "SEARCH");
@@ -6672,14 +6719,18 @@ mod tests {
         assert!(panel.avatar_initial);
         assert_eq!(panel.centre_layout, CentreLayout::Combined);
         assert_eq!(panel.power_menu, PowerMenuTokens::nothing());
-        assert_eq!(panel.empty, tokens::NOTHING_ROW_HEIGHT);
-        assert_eq!(panel.title_text, tokens::NOTHING_TITLE_TEXT);
-        assert_eq!(panel.label_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(
+            panel.empty,
+            tokens::NOTHING_ROW_HEIGHT + tokens::NOTHING_PANEL_GAP * 0.5
+        );
+        assert_eq!(panel.empty, 44.0);
+        assert_eq!(panel.title_text, tokens::NOTHING_SANS_TITLE);
+        assert_eq!(panel.label_text, tokens::NOTHING_SANS_BODY);
         assert_eq!(panel.detail_text, tokens::NOTHING_LABEL_TEXT);
         assert_eq!(panel.meta_text, tokens::NOTHING_LABEL_TEXT);
         assert_eq!(panel.section_text, tokens::NOTHING_LABEL_TEXT);
-        assert_eq!(panel.field_text, tokens::NOTHING_ROW_TITLE_TEXT);
-        assert_eq!(panel.empty_text, tokens::NOTHING_BODY_TEXT);
+        assert_eq!(panel.field_text, tokens::NOTHING_SANS_BODY);
+        assert_eq!(panel.empty_text, tokens::NOTHING_SANS_BODY);
         assert!(panel.quote_query);
         assert_eq!(panel.centre_width, tokens::NOTHING_CENTRE_WIDTH);
         assert_eq!(panel.centre_width, 380.0);
@@ -6754,7 +6805,7 @@ mod tests {
         assert_eq!(panel.quick.detail_spring, tokens::QUICK_DETAIL_SPRING);
         assert_eq!(panel.quick.tile_gap, tokens::NOTHING_QS_GAP);
         assert_eq!(panel.quick.status_row, tokens::NOTHING_QS_STATUS_H);
-        assert_eq!(panel.quick.tile_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(panel.quick.tile_radius, tokens::NOTHING_RADIUS_TILE);
         assert_eq!(panel.quick.tile_padding, tokens::NOTHING_QS_TILE_PADDING);
         assert_eq!(panel.quick.tile_glyph, tokens::NOTHING_QS_TOGGLE_GLYPH);
         assert_eq!(panel.quick.tile_circle, 0.0);
@@ -6771,7 +6822,7 @@ mod tests {
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
         assert_eq!(panel.quick.tile_inner_gap, tokens::NOTHING_PANEL_GAP);
-        assert_eq!(panel.quick.tile_title_text, tokens::NOTHING_ROW_TITLE_TEXT);
+        assert_eq!(panel.quick.tile_title_text, tokens::NOTHING_SANS_BODY);
         assert_eq!(panel.quick.tile_detail_text, tokens::NOTHING_LABEL_TEXT);
         assert_eq!(panel.quick.tile_off_ink, tokens::NOTHING_TEXT_SECONDARY);
         assert_eq!(panel.quick.tile_circle_on_fill, tokens::TRANSPARENT);
@@ -6830,7 +6881,7 @@ mod tests {
         );
         assert_eq!(panel.quick.power_row, 0.0);
         assert_eq!(panel.quick.battery_fill, tokens::TRANSPARENT);
-        assert_eq!(panel.quick.battery_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(panel.quick.battery_radius, tokens::NOTHING_RADIUS_TILE);
         assert_eq!(panel.quick.battery_padding, 0.0);
         assert_eq!(panel.quick.battery_gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.quick.battery_icon, tokens::NOTHING_TRAY_GLYPH);
@@ -6861,12 +6912,12 @@ mod tests {
         assert_eq!(panel.media.surface, tokens::NOTHING_RAISED);
 
         assert_eq!(panel.calendar.header, tokens::NOTHING_CAL_HEADER);
-        assert_eq!(panel.calendar.month_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.calendar.month_text, tokens::NOTHING_SANS_TITLE);
         assert!(panel.calendar.month_upper);
         assert_eq!(panel.calendar.weekday_text, tokens::NOTHING_CAPTION_TEXT);
         assert_eq!(panel.calendar.weekday_text.size, 9.0);
-        assert_eq!(panel.calendar.cell_text, tokens::NOTHING_DAY_TEXT);
-        assert_eq!(panel.calendar.cell_text.size, 13.0);
+        assert_eq!(panel.calendar.cell_text, tokens::NOTHING_SANS_BODY);
+        assert_eq!(panel.calendar.cell_text.size, 12.0);
         assert_eq!(panel.calendar.today_text, tokens::NOTHING_LABEL_TEXT);
         assert_eq!(panel.calendar.selected_ring, tokens::BAR_CAL_SELECTED_RING);
         assert_eq!(panel.calendar.selected_ring, 1.5);
@@ -6892,15 +6943,15 @@ mod tests {
         assert_eq!(panel.calendar.week_radius, tokens::NOTHING_CAL_TODAY / 2.0);
         assert_eq!(panel.calendar.active_fill, tokens::NOTHING_ACCENT);
         assert_eq!(panel.calendar.active_ink, Some(tokens::NOTHING_TEXT));
-        assert_eq!(panel.calendar.day_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(panel.calendar.day_text, tokens::NOTHING_SANS_BODY);
         assert_eq!(panel.calendar.today_fill, tokens::NOTHING_RAISED);
         assert_eq!(panel.calendar.today_padding, tokens::NOTHING_PANEL_GAP);
 
         let jump = MenuTokens::jump_nothing();
         assert_eq!(jump.width, tokens::NOTHING_JUMP_WIDTH);
         assert_eq!(jump.width, 220.0);
-        assert_eq!(jump.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(jump.radius, 20.0);
+        assert_eq!(jump.radius, tokens::NOTHING_RADIUS_PANEL);
+        assert_eq!(jump.radius, 24.0);
         assert_eq!(jump.padding, tokens::NOTHING_MENU_PADDING);
         assert_eq!(jump.padding, 6.0);
         assert_eq!(jump.header, tokens::NOTHING_JUMP_HEADER);
@@ -6908,7 +6959,7 @@ mod tests {
         assert_eq!(jump.header_icon, tokens::NOTHING_ROW_ICON);
         assert_eq!(jump.item, tokens::NOTHING_MENU_ITEM);
         assert_eq!(jump.item, 36.0);
-        assert_eq!(jump.item_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(jump.item_radius, tokens::NOTHING_RADIUS_TILE);
         assert_eq!(jump.item_radius, 16.0);
         assert_eq!(jump.glyph, tokens::NOTHING_MENU_GLYPH);
         assert_eq!(jump.row_padding, tokens::NOTHING_ROW_PADDING);
@@ -6923,12 +6974,12 @@ mod tests {
         let bar_menu = MenuTokens::bar_nothing();
         assert_eq!(bar_menu.width, tokens::NOTHING_BAR_MENU_WIDTH);
         assert_eq!(bar_menu.width, 188.0);
-        assert_eq!(bar_menu.radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(bar_menu.radius, tokens::NOTHING_RADIUS_PANEL);
         assert_eq!(bar_menu.padding, tokens::NOTHING_MENU_PADDING);
         assert_eq!(bar_menu.padding, 6.0);
         assert_eq!(bar_menu.header, 0.0);
         assert_eq!(bar_menu.item, tokens::NOTHING_MENU_ITEM);
-        assert_eq!(bar_menu.item_radius, tokens::NOTHING_RADIUS);
+        assert_eq!(bar_menu.item_radius, tokens::NOTHING_RADIUS_TILE);
         assert_eq!(bar_menu.surface, Some(tokens::NOTHING_BODY));
         assert!(!bar_menu.separators);
         assert!(bar_menu.animated);
@@ -6945,8 +6996,8 @@ mod tests {
         assert_eq!(preview.rows, tokens::PREVIEW_GRID_ROWS);
         assert_eq!(preview.gap, tokens::PREVIEW_GRID_GAP);
         assert_eq!(preview.padding, tokens::PREVIEW_PADDING);
-        assert_eq!(preview.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(preview.radius, 20.0);
+        assert_eq!(preview.radius, tokens::NOTHING_RADIUS_PANEL);
+        assert_eq!(preview.radius, 24.0);
         assert_eq!(preview.surface, Some(tokens::NOTHING_BODY));
         assert_eq!(preview.rim, tokens::NOTHING_HAIRLINE);
         assert_eq!(preview.focus, tokens::NOTHING_ACCENT);
@@ -7007,35 +7058,40 @@ mod tests {
     fn material_tonal_roles_are_ordered() {
         use crate::tokens;
         let lowest = tokens::MATERIAL_PAGE.luminance();
-        let low = tokens::MATERIAL_SURFACE_CONTAINER_LOW.luminance();
-        let container = tokens::MATERIAL_SURFACE_CONTAINER.luminance();
-        let high = tokens::MATERIAL_SURFACE_CONTAINER_HIGH.luminance();
+        let low = tokens::M3E_PANEL_CONTAINER_LOW.luminance();
+        let container = tokens::MATERIAL_CONTAINER.luminance();
+        let high = tokens::MATERIAL_CONTAINER_HOVER.luminance();
         assert!(
             lowest < low,
-            "the island plate sits above the page: {lowest} vs {low}"
+            "the low container sits above the page: {lowest} vs {low}"
         );
         assert!(
             low < container,
-            "the panel sits above the plate: {low} vs {container}"
+            "the container sits above the low step: {low} vs {container}"
         );
         assert!(
             container < high,
-            "a field sits above the panel: {container} vs {high}"
+            "a field sits above the container: {container} vs {high}"
         );
         assert_eq!(
-            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
             tokens::MATERIAL_CONTAINER_LOW,
-            "the measured low container"
+            tokens::M3E_PANEL_CONTAINER_LOW
         );
+        assert_eq!(tokens::MATERIAL_CONTAINER_LOW.hex(), "#0e0e0eff");
+        assert_eq!(tokens::MATERIAL_CONTAINER.hex(), "#171717ff");
         assert_eq!(
             tokens::MATERIAL_SURFACE_CONTAINER,
-            tokens::MATERIAL_CONTAINER,
-            "the measured container"
+            tokens::MATERIAL_CONTAINER
         );
         assert_eq!(
             tokens::MATERIAL_SURFACE_CONTAINER_HIGH,
             tokens::MATERIAL_CONTAINER_HOVER,
-            "the measured high container"
+            "the high container"
+        );
+        assert_eq!(
+            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
+            tokens::M3E_PANEL_GLASS_FALLBACK,
+            "menus ride the shared dense glass fallback"
         );
         assert_eq!(
             tokens::MATERIAL_PRIMARY_CONTAINER,
@@ -7131,7 +7187,7 @@ mod tests {
             ios.control_height > 476.0,
             "the parity grid and root content scroll inside the 476 pt room"
         );
-        assert_eq!(material.control_height, 504.0);
+        assert_eq!(material.control_height, 492.0);
         assert!(
             material.control_height > tokens::M3E_PANEL_ROOM,
             "the parity grid and root content scroll inside the 472 pt room"
@@ -7140,7 +7196,7 @@ mod tests {
         assert!(ios.start_max_height <= tokens::BAR_PANEL_ROOM_MAX_IOS);
         assert_eq!(material.start_max_height, 676.0);
         assert!(material.start_max_height <= tokens::M3E_PANEL_ROOM_MAX);
-        assert_eq!(tokens::M3E_CENTRE_FIXED_HEIGHT, 372.0);
+        assert_eq!(tokens::M3E_CENTRE_FIXED_HEIGHT, 366.0);
         assert!(
             tokens::M3E_CENTRE_FIXED_HEIGHT + material.notification_row <= tokens::M3E_PANEL_ROOM,
             "the centre fixed base plus one notification row fits 472 pt"
@@ -7222,8 +7278,9 @@ mod tests {
         assert_eq!(material.header, 44.0);
         assert_eq!(material.row, 48.0);
         assert_eq!(material.back, tokens::M3E_BACK_TARGET);
-        assert_eq!(material.card_fill, tokens::MATERIAL_SURFACE_CONTAINER_HIGH);
-        assert_eq!(material.card_radius, tokens::M3E_SHAPE_MD);
+        assert_eq!(material.card_fill, tokens::M3E_QS_DETAIL_SURFACE);
+        assert_eq!(material.card_radius, tokens::M3E_QS_DETAIL_CARD_RADIUS);
+        assert_eq!(material.row_radius, tokens::M3E_QS_DETAIL_ROW_RADIUS);
         assert_eq!(material.row_meta_text, tokens::M3E_LABEL_SMALL);
         assert_eq!(material.button_fill, tokens::MATERIAL_PRIMARY);
         assert_eq!(material.button_ink, tokens::MATERIAL_ON_PRIMARY);
@@ -7322,7 +7379,7 @@ mod tests {
         assert_eq!(nothing.plate_fill, tokens::NOTHING_RAISED);
         assert_eq!(nothing.plate_radius, tokens::TRAY_OVERFLOW_PLATE_RADIUS);
         assert_eq!(nothing.label_text, tokens::NOTHING_LABEL_TEXT);
-        assert_eq!(nothing.header_text, tokens::NOTHING_TITLE_TEXT);
+        assert_eq!(nothing.header_text, tokens::NOTHING_SANS_TITLE);
         assert_eq!(nothing.title, "HIDDEN ICONS");
 
         let haze = PanelTokens::haze(tokens::HAZE_ACCENT).tray_overflow;
@@ -7404,10 +7461,13 @@ mod tests {
         assert_eq!(material.action_text, tokens::M3E_LABEL_MEDIUM);
         assert_eq!(material.focus_ring, tokens::M3E_FOCUS_RING);
         assert_eq!(material.focus_ring_color, Some(tokens::MATERIAL_PRIMARY));
-        assert_eq!(material.overlay_fill, tokens::MATERIAL_SURFACE_CONTAINER);
-        assert_eq!(material.overlay_rim_width, 0.0);
-        assert_eq!(material.overlay_rim, tokens::TRANSPARENT);
-        assert_eq!(material.overlay_radius, tokens::M3E_SHAPE_XL);
+        assert_eq!(material.overlay_fill, tokens::M3E_PANEL_GLASS_FALLBACK);
+        assert_eq!(
+            material.overlay_rim_width,
+            tokens::M3E_PANEL_GLASS_RIM_WIDTH
+        );
+        assert_eq!(material.overlay_rim, tokens::M3E_PANEL_GLASS_RIM_TOP);
+        assert_eq!(material.overlay_radius, tokens::M3E_PANEL_GLASS_RADIUS);
         assert_eq!(
             material.overlay_field_fill,
             tokens::MATERIAL_SURFACE_CONTAINER_HIGH
@@ -7423,7 +7483,7 @@ mod tests {
         assert_eq!(nothing.overlay_fill, tokens::NOTHING_BODY);
         assert_eq!(nothing.overlay_rim, tokens::NOTHING_HAIRLINE);
         assert_eq!(nothing.overlay_rim_width, tokens::NOTHING_HAIRLINE_WIDTH);
-        assert_eq!(nothing.overlay_radius, tokens::NOTHING_PANEL_RADIUS);
+        assert_eq!(nothing.overlay_radius, tokens::NOTHING_RADIUS_PANEL);
         assert_eq!(nothing.overlay_field_fill, tokens::NOTHING_RAISED);
 
         let haze = PanelTokens::haze(tokens::HAZE_ACCENT).search;

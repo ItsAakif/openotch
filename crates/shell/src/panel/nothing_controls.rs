@@ -1,6 +1,6 @@
 //! The Nothing Controls tab: neutral glass cards over the 8 pt grid, with
-//! volume and brightness rails over four squircle toggles. On and live states
-//! use the one red accent; levels stay monochrome.
+//! volume and brightness rails over four squircle toggles. Only an ON toggle
+//! fills with the one red accent; rails, values and levels stay monochrome.
 
 use openotch_ui::rune::{El, Icon, Phase, col, el, icon, row, text};
 use openotch_ui::slider::{SliderPill, slider_pill};
@@ -121,7 +121,7 @@ fn volume_tile(state: &NotchState) -> El {
                                 .key("audio-volume")
                                 .font(tokens::NOTHING_LABEL_TEXT)
                                 .color(if state.audio.muted {
-                                    palette.accent
+                                    palette.outline_faint
                                 } else {
                                     palette.outline
                                 }),
@@ -241,13 +241,22 @@ fn radio_tile(
         return unavailable_tile(state, key, glyph, label);
     };
     let palette = state.palette();
-    let tint = if on {
-        palette.accent
+    // The only red in Controls: the fill of a toggle that is ON. Everything on
+    // the tile flips to the contrast ink chosen for the accent.
+    let ink = if on {
+        tokens::accent_ink(palette.accent, tokens::NOTHING_BODY, tokens::NOTHING_TEXT)
     } else {
-        palette.outline_secondary
+        palette.outline
     };
-    control(key, tokens::NOTHING_TILE_HEIGHT)
-        .grow(1.0)
+    let secondary = if on { ink } else { palette.outline_secondary };
+    let base = control(key, tokens::NOTHING_TILE_HEIGHT);
+    let base = if on {
+        base.fill(palette.accent)
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, palette.accent)
+    } else {
+        base
+    };
+    base.grow(1.0)
         .min_w(0.0)
         .px(tokens::NOTHING_TILE_PAD)
         .role("button")
@@ -265,24 +274,20 @@ fn radio_tile(
                 .h_full()
                 .items_center()
                 .gap(tokens::NOTHING_TILE_GAP)
-                .child(icon(glyph, tokens::NOTHING_TILE_GLYPH).color(tint))
+                .child(icon(glyph, tokens::NOTHING_TILE_GLYPH).color(ink))
                 .child(
                     text(label)
                         .grow(1.0)
                         .min_w(0.0)
                         .font(tokens::NOTHING_CAPTION_TEXT)
-                        .color(palette.outline)
+                        .color(ink)
                         .truncate(),
                 )
-                .child(dot(tint, tokens::NOTHING_DOT))
+                .child(dot(secondary, tokens::NOTHING_DOT))
                 .child(
                     text(if on { "ON" } else { "OFF" })
                         .font(tokens::NOTHING_CAPTION_TEXT)
-                        .color(if on {
-                            palette.accent
-                        } else {
-                            palette.outline_faint
-                        }),
+                        .color(if on { ink } else { palette.outline_faint }),
                 ),
         )
 }
@@ -346,7 +351,7 @@ fn battery_tile(state: &NotchState) -> El {
         tokens::SMALL_CHIP_GLYPH,
         palette.outline_secondary,
         palette.outline_secondary,
-        palette.accent,
+        palette.outline,
     );
     squircle("qs-battery", tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
@@ -393,7 +398,7 @@ fn output_row(state: &NotchState) -> El {
         .h(tokens::NOTHING_TILE_HEIGHT)
         .px(tokens::NOTHING_TILE_PAD)
         .gap(tokens::NOTHING_GAP)
-        .radius(tokens::NOTHING_RADIUS)
+        .radius(tokens::NOTHING_RADIUS_TILE)
         .fill(tokens::NOTHING_GLASS)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
         .items_center()
@@ -425,7 +430,7 @@ fn output_row(state: &NotchState) -> El {
             if muted || !state.audio.available {
                 tokens::NOTHING_TEXT_FAINT
             } else {
-                palette.accent
+                tokens::NOTHING_TEXT
             },
             tokens::NOTHING_DOT,
         ))

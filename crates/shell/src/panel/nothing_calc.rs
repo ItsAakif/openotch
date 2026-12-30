@@ -1,12 +1,16 @@
 //! The Nothing calculator: a large dot-matrix value beside five rows of
-//! neutral glass keys. Only the `=` key carries the Nothing red; digits,
-//! actions and operators stay monochrome on the glass tile with a soft hairline.
+//! glass keys capped at the 40 pt key token so they fill the 250 pt panel
+//! band. Only the `=` key carries the Nothing red; digits, actions and
+//! operators stay monochrome on the glass tile with a soft hairline.
 
 use openotch_ui::rune::{El, col, el, row, text};
 use openotch_ui::tokens;
 
 use crate::calculator::Operator;
 use crate::notch::NotchState;
+
+/// Gap between Nothing calculator keys: the 6 DIP tile gap token.
+const KEY_GAP: f32 = tokens::NOTHING_TILE_GAP;
 
 /// The visual role of one Nothing calculator key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,11 +58,16 @@ pub(super) fn calculator(state: &NotchState) -> El {
         )
         .child(
             col()
-                .gap(tokens::NOTHING_CALC_KEY_GAP)
+                .h_full()
+                .min_h(0.0)
+                .gap(KEY_GAP)
                 .w(tokens::NOTHING_CALC_KEYPAD_WIDTH)
                 .child(
                     row()
-                        .gap(tokens::NOTHING_CALC_KEY_GAP)
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .max_h(tokens::NOTHING_CALC_KEY_H)
+                        .gap(KEY_GAP)
                         .w_full()
                         .child(key(state, "calc-clear", "C", KeyRole::Digit, |s| {
                             s.calculator.clear();
@@ -90,7 +99,10 @@ pub(super) fn calculator(state: &NotchState) -> El {
                 ))
                 .child(
                     row()
-                        .gap(tokens::NOTHING_CALC_KEY_GAP)
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .max_h(tokens::NOTHING_CALC_KEY_H)
+                        .gap(KEY_GAP)
                         .w_full()
                         .child(key_grow(state, "calc-0", "0", KeyRole::Digit, 2.0, |s| {
                             s.calculator.digit(0);
@@ -111,7 +123,12 @@ fn digit_row(
     digits: [(&'static str, &'static str, u8); 3],
     operator: Operator,
 ) -> El {
-    let mut row = row().gap(tokens::NOTHING_CALC_KEY_GAP).w_full();
+    let mut row = row()
+        .grow(1.0)
+        .min_h(0.0)
+        .max_h(tokens::NOTHING_CALC_KEY_H)
+        .gap(KEY_GAP)
+        .w_full();
     for (key_name, label, digit) in digits {
         row = row.child(key(state, key_name, label, KeyRole::Digit, move |s| {
             s.calculator.digit(digit);
@@ -167,8 +184,9 @@ fn key_grow(
     el().key(key)
         .grow(grow)
         .min_w(0.0)
-        .h(tokens::NOTHING_CALC_KEY_HEIGHT)
-        .radius(tokens::NOTHING_ROW_RADIUS)
+        .h_full()
+        .min_h(0.0)
+        .radius(tokens::NOTHING_CALC_KEY_RADIUS)
         .fill(fill)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, border)
         .hover(tokens::NOTHING_HOVER)
@@ -179,9 +197,5 @@ fn key_grow(
         .label_static(label)
         .focusable(true)
         .on_press(action)
-        .child(
-            text(label)
-                .font(tokens::NOTHING_SMALL_VALUE_TEXT)
-                .color(color),
-        )
+        .child(text(label).font(tokens::NOTHING_SANS_BODY).color(color))
 }

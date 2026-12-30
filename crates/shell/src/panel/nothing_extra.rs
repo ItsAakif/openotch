@@ -12,10 +12,24 @@ use openotch_platform::clipboard::ClipboardWrite;
 use crate::clipboard::{ClipboardEntry, ClipboardFilter};
 use crate::notch::{NotchState, PanelTab, ShelfSection};
 
-use super::nothing::{control, dot, empty, squircle};
+use super::nothing::{EMPTY_BADGE, EMPTY_GLYPH, ROW_HEIGHT, control, dot, empty, squircle};
 
 /// Maximum clipboard rows shown in the Nothing list.
 const CLIPBOARD_ROWS: usize = 3;
+
+/// Width of the two-state clock-times switch: 34 DIP, derived from the 40 pt
+/// tile height less the 6 pt tile gap.
+const SWITCH_W: f32 = tokens::NOTHING_TILE_HEIGHT - tokens::NOTHING_TILE_GAP;
+/// Height of the clock-times switch: the 20 pt chip height.
+const SWITCH_H: f32 = tokens::NOTHING_CHIP_H;
+/// Knob diameter: the 20 pt chip height less the 8 pt panel gap.
+const SWITCH_KNOB: f32 = tokens::NOTHING_CHIP_H - tokens::NOTHING_PANEL_GAP;
+/// Inset of the knob inside the switch track.
+const SWITCH_PAD: f32 = tokens::NOTHING_DOT_GAP;
+/// Horizontal knob travel between off and on: 16 DIP.
+const SWITCH_TRAVEL: f32 = SWITCH_W - SWITCH_KNOB - SWITCH_PAD * 2.0;
+/// Size of a compact Nothing glyph inside a clipboard thumb fallback.
+const THUMB_GLYPH: f32 = tokens::SMALL_CHIP_GLYPH;
 
 /// The content of one long-form Nothing tab.
 pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
@@ -28,13 +42,13 @@ pub(super) fn content(state: &NotchState, panel: PanelTab) -> El {
     }
 }
 
-/// A small text action with no fill; the selected state is red.
+/// A small text action with no fill; the selected state is white ink.
 fn text_action(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
     let palette = state.palette();
     el().key(key)
-        .h(20.0)
-        .px(6.0)
-        .radius(10.0)
+        .h(tokens::NOTHING_CHIP_H)
+        .px(tokens::NOTHING_TILE_GAP)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .fill(tokens::TRANSPARENT)
         .hover(tokens::NOTHING_HOVER)
         .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
@@ -48,7 +62,7 @@ fn text_action(state: &NotchState, key: &'static str, label: &'static str, selec
             text(label)
                 .font(tokens::NOTHING_CAPTION_TEXT)
                 .color(if selected {
-                    palette.accent
+                    palette.outline
                 } else {
                     palette.outline_secondary
                 }),
@@ -87,7 +101,7 @@ fn clipboard_body(state: &NotchState) -> El {
             "Copy text in any app",
         );
     }
-    let mut filters = row().gap(2.0).items_center();
+    let mut filters = row().gap(tokens::NOTHING_TIGHT_GAP).items_center();
     for (key, label, filter) in [
         ("clipboard-filter-all", "ALL", ClipboardFilter::All),
         ("clipboard-filter-text", "TEXT", ClipboardFilter::Text),
@@ -104,7 +118,7 @@ fn clipboard_body(state: &NotchState) -> El {
     }
     let header = row()
         .w_full()
-        .h(24.0)
+        .h(tokens::CHIP_LABEL_HEIGHT)
         .items_center()
         .justify_between()
         .child(filters)
@@ -157,7 +171,7 @@ fn clipboard_body(state: &NotchState) -> El {
         .child(body)
 }
 
-/// One Clipboard filter action. The selected filter carries a red dot.
+/// One Clipboard filter action. The selected filter carries a white dot.
 fn filter_action(
     state: &NotchState,
     key: &'static str,
@@ -165,11 +179,10 @@ fn filter_action(
     filter: ClipboardFilter,
     selected: bool,
 ) -> El {
-    let palette = state.palette();
     let mut action = text_action(state, key, label, selected)
         .on_press(move |s: &mut NotchState| s.clipboard_filter = filter);
     if selected {
-        action = action.child(dot(palette.accent, 3.0));
+        action = action.child(dot(tokens::NOTHING_TEXT, tokens::NOTHING_DOT));
     }
     action
 }
@@ -188,12 +201,12 @@ fn clipboard_row(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .h(if state.extras.clipboard_categories {
             tokens::CLIPBOARD_CATEGORY_ROW_HEIGHT
         } else {
-            tokens::NOTHING_TILE_HEIGHT
+            ROW_HEIGHT
         })
-        .px(8.0)
-        .gap(8.0)
+        .px(tokens::NOTHING_ROW_PADDING)
+        .gap(tokens::NOTHING_GAP)
         .fill(if dragging {
-            state.palette().accent.alpha(tokens::CHIP_TINT_ALPHA)
+            tokens::NOTHING_GLASS_RAISED
         } else {
             tokens::TRANSPARENT
         })
@@ -268,31 +281,37 @@ fn clipboard_leading(state: &NotchState, entry: &ClipboardEntry, index: usize) -
     }
     match entry {
         ClipboardEntry::Text { .. } => {
-            icon(&icons_nothing::CLIPBOARD, 14.0).color(state.palette().outline_secondary)
+            icon(&icons_nothing::CLIPBOARD, THUMB_GLYPH).color(state.palette().outline_secondary)
         }
         ClipboardEntry::Image {
             thumb: Some(art), ..
         } => el()
             .key(format!("clipboard-thumb-{index}"))
-            .size(24.0, 24.0)
-            .radius(8.0)
-            .clip_rounded(8.0)
+            .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON)
+            .radius(tokens::NOTHING_RADIUS_CHIP)
+            .clip_rounded(tokens::NOTHING_RADIUS_CHIP)
             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
-            .child(art.el().size(24.0, 24.0))
+            .child(
+                art.el()
+                    .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON),
+            )
             .child(
                 el().absolute(0.0, 0.0)
-                    .size(24.0, 24.0)
-                    .radius(8.0)
+                    .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON)
+                    .radius(tokens::NOTHING_RADIUS_CHIP)
                     .fill(tokens::PILL_INK.alpha(0.45)),
             ),
         ClipboardEntry::Image { thumb: None, .. } => el()
             .key(format!("clipboard-thumb-{index}"))
-            .size(24.0, 24.0)
-            .radius(8.0)
+            .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON)
+            .radius(tokens::NOTHING_RADIUS_CHIP)
             .fill(tokens::TRANSPARENT)
             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
             .center()
-            .child(icon(&icons_nothing::CLIPBOARD, 12.0).color(tokens::NOTHING_TEXT_FAINT)),
+            .child(
+                icon(&icons_nothing::CLIPBOARD, tokens::NOTHING_MINI_GLYPH)
+                    .color(tokens::NOTHING_TEXT_FAINT),
+            ),
     }
 }
 
@@ -306,7 +325,7 @@ fn clipboard_label(state: &NotchState, entry: &ClipboardEntry, index: usize) -> 
             .child(
                 text(super::clipboard::preview_text(entry))
                     .key(format!("clipboard-{index}"))
-                    .font(tokens::NOTHING_BODY_TEXT)
+                    .font(tokens::NOTHING_SANS_BODY)
                     .color(tokens::NOTHING_TEXT)
                     .truncate(),
             )
@@ -325,14 +344,14 @@ fn clipboard_label(state: &NotchState, entry: &ClipboardEntry, index: usize) -> 
             .key(format!("clipboard-{index}"))
             .grow(1.0)
             .min_w(0.0)
-            .font(tokens::NOTHING_BODY_TEXT)
+            .font(tokens::NOTHING_SANS_BODY)
             .color(tokens::NOTHING_TEXT)
             .truncate(),
         ClipboardEntry::Image { width, height, .. } => text(format!("Image {width} x {height}"))
             .key(format!("clipboard-{index}"))
             .grow(1.0)
             .min_w(0.0)
-            .font(tokens::NOTHING_BODY_TEXT)
+            .font(tokens::NOTHING_SANS_BODY)
             .color(tokens::NOTHING_TEXT)
             .truncate(),
     }
@@ -344,13 +363,13 @@ fn clipboard_pin(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
     let id = entry.id();
     let palette = state.palette();
     el().key(format!("clipboard-pin-{index}"))
-        .size(24.0, 24.0)
-        .radius(12.0)
+        .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .fill(tokens::TRANSPARENT)
         .border(
             tokens::NOTHING_HAIRLINE_WIDTH,
             if pinned {
-                palette.accent
+                tokens::NOTHING_TEXT
             } else {
                 tokens::NOTHING_HAIRLINE_FAINT
             },
@@ -364,11 +383,13 @@ fn clipboard_pin(state: &NotchState, index: usize, entry: &ClipboardEntry) -> El
         .focusable(true)
         .on_press(move |s: &mut NotchState| s.clipboard.toggle_pin(id))
         .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-        .child(icon(&icons_nothing::PIN, 12.0).color(if pinned {
-            palette.accent
-        } else {
-            palette.outline_secondary
-        }))
+        .child(
+            icon(&icons_nothing::PIN, tokens::NOTHING_MINI_GLYPH).color(if pinned {
+                palette.outline
+            } else {
+                palette.outline_secondary
+            }),
+        )
 }
 
 /// The Quick links tab: every saved page as a hairline row, or the inline
@@ -398,16 +419,23 @@ fn links(state: &NotchState) -> El {
                     .items_center()
                     .justify_center()
                     .gap(tokens::NOTHING_GAP)
-                    .child(icon(&icons_nothing::PLUS, 20.0).color(palette.accent))
+                    .child(
+                        el().size(EMPTY_BADGE, EMPTY_BADGE)
+                            .radius(EMPTY_BADGE / 2.0)
+                            .fill(tokens::NOTHING_GLASS_RAISED)
+                            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                            .center()
+                            .child(icon(&icons_nothing::PLUS, EMPTY_GLYPH).color(palette.outline)),
+                    )
                     .child(
                         text("NO SAVED PAGES")
-                            .font(tokens::NOTHING_TITLE_TEXT)
+                            .font(tokens::NOTHING_SANS_TITLE)
                             .color(palette.outline),
                     )
                     .child(
                         text("ADD A SITE TO KEEP IT CLOSE")
-                            .font(tokens::NOTHING_CAPTION_TEXT)
-                            .color(palette.outline_secondary),
+                            .font(tokens::NOTHING_SANS_BODY)
+                            .color(tokens::NOTHING_TEXT_FAINT),
                     ),
             );
     }
@@ -450,9 +478,9 @@ fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickL
     row()
         .key(format!("link-card-{index}"))
         .w_full()
-        .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .gap(tokens::CARD_GAP)
+        .h(ROW_HEIGHT)
+        .px(tokens::NOTHING_ROW_PADDING)
+        .gap(tokens::NOTHING_GAP)
         .border_sides(
             [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
             tokens::NOTHING_HAIRLINE_FAINT,
@@ -486,7 +514,7 @@ fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickL
                 .child(
                     text(link.title.clone())
                         .key(format!("link-title-{index}"))
-                        .font(tokens::NOTHING_BODY_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline)
                         .truncate(),
                 )
@@ -502,7 +530,7 @@ fn link_row(state: &NotchState, index: usize, link: &crate::panel::links::QuickL
             el().key(format!("link-remove-{index}"))
                 .h(tokens::CONTROL_HEIGHT)
                 .px(tokens::CONTROL_PADDING)
-                .radius(tokens::CONTROL_RADIUS)
+                .radius(tokens::NOTHING_RADIUS_CHIP)
                 .fill(tokens::TRANSPARENT)
                 .border(
                     tokens::NOTHING_HAIRLINE_WIDTH,
@@ -541,12 +569,12 @@ fn link_editor(state: &NotchState) -> El {
         .justify_center()
         .gap(tokens::NOTHING_GAP)
         .child(
-            text_input(&state.links.draft, tokens::NOTHING_BODY_TEXT)
+            text_input(&state.links.draft, tokens::NOTHING_SANS_BODY)
                 .key("links-input")
                 .w_full()
-                .h(tokens::NOTHING_TILE_HEIGHT)
+                .h(tokens::NOTHING_FIELD_H)
                 .align_y(Align::Center)
-                .radius(tokens::NOTHING_RADIUS)
+                .radius(tokens::NOTHING_RADIUS_CHIP)
                 .fill(tokens::NOTHING_GLASS_RAISED)
                 .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                 .px(tokens::NOTHING_TILE_PAD)
@@ -575,6 +603,7 @@ fn link_editor(state: &NotchState) -> El {
                 .gap(tokens::NOTHING_GAP)
                 .child(
                     control("links-add-site", tokens::NOTHING_TILE_HEIGHT)
+                        .radius(tokens::NOTHING_RADIUS_CHIP)
                         .grow(1.0)
                         .min_w(0.0)
                         .center()
@@ -586,12 +615,13 @@ fn link_editor(state: &NotchState) -> El {
                         })
                         .child(
                             text("ADD")
-                                .font(tokens::NOTHING_TITLE_TEXT)
-                                .color(palette.accent),
+                                .font(tokens::NOTHING_LABEL_TEXT)
+                                .color(palette.outline),
                         ),
                 )
                 .child(
                     control("links-cancel", tokens::NOTHING_TILE_HEIGHT)
+                        .radius(tokens::NOTHING_RADIUS_CHIP)
                         .grow(1.0)
                         .min_w(0.0)
                         .center()
@@ -603,7 +633,7 @@ fn link_editor(state: &NotchState) -> El {
                         })
                         .child(
                             text("CANCEL")
-                                .font(tokens::NOTHING_TITLE_TEXT)
+                                .font(tokens::NOTHING_LABEL_TEXT)
                                 .color(palette.outline),
                         ),
                 ),
@@ -638,7 +668,7 @@ fn notifications(state: &NotchState) -> El {
         .child(
             row()
                 .w_full()
-                .h(24.0)
+                .h(tokens::CHIP_LABEL_HEIGHT)
                 .items_center()
                 .justify_between()
                 .child(
@@ -648,7 +678,7 @@ fn notifications(state: &NotchState) -> El {
                 )
                 .child(
                     row()
-                        .gap(6.0)
+                        .gap(tokens::NOTHING_TILE_GAP)
                         .items_center()
                         .child(
                             text("CLOCK TIMES")
@@ -661,14 +691,14 @@ fn notifications(state: &NotchState) -> El {
         .child(list)
 }
 
-/// A hairline switch: a transparent track and a red knob when on.
+/// A hairline switch: a transparent track and a red ON knob when checked.
 fn notification_switch(state: &NotchState) -> El {
     let palette = state.palette();
     let checked = state.notifications_clock_times;
-    let knob_x = if checked { 14.0 } else { 0.0 };
+    let knob_x = if checked { SWITCH_TRAVEL } else { 0.0 };
     el().key("notifications-clock-toggle")
-        .size(34.0, 20.0)
-        .radius(10.0)
+        .size(SWITCH_W, SWITCH_H)
+        .radius(SWITCH_H / 2.0)
         .fill(tokens::TRANSPARENT)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
         .role("switch")
@@ -679,14 +709,14 @@ fn notification_switch(state: &NotchState) -> El {
             state.notifications_clock_times = !state.notifications_clock_times;
         })
         .child(
-            el().size(12.0, 12.0)
-                .radius(6.0)
+            el().size(SWITCH_KNOB, SWITCH_KNOB)
+                .radius(SWITCH_KNOB / 2.0)
                 .fill(if checked {
                     palette.accent
                 } else {
                     palette.outline_secondary
                 })
-                .absolute(3.0, 3.0)
+                .absolute(SWITCH_PAD, SWITCH_PAD)
                 .offset(knob_x, 0.0)
                 .offset_motion(tokens::NOTHING_FADE),
         )
@@ -702,23 +732,23 @@ fn notification_row(
     row()
         .key(format!("notification-row-{index}"))
         .w_full()
-        .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(8.0)
-        .gap(8.0)
+        .h(ROW_HEIGHT)
+        .px(tokens::NOTHING_ROW_PADDING)
+        .gap(tokens::NOTHING_GAP)
         .border_sides(
             [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
             tokens::NOTHING_HAIRLINE_FAINT,
         )
         .items_center()
-        .child(icon(&icons_nothing::BELL, 13.0).color(palette.accent))
+        .child(icon(&icons_nothing::BELL, tokens::NOTHING_TILE_GLYPH).color(palette.outline))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(1.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(
                     text(entry.title.clone())
-                        .font(tokens::NOTHING_BODY_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline)
                         .truncate(),
                 )
@@ -750,7 +780,7 @@ fn shelf_files(state: &NotchState) -> El {
             .border(
                 tokens::NOTHING_HAIRLINE_WIDTH,
                 if state.shelf_hover {
-                    palette.accent
+                    palette.outline
                 } else {
                     tokens::NOTHING_HAIRLINE
                 },
@@ -762,7 +792,7 @@ fn shelf_files(state: &NotchState) -> El {
                     .items_center()
                     .child(
                         el().size(tokens::SMALL_CHIP_SIZE, tokens::SMALL_CHIP_SIZE)
-                            .radius(tokens::NOTHING_RADIUS / 2.0)
+                            .radius(tokens::SMALL_CHIP_SIZE / 2.0)
                             .fill(tokens::TRANSPARENT)
                             .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                             .center()
@@ -776,7 +806,7 @@ fn shelf_files(state: &NotchState) -> El {
                             .gap(tokens::TAB_DOT_GAP)
                             .child(
                                 text("DROP FILES HERE")
-                                    .font(tokens::NOTHING_TITLE_TEXT)
+                                    .font(tokens::NOTHING_SANS_TITLE)
                                     .color(palette.outline),
                             )
                             .child(
@@ -828,7 +858,7 @@ fn shelf_files(state: &NotchState) -> El {
             .border(
                 tokens::NOTHING_HAIRLINE_WIDTH,
                 if state.shelf_hover {
-                    palette.accent
+                    palette.outline
                 } else {
                     tokens::NOTHING_HAIRLINE
                 },
@@ -852,10 +882,10 @@ fn shelf_files(state: &NotchState) -> El {
         .child(
             row()
                 .w_full()
-                .h(tokens::NOTHING_TILE_HEIGHT)
-                .px(tokens::CONTROL_PADDING)
-                .gap(tokens::CARD_GAP)
-                .radius(tokens::NOTHING_RADIUS)
+                .h(ROW_HEIGHT)
+                .px(tokens::NOTHING_ROW_PADDING)
+                .gap(tokens::NOTHING_GAP)
+                .radius(tokens::NOTHING_RADIUS_TILE)
                 .border(
                     tokens::NOTHING_HAIRLINE_WIDTH,
                     tokens::NOTHING_HAIRLINE_FAINT,
@@ -901,11 +931,11 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
     row()
         .key(format!("shelf-file-{index}"))
         .w_full()
-        .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .gap(tokens::CARD_GAP)
+        .h(ROW_HEIGHT)
+        .px(tokens::NOTHING_ROW_PADDING)
+        .gap(tokens::NOTHING_GAP)
         .fill(if dragging {
-            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+            tokens::NOTHING_GLASS_RAISED
         } else {
             tokens::TRANSPARENT
         })
@@ -934,7 +964,7 @@ fn shelf_row(state: &NotchState, index: usize) -> El {
                 .child(
                     text(name)
                         .key(format!("shelf-name-{index}"))
-                        .font(tokens::NOTHING_BODY_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline)
                         .truncate(),
                 )
@@ -988,7 +1018,7 @@ fn shelf_action(
     el().key(format!("{key}-{index}"))
         .h(tokens::CONTROL_HEIGHT)
         .px(tokens::CONTROL_PADDING)
-        .radius(tokens::CONTROL_RADIUS)
+        .radius(tokens::NOTHING_RADIUS_CHIP)
         .fill(tokens::TRANSPARENT)
         .border(
             tokens::NOTHING_HAIRLINE_WIDTH,
@@ -1021,7 +1051,7 @@ fn calls(state: &NotchState) -> El {
     let (label, hint, color) = if state.calls.muted {
         ("MIC OFF", "CLICK TO UNMUTE", palette.outline_faint)
     } else {
-        ("MIC ON", "CLICK TO MUTE", palette.accent)
+        ("MIC ON", "CLICK TO MUTE", palette.outline)
     };
     col()
         .w_full()
@@ -1029,9 +1059,9 @@ fn calls(state: &NotchState) -> El {
         .child(
             row()
                 .w_full()
-                .h(tokens::NOTHING_TILE_HEIGHT)
-                .px(8.0)
-                .gap(8.0)
+                .h(ROW_HEIGHT)
+                .px(tokens::NOTHING_ROW_PADDING)
+                .gap(tokens::NOTHING_GAP)
                 .border_sides(
                     [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
                     tokens::NOTHING_HAIRLINE_FAINT,
@@ -1039,8 +1069,8 @@ fn calls(state: &NotchState) -> El {
                 .items_center()
                 .child(
                     el().key("calls-mic")
-                        .size(24.0, 24.0)
-                        .radius(12.0)
+                        .size(tokens::NOTHING_ROW_ICON, tokens::NOTHING_ROW_ICON)
+                        .radius(tokens::NOTHING_RADIUS_CHIP)
                         .fill(tokens::TRANSPARENT)
                         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                         .hover(tokens::NOTHING_HOVER)
@@ -1056,7 +1086,7 @@ fn calls(state: &NotchState) -> El {
                         .focusable(true)
                         .on_press(|state: &mut NotchState| state.calls.muted = !state.calls.muted)
                         .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-                        .child(icon(&icons_nothing::MIC, 12.0).color(color)),
+                        .child(icon(&icons_nothing::MIC, tokens::NOTHING_MINI_GLYPH).color(color)),
                 )
                 .child(
                     text("MIC TEST")
@@ -1104,23 +1134,23 @@ fn device_row(
     row()
         .key(key)
         .w_full()
-        .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(8.0)
-        .gap(8.0)
+        .h(ROW_HEIGHT)
+        .px(tokens::NOTHING_ROW_PADDING)
+        .gap(tokens::NOTHING_GAP)
         .border_sides(
             [0.0, 0.0, tokens::NOTHING_HAIRLINE_WIDTH, 0.0],
             tokens::NOTHING_HAIRLINE_FAINT,
         )
         .items_center()
-        .child(icon(glyph, 13.0).color(palette.outline_secondary))
+        .child(icon(glyph, tokens::NOTHING_TILE_GLYPH).color(palette.outline_secondary))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(1.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(
                     text(name)
-                        .font(tokens::NOTHING_CAPTION_TEXT)
+                        .font(tokens::NOTHING_SANS_BODY)
                         .color(palette.outline)
                         .truncate(),
                 )
@@ -1133,9 +1163,9 @@ fn device_row(
         )
         .child(
             el().key(format!("{key}-test"))
-                .h(20.0)
-                .px(8.0)
-                .radius(10.0)
+                .h(tokens::NOTHING_CHIP_H)
+                .px(tokens::NOTHING_ROW_PADDING)
+                .radius(tokens::NOTHING_RADIUS_CHIP)
                 .fill(tokens::TRANSPARENT)
                 .border(
                     tokens::NOTHING_HAIRLINE_WIDTH,
@@ -1273,7 +1303,6 @@ mod tests {
             &["Design brief.pdf", "Budget FY27.xlsx"],
             Some(1),
         ));
-        let palette = rt.state.palette();
         assert_eq!(
             element(&rt, "shelf-file-0").fill,
             tokens::TRANSPARENT,
@@ -1281,8 +1310,8 @@ mod tests {
         );
         assert_eq!(
             element(&rt, "shelf-file-1").fill,
-            palette.accent.alpha(tokens::CHIP_TINT_ALPHA),
-            "the dragged Nothing row takes the accent tint"
+            tokens::NOTHING_GLASS_RAISED,
+            "the dragged Nothing row takes the white raised wash"
         );
     }
 }
