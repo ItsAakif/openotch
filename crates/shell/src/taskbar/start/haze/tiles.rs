@@ -117,13 +117,13 @@ pub(super) fn pinned_card(
                         .grow(1.0)
                         .truncate(),
                 )
-                .child(all_apps_pill(panel)),
+                .child(all_apps_pill(panel, bar.accent)),
         )
         .child(scroll)
 }
 
 /// The "All apps" pill in the Pinned heading (PixelPerch `word_button`).
-fn all_apps_pill(panel: &PanelTokens) -> El {
+fn all_apps_pill(panel: &PanelTokens, accent: Color) -> El {
     row()
         .key("start-all-apps")
         .h(22.0)
@@ -139,7 +139,7 @@ fn all_apps_pill(panel: &PanelTokens) -> El {
         .focusable(true)
         .hover(CARD_TOP)
         .press_scale(tokens::PRESS_SCALE)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, accent)
         .on_press(|s: &mut BarState| {
             s.start_page = StartPage::All;
             s.start_focus = None;
@@ -230,7 +230,7 @@ fn pin_tile(state: &BarState, bar: &BarTokens, index: usize, pin: &StartPin, til
                 .truncate(),
         );
     if focused {
-        cell = cell.border(FOCUS_RING, tokens::HAZE_ACCENT);
+        cell = cell.border(FOCUS_RING, bar.accent);
     }
     cell
 }
@@ -278,7 +278,7 @@ fn added_tile(state: &BarState, bar: &BarTokens, catalog_index: usize, tile_w: f
                 .truncate(),
         );
     if focused {
-        cell = cell.border(FOCUS_RING, tokens::HAZE_ACCENT);
+        cell = cell.border(FOCUS_RING, bar.accent);
     }
     cell
 }
@@ -318,7 +318,7 @@ pub(super) fn recent_card(state: &BarState, bar: &BarTokens, height: f32) -> El 
             .truncate(),
     );
     if reason.is_none() && !entries.is_empty() {
-        heading = heading.child(clear_button());
+        heading = heading.child(clear_button(bar));
     }
     let mut list = col()
         .w_full()
@@ -373,7 +373,7 @@ fn reason_note(reason: String) -> El {
 ///
 /// The platform recent worker is read-only (Windows Recent shortcuts), so
 /// Clear empties the displayed list for this session until the next refresh.
-fn clear_button() -> El {
+fn clear_button(bar: &BarTokens) -> El {
     el().key("start-recent-clear")
         .h(22.0)
         .px(6.0)
@@ -386,7 +386,7 @@ fn clear_button() -> El {
         .focusable(true)
         .hover(HOVER)
         .press_scale(tokens::PRESS_SCALE)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, bar.accent)
         .on_press(|s: &mut BarState| {
             s.recent.apply(RecentSnapshot::empty());
             if matches!(s.start_focus, Some(StartFocus::RecentFile(_))) {
@@ -477,7 +477,7 @@ fn recent_row(
                 ),
         );
     if focused {
-        cell = cell.border(FOCUS_RING, tokens::HAZE_ACCENT);
+        cell = cell.border(FOCUS_RING, bar.accent);
     }
     cell
 }
@@ -505,8 +505,6 @@ fn shortcut_row(bar: &BarTokens) -> El {
             "start-shortcut-folder",
             "Personal folder",
             &icons::FOLDER,
-            SHORTCUT_BLUE_TOP,
-            SHORTCUT_BLUE_BOTTOM,
             ShellAction::PersonalFolder,
         ))
         .child(shortcut(
@@ -514,8 +512,6 @@ fn shortcut_row(bar: &BarTokens) -> El {
             "start-shortcut-account",
             "Account settings",
             &icons::USER,
-            SHORTCUT_GREEN_TOP,
-            SHORTCUT_GREEN_BOTTOM,
             ShellAction::AccountSettings,
         ))
         .child(shortcut(
@@ -523,8 +519,6 @@ fn shortcut_row(bar: &BarTokens) -> El {
             "start-shortcut-taskmgr",
             "Task Manager",
             &icons::GRID,
-            SHORTCUT_PURPLE_TOP,
-            SHORTCUT_PURPLE_BOTTOM,
             ShellAction::TaskManager,
         ))
         .child(shortcut(
@@ -532,29 +526,24 @@ fn shortcut_row(bar: &BarTokens) -> El {
             "start-shortcut-openotch",
             "Openotch settings",
             &icons::SLIDERS,
-            SHORTCUT_ORANGE_TOP,
-            SHORTCUT_ORANGE_BOTTOM,
             ShellAction::OpenSettings,
         ))
 }
 
 /// One circular shortcut button wired to a real Windows/Openotch action.
-#[allow(clippy::too_many_arguments)]
 fn shortcut(
     bar: &BarTokens,
     key: &'static str,
     label: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
-    top: Color,
-    bottom: Color,
     action: ShellAction,
 ) -> El {
     el().size(SHORTCUT, SHORTCUT)
         .key(key)
         .radius(SHORTCUT / 2.0)
-        .fill(top)
-        .gradient(top, bottom)
-        .border(1.0, RIM_TOP)
+        .fill(CHIP_NEUTRAL_BOTTOM)
+        .gradient(CHIP_NEUTRAL_TOP, CHIP_NEUTRAL_BOTTOM)
+        .border(1.0, CHIP_NEUTRAL_RIM)
         .center()
         .hit()
         .role("button")
@@ -565,7 +554,7 @@ fn shortcut(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, bar.accent)
         .on_press(move |s: &mut BarState| request_shell(s, action.clone()))
         .child(icon(glyph, 14.0).color(GLYPH_WHITE))
 }

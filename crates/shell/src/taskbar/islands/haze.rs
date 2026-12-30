@@ -14,7 +14,7 @@ use openotch_ui::rune::{
     Color, El, PointerPress, SystemMaterial, col, el, icon, row, text, text_input,
 };
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{components, grain, icons, icons_haze, tokens};
+use openotch_ui::{components, grain, haze_tokens, icons, icons_haze, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -39,17 +39,21 @@ pub(super) fn plate(
     key: &'static str,
     action: PlatePress,
 ) -> El {
-    let (fill, top, bottom) = if acrylic {
+    let (fill, top, bottom, rim_top, rim_bottom) = if acrylic {
         (
             tokens::HAZE_ACRYLIC_BODY,
             tokens::HAZE_ACRYLIC_TOP,
             tokens::HAZE_ACRYLIC_BODY,
+            tokens::PANEL_EDGE_TOP,
+            tokens::PANEL_EDGE_BOTTOM,
         )
     } else {
         (
-            island.plate,
-            tokens::HAZE_BODY_TOP,
-            tokens::HAZE_BODY_BOTTOM,
+            haze_tokens::PANEL_BASE,
+            haze_tokens::PANEL_TOP,
+            haze_tokens::PANEL_BOTTOM,
+            haze_tokens::RIM_TOP,
+            haze_tokens::RIM_BOTTOM,
         )
     };
     // The outer element paints the rim and keeps the drop shadow unclipped; a
@@ -62,11 +66,7 @@ pub(super) fn plate(
         .radius(island.plate_radius.min(rect.height / 2.0))
         .fill(fill)
         .gradient(top, bottom)
-        .border_gradient(
-            tokens::PANEL_EDGE_WIDTH,
-            tokens::PANEL_EDGE_TOP,
-            tokens::PANEL_EDGE_BOTTOM,
-        )
+        .border_gradient(tokens::PANEL_EDGE_WIDTH, rim_top, rim_bottom)
         .box_shadow(tokens::PANEL_DROP_SHADOW)
         .box_shadow(tokens::PANEL_CROWN_LIGHT)
         .key(key)

@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
-use openotch_ui::{components, icons_haze, tokens};
+use openotch_ui::{components, grain, haze_tokens, icons_haze, tokens};
 
 use crate::calculator;
-use crate::notch::{NotchState, PanelTab};
+use crate::notch::{NotchState, PanelTab, Shape};
 
 use super::haze_controls;
 use super::haze_extra;
@@ -40,7 +40,7 @@ pub(super) fn span_size(columns: u16, rows: u16) -> (f32, f32) {
     )
 }
 
-/// The content height of a tab: two bento rows, or the calculator's five keys.
+/// The content height of a fixed bento tab: two rows, or the calculator keys.
 fn content_height(panel: PanelTab) -> f32 {
     match panel {
         PanelTab::Calculator => {
@@ -67,19 +67,33 @@ pub(super) fn bevel(tile: El, base: Color) -> El {
 /// it, so the tile keeps a subtle physical edge without a hard outline.
 #[must_use]
 pub(super) fn bento(state: &NotchState, key: impl Into<String>, columns: u16, rows: u16) -> El {
-    let base = state.palette().raised;
-    bevel(bento_shell(state, key, columns, rows), base)
+    bento_shell(state, key, columns, rows)
 }
 
-/// The unlit Haze tile shell, for controls that need their own fill.
+/// The unlit Haze glass card shell, for controls that need their own fill.
 fn bento_shell(state: &NotchState, key: impl Into<String>, columns: u16, rows: u16) -> El {
+    let _ = state;
     let (width, height) = span_size(columns, rows);
     el().key(key)
         .size(width, height)
-        .radius(tokens::HAZE_TILE_RADIUS)
-        .clip_rounded(tokens::HAZE_TILE_RADIUS)
-        .fill(state.palette().raised)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER)
+        .radius(haze_tokens::CARD_RADIUS)
+        .clip_rounded(haze_tokens::CARD_RADIUS)
+        .fill(haze_tokens::GLASS_CARD)
+        .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE)
+}
+
+/// One full-band neutral glass tab card for the long-form tabs.
+#[must_use]
+pub(super) fn glass_tab(state: &NotchState, key: impl Into<String>) -> El {
+    let _ = state;
+    col()
+        .key(key)
+        .w_full()
+        .h_full()
+        .radius(haze_tokens::CARD_RADIUS)
+        .clip_rounded(haze_tokens::CARD_RADIUS)
+        .fill(haze_tokens::GLASS_CARD)
+        .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE)
 }
 
 /// A full-band honest empty tile: an accent plate, a title and a hint.
@@ -90,7 +104,7 @@ pub(super) fn empty(
     title: impl Into<String>,
     hint: impl Into<String>,
 ) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     bento(state, "haze-empty", BENTO_COLUMNS, 2).center().child(
         col()
             .items_center()
@@ -99,106 +113,71 @@ pub(super) fn empty(
             .child(
                 el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
                     .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                    .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA))
+                    .fill(haze_tokens::GLASS_CARD_STRONG)
                     .center()
-                    .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(palette.accent)),
+                    .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(accent)),
             )
             .child(
                 text(title)
-                    .font(tokens::HAZE_TILE_TITLE_TEXT)
-                    .color(palette.outline),
+                    .font(haze_tokens::TITLE_TEXT)
+                    .color(haze_tokens::TEXT_PRIMARY),
             )
             .child(
                 text(hint)
-                    .font(tokens::HAZE_CAPTION_TEXT)
-                    .color(palette.outline_secondary),
+                    .font(haze_tokens::CAPTION_TEXT)
+                    .color(haze_tokens::TEXT_SECONDARY),
             ),
     )
 }
 
-/// One segmented power mode, inert until a real power port exists.
-fn power_segment(state: &NotchState, key: &'static str, label: &'static str, selected: bool) -> El {
-    let palette = state.palette();
-    let (fill, color) = if selected {
-        (palette.accent, tokens::PILL_INK)
-    } else {
-        (palette.raised, palette.outline_secondary)
+/// The neutral glass sheet behind every Haze tab: subtle gradient, rim and
+/// static grain, clipped to the panel silhouette so no corner leaks.
+fn glass_backdrop(state: &NotchState) -> El {
+    let radius = tokens::PANEL_RADIUS;
+    let corners = match state.shape {
+        Shape::Notch => [0.0, 0.0, radius, radius],
+        Shape::Island => [radius; 4],
     };
-    bevel(
-        el().key(key)
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .px(tokens::HAZE_POWER_PADDING)
-            .radius(tokens::HAZE_POWER_RADIUS)
-            .clip_rounded(tokens::HAZE_POWER_RADIUS)
-            .fill(fill),
-        fill,
-    )
-    .center()
-    .role("button")
-    .label_static(label)
-    .checked(selected)
-    .disabled(true)
-    .child(text(label).font(tokens::HAZE_TILE_TITLE_TEXT).color(color))
+    el().key("haze-glass")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(haze_tokens::PANEL_BASE)
+        .gradient(haze_tokens::PANEL_TOP, haze_tokens::PANEL_BOTTOM)
+        .border_gradient(
+            tokens::PANEL_EDGE_WIDTH,
+            haze_tokens::RIM_TOP,
+            haze_tokens::RIM_BOTTOM,
+        )
+        .clip_corners(corners)
+        .child(grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
 }
 
-/// The top segmented power row from the Haze reference.
-///
-/// It belongs to the Controls tab only. No power-mode port exists, so the three
-/// segments stay visible but inert; Balanced keeps the accent selected fill so
-/// the row reads as a control.
-fn power_row(state: &NotchState) -> El {
-    row()
-        .key("haze-power")
-        .w_full()
-        .h(tokens::HAZE_POWER_HEIGHT)
-        .gap(tokens::HAZE_POWER_GAP)
-        .role("group")
-        .label_static("Power mode")
-        .child(power_segment(state, "qs-power-battery", "Battery", false))
-        .child(power_segment(state, "qs-power-balanced", "Balanced", true))
-        .child(power_segment(
-            state,
-            "qs-power-performance",
-            "Performance",
-            false,
-        ))
-}
-
-/// The Haze panel: the Controls power row, one bento content band and the
+/// The Haze panel: the neutral glass sheet, the active tab band and the
 /// labelled tab rail along the bottom edge.
 pub(super) fn view(state: &NotchState) -> El {
-    let mut column = col()
+    let column = col()
         .key("haze-panel")
         .w_full()
         .h_full()
         .padding(tokens::HAZE_PANEL_PADDING)
         .pt(tokens::HAZE_PANEL_PADDING_TOP)
         .pb(tokens::HAZE_PANEL_PADDING)
-        .gap(tokens::HAZE_SECTION_GAP);
+        .gap(tokens::HAZE_SECTION_GAP)
+        .child(glass_backdrop(state));
     let height = content_height(state.panel);
-    // Apps is a live list rather than a fixed bento band: it takes the whole
-    // band between the padding and the rail so its scroll viewport is bounded
-    // by the panel, not by one row of content.
-    if state.panel == PanelTab::Apps {
-        return column
-            .child(content(state).w_full().grow(1.0).min_h(0.0))
-            .child(super::haze_rail(state));
-    }
-    // Only Controls owns the power row. The other tabs centre their bento band
-    // in the freed space and keep the rail on the bottom edge.
-    let controls = state.panel == PanelTab::Controls;
-    if controls {
-        column = column.child(power_row(state));
-    }
-    let column = if controls || state.panel == PanelTab::Calculator {
-        column.child(content(state).w_full().h(height))
-    } else {
-        column
+    // Apps is a live list and Controls is the full quick-controls band: both
+    // take every point between the padding and the rail so their viewports are
+    // bounded by the panel itself.
+    let column = match state.panel {
+        PanelTab::Apps
+        | PanelTab::Controls
+        | PanelTab::Shelf
+        | PanelTab::Links
+        | PanelTab::Notifications => column.child(content(state).w_full().grow(1.0).min_h(0.0)),
+        PanelTab::Calculator => column.child(content(state).w_full().h(height)),
+        _ => column
             .child(el().grow(1.0).min_h(0.0))
             .child(content(state).w_full().h(height))
-            .child(el().grow(1.0).min_h(0.0))
+            .child(el().grow(1.0).min_h(0.0)),
     };
     column.child(super::haze_rail(state))
 }
@@ -232,14 +211,21 @@ fn action_tile(
     label: &'static str,
     primary: bool,
 ) -> El {
-    let palette = state.palette();
-    let (fill, color) = if primary {
-        (palette.selected, palette.on_selected)
+    let accent = state.palette().accent;
+    let (fill, color, hover) = if primary {
+        (accent, tokens::PILL_INK, tokens::lighten(accent, 0.12))
     } else {
-        (palette.raised, palette.outline)
+        (
+            haze_tokens::GLASS_TILE,
+            haze_tokens::TEXT_PRIMARY,
+            haze_tokens::GLASS_TILE_HOVER,
+        )
     };
-    bevel(bento_shell(state, key, columns, rows).fill(fill), fill)
-        .hover(tokens::HAZE_HOVER)
+    bento_shell(state, key, columns, rows)
+        .fill(fill)
+        .radius(haze_tokens::TILE_RADIUS)
+        .clip_rounded(haze_tokens::TILE_RADIUS)
+        .hover(hover)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
         .role("button")
@@ -247,13 +233,13 @@ fn action_tile(
         .focusable(true)
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(text(label).font(tokens::HAZE_TILE_TITLE_TEXT).color(color))
+        .child(text(label).font(haze_tokens::TITLE_TEXT).color(color))
 }
 
 /// The Timer tab: a 2 x 2 countdown with the duration stepper and two 2 x 1
 /// actions.
 fn timer(state: &NotchState) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     let running = state.timer.is_running();
     let finished = state.timer.is_finished();
     let (label, hint) = if running {
@@ -273,25 +259,25 @@ fn timer(state: &NotchState) -> El {
                     .key("timer-value")
                     .font(tokens::HAZE_VALUE_TEXT)
                     .color(if finished {
-                        palette.accent
+                        accent
                     } else {
-                        palette.outline
+                        haze_tokens::TEXT_PRIMARY
                     }),
             )
             .child(
                 text(hint)
                     .key("timer-notice")
-                    .font(tokens::HAZE_CAPTION_TEXT)
+                    .font(haze_tokens::CAPTION_TEXT)
                     .color(if finished {
-                        palette.accent
+                        accent
                     } else {
-                        palette.outline_secondary
+                        haze_tokens::TEXT_SECONDARY
                     }),
             )
             .child(super::timer::duration_stepper(
                 state,
-                tokens::HAZE_CAPTION_TEXT,
-                palette.outline_secondary,
+                haze_tokens::CAPTION_TEXT,
+                haze_tokens::TEXT_SECONDARY,
             )),
     );
     let toggle = action_tile(state, "timer-toggle", 2, 1, label, true).on_press_tx(
@@ -328,7 +314,7 @@ fn media(state: &NotchState) -> El {
             "Play something in any app",
         );
     }
-    let palette = state.palette();
+    let accent = state.palette().accent;
     let fraction = state.media_scrub.unwrap_or_else(|| {
         components::progress_fraction(state.media.position_secs, state.media.duration_secs)
     });
@@ -337,15 +323,15 @@ fn media(state: &NotchState) -> El {
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::TAB_DOT_GAP)
         .radius(tokens::HAZE_CHIP_HEIGHT / 2.0)
-        .fill(tokens::PILL_INK.alpha(0.55))
+        .fill(haze_tokens::GLASS_CARD_STRONG)
         .items_center()
         .child(
             el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
                 .radius(tokens::TAB_DOT_SIZE / 2.0)
                 .fill(if state.media.playing {
-                    palette.accent
+                    accent
                 } else {
-                    tokens::TEXT_FAINT
+                    haze_tokens::TEXT_FAINT
                 }),
         )
         .child(
@@ -354,8 +340,8 @@ fn media(state: &NotchState) -> El {
             } else {
                 "Paused"
             })
-            .font(tokens::HAZE_CAPTION_TEXT)
-            .color(tokens::TEXT_SECONDARY),
+            .font(haze_tokens::CAPTION_TEXT)
+            .color(haze_tokens::TEXT_SECONDARY),
         );
     let track = col()
         .grow(1.0)
@@ -378,21 +364,21 @@ fn media(state: &NotchState) -> El {
                                 .key("media-title")
                                 .w_full()
                                 .font(tokens::HAZE_TILE_VALUE_TEXT)
-                                .color(tokens::TEXT_PRIMARY)
+                                .color(haze_tokens::TEXT_PRIMARY)
                                 .truncate(),
                         )
                         .child(
                             text(state.media.artist.clone())
                                 .key("media-artist")
                                 .w_full()
-                                .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(tokens::TEXT_SECONDARY)
+                                .font(haze_tokens::CAPTION_TEXT)
+                                .color(haze_tokens::TEXT_SECONDARY)
                                 .truncate(),
                         ),
                 )
                 .child(status),
         )
-        .child(segmented_progress(fraction, palette.accent))
+        .child(segmented_progress(fraction, accent))
         .child(
             row()
                 .w_full()
@@ -402,7 +388,7 @@ fn media(state: &NotchState) -> El {
                     text(state.media.position_label())
                         .key("media-position")
                         .font(tokens::MEDIA_TIME_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
+                        .color(haze_tokens::TEXT_SECONDARY),
                 )
                 .child(
                     text(if state.media.playing {
@@ -462,7 +448,7 @@ fn segmented_progress(fraction: f32, accent: Color) -> El {
                 .fill(if index < filled {
                     accent
                 } else {
-                    tokens::HAZE_TRACK
+                    haze_tokens::TRACK
                 }),
         );
     }
@@ -471,17 +457,15 @@ fn segmented_progress(fraction: f32, accent: Color) -> El {
 
 /// The 88 pt art tile, or a raised placeholder with the Haze glyph.
 fn media_art(state: &NotchState) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     let size = tokens::HAZE_MEDIA_ART_SIZE;
-    let tile = bevel(
-        el().key("media-art")
-            .size(size, size)
-            .radius(tokens::HAZE_TILE_RADIUS)
-            .clip_rounded(tokens::HAZE_TILE_RADIUS)
-            .fill(palette.hover)
-            .border(tokens::CARD_BORDER_WIDTH, tokens::HAZE_BORDER),
-        palette.hover,
-    );
+    let tile = el()
+        .key("media-art")
+        .size(size, size)
+        .radius(haze_tokens::CARD_RADIUS)
+        .clip_rounded(haze_tokens::CARD_RADIUS)
+        .fill(haze_tokens::GLASS_CARD_STRONG)
+        .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE);
     if let Some(art) = &state.art {
         return tile.child(art.el().size(size, size));
     }
@@ -489,11 +473,11 @@ fn media_art(state: &NotchState) -> El {
         col()
             .items_center()
             .gap(tokens::CARD_GAP)
-            .child(icon(&icons_haze::MUSIC, tokens::HAZE_ART_GLYPH).color(palette.accent))
+            .child(icon(&icons_haze::MUSIC, tokens::HAZE_ART_GLYPH).color(accent))
             .child(
                 text("No artwork")
-                    .font(tokens::HAZE_CAPTION_TEXT)
-                    .color(palette.outline_secondary),
+                    .font(haze_tokens::CAPTION_TEXT)
+                    .color(haze_tokens::TEXT_SECONDARY),
             ),
     )
 }
@@ -506,14 +490,14 @@ fn transport_button(
     label: &'static str,
     command: openotch_platform::media::MediaCommand,
 ) -> El {
-    let palette = state.palette();
+    let _ = state;
     el().key(key)
         .grow(1.0)
         .min_w(0.0)
         .h(tokens::CONTROL_HEIGHT)
-        .radius(tokens::CONTROL_RADIUS)
+        .radius(haze_tokens::ROW_RADIUS)
         .fill(tokens::TRANSPARENT)
-        .hover(tokens::HAZE_HOVER)
+        .hover(haze_tokens::GLASS_TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
         .role("button")
@@ -526,12 +510,12 @@ fn transport_button(
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(palette.outline))
+        .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(haze_tokens::TEXT_PRIMARY))
 }
 
 /// The play/pause control with its action word.
 fn media_toggle(state: &NotchState) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     let (glyph, label) = if state.media.playing {
         (&icons_haze::PAUSE, "Pause")
     } else {
@@ -544,8 +528,8 @@ fn media_toggle(state: &NotchState) -> El {
         .h(tokens::CONTROL_HEIGHT)
         .px(tokens::CONTROL_PADDING)
         .gap(tokens::TAB_DOT_GAP)
-        .radius(tokens::CONTROL_RADIUS)
-        .fill(palette.selected)
+        .radius(haze_tokens::ROW_RADIUS)
+        .fill(accent)
         .items_center()
         .justify_center()
         .role("button")
@@ -558,33 +542,33 @@ fn media_toggle(state: &NotchState) -> El {
         })
         .press_motion(motion::SNAPPY, motion::SNAPPY)
         .press_scale(tokens::PRESS_SCALE)
-        .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(palette.on_selected))
+        .child(icon(glyph, tokens::HAZE_TILE_GLYPH).color(tokens::PILL_INK))
         .child(
             text(label)
-                .font(tokens::HAZE_TILE_TITLE_TEXT)
-                .color(palette.on_selected),
+                .font(haze_tokens::TITLE_TEXT)
+                .color(tokens::PILL_INK),
         )
 }
 
 /// The System tab: three 1 x 2 readouts and a live tile.
 fn system(state: &NotchState) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     let snapshot = &state.system.snapshot;
     let battery = components::battery_icon(
         snapshot.battery_percent,
         snapshot.charging == Some(true),
         tokens::HAZE_TILE_GLYPH,
         tokens::HAZE_TILE_GLYPH,
-        tokens::ACCENT_GREEN,
-        tokens::ACCENT_GREEN,
-        palette.outline,
+        haze_tokens::TEXT_PRIMARY,
+        accent,
+        tokens::PILL_INK,
     );
     let readouts = [
         (
             "system-cpu",
             "CPU",
             state.system.cpu_label(),
-            icon(&icons_haze::CPU, tokens::HAZE_TILE_GLYPH).color(tokens::ACCENT_BLUE),
+            icon(&icons_haze::CPU, tokens::HAZE_TILE_GLYPH).color(accent),
         ),
         (
             "system-memory",
@@ -614,7 +598,6 @@ fn readout_tile(
     value: String,
     glyph: El,
 ) -> El {
-    let palette = state.palette();
     bento(state, key, 1, 2)
         .padding(tokens::HAZE_TILE_PADDING)
         .child(
@@ -629,8 +612,8 @@ fn readout_tile(
                         .child(glyph)
                         .child(
                             text(label)
-                                .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(palette.outline_secondary),
+                                .font(haze_tokens::CAPTION_TEXT)
+                                .color(haze_tokens::TEXT_SECONDARY),
                         ),
                 )
                 .child(
@@ -638,7 +621,7 @@ fn readout_tile(
                         .key(key)
                         .w_full()
                         .font(tokens::HAZE_SMALL_VALUE_TEXT)
-                        .color(palette.outline)
+                        .color(haze_tokens::TEXT_PRIMARY)
                         .wrap(),
                 ),
         )
@@ -646,7 +629,7 @@ fn readout_tile(
 
 /// The green live tile closes the System row.
 fn live_tile(state: &NotchState) -> El {
-    let palette = state.palette();
+    let accent = state.palette().accent;
     bento(state, "system-live", 1, 2)
         .padding(tokens::HAZE_TILE_PADDING)
         .child(
@@ -661,18 +644,14 @@ fn live_tile(state: &NotchState) -> El {
                         .child(
                             el().size(tokens::TAB_DOT_SIZE, tokens::TAB_DOT_SIZE)
                                 .radius(tokens::TAB_DOT_SIZE / 2.0)
-                                .fill(tokens::ACCENT_GREEN),
+                                .fill(accent),
                         )
-                        .child(
-                            text("Live")
-                                .font(tokens::HAZE_CAPTION_TEXT)
-                                .color(tokens::ACCENT_GREEN),
-                        ),
+                        .child(text("Live").font(haze_tokens::CAPTION_TEXT).color(accent)),
                 )
                 .child(
                     text("1 second")
-                        .font(tokens::HAZE_CAPTION_TEXT)
-                        .color(palette.outline_faint),
+                        .font(haze_tokens::CAPTION_TEXT)
+                        .color(haze_tokens::TEXT_MUTED),
                 ),
         )
 }
@@ -680,6 +659,7 @@ fn live_tile(state: &NotchState) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openotch_ui::haze_tokens;
     use openotch_ui::rune::{Env, Runtime};
     use openotch_ui::theme::Theme;
 
@@ -706,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn the_reference_layout_puts_the_power_row_above_two_slider_rows_and_the_rail_below() {
+    fn the_pixelperch_controls_layout_stacks_two_cards_beside_a_3x2_tile_grid() {
         let mut runtime = Runtime::new(
             controls_state(),
             |state: &NotchState, _cx| view(state),
@@ -722,73 +702,81 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing {key}"))
                 .rect
         };
-        let power = find("haze-power");
-        let brightness = find("brightness-slider");
-        let volume = find("volume-slab");
-        let clock = find("qs-clock");
+        let volume = find("haze-volume-card");
+        let brightness = find("haze-brightness-card");
+        let footer = find("haze-controls-footer");
+        let wifi = find("qs-wifi-tile");
+        let bluetooth = find("qs-bluetooth-tile");
+        let airplane = find("qs-airplane");
+        let accessibility = find("qs-accessibility");
+        let energy = find("qs-energy");
+        let captions = find("qs-captions");
         let rail = find("theme-rail");
         assert!(
-            power[1] + power[3] < brightness[1],
-            "the power row sits above the first slider row"
+            !elements
+                .iter()
+                .any(|element| element.key.as_deref() == Some("haze-power")),
+            "the power-mode row is gone: PixelPerch controls own the whole band"
+        );
+        assert_eq!(volume[2], haze_tokens::LEFT_COLUMN_WIDTH);
+        assert_eq!(brightness[2], haze_tokens::LEFT_COLUMN_WIDTH);
+        assert_eq!(volume[3], haze_tokens::VOLUME_CARD_HEIGHT);
+        assert_eq!(brightness[3], haze_tokens::BRIGHTNESS_CARD_HEIGHT);
+        assert!(
+            (brightness[1] - (volume[1] + volume[3]) - haze_tokens::CARD_STACK_GAP).abs() < 0.6,
+            "the two cards stack with one 6 pt gap"
         );
         assert!(
-            (brightness[1] + brightness[3] + tokens::HAZE_GAP - volume[1]).abs() < 0.5,
-            "the two slider rows share one 12 pt gap"
+            (wifi[1] - (volume[1] + 11.0)).abs() < 14.0,
+            "the tile grid starts level with the cards"
         );
         assert!(
-            rail[1] > volume[1] + volume[3],
-            "the labelled rail is the bottom edge"
+            (wifi[0] - (volume[0] + volume[2]) - haze_tokens::COLUMN_GAP).abs() < 0.6,
+            "the tile grid sits one 12 pt gap after the left column"
         );
-        for key in ["brightness-slider", "volume-slab"] {
-            let rect = find(key);
+        assert!(
+            bluetooth[0] > wifi[0] + wifi[2] && airplane[0] > bluetooth[0] + bluetooth[2],
+            "row one is Wi-Fi, Bluetooth, Airplane mode"
+        );
+        assert!(accessibility[0] < energy[0] && energy[0] < captions[0]);
+        assert!(
+            accessibility[1] > wifi[1] + wifi[3],
+            "row two sits under row one"
+        );
+        assert!(
+            accessibility[1] > wifi[1] + wifi[3],
+            "row two sits under row one"
+        );
+        for tile in [wifi, bluetooth, airplane, accessibility, energy, captions] {
             assert!(
-                (rect[2] - tokens::HAZE_SLIDER_WIDTH).abs() < 0.5
-                    && (rect[3] - tokens::HAZE_TILE_HEIGHT).abs() < 0.5,
-                "{key} must be the wide two-cell slider, got {rect:?}"
+                (tile[3] - haze_tokens::TILE_HEIGHT).abs() < 0.6,
+                "a quick tile is 54 pt tall, got {tile:?}"
             );
         }
-        for key in [
-            "qs-wifi",
-            "qs-bluetooth",
-            "qs-clock",
-            "qs-battery",
-            "mute-toggle",
-            "qs-focus",
-        ] {
-            let rect = find(key);
-            assert!(
-                (rect[2] - tokens::HAZE_CONTROL_TILE_WIDTH).abs() < 0.5
-                    && (rect[3] - tokens::HAZE_TILE_HEIGHT).abs() < 0.5,
-                "{key} must be one 84 x 57 icon tile, got {rect:?}"
-            );
-        }
-        // Row 1 closes on Clock and row 2 on Volume, so both rows span the same
-        // content band and no leftover cell is left over.
-        let content_right = power[0] + power[2];
+        assert_eq!(wifi[3], haze_tokens::TILE_HEIGHT);
         assert!(
-            (clock[0] + clock[2] - content_right).abs() < 0.5,
-            "Clock closes the first row"
+            footer[1] > brightness[1] + brightness[3],
+            "the battery and gear footer sits under the cards"
+        );
+        assert!(rail[1] > footer[1] + footer[3]);
+        assert!(
+            elements
+                .iter()
+                .any(|element| element.key.as_deref() == Some("haze-glass")),
+            "the neutral glass sheet paints behind the controls"
         );
         assert!(
-            (volume[0] + volume[2] - content_right).abs() < 0.5,
-            "Volume closes the second row"
-        );
-        assert!(
-            (find("qs-battery")[0] - brightness[0]).abs() < 0.5,
-            "both rows share the content left edge"
-        );
-        assert!(
-            (find("qs-wifi")[0] - (brightness[0] + brightness[2] + tokens::HAZE_GAP)).abs() < 0.5,
-            "the icon tiles sit one 12 pt gap after the slider"
+            elements
+                .iter()
+                .any(|element| element.key.as_deref() == Some("haze-quick-grid")),
+            "the quick tile grid mounts"
         );
     }
 
     #[test]
     fn the_controls_sliders_fill_from_the_left_and_keep_honest_faces() {
         let state = controls_state();
-        let palette = state.palette();
-        let accent = palette.accent;
-        let track = state.theme_tokens().slider_track();
+        let accent = state.palette().accent;
         let mut runtime = Runtime::new(
             state,
             |state: &NotchState, _cx| view(state),
@@ -805,72 +793,73 @@ mod tests {
         };
         let find = |key: &str| element(key).rect;
         let text_of = |key: &str| element(key).text.clone();
-        let brightness = find("brightness-slider");
+        let travel = haze_tokens::LEFT_COLUMN_WIDTH
+            - 2.0 * haze_tokens::CARD_PADDING
+            - haze_tokens::SLIDER_THUMB;
         let brightness_fill = find("brightness-fill");
         assert!(
-            (brightness_fill[0] - brightness[0]).abs() < 0.6,
-            "the brightness fill starts at the left edge"
-        );
-        assert!(
-            (brightness_fill[2] - brightness[2] * 0.8).abs() < 0.6,
-            "the brightness fill is the reported 80%, got {}",
+            (brightness_fill[2] - (0.8 * travel + haze_tokens::SLIDER_THUMB / 2.0)).abs() < 0.6,
+            "the brightness fill reaches the 80% thumb, got {}",
             brightness_fill[2]
         );
-        assert!(
-            (brightness_fill[3] - brightness[3]).abs() < 0.6,
-            "the brightness fill keeps the full track height"
-        );
-        let volume = find("volume-slab");
+        assert_eq!(element("brightness-fill").fill, accent);
         let volume_fill = find("volume-fill");
         assert!(
-            (volume_fill[0] - volume[0]).abs() < 0.6,
-            "the volume fill starts at the left edge"
-        );
-        assert!(
-            (volume_fill[2] - volume[2] * 0.62).abs() < 0.6,
-            "the volume fill is the live 62%, got {}",
+            (volume_fill[2] - (0.62 * travel + haze_tokens::SLIDER_THUMB / 2.0)).abs() < 0.6,
+            "the volume fill reaches the 62% thumb, got {}",
             volume_fill[2]
+        );
+        assert_eq!(element("volume-fill").fill, accent);
+        assert_eq!(
+            element("brightness-slider-track").fill,
+            haze_tokens::TRACK,
+            "the empty track is translucent white, never the accent"
         );
         assert_eq!(text_of("brightness-value").as_deref(), Some("80%"));
         assert_eq!(text_of("audio-volume").as_deref(), Some("62%"));
-        // The dark grey empty track, the bright fill and the grey off tile.
-        assert_eq!(
-            element("brightness-slider").fill,
-            track,
-            "the empty track is a page-and-raised grey, never a pale accent tint"
-        );
-        assert_ne!(
-            track, accent,
-            "the empty track must not be the accent colour"
-        );
-        assert_eq!(element("brightness-fill").fill, accent);
-        assert_eq!(element("qs-wifi").fill, accent, "Wi-Fi is a live tile");
-        assert_eq!(
-            element("qs-bluetooth").fill,
-            palette.raised,
-            "Bluetooth is off and keeps the raised surface"
-        );
-        assert_ne!(element("qs-wifi").fill, element("qs-bluetooth").fill);
-        assert_eq!(element("qs-focus").fill, palette.raised);
         assert_eq!(
             element("brightness-value").text_color,
-            Some(palette.outline),
-            "the value stays light ink over the dark track"
+            Some(haze_tokens::TEXT_SECONDARY)
         );
-        assert_eq!(element("audio-volume").text_color, Some(palette.outline));
-        // The unported Focus tile and the off Bluetooth tile stay honest.
-        assert!(
-            elements
-                .iter()
-                .any(|element| element.text.as_deref() == Some("Unavailable")),
-            "the Focus tile says Unavailable"
+        assert_eq!(
+            element("audio-volume").text_color,
+            Some(haze_tokens::TEXT_SECONDARY)
         );
-        assert!(
-            elements
-                .iter()
-                .any(|element| element.text.as_deref() == Some("Off")),
-            "the Bluetooth tile shows Off"
+        // Active Wi-Fi takes the live accent; off Bluetooth and the honest
+        // unavailable tiles keep the translucent glass.
+        assert_eq!(element("qs-wifi-tile").fill, accent);
+        assert_eq!(element("qs-bluetooth-tile").fill, haze_tokens::GLASS_TILE);
+        assert_ne!(
+            element("qs-wifi-tile").fill,
+            element("qs-bluetooth-tile").fill
         );
+        assert_eq!(element("qs-accessibility").fill, haze_tokens::GLASS_TILE);
+        assert_eq!(element("qs-energy").fill, haze_tokens::GLASS_TILE);
+        assert_eq!(element("qs-captions").fill, haze_tokens::GLASS_TILE);
+        assert_eq!(element("haze-volume-card").fill, haze_tokens::GLASS_CARD);
+        assert_eq!(
+            element("haze-volume-card").border_color,
+            Some(haze_tokens::HAIRLINE)
+        );
+        assert_eq!(
+            element("qs-energy").help.as_deref(),
+            Some("Unavailable"),
+            "Energy saver is an honest disabled tile"
+        );
+        assert_eq!(
+            element("qs-captions").help.as_deref(),
+            Some("Unavailable"),
+            "Live captions is an honest disabled tile"
+        );
+        assert_eq!(
+            element("qs-bluetooth").label.as_deref(),
+            Some("Bluetooth off")
+        );
+        assert_eq!(
+            element("qs-accessibility").label.as_deref(),
+            Some("Accessibility")
+        );
+        assert_eq!(element("mute-toggle").label.as_deref(), Some("Mute"));
     }
 
     /// The scenes' Controls state: a live brightness, volume and radio set.
@@ -898,6 +887,7 @@ mod tests {
             ..NotchState::default()
         }
     }
+
     #[test]
     fn every_tab_builds_a_haze_panel_with_the_shared_rail() {
         for panel in [
@@ -936,6 +926,12 @@ mod tests {
                     .iter()
                     .any(|element| element.key.as_deref() == Some("haze-panel")),
                 "{panel:?} must draw the Haze panel"
+            );
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.key.as_deref() == Some("haze-glass")),
+                "{panel:?} must paint the neutral glass sheet"
             );
         }
     }

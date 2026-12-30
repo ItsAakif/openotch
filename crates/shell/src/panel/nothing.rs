@@ -1,11 +1,13 @@
-//! The Nothing panel: monochrome surfaces, 1 px hairlines and dot-matrix type.
+//! The Nothing panel: deep black glass, neutral glass tiles, 1 px hairlines
+//! and dot-matrix type.
 //!
-//! The skin keeps one 16 pt gutter, an 8 pt grid, 40 pt squircle rows and a
-//! single red live accent. Every control is transparent with a hairline; the
-//! selected rail entry is marked by a dotted underline instead of a fill. The
-//! display face is dot-matrix, used only for the clock, titles and large values, while
-//! labels and body copy stay on the Geist Mono face. Motion is a 120 ms opacity
-//! fade, never a spring.
+//! The skin keeps one 16 pt gutter, an 8 pt grid, 40 pt glass squircle rows
+//! and a single red accent reserved for live, active and error states. Cards
+//! and tiles take a neutral white wash (`NOTHING_GLASS`) with a soft 10%
+//! hairline; the selected rail entry is marked by a red dotted underline
+//! instead of a fill. The display face is dot-matrix, used only for the clock,
+//! titles and large values, while labels and body copy stay on the Geist Mono
+//! face. Motion is a 120 ms opacity fade, never a spring.
 
 use std::time::Duration;
 
@@ -18,17 +20,18 @@ use super::nothing_calc;
 use super::nothing_controls;
 use super::nothing_extra;
 
-/// A 40 pt transparent squircle with the 1 px Nothing hairline.
+/// A 40 pt neutral glass squircle with the 1 px Nothing hairline.
 #[must_use]
 pub(super) fn squircle(key: impl Into<String>, height: f32) -> El {
     el().key(key)
         .h(height)
         .radius(tokens::NOTHING_RADIUS)
-        .fill(tokens::TRANSPARENT)
+        .fill(tokens::NOTHING_GLASS)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
 }
 
-/// A 40 pt interactive squircle: transparent, hairline and a 120 ms hover fade.
+/// A 40 pt interactive glass squircle: neutral glass, hairline and a 120 ms
+/// hover fade.
 #[must_use]
 pub(super) fn control(key: impl Into<String>, height: f32) -> El {
     squircle(key, height)
@@ -56,8 +59,8 @@ pub(super) fn progress(fraction: f32, accent: Color) -> El {
     };
     let mut bar = row()
         .w_full()
-        .h(2.0)
-        .radius(1.0)
+        .h(tokens::NOTHING_PROGRESS_H)
+        .radius(tokens::NOTHING_PROGRESS_RADIUS)
         .fill(tokens::NOTHING_TRACK);
     if f > 0.0 {
         bar = bar.child(
@@ -152,12 +155,15 @@ pub(super) fn empty(
                 .justify_center()
                 .gap(tokens::NOTHING_GAP)
                 .child(
-                    el().size(40.0, 40.0)
-                        .radius(20.0)
-                        .fill(tokens::TRANSPARENT)
+                    el().size(tokens::NOTHING_EMPTY_BADGE, tokens::NOTHING_EMPTY_BADGE)
+                        .radius(tokens::NOTHING_EMPTY_RADIUS)
+                        .fill(tokens::NOTHING_GLASS_RAISED)
                         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                         .center()
-                        .child(icon(glyph, 18.0).color(palette.accent)),
+                        .child(
+                            icon(glyph, tokens::NOTHING_EMPTY_GLYPH)
+                                .color(palette.outline_secondary),
+                        ),
                 )
                 .child(
                     text(title)
@@ -167,7 +173,7 @@ pub(super) fn empty(
                 .child(
                     text(hint)
                         .font(tokens::NOTHING_CAPTION_TEXT)
-                        .color(palette.outline_secondary),
+                        .color(palette.outline_faint),
                 ),
         )
 }
@@ -424,8 +430,14 @@ pub(super) fn action_button(
     } else {
         palette.outline
     };
-    control(key, tokens::NOTHING_TILE_HEIGHT)
-        .grow(1.0)
+    let base = control(key, tokens::NOTHING_TILE_HEIGHT);
+    let base = if primary {
+        base.fill(tokens::NOTHING_GLASS_RAISED)
+            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_LIP)
+    } else {
+        base
+    };
+    base.grow(1.0)
         .min_w(0.0)
         .center()
         .role("button")
@@ -452,15 +464,15 @@ fn media(state: &NotchState) -> El {
     let palette = state.palette();
     let track = squircle("media-track", tokens::NOTHING_MEDIA_ART)
         .w_full()
-        .px(10.0)
-        .gap(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
+        .gap(tokens::NOTHING_TILE_PAD)
         .items_center()
         .child(media_art(state))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(2.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(
                     text(state.media.title.clone())
                         .key("media-title")
@@ -484,20 +496,20 @@ fn media(state: &NotchState) -> El {
             } else {
                 tokens::NOTHING_TEXT_FAINT
             },
-            6.0,
+            tokens::NOTHING_MEDIA_DOT,
         ));
     let fraction = state.media_scrub.unwrap_or_else(|| {
         components::progress_fraction(state.media.position_secs, state.media.duration_secs)
     });
     let progress_row = squircle("media-progress-tile", tokens::NOTHING_TILE_HEIGHT)
         .w_full()
-        .px(12.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .child(
             col()
                 .w_full()
                 .h_full()
                 .justify_center()
-                .gap(6.0)
+                .gap(tokens::NOTHING_TILE_STACK_GAP)
                 .child(media_meter(fraction, palette.accent))
                 .child(
                     row()
@@ -558,7 +570,7 @@ fn media_art(state: &NotchState) -> El {
         .key("media-art")
         .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART)
         .radius(tokens::NOTHING_RADIUS)
-        .fill(tokens::NOTHING_RAISED)
+        .fill(tokens::NOTHING_GLASS_RAISED)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE);
     if let Some(album) = &state.art {
         return art.clip_rounded(tokens::NOTHING_RADIUS).child(
@@ -567,8 +579,9 @@ fn media_art(state: &NotchState) -> El {
                 .size(tokens::NOTHING_MEDIA_ART, tokens::NOTHING_MEDIA_ART),
         );
     }
-    art.center()
-        .child(icon(&icons_nothing::MUSIC, 22.0).color(palette.outline_secondary))
+    art.center().child(
+        icon(&icons_nothing::MUSIC, tokens::NOTHING_RAIL_GLYPH).color(palette.outline_secondary),
+    )
 }
 
 /// One 40 pt transport key.
@@ -619,7 +632,7 @@ fn media_toggle(state: &NotchState) -> El {
             col()
                 .items_center()
                 .justify_center()
-                .gap(2.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(icon(glyph, 16.0).color(palette.accent))
                 .child(
                     text(action)
@@ -667,7 +680,8 @@ fn system(state: &NotchState) -> El {
                     "CPU",
                     state.system.cpu_label(),
                     snapshot.cpu_percent / 100.0,
-                    icon(&icons_nothing::CPU, 13.0).color(palette.outline_secondary),
+                    icon(&icons_nothing::CPU, tokens::NOTHING_TILE_GLYPH)
+                        .color(palette.outline_secondary),
                 ))
                 .child(readout(
                     state,
@@ -675,7 +689,8 @@ fn system(state: &NotchState) -> El {
                     "MEM",
                     state.system.memory_label(),
                     memory,
-                    icon(&icons_nothing::MEMORY, 13.0).color(palette.outline_secondary),
+                    icon(&icons_nothing::MEMORY, tokens::NOTHING_TILE_GLYPH)
+                        .color(palette.outline_secondary),
                 ))
                 .child(readout(
                     state,
@@ -696,7 +711,7 @@ fn system(state: &NotchState) -> El {
                     squircle("system-sample", tokens::NOTHING_TILE_HEIGHT)
                         .grow(1.0)
                         .min_w(0.0)
-                        .px(12.0)
+                        .px(tokens::NOTHING_TILE_PAD)
                         .items_center()
                         .child(
                             text("1 SECOND SAMPLE")
@@ -720,19 +735,23 @@ fn readout(
     squircle(key, tokens::NOTHING_TILE_HEIGHT * 2.0 + tokens::NOTHING_GAP)
         .grow(1.0)
         .min_w(0.0)
-        .padding(10.0)
+        .padding(tokens::NOTHING_TILE_PAD)
         .child(
             col()
                 .w_full()
                 .h_full()
                 .justify_between()
-                .gap(2.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(
-                    row().gap(6.0).items_center().child(glyph).child(
-                        text(label)
-                            .font(tokens::NOTHING_CAPTION_TEXT)
-                            .color(palette.outline_secondary),
-                    ),
+                    row()
+                        .gap(tokens::NOTHING_TILE_GAP)
+                        .items_center()
+                        .child(glyph)
+                        .child(
+                            text(label)
+                                .font(tokens::NOTHING_CAPTION_TEXT)
+                                .color(palette.outline_secondary),
+                        ),
                 )
                 .child(
                     text(value)
@@ -755,7 +774,7 @@ fn live_tile(state: &NotchState) -> El {
     )
     .grow(1.0)
     .min_w(0.0)
-    .padding(10.0)
+    .padding(tokens::NOTHING_TILE_PAD)
     .child(
         col()
             .w_full()
@@ -763,7 +782,7 @@ fn live_tile(state: &NotchState) -> El {
             .justify_between()
             .child(
                 row()
-                    .gap(6.0)
+                    .gap(tokens::NOTHING_TILE_GAP)
                     .items_center()
                     .child(dot(palette.accent, 6.0))
                     .child(

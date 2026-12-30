@@ -11,7 +11,7 @@ use openotch_platform::search::{
 };
 use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use openotch_ui::theme::{CentreLayout, PanelTokens, StartPlanKind, Theme};
-use openotch_ui::tokens;
+use openotch_ui::{haze_tokens, tokens};
 
 use super::flyout::{FlyoutKind, FlyoutState};
 use super::model::{BarApps, BarCatalog, BarRecent, BarTray, MenuState};
@@ -683,6 +683,7 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     state.tray.radios.bluetooth = Some(false);
     open_control(&mut state);
     let rt = runtime(state);
+    let accent = rt.state.tokens().bar().accent;
     let panel = element(&rt, "island-panel-control");
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
@@ -690,21 +691,28 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));
-    assert_eq!((bluetooth.rect[3], bluetooth.radius), (64.0, 16.0));
+    assert_eq!(
+        (wifi.rect[3], wifi.radius),
+        (64.0, haze_tokens::TILE_RADIUS)
+    );
+    assert_eq!(
+        (bluetooth.rect[3], bluetooth.radius),
+        (64.0, haze_tokens::TILE_RADIUS)
+    );
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
     assert_eq!(element(&rt, "control-wifi-icon").rect[2], 40.0);
     assert_eq!(element(&rt, "control-wifi-chevron").rect[2], 14.0);
-    assert_eq!(wifi.fill, tokens::HAZE_TEAL);
-    assert_eq!(bluetooth.fill, tokens::HAZE_RAISED);
+    assert_eq!(wifi.fill, accent);
+    assert_eq!(bluetooth.fill, haze_tokens::GLASS_TILE);
+    assert_eq!(bluetooth.border_color, Some(haze_tokens::HAIRLINE));
     let title = text_element(&rt, "Wi-Fi");
     let title_style = title.text_style.expect("tile title style");
     assert_eq!((title_style.size, title_style.weight), (13.0, 650.0));
-    assert_eq!(title.text_color, Some(tokens::TEXT_PRIMARY));
+    assert_eq!(title.text_color, Some(tokens::PILL_INK));
     let detail = text_element(&rt, "HomeNet");
     let detail_style = detail.text_style.expect("tile subtitle style");
     assert_eq!((detail_style.size, detail_style.weight), (11.0, 500.0));
-    assert_eq!(detail.text_color, Some(tokens::TEXT_SECONDARY));
+    assert_eq!(detail.text_color, Some(tokens::PILL_INK.alpha(0.75)));
     assert_eq!(element(&rt, "control-status-strip").rect[3], 40.0);
     let media = element(&rt, "control-media");
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
@@ -773,7 +781,7 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     let wifi = element(&rt, "control-wifi");
     assert!(!wifi.focusable);
     assert_eq!(wifi.label.as_deref(), Some("Wi-Fi: unavailable"));
-    assert_eq!(wifi.fill, tokens::HAZE_RAISED);
+    assert_eq!(wifi.fill, haze_tokens::GLASS_CARD);
     assert!(rt.find("control-volume-handle").is_none());
     assert_eq!(
         element(&rt, "control-gear").label.as_deref(),

@@ -7,8 +7,10 @@
 //! also owns its Rune pane: the keypad mutates the calculator through
 //! [`CalculatorHost`], so the shell only wires the tab and the state.
 
+use openotch_ui::ios_tokens::{self, CalcKeyRole};
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, col, el, row, text};
+use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
 /// The four arithmetic operations on the keypad.
@@ -313,22 +315,34 @@ impl CalcKey {
     }
 }
 
+/// The `(fill, ink)` of one calculator key for `theme`.
+///
+/// iOS swaps the accent-tinted operator and equals keys for neutral frosted
+/// glass through [`ios_tokens::calc_key_colors`]; every other theme keeps its
+/// accent keypad byte-for-byte.
+fn key_colors(theme: Theme, action: CalcKey, accent: Color) -> (Color, Color) {
+    let (role, ink) = match action {
+        CalcKey::Equals => (CalcKeyRole::Primary, tokens::PILL_INK),
+        CalcKey::Operator(_) => (CalcKeyRole::Action, accent),
+        _ => (CalcKeyRole::Digit, tokens::TEXT_PRIMARY),
+    };
+    ios_tokens::calc_key_colors(theme, role, accent, ink)
+}
+
 /// One calculator key: a token-only control with an accessible name.
 ///
-/// Every key is at least [`tokens::CONTROL_HEIGHT`] tall. Operator keys carry a
-/// soft accent tint and `=` is the one solid accent key, so the primary action
-/// reads without inventing a second accent hue.
+/// Every key is at least [`tokens::CONTROL_HEIGHT`] tall. Off iOS, operator
+/// keys carry a soft accent tint and `=` is the one solid accent key, so the
+/// primary action reads without inventing a second accent hue; iOS swaps both
+/// for neutral frosted glass so no teal sticker sits on its translucent body.
 fn calc_key<S: CalculatorHost>(
     key: &'static str,
     label: &'static str,
     action: CalcKey,
     accent: Color,
+    theme: Theme,
 ) -> El {
-    let (fill, color) = match action {
-        CalcKey::Equals => (accent, tokens::PILL_INK),
-        CalcKey::Operator(_) => (accent.alpha(tokens::CHIP_TINT_ALPHA), accent),
-        _ => (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY),
-    };
+    let (fill, color) = key_colors(theme, action, accent);
     el().key(key)
         .grow(1.0)
         .min_h(tokens::CONTROL_HEIGHT)
@@ -350,16 +364,17 @@ fn calc_key<S: CalculatorHost>(
 fn calc_row<S: CalculatorHost>(
     keys: [(&'static str, &'static str, CalcKey); 4],
     accent: Color,
+    theme: Theme,
 ) -> El {
     let mut row = row().gap(tokens::CALC_KEY_GAP).w_full();
     for (key, label, action) in keys {
-        row = row.child(calc_key::<S>(key, label, action, accent));
+        row = row.child(calc_key::<S>(key, label, action, accent, theme));
     }
     row
 }
 
 /// The calculator keypad: five 32 pt rows, four columns, all token-sized.
-fn keypad<S: CalculatorHost>(accent: Color) -> El {
+fn keypad<S: CalculatorHost>(accent: Color, theme: Theme) -> El {
     col()
         .gap(tokens::CALC_KEY_GAP)
         .w(tokens::CALC_KEYPAD_WIDTH)
@@ -371,6 +386,7 @@ fn keypad<S: CalculatorHost>(accent: Color) -> El {
                 ("calc-div", "÷", CalcKey::Operator(Operator::Divide)),
             ],
             accent,
+            theme,
         ))
         .child(calc_row::<S>(
             [
@@ -380,6 +396,7 @@ fn keypad<S: CalculatorHost>(accent: Color) -> El {
                 ("calc-mul", "×", CalcKey::Operator(Operator::Multiply)),
             ],
             accent,
+            theme,
         ))
         .child(calc_row::<S>(
             [
@@ -389,6 +406,7 @@ fn keypad<S: CalculatorHost>(accent: Color) -> El {
                 ("calc-sub", "−", CalcKey::Operator(Operator::Subtract)),
             ],
             accent,
+            theme,
         ))
         .child(calc_row::<S>(
             [
@@ -398,6 +416,7 @@ fn keypad<S: CalculatorHost>(accent: Color) -> El {
                 ("calc-add", "+", CalcKey::Operator(Operator::Add)),
             ],
             accent,
+            theme,
         ))
         .child(
             row()
@@ -405,14 +424,31 @@ fn keypad<S: CalculatorHost>(accent: Color) -> El {
                 .w_full()
                 // A double-width zero closes the four-column row, so `=` lines
                 // up with the other operators and no dead key sits on the grid.
-                .child(calc_key::<S>("calc-0", "0", CalcKey::Digit(0), accent).grow(2.0))
-                .child(calc_key::<S>("calc-dot", ".", CalcKey::Decimal, accent))
-                .child(calc_key::<S>("calc-eq", "=", CalcKey::Equals, accent)),
+                .child(calc_key::<S>("calc-0", "0", CalcKey::Digit(0), accent, theme).grow(2.0))
+                .child(calc_key::<S>("calc-dot", ".", CalcKey::Decimal, accent, theme))
+                .child(calc_key::<S>("calc-eq", "=", CalcKey::Equals, accent, theme)),
         )
 }
 
-/// The Calculator tab: the large value beside the four-by-five keypad.
+/// The Calculator tab with the accent keypad.
+///
+/// Haze and the legacy accent-tinted callers keep this entry point; every other
+/// theme keeps its keypad byte-for-byte because the key colors only change on
+/// iOS. Use [`view_with_theme`] when the theme is known.
 pub(crate) fn view<S: CalculatorHost>(calculator: &CalculatorState, accent: Color) -> El {
+    view_with_theme::<S>(calculator, accent, Theme::Material)
+}
+
+/// The Calculator tab with theme-aware key colors.
+///
+/// The large value sits beside the four-by-five keypad; iOS paints neutral
+/// frosted-glass keys through [`ios_tokens::calc_key_colors`], while every
+/// other theme keeps its accent keypad.
+pub(crate) fn view_with_theme<S: CalculatorHost>(
+    calculator: &CalculatorState,
+    accent: Color,
+    theme: Theme,
+) -> El {
     row()
         .w_full()
         .grow(1.0)
@@ -427,7 +463,7 @@ pub(crate) fn view<S: CalculatorHost>(calculator: &CalculatorState, accent: Colo
                     .truncate(),
             ),
         )
-        .child(keypad::<S>(accent))
+        .child(keypad::<S>(accent, theme))
 }
 
 /// Trim trailing zeros after a decimal point, keeping a bare trailing dot while
@@ -647,6 +683,39 @@ mod tests {
         calc.clear();
         type_digits(&mut calc, "1234567890123");
         assert_eq!(calc.display().chars().count(), MAX_DISPLAY_CHARS);
+    }
+
+    #[test]
+    fn ios_keys_are_neutral_glass_and_other_themes_keep_the_accent_keypad() {
+        let accent = tokens::ACCENT_CYAN;
+        let (fill, ink) = key_colors(Theme::Ios, CalcKey::Equals, accent);
+        assert_eq!(fill, ios_tokens::IOS_KEY_PRIMARY_FILL);
+        assert_eq!(ink, tokens::TEXT_PRIMARY);
+        let (fill, ink) = key_colors(Theme::Ios, CalcKey::Operator(Operator::Add), accent);
+        assert_eq!(fill, ios_tokens::IOS_KEY_ACTION_FILL);
+        assert_eq!(ink, tokens::TEXT_PRIMARY);
+        assert_eq!(
+            (fill.r, fill.g, fill.b),
+            (
+                tokens::TEXT_PRIMARY.r,
+                tokens::TEXT_PRIMARY.g,
+                tokens::TEXT_PRIMARY.b
+            ),
+            "the iOS operator key is neutral bone glass, never teal"
+        );
+        let (fill, ink) = key_colors(Theme::Ios, CalcKey::Digit(7), accent);
+        assert_eq!((fill, ink), (tokens::GLASS_HOVER, tokens::TEXT_PRIMARY));
+
+        for theme in [Theme::Material, Theme::Haze, Theme::Nthing] {
+            let (fill, ink) = key_colors(theme, CalcKey::Equals, accent);
+            assert_eq!((fill, ink), (accent, tokens::PILL_INK));
+            let (fill, ink) = key_colors(theme, CalcKey::Operator(Operator::Add), accent);
+            assert_eq!(ink, accent);
+            assert_eq!((fill.r, fill.g, fill.b), (accent.r, accent.g, accent.b));
+            assert!((fill.a - tokens::CHIP_TINT_ALPHA).abs() < 1e-6);
+            let (fill, ink) = key_colors(theme, CalcKey::Digit(7), accent);
+            assert_eq!((fill, ink), (tokens::SURFACE_HOVER, tokens::TEXT_PRIMARY));
+        }
     }
 
     #[test]

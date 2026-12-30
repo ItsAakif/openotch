@@ -214,7 +214,8 @@ fn material_open_targets_use_the_srgb_state_layer() {
     let rt = runtime(state);
     let start = element(&rt, "island-start");
     assert_eq!(start.fill, focus);
-    assert_eq!(start.fill.hex(), "#233435ff");
+    assert_eq!(start.fill, tokens::M3E_DOCK_STATE_FOCUS);
+    assert_eq!((start.fill.r, start.fill.g, start.fill.b), (1.0, 1.0, 1.0));
     assert!(
         rt.elements()
             .iter()
@@ -233,6 +234,62 @@ fn material_open_targets_use_the_srgb_state_layer() {
         rt.elements()
             .iter()
             .all(|element| element.fill.hex() != "#4d5353ff")
+    );
+}
+
+#[test]
+fn material_dock_uses_the_glass_palette_and_neutral_chips() {
+    let state = material_islands();
+    let accent = state.tokens().islands().accent;
+    let rt = runtime(state);
+    for key in ["island-left", "island-middle", "island-right"] {
+        let plate = element(&rt, key);
+        assert_eq!(plate.fill, tokens::M3E_DOCK_GLASS, "{key} glass fill");
+        assert_eq!(
+            plate.border_color,
+            Some(tokens::M3E_DOCK_RIM),
+            "{key} hairline rim"
+        );
+        assert_eq!(
+            plate.radius,
+            tokens::M3E_DOCK_RADIUS,
+            "{key} uses the 20 pt dock radius"
+        );
+    }
+    let start = element(&rt, "island-start");
+    assert_eq!(start.fill, tokens::M3E_DOCK_CONTAINER, "Start tonal circle");
+    assert_eq!(start.radius, tokens::M3E_DOCK_PILL_RADIUS);
+    let search = element(&rt, "island-search");
+    assert_eq!(search.fill, tokens::M3E_DOCK_FIELD, "search glass pill");
+    assert_eq!(search.rect[3], tokens::M3E_DOCK_SEARCH_H);
+    assert_eq!(search.radius, tokens::M3E_DOCK_SEARCH_RADIUS);
+    let chip = element(&rt, "island-indicator-0");
+    assert_eq!(chip.fill, tokens::M3E_DOCK_CHIP, "soft tonal app chip");
+    assert_eq!(chip.radius, tokens::M3E_DOCK_CHIP_RADIUS);
+    let underline = element(&rt, "island-underline-0");
+    assert_eq!(underline.fill, accent, "the foreground underline is accent");
+    assert_eq!(
+        (underline.rect[2], underline.rect[3]),
+        (tokens::M3E_DOCK_UNDERLINE_W, tokens::M3E_DOCK_UNDERLINE_H)
+    );
+    let dot = element(&rt, "island-unread-dot");
+    assert_eq!(dot.fill, tokens::M3E_DOCK_BADGE);
+    assert_eq!(dot.fill, tokens::ACCENT_RED, "the unread dot is alert red");
+    assert_eq!(
+        (dot.rect[2], dot.rect[3]),
+        (tokens::M3E_DOCK_BADGE_SIZE, tokens::M3E_DOCK_BADGE_SIZE)
+    );
+    let clock = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some("9:41 AM"))
+        .expect("the dock clock is painted");
+    assert_eq!(clock.text_color, Some(tokens::M3E_DOCK_ON_SURFACE));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|element| { element.text_color != Some(tokens::MATERIAL_ON_SURFACE_VARIANT) }),
+        "no Material dock glyph uses the teal on-surface-variant ink"
     );
 }
 

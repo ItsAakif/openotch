@@ -820,7 +820,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     rt.frame(0.0);
     let menu = element(&rt, "app-menu");
     assert_eq!(menu.rect[2], 220.0);
-    assert_eq!(menu.radius, 22.0);
+    assert_eq!(menu.radius, 20.0);
     assert!((panel_bottom(menu.rect) - 478.0).abs() <= 0.6);
     assert!((menu.rect[0] + menu.rect[2] / 2.0 - x).abs() <= 0.6);
     for key in [
@@ -896,7 +896,7 @@ fn nothing_jump_menu_preview_and_context_menu_layers_anchor_to_the_capsule() {
     assert!((panel_bottom(preview.rect) - 478.0).abs() <= 0.6);
     assert!(
         rt.elements().iter().any(|element| {
-            element.radius == 22.0
+            element.radius == 20.0
                 && element.fill == tokens::NOTHING_BODY
                 && element.border_color == Some(tokens::NOTHING_HAIRLINE)
                 && element.rect[0] >= preview.rect[0] - 0.5

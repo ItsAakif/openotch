@@ -130,7 +130,7 @@ fn nothing_paints_two_opaque_hairline_capsules_with_dark_plates() {
     ] {
         let capsule = element(&rt, key);
         assert_eq!(capsule.fill, tokens::NOTHING_BODY, "{key} fill");
-        assert_eq!(capsule.fill.a, 1.0, "{key} is opaque");
+        assert_eq!(capsule.fill.a, 0.96, "{key} is deep black glass");
         assert_eq!(
             capsule.border_color,
             Some(tokens::NOTHING_HAIRLINE),
@@ -187,8 +187,8 @@ fn nothing_paints_two_opaque_hairline_capsules_with_dark_plates() {
             "{key} keeps its 36 x 36 plate: {:?}",
             plate.rect
         );
-        assert_eq!(plate.fill, tokens::NOTHING_RAISED, "{key} plate fill");
-        assert_eq!(plate.fill.hex(), "#101011ff");
+        assert_eq!(plate.fill, tokens::NOTHING_GLASS, "{key} glass plate fill");
+        assert_eq!(plate.fill.a, 0.05, "{key} plate is a neutral white wash");
         assert!(
             (plate.radius - tokens::NOTHING_PLATE_RADIUS).abs() < 0.01,
             "{key} radius"

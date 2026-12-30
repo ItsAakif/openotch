@@ -1,10 +1,15 @@
-//! Runtime checks for the Haze bento panel.
+//! Runtime checks for the Haze PixelPerch panel.
 
 use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
+use crate::audio::AudioState;
 use crate::notch::{NotchState, PanelTab, Visibility};
+
+use openotch_platform::audio::AudioCommand;
+use openotch_platform::brightness::BrightnessSnapshot;
+use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 
 use super::haze::view;
 use super::haze_controls::percent_from_slider_x;
@@ -36,7 +41,7 @@ fn the_horizontal_slider_maps_left_to_right() {
 }
 
 #[test]
-fn the_power_row_is_controls_only() {
+fn the_power_row_is_gone_and_controls_keeps_the_quick_grid() {
     for panel in [
         PanelTab::Timer,
         PanelTab::Media,
@@ -62,14 +67,196 @@ fn the_power_row_is_controls_only() {
             Env::new(true, 1.0),
         );
         runtime.frame(0.0);
-        let has_power = runtime
-            .elements()
+        let elements = runtime.elements();
+        let has_power = elements
             .iter()
             .any(|element| element.key.as_deref() == Some("haze-power"));
+        assert!(!has_power, "{panel:?} must not draw a power row");
+        let has_controls = elements
+            .iter()
+            .any(|element| element.key.as_deref() == Some("haze-controls"));
         assert_eq!(
-            has_power,
+            has_controls,
             panel == PanelTab::Controls,
-            "{panel:?} must only draw the power row on Controls"
+            "{panel:?} must only mount the quick controls band on Controls"
         );
+        let has_grid = elements
+            .iter()
+            .any(|element| element.key.as_deref() == Some("haze-quick-grid"));
+        assert_eq!(has_grid, panel == PanelTab::Controls);
+    }
+}
+
+#[test]
+fn controls_mount_the_pixelperch_cards_tiles_and_footer() {
+    let state = live_controls_state();
+    let mut runtime = Runtime::new(
+        state,
+        |state: &NotchState, _cx| view(state),
+        (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    for key in [
+        "haze-volume-card",
+        "haze-brightness-card",
+        "haze-controls-footer",
+        "volume-slab",
+        "brightness-slider",
+        "qs-wifi",
+        "qs-bluetooth",
+        "qs-airplane",
+        "qs-accessibility",
+        "qs-energy",
+        "qs-captions",
+        "qs-battery",
+    ] {
+        assert!(
+            elements
+                .iter()
+                .any(|element| element.key.as_deref() == Some(key)),
+            "Controls mounts {key}"
+        );
+    }
+    for key in ["qs-wifi-chevron", "qs-bluetooth-chevron"] {
+        let chevron = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert!(chevron.focusable, "{key} opens the Windows settings page");
+    }
+    assert!(
+        elements.iter().any(
+            |element| element.key.as_deref() == Some("haze-controls-gear") && element.focusable
+        ),
+        "the footer gear is a real settings shortcut"
+    );
+}
+
+/// The live controls state used by the action test.
+fn live_controls_state() -> NotchState {
+    NotchState {
+        theme: Theme::Haze,
+        panel: PanelTab::Controls,
+        visibility: Visibility::Open,
+        audio: AudioState {
+            volume_percent: 62,
+            muted: false,
+            available: true,
+            has_sample: true,
+        },
+        brightness: BrightnessSnapshot {
+            percent: Some(80),
+            supported: true,
+            reason: None,
+        },
+        radios: RadioSnapshot {
+            wifi: Some(true),
+            bluetooth: Some(false),
+            reason: None,
+        },
+        ..NotchState::default()
+    }
+}
+
+#[test]
+fn the_pixelperch_tiles_drive_the_real_radios_audio_and_settings() {
+    let (radio_tx, radio_rx) = std::sync::mpsc::channel();
+    let (audio_tx, audio_rx) = std::sync::mpsc::channel();
+    let (brightness_tx, brightness_rx) = std::sync::mpsc::channel();
+    let mut state = live_controls_state();
+    state.radios_tx = Some(radio_tx);
+    state.audio_tx = Some(audio_tx);
+    state.brightness_tx = Some(brightness_tx);
+    let mut runtime = Runtime::new(
+        state,
+        crate::notch::view,
+        (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let press = |rt: &mut Runtime<NotchState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    };
+    press(&mut runtime, "qs-wifi");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: true,
+            on: false
+        }),
+        "the Wi-Fi tile toggles the real radio"
+    );
+    press(&mut runtime, "qs-bluetooth");
+    assert_eq!(
+        radio_rx.try_recv(),
+        Ok(RadioCommand::Set {
+            wifi: false,
+            on: true
+        }),
+        "the Bluetooth tile toggles the real radio"
+    );
+    press(&mut runtime, "qs-airplane");
+    let mut airplane = Vec::new();
+    while let Ok(command) = radio_rx.try_recv() {
+        airplane.push(command);
+    }
+    assert_eq!(
+        airplane,
+        vec![
+            RadioCommand::Set {
+                wifi: true,
+                on: true
+            },
+            RadioCommand::Set {
+                wifi: false,
+                on: true
+            },
+        ],
+        "airplane mode turns the known radios on while it is off"
+    );
+    press(&mut runtime, "mute-toggle");
+    assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::ToggleMute));
+    press(&mut runtime, "volume-slab");
+    assert!(matches!(
+        audio_rx.try_recv(),
+        Ok(AudioCommand::SetPercent(_))
+    ));
+    press(&mut runtime, "brightness-slider");
+    assert!(matches!(
+        brightness_rx.try_recv(),
+        Ok(openotch_platform::brightness::BrightnessCommand::SetPercent(_))
+    ));
+
+    for key in [
+        "qs-wifi-chevron",
+        "qs-bluetooth-chevron",
+        "qs-accessibility",
+        "volume-output-select",
+        "haze-controls-gear",
+    ] {
+        let target = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert!(target.focusable, "{key} is a focusable settings shortcut");
+        assert!(
+            target.role == "button",
+            "{key} keeps its button role for the settings action"
+        );
+    }
+    for key in ["qs-energy", "qs-captions"] {
+        let tile = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert!(!tile.focusable, "{key} is honest-disabled");
+        assert_eq!(tile.help.as_deref(), Some("Unavailable"));
     }
 }

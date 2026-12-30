@@ -938,7 +938,10 @@ fn app_menu_scenes_fit_the_canvas_and_show_sections_or_disabled_rows() {
     assert!(has_key(&rt, "app-menu-runas"));
     let nothing = build_scene("taskbar-nothing-menu", super::scenes::nthing_app_spec());
     let rt = runtime(nothing);
-    assert_eq!(element(&rt, "app-menu").radius, 22.0);
+    assert_eq!(
+        element(&rt, "app-menu").radius,
+        tokens::NOTHING_PANEL_RADIUS
+    );
     assert!(has_key(&rt, "app-menu-header"));
     for key in [
         "app-menu-runas",

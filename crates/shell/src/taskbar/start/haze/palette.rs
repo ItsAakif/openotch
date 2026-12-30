@@ -56,302 +56,176 @@ pub(super) const SHORTCUT: f32 = 28.0;
 pub(super) const FOCUS_RING: f32 = 2.0;
 
 // ---------------------------------------------------------------------------
-// Haze Start palette (PixelPerch reference sampled from docs/pictures/start.png)
+// Haze Start neutral frosted-glass palette
 // ---------------------------------------------------------------------------
 
-/// Root purple glass top: `#3A3157`.
+/// Root neutral glass top: `#1D1D21`.
 pub(super) const GLASS_TOP: Color = Color {
-    r: 0.0423,
-    g: 0.0307,
-    b: 0.0953,
+    r: 0.012_286,
+    g: 0.012_286,
+    b: 0.015_209,
     a: 1.0,
 };
-/// Root purple glass middle: `#3E3050`.
+/// Root neutral glass middle: `#19191C`.
 pub(super) const GLASS_MID: Color = Color {
-    r: 0.0482,
-    g: 0.0296,
-    b: 0.0802,
+    r: 0.009_721,
+    g: 0.009_721,
+    b: 0.011_612,
     a: 1.0,
 };
-/// Root purple glass bottom: `#241D33`.
+/// Root neutral glass bottom: `#131315`.
 pub(super) const GLASS_BOTTOM: Color = Color {
-    r: 0.0176,
-    g: 0.0123,
-    b: 0.0331,
+    r: 0.006_512,
+    g: 0.006_512,
+    b: 0.007_499,
     a: 1.0,
 };
-/// Hero sky top: `#21465F`.
+/// Hero glass top: `#202024`.
 pub(super) const HERO_TOP: Color = Color {
-    r: 0.0152,
-    g: 0.0612,
-    b: 0.1144,
+    r: 0.014_444,
+    g: 0.014_444,
+    b: 0.017_642,
     a: 1.0,
 };
-/// Hero sky middle: `#3C7283`.
+/// Hero glass middle: `#1B1B1F`.
 pub(super) const HERO_MID: Color = Color {
-    r: 0.0452,
-    g: 0.1683,
-    b: 0.2270,
+    r: 0.010_960,
+    g: 0.010_960,
+    b: 0.013_702,
     a: 1.0,
 };
-/// Hero sky bottom: `#173540`.
+/// Hero glass bottom: `#161618`.
 pub(super) const HERO_BOTTOM: Color = Color {
-    r: 0.0086,
-    g: 0.0356,
-    b: 0.0513,
+    r: 0.008_023,
+    g: 0.008_023,
+    b: 0.009_134,
     a: 1.0,
 };
-/// Far hill top: `#3E7A83`.
-pub(super) const HILL_FAR_TOP: Color = Color {
-    r: 0.0482,
-    g: 0.1946,
-    b: 0.2270,
-    a: 1.0,
-};
-/// Far hill bottom: `#214C55`.
-pub(super) const HILL_FAR_BOTTOM: Color = Color {
-    r: 0.0152,
-    g: 0.0723,
-    b: 0.0908,
-    a: 1.0,
-};
-/// Middle hill top: `#245058`.
-pub(super) const HILL_MID_TOP: Color = Color {
-    r: 0.0176,
-    g: 0.0802,
-    b: 0.0976,
-    a: 1.0,
-};
-/// Middle hill bottom: `#12303A`.
-pub(super) const HILL_MID_BOTTOM: Color = Color {
-    r: 0.0060,
-    g: 0.0296,
-    b: 0.0423,
-    a: 1.0,
-};
-/// Near hill top: `#0F242B`.
-pub(super) const HILL_NEAR_TOP: Color = Color {
-    r: 0.0048,
-    g: 0.0176,
-    b: 0.0242,
-    a: 1.0,
-};
-/// Near hill bottom: `#081319`.
-pub(super) const HILL_NEAR_BOTTOM: Color = Color {
-    r: 0.0024,
-    g: 0.0065,
-    b: 0.0097,
-    a: 1.0,
-};
-/// Hero text: `#F7F4FB`.
+/// Hero and card primary text: white at 94%.
 pub(super) const HERO_TEXT: Color = Color {
-    r: 0.9301,
-    g: 0.9047,
-    b: 0.9647,
-    a: 1.0,
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.94,
 };
-/// Now-playing glass top: `#3D3964`.
+/// Now-playing glass top: `#202024`.
 pub(super) const NOW_TOP: Color = Color {
-    r: 0.0467,
-    g: 0.0409,
-    b: 0.1274,
+    r: 0.014_444,
+    g: 0.014_444,
+    b: 0.017_642,
     a: 1.0,
 };
-/// Now-playing glass bottom: `#221D3A`.
+/// Now-playing glass bottom: `#18181B`.
 pub(super) const NOW_BOTTOM: Color = Color {
-    r: 0.0160,
-    g: 0.0123,
-    b: 0.0423,
+    r: 0.009_134,
+    g: 0.009_134,
+    b: 0.010_960,
     a: 1.0,
 };
-/// Now-playing deep bottom: `#141022`.
+/// Now-playing deep bottom: `#121214`.
 pub(super) const NOW_DEEP: Color = Color {
-    r: 0.0060,
-    g: 0.0052,
-    b: 0.0159,
+    r: 0.006_049,
+    g: 0.006_049,
+    b: 0.006_995,
     a: 1.0,
 };
-/// Now-playing play button: `#F0A26A` (PixelPerch album accent).
-pub(super) const NOW_PLAY: Color = Color {
-    r: 0.8714,
-    g: 0.3613,
-    b: 0.1441,
-    a: 1.0,
-};
-/// Play glyph ink: `#2B1A10`.
-pub(super) const NOW_PLAY_INK: Color = Color {
-    r: 0.0242,
-    g: 0.0103,
-    b: 0.0052,
-    a: 1.0,
-};
-/// Moon disc top: `#E9E4F4`.
+/// Neutral moon disc top: `#E2E2E6`.
 pub(super) const MOON_TOP: Color = Color {
-    r: 0.8148,
-    g: 0.7758,
-    b: 0.9047,
+    r: 0.760_525,
+    g: 0.760_525,
+    b: 0.791_298,
     a: 1.0,
 };
-/// Moon disc bottom: `#A9A2C4`.
+/// Neutral moon disc bottom: `#A6A6AE`.
 pub(super) const MOON_BOTTOM: Color = Color {
-    r: 0.3968,
-    g: 0.3613,
-    b: 0.5520,
+    r: 0.381_326,
+    g: 0.381_326,
+    b: 0.423_268,
     a: 1.0,
 };
-/// Shortcut blue top: `#4F8EF7`.
-pub(super) const SHORTCUT_BLUE_TOP: Color = Color {
-    r: 0.0782,
-    g: 0.2705,
-    b: 0.9301,
-    a: 1.0,
-};
-/// Shortcut blue bottom: `#2F5FD0`.
-pub(super) const SHORTCUT_BLUE_BOTTOM: Color = Color {
-    r: 0.0284,
-    g: 0.1144,
-    b: 0.6308,
-    a: 1.0,
-};
-/// Shortcut green top: `#4CC38A`.
-pub(super) const SHORTCUT_GREEN_TOP: Color = Color {
-    r: 0.0723,
-    g: 0.5457,
-    b: 0.2542,
-    a: 1.0,
-};
-/// Shortcut green bottom: `#239A67`.
-pub(super) const SHORTCUT_GREEN_BOTTOM: Color = Color {
-    r: 0.0168,
-    g: 0.3231,
-    b: 0.1356,
-    a: 1.0,
-};
-/// Shortcut purple top: `#9B7BF0`.
-pub(super) const SHORTCUT_PURPLE_TOP: Color = Color {
-    r: 0.3278,
-    g: 0.1981,
-    b: 0.8714,
-    a: 1.0,
-};
-/// Shortcut purple bottom: `#6C4BD1`.
-pub(super) const SHORTCUT_PURPLE_BOTTOM: Color = Color {
-    r: 0.1500,
-    g: 0.0704,
-    b: 0.6376,
-    a: 1.0,
-};
-/// Shortcut orange top: `#F09A57`.
-pub(super) const SHORTCUT_ORANGE_TOP: Color = Color {
-    r: 0.8714,
-    g: 0.3231,
-    b: 0.0953,
-    a: 1.0,
-};
-/// Shortcut orange bottom: `#D06B2E`.
-pub(super) const SHORTCUT_ORANGE_BOTTOM: Color = Color {
-    r: 0.6308,
-    g: 0.1470,
-    b: 0.0273,
-    a: 1.0,
-};
-/// Avatar teal top: `#58C9C4`.
-pub(super) const AVATAR_TOP: Color = Color {
-    r: 0.0976,
-    g: 0.5841,
-    b: 0.5520,
-    a: 1.0,
-};
-/// Avatar teal bottom: `#227E82`.
-pub(super) const AVATAR_BOTTOM: Color = Color {
-    r: 0.0160,
-    g: 0.2086,
-    b: 0.2232,
-    a: 1.0,
-};
-/// Search pill top: `#2A223E`.
+/// Search pill top: `#1E1E22`.
 pub(super) const SEARCH_TOP: Color = Color {
-    r: 0.0232,
-    g: 0.0160,
-    b: 0.0482,
+    r: 0.012_983,
+    g: 0.012_983,
+    b: 0.015_996,
     a: 1.0,
 };
-/// Search pill bottom: `#1C172A`.
+/// Search pill bottom: `#151518`.
 pub(super) const SEARCH_BOTTOM: Color = Color {
-    r: 0.0116,
-    g: 0.0086,
-    b: 0.0232,
+    r: 0.007_499,
+    g: 0.007_499,
+    b: 0.009_134,
     a: 1.0,
 };
-/// Card glass top: white at 11%.
+/// Card glass top: white at 7.5%.
 pub(super) const CARD_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.11,
+    a: 0.075,
 };
-/// Card glass bottom: white at 4.5%.
+/// Card glass bottom: white at 4%.
 pub(super) const CARD_BOTTOM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.045,
+    a: 0.04,
 };
-/// Card rim top: white at 22%.
+/// Card rim top: white at 14%.
 pub(super) const RIM_TOP: Color = Color {
-    r: 1.0,
-    g: 1.0,
-    b: 1.0,
-    a: 0.22,
-};
-/// Card rim bottom: white at 6%.
-pub(super) const RIM_BOTTOM: Color = Color {
-    r: 1.0,
-    g: 1.0,
-    b: 1.0,
-    a: 0.06,
-};
-/// Row hover wash: white at 8%.
-pub(super) const HOVER: Color = Color {
-    r: 1.0,
-    g: 1.0,
-    b: 1.0,
-    a: 0.08,
-};
-/// Focused cell wash: white at 14%.
-pub(super) const FOCUS_WASH: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
     a: 0.14,
 };
-/// Neutral chip glass top: white at 18%.
+/// Card rim bottom: white at 5%.
+pub(super) const RIM_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.05,
+};
+/// Row hover wash: white at 9%.
+pub(super) const HOVER: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.09,
+};
+/// Focused cell wash: white at 12%.
+pub(super) const FOCUS_WASH: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.12,
+};
+/// Neutral chip glass top: white at 14%.
 pub(super) const CHIP_NEUTRAL_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.18,
+    a: 0.14,
 };
-/// Neutral chip glass bottom: white at 7%.
+/// Neutral chip glass bottom: white at 6%.
 pub(super) const CHIP_NEUTRAL_BOTTOM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.07,
+    a: 0.06,
 };
-/// Neutral chip rim: white at 22%.
+/// Neutral chip rim: white at 14%.
 pub(super) const CHIP_NEUTRAL_RIM: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.22,
+    a: 0.14,
 };
-/// Recent row chip top: white at 13%.
+/// Recent row chip top: white at 10%.
 pub(super) const RECENT_CHIP_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.13,
+    a: 0.10,
 };
 /// Recent row chip bottom: white at 5%.
 pub(super) const RECENT_CHIP_BOTTOM: Color = Color {
@@ -360,19 +234,19 @@ pub(super) const RECENT_CHIP_BOTTOM: Color = Color {
     b: 1.0,
     a: 0.05,
 };
-/// Soft white ink for placeholder and secondary hero text.
+/// Soft white ink for placeholder and secondary hero text: white at 62%.
 pub(super) const WHITE_SOFT: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
     a: 0.62,
 };
-/// Near-white ink for glyphs on coloured shortcut discs.
+/// Near-white ink for glyphs on glass chips: white at 94%.
 pub(super) const GLYPH_WHITE: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.95,
+    a: 0.94,
 };
 
 // Haze Start type scale: PixelPerch sizes scaled to the 560 pt panel.

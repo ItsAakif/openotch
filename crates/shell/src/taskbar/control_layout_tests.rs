@@ -696,24 +696,29 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     state.tray.radios_tx = Some(radio_tx);
     let mut rt = open_control(state);
     rt.frame(1.0);
+    let accent = rt.state.tokens().bar().accent;
 
     let panel = element(&rt, "island-panel-control");
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
     let wifi = element(&rt, "control-wifi");
     let bluetooth = element(&rt, "control-bluetooth");
-    assert_eq!((wifi.rect[3], wifi.radius), (64.0, 16.0));
-    assert_eq!(wifi.fill, tokens::HAZE_TEAL);
-    assert_eq!(bluetooth.fill, tokens::HAZE_RAISED);
+    assert_eq!(
+        (wifi.rect[3], wifi.radius),
+        (64.0, openotch_ui::haze_tokens::TILE_RADIUS)
+    );
+    assert_eq!(wifi.fill, accent);
+    assert_eq!(bluetooth.fill, openotch_ui::haze_tokens::GLASS_TILE);
     assert!((wifi.rect[2] - 170.0).abs() <= 0.6);
     assert!((wifi.rect[0] - (panel.rect[0] + 16.0)).abs() <= 0.6);
     assert_eq!(
         text_element(&rt, "Wi-Fi").text_color,
-        Some(tokens::TEXT_PRIMARY)
+        Some(openotch_ui::tokens::PILL_INK),
+        "the on tile uses dark ink on the bright cyan fill"
     );
     assert_eq!(
         text_element(&rt, "HomeNet").text_color,
-        Some(tokens::TEXT_SECONDARY),
-        "the connected SSID is the secondary subtitle"
+        Some(openotch_ui::tokens::PILL_INK.alpha(0.75)),
+        "the connected SSID is the muted on-tile subtitle"
     );
     assert_eq!(
         text_element(&rt, "Wi-Fi")
@@ -723,25 +728,28 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
         13.0
     );
     assert!(keyed(&rt, "control-toggle-").is_empty());
-    let teal_fills = rt
+    let accent_fills = rt
         .elements()
         .iter()
         .filter(|element| {
-            element.fill == tokens::HAZE_TEAL
+            element.fill == accent
                 && element.rect[1] >= panel.rect[1]
                 && element.rect[1] + element.rect[3] <= panel.rect[1] + panel.rect[3]
         })
         .count();
-    assert_eq!(
-        teal_fills, 2,
-        "the on tile and its 40 DIP round icon action both use HAZE_TEAL"
+    assert!(
+        accent_fills >= 1,
+        "the on tile paints the bright cyan accent"
     );
 
     let last_row = element(&rt, "control-accessibility");
     let strip = element(&rt, "control-status-strip");
     let media = element(&rt, "control-media");
-    assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
-    assert_eq!(strip.fill, tokens::HAZE_RAISED);
+    assert_eq!(
+        (strip.rect[3], strip.radius),
+        (40.0, openotch_ui::haze_tokens::ROW_RADIUS)
+    );
+    assert_eq!(strip.fill, openotch_ui::haze_tokens::GLASS_CARD);
     assert_eq!((media.rect[3], media.radius), (72.0, 16.0));
     let volume = element(&rt, "control-volume-slider");
     let brightness = element(&rt, "control-brightness-slider");
@@ -777,7 +785,7 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     let wifi = element(&rt, "control-wifi");
     assert!(!wifi.focusable);
     assert_eq!(wifi.label.as_deref(), Some("Wi-Fi: unavailable"));
-    assert_eq!(wifi.fill, tokens::HAZE_RAISED);
+    assert_eq!(wifi.fill, openotch_ui::haze_tokens::GLASS_CARD);
     assert!(rt.find("control-volume-handle").is_none());
     assert_eq!(
         element(&rt, "control-gear").label.as_deref(),

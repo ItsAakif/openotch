@@ -1,14 +1,16 @@
-//! The Material tonal painters for the three floating islands.
+//! The Material glass painters for the three floating islands.
 //!
-//! Every surface here is a flat tonal fill: no glass, no rim, no border, no
-//! shadow, no gradient and no system material. The shared anatomy in the parent
-//! module owns layout, hit regions, drag and every panel; these painters replace
-//! only the Material plate, the nav slot with its filled indicator, the Start
-//! and search targets, the tray targets, the clock and the overflow mark.
+//! Every surface matches the floating Material control card: a near-black
+//! glass plate (`M3E_DOCK_GLASS`, `#101010` at 88%), a 1 pt hairline rim
+//! (`M3E_DOCK_RIM`, white at 10%) and a soft contact shadow
+//! (`M3E_DOCK_SHADOW`). The shared anatomy in the parent module owns layout,
+//! hit regions, drag and every panel; these painters replace only the Material
+//! plate, the nav slot with its soft chip and accent underline, the Start and
+//! search pills, the tray targets, the clock and the overflow mark.
 //!
-//! State layers follow Material 3: a translucent role is never painted on the
-//! fill. Each layer is `tokens::state_layer(fill, layer, alpha)`, composited
-//! in sRGB, so the painted pixel is one opaque value from the token set.
+//! State layers are neutral translucent white washes over the glass, and the
+//! live accent is reserved for the foreground underline, charging battery and
+//! the open state fill.
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::taskbar::AppEntry;
@@ -42,6 +44,9 @@ pub(super) fn plate(
         .h(rect.height)
         .radius(island.plate_radius.min(rect.height / 2.0))
         .fill(island.plate)
+        .border(tokens::M3E_DOCK_RIM_WIDTH, tokens::M3E_DOCK_RIM)
+        .clip_rounded(island.plate_radius.min(rect.height / 2.0))
+        .box_shadow(tokens::M3E_DOCK_SHADOW)
         .key(key)
         .hit()
         .on_press(move |s: &mut BarState| match action {
@@ -67,17 +72,17 @@ pub(super) fn plate(
         })
 }
 
-/// One nav slot with the Material state indicator.
+/// One nav slot with the Material active chip and accent underline.
 ///
-/// The paint and hit box is 56 pt wide and fills the 52 pt plate; the
-/// indicator is a compact 44 x 32 chip centred in it, with 6 pt side margins
-/// and the shared medium corner radius (`M3E_SHAPE_MD`), never a full-width
-/// capsule. An idle slot is transparent, a running app carries the 4 pt
-/// on-surface-variant dot, and the foreground app carries the filled
-/// primary-container chip with a 24 pt on-primary-container icon and a 4 pt
-/// primary dot. Non-foreground slots reuse the same inset chip for their
-/// hover/drag state layer. The hovered slot scales by `BAR_MAGNIFY` on the
-/// bar's `magnify_motion` curve, matching the iOS dock's hover magnification.
+/// The paint and hit box is 56 pt wide and fills the 52 pt plate; the chip is
+/// a compact 44 x 32 soft tonal glass chip centred in it, with 6 pt side
+/// margins and a 14 pt corner radius (`M3E_DOCK_CHIP_RADIUS`), never a
+/// full-width box. An idle slot is transparent, a running app carries the 4 pt
+/// muted dot, and the foreground app carries the soft chip with a 24 pt
+/// on-surface icon and a 16 x 3 accent underline at the slot bottom.
+/// Non-foreground slots reuse the same inset chip for their hover/drag state
+/// layer. The hovered slot scales by `BAR_MAGNIFY` on the bar's
+/// `magnify_motion` curve, matching the iOS dock's hover magnification.
 ///
 /// The eight parameters are the slot's whole input on purpose: the strip calls
 /// the iOS or the Material painter with one expression.
@@ -104,29 +109,15 @@ pub(super) fn slot(
     let indicator_h = island.indicator_height.min(height);
     let indicator_x = (width - indicator_w) / 2.0;
     let indicator_y = (height - indicator_h) / 2.0;
-    let layer = if dragged {
-        tokens::MATERIAL_STATE_DRAGGED
-    } else if hovered {
-        tokens::MATERIAL_STATE_HOVER
+    let layer = dragged || hovered;
+    // The chip is the state surface: a neutral translucent wash that lifts off
+    // the glass plate. A foreground slot paints the resting soft chip plus the
+    // accent underline; a background slot keeps the chip at zero opacity until
+    // hovered or dragged, then fades the same tint in.
+    let fill = if dragged {
+        tokens::M3E_DOCK_CHIP_DRAG
     } else {
-        0.0
-    };
-    // The indicator box is the state-layer surface: an idle slot shows only the
-    // hover or drag layer, a foreground slot shows its fill with the
-    // on-primary-container layer on top. Every layer composites in sRGB, so a
-    // 16% drag on the near-black plate is a tonal lift, never an iOS grey.
-    let fill = if foreground {
-        tokens::state_layer(island.indicator, island.indicator_ink, layer)
-    } else {
-        tokens::state_layer(
-            tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-            tokens::MATERIAL_TEXT,
-            if layer > 0.0 {
-                layer
-            } else {
-                tokens::MATERIAL_STATE_HOVER
-            },
-        )
+        island.indicator
     };
     let mut body = el()
         .w(width)
@@ -138,21 +129,35 @@ pub(super) fn slot(
         .scale(if hovered { tokens::BAR_MAGNIFY } else { 1.0 })
         .scale_motion(bar.magnify_motion);
     if foreground {
-        // The running/foreground indicator keeps its spatial spring motion.
-        body = body.child(
-            el().size(indicator_w, indicator_h)
-                .radius(island.slot_radius)
-                .fill(fill)
-                .absolute(indicator_x, indicator_y)
-                .key(format!("island-indicator-{slot}"))
-                .transition(Transition::opacity())
-                .transition_motion(tokens::M3E_SPATIAL_FAST, tokens::M3E_SPATIAL_FAST),
-        );
+        // The foreground chip keeps its spatial spring motion, with the accent
+        // underline pinned to the slot bottom below it.
+        let underline_w = tokens::M3E_DOCK_UNDERLINE_W.min(width);
+        let underline_h = tokens::M3E_DOCK_UNDERLINE_H;
+        body = body
+            .child(
+                el().size(indicator_w, indicator_h)
+                    .radius(island.slot_radius)
+                    .fill(fill)
+                    .absolute(indicator_x, indicator_y)
+                    .key(format!("island-indicator-{slot}"))
+                    .transition(Transition::opacity())
+                    .transition_motion(tokens::M3E_SPATIAL_FAST, tokens::M3E_SPATIAL_FAST),
+            )
+            .child(
+                el().size(underline_w, underline_h)
+                    .radius(tokens::M3E_DOCK_UNDERLINE_RADIUS)
+                    .fill(island.accent)
+                    .absolute(
+                        (width - underline_w) / 2.0,
+                        (height - tokens::M3E_DOCK_UNDERLINE_INSET - underline_h).max(0.0),
+                    )
+                    .key(format!("island-underline-{slot}")),
+            );
     } else {
         // A persistent hover/drag layer whose opacity tweens on a short
         // ease-out curve: no spring overshoot, no mount pop-in and no exit
         // jump when the pointer moves between slots.
-        let opacity = if layer > 0.0 { 1.0 } else { 0.0 };
+        let opacity = if layer { 1.0 } else { 0.0 };
         body = body.child(
             el().size(indicator_w, indicator_h)
                 .radius(island.slot_radius)
@@ -163,11 +168,16 @@ pub(super) fn slot(
                 .opacity_motion(tokens::M3E_HOVER_LAYER_FADE),
         );
     }
+    let ink = if foreground {
+        island.indicator_ink
+    } else {
+        tokens::M3E_DOCK_MUTED
+    };
     let icon = match super::slot_icon(state, island, bar, &app.id, foreground) {
         super::SlotIcon::Artwork => {
             super::super::view::program_icon_untainted(state, &app.id, bar, island.icon)
         }
-        super::SlotIcon::Fallback(ink) => neutral_glyph(island.icon, ink),
+        super::SlotIcon::Fallback(_) => neutral_glyph(island.icon, ink),
     };
     body = body.child(
         el().size(island.icon, island.icon)
@@ -175,16 +185,11 @@ pub(super) fn slot(
             .center()
             .child(icon),
     );
-    if running {
-        let dot = if foreground {
-            island.accent
-        } else {
-            tokens::MATERIAL_ON_SURFACE_VARIANT
-        };
+    if running && !foreground {
         body = body.child(
             el().size(island.dot, island.dot)
                 .radius(island.dot / 2.0)
-                .fill(dot)
+                .fill(tokens::M3E_DOCK_MUTED)
                 .absolute(
                     (width - island.dot) / 2.0,
                     (height - island.dot_inset - island.dot).max(0.0),
@@ -199,16 +204,16 @@ fn neutral_glyph(size: f32, ink: Color) -> El {
     icon(&icons_material::FOLDER, size).color(ink)
 }
 
-/// The Start target: a 48 pt square with a 24 pt Windows mark.
+/// The Start target: a 48 pt tonal circle carrying the 24 pt Windows mark.
 pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, anchor: Rect) -> El {
     let open = matches!(state.flyout, FlyoutState::Start { .. });
     el().size(island.start_width, island.start_width)
         .key("island-start")
-        .radius(tokens::M3E_SHAPE_MD)
+        .radius(tokens::M3E_DOCK_PILL_RADIUS)
         .fill(if open {
             island.state_focus
         } else {
-            tokens::TRANSPARENT
+            tokens::M3E_DOCK_CONTAINER
         })
         .center()
         .hit()
@@ -226,22 +231,23 @@ pub(super) fn start(state: &BarState, bar: &BarTokens, island: &IslandTokens, an
             open_panel(s, FlyoutKind::Start, anchor);
             tx.focus_when_shown("start-search-field", false);
         })
-        .child(icon(&icons::WINDOWS, tokens::M3E_ICON).color(bar.text))
+        .child(icon(&icons::WINDOWS, tokens::M3E_ICON).color(tokens::M3E_DOCK_ON_SURFACE))
 }
 
-/// The search field: a 236 x 48 field with a 24 pt magnifier and body-large
-/// text. Submitting or pressing routes the typed seed through `open_search_entry`.
-pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -> El {
+/// The search pill: a 236 x 40 glass pill with a 20 pt magnifier, a muted
+/// "Search apps" placeholder and label-large text. Submitting or pressing
+/// routes the typed seed through `open_search_entry`.
+pub(super) fn search(state: &BarState, _bar: &BarTokens, island: &IslandTokens) -> El {
     let (label, accessible) = super::super::view::search_entry_labels(state);
     row()
         .key("island-search")
         .w(tokens::M3E_SEARCH_WIDTH)
-        .h(island.start_width)
+        .h(tokens::M3E_DOCK_SEARCH_H)
         .ml(island.gap)
-        .radius(tokens::M3E_SHAPE_MD)
-        .fill(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
-        .px(tokens::M3E_CONTROL_TILE_PAD)
-        .gap(tokens::BAR_PANEL_GAP)
+        .radius(tokens::M3E_DOCK_SEARCH_RADIUS)
+        .fill(tokens::M3E_DOCK_FIELD)
+        .px(tokens::M3E_DOCK_SEARCH_PAD)
+        .gap(tokens::M3E_DOCK_SEARCH_GAP)
         .items_center()
         .hit()
         .role("button")
@@ -252,17 +258,17 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
             s.open_search_entry(Some(seed));
         })
         .child(
-            icon(&icons::SEARCH, tokens::M3E_ICON)
+            icon(&icons::SEARCH, tokens::M3E_DOCK_SEARCH_GLYPH)
                 .key("island-search-icon")
-                .color(bar.text_secondary),
+                .color(tokens::M3E_DOCK_MUTED),
         )
         .child(super::super::view::search_field_press_launch(
-            text_input(&state.search_edit, tokens::M3E_BODY_LARGE)
+            text_input(&state.search_edit, tokens::M3E_DOCK_SEARCH_TEXT)
                 .key("island-search-input")
                 .grow(1.0)
                 .min_w(0.0)
                 .single_line()
-                .placeholder("Search apps", tokens::MATERIAL_ON_SURFACE_VARIANT)
+                .placeholder("Search apps", tokens::M3E_DOCK_MUTED)
                 .label_static("Search apps")
                 .on_edit(|s: &mut BarState| &mut s.search_edit)
                 .on_input_change(|s: &mut BarState, _tx| s.sync_search_text())
@@ -273,13 +279,13 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
         ))
 }
 
-/// The compact search target: a 48 pt tile on the field's tonal fill.
+/// The compact search target: a 48 pt tonal circle on the glass plate.
 pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
     el().size(island.start_width, island.start_width)
         .key("island-search")
         .ml(island.gap)
-        .radius(tokens::M3E_SHAPE_MD)
-        .fill(tokens::MATERIAL_SURFACE_CONTAINER_HIGH)
+        .radius(tokens::M3E_DOCK_PILL_RADIUS)
+        .fill(tokens::M3E_DOCK_CONTAINER)
         .center()
         .hit()
         .role("button")
@@ -295,7 +301,9 @@ pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
         .on_press(|s: &mut BarState| {
             s.open_search_entry(None);
         })
-        .child(icon(&icons::SEARCH, tokens::M3E_ICON).color(bar.text_secondary))
+        .child(
+            icon(&icons::SEARCH, tokens::M3E_DOCK_SEARCH_GLYPH).color(tokens::M3E_DOCK_ON_SURFACE),
+        )
 }
 
 /// The right plate's status run, the bell and the two-line clock.
@@ -340,7 +348,7 @@ fn overflow_target(bar: &BarTokens, island: &IslandTokens, rect: Rect, open: boo
         super::super::view::tray_chevron_icon(
             &icons::CHEVRON_DOWN,
             tokens::M3E_ICON,
-            bar.text_secondary,
+            tokens::M3E_DOCK_MUTED,
             open,
         ),
     )
@@ -437,34 +445,28 @@ fn bell(state: &BarState, bar: &BarTokens, island: &IslandTokens, rect: Rect) ->
     )
     .on_press(move |s: &mut BarState| open_panel(s, FlyoutKind::Notifications, rect));
     if unread > 0 {
-        let badge = if unread > 99 {
-            String::from("99+")
-        } else {
-            unread.to_string()
-        };
+        let size = tokens::M3E_DOCK_BADGE_SIZE;
         target = target.child(
-            el().size(tokens::BAR_UNREAD_BADGE, tokens::BAR_UNREAD_BADGE)
-                .radius(tokens::BAR_UNREAD_BADGE / 2.0)
-                .fill(island.accent)
+            el().key("island-unread-dot")
+                .size(size, size)
+                .radius(size / 2.0)
+                .fill(tokens::M3E_DOCK_BADGE)
                 .absolute(
-                    island.tray_target - tokens::BAR_UNREAD_BADGE
-                        + tokens::BAR_UNREAD_BADGE_OVERHANG,
-                    -tokens::BAR_UNREAD_BADGE_OVERHANG,
-                )
-                .center()
-                .child(
-                    text(badge)
-                        .font(tokens::BAR_UNREAD_BADGE_FONT)
-                        .color(bar.on_accent),
+                    island.tray_target - size - tokens::M3E_DOCK_BADGE_INSET,
+                    tokens::M3E_DOCK_BADGE_INSET,
                 ),
         );
     }
     target
 }
 
-/// Whether a live status symbol is on (`bar.text`) or off (`text_secondary`).
-fn ink(bar: &BarTokens, on: bool) -> Color {
-    if on { bar.text } else { bar.text_secondary }
+/// Whether a live status symbol is on (`M3E_DOCK_ON_SURFACE`) or off (muted).
+fn ink(_bar: &BarTokens, on: bool) -> Color {
+    if on {
+        tokens::M3E_DOCK_ON_SURFACE
+    } else {
+        tokens::M3E_DOCK_MUTED
+    }
 }
 
 /// One 40 pt tray target with its state layers.
@@ -494,8 +496,8 @@ pub(super) fn tray_target(
 }
 
 /// The overflow mark: the 24 pt MORE glyph in a static slot, no running dot.
-pub(super) fn overflow(bar: &BarTokens) -> El {
-    icon(&icons_material::MORE, tokens::M3E_ICON).color(bar.text_secondary)
+pub(super) fn overflow(_bar: &BarTokens) -> El {
+    icon(&icons_material::MORE, tokens::M3E_ICON).color(tokens::M3E_DOCK_MUTED)
 }
 
 /// The two-line clock: label-large time over a label-medium date in an 84 x 48
@@ -528,12 +530,12 @@ pub(super) fn clock(state: &BarState, bar: &BarTokens, island: &IslandTokens, re
         .child(
             text(state.clock_ampm.clone())
                 .font(island.clock_text)
-                .color(bar.text),
+                .color(tokens::M3E_DOCK_ON_SURFACE),
         )
         .child(
-            text(compact_date(&state.date_label))
+            text(compact_date(&state.date_label).to_uppercase())
                 .font(island.date_text)
-                .color(bar.text_secondary)
+                .color(tokens::M3E_DOCK_MUTED)
                 .truncate(),
         );
     apply_clock_align(column, bar)

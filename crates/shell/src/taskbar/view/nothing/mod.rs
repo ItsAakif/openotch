@@ -1,7 +1,8 @@
 //! The Nothing bar: a centred app capsule and a right-edge tray capsule.
 //!
-//! Two opaque content-width capsules (46 DIP high, 23 DIP corners,
-//! `NOTHING_BODY` fill and a 1 DIP hairline) sit side by side. The app capsule
+//! Two content-width deep black glass capsules (46 DIP high, 23 DIP corners,
+//! `NOTHING_BODY` glass fill at 96% and a 1 DIP hairline) sit side by side,
+//! each carrying neutral glass plates (`NOTHING_GLASS`) over the body. The app capsule
 //! carries a 36 x 36 plate for Start, Search, each app and the overflow slot;
 //! the tray capsule carries the chevron, status targets, clock and
 //! show-desktop sliver, right-aligned to the display edge. App artwork is the
@@ -487,7 +488,7 @@ fn overflow_target(state: &BarState, bar: &BarTokens, anchor: Rect) -> El {
         )
 }
 
-/// One opaque Nothing hairline capsule at its display-local plan rectangle.
+/// One deep black Nothing glass capsule at its display-local plan rectangle.
 ///
 /// The capsule is its own hit target: pressing its background dismisses an
 /// open panel and a secondary press opens the bar context menu, matching the

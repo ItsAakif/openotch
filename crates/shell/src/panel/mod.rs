@@ -107,6 +107,11 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
     if state.panel != PanelTab::Media {
         return None;
     }
+    // Nothing stays deep black glass: it never bleeds a colour cover behind
+    // the panel, so the 64 pt album tile on the media card is the only art.
+    if state.theme == Theme::Nthing {
+        return None;
+    }
     let art = state.art.as_ref()?;
     let palette = state.palette?;
     let radius = metrics(state.shape, state.visibility).radius;
@@ -117,17 +122,11 @@ pub(crate) fn backdrop(state: &NotchState) -> Option<El> {
         state.shape,
         radius,
     )
-    .child(pinned(art.el()));
-    // Nothing stays monochrome: the scrim carries the contrast, with no colour
-    // wash over the album cover. Haze keeps the accent wash like iOS/Material.
-    let bleed = if state.theme == Theme::Nthing {
-        bleed
-    } else {
-        bleed.child(pinned(el().fill(openotch_ui::art::accent_tint(
-            palette,
-            tokens::MEDIA_WASH_ALPHA,
-        ))))
-    };
+    .child(pinned(art.el()))
+    .child(pinned(el().fill(openotch_ui::art::accent_tint(
+        palette,
+        tokens::MEDIA_WASH_ALPHA,
+    ))));
     Some(bleed.child(pinned(el().gradient(
         tokens::MEDIA_BLEED_SCRIM_TOP,
         tokens::MEDIA_BLEED_SCRIM_BOTTOM,
@@ -203,9 +202,11 @@ pub(crate) fn view(state: &NotchState) -> El {
         PanelTab::System => with_footer(system::panel(state), system::footer(state)),
         PanelTab::Controls => with_footer(controls::panel(state), controls::footer(state)),
         // The keypad needs every point of the body, so it carries no footer.
-        PanelTab::Calculator => {
-            calculator::view::<NotchState>(&state.calculator, state.palette().accent)
-        }
+        PanelTab::Calculator => calculator::view_with_theme::<NotchState>(
+            &state.calculator,
+            state.palette().accent,
+            state.theme,
+        ),
         PanelTab::Links => with_footer(
             scroll_region(state, "links-panel", links::panel(state)),
             links::footer(),

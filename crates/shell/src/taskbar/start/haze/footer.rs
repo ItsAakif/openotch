@@ -35,24 +35,24 @@ pub(super) fn footer(
         .child(round_target(state, bar, panel, RoundKind::Power))
 }
 
-/// The footer avatar: the user's initial on a teal disc, opening the account menu.
+/// The footer avatar: the user's initial on the live accent disc, opening the account menu.
 fn avatar_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let size = panel.avatar;
     let focused = state.start_focus == Some(StartFocus::Footer(StartFooter::User));
     let content = match super::super::user_initial(&state.user_name) {
         Some(letter) => text(letter.to_string())
             .font(AVATAR_INITIAL)
-            .color(GLYPH_WHITE)
+            .color(tokens::PILL_INK)
             .align(Align::Center),
-        None => icon(&icons::USER, 14.0).color(GLYPH_WHITE),
+        None => icon(&icons::USER, 14.0).color(tokens::PILL_INK),
     };
     let label = format!("Account: {}", state.user_name);
     let mut target = el()
         .size(size, size)
         .key("start-avatar")
         .radius(size / 2.0)
-        .fill(AVATAR_TOP)
-        .gradient(AVATAR_TOP, AVATAR_BOTTOM)
+        .fill(bar.accent)
+        .gradient(tokens::lighten(bar.accent, 0.10), bar.accent)
         .border(1.0, RIM_TOP)
         .center()
         .hit()
@@ -64,7 +64,7 @@ fn avatar_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, bar.accent)
         .on_press(|s: &mut BarState| {
             let event = if matches!(s.account_menu, AccountMenuState::Closed) {
                 AccountMenuEvent::Open
@@ -75,7 +75,7 @@ fn avatar_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
         })
         .child(content);
     if focused {
-        target = target.border(FOCUS_RING, tokens::HAZE_ACCENT);
+        target = target.border(FOCUS_RING, bar.accent);
     }
     target
 }
@@ -114,7 +114,7 @@ fn round_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens, kind: Ro
         super::super::super::power_menu::PowerMenuState::Open { .. }
     );
     let ink = if kind == RoundKind::Power && open_power {
-        tokens::HAZE_ACCENT
+        bar.accent
     } else {
         HERO_TEXT.alpha(0.88)
     };
@@ -135,7 +135,7 @@ fn round_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens, kind: Ro
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, bar.accent)
         .child(icon(glyph, 16.0).color(ink));
     target = match kind {
         RoundKind::Gear => target.on_press(|s: &mut BarState| {
@@ -154,7 +154,7 @@ fn round_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens, kind: Ro
         }),
     };
     if focused {
-        target = target.border(FOCUS_RING, tokens::HAZE_ACCENT);
+        target = target.border(FOCUS_RING, bar.accent);
     }
     target
 }

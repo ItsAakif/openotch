@@ -3,9 +3,9 @@
 //! Layout, radii, selection treatment and palette follow PixelPerch's
 //! MIT-licensed dock search (Rover1218; `src/search/panel.rs`,
 //! `src/taskbar/launcher/{draw,layout}.rs`, `docs/pictures/dock-search.png`):
-//! a frosted dark-purple search pill, a rounded result card whose selected row
-//! is PixelPerch cyan with dark ink, right-aligned kind labels and the web
-//! fallback row. Every colour and size is a documented local token because
+//! a neutral frosted-glass search pill, a rounded result card whose selected
+//! row uses the live accent with dark ink, right-aligned kind labels and the
+//! web fallback row. Every colour and size is a documented local token because
 //! the shared `ui` tokens are frozen by a parallel slice.
 
 use std::f32::consts::PI;
@@ -35,75 +35,54 @@ mod pixel {
     use openotch_ui::rune::Color;
     use openotch_ui::rune::tok::TextStyle;
 
-    /// Field glass top: `#3A3153`.
+    /// Field glass top: neutral `#1E1E22`.
     pub(super) const FIELD_TOP: Color = Color {
-        r: 0.0423,
-        g: 0.0307,
-        b: 0.0865,
+        r: 0.012_983,
+        g: 0.012_983,
+        b: 0.015_996,
         a: 1.0,
     };
-    /// Field glass bottom: `#2A223D`.
+    /// Field glass bottom: neutral `#151518`.
     pub(super) const FIELD_BOTTOM: Color = Color {
-        r: 0.0232,
-        g: 0.0160,
-        b: 0.0467,
+        r: 0.007_499,
+        g: 0.007_499,
+        b: 0.009_134,
         a: 1.0,
     };
-    /// Result card glass top: `#342B4C`.
+    /// Result card glass top: neutral `#202024`.
     pub(super) const CARD_TOP: Color = Color {
-        r: 0.0343,
-        g: 0.0242,
-        b: 0.0723,
+        r: 0.014_444,
+        g: 0.014_444,
+        b: 0.017_642,
         a: 1.0,
     };
-    /// Result card glass bottom: `#201A30`.
+    /// Result card glass bottom: neutral `#131315`.
     pub(super) const CARD_BOTTOM: Color = Color {
-        r: 0.0144,
-        g: 0.0103,
-        b: 0.0296,
+        r: 0.006_512,
+        g: 0.006_512,
+        b: 0.007_499,
         a: 1.0,
     };
-    /// Selected row gradient top: PixelPerch accent `#2FE8EE`.
-    pub(super) const SELECT_TOP: Color = Color {
-        r: 0.0284,
-        g: 0.8070,
-        b: 0.8550,
-        a: 1.0,
-    };
-    /// Selected row gradient bottom: PixelPerch accent `#27DDE3`.
-    pub(super) const SELECT_BOTTOM: Color = Color {
-        r: 0.0203,
-        g: 0.7231,
-        b: 0.7682,
-        a: 1.0,
-    };
-    /// Dark ink on the selected cyan row (PixelPerch `ink_on`: `#121418`).
-    pub(super) const SELECT_INK: Color = Color {
-        r: 0.0060,
-        g: 0.0070,
-        b: 0.0091,
-        a: 1.0,
-    };
-    /// Glass rim top: white at 24%.
+    /// Glass rim top: white at 14%.
     pub(super) const RIM_TOP: Color = Color {
         r: 1.0,
         g: 1.0,
         b: 1.0,
-        a: 0.24,
+        a: 0.14,
     };
-    /// Glass rim bottom: white at 7%.
+    /// Glass rim bottom: white at 5%.
     pub(super) const RIM_BOTTOM: Color = Color {
         r: 1.0,
         g: 1.0,
         b: 1.0,
-        a: 0.07,
+        a: 0.05,
     };
-    /// Row hover wash: white at 8%.
+    /// Row hover wash: white at 9%.
     pub(super) const ROW_HOVER: Color = Color {
         r: 1.0,
         g: 1.0,
         b: 1.0,
-        a: 0.08,
+        a: 0.09,
     };
     /// Magnifier icon: white at 62%.
     pub(super) const FIELD_ICON: Color = Color {
@@ -112,12 +91,12 @@ mod pixel {
         b: 1.0,
         a: 0.62,
     };
-    /// Placeholder text: white at 52%.
+    /// Placeholder text: white at 50%.
     pub(super) const PLACEHOLDER: Color = Color {
         r: 1.0,
         g: 1.0,
         b: 1.0,
-        a: 0.52,
+        a: 0.50,
     };
 
     /// Search pill height (PixelPerch `SPOT_H` scaled to the overlay).
@@ -240,7 +219,7 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
         .child(shell)
 }
 
-/// The frosted dark-purple field pill with magnifier and real query input.
+/// The frosted neutral field pill with magnifier and real query input.
 fn haze_field(state: &HyperSearchSurface, unfocused: bool) -> El {
     let field = row()
         .key("hypersearch-field")
@@ -396,7 +375,7 @@ fn haze_note(
     column
 }
 
-/// The flat PixelPerch-style result list: rows, selected cyan, kind labels.
+/// The flat glass result list: rows, accent-selected row, kind labels.
 fn haze_results<S: SearchSurface>(state: &S, bar: &BarTokens) -> El {
     let ui = state.search_ui();
     let mut list = col()
@@ -422,16 +401,17 @@ fn haze_results<S: SearchSurface>(state: &S, bar: &BarTokens) -> El {
     list
 }
 
-/// One Haze result row: coloured icon, title, right-aligned kind; cyan when chosen.
+/// One Haze result row: icon, title, right-aligned kind; live accent when chosen.
 fn haze_row<S: SearchSurface>(state: &S, bar: &BarTokens, hit: &SearchHit, index: usize) -> El {
     let ui = state.search_ui();
+    let accent = bar.accent;
     let selected = ui.selected.as_ref() == Some(&hit.id);
     let (title_style, title_ink, meta_ink, glyph_ink) = if selected {
         (
             pixel::ROW_TITLE_SELECTED,
-            pixel::SELECT_INK,
-            pixel::SELECT_INK.alpha(0.72),
-            pixel::SELECT_INK,
+            tokens::PILL_INK,
+            tokens::PILL_INK.alpha(0.72),
+            tokens::PILL_INK,
         )
     } else {
         (
@@ -458,7 +438,7 @@ fn haze_row<S: SearchSurface>(state: &S, bar: &BarTokens, hit: &SearchHit, index
         .gap(pixel::ROW_GAP)
         .items_center()
         .fill(if selected {
-            pixel::SELECT_BOTTOM
+            accent
         } else {
             tokens::TRANSPARENT
         })
@@ -493,8 +473,7 @@ fn haze_row<S: SearchSurface>(state: &S, bar: &BarTokens, hit: &SearchHit, index
         row_el = row_el.child(text(kind).font(pixel::ROW_META).color(meta_ink).truncate());
     }
     if selected {
-        row_el =
-            row_el.linear_gradient(PI, [(0.0, pixel::SELECT_TOP), (1.0, pixel::SELECT_BOTTOM)]);
+        row_el = row_el.linear_gradient(PI, [(0.0, tokens::lighten(accent, 0.08)), (1.0, accent)]);
     }
     row_el
 }

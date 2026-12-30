@@ -8,6 +8,7 @@
 //! keeps the progress line at zero.
 
 use openotch_platform::media::MediaCommand;
+use openotch_ui::haze_tokens;
 use openotch_ui::icons;
 use openotch_ui::rune::{Drag, El, Key, KeyEvent, Phase, SurfaceFit, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
@@ -23,6 +24,17 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
     let empty = !media.available || media.title.is_empty();
     let card = &panel.media;
     let quick = &panel.quick;
+    let haze = super::haze::is_haze(panel);
+    let title_ink = if haze {
+        haze_tokens::TEXT_PRIMARY
+    } else {
+        bar.text
+    };
+    let meta_ink = if haze {
+        haze_tokens::TEXT_SECONDARY
+    } else {
+        bar.text_secondary
+    };
     let fraction = if empty || media.duration_secs == 0 {
         0.0
     } else {
@@ -43,7 +55,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
         info = info.child(
             text(String::from("Nothing playing"))
                 .font(panel.media_title_text)
-                .color(bar.text_secondary)
+                .color(meta_ink)
                 .truncate(),
         );
     } else {
@@ -52,7 +64,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
             .child(
                 text(media.title.clone())
                     .font(panel.media_title_text)
-                    .color(bar.text)
+                    .color(title_ink)
                     .truncate(),
             )
             .child(if card.show_time {
@@ -63,7 +75,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
                     .child(
                         text(media.artist.clone())
                             .font(panel.meta_text)
-                            .color(bar.text_secondary)
+                            .color(meta_ink)
                             .grow(1.0)
                             .min_w(0.0)
                             .truncate(),
@@ -78,7 +90,7 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
                 row().w_full().items_center().child(
                     text(media.artist.clone())
                         .font(panel.meta_text)
-                        .color(bar.text_secondary)
+                        .color(meta_ink)
                         .grow(1.0)
                         .min_w(0.0)
                         .truncate(),
@@ -87,12 +99,24 @@ pub(super) fn media_card(state: &BarState, bar: &BarTokens, panel: &PanelTokens)
     }
     let seekable = !empty && media.duration_secs > 0;
     info = info.child(progress(bar, panel, fraction, seekable));
-    row()
+    let mut media_card = row()
         .w_full()
         .h(card.card_h)
         .key("control-media")
-        .radius(quick.tile_radius)
-        .fill(card.surface)
+        .radius(if haze {
+            haze_tokens::CARD_RADIUS
+        } else {
+            quick.tile_radius
+        })
+        .fill(if haze {
+            haze_tokens::GLASS_CARD
+        } else {
+            card.surface
+        });
+    if haze {
+        media_card = media_card.border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE);
+    }
+    media_card
         .px(card.padding)
         .gap(card.gap)
         .items_center()
@@ -123,9 +147,19 @@ fn artwork(state: &BarState, bar: &BarTokens, panel: &PanelTokens, empty: bool) 
                 .pixels_fit(pixels, SurfaceFit::Fill),
         )
     } else {
-        art.fill(panel.state_hover)
-            .center()
-            .child(icon(&icons::MUSIC, card.art_glyph).color(bar.text_secondary))
+        art.fill(if super::haze::is_haze(panel) {
+            haze_tokens::GLASS_CARD_STRONG
+        } else {
+            panel.state_hover
+        })
+        .center()
+        .child(icon(&icons::MUSIC, card.art_glyph).color(
+            if super::haze::is_haze(panel) {
+                haze_tokens::TEXT_SECONDARY
+            } else {
+                bar.text_secondary
+            },
+        ))
     }
 }
 
@@ -190,7 +224,13 @@ fn media_button(
     enabled: bool,
     command: MediaCommand,
 ) -> El {
-    let ink = if enabled {
+    let ink = if super::haze::is_haze(panel) {
+        if enabled {
+            haze_tokens::TEXT_PRIMARY
+        } else {
+            haze_tokens::TEXT_FAINT
+        }
+    } else if enabled {
         bar.text
     } else {
         bar.text.alpha(panel.disabled_alpha)
@@ -224,6 +264,7 @@ fn media_button(
 /// empty or zero-duration track keeps the static line with no hit or focus.
 fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32, seekable: bool) -> El {
     let height = panel.media.progress;
+    let haze = super::haze::is_haze(panel);
     let mut track = row()
         .w_full()
         .h(height)
@@ -231,7 +272,11 @@ fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32, seekable: bool
         .gap(0.0)
         .radius(height / 2.0)
         .clip_rounded(height / 2.0)
-        .fill(panel.quick.slider_track);
+        .fill(if haze {
+            haze_tokens::TRACK
+        } else {
+            panel.quick.slider_track
+        });
     if fraction > 0.0 {
         track = track.child(
             el().key("control-media-progress-fill")

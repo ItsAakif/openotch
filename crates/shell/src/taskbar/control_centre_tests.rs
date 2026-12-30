@@ -89,7 +89,12 @@ fn parity_grid_is_two_by_three_64_dip_tiles_with_round_icons_and_chevrons() {
         let tile_width = wifi.rect[2];
         assert_eq!(wifi.rect[3], 64.0, "{theme:?}");
         assert_eq!(bluetooth.rect[3], 64.0, "{theme:?}");
-        assert_eq!(wifi.radius, quick.tile_radius, "{theme:?}");
+        let expected_radius = if theme == Theme::Haze {
+            openotch_ui::haze_tokens::TILE_RADIUS
+        } else {
+            quick.tile_radius
+        };
+        assert_eq!(wifi.radius, expected_radius, "{theme:?}");
         assert!(
             (bluetooth.rect[0] - (wifi.rect[0] + wifi.rect[2]) - quick.tile_gap).abs() <= 0.6,
             "{theme:?} two tiles per row"

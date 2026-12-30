@@ -1,12 +1,23 @@
-//! The Nothing calculator: a large dot-matrix value beside five rows of hairline
-//! squircle keys. Operators are red text and `=` is the one red hairline; no
-//! key takes a fill.
+//! The Nothing calculator: a large dot-matrix value beside five rows of
+//! neutral glass keys. Only the `=` key carries the Nothing red; digits,
+//! actions and operators stay monochrome on the glass tile with a soft hairline.
 
-use openotch_ui::rune::{Color, El, col, el, row, text};
+use openotch_ui::rune::{El, col, el, row, text};
 use openotch_ui::tokens;
 
 use crate::calculator::Operator;
 use crate::notch::NotchState;
+
+/// The visual role of one Nothing calculator key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyRole {
+    /// A digit, decimal point or edit key: neutral glass.
+    Digit,
+    /// An arithmetic operator: raised neutral glass.
+    Operator,
+    /// The single red `=` key.
+    Primary,
+}
 
 /// The Calculator tab: the value on the left and the 220 pt keypad on the right.
 pub(super) fn calculator(state: &NotchState) -> El {
@@ -23,7 +34,7 @@ pub(super) fn calculator(state: &NotchState) -> El {
                 .h_full()
                 .justify_center()
                 .items_end()
-                .gap(2.0)
+                .gap(tokens::NOTHING_TIGHT_GAP)
                 .child(
                     text(state.calculator.display())
                         .key("calc-value")
@@ -49,16 +60,16 @@ pub(super) fn calculator(state: &NotchState) -> El {
                     row()
                         .gap(tokens::NOTHING_CALC_KEY_GAP)
                         .w_full()
-                        .child(key(state, "calc-clear", "C", false, |s| {
+                        .child(key(state, "calc-clear", "C", KeyRole::Digit, |s| {
                             s.calculator.clear();
                         }))
-                        .child(key(state, "calc-sign", "±", false, |s| {
+                        .child(key(state, "calc-sign", "±", KeyRole::Digit, |s| {
                             s.calculator.toggle_sign();
                         }))
-                        .child(key(state, "calc-percent", "%", false, |s| {
+                        .child(key(state, "calc-percent", "%", KeyRole::Digit, |s| {
                             s.calculator.percent();
                         }))
-                        .child(key(state, "calc-div", "÷", true, |s| {
+                        .child(key(state, "calc-div", "÷", KeyRole::Operator, |s| {
                             s.calculator.operator(Operator::Divide);
                         })),
                 )
@@ -81,13 +92,13 @@ pub(super) fn calculator(state: &NotchState) -> El {
                     row()
                         .gap(tokens::NOTHING_CALC_KEY_GAP)
                         .w_full()
-                        .child(key_grow(state, "calc-0", "0", false, 2.0, |s| {
+                        .child(key_grow(state, "calc-0", "0", KeyRole::Digit, 2.0, |s| {
                             s.calculator.digit(0);
                         }))
-                        .child(key(state, "calc-dot", ".", false, |s| {
+                        .child(key(state, "calc-dot", ".", KeyRole::Digit, |s| {
                             s.calculator.decimal();
                         }))
-                        .child(key(state, "calc-eq", "=", true, |s| {
+                        .child(key(state, "calc-eq", "=", KeyRole::Primary, |s| {
                             s.calculator.equals();
                         })),
                 ),
@@ -102,7 +113,7 @@ fn digit_row(
 ) -> El {
     let mut row = row().gap(tokens::NOTHING_CALC_KEY_GAP).w_full();
     for (key_name, label, digit) in digits {
-        row = row.child(key(state, key_name, label, false, move |s| {
+        row = row.child(key(state, key_name, label, KeyRole::Digit, move |s| {
             s.calculator.digit(digit);
         }));
     }
@@ -112,7 +123,7 @@ fn digit_row(
         Operator::Add => ("calc-add", "+"),
         Operator::Divide => ("calc-div", "÷"),
     };
-    row.child(key(state, key_name, label, true, move |s| {
+    row.child(key(state, key_name, label, KeyRole::Operator, move |s| {
         s.calculator.operator(operator);
     }))
 }
@@ -122,10 +133,10 @@ fn key(
     state: &NotchState,
     key: &'static str,
     label: &'static str,
-    accent: bool,
+    role: KeyRole,
     action: impl Fn(&mut NotchState) + 'static,
 ) -> El {
-    key_grow(state, key, label, accent, 1.0, action)
+    key_grow(state, key, label, role, 1.0, action)
 }
 
 /// One key with a grow weight.
@@ -133,30 +144,33 @@ fn key_grow(
     state: &NotchState,
     key: &'static str,
     label: &'static str,
-    accent: bool,
+    role: KeyRole,
     grow: f32,
     action: impl Fn(&mut NotchState) + 'static,
 ) -> El {
     let palette = state.palette();
-    let color: Color = if accent {
-        palette.accent
-    } else {
-        palette.outline
+    let fill = match role {
+        KeyRole::Digit => tokens::NOTHING_GLASS,
+        KeyRole::Operator => tokens::NOTHING_GLASS_RAISED,
+        KeyRole::Primary => palette.accent,
+    };
+    let border = match role {
+        KeyRole::Primary => palette.accent,
+        KeyRole::Digit | KeyRole::Operator => tokens::NOTHING_HAIRLINE,
+    };
+    let color = match role {
+        KeyRole::Primary => {
+            tokens::accent_ink(palette.accent, tokens::NOTHING_BODY, tokens::NOTHING_TEXT)
+        }
+        KeyRole::Digit | KeyRole::Operator => palette.outline,
     };
     el().key(key)
         .grow(grow)
         .min_w(0.0)
         .h(tokens::NOTHING_CALC_KEY_HEIGHT)
-        .radius(tokens::NOTHING_RADIUS)
-        .fill(tokens::TRANSPARENT)
-        .border(
-            tokens::NOTHING_HAIRLINE_WIDTH,
-            if accent {
-                palette.accent
-            } else {
-                tokens::NOTHING_HAIRLINE
-            },
-        )
+        .radius(tokens::NOTHING_ROW_RADIUS)
+        .fill(fill)
+        .border(tokens::NOTHING_HAIRLINE_WIDTH, border)
         .hover(tokens::NOTHING_HOVER)
         .hover_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
         .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)

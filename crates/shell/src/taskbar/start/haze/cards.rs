@@ -13,7 +13,7 @@ use openotch_ui::{icons, tokens};
 use super::palette::*;
 use crate::taskbar::BarState;
 
-/// The hero clock card: greeting, clock, date and a stylised ridge landscape.
+/// The hero clock card: greeting, clock and date on a neutral glass card.
 pub(super) fn hero(state: &BarState, width: f32) -> El {
     let clock = if !state.clock_ampm.is_empty() {
         state.clock_ampm.clone()
@@ -22,8 +22,7 @@ pub(super) fn hero(state: &BarState, width: f32) -> El {
     } else {
         String::from("--:--")
     };
-    // The PixelPerch hero's soft ridge landscape: layered rounded hills clipped
-    // by the card radius and painted under the text.
+    let _ = width;
     col()
         .key("start-hero")
         .grow(1.0)
@@ -31,51 +30,12 @@ pub(super) fn hero(state: &BarState, width: f32) -> El {
         .radius(CARD_RADIUS)
         .clip_rounded(CARD_RADIUS)
         .fill(HERO_TOP)
-        .linear_gradient(PI, [(0.0, HERO_TOP), (0.48, HERO_MID), (1.0, HERO_BOTTOM)])
+        .linear_gradient(PI, [(0.0, HERO_TOP), (0.55, HERO_MID), (1.0, HERO_BOTTOM)])
+        .border_gradient(1.0, RIM_TOP, RIM_BOTTOM)
         .padding(12.0)
         .gap(0.0)
         .role("group")
         .label_static("Clock and date")
-        .child(hill(
-            -46.0,
-            44.0,
-            width * 0.86,
-            92.0,
-            HILL_FAR_TOP,
-            HILL_FAR_BOTTOM,
-        ))
-        .child(hill(
-            width * 0.52,
-            52.0,
-            width * 0.62,
-            82.0,
-            HILL_FAR_TOP,
-            HILL_FAR_BOTTOM,
-        ))
-        .child(hill(
-            -22.0,
-            62.0,
-            width * 0.72,
-            78.0,
-            HILL_MID_TOP,
-            HILL_MID_BOTTOM,
-        ))
-        .child(hill(
-            width * 0.36,
-            68.0,
-            width * 0.78,
-            72.0,
-            HILL_MID_TOP,
-            HILL_MID_BOTTOM,
-        ))
-        .child(hill(
-            width * 0.08,
-            80.0,
-            width * 0.9,
-            60.0,
-            HILL_NEAR_TOP,
-            HILL_NEAR_BOTTOM,
-        ))
         .child(
             text(super::greeting_line(state))
                 .key("start-greeting")
@@ -98,16 +58,6 @@ pub(super) fn hero(state: &BarState, width: f32) -> El {
                 .color(HERO_TEXT.alpha(0.85))
                 .truncate(),
         )
-}
-
-/// One rounded ridge silhouette inside the hero card.
-fn hill(left: f32, top: f32, width: f32, height: f32, top_color: Color, bottom_color: Color) -> El {
-    el().absolute(left, top)
-        .w(width.max(1.0))
-        .h(height.max(1.0))
-        .radius(height.max(1.0) / 2.0)
-        .fill(top_color)
-        .gradient(top_color, bottom_color)
 }
 
 /// The now-playing card: circular album art or moon, track, artist, transport.
@@ -222,8 +172,8 @@ pub(super) fn now_playing(state: &BarState, bar: &BarTokens) -> El {
                 play_glyph,
                 22.0,
                 11.0,
-                NOW_PLAY,
-                NOW_PLAY_INK,
+                bar.accent,
+                tokens::PILL_INK,
                 MediaCommand::TogglePlayPause,
             ))
             .child(media_button(
@@ -267,7 +217,7 @@ fn media_button(
         .hover_motion(bar.hover_motion, bar.hover_motion)
         .press_scale(tokens::PRESS_SCALE)
         .press_motion(bar.press_motion, bar.press_motion)
-        .focus_ring(FOCUS_RING, 0.0, tokens::HAZE_ACCENT)
+        .focus_ring(FOCUS_RING, 0.0, bar.accent)
         .on_press(move |s: &mut BarState| send_media(s, command))
         .child(icon(glyph, glyph_size).color(ink))
 }

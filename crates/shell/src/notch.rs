@@ -1727,9 +1727,13 @@ fn collapsed_content(state: &NotchState) -> El {
                 .color(tokens::NOTHING_TEXT);
             let clock = if state.media.available && state.media.playing {
                 row()
-                    .gap(6.0)
+                    .gap(tokens::NOTHING_TILE_GAP)
                     .items_center()
-                    .child(el().size(5.0, 5.0).radius(2.5).fill(theme.accent))
+                    .child(
+                        el().size(tokens::NOTHING_COLLAPSED_DOT, tokens::NOTHING_COLLAPSED_DOT)
+                            .radius(tokens::NOTHING_COLLAPSED_DOT / 2.0)
+                            .fill(theme.accent),
+                    )
                     .child(clock_el)
             } else {
                 clock_el
@@ -2030,16 +2034,30 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         shape = shape.child(strip);
     }
 
+    if nothing && state.visibility == Visibility::Open {
+        // The open Nothing surface is deep black glass: a soft contact shadow
+        // lifts it off the desktop while the hairline and top lip carry the
+        // silhouette. The collapsed pill stays flat with only the lip.
+        shape = shape.box_shadow(tokens::NOTHING_PANEL_SHADOW);
+    }
     let shape = match state.shape {
         Shape::Notch if nothing => shape
-            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .border_gradient(
+                tokens::NOTHING_HAIRLINE_WIDTH,
+                tokens::NOTHING_LIP,
+                tokens::NOTHING_HAIRLINE,
+            )
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch if lit => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Island if nothing => shape
-            .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+            .border_gradient(
+                tokens::NOTHING_HAIRLINE_WIDTH,
+                tokens::NOTHING_LIP,
+                tokens::NOTHING_HAIRLINE,
+            )
             .radius(metrics.radius),
         Shape::Island if lit => shape.radius(metrics.radius),
         Shape::Island => shape

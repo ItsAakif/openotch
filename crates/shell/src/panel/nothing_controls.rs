@@ -1,6 +1,6 @@
-//! The Nothing Controls tab: hairline volume and brightness rails over four
-//! squircle toggles, all on the same 8 pt grid. On and live states use the one
-//! red accent; levels stay monochrome.
+//! The Nothing Controls tab: neutral glass cards over the 8 pt grid, with
+//! volume and brightness rails over four squircle toggles. On and live states
+//! use the one red accent; levels stay monochrome.
 
 use openotch_ui::rune::{El, Icon, Phase, col, el, icon, row, text};
 use openotch_ui::{components, icons_nothing, tokens};
@@ -69,7 +69,7 @@ fn volume_tile(state: &NotchState) -> El {
     squircle("volume-slab", tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .px(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
@@ -83,17 +83,17 @@ fn volume_tile(state: &NotchState) -> El {
                 .w_full()
                 .h_full()
                 .justify_center()
-                .gap(5.0)
+                .gap(tokens::NOTHING_TILE_STACK_GAP)
                 .child(
                     row()
                         .w_full()
                         .items_center()
-                        .gap(6.0)
+                        .gap(tokens::NOTHING_TILE_GAP)
                         .child(
                             el().key("mute-toggle")
-                                .size(20.0, 20.0)
-                                .radius(10.0)
-                                .fill(tokens::TRANSPARENT)
+                                .size(tokens::NOTHING_MINI_TARGET, tokens::NOTHING_MINI_TARGET)
+                                .radius(tokens::NOTHING_MINI_RADIUS)
+                                .fill(tokens::NOTHING_GLASS_RAISED)
                                 .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                                 .center()
                                 .role("button")
@@ -105,7 +105,9 @@ fn volume_tile(state: &NotchState) -> El {
                                     }
                                 })
                                 .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-                                .child(icon(glyph, 11.0).color(palette.outline)),
+                                .child(
+                                    icon(glyph, tokens::NOTHING_MINI_GLYPH).color(palette.outline),
+                                ),
                         )
                         .child(
                             text("VOLUME")
@@ -140,14 +142,17 @@ fn brightness_tile(state: &NotchState) -> El {
         return squircle("brightness-slider", tokens::NOTHING_TILE_HEIGHT)
             .grow(1.0)
             .min_w(0.0)
-            .px(10.0)
+            .px(tokens::NOTHING_TILE_PAD)
             .child(
                 row()
                     .w_full()
                     .h_full()
                     .items_center()
-                    .gap(6.0)
-                    .child(icon(&icons_nothing::BRIGHTNESS, 13.0).color(palette.outline_faint))
+                    .gap(tokens::NOTHING_TILE_GAP)
+                    .child(
+                        icon(&icons_nothing::BRIGHTNESS, tokens::NOTHING_TILE_GLYPH)
+                            .color(palette.outline_faint),
+                    )
                     .child(
                         col()
                             .grow(1.0)
@@ -175,7 +180,7 @@ fn brightness_tile(state: &NotchState) -> El {
     squircle("brightness-slider", tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .px(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .on_drag(|s: &mut NotchState, d, _tx| {
             if d.phase == Phase::Up
                 && !d.cancelled()
@@ -191,13 +196,16 @@ fn brightness_tile(state: &NotchState) -> El {
                 .w_full()
                 .h_full()
                 .justify_center()
-                .gap(5.0)
+                .gap(tokens::NOTHING_TILE_STACK_GAP)
                 .child(
                     row()
                         .w_full()
                         .items_center()
-                        .gap(6.0)
-                        .child(icon(&icons_nothing::BRIGHTNESS, 13.0).color(palette.outline))
+                        .gap(tokens::NOTHING_TILE_GAP)
+                        .child(
+                            icon(&icons_nothing::BRIGHTNESS, tokens::NOTHING_TILE_GLYPH)
+                                .color(palette.outline),
+                        )
                         .child(
                             text("BRIGHTNESS")
                                 .font(tokens::NOTHING_CAPTION_TEXT)
@@ -240,7 +248,7 @@ fn radio_tile(
     control(key, tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .px(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .role("button")
         .label_static(radio_label(wifi, on))
         .checked(on)
@@ -255,8 +263,8 @@ fn radio_tile(
                 .w_full()
                 .h_full()
                 .items_center()
-                .gap(6.0)
-                .child(icon(glyph, 13.0).color(tint))
+                .gap(tokens::NOTHING_TILE_GAP)
+                .child(icon(glyph, tokens::NOTHING_TILE_GLYPH).color(tint))
                 .child(
                     text(label)
                         .grow(1.0)
@@ -265,7 +273,7 @@ fn radio_tile(
                         .color(palette.outline)
                         .truncate(),
                 )
-                .child(dot(tint, 4.0))
+                .child(dot(tint, tokens::NOTHING_DOT))
                 .child(
                     text(if on { "ON" } else { "OFF" })
                         .font(tokens::NOTHING_CAPTION_TEXT)
@@ -299,7 +307,7 @@ fn unavailable_tile(
     control(key, tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .px(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .role("button")
         .label_static(label)
         .disabled(true)
@@ -308,8 +316,8 @@ fn unavailable_tile(
                 .w_full()
                 .h_full()
                 .items_center()
-                .gap(6.0)
-                .child(icon(glyph, 13.0).color(tokens::NOTHING_TEXT_FAINT))
+                .gap(tokens::NOTHING_TILE_GAP)
+                .child(icon(glyph, tokens::NOTHING_TILE_GLYPH).color(tokens::NOTHING_TEXT_FAINT))
                 .child(
                     text(label)
                         .grow(1.0)
@@ -342,13 +350,13 @@ fn battery_tile(state: &NotchState) -> El {
     squircle("qs-battery", tokens::NOTHING_TILE_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .px(10.0)
+        .px(tokens::NOTHING_TILE_PAD)
         .child(
             row()
                 .w_full()
                 .h_full()
                 .items_center()
-                .gap(6.0)
+                .gap(tokens::NOTHING_TILE_GAP)
                 .child(glyph)
                 .child(
                     text("BATT")
@@ -382,16 +390,17 @@ fn output_row(state: &NotchState) -> El {
         .key("nothing-output")
         .w_full()
         .h(tokens::NOTHING_TILE_HEIGHT)
-        .px(10.0)
-        .gap(8.0)
+        .px(tokens::NOTHING_TILE_PAD)
+        .gap(tokens::NOTHING_GAP)
         .radius(tokens::NOTHING_RADIUS)
+        .fill(tokens::NOTHING_GLASS)
         .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
         .items_center()
         .child(
             el().key("output-mute")
-                .size(24.0, 24.0)
-                .radius(12.0)
-                .fill(tokens::TRANSPARENT)
+                .size(tokens::NOTHING_MINI_TARGET, tokens::NOTHING_MINI_TARGET)
+                .radius(tokens::NOTHING_MINI_RADIUS)
+                .fill(tokens::NOTHING_GLASS_RAISED)
                 .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
                 .center()
                 .role("button")
@@ -403,7 +412,7 @@ fn output_row(state: &NotchState) -> El {
                     }
                 })
                 .press_motion(tokens::NOTHING_FADE, tokens::NOTHING_FADE)
-                .child(icon(glyph, 12.0).color(palette.outline)),
+                .child(icon(glyph, tokens::NOTHING_MINI_GLYPH).color(palette.outline)),
         )
         .child(
             text("OUTPUT")
@@ -417,7 +426,7 @@ fn output_row(state: &NotchState) -> El {
             } else {
                 palette.accent
             },
-            4.0,
+            tokens::NOTHING_DOT,
         ))
         .child(
             text(format!(

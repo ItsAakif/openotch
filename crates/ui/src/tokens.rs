@@ -2018,8 +2018,46 @@ pub const HAZE_PANEL_START_MIN_HEIGHT: f32 = HAZE_PANEL_PADDING * 2.0
 // Nothing skin
 // ---------------------------------------------------------------------------
 
-/// The Nothing body: a flat monochrome near-black, `#0B0B0C` in sRGB.
-pub const NOTHING_BODY: Color = SURFACE_BASE;
+/// The Nothing body: deep monochrome black glass, `#0B0B0C` at 96% alpha.
+pub const NOTHING_BODY: Color = Color {
+    r: 0.003_346_5,
+    g: 0.003_346_5,
+    b: 0.003_676_5,
+    a: 0.96,
+};
+
+/// The top of the Nothing body gloss: `#101012` in sRGB.
+pub const NOTHING_BODY_TOP: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.006_055_4,
+    a: 0.96,
+};
+
+/// The bottom of the Nothing body gloss: `#08080A` in sRGB.
+pub const NOTHING_BODY_BOTTOM: Color = Color {
+    r: 0.002_428_0,
+    g: 0.002_428_0,
+    b: 0.003_035_0,
+    a: 0.96,
+};
+
+/// The Nothing glass tile fill: white at 5% alpha over the deep black body.
+pub const NOTHING_GLASS: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.05,
+};
+
+/// The raised Nothing glass fill for selected, active or empty-state plates:
+/// white at 9% alpha.
+pub const NOTHING_GLASS_RAISED: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.09,
+};
 
 /// A slightly lifted Nothing surface for the few placeholders that need one:
 /// `#101011` in sRGB.
@@ -2054,20 +2092,28 @@ pub const NOTHING_TEXT_FAINT: Color = Color {
     a: 0.32,
 };
 
-/// The 1 px hairline every Nothing tile and row draws: white at 20%.
+/// The 1 px hairline every Nothing tile and row draws: white at 10%.
 pub const NOTHING_HAIRLINE: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.20,
+    a: 0.10,
 };
 
-/// A quieter 1 px separator between hairline rows: white at 10%.
+/// The brighter 1 px lip along the top edge of the Nothing body: white at 18%.
+pub const NOTHING_LIP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.18,
+};
+
+/// A quieter 1 px separator between hairline rows: white at 6%.
 pub const NOTHING_HAIRLINE_FAINT: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.10,
+    a: 0.06,
 };
 
 /// The barely-there hover wash Nothing allows on a control.
@@ -2208,10 +2254,56 @@ pub const NOTHING_CAPTION_TEXT: TextStyle = TextStyle::new(9.0, 500.0).mono();
 pub const NOTHING_PLATE: f32 = 36.0;
 /// Corner radius of one 36 DIP Nothing plate: fully round at 18 DIP.
 pub const NOTHING_PLATE_RADIUS: f32 = 18.0;
-/// Corner radius of every Nothing panel, menu and preview card: 22 DIP.
-pub const NOTHING_PANEL_RADIUS: f32 = 22.0;
-/// Corner radius of a Nothing list row: 12 DIP.
-pub const NOTHING_ROW_RADIUS: f32 = 12.0;
+/// Corner radius of every Nothing panel, menu and preview card: 20 DIP.
+pub const NOTHING_PANEL_RADIUS: f32 = 20.0;
+/// Corner radius of a Nothing list row and calculator key: 16 DIP.
+pub const NOTHING_ROW_RADIUS: f32 = 16.0;
+
+/// A round Nothing action target inside a tile: 20 DIP.
+pub const NOTHING_MINI_TARGET: f32 = 20.0;
+/// Corner radius of a round Nothing action target: 10 DIP.
+pub const NOTHING_MINI_RADIUS: f32 = 10.0;
+/// Glyph inside a round Nothing action target: 12 DIP.
+pub const NOTHING_MINI_GLYPH: f32 = 12.0;
+/// A small tile glyph beside a label: 13 DIP.
+pub const NOTHING_TILE_GLYPH: f32 = 13.0;
+/// Horizontal padding inside a Nothing glass tile: 10 DIP.
+pub const NOTHING_TILE_PAD: f32 = 10.0;
+/// Inner gap inside a Nothing glass tile row: 6 DIP.
+pub const NOTHING_TILE_GAP: f32 = 6.0;
+/// Vertical gap between the label row and rail inside a Nothing glass tile: 4 DIP.
+pub const NOTHING_TILE_STACK_GAP: f32 = 4.0;
+/// Tight two-line gap inside Nothing text stacks: 2 DIP.
+pub const NOTHING_TIGHT_GAP: f32 = 2.0;
+/// Height of a Nothing progress rail: 2 DIP.
+pub const NOTHING_PROGRESS_H: f32 = 2.0;
+/// Corner radius of a Nothing progress rail: 1 DIP.
+pub const NOTHING_PROGRESS_RADIUS: f32 = 1.0;
+/// The round empty-state badge diameter on a Nothing card: 40 DIP.
+pub const NOTHING_EMPTY_BADGE: f32 = 40.0;
+/// Corner radius of the empty-state badge: 20 DIP.
+pub const NOTHING_EMPTY_RADIUS: f32 = 20.0;
+/// Glyph inside the empty-state badge: 18 DIP.
+pub const NOTHING_EMPTY_GLYPH: f32 = 18.0;
+/// Live playing dot on a Nothing media card: 6 DIP.
+pub const NOTHING_MEDIA_DOT: f32 = 6.0;
+/// Live playing dot in the collapsed Nothing bar: 5 DIP.
+pub const NOTHING_COLLAPSED_DOT: f32 = 5.0;
+/// Soft contact shadow under the open Nothing glass notch: black 40%, 8 pt
+/// down, 24 pt blur, matching the material panel elevation.
+pub const NOTHING_PANEL_SHADOW: Shadow = Shadow {
+    x: 0.0,
+    y: 8.0,
+    blur: 24.0,
+    spread: 0.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.40,
+    },
+};
 /// Height of a Nothing list row: 40 DIP.
 pub const NOTHING_ROW_HEIGHT: f32 = 40.0;
 /// Icon size inside a Nothing list row: 24 DIP.
@@ -3626,6 +3718,117 @@ pub const M3E_TRAY_TARGET: f32 = 40.0;
 pub const M3E_CLOCK_WIDTH: f32 = 84.0;
 /// The strip reserved under the primary display for the islands: 52 + 8.
 pub const M3E_ISLAND_RESERVE: f32 = M3E_ISLAND_HEIGHT + BAR_ISLAND_MARGIN;
+
+// Material 3 Expressive glass dock. The Material islands adopt the same
+// near-black glass, hairline rim and soft shadow as the floating control card
+// so the dock and the quick-settings card read as one material.
+
+/// Material dock plate fill: the control card's near-black glass, `#101010`
+/// at 88% alpha.
+pub const M3E_DOCK_GLASS: Color = M3E_CONTROL_GLASS;
+/// Hairline rim around every Material dock plate: white at 10% alpha.
+pub const M3E_DOCK_RIM: Color = M3E_CONTROL_RIM;
+/// Width of the Material dock rim in points: 1 pt.
+pub const M3E_DOCK_RIM_WIDTH: f32 = M3E_CONTROL_RIM_WIDTH;
+/// Soft contact shadow under every Material dock plate.
+pub const M3E_DOCK_SHADOW: Shadow = M3E_CONTROL_SHADOW;
+/// Corner radius of the three Material dock plates: 20 pt.
+pub const M3E_DOCK_RADIUS: f32 = 20.0;
+/// Tonal rest pill for Start, the search icon target and the search field:
+/// the control container tone.
+pub const M3E_DOCK_CONTAINER: Color = M3E_CONTROL_CONTAINER;
+/// Raised tonal pill for an open or selected Material dock target.
+pub const M3E_DOCK_CONTAINER_HIGH: Color = M3E_CONTROL_CONTAINER_HIGH;
+/// Glass fill for the Material search field: white at 7% alpha over the plate.
+pub const M3E_DOCK_FIELD: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.07,
+};
+/// Soft tonal chip behind the foreground app and under a hovered app: white
+/// at 11% alpha.
+pub const M3E_DOCK_CHIP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.11,
+};
+/// The dragged app chip: white at 17% alpha.
+pub const M3E_DOCK_CHIP_DRAG: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.17,
+};
+/// Corner radius of an app chip, tray target and clock target: 14 pt.
+pub const M3E_DOCK_CHIP_RADIUS: f32 = 14.0;
+/// Corner radius of the search pill and the Start circle: fully round.
+pub const M3E_DOCK_PILL_RADIUS: f32 = 24.0;
+/// Height of the Material search pill inside the 52 pt plate: 40 pt.
+pub const M3E_DOCK_SEARCH_H: f32 = 40.0;
+/// Corner radius of the 40 pt search pill: 20 pt.
+pub const M3E_DOCK_SEARCH_RADIUS: f32 = M3E_DOCK_SEARCH_H / 2.0;
+/// Horizontal padding inside the search pill: 14 pt.
+pub const M3E_DOCK_SEARCH_PAD: f32 = 14.0;
+/// Gap between the search magnifier and its placeholder text: 10 pt.
+pub const M3E_DOCK_SEARCH_GAP: f32 = 10.0;
+/// Glyph size inside the Material search pill: 20 pt.
+pub const M3E_DOCK_SEARCH_GLYPH: f32 = 20.0;
+/// Dock hover state layer: white at 8% alpha.
+pub const M3E_DOCK_STATE_HOVER: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.08,
+};
+/// Dock focus state layer: white at 14% alpha.
+pub const M3E_DOCK_STATE_FOCUS: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.14,
+};
+/// Dock press state layer: white at 18% alpha.
+pub const M3E_DOCK_STATE_PRESS: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.18,
+};
+/// Dock dragged state layer: white at 22% alpha.
+pub const M3E_DOCK_STATE_DRAG: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.22,
+};
+/// Primary dock ink: the control card's 92% on-surface `#EBEBEB`.
+pub const M3E_DOCK_ON_SURFACE: Color = M3E_CONTROL_ON_SURFACE;
+/// Muted dock ink and search placeholder: the control card's 62% `#9E9E9E`.
+pub const M3E_DOCK_MUTED: Color = M3E_CONTROL_ON_SURFACE_MUTED;
+/// Disabled dock ink: the control card's 38% `#616161`.
+pub const M3E_DOCK_DISABLED: Color = M3E_CONTROL_ON_SURFACE_DISABLED;
+/// Width of the accent underline under the foreground app: 16 pt.
+pub const M3E_DOCK_UNDERLINE_W: f32 = 16.0;
+/// Height of the accent underline under the foreground app: 3 pt.
+pub const M3E_DOCK_UNDERLINE_H: f32 = 3.0;
+/// Bottom inset of the accent underline inside the 52 pt slot: 7 pt.
+pub const M3E_DOCK_UNDERLINE_INSET: f32 = 7.0;
+/// Corner radius of the accent underline: fully round.
+pub const M3E_DOCK_UNDERLINE_RADIUS: f32 = M3E_DOCK_UNDERLINE_H / 2.0;
+/// Red notification dot on the Material bell: the semantic alert red.
+pub const M3E_DOCK_BADGE: Color = ACCENT_RED;
+/// Diameter of the red notification dot: 8 pt.
+pub const M3E_DOCK_BADGE_SIZE: f32 = 8.0;
+/// Inset of the red notification dot from the bell target's top-right: 6 pt.
+pub const M3E_DOCK_BADGE_INSET: f32 = 6.0;
+/// Material dock clock ink: 15 pt semibold sans over the 11 pt date.
+pub const M3E_DOCK_CLOCK_TEXT: TextStyle = TextStyle::new(15.0, 600.0).lh(18.0);
+/// Material dock date ink: 11 pt medium sans with a letter-spaced caps line.
+pub const M3E_DOCK_DATE_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.4);
+/// Material dock search placeholder: label-large 14 / 20 medium.
+pub const M3E_DOCK_SEARCH_TEXT: TextStyle = M3E_LABEL_LARGE;
 
 // Panel and component geometry. Panels are 360 wide, padded 16 and separated
 // by 12; rows are 48, fields 48 and control tiles 160 x 56.
@@ -5066,8 +5269,14 @@ mod tests {
     fn nothing_tokens_match_the_design() {
         assert_eq!(NOTHING_PLATE, 36.0);
         assert_eq!(NOTHING_PLATE_RADIUS, 18.0);
-        assert_eq!(NOTHING_PANEL_RADIUS, 22.0);
-        assert_eq!(NOTHING_ROW_RADIUS, 12.0);
+        assert_eq!(NOTHING_PANEL_RADIUS, 20.0);
+        assert_eq!(NOTHING_ROW_RADIUS, 16.0);
+        assert_eq!(NOTHING_HAIRLINE.a, 0.10);
+        assert_eq!(NOTHING_LIP.a, 0.18);
+        assert_eq!(NOTHING_GLASS.a, 0.05);
+        assert_eq!(NOTHING_GLASS_RAISED.a, 0.09);
+        assert_eq!(NOTHING_BODY.a, 0.96, "the body is deep black glass");
+        assert_ne!(NOTHING_BODY_TOP, NOTHING_BODY_BOTTOM);
         assert_eq!(NOTHING_PANEL_PADDING, 16.0);
         assert_eq!(NOTHING_PANEL_GAP, 8.0);
         assert_eq!(NOTHING_SECTION, 16.0);

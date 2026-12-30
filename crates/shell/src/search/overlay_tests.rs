@@ -1970,11 +1970,9 @@ fn haze_overlay_uses_the_pixelperch_pill_card_and_cyan_selection() {
         assert_eq!(row.radius, 11.0);
         assert!(row.focusable);
     }
-    let cyan = |fill: openotch_ui::rune::Color| {
-        fill.r < 0.1 && fill.g > 0.6 && fill.b > 0.6 && fill.a > 0.9
-    };
-    let selected: Vec<_> = rows.iter().filter(|row| cyan(row.fill)).collect();
-    assert_eq!(selected.len(), 1, "one selected cyan row");
+    let accent = |fill: openotch_ui::rune::Color| fill.g > 0.6 && fill.b > 0.6 && fill.a > 0.9;
+    let selected: Vec<_> = rows.iter().filter(|row| accent(row.fill)).collect();
+    assert_eq!(selected.len(), 1, "one selected accent row");
     let selected_title = selected[0]
         .label
         .as_deref()
@@ -1995,7 +1993,7 @@ fn haze_overlay_uses_the_pixelperch_pill_card_and_cyan_selection() {
     );
     assert!(has_text(&rt, "File") || has_text(&rt, "Folder") || has_text(&rt, "App"));
 
-    // Moving the selection repaints exactly the newly chosen row cyan.
+    // Moving the selection repaints exactly the newly chosen row in the accent.
     let second = rt
         .state
         .search_ui()
@@ -2021,11 +2019,14 @@ fn haze_overlay_uses_the_pixelperch_pill_card_and_cyan_selection() {
         })
         .collect();
     assert_eq!(
-        rows.iter().filter(|row| cyan(row.fill)).count(),
+        rows.iter().filter(|row| accent(row.fill)).count(),
         1,
         "selection moved to one row"
     );
-    assert_ne!(rows[0].fill, rows[1].fill, "the new second row is cyan");
+    assert_ne!(
+        rows[0].fill, rows[1].fill,
+        "the new second row takes the accent"
+    );
 
     // The action pane stays reachable inside the same Haze card.
     let mut action_ui = ui;

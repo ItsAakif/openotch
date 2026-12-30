@@ -3,7 +3,7 @@
 //! Layout, radii and colour values follow PixelPerch's MIT-licensed Start
 //! (Rover1218; `src/taskbar/launcher/{layout,draw,scenery,apps}.rs` and
 //! `docs/pictures/start.png`), adapted to Openotch's Haze sheet: a
-//! purple/indigo glass body holding a hero clock card, a now-playing card, the
+//! neutral charcoal glass body holding a hero clock card, a now-playing card, the
 //! pinned grid with "Recently added", the recent card with its shortcut row
 //! and the footer bar with avatar, search pill, gear and power.
 //!

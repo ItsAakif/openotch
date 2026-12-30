@@ -8,6 +8,7 @@
 
 use openotch_platform::network::EthernetState;
 use openotch_ui::components;
+use openotch_ui::haze_tokens;
 use openotch_ui::icons;
 use openotch_ui::rune::{Color, El, col, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
@@ -23,12 +24,21 @@ pub(super) fn shown(panel: &PanelTokens) -> bool {
 /// The read-only Ethernet and battery status strip.
 pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelTokens) -> El {
     let quick = &panel.quick;
+    let haze = super::haze::is_haze(panel);
     let tray = &state.tray;
     let ethernet = tray.ethernet_label();
     let battery = tray.battery_status_label();
     let ethernet_unavailable = matches!(tray.network.ethernet, EthernetState::Unavailable);
     let ethernet_connected = matches!(tray.network.ethernet, EthernetState::Connected { .. });
-    let ethernet_icon_ink = if ethernet_unavailable {
+    let ethernet_icon_ink = if haze {
+        if ethernet_unavailable {
+            haze_tokens::TEXT_FAINT
+        } else if ethernet_connected {
+            bar.accent
+        } else {
+            haze_tokens::TEXT_SECONDARY
+        }
+    } else if ethernet_unavailable {
         quick.status_strip_unavailable_ink
     } else if ethernet_connected {
         quick.status_strip_active_ink
@@ -38,7 +48,15 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
     let snapshot = &tray.system.snapshot;
     let battery_available = snapshot.battery_percent.is_some() || snapshot.charging.is_some();
     let battery_plugged = snapshot.charging == Some(true);
-    let battery_icon_ink = if !battery_available {
+    let battery_icon_ink = if haze {
+        if !battery_available {
+            haze_tokens::TEXT_FAINT
+        } else if battery_plugged {
+            bar.accent
+        } else {
+            haze_tokens::TEXT_SECONDARY
+        }
+    } else if !battery_available {
         quick.status_strip_unavailable_ink
     } else if battery_plugged {
         quick.status_strip_active_ink
@@ -62,12 +80,24 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
         || format!("Ethernet: {ethernet}"),
         |name| format!("Ethernet adapter: {name}"),
     );
-    let ethernet_ink = if ethernet_unavailable {
+    let ethernet_ink = if haze {
+        if ethernet_unavailable {
+            haze_tokens::TEXT_FAINT
+        } else {
+            haze_tokens::TEXT_PRIMARY
+        }
+    } else if ethernet_unavailable {
         quick.status_strip_unavailable_ink
     } else {
         bar.text
     };
-    let battery_ink = if battery_available {
+    let battery_ink = if haze {
+        if battery_available {
+            haze_tokens::TEXT_PRIMARY
+        } else {
+            haze_tokens::TEXT_FAINT
+        }
+    } else if battery_available {
         bar.text
     } else {
         quick.status_strip_unavailable_ink
@@ -76,8 +106,16 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
         .w_full()
         .h(quick.status_strip_h)
         .key("control-status-strip")
-        .radius(quick.status_strip_radius)
-        .fill(quick.status_strip_fill)
+        .radius(if haze {
+            haze_tokens::ROW_RADIUS
+        } else {
+            quick.status_strip_radius
+        })
+        .fill(if haze {
+            haze_tokens::GLASS_CARD
+        } else {
+            quick.status_strip_fill
+        })
         .px(quick.status_strip_padding)
         .gap(quick.status_strip_gap)
         .items_center()
@@ -104,6 +142,12 @@ pub(super) fn status_strip(state: &BarState, bar: &BarTokens, panel: &PanelToken
             battery_ink,
             None,
         ));
+    if haze {
+        strip = strip.border(
+            openotch_ui::tokens::CARD_BORDER_WIDTH,
+            haze_tokens::HAIRLINE,
+        );
+    }
     if quick.combine_battery_gear {
         strip = strip.child(gear_target(state, bar, panel));
     }
@@ -141,7 +185,11 @@ fn readout(
                 .child(
                     text(String::from(caption))
                         .font(quick.status_strip_label_text)
-                        .color(bar.text_secondary)
+                        .color(if super::haze::is_haze(panel) {
+                            haze_tokens::TEXT_SECONDARY
+                        } else {
+                            bar.text_secondary
+                        })
                         .truncate(),
                 )
                 .child(

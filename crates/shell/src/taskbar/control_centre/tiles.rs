@@ -9,6 +9,7 @@
 //! switches or collapses the inline detail card inside the same panel. No
 //! theme matches and no dead placeholder slot exists.
 
+use openotch_ui::haze_tokens;
 use openotch_ui::icons;
 use openotch_ui::rune::{El, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, PanelTokens};
@@ -67,25 +68,56 @@ pub(super) fn toggle_detail(state: &mut BarState, feature: QuickFeature, tx: &mu
 /// One feature tile built from the parity quick tokens.
 fn tile(state: &BarState, bar: &BarTokens, panel: &PanelTokens, feature: QuickFeature) -> El {
     let quick = &panel.quick;
+    let haze = super::haze::is_haze(panel);
     let info = features::feature_state(state, feature);
-    let on_fill = quick.tile_on_fill.unwrap_or(quick.tile_off_fill);
-    let on_ink = quick.tile_on_ink.unwrap_or(bar.text);
+    let on_fill = if haze {
+        bar.accent
+    } else {
+        quick.tile_on_fill.unwrap_or(quick.tile_off_fill)
+    };
+    let on_ink = if haze {
+        tokens::PILL_INK
+    } else {
+        quick.tile_on_ink.unwrap_or(bar.text)
+    };
     let fill = if !info.available {
-        quick.tile_disabled_fill
+        if haze {
+            haze_tokens::GLASS_CARD
+        } else {
+            quick.tile_disabled_fill
+        }
     } else if info.on {
         on_fill
+    } else if haze {
+        haze_tokens::GLASS_TILE
     } else {
         quick.tile_off_fill
     };
     let title_ink = if !info.available {
-        quick.tile_disabled_ink
+        if haze {
+            haze_tokens::TEXT_FAINT
+        } else {
+            quick.tile_disabled_ink
+        }
     } else if info.on {
         on_ink
+    } else if haze {
+        haze_tokens::TEXT_PRIMARY
     } else {
         quick.tile_off_ink
     };
     let detail_ink = if !info.available {
-        quick.tile_disabled_ink
+        if haze {
+            haze_tokens::TEXT_FAINT
+        } else {
+            quick.tile_disabled_ink
+        }
+    } else if haze {
+        if info.on {
+            tokens::PILL_INK.alpha(0.75)
+        } else {
+            haze_tokens::TEXT_SECONDARY
+        }
     } else if quick.tile_detail_secondary {
         bar.text_secondary
     } else {
@@ -94,11 +126,21 @@ fn tile(state: &BarState, bar: &BarTokens, panel: &PanelTokens, feature: QuickFe
     let (icon_off, icon_on) = feature.glyphs();
     let glyph = if info.on { icon_on } else { icon_off };
     let glyph_ink = if !info.icon_available {
-        quick.tile_disabled_ink
+        if haze {
+            haze_tokens::TEXT_FAINT
+        } else {
+            quick.tile_disabled_ink
+        }
     } else {
         title_ink
     };
-    let circle_fill = if info.on && info.available {
+    let circle_fill = if haze {
+        if info.on && info.available {
+            tokens::PILL_INK.alpha(0.14)
+        } else {
+            haze_tokens::GLASS_CARD_STRONG
+        }
+    } else if info.on && info.available {
         quick.tile_circle_on_fill
     } else {
         panel.state_hover
@@ -137,9 +179,15 @@ fn tile(state: &BarState, bar: &BarTokens, panel: &PanelTokens, feature: QuickFe
         .min_w(0.0)
         .h(quick.tile_h)
         .key(feature.key())
-        .radius(quick.tile_radius)
+        .radius(if haze {
+            super::haze::TILE_RADIUS
+        } else {
+            quick.tile_radius
+        })
         .fill(fill);
-    if quick.tile_border > 0.0 {
+    if haze {
+        tile = tile.border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE);
+    } else if quick.tile_border > 0.0 {
         tile = tile.border(quick.tile_border, quick.tile_border_color);
     }
     tile = tile
@@ -153,7 +201,13 @@ fn tile(state: &BarState, bar: &BarTokens, panel: &PanelTokens, feature: QuickFe
     if info.available {
         tile = tile
             .hit()
-            .hover(if info.on {
+            .hover(if haze {
+                if info.on {
+                    haze_tokens::accent_hover(bar.accent)
+                } else {
+                    haze_tokens::GLASS_TILE_HOVER
+                }
+            } else if info.on {
                 quick.tile_hover_on
             } else {
                 quick.tile_hover_off

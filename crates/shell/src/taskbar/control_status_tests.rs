@@ -65,11 +65,19 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
         strip.rect[3], quick.status_strip_h,
         "{theme:?} strip height"
     );
-    assert_eq!(
-        strip.radius, quick.status_strip_radius,
-        "{theme:?} strip radius"
-    );
-    assert_eq!(strip.fill, quick.status_strip_fill, "{theme:?} strip fill");
+    let haze = theme == Theme::Haze;
+    let expected_radius = if haze {
+        openotch_ui::haze_tokens::ROW_RADIUS
+    } else {
+        quick.status_strip_radius
+    };
+    let expected_fill = if haze {
+        openotch_ui::haze_tokens::GLASS_CARD
+    } else {
+        quick.status_strip_fill
+    };
+    assert_eq!(strip.radius, expected_radius, "{theme:?} strip radius");
+    assert_eq!(strip.fill, expected_fill, "{theme:?} strip fill");
     assert_eq!(strip.role, "status");
     assert_eq!(
         strip.label.as_deref(),
@@ -127,7 +135,12 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
         ),
         "{theme:?} caption type"
     );
-    assert_eq!(caption.text_color, Some(expected_bar.text_secondary));
+    let expected_caption = if haze {
+        openotch_ui::haze_tokens::TEXT_SECONDARY
+    } else {
+        expected_bar.text_secondary
+    };
+    assert_eq!(caption.text_color, Some(expected_caption));
     let value = strip_text(&rt, "Connected");
     assert!(
         !value.text_cut,
@@ -142,7 +155,12 @@ fn check_theme(theme: Theme, accent: openotch_ui::rune::Color, stacked: bool) {
         ),
         "{theme:?} value type"
     );
-    assert_eq!(value.text_color, Some(expected_bar.text));
+    let expected_value = if haze {
+        openotch_ui::haze_tokens::TEXT_PRIMARY
+    } else {
+        expected_bar.text
+    };
+    assert_eq!(value.text_color, Some(expected_value));
     let battery_caption = text_element(&rt, "Battery")
         .text_style
         .expect("battery caption style");

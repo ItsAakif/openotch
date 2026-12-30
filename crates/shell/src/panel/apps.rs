@@ -12,7 +12,7 @@ use openotch_platform::taskbar::{
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Pixels, ScrollSpec, SurfaceFit, col, el, row, text};
 use openotch_ui::theme::Theme;
-use openotch_ui::{components, icons, icons_material, ios_tokens, tokens};
+use openotch_ui::{components, haze_tokens, icons, icons_material, ios_tokens, tokens};
 
 use super::{footer_hint, themed_glyph};
 use crate::notch::NotchState;
@@ -240,10 +240,30 @@ fn grid(state: &NotchState) -> El {
 /// One app row: the program icon, the name and the window state.
 fn app_tile(state: &NotchState, index: usize, entry: &AppEntry) -> El {
     let palette = state.palette();
-    let tile = if palette.no_border {
+    let haze = state.theme == Theme::Haze;
+    let tile = if haze {
+        el().radius(haze_tokens::CARD_RADIUS)
+            .fill(haze_tokens::GLASS_ROW)
+            .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE)
+    } else if palette.no_border {
         el().radius(palette.tile_radius).fill(palette.raised)
     } else {
         components::tile(state.surface.hover())
+    };
+    let name_ink = if haze {
+        haze_tokens::TEXT_PRIMARY
+    } else {
+        palette.outline
+    };
+    let status_ink = if haze {
+        haze_tokens::TEXT_SECONDARY
+    } else {
+        palette.outline_secondary
+    };
+    let hover_fill = if haze {
+        haze_tokens::GLASS_ROW_HOVER
+    } else {
+        tokens::TILE_HOVER
     };
     let status = window_status(entry);
     let label = format!("{}: {status}", entry.name);
@@ -264,7 +284,7 @@ fn app_tile(state: &NotchState, index: usize, entry: &AppEntry) -> El {
         .h_full()
         .min_w(0.0)
         .padding(tokens::MORE_TILE_PADDING)
-        .hover(tokens::TILE_HOVER)
+        .hover(hover_fill)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .role("button")
         .label(label)
@@ -309,15 +329,10 @@ fn app_tile(state: &NotchState, index: usize, entry: &AppEntry) -> El {
                         .child(
                             text(entry.name.clone())
                                 .font(name_font)
-                                .color(palette.outline)
+                                .color(name_ink)
                                 .truncate(),
                         )
-                        .child(
-                            text(status)
-                                .font(status_font)
-                                .color(palette.outline_secondary)
-                                .truncate(),
-                        ),
+                        .child(text(status).font(status_font).color(status_ink).truncate()),
                 ),
         )
 }
@@ -380,7 +395,12 @@ fn empty(state: &NotchState) -> El {
             String::from("Open a window, then reopen this tab."),
         ),
     };
-    let mut card = if palette.no_border {
+    let mut card = if state.theme == Theme::Haze {
+        el().radius(haze_tokens::CARD_RADIUS)
+            .fill(haze_tokens::GLASS_CARD)
+            .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+            .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
+    } else if palette.no_border {
         el().radius(palette.card_radius).fill(palette.raised)
     } else {
         components::dashed_card()

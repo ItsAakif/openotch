@@ -23,6 +23,7 @@ mod features;
 #[cfg(test)]
 mod features_tests;
 mod footer;
+mod haze;
 mod media;
 mod sliders;
 mod status;
@@ -67,6 +68,15 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel
     if let Some(card) = panel.quick.card.as_ref() {
         return compact::body(state, bar, panel, card);
     }
+    let body = body_core(state, bar, panel, panel_width);
+    if haze::is_haze(panel) {
+        return haze::frame(panel, body);
+    }
+    body
+}
+
+/// The shared quick-settings body without the Haze glass frame.
+fn body_core(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel_width: f32) -> El {
     let quick = &panel.quick;
     let mut body = col()
         .w_full()

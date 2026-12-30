@@ -36,8 +36,8 @@ fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
         assert_eq!(plate.radius, 16.0, "{name} plate radius is 16");
         assert_eq!(
             plate.fill,
-            tokens::HAZE_PAGE,
-            "{name} plate fill is the opaque page"
+            openotch_ui::haze_tokens::PANEL_BASE,
+            "{name} plate fill is the opaque purple base"
         );
         let bottom = plate.rect[1] + plate.rect[3];
         assert!(
@@ -401,8 +401,8 @@ fn haze_acrylic_requires_the_opt_in_and_native_support() {
     let mut rt = runtime(state);
     assert_eq!(
         element(&rt, "island-left").fill,
-        tokens::HAZE_PAGE,
-        "without native material support the opaque recipe stays"
+        openotch_ui::haze_tokens::PANEL_BASE,
+        "without native material support the opaque purple recipe stays"
     );
     assert!(rt.system_materials().is_empty());
 

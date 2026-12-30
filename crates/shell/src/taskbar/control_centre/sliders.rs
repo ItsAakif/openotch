@@ -11,6 +11,7 @@
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
+use openotch_ui::haze_tokens;
 use openotch_ui::icons;
 use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
 use openotch_ui::theme::{BarTokens, ControlCardTokens, PanelTokens, SliderStyle};
@@ -144,10 +145,21 @@ where
     G: Fn(&mut BarState, u8) + Clone + 'static,
 {
     let quick = &panel.quick;
+    let haze = super::haze::is_haze(panel);
+    let title_ink = if haze {
+        haze_tokens::TEXT_PRIMARY
+    } else {
+        bar.text
+    };
+    let meta_ink = if haze {
+        haze_tokens::TEXT_SECONDARY
+    } else {
+        bar.text_secondary
+    };
     let mut labels = col().grow(1.0).min_w(0.0).gap(0.0).child(
         text(String::from(title))
             .font(panel.label_text)
-            .color(bar.text)
+            .color(title_ink)
             .truncate(),
     );
     if quick.slider_output
@@ -156,7 +168,7 @@ where
         labels = labels.child(
             text(output)
                 .font(panel.meta_text)
-                .color(bar.text_secondary)
+                .color(meta_ink)
                 .truncate(),
         );
     }
@@ -218,22 +230,28 @@ where
                 on_set,
             )),
     };
-    col()
+    let mut root = col()
         .w_full()
         .h(quick.slider_row)
         .key(format!("{key}-slider"))
         .gap(quick.slider_gap)
-        .justify_center()
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(quick.slider_gap)
-                .child(icon(glyph, quick.slider_glyph).color(bar.text_secondary))
-                .child(labels)
-                .child(text(value).font(panel.meta_text).color(bar.text_secondary)),
-        )
-        .child(track_line)
+        .justify_center();
+    if haze {
+        root = root
+            .radius(haze_tokens::CARD_RADIUS)
+            .fill(haze_tokens::GLASS_CARD)
+            .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE);
+    }
+    root.child(
+        row()
+            .w_full()
+            .items_center()
+            .gap(quick.slider_gap)
+            .child(icon(glyph, quick.slider_glyph).color(meta_ink))
+            .child(labels)
+            .child(text(value).font(panel.meta_text).color(meta_ink)),
+    )
+    .child(track_line)
 }
 
 /// One step button with its visible minus or plus.
@@ -546,6 +564,7 @@ where
     G: Fn(&mut BarState, u8) + Clone + 'static,
 {
     let quick = &panel.quick;
+    let haze = super::haze::is_haze(panel);
     let width = track_width(panel_width, panel);
     let thumb = quick.slider_thumb;
     let track_height = quick.slider_track_h;
@@ -555,18 +574,25 @@ where
         0.0
     };
     let centre = thumb / 2.0 + fraction * (width - thumb).max(0.0);
+    let track_fill = if haze {
+        haze_tokens::TRACK
+    } else {
+        quick.slider_track
+    };
+    let fill_ink = quick.slider_fill;
+    let thumb_fill = quick.slider_thumb_fill;
     let mut visual = el()
         .w(width)
         .h(track_height)
         .radius(track_height / 2.0)
-        .fill(quick.slider_track);
+        .fill(track_fill);
     if enabled && fraction > 0.0 {
         visual = visual.child(
             el().absolute(0.0, 0.0)
                 .w(centre)
                 .h(track_height)
                 .radius(track_height / 2.0)
-                .fill(quick.slider_fill),
+                .fill(fill_ink),
         );
     }
     if enabled {
@@ -575,7 +601,7 @@ where
             .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
             .size(thumb, thumb)
             .radius(thumb / 2.0)
-            .fill(quick.slider_thumb_fill);
+            .fill(thumb_fill);
         if quick.slider_thumb_ring > 0.0 {
             handle = handle.border(quick.slider_thumb_ring, quick.slider_thumb_ring_ink);
         }

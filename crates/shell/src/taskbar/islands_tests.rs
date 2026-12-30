@@ -1582,8 +1582,8 @@ fn material_hover_layer_is_persistent_and_tweens_without_overshoot() {
             layer.rect
         );
         assert!(
-            (layer.radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
-            "the hover chip is r12, never the old capsule: {}",
+            (layer.radius - tokens::M3E_DOCK_CHIP_RADIUS).abs() <= 0.01,
+            "the hover chip is r14, never the old capsule: {}",
             layer.radius
         );
     }
@@ -1672,8 +1672,8 @@ fn material_indicator_is_only_on_the_foreground_app() {
         "the chip keeps the 32 pt indicator height: {chip:?}"
     );
     assert!(
-        (indicators[0].radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
-        "the chip is the shared r12 rounded rect, never a capsule: {}",
+        (indicators[0].radius - tokens::M3E_DOCK_CHIP_RADIUS).abs() <= 0.01,
+        "the chip is the r14 soft chip, never a capsule: {}",
         indicators[0].radius
     );
     assert!(
@@ -1748,8 +1748,8 @@ fn material_right_plate_has_no_divider_and_even_targets() {
 #[test]
 fn material_clock_is_not_mono() {
     let island = IslandTokens::material();
-    assert_eq!(island.clock_text, tokens::M3E_LABEL_LARGE);
-    assert_eq!(island.date_text, tokens::M3E_LABEL_MEDIUM);
+    assert_eq!(island.clock_text, tokens::M3E_DOCK_CLOCK_TEXT);
+    assert_eq!(island.date_text, tokens::M3E_DOCK_DATE_TEXT);
     assert_ne!(
         island.clock_text.family,
         tokens::BAR_CLOCK_TEXT.family,
@@ -1801,7 +1801,16 @@ fn island_clocks_align_and_fit_their_content_columns() {
             "{theme:?}: content-fit clock column"
         );
         let time = text_element(&rt, "9:41 AM");
-        let date = text_element(&rt, "Sun, Dec 6");
+        // The Material dock sets its date in small tracked caps; iOS and Haze
+        // keep the compact sentence-case date.
+        let date = text_element(
+            &rt,
+            if theme == Theme::Material {
+                "SUN, DEC 6"
+            } else {
+                "Sun, Dec 6"
+            },
+        );
         match bar.clock_align {
             ClockAlign::Start => {
                 assert!(
@@ -1866,7 +1875,14 @@ fn island_clocks_fit_the_widest_time_and_date_strings() {
                 "{theme:?}@{scale}: clock column"
             );
             let time = text_element(&rt, "10:38 PM");
-            let date = text_element(&rt, "Wed, Sep 30");
+            let date = text_element(
+                &rt,
+                if theme == Theme::Material {
+                    "WED, SEP 30"
+                } else {
+                    "Wed, Sep 30"
+                },
+            );
             assert!(!time.text_cut, "{theme:?}@{scale}: time was cut");
             assert!(!date.text_cut, "{theme:?}@{scale}: date was cut");
             for (name, text) in [("time", time), ("date", date)] {
@@ -2664,7 +2680,7 @@ fn material_fallback_glyph_uses_the_indicator_ink() {
         super::islands::SlotIcon::Fallback(bar.text_secondary),
         "a background fallback keeps the secondary ink"
     );
-    assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
+    assert_eq!(island.indicator_ink, tokens::M3E_DOCK_ON_SURFACE);
 }
 
 #[test]
@@ -2965,8 +2981,8 @@ fn island_dock_size_scales_heights_widths_hit_targets_and_reservation() {
                     chip.rect
                 );
                 assert!(
-                    (chip.radius - tokens::M3E_SHAPE_MD).abs() <= 0.01,
-                    "{size:?}: the chip keeps its r12 corners"
+                    (chip.radius - tokens::M3E_DOCK_CHIP_RADIUS).abs() <= 0.01,
+                    "{size:?}: the chip keeps its r14 corners"
                 );
             }
             let reservation = super::view::islands_resting_height_for(theme, size);
@@ -3265,8 +3281,13 @@ fn islands_tray_reads_connected_snapshots_when_the_radio_snapshot_is_empty() {
         let wifi = element(&rt, "island-wifi");
         assert_eq!(wifi.label.as_deref(), Some("Wi-Fi on"), "{theme:?}");
         let rect = wifi.rect;
+        let active_ink = if theme == Theme::Material {
+            tokens::M3E_DOCK_ON_SURFACE
+        } else {
+            bar.text
+        };
         let lit = rt.elements().into_iter().any(|candidate| {
-            candidate.text_color == Some(bar.text)
+            candidate.text_color == Some(active_ink)
                 && candidate.rect[0] >= rect[0] - 0.5
                 && candidate.rect[1] >= rect[1] - 0.5
                 && candidate.rect[0] + candidate.rect[2] <= rect[0] + rect[2] + 0.5

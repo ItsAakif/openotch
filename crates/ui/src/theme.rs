@@ -476,7 +476,7 @@ impl BarTokens {
                 body: tokens::NOTHING_BODY,
                 rim: tokens::NOTHING_HAIRLINE,
                 segment: tokens::NOTHING_RAISED,
-                chip: tokens::NOTHING_RAISED,
+                chip: tokens::NOTHING_GLASS,
                 hover: tokens::NOTHING_HOVER,
                 press: tokens::NOTHING_PRESS,
                 text: tokens::NOTHING_TEXT,
@@ -676,35 +676,27 @@ impl IslandTokens {
         }
     }
 
-    /// The Material tonal island anatomy at the default accent.
+    /// The Material glass island anatomy at the default accent.
     ///
-    /// Every value is the measured Material 3 Expressive island geometry. The
-    /// plate is a flat tonal container, so it carries no rim, shadow or glass.
+    /// Every value is the Material 3 Expressive island geometry on the glass
+    /// dock: the near-black glass plate with its hairline rim and soft shadow,
+    /// a soft tonal chip behind the foreground app, neutral state layers and a
+    /// 15 pt semibold clock over an 11 pt date.
     #[must_use]
     pub fn material() -> Self {
         Self::material_with_accent(tokens::MATERIAL_SECONDARY)
     }
 
-    /// The Material tonal island anatomy carrying the live accent.
+    /// The Material glass island anatomy carrying the live accent.
     ///
-    /// The filled nav indicator and its ink keep the measured container tone
-    /// (dark fill, light ink) while taking a custom accent's hue, so the
-    /// default teal returns the authored tokens exactly.
+    /// The glass plate, state layers and app chip are neutral chrome; only the
+    /// accent field and the foreground underline move with a custom accent, so
+    /// the teal default renders the authored tokens exactly.
     #[must_use]
     pub fn material_with_accent(accent: Color) -> Self {
-        let container = tokens::accent_tone(
-            accent,
-            tokens::MATERIAL_SECONDARY,
-            tokens::MATERIAL_PRIMARY_CONTAINER,
-        );
-        let on_container = tokens::accent_tone(
-            accent,
-            tokens::MATERIAL_SECONDARY,
-            tokens::MATERIAL_ON_PRIMARY_CONTAINER,
-        );
         Self {
-            plate: tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-            plate_radius: tokens::M3E_SHAPE_LG,
+            plate: tokens::M3E_DOCK_GLASS,
+            plate_radius: tokens::M3E_DOCK_RADIUS,
             plate_height: tokens::M3E_ISLAND_HEIGHT,
             middle_height: tokens::M3E_ISLAND_HEIGHT,
             pad: tokens::M3E_ISLAND_PAD,
@@ -715,38 +707,22 @@ impl IslandTokens {
             slot: tokens::M3E_NAV_ITEM,
             start_width: tokens::M3E_ICON_BUTTON,
             slot_height: tokens::M3E_ISLAND_HEIGHT,
-            slot_radius: tokens::M3E_SHAPE_MD,
+            slot_radius: tokens::M3E_DOCK_CHIP_RADIUS,
             accent,
             indicator_width: tokens::M3E_NAV_INDICATOR_W,
             indicator_height: tokens::M3E_NAV_INDICATOR_H,
-            indicator: container,
-            indicator_ink: on_container,
-            state_hover: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-                tokens::MATERIAL_TEXT,
-                tokens::MATERIAL_STATE_HOVER,
-            ),
-            state_focus: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-                tokens::MATERIAL_TEXT,
-                tokens::MATERIAL_STATE_FOCUS,
-            ),
-            state_press: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-                tokens::MATERIAL_TEXT,
-                tokens::MATERIAL_STATE_PRESSED,
-            ),
-            state_drag: tokens::state_layer(
-                tokens::MATERIAL_SURFACE_CONTAINER_LOW,
-                tokens::MATERIAL_TEXT,
-                tokens::MATERIAL_STATE_DRAGGED,
-            ),
+            indicator: tokens::M3E_DOCK_CHIP,
+            indicator_ink: tokens::M3E_DOCK_ON_SURFACE,
+            state_hover: tokens::M3E_DOCK_STATE_HOVER,
+            state_focus: tokens::M3E_DOCK_STATE_FOCUS,
+            state_press: tokens::M3E_DOCK_STATE_PRESS,
+            state_drag: tokens::M3E_DOCK_STATE_DRAG,
             icon: tokens::M3E_ICON,
             dot: tokens::M3E_STATE_DOT,
             dot_inset: tokens::M3E_STATE_DOT_INSET,
             clock_width: tokens::M3E_CLOCK_WIDTH,
-            clock_text: tokens::M3E_LABEL_LARGE,
-            date_text: tokens::M3E_LABEL_MEDIUM,
+            clock_text: tokens::M3E_DOCK_CLOCK_TEXT,
+            date_text: tokens::M3E_DOCK_DATE_TEXT,
             tray_target: tokens::M3E_TRAY_TARGET,
             tray_gap: tokens::M3E_NAV_GAP,
             left_width: tokens::M3E_ISLAND_LEFT_WIDTH,
@@ -3100,8 +3076,8 @@ impl PanelTokens {
             shadow: false,
             style: PanelStyle::Hairline,
             rim_style: RimStyle::Solid,
-            body_top: tokens::NOTHING_BODY,
-            body_bottom: tokens::NOTHING_BODY,
+            body_top: tokens::NOTHING_BODY_TOP,
+            body_bottom: tokens::NOTHING_BODY_BOTTOM,
             rim_top: tokens::NOTHING_HAIRLINE,
             rim_bottom: tokens::NOTHING_HAIRLINE,
             drop_shadow: tokens::BAR_DROP_SHADOW,
@@ -3151,7 +3127,7 @@ impl PanelTokens {
             search_row: tokens::NOTHING_ROW_HEIGHT,
             field: tokens::NOTHING_FIELD_H,
             field_radius: tokens::NOTHING_FIELD_H / 2.0,
-            field_fill: tokens::NOTHING_RAISED,
+            field_fill: tokens::NOTHING_GLASS_RAISED,
             field_icon: tokens::NOTHING_FIELD_ICON,
             field_gap: tokens::NOTHING_PANEL_GAP,
             menu_radius: tokens::NOTHING_PANEL_RADIUS,
@@ -3889,13 +3865,13 @@ impl ThemeTokens {
         }
     }
 
-    /// The Nothing monochrome value: a flat near-black body, transparent
-    /// controls, 1 px hairlines, 16 pt squircles and the single red live accent.
+    /// The Nothing monochrome value: a deep black glass body, neutral glass
+    /// tiles, 1 px hairlines, 16 pt squircles and the single red live accent.
     const fn nothing_default() -> Self {
         Self {
             surface: tokens::NOTHING_BODY,
-            body_top: tokens::NOTHING_BODY,
-            body_bottom: tokens::NOTHING_BODY,
+            body_top: tokens::NOTHING_BODY_TOP,
+            body_bottom: tokens::NOTHING_BODY_BOTTOM,
             body_fill: tokens::NOTHING_BODY,
             raised: tokens::NOTHING_RAISED,
             hover: tokens::NOTHING_HOVER,
@@ -4049,8 +4025,8 @@ mod tests {
         let material = ThemeTokens::for_theme(Theme::Material);
         assert_eq!(nothing.icon_set, IconSet::Nothing);
         assert_eq!(nothing.surface, crate::tokens::NOTHING_BODY);
-        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY);
-        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY_TOP);
+        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY_BOTTOM);
         assert_eq!(nothing.accent, crate::tokens::NOTHING_ACCENT);
         assert_eq!(nothing.selected, crate::tokens::TRANSPARENT);
         assert_eq!(nothing.gap, crate::tokens::NOTHING_GAP);
@@ -4280,8 +4256,12 @@ mod tests {
         assert_eq!(ios.body_bottom, crate::tokens::BODY_BOTTOM_BLACK);
 
         let nothing = ThemeTokens::for_theme(Theme::Nthing);
-        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY);
-        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY);
+        assert_eq!(nothing.body_top, crate::tokens::NOTHING_BODY_TOP);
+        assert_eq!(nothing.body_bottom, crate::tokens::NOTHING_BODY_BOTTOM);
+        assert_ne!(
+            nothing.body_top, nothing.body_bottom,
+            "Nothing keeps its subtle glass gloss"
+        );
     }
 
     #[test]
@@ -4443,10 +4423,14 @@ mod tests {
         assert_eq!(nothing.gap, tokens::NOTHING_BAR_GAP);
         assert_eq!(nothing.padding, tokens::NOTHING_BAR_GUTTER);
         assert_eq!(nothing.body, tokens::NOTHING_BODY);
-        assert_eq!(nothing.body.a, 1.0, "the capsule is opaque");
+        assert_eq!(nothing.body.a, 0.96, "the capsule is deep black glass");
         assert_eq!(nothing.rim, tokens::NOTHING_HAIRLINE);
-        assert_eq!(nothing.chip, tokens::NOTHING_RAISED);
-        assert_eq!(nothing.chip.hex(), "#101011ff");
+        assert_eq!(nothing.chip, tokens::NOTHING_GLASS);
+        assert_eq!(
+            (nothing.chip.r, nothing.chip.g, nothing.chip.b),
+            (1.0, 1.0, 1.0)
+        );
+        assert_eq!(nothing.chip.a, 0.05);
         assert_eq!(nothing.hover, tokens::NOTHING_HOVER);
         assert_eq!(nothing.press, tokens::NOTHING_PRESS);
         assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
@@ -4616,8 +4600,9 @@ mod tests {
             assert_eq!(bar.unread_dot, tokens::ACCENT_RED);
             let island = mat.islands();
             assert_eq!(island.accent, expected);
-            assert_eq!(island.indicator, container);
-            assert_eq!(island.indicator_ink, on_container);
+            assert_eq!(island.indicator, tokens::M3E_DOCK_CHIP);
+            assert_eq!(island.indicator_ink, tokens::M3E_DOCK_ON_SURFACE);
+            assert_eq!(island.plate, tokens::M3E_DOCK_GLASS);
             let panel = mat.panel();
             assert_eq!(panel.focus_ring_color, Some(expected));
             assert_eq!(panel.clear_ink, expected);
@@ -5572,11 +5557,13 @@ mod tests {
     fn material_island_tokens_match_the_spec() {
         use crate::tokens;
         let island = IslandTokens::material();
-        assert_eq!(island.plate, tokens::MATERIAL_SURFACE_CONTAINER_LOW);
-        assert_eq!(island.plate, tokens::MATERIAL_CONTAINER_LOW);
+        assert_eq!(island.plate, tokens::M3E_DOCK_GLASS);
+        assert_eq!(island.plate, tokens::M3E_CONTROL_GLASS);
+        assert_eq!(island.plate.a, 0.88, "the dock plate is the 88% glass");
         assert_eq!(island.plate_height, 52.0);
         assert_eq!(island.middle_height, 52.0);
-        assert_eq!(island.plate_radius, 16.0);
+        assert_eq!(island.plate_radius, 20.0);
+        assert_eq!(island.plate_radius, tokens::M3E_DOCK_RADIUS);
         assert_eq!(island.pad, 4.0);
         assert_eq!(island.margin, 8.0);
         assert_eq!(island.space, 12.0);
@@ -5595,21 +5582,41 @@ mod tests {
         assert_eq!(island.indicator_height, 32.0);
         assert_eq!(
             island.slot_radius,
-            tokens::M3E_SHAPE_MD,
-            "the active indicator's corner radius is the shared medium shape"
+            tokens::M3E_DOCK_CHIP_RADIUS,
+            "the soft chip uses the 14 pt dock chip radius"
         );
-        assert_eq!(island.indicator, tokens::MATERIAL_PRIMARY_CONTAINER);
-        assert_eq!(island.indicator_ink, tokens::MATERIAL_ON_PRIMARY_CONTAINER);
-        assert_eq!(island.state_hover.hex(), "#1f3032ff");
-        assert_eq!(island.state_focus.hex(), "#233435ff");
-        assert_eq!(island.state_press.hex(), "#233435ff");
-        assert_eq!(island.state_drag.hex(), "#303f40ff");
+        assert_eq!(island.indicator, tokens::M3E_DOCK_CHIP);
+        assert_eq!(island.indicator_ink, tokens::M3E_DOCK_ON_SURFACE);
+        assert!(
+            (island.indicator.r - 1.0).abs() < 1e-6
+                && (island.indicator.g - 1.0).abs() < 1e-6
+                && (island.indicator.b - 1.0).abs() < 1e-6,
+            "the app chip is neutral white, never a teal container"
+        );
+        assert_eq!(island.state_hover, tokens::M3E_DOCK_STATE_HOVER);
+        assert_eq!(island.state_focus, tokens::M3E_DOCK_STATE_FOCUS);
+        assert_eq!(island.state_press, tokens::M3E_DOCK_STATE_PRESS);
+        assert_eq!(island.state_drag, tokens::M3E_DOCK_STATE_DRAG);
+        for (layer, alpha) in [
+            (island.state_hover, 0.08),
+            (island.state_focus, 0.14),
+            (island.state_press, 0.18),
+            (island.state_drag, 0.22),
+        ] {
+            assert!(
+                (layer.a - alpha).abs() < 1e-6,
+                "neutral layer alpha {alpha}"
+            );
+            assert_eq!((layer.r, layer.g, layer.b), (1.0, 1.0, 1.0));
+        }
         assert_eq!(island.icon, 24.0);
         assert_eq!(island.dot, 4.0);
         assert_eq!(island.dot_inset, 6.0);
         assert_eq!(island.clock_width, 84.0);
-        assert_eq!(island.clock_text, tokens::M3E_LABEL_LARGE);
-        assert_eq!(island.date_text, tokens::M3E_LABEL_MEDIUM);
+        assert_eq!(island.clock_text, tokens::M3E_DOCK_CLOCK_TEXT);
+        assert_eq!(island.date_text, tokens::M3E_DOCK_DATE_TEXT);
+        assert_eq!(island.clock_text.size, 15.0);
+        assert_eq!(island.date_text.size, 11.0);
         assert_eq!(island.tray_target, 40.0);
         assert_eq!(island.tray_gap, 4.0);
         assert_eq!(island.left_width, 300.0);
@@ -6526,8 +6533,8 @@ mod tests {
         assert!(!panel.shadow);
         assert_eq!(panel.style, PanelStyle::Hairline);
         assert_eq!(panel.rim_style, RimStyle::Solid);
-        assert_eq!(panel.body_top, tokens::NOTHING_BODY);
-        assert_eq!(panel.body_bottom, tokens::NOTHING_BODY);
+        assert_eq!(panel.body_top, tokens::NOTHING_BODY_TOP);
+        assert_eq!(panel.body_bottom, tokens::NOTHING_BODY_BOTTOM);
         assert_eq!(panel.rim_top, tokens::NOTHING_HAIRLINE);
         assert_eq!(panel.rim_bottom, tokens::NOTHING_HAIRLINE);
         assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
@@ -6539,7 +6546,7 @@ mod tests {
         assert_eq!(panel.state_focus, tokens::NOTHING_HOVER);
         assert_eq!(panel.state_press, tokens::NOTHING_PRESS);
         assert_eq!(panel.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(panel.radius, 22.0);
+        assert_eq!(panel.radius, 20.0);
         assert_eq!(panel.padding, tokens::NOTHING_PANEL_PADDING);
         assert_eq!(panel.gap, tokens::NOTHING_PANEL_GAP);
         assert_eq!(panel.header, tokens::NOTHING_HEADER_HEIGHT);
@@ -6549,7 +6556,7 @@ mod tests {
         assert_eq!(panel.row, tokens::NOTHING_ROW_HEIGHT);
         assert_eq!(panel.row, 40.0);
         assert_eq!(panel.row_radius, tokens::NOTHING_ROW_RADIUS);
-        assert_eq!(panel.row_radius, 12.0);
+        assert_eq!(panel.row_radius, 16.0);
         assert_eq!(panel.row_icon, tokens::NOTHING_ROW_ICON);
         assert_eq!(panel.row_padding, tokens::NOTHING_ROW_PADDING);
         assert_eq!(panel.row_padding, 8.0);
@@ -6562,7 +6569,7 @@ mod tests {
         assert_eq!(panel.field, tokens::NOTHING_FIELD_H);
         assert_eq!(panel.field, 40.0);
         assert_eq!(panel.field_radius, 20.0);
-        assert_eq!(panel.field_fill, tokens::NOTHING_RAISED);
+        assert_eq!(panel.field_fill, tokens::NOTHING_GLASS_RAISED);
         assert_eq!(panel.field_radius, panel.field / 2.0);
         assert_eq!(panel.field_icon, tokens::NOTHING_FIELD_ICON);
         assert_eq!(panel.field_gap, tokens::NOTHING_PANEL_GAP);
@@ -6894,7 +6901,7 @@ mod tests {
         assert_eq!(jump.width, tokens::NOTHING_JUMP_WIDTH);
         assert_eq!(jump.width, 220.0);
         assert_eq!(jump.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(jump.radius, 22.0);
+        assert_eq!(jump.radius, 20.0);
         assert_eq!(jump.padding, tokens::NOTHING_MENU_PADDING);
         assert_eq!(jump.padding, 6.0);
         assert_eq!(jump.header, tokens::NOTHING_JUMP_HEADER);
@@ -6940,7 +6947,7 @@ mod tests {
         assert_eq!(preview.gap, tokens::PREVIEW_GRID_GAP);
         assert_eq!(preview.padding, tokens::PREVIEW_PADDING);
         assert_eq!(preview.radius, tokens::NOTHING_PANEL_RADIUS);
-        assert_eq!(preview.radius, 22.0);
+        assert_eq!(preview.radius, 20.0);
         assert_eq!(preview.surface, Some(tokens::NOTHING_BODY));
         assert_eq!(preview.rim, tokens::NOTHING_HAIRLINE);
         assert_eq!(preview.focus, tokens::NOTHING_ACCENT);

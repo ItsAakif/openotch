@@ -9,6 +9,7 @@ pub mod art;
 pub mod components;
 pub mod fonts;
 pub mod grain;
+pub mod haze_tokens;
 pub mod icons;
 pub mod icons_haze;
 pub mod icons_ios;
