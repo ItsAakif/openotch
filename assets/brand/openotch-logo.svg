@@ -2,11 +2,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Openotch">
   <title>Openotch</title>
 
-  <!-- Flat black squircle tile: bounds 64..960, radius 216 -->
-  <path id="tile" d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="#000000"/>
+  <!-- Thin flat white rim around the whole cutout: squircle bounds 64..960, radius 216 -->
+  <path id="tile-rim" d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="#FFFFFF"/>
 
-  <!-- Flat white hanging notch capsule attached to the tile's top edge -->
+  <!-- Flat black squircle tile inset 16 px behind the rim: bounds 80..944, radius 200 -->
+  <path id="tile" d="M 280 80 H 744 C 864 80 944 160 944 280 V 744 C 944 864 864 944 744 944 H 280 C 200 944 80 864 80 744 V 280 C 80 160 160 80 280 80 Z" fill="#000000"/>
+
+  <!-- Flat white hanging notch capsule attached to the tile's top edge, merging with the rim -->
   <path id="notch" d="M 288 64 H 736 V 182 C 736 252.8 688.8 300 618 300 H 406 C 335.2 300 288 252.8 288 182 Z" fill="#FFFFFF"/>
+
+  <!-- Flat black camera punch-hole dot centered in the white notch capsule -->
+  <circle id="camera-dot" cx="512" cy="182" r="34" fill="#000000"/>
 
   <!-- OpenCode-style O: thick rounded-square ring (outer 376, stroke 82, radius 88) -->
   <path id="o-ring" fill="#FFFFFF" fill-rule="evenodd" d="M 412 384 H 612 C 664.8 384 700 419.2 700 472 V 672 C 700 724.8 664.8 760 612 760 H 412 C 359.2 760 324 724.8 324 672 V 472 C 324 419.2 359.2 384 412 384 Z M 412 466 H 612 C 615.6 466 618 468.4 618 472 V 672 C 618 675.6 615.6 678 612 678 H 412 C 408.4 678 406 675.6 406 672 V 472 C 406 468.4 408.4 466 412 466 Z"/>
