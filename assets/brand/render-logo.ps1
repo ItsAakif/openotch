@@ -1,4 +1,6 @@
 # Renders the Openotch brand mark from hand-authored vector geometry.
+# Flat two-color mark: pure black (#000000) squircle tile with a pure white
+# (#FFFFFF) hanging notch, an OpenCode-style O ring and a pill bar below it.
 # Uses System.Drawing: draws in 1024-unit space at 4x supersampling, then
 # downscales to each output size. Also writes the multi-frame application ICO
 # and a light/dark contact sheet.
@@ -14,6 +16,7 @@ $AppRoot = (Resolve-Path (Join-Path $ScriptDir '..\..')).Path
 $IcoPath = Join-Path $AppRoot 'apps\openotch\openotch.ico'
 
 # --- Geometry (1024-unit design space, identical to openotch-logo.svg) ---
+# Only two colors are used: black (0,0,0) and white (255,255,255).
 
 function New-SquirclePath {
     param([single]$X, [single]$Y, [single]$Size, [single]$R, [single]$K)
@@ -79,98 +82,90 @@ function New-NotchPath {
     return $p
 }
 
-function New-ColorBlend {
-    param([single[]]$Positions, [System.Drawing.Color[]]$Colors)
-    $blend = [System.Drawing.Drawing2D.ColorBlend]::new()
-    $blend.Positions = $Positions
-    $blend.Colors = $Colors
-    return $blend
+function New-RoundedRectPath {
+    param([single]$X, [single]$Y, [single]$W, [single]$H, [single]$R, [single]$K)
+    $rk = $R * $K
+    $x1 = $X + $W
+    $y1 = $Y + $H
+    $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $p.FillMode = [System.Drawing.Drawing2D.FillMode]::Alternate
+    $p.StartFigure()
+    $p.AddLine([single]($X + $R), $Y, [single]($x1 - $R), $Y)
+    # top-right corner
+    $p.AddBezier(
+        [single]($x1 - $R), $Y,
+        [single]($x1 - $R + $rk), $Y,
+        $x1, [single]($Y + $R - $rk),
+        $x1, [single]($Y + $R))
+    $p.AddLine($x1, [single]($Y + $R), $x1, [single]($y1 - $R))
+    # bottom-right corner
+    $p.AddBezier(
+        $x1, [single]($y1 - $R),
+        $x1, [single]($y1 - $R + $rk),
+        [single]($x1 - $R + $rk), $y1,
+        [single]($x1 - $R), $y1)
+    $p.AddLine([single]($x1 - $R), $y1, [single]($X + $R), $y1)
+    # bottom-left corner
+    $p.AddBezier(
+        [single]($X + $R), $y1,
+        [single]($X + $R - $rk), $y1,
+        $X, [single]($y1 - $R + $rk),
+        $X, [single]($y1 - $R))
+    $p.AddLine($X, [single]($y1 - $R), $X, [single]($Y + $R))
+    # top-left corner
+    $p.AddBezier(
+        $X, [single]($Y + $R),
+        $X, [single]($Y + $R - $rk),
+        [single]($X + $R - $rk), $Y,
+        [single]($X + $R), $Y)
+    $p.CloseFigure()
+    return $p
+}
+
+function New-RingPath {
+    # Thick rounded-square ring: outer rounded rect plus a concentric inner
+    # rounded rect wound as a second subpath; Alternate fill cuts the hole.
+    param([single]$X, [single]$Y, [single]$Size, [single]$R, [single]$Stroke, [single]$K)
+    $p = New-RoundedRectPath $X $Y $Size $Size $R $K
+    $inner = New-RoundedRectPath ($X + $Stroke) ($Y + $Stroke) ($Size - 2 * $Stroke) ($Size - 2 * $Stroke) ($R - $Stroke) $K
+    $p.AddPath($inner, $false)
+    $p.FillMode = [System.Drawing.Drawing2D.FillMode]::Alternate
+    $inner.Dispose()
+    return $p
 }
 
 function Draw-Mark {
     param([System.Drawing.Graphics]$Graphics)
 
-    $teal = [System.Drawing.Color]::FromArgb(45, 212, 232)
-    $violet = [System.Drawing.Color]::FromArgb(139, 92, 246)
+    $black = [System.Drawing.Color]::FromArgb(255, 0, 0, 0)
+    $white = [System.Drawing.Color]::FromArgb(255, 255, 255, 255)
+    $blackBrush = [System.Drawing.SolidBrush]::new($black)
+    $whiteBrush = [System.Drawing.SolidBrush]::new($white)
 
-    $tileRect = [System.Drawing.RectangleF]::new(64, 64, 896, 896)
+    # Tile: flat black squircle, bounds 64..960, radius 216.
     $tile = New-SquirclePath 64 64 896 216 0.60
+
+    # Notch: flat white hanging capsule attached to the tile's top edge.
     $notch = New-NotchPath 288 736 64 300 118 0.60
 
-    # Tile: deep charcoal/navy glass gradient (#141A24 -> #0A0C11).
-    $fill = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-        $tileRect,
-        [System.Drawing.Color]::FromArgb(255, 20, 26, 36),
-        [System.Drawing.Color]::FromArgb(255, 10, 12, 17),
-        [single]45)
-    $Graphics.FillPath($fill, $tile)
-    $fill.Dispose()
+    # O mark: outer 376, stroke 82, corner radius 88; centered horizontally,
+    # y 384..760. Ring and pill bar are both flat white.
+    $ring = New-RingPath 324 384 376 88 82 0.60
 
-    # Inner glow and rim stay inside the tile edge.
-    $Graphics.SetClip($tile)
+    # Pill bar under the O: 220 x 60, radius 30, y 816..876.
+    $bar = New-RoundedRectPath 402 816 220 60 30 0.60
 
-    $glowBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($tileRect, $teal, $violet, [single]45)
-    $glowBrush.InterpolationColors = New-ColorBlend @(0.0, 0.42, 0.58, 1.0) @(
-        [System.Drawing.Color]::FromArgb(56, 45, 212, 232),
-        [System.Drawing.Color]::FromArgb(0, 45, 212, 232),
-        [System.Drawing.Color]::FromArgb(0, 139, 92, 246),
-        [System.Drawing.Color]::FromArgb(66, 139, 92, 246))
-    $Graphics.FillRectangle($glowBrush, $tileRect)
-    $glowBrush.Dispose()
+    $Graphics.FillPath($blackBrush, $tile)
+    $Graphics.FillPath($whiteBrush, $notch)
+    $Graphics.FillPath($whiteBrush, $ring)
+    $Graphics.FillPath($whiteBrush, $bar)
 
-    $rimBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($tileRect, $teal, $violet, [single]45)
-    $rimBrush.InterpolationColors = New-ColorBlend @(0.0, 1.0) @(
-        [System.Drawing.Color]::FromArgb(217, 45, 212, 232),
-        [System.Drawing.Color]::FromArgb(217, 139, 92, 246))
-    $rimPen = [System.Drawing.Pen]::new($rimBrush, [single]24)
-    $rimPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $Graphics.DrawPath($rimPen, $tile)
-    $rimPen.Dispose()
-    $rimBrush.Dispose()
-
-    $Graphics.ResetClip()
-
-    # Hanging notch capsule: near-white with a subtle vertical gradient.
-    $notchRect = [System.Drawing.RectangleF]::new(288, 64, 448, 236)
-    $notchBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-        $notchRect,
-        [System.Drawing.Color]::FromArgb(255, 255, 255, 255),
-        [System.Drawing.Color]::FromArgb(255, 231, 237, 245),
-        [single]90)
-    $notchBrush.InterpolationColors = New-ColorBlend @(0.0, 0.5, 1.0) @(
-        [System.Drawing.Color]::FromArgb(255, 255, 255, 255),
-        [System.Drawing.Color]::FromArgb(255, 245, 247, 250),
-        [System.Drawing.Color]::FromArgb(255, 231, 237, 245))
-    $Graphics.FillPath($notchBrush, $notch)
-    $notchBrush.Dispose()
-
-    # Status dot halo: radial teal glow fading to transparent.
-    $haloPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $haloPath.AddEllipse([single]408, [single]92, [single]208, [single]208)
-    $halo = [System.Drawing.Drawing2D.PathGradientBrush]::new($haloPath)
-    $halo.CenterPoint = [System.Drawing.PointF]::new(512, 196)
-    $halo.CenterColor = [System.Drawing.Color]::FromArgb(255, 45, 212, 232)
-    $halo.SurroundColors = [System.Drawing.Color[]]@([System.Drawing.Color]::FromArgb(0, 45, 212, 232))
-    $haloBlend = [System.Drawing.Drawing2D.Blend]::new()
-    $haloBlend.Positions = [single[]]@(0.0, 0.45, 1.0)
-    $haloBlend.Factors = [single[]]@(0.50, 0.20, 0.0)
-    $halo.Blend = $haloBlend
-    $Graphics.FillPath($halo, $haloPath)
-    $halo.Dispose()
-    $haloPath.Dispose()
-
-    # Status dot: teal-cyan gradient (#2DD4E8 -> #06B6D4).
-    $dotRect = [System.Drawing.RectangleF]::new(462, 146, 100, 100)
-    $dotBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-        $dotRect,
-        [System.Drawing.Color]::FromArgb(255, 45, 212, 232),
-        [System.Drawing.Color]::FromArgb(255, 6, 182, 212),
-        [single]45)
-    $Graphics.FillEllipse($dotBrush, $dotRect)
-    $dotBrush.Dispose()
-
-    $tile.Dispose()
+    $bar.Dispose()
+    $ring.Dispose()
     $notch.Dispose()
+    $tile.Dispose()
+    $whiteBrush.Dispose()
+    $blackBrush.Dispose()
 }
 
 function New-IconBitmap {
@@ -398,11 +393,11 @@ function New-PreviewSheet {
     $center.Alignment = [System.Drawing.StringAlignment]::Center
 
     $g.DrawString('Openotch brand mark', $titleFont, [System.Drawing.Brushes]::Black, [single]40, [single]20)
-    $g.DrawString('Actual pixel sizes on light and dark surfaces: 16, 24, 32, 48, 64, 128, 256', $subFont, [System.Drawing.Brushes]::DimGray, [single]40, [single]54)
+    $g.DrawString('Actual pixel sizes on light (#F5F5F7) and dark (#14161C) surfaces: 16, 24, 32, 48, 64, 128, 256', $subFont, [System.Drawing.Brushes]::DimGray, [single]40, [single]54)
 
     $panels = @(
-        @{ Y = 88; Back = [System.Drawing.Color]::FromArgb(255, 241, 243, 245); Border = [System.Drawing.Color]::FromArgb(255, 216, 220, 226); Text = [System.Drawing.Color]::FromArgb(255, 55, 65, 81); Num = [System.Drawing.Color]::FromArgb(255, 75, 85, 99); Name = 'Light' },
-        @{ Y = 480; Back = [System.Drawing.Color]::FromArgb(255, 11, 11, 12); Border = [System.Drawing.Color]::FromArgb(255, 34, 34, 35); Text = [System.Drawing.Color]::FromArgb(255, 239, 237, 232); Num = [System.Drawing.Color]::FromArgb(255, 185, 182, 174); Name = 'Dark' }
+        @{ Y = 88; Back = [System.Drawing.Color]::FromArgb(255, 245, 245, 247); Border = [System.Drawing.Color]::FromArgb(255, 216, 220, 226); Text = [System.Drawing.Color]::FromArgb(255, 55, 65, 81); Num = [System.Drawing.Color]::FromArgb(255, 75, 85, 99); Name = 'Light #F5F5F7' },
+        @{ Y = 480; Back = [System.Drawing.Color]::FromArgb(255, 20, 22, 28); Border = [System.Drawing.Color]::FromArgb(255, 44, 47, 58); Text = [System.Drawing.Color]::FromArgb(255, 239, 237, 232); Num = [System.Drawing.Color]::FromArgb(255, 185, 182, 174); Name = 'Dark #14161C' }
     )
     $panelX = 32
     $panelW = 1376

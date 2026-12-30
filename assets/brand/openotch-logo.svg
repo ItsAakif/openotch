@@ -1,53 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Openotch">
   <title>Openotch</title>
-  <defs>
-    <linearGradient id="tile-fill" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#141A24"/>
-      <stop offset="1" stop-color="#0A0C11"/>
-    </linearGradient>
-    <linearGradient id="tile-glow" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.22"/>
-      <stop offset="0.42" stop-color="#2DD4E8" stop-opacity="0"/>
-      <stop offset="0.58" stop-color="#8B5CF6" stop-opacity="0"/>
-      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0.26"/>
-    </linearGradient>
-    <linearGradient id="tile-rim" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0.85"/>
-    </linearGradient>
-    <linearGradient id="notch-fill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.5" stop-color="#F5F7FA"/>
-      <stop offset="1" stop-color="#E7EDF5"/>
-    </linearGradient>
-    <radialGradient id="dot-halo-grad" gradientUnits="userSpaceOnUse" cx="512" cy="196" r="104">
-      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.50"/>
-      <stop offset="0.45" stop-color="#2DD4E8" stop-opacity="0.20"/>
-      <stop offset="1" stop-color="#2DD4E8" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="dot-fill-grad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2DD4E8"/>
-      <stop offset="1" stop-color="#06B6D4"/>
-    </linearGradient>
-    <clipPath id="tile-clip">
-      <path d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z"/>
-    </clipPath>
-  </defs>
 
-  <!-- Squircle tile: deep charcoal/navy glass gradient -->
-  <path id="tile" d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="url(#tile-fill)"/>
+  <!-- Flat black squircle tile: bounds 64..960, radius 216 -->
+  <path id="tile" d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="#000000"/>
 
-  <!-- Inner teal to violet glow and inset rim -->
-  <g clip-path="url(#tile-clip)">
-    <rect x="64" y="64" width="896" height="896" fill="url(#tile-glow)"/>
-    <path d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="none" stroke="url(#tile-rim)" stroke-width="24"/>
-  </g>
+  <!-- Flat white hanging notch capsule attached to the tile's top edge -->
+  <path id="notch" d="M 288 64 H 736 V 182 C 736 252.8 688.8 300 618 300 H 406 C 335.2 300 288 252.8 288 182 Z" fill="#FFFFFF"/>
 
-  <!-- Hanging notch capsule attached to the tile's top edge -->
-  <path id="notch" d="M 288 64 H 736 V 182 C 736 252.8 665.2 300 618 300 H 406 C 335.2 300 288 252.8 288 182 Z" fill="url(#notch-fill)"/>
+  <!-- OpenCode-style O: thick rounded-square ring (outer 376, stroke 82, radius 88) -->
+  <path id="o-ring" fill="#FFFFFF" fill-rule="evenodd" d="M 412 384 H 612 C 664.8 384 700 419.2 700 472 V 672 C 700 724.8 664.8 760 612 760 H 412 C 359.2 760 324 724.8 324 672 V 472 C 324 419.2 359.2 384 412 384 Z M 412 466 H 612 C 615.6 466 618 468.4 618 472 V 672 C 618 675.6 615.6 678 612 678 H 412 C 408.4 678 406 675.6 406 672 V 472 C 406 468.4 408.4 466 412 466 Z"/>
 
-  <!-- Glowing teal status dot -->
-  <circle id="dot-halo" cx="512" cy="196" r="104" fill="url(#dot-halo-grad)"/>
-  <circle id="dot" cx="512" cy="196" r="50" fill="url(#dot-fill-grad)"/>
+  <!-- Short white pill bar beneath the O (220 x 60, radius 30) -->
+  <path id="o-bar" fill="#FFFFFF" d="M 432 816 H 592 C 610 816 622 828 622 846 C 622 864 610 876 592 876 H 432 C 414 876 402 864 402 846 C 402 828 414 816 432 816 Z"/>
 </svg>
