@@ -370,7 +370,7 @@ fn material_compact_control_pills_and_tiles_use_material_control_tokens() {
 }
 
 #[test]
-fn material_slider_is_drag_only_with_a_4_20_track() {
+fn material_slider_is_drag_only_with_a_44_pill() {
     let mut state = right_panel(FlyoutKind::QuickSettings);
     let (tx, _rx) = mpsc::channel();
     state.tray.audio_tx = Some(tx);
@@ -383,24 +383,20 @@ fn material_slider_is_drag_only_with_a_4_20_track() {
     assert_eq!(element(&rt, "control-volume-slider").radius, 22.0);
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
-    assert_eq!((track.rect[2], track.rect[3]), (276.0, 20.0));
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
-    assert_eq!(handle.fill, tokens::MATERIAL_PRIMARY);
-    assert!(
-        handle.border_color.is_none(),
-        "the Material handle has no ring"
-    );
+    assert_eq!((track.rect[2], track.rect[3]), (332.0, 44.0));
+    assert_eq!(track.fill, card.track, "the pill track is the token track");
+    assert_eq!(track.radius, 22.0);
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.fill, tokens::MATERIAL_PRIMARY);
+    assert_eq!(fill.rect[3], 44.0);
     assert!(
         keyed(&rt, "control-volume-down").is_empty() && keyed(&rt, "control-volume-up").is_empty(),
         "Material has no step targets"
     );
-    let visual = rt
-        .elements()
-        .into_iter()
-        .find(|element| element.fill == card.track)
-        .expect("the inactive track is painted");
-    assert_eq!(visual.rect[3], 4.0, "the visible track is 4 high");
+    assert!(
+        rt.find("control-volume-handle").is_none(),
+        "the pill fill replaced the separate handle"
+    );
     assert!(
         !has_text(&rt, "Volume"),
         "the compact pill has no label line"

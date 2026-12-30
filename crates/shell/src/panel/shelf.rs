@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{DragItem, El, col, el, icon, row, text};
-use openotch_ui::{icons_ios, icons_material, tokens};
+use openotch_ui::{icons_ios, icons_material, ios_tokens, tokens};
 
 use crate::notch::{NotchState, ShelfSection};
 
@@ -495,7 +495,7 @@ fn drop_zone(state: &NotchState) -> El {
         .min_h(tokens::SHELF_DROP_HEIGHT);
     if !palette.no_border {
         zone = zone
-            .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+            .border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_DASH_RIM)
             .border_dash(tokens::DASH_ON, tokens::DASH_OFF);
     }
     let zone = zone.center().child(
@@ -544,7 +544,7 @@ fn file_list(state: &NotchState) -> El {
     let card = if palette.no_border {
         card
     } else {
-        card.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        card.border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_CARD_RIM)
     };
     drop_target(card.key("shelf-drop-list").child(list))
 }
@@ -570,7 +570,7 @@ fn tile_list(state: &NotchState) -> El {
     let card = if palette.no_border {
         card
     } else {
-        card.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        card.border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_CARD_RIM)
     };
     drop_target(card.key("shelf-drop-list").child(tile_strip(state)))
 }

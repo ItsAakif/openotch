@@ -59,75 +59,12 @@ pub(super) const FOCUS_RING: f32 = 2.0;
 // Haze Start neutral frosted-glass palette
 // ---------------------------------------------------------------------------
 
-/// Root neutral glass top: `#1D1D21`.
-pub(super) const GLASS_TOP: Color = Color {
-    r: 0.012_286,
-    g: 0.012_286,
-    b: 0.015_209,
-    a: 1.0,
-};
-/// Root neutral glass middle: `#19191C`.
-pub(super) const GLASS_MID: Color = Color {
-    r: 0.009_721,
-    g: 0.009_721,
-    b: 0.011_612,
-    a: 1.0,
-};
-/// Root neutral glass bottom: `#131315`.
-pub(super) const GLASS_BOTTOM: Color = Color {
-    r: 0.006_512,
-    g: 0.006_512,
-    b: 0.007_499,
-    a: 1.0,
-};
-/// Hero glass top: `#202024`.
-pub(super) const HERO_TOP: Color = Color {
-    r: 0.014_444,
-    g: 0.014_444,
-    b: 0.017_642,
-    a: 1.0,
-};
-/// Hero glass middle: `#1B1B1F`.
-pub(super) const HERO_MID: Color = Color {
-    r: 0.010_960,
-    g: 0.010_960,
-    b: 0.013_702,
-    a: 1.0,
-};
-/// Hero glass bottom: `#161618`.
-pub(super) const HERO_BOTTOM: Color = Color {
-    r: 0.008_023,
-    g: 0.008_023,
-    b: 0.009_134,
-    a: 1.0,
-};
 /// Hero and card primary text: white at 94%.
 pub(super) const HERO_TEXT: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
     a: 0.94,
-};
-/// Now-playing glass top: `#202024`.
-pub(super) const NOW_TOP: Color = Color {
-    r: 0.014_444,
-    g: 0.014_444,
-    b: 0.017_642,
-    a: 1.0,
-};
-/// Now-playing glass bottom: `#18181B`.
-pub(super) const NOW_BOTTOM: Color = Color {
-    r: 0.009_134,
-    g: 0.009_134,
-    b: 0.010_960,
-    a: 1.0,
-};
-/// Now-playing deep bottom: `#121214`.
-pub(super) const NOW_DEEP: Color = Color {
-    r: 0.006_049,
-    g: 0.006_049,
-    b: 0.006_995,
-    a: 1.0,
 };
 /// Neutral moon disc top: `#E2E2E6`.
 pub(super) const MOON_TOP: Color = Color {
@@ -141,20 +78,6 @@ pub(super) const MOON_BOTTOM: Color = Color {
     r: 0.381_326,
     g: 0.381_326,
     b: 0.423_268,
-    a: 1.0,
-};
-/// Search pill top: `#1E1E22`.
-pub(super) const SEARCH_TOP: Color = Color {
-    r: 0.012_983,
-    g: 0.012_983,
-    b: 0.015_996,
-    a: 1.0,
-};
-/// Search pill bottom: `#151518`.
-pub(super) const SEARCH_BOTTOM: Color = Color {
-    r: 0.007_499,
-    g: 0.007_499,
-    b: 0.009_134,
     a: 1.0,
 };
 /// Card glass top: white at 7.5%.

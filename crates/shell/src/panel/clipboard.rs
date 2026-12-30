@@ -6,7 +6,7 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{DragItem, El, TextStyle, col, el, icon, row, text};
-use openotch_ui::{icons, icons_ios, icons_material, tokens};
+use openotch_ui::{icons, icons_ios, icons_material, ios_tokens, tokens};
 
 use super::themed_glyph;
 
@@ -198,21 +198,31 @@ fn card_list<'a>(
 /// Snippets chips on the left, then Clear and the small grid button on the right.
 fn clipboard_header(state: &NotchState) -> El {
     let palette = state.palette();
+    let track_fill = if palette.no_border {
+        palette.raised
+    } else {
+        ios_tokens::IOS_TRACK_FILL
+    };
     let mut track = row()
         .key("clipboard-categories")
         .gap(2.0)
         .padding(2.0)
         .radius(TRACK_HEIGHT / 2.0)
-        .fill(palette.raised)
+        .fill(track_fill)
         .items_center();
     for (key, label, filter) in [
         ("clipboard-filter-all", "All", ClipboardFilter::All),
         ("clipboard-filter-text", "Text", ClipboardFilter::Text),
         ("clipboard-filter-images", "Images", ClipboardFilter::Images),
-        // Snippets maps to the pinned entries: the saved clips worth keeping.
+        // Pinned keeps the saved clips worth keeping on iOS; Material keeps its
+        // existing Snippets label.
         (
             "clipboard-filter-pinned",
-            "Snippets",
+            if palette.no_border {
+                "Snippets"
+            } else {
+                "Pinned"
+            },
             ClipboardFilter::Pinned,
         ),
     ] {
@@ -290,13 +300,21 @@ fn clipboard_card(state: &NotchState, index: usize, entry: &ClipboardEntry) -> E
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS
     } else {
-        CARD_RADIUS
+        ios_tokens::IOS_CLIPBOARD_RADIUS
+    };
+    let (padding_x, padding_y) = if palette.no_border {
+        (CARD_PADDING_X, CARD_PADDING_Y)
+    } else {
+        (
+            ios_tokens::IOS_CLIPBOARD_PADDING_X,
+            ios_tokens::IOS_CLIPBOARD_PADDING_Y,
+        )
     };
     let card = col()
         .key(format!("clipboard-row-{index}"))
         .w_full()
-        .px(CARD_PADDING_X)
-        .py(CARD_PADDING_Y)
+        .px(padding_x)
+        .py(padding_y)
         .gap(CARD_GAP_INNER)
         .radius(radius)
         .fill(if dragging {
@@ -323,7 +341,7 @@ fn clipboard_card(state: &NotchState, index: usize, entry: &ClipboardEntry) -> E
     let card = if palette.no_border {
         card
     } else {
-        card.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        card.border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_CARD_RIM)
     };
     match entry {
         ClipboardEntry::Image {
@@ -438,7 +456,7 @@ fn clipboard_empty(state: &NotchState, title: &'static str, hint: &'static str) 
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS
     } else {
-        CARD_RADIUS
+        ios_tokens::IOS_CLIPBOARD_RADIUS
     };
     let fill = if palette.no_border {
         palette.raised
@@ -452,7 +470,7 @@ fn clipboard_empty(state: &NotchState, title: &'static str, hint: &'static str) 
         .fill(fill);
     if !palette.no_border {
         block = block
-            .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+            .border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_DASH_RIM)
             .border_dash(tokens::DASH_ON, tokens::DASH_OFF);
     }
     block.center().child(

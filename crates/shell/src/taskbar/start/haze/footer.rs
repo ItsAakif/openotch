@@ -161,57 +161,62 @@ fn round_target(state: &BarState, bar: &BarTokens, panel: &PanelTokens, kind: Ro
 
 /// The real single-line search field inside the footer pill.
 fn search_pill(state: &BarState, _bar: &BarTokens, _panel: &PanelTokens, room: PanelRoom) -> El {
-    row()
-        .key("start-search-row")
-        .grow(1.0)
-        .min_w(0.0)
-        .h(SEARCH_PILL_H)
-        .radius(SEARCH_PILL_H / 2.0)
-        .fill(SEARCH_BOTTOM)
-        .gradient(SEARCH_TOP, SEARCH_BOTTOM)
-        .border_gradient(1.0, RIM_TOP, RIM_BOTTOM)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .child(icon(&icons::SEARCH, 15.0).color(WHITE_SOFT))
-        .child(
-            text_input(&state.panel_search_edit, FOOTER_FIELD)
-                .key("start-search-field")
-                .grow(1.0)
-                .min_w(0.0)
-                .single_line()
-                .placeholder("Search", WHITE_SOFT)
-                .label_static("Search apps")
-                .autofocus()
-                .on_edit(|s: &mut BarState| &mut s.panel_search_edit)
-                .on_input_change(|s: &mut BarState, _tx| {
-                    let text = s.panel_search_edit.text.clone();
-                    s.search_text = text.clone();
-                    s.search_edit.replace_text(text.clone());
-                    s.start_focus = None;
-                    s.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
-                })
-                .on_input_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
-                    if s.search.confirm_uninstall.is_some() {
-                        if let Some(ui_event) = crate::search::confirm_event(event, &s.search) {
-                            s.apply_search_event(ui_event);
-                        }
-                        return true;
+    let recipe = openotch_ui::glass::haze::glass();
+    let pill = openotch_ui::glass::glass_surface(
+        row()
+            .key("start-search-row")
+            .grow(1.0)
+            .min_w(0.0)
+            .h(SEARCH_PILL_H)
+            .px(12.0)
+            .gap(8.0)
+            .items_center(),
+        &recipe,
+        state.native_glass_available(),
+        state.fixture_glass(),
+    )
+    .radius(SEARCH_PILL_H / 2.0)
+    .clip_rounded(SEARCH_PILL_H / 2.0)
+    .child(openotch_ui::glass::sheen(SEARCH_PILL_H / 2.0, recipe.sheen))
+    .child(icon(&icons::SEARCH, 15.0).color(WHITE_SOFT));
+    pill.child(
+        text_input(&state.panel_search_edit, FOOTER_FIELD)
+            .key("start-search-field")
+            .grow(1.0)
+            .min_w(0.0)
+            .single_line()
+            .placeholder("Search", WHITE_SOFT)
+            .label_static("Search apps")
+            .autofocus()
+            .on_edit(|s: &mut BarState| &mut s.panel_search_edit)
+            .on_input_change(|s: &mut BarState, _tx| {
+                let text = s.panel_search_edit.text.clone();
+                s.search_text = text.clone();
+                s.search_edit.replace_text(text.clone());
+                s.start_focus = None;
+                s.apply_search_event(crate::search::SearchUiEvent::EditQuery(text));
+            })
+            .on_input_key(move |s: &mut BarState, event: &KeyEvent, tx: &mut Tx| {
+                if s.search.confirm_uninstall.is_some() {
+                    if let Some(ui_event) = crate::search::confirm_event(event, &s.search) {
+                        s.apply_search_event(ui_event);
                     }
-                    if !s.search_text.trim().is_empty() {
-                        super::super::super::input::search_key(s, event, tx)
-                    } else {
-                        super::super::start_key(s, event, tx, room)
-                    }
-                })
-                .on_submit(move |s: &mut BarState, _tx| {
-                    if !s.search_text.trim().is_empty() {
-                        s.apply_search_event(crate::search::SearchUiEvent::Activate);
-                    } else {
-                        super::super::activate_focused(s, room);
-                    }
-                }),
-        )
+                    return true;
+                }
+                if !s.search_text.trim().is_empty() {
+                    super::super::super::input::search_key(s, event, tx)
+                } else {
+                    super::super::start_key(s, event, tx, room)
+                }
+            })
+            .on_submit(move |s: &mut BarState, _tx| {
+                if !s.search_text.trim().is_empty() {
+                    s.apply_search_event(crate::search::SearchUiEvent::Activate);
+                } else {
+                    super::super::activate_focused(s, room);
+                }
+            }),
+    )
 }
 
 /// The All apps card: the kept heading row with Back and the merged list.

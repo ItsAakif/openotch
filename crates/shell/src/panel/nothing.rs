@@ -46,37 +46,6 @@ pub(super) fn dot(color: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(color)
 }
 
-/// A horizontal progress rail: a hairline track and an accent fill, no knob.
-///
-/// The fill and the remainder are proportional grow cells, so the caller never
-/// passes a measured width and the rail follows its container.
-#[must_use]
-pub(super) fn progress(fraction: f32, accent: Color) -> El {
-    let f = if fraction.is_finite() {
-        fraction.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let mut bar = row()
-        .w_full()
-        .h(tokens::NOTHING_PROGRESS_H)
-        .radius(tokens::NOTHING_PROGRESS_RADIUS)
-        .fill(tokens::NOTHING_TRACK);
-    if f > 0.0 {
-        bar = bar.child(
-            el().h_full()
-                .grow(f)
-                .min_w(0.0)
-                .fill(accent)
-                .frame_motion(tokens::NOTHING_FADE),
-        );
-    }
-    if f < 1.0 {
-        bar = bar.child(el().h_full().grow(1.0 - f).min_w(0.0));
-    }
-    bar
-}
-
 /// The boxy Nothing media progress: equal blocks, no round knob.
 ///
 /// The blocks grow to fill the row, so the meter follows the content width and

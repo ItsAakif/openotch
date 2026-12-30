@@ -33,7 +33,7 @@ use openotch_shell::taskbar::geometry;
 use openotch_shell::{AccentSource, NotchState, Theme};
 use openotch_ui::rune::{
     AppHandle, Color, Display, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, WindowBackdrop,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Tx,
 };
 use openotch_ui::{srgb8, tokens};
 
@@ -536,8 +536,6 @@ pub(crate) trait BarSurface: Send + Sync {
     fn hide(&self) {}
     /// Close the overlay.
     fn close(&self);
-    /// Reapply the whole-window acrylic backdrop on a live surface.
-    fn set_backdrop(&self, _acrylic: bool) {}
 }
 
 /// The production surface: Rune's overlay handle.
@@ -569,16 +567,6 @@ impl BarSurface for OverlaySurface {
 
     fn close(&self) {
         self.0.close();
-    }
-
-    fn set_backdrop(&self, acrylic: bool) {
-        // Rune applies the backdrop at runtime and retains it across hide/show
-        // and native recreation; None returns to the painted glass tint.
-        self.0.set_window_backdrop(if acrylic {
-            WindowBackdrop::Acrylic
-        } else {
-            WindowBackdrop::None
-        });
     }
 }
 
@@ -798,12 +786,13 @@ impl LiveBarSet {
         self.search_host.appearance.set(theme, accent);
     }
 
-    /// Reapply the whole-window acrylic backdrop on every open surface.
-    pub(crate) fn set_acrylic(&self, enabled: bool) {
-        for entry in lock(&self.surfaces).iter() {
-            entry.surface.set_backdrop(enabled);
-        }
-    }
+    /// Note that the acrylic preference changed.
+    ///
+    /// Round 18 removed whole-window `WindowBackdrop::Acrylic`: a
+    /// non-activating overlay never shows it and it made per-element
+    /// `SystemMaterial::Glass` ineligible. The state flag still reaches every
+    /// bar through `update_all`; per-element Glass is the mechanism now.
+    pub(crate) fn set_acrylic(&self, _enabled: bool) {}
 
     /// The production set: each surface is a Rune overlay.
     ///
@@ -828,15 +817,17 @@ impl LiveBarSet {
                     let mut state = state;
                     state.apply_apps_snapshot(bar::filter_snapshot(&roster, &spec.name));
                     let options = bar_overlay_options(&spec, prefs);
-                    let mut configured =
+                    // Whole-window WindowBackdrop::Acrylic was removed in round
+                    // 18: non-activating overlays never render it and it makes
+                    // per-element SystemMaterial::Glass ineligible. The
+                    // per-element glass eligibility is detected from
+                    // window_backdrop_supported in the shell view instead.
+                    let configured =
                         OverlaySpec::new("OpenotchBar", (spec.width, spec.height), bar::view)
                             .options(options)
                             .on_focus(bar::overlay_focus)
                             .release_gpu_when_hidden()
                             .poll(bar_poll);
-                    if prefs.acrylic {
-                        configured = configured.window_backdrop(WindowBackdrop::Acrylic);
-                    }
                     (configured, state)
                 });
                 Some(Box::new(OverlaySurface(overlay)))

@@ -1182,25 +1182,25 @@ pub struct QuickTokens {
     pub tile_wifi_state_glyph: bool,
     /// Height of one slider row.
     pub slider_row: f32,
+    /// Height of the rounded slider pill inside the row.
+    pub slider_height: f32,
+    /// Corner radius of the rounded slider pill.
+    pub slider_radius: f32,
+    /// Horizontal padding inside the slider pill content.
+    pub slider_pad: f32,
     /// How a slider row takes input.
     pub slider_style: SliderStyle,
-    /// Slider thumb diameter.
-    pub slider_thumb: f32,
-    /// Slider track height.
-    pub slider_track_h: f32,
-    /// Slider thumb ring width; zero paints no ring.
-    pub slider_thumb_ring: f32,
-    /// Slider thumb ring ink.
-    pub slider_thumb_ring_ink: Color,
-    /// Slider filled track ink.
+    /// Slider accent fill ink.
     pub slider_fill: Color,
-    /// Slider thumb fill.
-    pub slider_thumb_fill: Color,
-    /// Slider unfilled track fill.
+    /// Slider unfilled pill track ink.
     pub slider_track: Color,
+    /// Ink on the accent fill.
+    pub slider_ink_on: Color,
+    /// Ink on the unfilled pill remainder.
+    pub slider_ink_off: Color,
     /// One step target size; zero for drag-only sliders.
     pub slider_step_target: f32,
-    /// Gap inside a slider row around its glyph, labels and track.
+    /// Gap inside a slider row around its glyph, labels and pill.
     pub slider_gap: f32,
     /// Whether the volume slider shows the audio output name under its label.
     pub slider_output: bool,
@@ -2637,14 +2637,14 @@ impl PanelTokens {
                 tile_detail_secondary: true,
                 tile_wifi_state_glyph: false,
                 slider_row: tokens::BAR_CONTROL_SLIDER_HEIGHT,
+                slider_height: tokens::BAR_CONTROL_PILL_HEIGHT,
+                slider_radius: tokens::BAR_CONTROL_PILL_RADIUS,
+                slider_pad: tokens::BAR_CONTROL_PILL_PAD,
                 slider_style: SliderStyle::Step,
-                slider_thumb: tokens::BAR_CONTROL_HANDLE,
-                slider_track_h: tokens::BAR_CONTROL_TRACK_HEIGHT,
-                slider_thumb_ring: tokens::BAR_CONTROL_HANDLE_RING,
-                slider_thumb_ring_ink: tokens::SURFACE_BASE,
                 slider_fill: accent,
-                slider_thumb_fill: accent,
                 slider_track: tokens::BAR_GLASS_RIM,
+                slider_ink_on: tokens::PILL_INK,
+                slider_ink_off: tokens::TEXT_PRIMARY,
                 slider_step_target: tokens::BAR_CONTROL_STEP,
                 slider_gap: tokens::BAR_ISLAND_GAP,
                 slider_output: true,
@@ -2989,14 +2989,14 @@ impl PanelTokens {
                 tile_detail_secondary: false,
                 tile_wifi_state_glyph: true,
                 slider_row: tokens::M3E_SLIDER_ROW,
+                slider_height: tokens::M3E_CONTROL_SLIDER_H,
+                slider_radius: tokens::M3E_CONTROL_SLIDER_RADIUS,
+                slider_pad: tokens::M3E_CONTROL_SLIDER_PAD,
                 slider_style: SliderStyle::Drag,
-                slider_thumb: tokens::M3E_SLIDER_HANDLE,
-                slider_track_h: tokens::M3E_SLIDER_TRACK,
-                slider_thumb_ring: 0.0,
-                slider_thumb_ring_ink: tokens::TRANSPARENT,
                 slider_fill: accent,
-                slider_thumb_fill: accent,
                 slider_track: tokens::MATERIAL_TRACK,
+                slider_ink_on: tokens::MATERIAL_ON_PRIMARY,
+                slider_ink_off: tokens::MATERIAL_TEXT,
                 slider_step_target: 0.0,
                 slider_gap: tokens::M3E_QS_SLIDER_GAP,
                 slider_output: false,
@@ -3314,14 +3314,14 @@ impl PanelTokens {
                 tile_detail_secondary: true,
                 tile_wifi_state_glyph: false,
                 slider_row: tokens::NOTHING_QS_SLIDER_H,
+                slider_height: tokens::NOTHING_QS_SLIDER_H,
+                slider_radius: tokens::NOTHING_QS_SLIDER_RADIUS,
+                slider_pad: tokens::NOTHING_QS_SLIDER_PAD,
                 slider_style: SliderStyle::Drag,
-                slider_thumb: tokens::NOTHING_QS_SLIDER_THUMB,
-                slider_track_h: tokens::NOTHING_QS_SLIDER_TRACK_H,
-                slider_thumb_ring: 0.0,
-                slider_thumb_ring_ink: tokens::TRANSPARENT,
-                slider_fill: accent,
-                slider_thumb_fill: tokens::NOTHING_TEXT,
+                slider_fill: tokens::NOTHING_TEXT,
                 slider_track: tokens::NOTHING_TRACK,
+                slider_ink_on: tokens::NOTHING_BODY,
+                slider_ink_off: tokens::NOTHING_TEXT,
                 slider_step_target: 0.0,
                 slider_gap: tokens::NOTHING_QS_SLIDER_GAP,
                 slider_output: true,
@@ -3620,14 +3620,14 @@ impl PanelTokens {
                 tile_detail_secondary: true,
                 tile_wifi_state_glyph: false,
                 slider_row: tokens::HAZE_PANEL_QS_SLIDER_ROW,
+                slider_height: tokens::HAZE_PANEL_QS_SLIDER_PILL_H,
+                slider_radius: tokens::HAZE_PANEL_QS_SLIDER_RADIUS,
+                slider_pad: tokens::HAZE_PANEL_QS_SLIDER_PAD,
                 slider_style: SliderStyle::Step,
-                slider_thumb: tokens::BAR_CONTROL_HANDLE,
-                slider_track_h: tokens::BAR_CONTROL_TRACK_HEIGHT,
-                slider_thumb_ring: tokens::BAR_CONTROL_HANDLE_RING,
-                slider_thumb_ring_ink: tokens::SURFACE_BASE,
                 slider_fill: accent,
-                slider_thumb_fill: accent,
                 slider_track: tokens::HAZE_TRACK,
+                slider_ink_on: tokens::PILL_INK,
+                slider_ink_off: tokens::TEXT_PRIMARY,
                 slider_step_target: tokens::BAR_CONTROL_STEP,
                 slider_gap: tokens::HAZE_ISLAND_GAP,
                 slider_output: true,
@@ -4430,7 +4430,7 @@ mod tests {
             (nothing.chip.r, nothing.chip.g, nothing.chip.b),
             (1.0, 1.0, 1.0)
         );
-        assert_eq!(nothing.chip.a, 0.05);
+        assert_eq!(nothing.chip.a, 0.07);
         assert_eq!(nothing.hover, tokens::NOTHING_HOVER);
         assert_eq!(nothing.press, tokens::NOTHING_PRESS);
         assert_eq!(nothing.clock_text, tokens::NOTHING_BAR_CLOCK_TEXT);
@@ -4554,7 +4554,7 @@ mod tests {
             assert_eq!(island.plate, plain.islands().plate);
             let panel = ios.panel();
             assert_eq!(panel.quick.slider_fill, custom);
-            assert_eq!(panel.quick.slider_thumb_fill, custom);
+            assert_eq!(panel.quick.slider_ink_on, tokens::PILL_INK);
             assert_eq!(panel.quick.tile_on_ink, Some(custom));
             assert_eq!(
                 panel.quick.tile_on_fill,
@@ -4607,7 +4607,7 @@ mod tests {
             assert_eq!(panel.focus_ring_color, Some(expected));
             assert_eq!(panel.clear_ink, expected);
             assert_eq!(panel.quick.slider_fill, expected);
-            assert_eq!(panel.quick.slider_thumb_fill, expected);
+            assert_eq!(panel.quick.slider_ink_on, tokens::MATERIAL_ON_PRIMARY);
             assert_eq!(panel.quick.status_strip_active_ink, expected);
             assert_eq!(panel.quick.battery_charging_ink, expected);
             assert_eq!(panel.quick.tile_on_fill, Some(container));
@@ -4649,8 +4649,9 @@ mod tests {
             assert_eq!(panel.calendar.today_disc_ink, on_accent);
             assert_eq!(panel.calendar.active_fill, custom);
             assert_eq!(panel.calendar.active_ink, Some(on_accent));
-            assert_eq!(panel.quick.slider_fill, custom);
-            assert_eq!(panel.quick.slider_thumb_fill, tokens::NOTHING_TEXT);
+            assert_eq!(panel.quick.slider_fill, tokens::NOTHING_TEXT);
+            assert_eq!(panel.quick.slider_ink_on, tokens::NOTHING_BODY);
+            assert_eq!(panel.quick.slider_ink_off, tokens::NOTHING_TEXT);
             assert_eq!(panel.device.active_ink, custom);
             assert_eq!(panel.preview.focus, custom);
             assert_eq!(panel.surface, plain.panel().surface);
@@ -4681,7 +4682,7 @@ mod tests {
             assert_eq!(panel.state_focus, teal);
             assert_eq!(panel.state_press, teal_hover);
             assert_eq!(panel.quick.slider_fill, expected);
-            assert_eq!(panel.quick.slider_thumb_fill, expected);
+            assert_eq!(panel.quick.slider_ink_on, tokens::PILL_INK);
             assert_eq!(panel.quick.battery_charging_ink, expected);
             assert_eq!(panel.quick.status_strip_active_ink, expected);
             assert_eq!(panel.quick.tile_on_fill, Some(teal));
@@ -5290,16 +5291,20 @@ mod tests {
         assert_eq!(panel.quick.row_gap, tokens::HAZE_PANEL_GAP);
         assert!(!panel.quick.combine_battery_gear);
         assert_eq!(panel.quick.slider_row, 68.0);
-        assert_eq!(panel.quick.slider_style, SliderStyle::Step);
-        assert_eq!(panel.quick.slider_thumb, tokens::BAR_CONTROL_HANDLE);
-        assert_eq!(panel.quick.slider_track_h, tokens::BAR_CONTROL_TRACK_HEIGHT);
         assert_eq!(
-            panel.quick.slider_thumb_ring,
-            tokens::BAR_CONTROL_HANDLE_RING
+            panel.quick.slider_height,
+            tokens::HAZE_PANEL_QS_SLIDER_PILL_H
         );
-        assert_eq!(panel.quick.slider_thumb_ring_ink, tokens::SURFACE_BASE);
+        assert_eq!(
+            panel.quick.slider_radius,
+            tokens::HAZE_PANEL_QS_SLIDER_RADIUS
+        );
+        assert_eq!(panel.quick.slider_pad, tokens::HAZE_PANEL_QS_SLIDER_PAD);
+        assert_eq!(panel.quick.slider_style, SliderStyle::Step);
         assert_eq!(panel.quick.slider_fill, accent);
         assert_eq!(panel.quick.slider_track, tokens::HAZE_TRACK);
+        assert_eq!(panel.quick.slider_ink_on, tokens::PILL_INK);
+        assert_eq!(panel.quick.slider_ink_off, tokens::TEXT_PRIMARY);
         assert_eq!(panel.quick.slider_step_target, tokens::BAR_CONTROL_STEP);
         assert_eq!(panel.quick.slider_gap, tokens::HAZE_ISLAND_GAP);
         assert!(panel.quick.slider_output);
@@ -5955,16 +5960,14 @@ mod tests {
         );
         assert_eq!(panel.quick.row_gap, tokens::BAR_PANEL_GAP);
         assert!(!panel.quick.combine_battery_gear);
+        assert_eq!(panel.quick.slider_height, tokens::BAR_CONTROL_PILL_HEIGHT);
+        assert_eq!(panel.quick.slider_radius, tokens::BAR_CONTROL_PILL_RADIUS);
+        assert_eq!(panel.quick.slider_pad, tokens::BAR_CONTROL_PILL_PAD);
         assert_eq!(panel.quick.slider_style, SliderStyle::Step);
-        assert_eq!(panel.quick.slider_thumb, tokens::BAR_CONTROL_HANDLE);
-        assert_eq!(panel.quick.slider_track_h, tokens::BAR_CONTROL_TRACK_HEIGHT);
-        assert_eq!(
-            panel.quick.slider_thumb_ring,
-            tokens::BAR_CONTROL_HANDLE_RING
-        );
-        assert_eq!(panel.quick.slider_thumb_ring_ink, tokens::SURFACE_BASE);
         assert_eq!(panel.quick.slider_fill, tokens::ACCENT_CYAN);
         assert_eq!(panel.quick.slider_track, tokens::BAR_GLASS_RIM);
+        assert_eq!(panel.quick.slider_ink_on, tokens::PILL_INK);
+        assert_eq!(panel.quick.slider_ink_off, tokens::TEXT_PRIMARY);
         assert_eq!(panel.quick.slider_step_target, tokens::BAR_CONTROL_STEP);
         assert_eq!(panel.quick.slider_gap, tokens::BAR_ISLAND_GAP);
         assert!(panel.quick.slider_output);
@@ -6365,13 +6368,14 @@ mod tests {
         assert!(!panel.quick.tile_detail_secondary);
         assert!(panel.quick.tile_wifi_state_glyph);
         assert_eq!(panel.quick.slider_row, tokens::M3E_SLIDER_ROW);
+        assert_eq!(panel.quick.slider_height, tokens::M3E_CONTROL_SLIDER_H);
+        assert_eq!(panel.quick.slider_radius, tokens::M3E_CONTROL_SLIDER_RADIUS);
+        assert_eq!(panel.quick.slider_pad, tokens::M3E_CONTROL_SLIDER_PAD);
         assert_eq!(panel.quick.slider_style, SliderStyle::Drag);
-        assert_eq!(panel.quick.slider_thumb, tokens::M3E_SLIDER_HANDLE);
-        assert_eq!(panel.quick.slider_track_h, tokens::M3E_SLIDER_TRACK);
-        assert_eq!(panel.quick.slider_thumb_ring, 0.0);
-        assert_eq!(panel.quick.slider_thumb_ring_ink, tokens::TRANSPARENT);
         assert_eq!(panel.quick.slider_fill, tokens::MATERIAL_PRIMARY);
         assert_eq!(panel.quick.slider_track, tokens::MATERIAL_TRACK);
+        assert_eq!(panel.quick.slider_ink_on, tokens::MATERIAL_ON_PRIMARY);
+        assert_eq!(panel.quick.slider_ink_off, tokens::MATERIAL_TEXT);
         assert_eq!(panel.quick.slider_step_target, 0.0);
         assert_eq!(panel.quick.slider_gap, tokens::M3E_QS_SLIDER_GAP);
         assert!(
@@ -6776,18 +6780,13 @@ mod tests {
         assert!(!panel.quick.combine_battery_gear);
         assert_eq!(panel.quick.slider_row, tokens::NOTHING_QS_SLIDER_H);
         assert_eq!(panel.quick.slider_row, 48.0);
+        assert_eq!(panel.quick.slider_height, tokens::NOTHING_QS_SLIDER_H);
+        assert_eq!(panel.quick.slider_radius, tokens::NOTHING_QS_SLIDER_RADIUS);
+        assert_eq!(panel.quick.slider_pad, tokens::NOTHING_QS_SLIDER_PAD);
         assert_eq!(panel.quick.slider_style, SliderStyle::Drag);
-        assert_eq!(panel.quick.slider_thumb, tokens::NOTHING_QS_SLIDER_THUMB);
-        assert_eq!(panel.quick.slider_thumb, 12.0);
-        assert_eq!(
-            panel.quick.slider_track_h,
-            tokens::NOTHING_QS_SLIDER_TRACK_H
-        );
-        assert_eq!(panel.quick.slider_track_h, 4.0);
-        assert_eq!(panel.quick.slider_thumb_ring, 0.0);
-        assert_eq!(panel.quick.slider_thumb_ring_ink, tokens::TRANSPARENT);
-        assert_eq!(panel.quick.slider_fill, tokens::NOTHING_ACCENT);
-        assert_eq!(panel.quick.slider_thumb_fill, tokens::NOTHING_TEXT);
+        assert_eq!(panel.quick.slider_fill, tokens::NOTHING_TEXT);
+        assert_eq!(panel.quick.slider_ink_on, tokens::NOTHING_BODY);
+        assert_eq!(panel.quick.slider_ink_off, tokens::NOTHING_TEXT);
         assert_eq!(panel.quick.slider_track, tokens::NOTHING_TRACK);
         assert_eq!(panel.quick.slider_step_target, 0.0);
         assert_eq!(panel.quick.slider_gap, tokens::NOTHING_QS_SLIDER_GAP);

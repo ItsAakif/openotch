@@ -8,6 +8,7 @@ pub mod audio;
 pub mod calculator;
 pub mod clipboard;
 pub mod config;
+pub mod glass;
 pub mod media;
 pub mod notch;
 pub mod panel;

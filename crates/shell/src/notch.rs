@@ -27,7 +27,7 @@ use openotch_ui::rune::{
     AppSpec, Color, Cx, El, TextEdit, Tx, WindowHandle, col, el, is_headless, row, text,
 };
 use openotch_ui::theme::{IconSet, ThemeTokens};
-use openotch_ui::{components, fonts, grain, tokens};
+use openotch_ui::{components, fonts, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioState;
@@ -550,6 +550,19 @@ pub struct NotchState {
     pub system_next_sample: f64,
     /// The separate settings window, when this is a live run; `None` headless.
     pub settings_window: Option<WindowHandle>,
+    /// Headless fixture wallpaper blur sigma; live runs keep `0.0`.
+    ///
+    /// Glass theme slices pass this to `ui::glass::glass_surface` as the
+    /// fixture blur so in-window wallpaper is frosted. Scenes set it through
+    /// [`Self::with_fixture_wallpaper`] / [`Self::set_fixture_wallpaper`];
+    /// live code leaves it zero and no wallpaper is drawn.
+    pub fixture_glass_blur: f32,
+    /// Explicit native host-glass override; live views scope the real
+    /// `Cx::window_backdrop_supported` answer instead.
+    ///
+    /// Read [`Self::native_glass_available`] rather than this field so both
+    /// explicit fixtures and the live view build are honoured.
+    pub native_glass: bool,
 }
 
 impl Default for NotchState {
@@ -593,6 +606,8 @@ impl Default for NotchState {
             glass_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(all(feature = "glass-spike", target_os = "windows"))]
             glass_spike: None,
+            fixture_glass_blur: 0.0,
+            native_glass: false,
             system: SystemState::default(),
             memory_panel: crate::panel::memory::MemoryPanelState::default(),
             capture: crate::panel::capture::CapturePanelState::default(),
@@ -684,6 +699,38 @@ pub struct PanelPalette {
 }
 
 impl NotchState {
+    /// The headless fixture blur sigma; zero in live runs.
+    #[must_use]
+    pub fn fixture_glass(&self) -> f32 {
+        self.fixture_glass_blur
+    }
+
+    /// Whether host Glass is available for this notch build.
+    ///
+    /// True for an explicit scene/test override or the live capability scoped
+    /// by [`crate::glass::glass_native`] while the view builds. Headless
+    /// fixture scenes leave it false and use the dense fallback plus wallpaper.
+    #[must_use]
+    pub fn native_glass_available(&self) -> bool {
+        self.native_glass || crate::glass::current_native_glass()
+    }
+
+    /// Opt this state into the headless fixture wallpaper with `blur` sigma.
+    ///
+    /// Headless fixture scenes call this (or [`Self::with_fixture_wallpaper`]);
+    /// the view then draws `scenes::backdrop::fixture_wallpaper()` behind the
+    /// overlay and glass surfaces frost it with the same sigma.
+    pub fn set_fixture_wallpaper(&mut self, blur: f32) {
+        self.fixture_glass_blur = if blur.is_finite() { blur.max(0.0) } else { 0.0 };
+        self.native_glass = false;
+    }
+
+    /// Builder form of [`Self::set_fixture_wallpaper`].
+    #[must_use]
+    pub fn with_fixture_wallpaper(mut self, blur: f32) -> Self {
+        self.set_fixture_wallpaper(blur);
+        self
+    }
     /// The accent the Material skin uses: the custom colour when selected,
     /// otherwise the live Windows accent captured at startup.
     #[must_use]
@@ -713,10 +760,10 @@ impl NotchState {
     pub fn palette(&self) -> PanelPalette {
         if matches!(self.theme, Theme::Ios) {
             return PanelPalette {
-                surface: self.surface.base(),
-                raised: self.surface.raised(),
-                hover: self.surface.hover(),
-                selected: tokens::PILL_BONE,
+                surface: openotch_ui::ios_tokens::IOS_PANEL_BASE,
+                raised: openotch_ui::ios_tokens::IOS_RAISED_FILL,
+                hover: openotch_ui::ios_tokens::IOS_CARD_FILL,
+                selected: openotch_ui::ios_tokens::IOS_CHIP_SELECTED,
                 on_selected: tokens::PILL_INK,
                 accent: self.resolved_accent(),
                 outline: tokens::TEXT_PRIMARY,
@@ -1881,16 +1928,16 @@ fn minimal_line_view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         })
         .child(line);
-    col()
-        .w_full()
-        .h_full()
-        .items_center()
-        .justify_start()
-        .child(pointer_leave_shell(hit, reduce_motion))
+    let mut root = col().w_full().h_full().items_center().justify_start();
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(crate::taskbar::scenes::backdrop::fixture_wallpaper());
+    }
+    root.child(pointer_leave_shell(hit, reduce_motion))
 }
 
 /// Build the notch view for the full-display transparent surface.
 pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
+    let _glass_scope = crate::glass::scope_glass_native(crate::glass::glass_native(cx));
     if state.visibility == Visibility::Collapsed
         && state.collapsed_style == CollapsedStyle::MinimalLine
     {
@@ -1916,10 +1963,10 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         .filter(|_| state.glass_ready.load(Ordering::Acquire));
     #[cfg(not(all(feature = "glass-spike", target_os = "windows")))]
     let glass: Option<&openotch_ui::rune::NativeSurface> = None;
-    let material = !matches!(state.theme, Theme::Ios);
+    let ios = state.theme == Theme::Ios;
     let nothing = state.theme == Theme::Nthing;
-    // Material and Haze share the sheet light model. iOS keeps its measured
-    // glass rim and Nothing its hairline, so both stay untouched.
+    // Material and Haze share the sheet light model. iOS paints the Liquid
+    // Glass recipe and Nothing its hairline, so both stay untouched.
     let lit = matches!(state.theme, Theme::Material | Theme::Haze);
     let mut shape = el()
         .key("notch")
@@ -1927,7 +1974,6 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         // Only this element is a native input region. With OverlayInput::Regions
         // every click outside it passes through the full-display host.
         .hit()
-        .fill(if glass.is_some() { Color::TRANSPARENT } else { body_fill })
         .center()
         .hover_delays(
             Duration::from_millis(u64::from(state.hover_open_delay_ms)),
@@ -1943,11 +1989,32 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 tx.animated();
             }
         });
+    if !ios || glass.is_some() {
+        shape = shape.fill(if glass.is_some() {
+            Color::TRANSPARENT
+        } else {
+            body_fill
+        });
+    }
     if glass.is_none() {
-        // A vertical body gradient carries the painted surface. iOS adds its
-        // measured rim and inner band; Material and Haze add the shared sheet
-        // light model below, while Nothing keeps its flat hairline body.
-        shape = shape.gradient(body_top, body_bottom);
+        if ios {
+            // iOS paints the Liquid Glass recipe: translucent tint and dock
+            // gradient over host Glass when native, dense fallback otherwise,
+            // gradient rim and the 0 10 28 34% shadow. The fixture blur frosts
+            // the headless wallpaper behind the sheet.
+            let recipe = openotch_ui::glass::ios::glass();
+            shape = openotch_ui::glass::glass_surface(
+                shape,
+                &recipe,
+                state.native_glass_available(),
+                state.fixture_glass(),
+            );
+        } else {
+            // A vertical body gradient carries the painted surface. Material
+            // and Haze add the shared sheet light model below, while Nothing
+            // keeps its flat hairline body.
+            shape = shape.gradient(body_top, body_bottom);
+        }
     }
     if lit {
         shape = shape.border_gradient(
@@ -1988,13 +2055,6 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             .native_surface(surface, openotch_ui::rune::SurfaceFit::Fill);
         shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
     }
-    // The static Haze grain sits under every other layer; it never animates and
-    // adds no per-frame work. Keep it beneath the media cover so the bleed stays
-    // a clean image, and clip it to the same silhouette as the content.
-    if state.theme == Theme::Haze {
-        let layer = grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-        shape = shape.child(clip_to_shape(layer, state.shape, metrics.radius));
-    }
     // Artwork sits under the edge band and the content: the collapsed cover on
     // the bar, the Media bleed in the open panel. Both are absent without art,
     // so the previous surfaces stay byte-identical. The shared-texture spike
@@ -2013,11 +2073,19 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         }
     }
-    if material {
-        shape = shape.child(content);
-    } else {
-        shape = shape.child(edge_inner(state.shape, metrics)).child(content);
+    if ios && glass.is_none() {
+        // Top-lit sheen over the glass body and any artwork bleed, under the
+        // content: white 10% fading to clear over the top 35% of the shape.
+        let recipe = openotch_ui::glass::ios::glass();
+        let layer = openotch_ui::glass::sheen(metrics.radius, recipe.sheen);
+        let layer = if state.shape == Shape::Notch {
+            layer.clip_corners(clip_radii(state.shape, metrics.radius))
+        } else {
+            layer
+        };
+        shape = shape.child(layer.key("notch-sheen"));
     }
+    shape = shape.child(content);
 
     if state.visibility == Visibility::Collapsed
         && let Some(progress) = collapsed_progress(state, metrics)
@@ -2048,7 +2116,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 tokens::NOTHING_HAIRLINE,
             )
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
-        Shape::Notch if lit => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
+        Shape::Notch if lit || ios => shape.corners([0.0, 0.0, metrics.radius, metrics.radius]),
         Shape::Notch => shape
             .border(tokens::NOTCH_RIM_WIDTH, tokens::NOTCH_RIM)
             .corners([0.0, 0.0, metrics.radius, metrics.radius]),
@@ -2059,19 +2127,22 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 tokens::NOTHING_HAIRLINE,
             )
             .radius(metrics.radius),
-        Shape::Island if lit => shape.radius(metrics.radius),
+        Shape::Island if lit || ios => shape.radius(metrics.radius),
         Shape::Island => shape
             .border(tokens::ISLAND_RIM_WIDTH, tokens::ISLAND_RIM)
             .radius(metrics.radius),
     };
 
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .items_center()
         .justify_start()
-        .pt(metrics.top_gap)
-        .child(pointer_leave_shell(shape, reduce_motion))
+        .pt(metrics.top_gap);
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(crate::taskbar::scenes::backdrop::fixture_wallpaper());
+    }
+    root.child(pointer_leave_shell(shape, reduce_motion))
 }
 
 /// Per-corner clip radii `[top_left, top_right, bottom_right, bottom_left]` for
@@ -2148,41 +2219,6 @@ fn collapsed_progress(state: &NotchState, metrics: NotchMetrics) -> Option<El> {
                     .fill(state.resolved_accent()),
             ),
     )
-}
-
-/// The inner edge band, drawn as a pinned ring inside the shape's own rim.
-///
-/// The Island reads as glass: a desaturated 4 pt band inside its 2 pt bone rim.
-/// The Notch reads as a flush bar: a 1 pt bone highlight inside its 1 pt dark
-/// rim. The band takes no layout space, so the silhouette never grows.
-fn edge_inner(shape: Shape, metrics: NotchMetrics) -> El {
-    match shape {
-        Shape::Island => el()
-            .key("notch-inner")
-            .pin(
-                Some(tokens::ISLAND_RIM_WIDTH),
-                Some(tokens::ISLAND_RIM_WIDTH),
-                Some(tokens::ISLAND_RIM_WIDTH),
-                Some(tokens::ISLAND_RIM_WIDTH),
-            )
-            .radius((metrics.radius - tokens::ISLAND_RIM_WIDTH).max(0.0))
-            .border(tokens::ISLAND_BAND_WIDTH, tokens::ISLAND_BAND),
-        Shape::Notch => el()
-            .key("notch-inner")
-            .pin(
-                Some(tokens::NOTCH_RIM_WIDTH),
-                Some(tokens::NOTCH_RIM_WIDTH),
-                Some(tokens::NOTCH_RIM_WIDTH),
-                Some(tokens::NOTCH_RIM_WIDTH),
-            )
-            .corners([
-                0.0,
-                0.0,
-                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
-                (metrics.radius - tokens::NOTCH_RIM_WIDTH).max(0.0),
-            ])
-            .border(tokens::NOTCH_INNER_WIDTH, tokens::NOTCH_INNER),
-    }
 }
 
 /// Generate the deterministic headless artwork fixture: a 32x32 diagonal
@@ -2689,9 +2725,20 @@ fn memory_panel_scene(state: &mut NotchState) {
 
 /// The Rune application specification, including every snapshot scene.
 pub fn app_spec() -> AppSpec<NotchState> {
+    macro_rules! scene_s {
+        ($name:literal, |$s:ident| $body:block) => {
+            (
+                $name,
+                (|$s: &mut NotchState| {
+                    $body
+                    $s.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+                }) as fn(&mut NotchState),
+            )
+        };
+    }
     AppSpec {
         scenes: &[
-            ("notch-collapsed", |s| {
+            scene_s!("notch-collapsed", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
@@ -2701,7 +2748,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.battery_percent = Some(100);
                 s.battery_charging = Some(true);
             }),
-            ("notch-open", |s| {
+            scene_s!("notch-open", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2710,7 +2757,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-collapsed", |s| {
+            scene_s!("island-collapsed", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
@@ -2720,7 +2767,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.battery_percent = Some(100);
                 s.battery_charging = Some(true);
             }),
-            ("island-open", |s| {
+            scene_s!("island-open", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2729,7 +2776,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-graphite", |s| {
+            scene_s!("notch-graphite", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2739,7 +2786,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-glass", |s| {
+            scene_s!("notch-glass", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2749,7 +2796,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-graphite", |s| {
+            scene_s!("island-graphite", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2759,7 +2806,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-glass", |s| {
+            scene_s!("island-glass", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2769,34 +2816,34 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-shelf-clipboard", |s| {
+            scene_s!("notch-shelf-clipboard", |s| {
                 shelf_clipboard_text_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("island-shelf-clipboard", |s| {
+            scene_s!("island-shelf-clipboard", |s| {
                 shelf_clipboard_text_scene(s, Shape::Island, Theme::Ios);
             }),
-            ("notch-shelf-clipboard-images", |s| {
+            scene_s!("notch-shelf-clipboard-images", |s| {
                 shelf_clipboard_images_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("notch-shelf-clipboard-pinned", |s| {
+            scene_s!("notch-shelf-clipboard-pinned", |s| {
                 shelf_clipboard_pinned_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("notch-shelf-tiles", |s| {
+            scene_s!("notch-shelf-tiles", |s| {
                 shelf_tiles_scene(s);
             }),
-            ("notch-clipboard-categories", |s| {
+            scene_s!("notch-clipboard-categories", |s| {
                 shelf_clipboard_categories_scene(s);
             }),
-            ("notch-shelf-redesign", |s| {
+            scene_s!("notch-shelf-redesign", |s| {
                 shelf_redesign_scene(s);
             }),
-            ("notch-clipboard-redesign", |s| {
+            scene_s!("notch-clipboard-redesign", |s| {
                 clipboard_redesign_scene(s);
             }),
-            ("notch-capture-panel", |s| {
+            scene_s!("notch-capture-panel", |s| {
                 capture_panel_scene(s);
             }),
-            ("notch-media", |s| {
+            scene_s!("notch-media", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2805,7 +2852,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-media", |s| {
+            scene_s!("island-media", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2814,35 +2861,35 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-media-playing", |s| {
+            scene_s!("notch-media-playing", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
             }),
-            ("island-media-playing", |s| {
+            scene_s!("island-media-playing", |s| {
                 media_scene(s, Shape::Island, Visibility::Open);
             }),
-            ("notch-media-segments", |s| {
+            scene_s!("notch-media-segments", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.media_progress = ProgressStyle::Segments;
             }),
-            ("island-media-segments", |s| {
+            scene_s!("island-media-segments", |s| {
                 media_scene(s, Shape::Island, Visibility::Open);
                 s.media_progress = ProgressStyle::Segments;
             }),
-            ("notch-media-seek", |s| {
+            scene_s!("notch-media-seek", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.media_scrub = Some(0.65);
             }),
-            ("island-media-seek", |s| {
+            scene_s!("island-media-seek", |s| {
                 media_scene(s, Shape::Island, Visibility::Open);
                 s.media_scrub = Some(0.65);
             }),
-            ("notch-media-collapsed", |s| {
+            scene_s!("notch-media-collapsed", |s| {
                 media_scene(s, Shape::Notch, Visibility::Collapsed);
             }),
-            ("island-media-collapsed", |s| {
+            scene_s!("island-media-collapsed", |s| {
                 media_scene(s, Shape::Island, Visibility::Collapsed);
             }),
-            ("notch-system", |s| {
+            scene_s!("notch-system", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2852,7 +2899,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-system", |s| {
+            scene_s!("island-system", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2862,10 +2909,10 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-memory-panel", |s| {
+            scene_s!("notch-memory-panel", |s| {
                 memory_panel_scene(s);
             }),
-            ("notch-controls", |s| {
+            scene_s!("notch-controls", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2875,7 +2922,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-controls", |s| {
+            scene_s!("island-controls", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2885,7 +2932,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-controls-bright", |s| {
+            scene_s!("notch-controls-bright", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2900,7 +2947,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-controls-bright", |s| {
+            scene_s!("island-controls-bright", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2915,7 +2962,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-controls-radio", |s| {
+            scene_s!("notch-controls-radio", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2930,7 +2977,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-controls-radio", |s| {
+            scene_s!("island-controls-radio", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2945,7 +2992,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-calc", |s| {
+            scene_s!("notch-calc", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2954,7 +3001,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-calc", |s| {
+            scene_s!("island-calc", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2963,7 +3010,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-links", |s| {
+            scene_s!("notch-links", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2971,7 +3018,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-links", |s| {
+            scene_s!("island-links", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2979,7 +3026,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-shelf", |s| {
+            scene_s!("notch-shelf", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2987,7 +3034,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-shelf", |s| {
+            scene_s!("island-shelf", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -2995,7 +3042,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-calls", |s| {
+            scene_s!("notch-calls", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3005,7 +3052,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-calls", |s| {
+            scene_s!("island-calls", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3015,7 +3062,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-notifications", |s| {
+            scene_s!("notch-notifications", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3028,7 +3075,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_label = "9:41".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("island-notifications", |s| {
+            scene_s!("island-notifications", |s| {
                 s.shape = Shape::Island;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3043,7 +3090,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             // Material 3 Expressive skin scenes. The iOS scenes above stay
             // untouched; these set the theme explicitly for every tab.
-            ("notch-collapsed-material", |s| {
+            scene_s!("notch-collapsed-material", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
@@ -3054,54 +3101,54 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.battery_percent = Some(100);
                 s.battery_charging = Some(true);
             }),
-            ("notch-timer-material", |s| {
+            scene_s!("notch-timer-material", |s| {
                 material_scene(s, PanelTab::Timer);
             }),
-            ("notch-shelf-clipboard-material", |s| {
+            scene_s!("notch-shelf-clipboard-material", |s| {
                 shelf_clipboard_text_scene(s, Shape::Notch, Theme::Material);
             }),
-            ("notch-media-material", |s| {
+            scene_s!("notch-media-material", |s| {
                 material_scene(s, PanelTab::Media);
                 s.media = MediaState::default();
                 s.media_progress = ProgressStyle::Line;
             }),
-            ("notch-media-playing-material", |s| {
+            scene_s!("notch-media-playing-material", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Material;
                 s.surface = Surface::Black;
                 s.settings.material_dynamic = false;
             }),
-            ("notch-system-material", |s| {
+            scene_s!("notch-system-material", |s| {
                 material_scene(s, PanelTab::System);
                 s.system = SystemState::default();
                 s.system_next_sample = 0.0;
             }),
-            ("notch-controls-material", |s| {
+            scene_s!("notch-controls-material", |s| {
                 material_scene(s, PanelTab::Controls);
                 reference_controls(s);
             }),
-            ("island-controls-material", |s| {
+            scene_s!("island-controls-material", |s| {
                 material_scene(s, PanelTab::Controls);
                 s.shape = Shape::Island;
                 reference_controls(s);
             }),
-            ("notch-controls-material-tint", |s| {
+            scene_s!("notch-controls-material-tint", |s| {
                 material_scene(s, PanelTab::Controls);
                 s.accent = tokens::ACCENT_AMBER;
                 s.settings.material_dynamic = true;
                 reference_controls(s);
             }),
-            ("notch-calc-material", |s| {
+            scene_s!("notch-calc-material", |s| {
                 material_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
             }),
-            ("notch-links-material", |s| {
+            scene_s!("notch-links-material", |s| {
                 material_scene(s, PanelTab::Links);
             }),
-            ("notch-shelf-material", |s| {
+            scene_s!("notch-shelf-material", |s| {
                 material_scene(s, PanelTab::Shelf);
             }),
-            ("notch-calls-material", |s| {
+            scene_s!("notch-calls-material", |s| {
                 material_scene(s, PanelTab::Calls);
                 s.audio = AudioState {
                     volume_percent: 62,
@@ -3111,7 +3158,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 };
                 s.audio_next_refresh = 0.0;
             }),
-            ("notch-notifications-material", |s| {
+            scene_s!("notch-notifications-material", |s| {
                 material_scene(s, PanelTab::Notifications);
                 s.notifications =
                     crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
@@ -3121,33 +3168,33 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             // Haze bento skin scenes. The iOS and Material scenes above keep
             // their exact bytes; these set the Haze theme explicitly.
-            ("notch-collapsed-haze", |s| {
+            scene_s!("notch-collapsed-haze", |s| {
                 haze_collapsed(s);
             }),
-            ("notch-timer-haze", |s| {
+            scene_s!("notch-timer-haze", |s| {
                 haze_scene(s, PanelTab::Timer);
             }),
-            ("notch-shelf-clipboard-haze", |s| {
+            scene_s!("notch-shelf-clipboard-haze", |s| {
                 shelf_clipboard_text_scene(s, Shape::Notch, Theme::Haze);
             }),
-            ("notch-media-haze", |s| {
+            scene_s!("notch-media-haze", |s| {
                 haze_scene(s, PanelTab::Media);
                 s.media = MediaState::default();
                 s.media_progress = ProgressStyle::Line;
             }),
-            ("notch-media-playing-haze", |s| {
+            scene_s!("notch-media-playing-haze", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Haze;
                 s.surface = Surface::Black;
                 s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
-            ("notch-system-haze", |s| {
+            scene_s!("notch-system-haze", |s| {
                 haze_scene(s, PanelTab::System);
                 s.system = SystemState::default();
                 s.system_next_sample = 0.0;
             }),
-            ("notch-controls-haze", |s| {
+            scene_s!("notch-controls-haze", |s| {
                 haze_scene(s, PanelTab::Controls);
                 s.audio = AudioState {
                     volume_percent: 62,
@@ -3167,7 +3214,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                     reason: None,
                 };
             }),
-            ("notch-controls-haze-tint", |s| {
+            scene_s!("notch-controls-haze-tint", |s| {
                 haze_scene(s, PanelTab::Controls);
                 s.accent = tokens::ACCENT_AMBER;
                 s.settings.material_dynamic = true;
@@ -3189,17 +3236,17 @@ pub fn app_spec() -> AppSpec<NotchState> {
                     reason: None,
                 };
             }),
-            ("notch-calc-haze", |s| {
+            scene_s!("notch-calc-haze", |s| {
                 haze_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
             }),
-            ("notch-links-haze", |s| {
+            scene_s!("notch-links-haze", |s| {
                 haze_scene(s, PanelTab::Links);
             }),
-            ("notch-shelf-haze", |s| {
+            scene_s!("notch-shelf-haze", |s| {
                 haze_scene(s, PanelTab::Shelf);
             }),
-            ("notch-calls-haze", |s| {
+            scene_s!("notch-calls-haze", |s| {
                 haze_scene(s, PanelTab::Calls);
                 s.audio = AudioState {
                     volume_percent: 62,
@@ -3209,7 +3256,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 };
                 s.audio_next_refresh = 0.0;
             }),
-            ("notch-notifications-haze", |s| {
+            scene_s!("notch-notifications-haze", |s| {
                 haze_scene(s, PanelTab::Notifications);
                 s.notifications =
                     crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
@@ -3219,33 +3266,33 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             // Nothing skin scenes. The iOS, Material and Haze scenes above keep
             // their exact bytes; these set the Nothing theme explicitly.
-            ("notch-collapsed-nothing", |s| {
+            scene_s!("notch-collapsed-nothing", |s| {
                 nothing_collapsed(s);
             }),
-            ("notch-timer-nothing", |s| {
+            scene_s!("notch-timer-nothing", |s| {
                 nothing_scene(s, PanelTab::Timer);
             }),
-            ("notch-shelf-clipboard-nothing", |s| {
+            scene_s!("notch-shelf-clipboard-nothing", |s| {
                 shelf_clipboard_text_scene(s, Shape::Notch, Theme::Nthing);
             }),
-            ("notch-media-nothing", |s| {
+            scene_s!("notch-media-nothing", |s| {
                 nothing_scene(s, PanelTab::Media);
                 s.media = MediaState::default();
                 s.media_progress = ProgressStyle::Line;
             }),
-            ("notch-media-playing-nothing", |s| {
+            scene_s!("notch-media-playing-nothing", |s| {
                 media_scene(s, Shape::Notch, Visibility::Open);
                 s.theme = Theme::Nthing;
                 s.surface = Surface::Black;
                 s.settings.material_dynamic = false;
                 s.settings.accent_source = AccentSource::Windows;
             }),
-            ("notch-system-nothing", |s| {
+            scene_s!("notch-system-nothing", |s| {
                 nothing_scene(s, PanelTab::System);
                 s.system = SystemState::default();
                 s.system_next_sample = 0.0;
             }),
-            ("notch-controls-nothing", |s| {
+            scene_s!("notch-controls-nothing", |s| {
                 nothing_scene(s, PanelTab::Controls);
                 s.audio = AudioState {
                     volume_percent: 62,
@@ -3265,7 +3312,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                     reason: None,
                 };
             }),
-            ("notch-controls-nothing-accent", |s| {
+            scene_s!("notch-controls-nothing-accent", |s| {
                 nothing_scene(s, PanelTab::Controls);
                 s.settings.accent_source = AccentSource::Custom;
                 s.settings.material_secondary = [0xF2, 0xB4, 0x4C];
@@ -3288,17 +3335,17 @@ pub fn app_spec() -> AppSpec<NotchState> {
                     reason: None,
                 };
             }),
-            ("notch-calc-nothing", |s| {
+            scene_s!("notch-calc-nothing", |s| {
                 nothing_scene(s, PanelTab::Calculator);
                 s.calculator = CalculatorState::default();
             }),
-            ("notch-links-nothing", |s| {
+            scene_s!("notch-links-nothing", |s| {
                 nothing_scene(s, PanelTab::Links);
             }),
-            ("notch-shelf-nothing", |s| {
+            scene_s!("notch-shelf-nothing", |s| {
                 nothing_scene(s, PanelTab::Shelf);
             }),
-            ("notch-calls-nothing", |s| {
+            scene_s!("notch-calls-nothing", |s| {
                 nothing_scene(s, PanelTab::Calls);
                 s.audio = AudioState {
                     volume_percent: 62,
@@ -3308,7 +3355,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 };
                 s.audio_next_refresh = 0.0;
             }),
-            ("notch-notifications-nothing", |s| {
+            scene_s!("notch-notifications-nothing", |s| {
                 nothing_scene(s, PanelTab::Notifications);
                 s.notifications =
                     crate::panel::notifications::NotificationFeed::denied(HEADLESS_NOTIFICATIONS);
@@ -3318,7 +3365,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             // Stage A Apps scenes: the same deterministic fixture under every
             // theme, so the four baselines differ only by the theme language.
-            ("notch-apps-ios", |s| {
+            scene_s!("notch-apps-ios", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3330,66 +3377,66 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.clock_ampm = "9:41 AM".to_string();
                 s.clock_hhmm = u16::MAX;
             }),
-            ("notch-apps-material", |s| {
+            scene_s!("notch-apps-material", |s| {
                 material_scene(s, PanelTab::Apps);
                 s.apps = crate::panel::apps::AppsState::fixture();
             }),
-            ("notch-apps-haze", |s| {
+            scene_s!("notch-apps-haze", |s| {
                 haze_scene(s, PanelTab::Apps);
                 s.apps = crate::panel::apps::AppsState::fixture();
             }),
-            ("notch-apps-nothing", |s| {
+            scene_s!("notch-apps-nothing", |s| {
                 nothing_scene(s, PanelTab::Apps);
                 s.apps = crate::panel::apps::AppsState::fixture();
             }),
             // Round-3 collapsed styles, running countdowns, Shelf files and saved links.
-            ("notch-minimal", |s| {
+            scene_s!("notch-minimal", |s| {
                 minimal_scene(s, Shape::Notch);
             }),
-            ("island-minimal", |s| {
+            scene_s!("island-minimal", |s| {
                 minimal_scene(s, Shape::Island);
             }),
-            ("notch-collapsed-timer", |s| {
+            scene_s!("notch-collapsed-timer", |s| {
                 timer_collapsed_scene(s, Shape::Notch, Theme::Ios);
             }),
-            ("island-collapsed-timer", |s| {
+            scene_s!("island-collapsed-timer", |s| {
                 timer_collapsed_scene(s, Shape::Island, Theme::Ios);
             }),
-            ("notch-collapsed-timer-material", |s| {
+            scene_s!("notch-collapsed-timer-material", |s| {
                 timer_collapsed_scene(s, Shape::Notch, Theme::Material);
             }),
-            ("notch-collapsed-timer-haze", |s| {
+            scene_s!("notch-collapsed-timer-haze", |s| {
                 timer_collapsed_scene(s, Shape::Notch, Theme::Haze);
             }),
-            ("notch-collapsed-timer-nothing", |s| {
+            scene_s!("notch-collapsed-timer-nothing", |s| {
                 timer_collapsed_scene(s, Shape::Notch, Theme::Nthing);
             }),
-            ("notch-shelf-files", |s| {
+            scene_s!("notch-shelf-files", |s| {
                 shelf_files_scene(s, Theme::Ios);
             }),
-            ("notch-shelf-files-material", |s| {
+            scene_s!("notch-shelf-files-material", |s| {
                 shelf_files_scene(s, Theme::Material);
             }),
-            ("notch-shelf-files-haze", |s| {
+            scene_s!("notch-shelf-files-haze", |s| {
                 shelf_files_scene(s, Theme::Haze);
             }),
-            ("notch-shelf-files-nothing", |s| {
+            scene_s!("notch-shelf-files-nothing", |s| {
                 shelf_files_scene(s, Theme::Nthing);
             }),
-            ("notch-links-saved", |s| {
+            scene_s!("notch-links-saved", |s| {
                 saved_links_scene(s, Theme::Ios);
             }),
-            ("notch-links-saved-material", |s| {
+            scene_s!("notch-links-saved-material", |s| {
                 saved_links_scene(s, Theme::Material);
             }),
-            ("notch-links-saved-haze", |s| {
+            scene_s!("notch-links-saved-haze", |s| {
                 saved_links_scene(s, Theme::Haze);
             }),
-            ("notch-links-saved-nothing", |s| {
+            scene_s!("notch-links-saved-nothing", |s| {
                 saved_links_scene(s, Theme::Nthing);
             }),
             // Older scene names keep working as Notch aliases.
-            ("collapsed", |s| {
+            scene_s!("collapsed", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Collapsed;
                 s.pinned = false;
@@ -3399,7 +3446,7 @@ pub fn app_spec() -> AppSpec<NotchState> {
                 s.battery_percent = Some(100);
                 s.battery_charging = Some(true);
             }),
-            ("open", |s| {
+            scene_s!("open", |s| {
                 s.shape = Shape::Notch;
                 s.visibility = Visibility::Open;
                 s.pinned = false;
@@ -3484,12 +3531,9 @@ mod tests {
     }
 
     #[test]
-    fn shape_uses_the_measured_rim_and_inner_band() {
+    fn shape_uses_the_ios_liquid_glass_surface_and_sheen() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        for (shape, rim, inner) in [
-            (Shape::Notch, tokens::NOTCH_RIM, tokens::NOTCH_INNER),
-            (Shape::Island, tokens::ISLAND_RIM, tokens::ISLAND_BAND),
-        ] {
+        for shape in [Shape::Notch, Shape::Island] {
             let mut rt = Runtime::new(
                 NotchState {
                     shape,
@@ -3507,32 +3551,90 @@ mod tests {
                 .find(|element| element.key.as_deref() == Some("notch"))
                 .expect("the shape lays out");
             assert_eq!(
-                notch.border_color,
-                Some(rim),
-                "{shape:?} must use its measured outer rim"
+                notch.fill,
+                openotch_ui::ios_tokens::IOS_GLASS_FALLBACK,
+                "{shape:?} headless paints the dense glass fallback"
             );
-
-            let band = rt
-                .elements()
-                .into_iter()
-                .find(|element| element.key.as_deref() == Some("notch-inner"))
-                .expect("the inner band lays out");
             assert_eq!(
-                band.border_color,
-                Some(inner),
-                "{shape:?} must draw its inner edge band"
+                notch.border_color,
+                Some(openotch_ui::ios_tokens::IOS_GLASS_RIM_TOP),
+                "{shape:?} draws the top stop of the gradient glass rim"
+            );
+            assert_eq!(
+                notch.backdrop_blur, 0.0,
+                "{shape:?} has no fixture wallpaper"
             );
             assert!(
-                band.rect[2] <= notch.rect[2] && band.rect[3] <= notch.rect[3],
-                "{shape:?} band {:?} must stay inside the shape {:?}",
-                band.rect,
-                notch.rect
+                rt.find("notch-inner").is_none(),
+                "{shape:?} drops the old inner edge band"
+            );
+            assert!(
+                rt.find("notch-sheen").is_some(),
+                "{shape:?} paints the top sheen layer"
             );
             assert!(
                 rt.find("notch-lip").is_none(),
                 "{shape:?} must not draw the old top lip"
             );
+            assert!(
+                rt.system_materials().is_empty(),
+                "{shape:?} headless never requests a native material"
+            );
         }
+    }
+
+    #[test]
+    fn ios_notch_glass_uses_native_glass_and_fixture_blur() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let native_state = NotchState {
+            native_glass: true,
+            ..NotchState::default()
+        };
+        let mut native = Runtime::new(native_state, view, viewport, Env::new(true, 1.0));
+        native.frame(0.0);
+        let notch = element(&native, "notch").expect("the shape lays out");
+        assert_eq!(
+            notch.fill,
+            openotch_ui::ios_tokens::IOS_GLASS_TINT,
+            "native glass keeps the translucent tint"
+        );
+        assert!(notch.fill.a < 0.5, "the native fill stays translucent");
+        let draws = native.system_materials();
+        assert_eq!(draws.len(), 1, "the iOS shell requests one Glass material");
+        assert_eq!(draws[0].material, openotch_ui::rune::SystemMaterial::Glass);
+        let params = draws[0].params();
+        assert_eq!(
+            params.get_tint_opacity(),
+            Some(openotch_ui::ios_tokens::IOS_GLASS_TINT_OPACITY)
+        );
+        assert_eq!(
+            params.get_luminosity_opacity(),
+            Some(openotch_ui::ios_tokens::IOS_GLASS_LUMINOSITY)
+        );
+        assert_eq!(
+            params.get_saturation(),
+            Some(openotch_ui::ios_tokens::IOS_GLASS_SATURATION)
+        );
+
+        let fixture =
+            NotchState::default().with_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+        let mut rt = Runtime::new(fixture, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let notch = element(&rt, "notch").expect("the shape lays out");
+        assert_eq!(
+            notch.fill,
+            openotch_ui::ios_tokens::IOS_GLASS_FALLBACK,
+            "the fixture scene paints the dense fallback"
+        );
+        assert!(
+            notch.fill.a > openotch_ui::ios_tokens::IOS_GLASS_TINT.a,
+            "the dense fallback is more opaque than the native tint"
+        );
+        assert_eq!(
+            notch.backdrop_blur,
+            crate::glass::FIXTURE_GLASS_BLUR,
+            "the fixture blur frosts the wallpaper behind the notch"
+        );
     }
 
     #[test]
@@ -5251,8 +5353,8 @@ mod tests {
         }
         assert_eq!(
             element(&rt, "clipboard-filter-all").map(|chip| chip.fill),
-            Some(tokens::PILL_BONE),
-            "All starts selected on the neutral bone fill"
+            Some(openotch_ui::ios_tokens::IOS_CHIP_SELECTED),
+            "All starts selected on the neutral iOS chip fill"
         );
 
         press(&mut rt, "clipboard-filter-images");
@@ -8308,8 +8410,8 @@ mod tests {
             element(&rt, "clipboard-filter-pinned")
                 .and_then(|chip| chip.label)
                 .as_deref(),
-            Some("Snippets"),
-            "the pinned filter is labelled Snippets"
+            Some("Pinned"),
+            "the iOS pinned filter is labelled Pinned"
         );
         assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("pinned"));
         assert_eq!(clipboard_row(&rt, 1).as_deref(), Some("newest"));
@@ -8317,8 +8419,9 @@ mod tests {
         assert_eq!(clipboard_row(&rt, 3).as_deref(), Some("oldest"));
         for index in 0..4 {
             let row = element(&rt, &format!("clipboard-row-{index}")).expect("category row");
-            // Text clip cards stay compact (48..=56); the image clip card adds
-            // its 28 pt rounded thumbnail strip and dimension pill.
+            // Text clip cards stay compact (48..=56 with the iOS horizontal
+            // padding); the image clip card adds its 28 pt thumbnail strip and
+            // dimension pill.
             let (low, high) = if index == 2 {
                 (72.0, 92.0)
             } else {
@@ -8346,7 +8449,7 @@ mod tests {
         assert!(thumb_el.clips, "the card thumbnail clips to its radius");
         let card = element(&rt, "clipboard-row-2").expect("image card");
         assert!(
-            (thumb_el.rect[2] - (card.rect[2] - 16.0)).abs() < 0.6
+            (thumb_el.rect[2] - (card.rect[2] - 32.0)).abs() < 0.6
                 && (24.0..=32.0).contains(&thumb_el.rect[3]),
             "thumbnail spans the card width at 28 pt high: {:?}",
             thumb_el.rect
@@ -8913,7 +9016,7 @@ mod tests {
                         element(&rt, "clipboard-filter-pinned")
                             .and_then(|entry| entry.label)
                             .as_deref(),
-                        Some("Snippets")
+                        Some("Pinned")
                     );
                     assert!(rt.find("clipboard-clear-icon").is_some());
                 }

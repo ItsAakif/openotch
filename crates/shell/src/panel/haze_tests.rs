@@ -13,6 +13,88 @@ use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 
 use super::haze::view;
 use super::haze_controls::percent_from_slider_x;
+use openotch_ui::haze_tokens;
+
+fn haze_panel_state() -> NotchState {
+    NotchState {
+        theme: Theme::Haze,
+        panel: PanelTab::Timer,
+        visibility: Visibility::Open,
+        ..NotchState::default()
+    }
+}
+
+#[test]
+fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
+    let mut runtime = Runtime::new(
+        haze_panel_state(),
+        |state: &NotchState, _cx| view(state),
+        (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let glass = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("haze-glass"))
+        .expect("Haze glass sheet");
+    assert_eq!(
+        glass.fill,
+        haze_tokens::HAZE_GLASS_FALLBACK,
+        "headless without a fixture paints the dense fallback"
+    );
+    assert_eq!(glass.backdrop_blur, 0.0);
+    assert!(runtime.system_materials().is_empty());
+    assert!(
+        runtime.elements().iter().all(|element| !element
+            .key
+            .as_deref()
+            .unwrap_or("")
+            .contains("grain")),
+        "no grain layer sits under the Haze sheet"
+    );
+
+    let fixture = haze_panel_state().with_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+    let mut runtime = Runtime::new(
+        fixture,
+        |state: &NotchState, _cx| view(state),
+        (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let glass = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("haze-glass"))
+        .expect("Haze glass sheet");
+    assert_eq!(glass.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert!(
+        (glass.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01,
+        "the fixture blur reaches the sheet: {}",
+        glass.backdrop_blur
+    );
+
+    let mut native = haze_panel_state();
+    native.native_glass = true;
+    let mut runtime = Runtime::new(
+        native,
+        |state: &NotchState, _cx| view(state),
+        (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let glass = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("haze-glass"))
+        .expect("Haze glass sheet");
+    assert_eq!(glass.fill, haze_tokens::HAZE_GLASS_TINT);
+    assert!(glass.fill.a < 1.0, "native glass stays translucent");
+    assert!(
+        !runtime.system_materials().is_empty(),
+        "native Haze requests the per-element Glass material"
+    );
+}
 
 #[test]
 fn the_horizontal_slider_maps_left_to_right() {

@@ -11,6 +11,7 @@
 use std::f32::consts::PI;
 
 use openotch_platform::search::{HitKind, IconRef, SearchActionKind, SearchHit};
+use openotch_ui::glass::{GlassRecipe, glass_surface, haze, sheen};
 use openotch_ui::rune::{
     Align, Color, El, ScrollSpec, SurfaceFit, Tx, col, el, icon, row, text, text_input,
 };
@@ -35,48 +36,6 @@ mod pixel {
     use openotch_ui::rune::Color;
     use openotch_ui::rune::tok::TextStyle;
 
-    /// Field glass top: neutral `#1E1E22`.
-    pub(super) const FIELD_TOP: Color = Color {
-        r: 0.012_983,
-        g: 0.012_983,
-        b: 0.015_996,
-        a: 1.0,
-    };
-    /// Field glass bottom: neutral `#151518`.
-    pub(super) const FIELD_BOTTOM: Color = Color {
-        r: 0.007_499,
-        g: 0.007_499,
-        b: 0.009_134,
-        a: 1.0,
-    };
-    /// Result card glass top: neutral `#202024`.
-    pub(super) const CARD_TOP: Color = Color {
-        r: 0.014_444,
-        g: 0.014_444,
-        b: 0.017_642,
-        a: 1.0,
-    };
-    /// Result card glass bottom: neutral `#131315`.
-    pub(super) const CARD_BOTTOM: Color = Color {
-        r: 0.006_512,
-        g: 0.006_512,
-        b: 0.007_499,
-        a: 1.0,
-    };
-    /// Glass rim top: white at 14%.
-    pub(super) const RIM_TOP: Color = Color {
-        r: 1.0,
-        g: 1.0,
-        b: 1.0,
-        a: 0.14,
-    };
-    /// Glass rim bottom: white at 5%.
-    pub(super) const RIM_BOTTOM: Color = Color {
-        r: 1.0,
-        g: 1.0,
-        b: 1.0,
-        a: 0.05,
-    };
     /// Row hover wash: white at 9%.
     pub(super) const ROW_HOVER: Color = Color {
         r: 1.0,
@@ -186,6 +145,9 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
     let height = haze_overlay_height(state, &panel);
     let unfocused = state.machine.is_unfocused_hint();
     let card_h = (height - pixel::FIELD_H - pixel::GAP * 2.0 - search.footer).max(0.0);
+    let recipe = haze::glass();
+    let native = crate::glass::current_native_glass();
+    let fixture_blur = 0.0;
     let mut shell = col()
         .key("hypersearch-panel")
         .w(search.overlay_width)
@@ -199,9 +161,17 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
                 s.enter_focused(tx);
             }
         })
-        .child(haze_field(state, unfocused))
+        .child(haze_field(state, unfocused, &recipe, native, fixture_blur))
         .child(el().h(pixel::GAP))
-        .child(haze_card(state, &bar, &panel, card_h))
+        .child(haze_card(
+            state,
+            &bar,
+            &panel,
+            card_h,
+            &recipe,
+            native,
+            fixture_blur,
+        ))
         .child(el().h(pixel::GAP))
         .child(haze_footer(state, &bar, &search));
     if let Some(confirm) = state.search_ui().confirm_uninstall.as_ref() {
@@ -220,19 +190,28 @@ pub(super) fn haze_overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens
 }
 
 /// The frosted neutral field pill with magnifier and real query input.
-fn haze_field(state: &HyperSearchSurface, unfocused: bool) -> El {
-    let field = row()
-        .key("hypersearch-field")
-        .w_full()
-        .h(pixel::FIELD_H)
-        .radius(pixel::FIELD_RADIUS)
-        .fill(pixel::FIELD_BOTTOM)
-        .linear_gradient(PI, [(0.0, pixel::FIELD_TOP), (1.0, pixel::FIELD_BOTTOM)])
-        .border_gradient(1.0, pixel::RIM_TOP, pixel::RIM_BOTTOM)
-        .px(pixel::FIELD_PAD_X)
-        .gap(pixel::FIELD_GAP)
-        .items_center()
-        .child(icon(&icons::SEARCH, pixel::FIELD_ICON_SIZE).color(pixel::FIELD_ICON));
+fn haze_field(
+    state: &HyperSearchSurface,
+    unfocused: bool,
+    recipe: &GlassRecipe,
+    native: bool,
+    fixture_blur: f32,
+) -> El {
+    let field = glass_surface(
+        row()
+            .key("hypersearch-field")
+            .w_full()
+            .h(pixel::FIELD_H)
+            .px(pixel::FIELD_PAD_X)
+            .gap(pixel::FIELD_GAP)
+            .items_center(),
+        recipe,
+        native,
+        fixture_blur,
+    )
+    .radius(pixel::FIELD_RADIUS)
+    .child(sheen(pixel::FIELD_RADIUS, recipe.sheen))
+    .child(icon(&icons::SEARCH, pixel::FIELD_ICON_SIZE).color(pixel::FIELD_ICON));
     if unfocused {
         return field
             .hit()
@@ -271,7 +250,15 @@ fn haze_field(state: &HyperSearchSurface, unfocused: bool) -> El {
 }
 
 /// The rounded result card holding rows, action pane or an honest note.
-fn haze_card(state: &HyperSearchSurface, bar: &BarTokens, panel: &PanelTokens, height: f32) -> El {
+fn haze_card(
+    state: &HyperSearchSurface,
+    bar: &BarTokens,
+    panel: &PanelTokens,
+    height: f32,
+    recipe: &GlassRecipe,
+    native: bool,
+    fixture_blur: f32,
+) -> El {
     let search = panel.search;
     let ui = state.search_ui();
     let single = ui.phase.is_unavailable() || ui.snapshot.is_none();
@@ -312,18 +299,20 @@ fn haze_card(state: &HyperSearchSurface, bar: &BarTokens, panel: &PanelTokens, h
     } else {
         haze_results(state, bar)
     };
-    let mut card = col()
-        .key("hypersearch-card")
-        .w_full()
-        .h(height.max(0.0))
-        .radius(pixel::CARD_RADIUS)
-        .clip_rounded(pixel::CARD_RADIUS)
-        .fill(pixel::CARD_BOTTOM)
-        .linear_gradient(PI, [(0.0, pixel::CARD_TOP), (1.0, pixel::CARD_BOTTOM)])
-        .border_gradient(1.0, pixel::RIM_TOP, pixel::RIM_BOTTOM)
-        .padding(pixel::CARD_PAD)
-        .gap(0.0)
-        .child(body);
+    let mut card = glass_surface(
+        col()
+            .key("hypersearch-card")
+            .w_full()
+            .h(height.max(0.0))
+            .padding(pixel::CARD_PAD)
+            .gap(0.0),
+        recipe,
+        native,
+        fixture_blur,
+    )
+    .radius(pixel::CARD_RADIUS)
+    .child(sheen(pixel::CARD_RADIUS, recipe.sheen))
+    .child(body);
     if let Some(notice) = &ui.notice {
         card = card.child(
             row()

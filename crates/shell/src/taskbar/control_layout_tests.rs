@@ -104,7 +104,9 @@ fn parity_token_capabilities_match_the_four_themes() {
     assert_eq!(nothing.tile_gap, tokens::NOTHING_QS_GAP);
     assert_eq!(nothing.row_gap, 10.0);
     assert_eq!(nothing.slider_style, SliderStyle::Drag);
-    assert_eq!(nothing.slider_fill, tokens::NOTHING_ACCENT);
+    assert_eq!(nothing.slider_fill, tokens::NOTHING_TEXT);
+    assert_eq!(nothing.slider_ink_on, tokens::NOTHING_BODY);
+    assert_eq!(nothing.slider_ink_off, tokens::NOTHING_TEXT);
     assert_eq!(nothing.tile_border, tokens::NOTHING_HAIRLINE_WIDTH);
 
     let haze = PanelTokens::haze(tokens::HAZE_ACCENT).quick;
@@ -315,16 +317,17 @@ fn material_compact_sliders_are_44_tall_full_width_pills() {
 
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
-    let expected_track = card.width
-        - card.padding * 2.0
-        - card.slider_pad * 2.0
-        - card.slider_glyph
-        - card.slider_gap;
+    let expected_track = card.width - card.padding * 2.0;
     assert!((track.rect[2] - expected_track).abs() <= 0.5);
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
-    assert_eq!(handle.fill, card.accent);
-    assert!(handle.border_color.is_none());
+    assert_eq!(track.rect[3], 44.0, "the track is the 44 pt pill itself");
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.rect[3], 44.0);
+    assert_eq!(fill.fill, card.accent);
+    assert!(
+        (fill.rect[2] - (0.62 * expected_track).max(44.0)).abs() <= 0.6,
+        "the accent fill grows from the left to 62% with a capsule floor: {:?}",
+        fill.rect
+    );
 
     rt.update(|_, tx| tx.focus_when_shown("control-volume-track", false));
     rt.frame(0.0);
@@ -573,8 +576,8 @@ fn material_compact_disabled_controls_and_unavailable_states_are_honest() {
     assert!(!element(&rt, "control-airplane").focusable);
     assert!(!element(&rt, "control-volume-track").focusable);
     assert!(!element(&rt, "control-brightness-track").focusable);
-    assert!(rt.find("control-volume-handle").is_none());
-    assert!(rt.find("control-brightness-handle").is_none());
+    assert!(rt.find("control-volume-fill").is_none());
+    assert!(rt.find("control-brightness-fill").is_none());
     assert!(rt.find("control-media").is_none());
     assert!(radio_rx.try_recv().is_err());
 
@@ -660,10 +663,16 @@ fn nothing_uses_64_dip_tiles_gap10_drag_sliders_and_no_toggles() {
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     let track = element(&rt, "control-volume-track");
     assert!((track.rect[2] - 348.0).abs() <= 0.6);
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (12.0, 12.0));
-    assert_eq!(handle.fill, tokens::NOTHING_TEXT);
-    assert!(handle.border_color.is_none());
+    assert_eq!((track.rect[3], track.radius), (48.0, 16.0));
+    assert_eq!(track.fill, tokens::NOTHING_TRACK);
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.fill, tokens::NOTHING_TEXT);
+    assert_eq!(fill.rect[3], 48.0);
+    assert!(
+        (fill.rect[2] - (0.62_f32 * 348.0).max(48.0)).abs() <= 0.6,
+        "Nothing fills white from the left: {:?}",
+        fill.rect
+    );
 
     rt.update(|_, tx| tx.focus_when_shown("control-volume-track", false));
     rt.frame(0.0);
@@ -768,10 +777,11 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
     assert!((track.rect[2] - 280.0).abs() <= 0.6);
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
-    assert_eq!(handle.fill, tokens::HAZE_ACCENT);
-    assert_eq!(handle.border_color, Some(tokens::SURFACE_BASE));
+    assert_eq!((track.rect[3], track.radius), (54.0, 14.0));
+    assert_eq!(track.fill, tokens::HAZE_TRACK);
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.fill, tokens::HAZE_ACCENT);
+    assert_eq!(fill.rect[3], 54.0);
     assert!(rt.state.notice.is_none());
     assert!(radio_rx.try_recv().is_err());
 
@@ -786,7 +796,7 @@ fn haze_uses_the_parity_grid_step_sliders_and_teal_on_fill() {
     assert!(!wifi.focusable);
     assert_eq!(wifi.label.as_deref(), Some("Wi-Fi: unavailable"));
     assert_eq!(wifi.fill, openotch_ui::haze_tokens::GLASS_CARD);
-    assert!(rt.find("control-volume-handle").is_none());
+    assert!(rt.find("control-volume-fill").is_none());
     assert_eq!(
         element(&rt, "control-gear").label.as_deref(),
         Some("Settings: unavailable")
@@ -856,4 +866,38 @@ fn unavailable_slider_tracks_take_no_drag_and_send_nothing() {
     }
     assert!(audio_rx.try_recv().is_err());
     assert!(bright_rx.try_recv().is_err());
+}
+
+#[test]
+fn haze_control_frame_uses_glass_with_fixture_blur_and_native_material() {
+    let mut fixture = themed(Theme::Haze, tokens::HAZE_ACCENT);
+    fixture.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+    let rt = open_control(fixture);
+    let glass = element(&rt, "control-haze-glass");
+    assert_eq!(
+        glass.fill,
+        openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+        "the fixture keeps the dense fallback tint"
+    );
+    assert!(
+        (glass.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01,
+        "the fixture blur reaches the quick-settings glass"
+    );
+    assert!(rt.find("fixture-wallpaper").is_some());
+
+    let mut rt = open_control(themed(Theme::Haze, tokens::HAZE_ACCENT));
+    let glass = element(&rt, "control-haze-glass");
+    assert_eq!(glass.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(glass.backdrop_blur, 0.0);
+    assert!(rt.system_materials().is_empty());
+
+    rt.set_window_backdrop_supported(openotch_ui::rune::WindowBackdrop::Acrylic, true);
+    rt.frame(2.0);
+    let glass = element(&rt, "control-haze-glass");
+    assert_eq!(glass.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
+    assert!(glass.fill.a < 1.0);
+    assert!(
+        !rt.system_materials().is_empty(),
+        "native Haze quick settings requests the Glass material"
+    );
 }

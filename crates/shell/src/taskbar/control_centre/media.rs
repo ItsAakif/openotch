@@ -11,6 +11,7 @@ use openotch_platform::media::MediaCommand;
 use openotch_ui::haze_tokens;
 use openotch_ui::icons;
 use openotch_ui::rune::{Drag, El, Key, KeyEvent, Phase, SurfaceFit, Tx, col, el, icon, row, text};
+use openotch_ui::slider::MEDIA_PILL_HEIGHT;
 use openotch_ui::theme::{BarTokens, PanelTokens};
 use openotch_ui::tokens;
 
@@ -263,7 +264,7 @@ fn media_button(
 /// in basis points; Left/Right step the current position by five percent. An
 /// empty or zero-duration track keeps the static line with no hit or focus.
 fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32, seekable: bool) -> El {
-    let height = panel.media.progress;
+    let height = panel.media.progress.max(MEDIA_PILL_HEIGHT);
     let haze = super::haze::is_haze(panel);
     let mut track = row()
         .w_full()
@@ -282,6 +283,7 @@ fn progress(_bar: &BarTokens, panel: &PanelTokens, fraction: f32, seekable: bool
             el().key("control-media-progress-fill")
                 .h(height)
                 .grow(fraction)
+                .radius(height / 2.0)
                 .fill(panel.quick.slider_fill),
         );
     }

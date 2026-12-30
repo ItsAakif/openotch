@@ -1,8 +1,8 @@
-//! The Haze sheet painters for the three floating islands.
+//! The Haze glass painters for the three floating islands.
 //!
-//! Every plate is the Haze sheet recipe: opaque page fill, a vertical body
-//! gradient, a top-lit gradient rim, the outer contact shadow, the inset crown
-//! light, rounded clipping and the static grain layer under the content. No
+//! Every plate is the Haze frosted-glass recipe: a translucent tint over the
+//! native host blur (or the dense fallback when the window cannot blur), a
+//! top-lit gradient rim, the outer contact shadow and the top sheen. No
 //! inner slabs and no hue tile boxes sit behind the untinted app artwork.
 //! The shared anatomy in the parent module owns layout, hit regions, drag and
 //! every panel; this module paints the Haze plate, slot, Start, search field,
@@ -10,11 +10,10 @@
 
 use openotch_platform::notifications::NotificationAccess;
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{
-    Color, El, PointerPress, SystemMaterial, col, el, icon, row, text, text_input,
-};
+use openotch_ui::glass::{glass_surface, haze, sheen};
+use openotch_ui::rune::{Color, El, PointerPress, col, el, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{components, grain, haze_tokens, icons, icons_haze, tokens};
+use openotch_ui::{components, icons, icons_haze, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -24,51 +23,28 @@ use super::super::panels::toggle_tray_overflow;
 use super::super::view::{apply_clock_align, compact_date};
 use super::{PlatePress, open_panel};
 
-/// One Haze sheet island plate at a display-local rectangle.
+/// One Haze glass island plate at a display-local rectangle.
 ///
-/// The opaque recipe is the authored default. When the acrylic opt-in is on
-/// and the platform reports a native material, the fill and gradient drop to
-/// the 35% acrylic tokens and the plate asks for the Glass material; the rim,
-/// crown and grain stay. `acrylic` is already gated on `state.acrylic` and a
-/// reported native material by the caller, so an unsupported platform falls
-/// back to the opaque recipe.
+/// The plate always asks for Rune's per-element Glass material when the
+/// window supports native blur and paints the dense neutral fallback when it
+/// does not. Headless fixture scenes pass a positive blur so the in-window
+/// wallpaper frosts behind the translucent tint; the rim and top sheen stay.
 pub(super) fn plate(
     island: &IslandTokens,
-    acrylic: bool,
+    native: bool,
+    fixture_blur: f32,
     rect: Rect,
     key: &'static str,
     action: PlatePress,
 ) -> El {
-    let (fill, top, bottom, rim_top, rim_bottom) = if acrylic {
-        (
-            tokens::HAZE_ACRYLIC_BODY,
-            tokens::HAZE_ACRYLIC_TOP,
-            tokens::HAZE_ACRYLIC_BODY,
-            tokens::PANEL_EDGE_TOP,
-            tokens::PANEL_EDGE_BOTTOM,
-        )
-    } else {
-        (
-            haze_tokens::PANEL_BASE,
-            haze_tokens::PANEL_TOP,
-            haze_tokens::PANEL_BOTTOM,
-            haze_tokens::RIM_TOP,
-            haze_tokens::RIM_BOTTOM,
-        )
-    };
+    let recipe = haze::glass();
+    let radius = island.plate_radius.min(rect.height / 2.0);
     // The outer element paints the rim and keeps the drop shadow unclipped; a
     // rounded clip on the same element would also clip its own outer shadow.
-    // The grain sits in its own rounded clip layer under every content child.
-    let mut body = el()
+    let body = el()
         .absolute(rect.x, rect.y)
         .w(rect.width)
         .h(rect.height)
-        .radius(island.plate_radius.min(rect.height / 2.0))
-        .fill(fill)
-        .gradient(top, bottom)
-        .border_gradient(tokens::PANEL_EDGE_WIDTH, rim_top, rim_bottom)
-        .box_shadow(tokens::PANEL_DROP_SHADOW)
-        .box_shadow(tokens::PANEL_CROWN_LIGHT)
         .key(key)
         .hit()
         .on_press(move |s: &mut BarState| match action {
@@ -91,21 +67,10 @@ pub(super) fn plate(
             s.close_power_menu();
             s.close_account_menu();
             s.arm_focus();
-        })
-        // The static grain sits under every content child and never animates.
-        .child(
-            el().absolute(0.0, 0.0)
-                .w(rect.width)
-                .h(rect.height)
-                .clip_rounded(island.plate_radius)
-                .child(
-                    grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
-                ),
-        );
-    if acrylic {
-        body = body.system_material(SystemMaterial::Glass);
-    }
-    body
+        });
+    glass_surface(body, &recipe, native, fixture_blur)
+        .radius(radius)
+        .child(sheen(radius, recipe.sheen))
 }
 
 /// The Start target: a 40 pt r12 target with the 20 pt Windows mark.

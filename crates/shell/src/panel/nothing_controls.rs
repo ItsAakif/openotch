@@ -3,6 +3,7 @@
 //! use the one red accent; levels stay monochrome.
 
 use openotch_ui::rune::{El, Icon, Phase, col, el, icon, row, text};
+use openotch_ui::slider::{SliderPill, slider_pill};
 use openotch_ui::{components, icons_nothing, tokens};
 
 use openotch_platform::audio::AudioCommand;
@@ -11,7 +12,7 @@ use openotch_platform::radios::RadioCommand;
 
 use crate::notch::NotchState;
 
-use super::nothing::{control, dot, progress, squircle};
+use super::nothing::{control, dot, squircle};
 
 /// The Controls tab: two sliders, four toggles and the output row.
 pub(super) fn controls(state: &NotchState) -> El {
@@ -126,7 +127,7 @@ fn volume_tile(state: &NotchState) -> El {
                                 }),
                         ),
                 )
-                .child(progress(fraction, palette.outline)),
+                .child(pill_slider("volume-slab", fraction)),
         )
 }
 
@@ -219,7 +220,7 @@ fn brightness_tile(state: &NotchState) -> El {
                                 .color(palette.outline),
                         ),
                 )
-                .child(progress(fraction, palette.outline)),
+                .child(pill_slider("brightness-slider", fraction)),
         )
 }
 
@@ -437,6 +438,34 @@ fn output_row(state: &NotchState) -> El {
             .font(tokens::NOTHING_CAPTION_TEXT)
             .color(palette.outline_faint),
         )
+}
+
+/// One monochrome white-fill pill slider inside a Controls tile.
+///
+/// The tile itself owns the drag; this paints the 12 pt rounded fill from the
+/// left with the white Nothing ink, never the red state accent.
+fn pill_slider(key: &'static str, fraction: f32) -> El {
+    let tile_width =
+        (tokens::NOTHING_QS_WIDTH - 2.0 * tokens::NOTHING_PANEL_PADDING - tokens::NOTHING_GAP)
+            / 2.0;
+    let width = (tile_width - 2.0 * tokens::NOTHING_TILE_PAD).max(0.0);
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    slider_pill(
+        SliderPill::new(
+            width,
+            tokens::NOTHING_SLIDER_PILL_H,
+            tokens::NOTHING_TRACK,
+            tokens::NOTHING_TEXT,
+            fraction,
+        )
+        .radius(tokens::NOTHING_SLIDER_PILL_RADIUS)
+        .key(format!("{key}-track"))
+        .fill_key(format!("{key}-pill-fill")),
+    )
 }
 
 /// Map a horizontal release on a tile to a whole percent.

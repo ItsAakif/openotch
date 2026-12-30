@@ -1,5 +1,5 @@
-//! The Haze bento panel: a grain page, a segmented power row, one bento content
-//! band and the labelled tab rail along the bottom.
+//! The Haze bento panel: a frosted glass sheet, one bento content band and the
+//! labelled tab rail along the bottom.
 //!
 //! The skin follows the Haze reference: the power row sits above the band and
 //! the shaded rail is the footer. Controls takes the band as two live rows - a
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
-use openotch_ui::{components, grain, haze_tokens, icons_haze, tokens};
+use openotch_ui::{components, haze_tokens, icons_haze, tokens};
 
 use crate::calculator;
 use crate::notch::{NotchState, PanelTab, Shape};
@@ -130,25 +130,25 @@ pub(super) fn empty(
     )
 }
 
-/// The neutral glass sheet behind every Haze tab: subtle gradient, rim and
-/// static grain, clipped to the panel silhouette so no corner leaks.
+/// The frosted glass sheet behind every Haze tab: translucent host glass with
+/// its rim and sheen, clipped to the panel silhouette so no corner leaks.
 fn glass_backdrop(state: &NotchState) -> El {
     let radius = tokens::PANEL_RADIUS;
     let corners = match state.shape {
         Shape::Notch => [0.0, 0.0, radius, radius],
         Shape::Island => [radius; 4],
     };
-    el().key("haze-glass")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(haze_tokens::PANEL_BASE)
-        .gradient(haze_tokens::PANEL_TOP, haze_tokens::PANEL_BOTTOM)
-        .border_gradient(
-            tokens::PANEL_EDGE_WIDTH,
-            haze_tokens::RIM_TOP,
-            haze_tokens::RIM_BOTTOM,
-        )
-        .clip_corners(corners)
-        .child(grain::grain_layer().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+    let recipe = openotch_ui::glass::haze::glass();
+    openotch_ui::glass::glass_surface(
+        el().key("haze-glass")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
+        &recipe,
+        state.native_glass_available(),
+        state.fixture_glass(),
+    )
+    .radius(0.0)
+    .clip_corners(corners)
+    .child(openotch_ui::glass::sheen(radius, recipe.sheen))
 }
 
 /// The Haze panel: the neutral glass sheet, the active tab band and the
@@ -793,20 +793,19 @@ mod tests {
         };
         let find = |key: &str| element(key).rect;
         let text_of = |key: &str| element(key).text.clone();
-        let travel = haze_tokens::LEFT_COLUMN_WIDTH
-            - 2.0 * haze_tokens::CARD_PADDING
-            - haze_tokens::SLIDER_THUMB;
+        let pill_width = haze_tokens::LEFT_COLUMN_WIDTH - 2.0 * haze_tokens::CARD_PADDING;
         let brightness_fill = find("brightness-fill");
         assert!(
-            (brightness_fill[2] - (0.8 * travel + haze_tokens::SLIDER_THUMB / 2.0)).abs() < 0.6,
-            "the brightness fill reaches the 80% thumb, got {}",
+            (brightness_fill[2] - (0.8 * pill_width).max(haze_tokens::SLIDER_PILL_HEIGHT)).abs()
+                < 0.6,
+            "the brightness pill fill reaches 80%, got {}",
             brightness_fill[2]
         );
         assert_eq!(element("brightness-fill").fill, accent);
         let volume_fill = find("volume-fill");
         assert!(
-            (volume_fill[2] - (0.62 * travel + haze_tokens::SLIDER_THUMB / 2.0)).abs() < 0.6,
-            "the volume fill reaches the 62% thumb, got {}",
+            (volume_fill[2] - (0.62 * pill_width).max(haze_tokens::SLIDER_PILL_HEIGHT)).abs() < 0.6,
+            "the volume pill fill reaches 62%, got {}",
             volume_fill[2]
         );
         assert_eq!(element("volume-fill").fill, accent);

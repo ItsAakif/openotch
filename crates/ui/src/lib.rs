@@ -8,7 +8,7 @@ pub use rune;
 pub mod art;
 pub mod components;
 pub mod fonts;
-pub mod grain;
+pub mod glass;
 pub mod haze_tokens;
 pub mod icons;
 pub mod icons_haze;
@@ -18,6 +18,7 @@ pub mod icons_ms;
 pub mod icons_nothing;
 pub mod ios_tokens;
 pub mod settings_tokens;
+pub mod slider;
 pub mod theme;
 pub mod tokens;
 

@@ -567,10 +567,16 @@ fn material_quick_settings_is_compact_with_pills_sliders_tiles_and_footer() {
     assert!(!has_text(&rt, "62%"));
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
-    assert!((track.rect[2] - 276.0).abs() <= 0.5);
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
-    assert_eq!(handle.fill, tokens::MATERIAL_PRIMARY);
+    assert!((track.rect[2] - 332.0).abs() <= 0.5);
+    assert_eq!(track.rect[3], 44.0, "the track is the 44 pt pill itself");
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.rect[3], 44.0);
+    assert_eq!(fill.fill, tokens::MATERIAL_PRIMARY);
+    assert!(
+        (fill.rect[2] - (0.62_f32 * 332.0).max(44.0)).abs() <= 0.6,
+        "the accent fill grows from the left: {:?}",
+        fill.rect
+    );
 
     let keys = [
         "control-airplane",
@@ -768,8 +774,8 @@ fn material_quick_settings_unavailable_disables_controls_without_hit() {
     ] {
         assert!(!element(&rt, key).focusable, "{key}");
     }
-    assert!(rt.find("control-volume-handle").is_none());
-    assert!(rt.find("control-brightness-handle").is_none());
+    assert!(rt.find("control-volume-fill").is_none());
+    assert!(rt.find("control-brightness-fill").is_none());
     assert!(rt.find("control-media").is_none());
     assert!(!has_text(&rt, "Nothing playing"));
     assert!(has_text(&rt, "Battery unavailable"));

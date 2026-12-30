@@ -23,8 +23,6 @@ mod palette;
 mod shade;
 mod tiles;
 
-use std::f32::consts::PI;
-
 use openotch_ui::rune::{El, col, row};
 use openotch_ui::theme::{BarTokens, PanelTokens};
 
@@ -66,19 +64,17 @@ pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) ->
     } else {
         home(state, bar, &panel, room, body_w, body_h)
     };
-    let mut root = col()
-        .key("start-haze-body")
-        .w_full()
-        .h(body_h)
-        .radius(GLASS_RADIUS)
-        .clip_rounded(GLASS_RADIUS)
-        .fill(GLASS_MID)
-        .linear_gradient(
-            PI,
-            [(0.0, GLASS_TOP), (0.55, GLASS_MID), (1.0, GLASS_BOTTOM)],
-        )
-        .gap(0.0)
-        .child(content);
+    let recipe = openotch_ui::glass::haze::glass();
+    let mut root = openotch_ui::glass::glass_surface(
+        col().key("start-haze-body").w_full().h(body_h).gap(0.0),
+        &recipe,
+        state.native_glass_available(),
+        state.fixture_glass(),
+    )
+    .radius(GLASS_RADIUS)
+    .clip_rounded(GLASS_RADIUS)
+    .child(openotch_ui::glass::sheen(GLASS_RADIUS, recipe.sheen))
+    .child(content);
     if let Some(confirm) = state.search.confirm_uninstall.as_ref() {
         root = root.child(crate::search::confirm_overlay(state, bar, &panel, confirm));
     }

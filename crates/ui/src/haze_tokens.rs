@@ -8,30 +8,6 @@
 use rune::Color;
 use rune::tok::TextStyle;
 
-/// Opaque neutral base under the Haze glass: `#151518` in sRGB.
-pub const PANEL_BASE: Color = Color {
-    r: 0.007_499,
-    g: 0.007_499,
-    b: 0.009_134,
-    a: 1.0,
-};
-
-/// Top of the subtle neutral glass gradient: `#1E1E22` in sRGB.
-pub const PANEL_TOP: Color = Color {
-    r: 0.012_983,
-    g: 0.012_983,
-    b: 0.015_996,
-    a: 1.0,
-};
-
-/// Bottom of the subtle neutral glass gradient: `#111113` in sRGB.
-pub const PANEL_BOTTOM: Color = Color {
-    r: 0.005_605,
-    g: 0.005_605,
-    b: 0.006_512,
-    a: 1.0,
-};
-
 /// Top rim light over the Haze glass: white at 20%.
 pub const RIM_TOP: Color = Color {
     r: 1.0,
@@ -104,6 +80,54 @@ pub const HAIRLINE: Color = Color {
     a: 0.11,
 };
 
+/// Native Haze glass fill over the host blur: `#1C1C1E` at 50%.
+pub const HAZE_GLASS_TINT: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_983_0,
+    a: 0.50,
+};
+
+/// Dense Haze glass fallback when the host cannot blur behind the window:
+/// `#1C1C1E` at 67%.
+pub const HAZE_GLASS_FALLBACK: Color = Color {
+    r: 0.011_612_2,
+    g: 0.011_612_2,
+    b: 0.012_983_0,
+    a: 0.67,
+};
+
+/// Top rim light over the Haze glass: white at 20%.
+pub const HAZE_GLASS_RIM_TOP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.20,
+};
+
+/// Bottom rim light over the Haze glass: white at 6%.
+pub const HAZE_GLASS_RIM_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.06,
+};
+
+/// Top-lit Haze glass sheen: white at 10%, fading to clear.
+pub const HAZE_GLASS_SHEEN: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.10,
+};
+
+/// Haze Glass material tint blend opacity.
+pub const HAZE_GLASS_TINT_OPACITY: f32 = 0.08;
+/// Haze Glass material luminosity opacity.
+pub const HAZE_GLASS_LUMINOSITY: f32 = 0.85;
+/// Haze Glass material backdrop saturation multiplier.
+pub const HAZE_GLASS_SATURATION: f32 = 1.4;
+
 /// Empty slider track over the Haze glass: white at 16%.
 pub const TRACK: Color = Color {
     r: 1.0,
@@ -168,12 +192,10 @@ pub const ROW_RADIUS: f32 = 12.0;
 /// Fully rounded pill radius in points.
 pub const PILL_RADIUS: f32 = 20.0;
 
-/// Slider visible track height in points.
-pub const SLIDER_TRACK_HEIGHT: f32 = 4.0;
-/// Slider round thumb diameter in points.
-pub const SLIDER_THUMB: f32 = 16.0;
-/// Slider grab height in points.
-pub const SLIDER_HEIGHT: f32 = 20.0;
+/// Haze Controls-card pill slider height in points.
+pub const SLIDER_PILL_HEIGHT: f32 = 24.0;
+/// Haze Controls-card pill slider corner radius in points.
+pub const SLIDER_PILL_RADIUS: f32 = SLIDER_PILL_HEIGHT / 2.0;
 /// Round card header chip diameter in points.
 pub const CHIP_DIAMETER: f32 = 26.0;
 /// Glyph size inside a round header chip in points.
@@ -197,7 +219,7 @@ pub const LEFT_COLUMN_WIDTH: f32 = 200.0;
 /// Height of a Controls quick tile button in points.
 pub const TILE_HEIGHT: f32 = 54.0;
 /// Height of the Volume card in the Controls tab in points.
-pub const VOLUME_CARD_HEIGHT: f32 = 76.0;
+pub const VOLUME_CARD_HEIGHT: f32 = 80.0;
 /// Height of the Brightness card in the Controls tab in points.
 pub const BRIGHTNESS_CARD_HEIGHT: f32 = 60.0;
 /// Height of the footer battery and gear row in points.
@@ -235,13 +257,12 @@ mod tests {
             assert!(TEXT_PRIMARY.a > TEXT_SECONDARY.a);
             assert!(TEXT_SECONDARY.a > TEXT_MUTED.a);
             assert!(TEXT_MUTED.a > TEXT_FAINT.a);
-            assert!(PANEL_BASE.a > 0.99);
-            assert!(PANEL_BASE.r == PANEL_BASE.g);
-            assert!(PANEL_TOP.r == PANEL_TOP.g);
-            assert!(PANEL_BOTTOM.r == PANEL_BOTTOM.g);
-            assert!((PANEL_TOP.b - PANEL_TOP.r).abs() < 0.01);
-            assert!((PANEL_BOTTOM.b - PANEL_BOTTOM.r).abs() < 0.01);
-            assert!(PANEL_TOP.r < 0.05 && PANEL_TOP.b - PANEL_TOP.r < 0.01);
+            assert!((HAZE_GLASS_TINT.a - 0.50).abs() < 0.001);
+            assert!((HAZE_GLASS_FALLBACK.a - 0.67).abs() < 0.001);
+            assert!(HAZE_GLASS_FALLBACK.a > HAZE_GLASS_TINT.a);
+            assert!(HAZE_GLASS_TINT.r == HAZE_GLASS_TINT.g);
+            assert!(HAZE_GLASS_RIM_TOP.a > HAZE_GLASS_RIM_BOTTOM.a);
+            assert!(HAZE_GLASS_SHEEN.a > 0.0 && HAZE_GLASS_SHEEN.a < 1.0);
         }
     }
 

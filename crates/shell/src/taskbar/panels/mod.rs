@@ -52,7 +52,15 @@ pub(crate) fn panel(state: &BarState, bar: &BarTokens, host: &PanelHost) -> Opti
         FlyoutKind::TrayOverflow => tray_overflow::tray_overflow_panel(state, bar, &panel),
         FlyoutKind::Clipboard => return None,
     };
-    Some(shell::panel_shell(&panel, bar, placed, kind, body))
+    Some(shell::panel_shell(
+        &panel,
+        bar,
+        placed,
+        kind,
+        body,
+        state.native_glass_available(),
+        state.fixture_glass(),
+    ))
 }
 
 /// Open one of the panels, replacing any open flyout.

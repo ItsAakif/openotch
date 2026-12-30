@@ -36,8 +36,8 @@ fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
         assert_eq!(plate.radius, 16.0, "{name} plate radius is 16");
         assert_eq!(
             plate.fill,
-            openotch_ui::haze_tokens::PANEL_BASE,
-            "{name} plate fill is the opaque purple base"
+            openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+            "{name} plate fill is the dense neutral glass fallback"
         );
         let bottom = plate.rect[1] + plate.rect[3];
         assert!(
@@ -58,7 +58,29 @@ fn haze_is_three_48_plates_on_one_baseline_with_8_pt_margins() {
         (middle.rect[0] + middle.rect[2] / 2.0 - TEST_WIDTH / 2.0).abs() <= 1.0,
         "the middle plate is centred"
     );
-    assert!(rt.system_materials().is_empty(), "headless stays opaque");
+    assert!(
+        rt.system_materials().is_empty(),
+        "headless paints the dense fallback, not the native material"
+    );
+}
+
+#[test]
+fn haze_fixture_blur_frosts_the_scene_wallpaper() {
+    let mut state = haze_islands();
+    state.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+    let rt = runtime(state);
+    let plate = element(&rt, "island-left");
+    assert_eq!(
+        plate.fill,
+        openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+        "the fixture keeps the dense fallback tint"
+    );
+    assert!(
+        (plate.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01,
+        "the fixture blur reaches the glass plate: {}",
+        plate.backdrop_blur
+    );
+    assert!(rt.find("fixture-wallpaper").is_some());
 }
 
 #[test]
@@ -191,7 +213,7 @@ fn haze_start_opens_the_sheet_panel_anchored_above_the_plate() {
     assert_eq!(panel.rect[2], tokens::HAZE_PANEL_START_WIDTH);
     assert!(panel.rect[3] <= tokens::HAZE_PANEL_ROOM);
     assert_eq!(panel.radius, 16.0);
-    assert_eq!(panel.fill, tokens::HAZE_PAGE);
+    assert_eq!(panel.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
     assert!(
         (panel.rect[1] + panel.rect[3] - (plate[1] - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5,
         "the sheet panel sits one 8 pt anchor gap above the left plate"
@@ -395,14 +417,14 @@ fn haze_is_forced_through_the_islands_even_when_the_flag_is_off() {
 }
 
 #[test]
-fn haze_acrylic_requires_the_opt_in_and_native_support() {
+fn haze_glass_requests_the_native_material_without_the_acrylic_toggle() {
     let mut state = haze_islands();
-    state.acrylic = true;
+    state.acrylic = false;
     let mut rt = runtime(state);
     assert_eq!(
         element(&rt, "island-left").fill,
-        openotch_ui::haze_tokens::PANEL_BASE,
-        "without native material support the opaque purple recipe stays"
+        openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+        "without native material support the dense fallback stays"
     );
     assert!(rt.system_materials().is_empty());
 
@@ -411,11 +433,11 @@ fn haze_acrylic_requires_the_opt_in_and_native_support() {
     // lands the fill change before reading the element.
     rt.frame(1.0);
     let plate = element(&rt, "island-left");
-    assert_eq!(plate.fill, tokens::HAZE_ACRYLIC_BODY);
-    assert!((plate.fill.a - 0.35).abs() < 1e-3);
+    assert_eq!(plate.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
+    assert!((plate.fill.a - 0.50).abs() < 1e-3);
     assert!(
         !rt.system_materials().is_empty(),
-        "the acrylic sheet requests the native Glass material"
+        "Haze always requests the native Glass material when the window supports it"
     );
 }
 

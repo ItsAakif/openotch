@@ -6,6 +6,7 @@ use openotch_platform::media::{MediaCommand, MediaSnapshot};
 use openotch_platform::notifications::{NotificationCommand, NotificationSnapshot};
 use openotch_platform::power::{PowerAction, PowerResult};
 use openotch_platform::taskbar::AppsCommand;
+use openotch_ui::ios_tokens;
 use openotch_ui::rune::{App, ElementInfo, Env, Runtime, WindowBackdrop};
 use openotch_ui::theme::{Theme, ThemeTokens};
 use openotch_ui::tokens;
@@ -1079,23 +1080,28 @@ fn the_dock_separator_and_gaps_are_not_app_targets() {
 
 #[test]
 fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
-    // The painted fallback carries a low-alpha tint and stronger rims, and the
-    // hit region stays the strip: the floor and body take no input above it.
+    // The dock recipe is white-tinted translucent glass with a bright 55/22%
+    // rim, a 10% sheen and a denser fallback when the host cannot blur.
     const {
-        assert!(tokens::BAR_DOCK_GLASS_BOTTOM.a < 0.5);
-        assert!(tokens::BAR_DOCK_GLASS_TOP.a < 0.5);
-        assert!(tokens::BAR_DOCK_RIM_TOP.a > tokens::BAR_DOCK_GLASS_TOP.a);
-        assert!(tokens::BAR_DOCK_RIM_BOTTOM.a > 0.2);
-        assert!(tokens::BAR_DOCK_INNER_TOP.a > 0.1);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.a < 0.5);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a < 0.5);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.a > ios_tokens::IOS_DOCK_GLASS_BOTTOM.a);
+        assert!(ios_tokens::IOS_DOCK_RIM_TOP.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
+        assert!(ios_tokens::IOS_DOCK_RIM_BOTTOM.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
+        assert!(ios_tokens::IOS_DOCK_GLASS_FALLBACK.a > ios_tokens::IOS_GLASS_TINT.a);
     }
+    assert_eq!(ios_tokens::IOS_DOCK_SATURATION, 1.7);
 
     let mut rt = runtime(bar(Theme::Ios));
     rt.frame(0.0);
     let floor = element(&rt, "bar-ios-floor");
-    assert!(
-        (floor.fill.a - tokens::BAR_DOCK_GLASS_BOTTOM.a).abs() < 1e-3,
-        "the unattached floor draws the authored translucent tint"
+    assert_eq!(
+        floor.fill,
+        ios_tokens::IOS_DOCK_GLASS_FALLBACK,
+        "headless paints the dense fallback over the fixture wallpaper"
     );
+    assert!(floor.fill.a > 0.35, "the fallback stays readable");
+    assert_eq!(floor.backdrop_blur, 0.0, "no fixture wallpaper, no blur");
     assert!(!floor.focusable, "the glass floor owns no input");
     let body = element(&rt, "bar-body");
     assert!(
@@ -1109,9 +1115,59 @@ fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
 
     rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
     rt.frame(0.0);
+    // The fill change animates from the dense fallback to the translucent tint.
+    for _ in 0..240 {
+        rt.frame(1.0 / 120.0);
+    }
+    let draws = rt.system_materials();
+    assert_eq!(draws.len(), 1, "one Glass material on the dock floor");
+    let floor = element(&rt, "bar-ios-floor");
+    assert_eq!(
+        floor.fill,
+        ios_tokens::IOS_GLASS_TINT,
+        "native glass keeps the translucent dark tint"
+    );
     assert!(
-        !rt.system_materials().is_empty(),
-        "a Windows glass-capable surface requests SystemMaterial::Glass"
+        floor.fill.a < 0.5,
+        "the native fill stays translucent under the Glass material"
+    );
+    assert_eq!(
+        draws[0].material,
+        openotch_ui::rune::SystemMaterial::Glass,
+        "the dock requests Rune's Glass material"
+    );
+    let params = draws[0].params();
+    assert_eq!(
+        params.get_tint_opacity(),
+        Some(ios_tokens::IOS_DOCK_TINT_OPACITY)
+    );
+    assert_eq!(
+        params.get_luminosity_opacity(),
+        Some(ios_tokens::IOS_DOCK_LUMINOSITY)
+    );
+    assert_eq!(
+        params.get_saturation(),
+        Some(ios_tokens::IOS_DOCK_SATURATION),
+        "the dock glass boosts backdrop saturation"
+    );
+}
+
+#[test]
+fn the_dock_fixture_blur_frosts_the_wallpaper_behind_the_floor() {
+    let mut state = bar(Theme::Ios);
+    state.fixture_glass_blur = crate::glass::FIXTURE_GLASS_BLUR;
+    let mut rt = runtime(state);
+    rt.frame(0.0);
+    let floor = element(&rt, "bar-ios-floor");
+    assert_eq!(
+        floor.fill,
+        ios_tokens::IOS_DOCK_GLASS_FALLBACK,
+        "the fixture scene paints the dense glass fallback"
+    );
+    assert_eq!(
+        floor.backdrop_blur,
+        crate::glass::FIXTURE_GLASS_BLUR,
+        "the fixture blur frosts the wallpaper behind the dock floor"
     );
 }
 

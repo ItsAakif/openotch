@@ -12,7 +12,8 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Icon, Phase, col, el, icon, row, text};
-use openotch_ui::{components, haze_tokens, icons_haze};
+use openotch_ui::slider::{SliderPill, slider_pill};
+use openotch_ui::{components, haze_tokens, icons_haze, tokens as ui_tokens};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -176,7 +177,6 @@ fn volume_card(state: &NotchState) -> El {
         state,
         "volume-slab",
         "volume-fill",
-        "volume-thumb",
         fraction,
         SliderKind::Volume,
         available,
@@ -301,7 +301,6 @@ fn brightness_card(state: &NotchState) -> El {
             state,
             "brightness-slider",
             "brightness-fill",
-            "brightness-thumb",
             fraction,
             SliderKind::Brightness,
             true,
@@ -314,7 +313,7 @@ fn brightness_card(state: &NotchState) -> El {
             .unwrap_or("Not adjustable");
         el().key("brightness-slider")
             .w(SLIDER_WIDTH)
-            .h(haze_tokens::SLIDER_HEIGHT)
+            .h(haze_tokens::SLIDER_PILL_HEIGHT)
             .role("button")
             .label_static("Brightness unavailable")
             .disabled(true)
@@ -346,47 +345,64 @@ enum SliderKind {
     Brightness,
 }
 
-/// One accent slider: a 4 pt track, the live accent fill to the round white thumb.
+/// One accent slider pill: the live accent fill grows from the left with a
+/// glyph on the left and the value on the right; ink flips over the fill.
 fn slider_row(
     state: &NotchState,
     key: &'static str,
     fill_key: &'static str,
-    thumb_key: &'static str,
     fraction: f32,
     kind: SliderKind,
     enabled: bool,
 ) -> El {
     let accent = state.palette().accent;
     let fraction = clamp_fraction(fraction);
-    let travel = SLIDER_WIDTH - haze_tokens::SLIDER_THUMB;
-    let mut track = el()
-        .key(format!("{key}-track"))
-        .w(SLIDER_WIDTH)
-        .h(haze_tokens::SLIDER_TRACK_HEIGHT)
-        .radius(haze_tokens::SLIDER_TRACK_HEIGHT / 2.0)
-        .fill(haze_tokens::TRACK)
-        .clip_rounded(haze_tokens::SLIDER_TRACK_HEIGHT / 2.0);
-    if enabled && fraction > 0.0 {
-        let fill_width = fraction * travel + haze_tokens::SLIDER_THUMB / 2.0;
-        track = track.child(
-            el().key(fill_key)
-                .absolute(0.0, 0.0)
-                .w(fill_width)
-                .h(haze_tokens::SLIDER_TRACK_HEIGHT)
-                .radius(haze_tokens::SLIDER_TRACK_HEIGHT / 2.0)
-                .fill(accent),
-        );
-    }
-    let thumb_y = -(haze_tokens::SLIDER_THUMB - haze_tokens::SLIDER_TRACK_HEIGHT) / 2.0;
-    if enabled {
-        track = track.child(
-            el().key(thumb_key)
-                .absolute(fraction * travel, thumb_y)
-                .size(haze_tokens::SLIDER_THUMB, haze_tokens::SLIDER_THUMB)
-                .radius(haze_tokens::SLIDER_THUMB / 2.0)
-                .fill(haze_tokens::TEXT_PRIMARY),
-        );
-    }
+    let left_ink = if !enabled {
+        haze_tokens::TEXT_FAINT
+    } else if fraction >= ui_tokens::SLIDER_INK_ON_FILL_AT {
+        ui_tokens::PILL_INK
+    } else {
+        haze_tokens::TEXT_PRIMARY
+    };
+    let right_ink = if !enabled {
+        haze_tokens::TEXT_FAINT
+    } else if fraction >= ui_tokens::SLIDER_INK_ON_VALUE_AT {
+        ui_tokens::PILL_INK
+    } else {
+        haze_tokens::TEXT_PRIMARY
+    };
+    let glyph: &'static Icon = match kind {
+        SliderKind::Volume => &icons_haze::VOLUME_UP,
+        SliderKind::Brightness => &icons_haze::BRIGHTNESS,
+    };
+    let value = match kind {
+        SliderKind::Volume => format!("{}%", state.audio.volume_percent),
+        SliderKind::Brightness => match state.brightness.percent {
+            Some(percent) => format!("{percent}%"),
+            None => String::from("--"),
+        },
+    };
+    let content = row()
+        .w_full()
+        .h_full()
+        .px(haze_tokens::CARD_PADDING)
+        .gap(haze_tokens::CARD_PADDING)
+        .items_center()
+        .child(icon(glyph, 14.0).color(left_ink))
+        .child(el().grow(1.0))
+        .child(text(value).font(haze_tokens::VALUE_TEXT).color(right_ink));
+    let pill = SliderPill::new(
+        SLIDER_WIDTH,
+        haze_tokens::SLIDER_PILL_HEIGHT,
+        haze_tokens::TRACK,
+        accent,
+        fraction,
+    )
+    .radius(haze_tokens::SLIDER_PILL_RADIUS)
+    .key(format!("{key}-track"))
+    .fill_key(fill_key)
+    .content(content);
+    let pill = if enabled { pill } else { pill.disabled() };
     let label = match kind {
         SliderKind::Volume => "Volume",
         SliderKind::Brightness => "Brightness",
@@ -394,12 +410,12 @@ fn slider_row(
     let mut slot = el()
         .key(key)
         .w(SLIDER_WIDTH)
-        .h(haze_tokens::SLIDER_HEIGHT)
+        .h(haze_tokens::SLIDER_PILL_HEIGHT)
         .center()
         .role("slider")
         .label_static(label)
         .focusable(enabled)
-        .child(track);
+        .child(slider_pill(pill));
     if enabled {
         slot = slot.on_drag(move |s: &mut NotchState, d, _tx| {
             if d.phase != Phase::Up || d.cancelled() {
@@ -838,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn the_slider_fill_and_thumb_track_the_reported_fraction() {
+    fn the_slider_fill_tracks_the_reported_fraction() {
         let state = NotchState {
             visibility: Visibility::Open,
             theme: Theme::Haze,
@@ -874,19 +890,24 @@ mod tests {
         let fill = find("brightness-fill");
         assert_eq!(track.fill, haze_tokens::TRACK);
         assert_eq!(fill.fill, accent);
-        let travel = track.rect[2] - haze_tokens::SLIDER_THUMB;
+        let expected = (0.75 * track.rect[2]).max(haze_tokens::SLIDER_PILL_HEIGHT);
         assert!(
-            (fill.rect[2] - (0.75 * travel + haze_tokens::SLIDER_THUMB / 2.0)).abs() < 0.6,
+            (fill.rect[2] - expected).abs() < 0.6,
             "fill width {}",
             fill.rect[2]
         );
-        let thumb = find("brightness-thumb");
-        assert_eq!((thumb.rect[2], thumb.rect[3]), (16.0, 16.0));
-        assert_eq!(thumb.fill, haze_tokens::TEXT_PRIMARY);
+        assert_eq!(
+            (track.rect[3], track.radius),
+            (
+                haze_tokens::SLIDER_PILL_HEIGHT,
+                haze_tokens::SLIDER_PILL_RADIUS
+            )
+        );
         assert!(
-            (thumb.rect[0] - (track.rect[0] + 0.75 * travel)).abs() < 0.6,
-            "thumb x {}",
-            thumb.rect[0]
+            elements
+                .iter()
+                .all(|element| element.key.as_deref() != Some("brightness-thumb")),
+            "the pill fill replaced the thumb"
         );
     }
 }

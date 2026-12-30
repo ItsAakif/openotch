@@ -11,9 +11,9 @@
 //! authored tint, inner gradient, rims and shadow remain the fallback.
 
 use openotch_platform::taskbar::{AppEntry, AppId};
-use openotch_ui::rune::{El, SurfaceFit, SystemMaterial, el, icon, row, text};
+use openotch_ui::rune::{El, MaterialParams, SurfaceFit, el, icon, row, text};
 use openotch_ui::theme::BarTokens;
-use openotch_ui::{icons_ios, tokens};
+use openotch_ui::{glass, icons_ios, ios_tokens, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutEvent, FlyoutKind, FlyoutState, step as flyout_step};
@@ -418,12 +418,14 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, native_material: bool) -> 
     let floor_width = total + side_pad * 2.0;
     let floor_top = tokens::BAR_MAX_HEIGHT - metrics.floor_height;
     let floor_x = base + edge(0.0);
+    let native = native_material || state.native_glass_available();
+    let blur = state.fixture_glass();
     let mut dock = el()
         .w(dock_width)
         .h(tokens::BAR_MAX_HEIGHT)
         .key("bar-ios")
         .child(
-            glass_plate(floor_width, metrics.floor_height, native_material)
+            glass_plate(floor_width, metrics.floor_height, native, blur)
                 .key("bar-ios-floor")
                 .absolute(floor_x, floor_top),
         )
@@ -578,39 +580,47 @@ pub(super) fn tray_chevron_anchor(
     super::super::geometry::Rect::new(tray_x, tray_y, bar.tray_target, bar.tray_height)
 }
 
-/// The painted-glass floor: tint, inner gradient, white top/bottom rim,
-/// contact shadow and an optional per-element system material.
-fn glass_plate(width: f32, height: f32, native_material: bool) -> El {
+/// The iOS Liquid Glass dock recipe: white-tinted translucent gradient,
+/// 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with Rune Glass
+/// parameters at saturation 1.7 when the host can blur.
+fn dock_glass_recipe() -> glass::GlassRecipe {
+    let mut recipe = glass::ios::glass();
+    recipe.gradient = Some((
+        ios_tokens::IOS_DOCK_GLASS_TOP,
+        ios_tokens::IOS_DOCK_GLASS_BOTTOM,
+    ));
+    recipe.fallback = ios_tokens::IOS_DOCK_GLASS_FALLBACK;
+    recipe.rim_top = ios_tokens::IOS_DOCK_RIM_TOP;
+    recipe.rim_bottom = ios_tokens::IOS_DOCK_RIM_BOTTOM;
+    recipe.rim_width = tokens::BAR_DOCK_RIM_WIDTH;
+    recipe.sheen = ios_tokens::IOS_GLASS_SHEEN;
+    recipe.shadows = &[ios_tokens::IOS_GLASS_SHADOW];
+    recipe.radius = tokens::BAR_DOCK_FLOOR_RADIUS;
+    recipe.material = Some(
+        MaterialParams::new()
+            .tint(ios_tokens::IOS_GLASS_TINT)
+            .tint_opacity(ios_tokens::IOS_DOCK_TINT_OPACITY)
+            .luminosity_opacity(ios_tokens::IOS_DOCK_LUMINOSITY)
+            .saturation(ios_tokens::IOS_DOCK_SATURATION),
+    );
+    recipe
+}
+
+/// The painted-glass floor: the shared Liquid Glass surface with the dock
+/// recipe, a top sheen child and the dense fallback when the host cannot blur.
+fn glass_plate(width: f32, height: f32, native_material: bool, fixture_blur: f32) -> El {
     let radius = tokens::BAR_DOCK_FLOOR_RADIUS.min(height / 2.0);
-    let mut plate = el()
-        .w(width)
-        .h(height)
-        .radius(radius)
-        .continuous_corners()
-        .fill(tokens::BAR_DOCK_GLASS_BOTTOM)
-        .gradient(tokens::BAR_DOCK_GLASS_TOP, tokens::BAR_DOCK_GLASS_BOTTOM)
-        .border_gradient(
-            tokens::BAR_DOCK_RIM_WIDTH,
-            tokens::BAR_DOCK_RIM_TOP,
-            tokens::BAR_DOCK_RIM_BOTTOM,
-        )
-        .box_shadow(tokens::BAR_DOCK_SHADOW)
-        .clip_rounded(radius)
-        .child(
-            el().pin(
-                Some(tokens::BAR_DOCK_RIM_WIDTH),
-                Some(tokens::BAR_DOCK_RIM_WIDTH),
-                Some(tokens::BAR_DOCK_RIM_WIDTH),
-                Some(tokens::BAR_DOCK_RIM_WIDTH),
-            )
-            .radius((radius - tokens::BAR_DOCK_RIM_WIDTH).max(0.0))
-            .continuous_corners()
-            .gradient(tokens::BAR_DOCK_INNER_TOP, tokens::BAR_DOCK_INNER_BOTTOM),
-        );
-    if native_material {
-        plate = plate.system_material(SystemMaterial::Glass);
-    }
-    plate
+    let recipe = dock_glass_recipe();
+    glass::glass_surface(
+        el().w(width).h(height),
+        &recipe,
+        native_material,
+        fixture_blur,
+    )
+    .radius(radius)
+    .continuous_corners()
+    .clip_rounded(radius)
+    .child(glass::sheen(radius, recipe.sheen))
 }
 
 /// One separator slot: a 1 pt bone hairline centred in its extra width.
@@ -736,7 +746,8 @@ fn tray_plate(
 ) -> El {
     let width = super::tray_width(bar);
     let height = metrics.floor_height;
-    glass_plate(width, height, native_material)
+    let native = native_material || state.native_glass_available();
+    glass_plate(width, height, native, state.fixture_glass())
         .key("bar-ios-tray")
         .justify_center()
         .child(tray_row(state, bar, bar.segment))

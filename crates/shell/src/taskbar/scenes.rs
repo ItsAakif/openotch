@@ -27,6 +27,7 @@ use super::{
     TrayOverflowUi, WifiConnecting, WifiFocus, WifiPasswordUi, view,
 };
 
+pub mod backdrop;
 mod haze;
 mod material;
 mod nthing;
@@ -1035,6 +1036,7 @@ fn islands_scene(state: &mut BarState, kind: IslandsScene, theme: Theme) {
 /// Configure one deterministic bar scene.
 fn scene(state: &mut BarState, theme: Theme) {
     state.theme = theme;
+    state.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
     state.mode = BarMode::Takeover;
     // Legacy single-body scenes keep the compact search icon they always drew.
     state.search_affordance = SearchAffordance::Icon;

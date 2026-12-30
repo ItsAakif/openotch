@@ -19,7 +19,7 @@ use openotch_platform::capture::{CaptureCommand, CaptureEvent, CaptureItem, Capt
 use openotch_ui::art::{Artwork, ArtworkCache};
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Icon, TextStyle, Tx, col, el, icon, row, text};
-use openotch_ui::{icons_ios, icons_material, tokens};
+use openotch_ui::{icons_ios, icons_material, ios_tokens, tokens};
 
 use crate::notch::{NotchState, PanelTab};
 
@@ -410,6 +410,11 @@ fn action_row(state: &NotchState) -> El {
     } else {
         palette.outline
     };
+    let (fill, rim) = if palette.no_border {
+        (palette.hover, tokens::CARD_BORDER)
+    } else {
+        (ios_tokens::IOS_CAPTURE_FILL, ios_tokens::IOS_CAPTURE_RIM)
+    };
     let screenshot = el()
         .key("capture-shot")
         .grow(1.0)
@@ -418,8 +423,8 @@ fn action_row(state: &NotchState) -> El {
         .px(tokens::BUTTON_PILL_PADDING)
         .gap(tokens::CHIP_LABEL_GAP)
         .radius(ACTION_RADIUS)
-        .fill(palette.hover)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .fill(fill)
+        .border(tokens::CARD_BORDER_WIDTH, rim)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()
@@ -521,6 +526,11 @@ fn slot_grid(state: &NotchState) -> El {
 fn filled_slot(state: &NotchState, index: usize, title: &str, mark: &str, url: &str) -> El {
     let palette = state.palette();
     let url = url.to_string();
+    let (fill, rim) = if palette.no_border {
+        (palette.hover, tokens::CARD_BORDER)
+    } else {
+        (ios_tokens::IOS_CAPTURE_FILL, ios_tokens::IOS_CAPTURE_RIM)
+    };
     el().key(format!("capture-slot-{index}"))
         .grow(1.0)
         .min_w(0.0)
@@ -528,8 +538,8 @@ fn filled_slot(state: &NotchState, index: usize, title: &str, mark: &str, url: &
         .px(6.0)
         .py(6.0)
         .radius(SLOT_RADIUS)
-        .fill(palette.hover)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .fill(fill)
+        .border(tokens::CARD_BORDER_WIDTH, rim)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .center()
@@ -573,13 +583,18 @@ fn filled_slot(state: &NotchState, index: usize, title: &str, mark: &str, url: &
 /// One empty quick-launch slot: a dashed glass square with `+ Add`.
 fn empty_slot(state: &NotchState, index: usize) -> El {
     let palette = state.palette();
+    let dash = if palette.no_border {
+        tokens::DASH_BORDER
+    } else {
+        ios_tokens::IOS_DASH_RIM
+    };
     el().key(format!("capture-slot-{index}"))
         .grow(1.0)
         .min_w(0.0)
         .h(SLOT_HEIGHT)
         .radius(SLOT_RADIUS)
         .fill(palette.raised)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+        .border(tokens::CARD_BORDER_WIDTH, dash)
         .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
@@ -686,6 +701,11 @@ fn recent_chip(state: &NotchState, index: usize, item: &RecentCapture) -> El {
                 .color(palette.outline_secondary),
             ),
     };
+    let (fill, rim) = if palette.no_border {
+        (palette.hover, tokens::CARD_BORDER)
+    } else {
+        (ios_tokens::IOS_CAPTURE_FILL, ios_tokens::IOS_CAPTURE_RIM)
+    };
     el().key(format!("capture-recent-{index}"))
         .grow(1.0)
         .min_w(0.0)
@@ -693,8 +713,8 @@ fn recent_chip(state: &NotchState, index: usize, item: &RecentCapture) -> El {
         .px(6.0)
         .gap(6.0)
         .radius(CHIP_RADIUS)
-        .fill(palette.hover)
-        .border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
+        .fill(fill)
+        .border(tokens::CARD_BORDER_WIDTH, rim)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
         .items_center()

@@ -1564,17 +1564,6 @@ pub const HAZE_TRACK: Color = Color {
     a: 0.14,
 };
 
-/// The static grain mask tint: warm bone at 10% alpha. Strong enough to read as
-/// a material on the page at 1x, still static and deterministic.
-pub const HAZE_GRAIN: Color = Color {
-    r: 0.863_157_2,
-    g: 0.846_873_2,
-    b: 0.806_952_3,
-    a: 0.10,
-};
-
-/// The repeating grain tile side in points.
-pub const HAZE_GRAIN_TILE: f32 = 16.0;
 /// Outer gutter of the Haze panel: 16 pt on every edge.
 pub const HAZE_PANEL_PADDING: f32 = 16.0;
 /// Top gutter of the Haze panel, tight enough for the power row and the grid.
@@ -1891,6 +1880,12 @@ pub const HAZE_PANEL_QS_MEDIA_PLAY: f32 = 36.0;
 pub const HAZE_PANEL_QS_MEDIA_PROGRESS: f32 = 2.0;
 /// Height of one Haze slider row: 68 pt.
 pub const HAZE_PANEL_QS_SLIDER_ROW: f32 = 68.0;
+/// Height of the Haze slider pill: 54 pt.
+pub const HAZE_PANEL_QS_SLIDER_PILL_H: f32 = 54.0;
+/// Corner radius of the Haze slider pill: 14 pt.
+pub const HAZE_PANEL_QS_SLIDER_RADIUS: f32 = 14.0;
+/// Horizontal padding inside the Haze slider pill: 12 pt.
+pub const HAZE_PANEL_QS_SLIDER_PAD: f32 = 12.0;
 /// Haze quick-settings glyph size: 18 pt.
 pub const HAZE_PANEL_QS_TOGGLE_GLYPH: f32 = 18.0;
 /// Height of the Haze quick-settings status row: 28 pt.
@@ -2018,11 +2013,11 @@ pub const HAZE_PANEL_START_MIN_HEIGHT: f32 = HAZE_PANEL_PADDING * 2.0
 // Nothing skin
 // ---------------------------------------------------------------------------
 
-/// The Nothing body: deep monochrome black glass, `#0B0B0C` at 96% alpha.
+/// The Nothing body: deep monochrome black glass, `#0A0A0B` at 96% alpha.
 pub const NOTHING_BODY: Color = Color {
-    r: 0.003_346_5,
-    g: 0.003_346_5,
-    b: 0.003_676_5,
+    r: 0.003_035_3,
+    g: 0.003_035_3,
+    b: 0.003_346_5,
     a: 0.96,
 };
 
@@ -2042,21 +2037,21 @@ pub const NOTHING_BODY_BOTTOM: Color = Color {
     a: 0.96,
 };
 
-/// The Nothing glass tile fill: white at 5% alpha over the deep black body.
+/// The Nothing glass tile fill: white at 7% alpha over the deep black body.
 pub const NOTHING_GLASS: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.05,
+    a: 0.07,
 };
 
 /// The raised Nothing glass fill for selected, active or empty-state plates:
-/// white at 9% alpha.
+/// white at 12% alpha.
 pub const NOTHING_GLASS_RAISED: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.09,
+    a: 0.12,
 };
 
 /// A slightly lifted Nothing surface for the few placeholders that need one:
@@ -2068,36 +2063,36 @@ pub const NOTHING_RAISED: Color = Color {
     a: 1.0,
 };
 
-/// Nothing primary text: near-white `#F4F4F1`.
+/// Nothing primary text: white at 92%.
 pub const NOTHING_TEXT: Color = Color {
-    r: 0.904_661_2,
-    g: 0.904_661_2,
-    b: 0.879_622_4,
-    a: 1.0,
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.92,
 };
 
-/// Nothing secondary text: white at 58%.
+/// Nothing secondary text: white at 64%.
 pub const NOTHING_TEXT_SECONDARY: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.58,
+    a: 0.64,
 };
 
-/// Nothing faint text and disabled labels: white at 32%.
+/// Nothing faint text and disabled labels: white at 48%.
 pub const NOTHING_TEXT_FAINT: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.32,
+    a: 0.48,
 };
 
-/// The 1 px hairline every Nothing tile and row draws: white at 10%.
+/// The 1 px hairline every Nothing tile and row draws: white at 14%.
 pub const NOTHING_HAIRLINE: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.10,
+    a: 0.14,
 };
 
 /// The brighter 1 px lip along the top edge of the Nothing body: white at 18%.
@@ -2116,20 +2111,20 @@ pub const NOTHING_HAIRLINE_FAINT: Color = Color {
     a: 0.06,
 };
 
-/// The barely-there hover wash Nothing allows on a control.
+/// The hover wash Nothing allows on a control: white at 7%.
 pub const NOTHING_HOVER: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.05,
+    a: 0.07,
 };
 
-/// Nothing progress and slider track: white at 14%.
+/// Nothing progress and slider track: white at 18%.
 pub const NOTHING_TRACK: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.14,
+    a: 0.18,
 };
 
 /// The single Nothing state accent, an estimated Nothing red: `#D7191F` in sRGB.
@@ -2207,6 +2202,10 @@ pub const NOTHING_MEDIA_BLOCK_GAP: f32 = 3.0;
 pub const NOTHING_MEDIA_BLOCK_RADIUS: f32 = 1.0;
 /// Height of a Nothing calculator key in points.
 pub const NOTHING_CALC_KEY_HEIGHT: f32 = 30.0;
+/// Height of the retuned Nothing calculator key: 40 DIP.
+pub const NOTHING_CALC_KEY_H: f32 = 40.0;
+/// Corner radius of the retuned Nothing calculator key: 12 DIP.
+pub const NOTHING_CALC_KEY_RADIUS: f32 = 12.0;
 /// Gap between Nothing calculator keys in points.
 pub const NOTHING_CALC_KEY_GAP: f32 = 2.0;
 /// Width of the Nothing calculator keypad in points.
@@ -2243,6 +2242,19 @@ pub const NOTHING_VALUE_TEXT: TextStyle = TextStyle::new(20.0, 500.0)
 pub const NOTHING_SMALL_VALUE_TEXT: TextStyle = TextStyle::new(15.0, 500.0)
     .family(Family::Named(crate::fonts::DISPLAY_FAMILY))
     .lh(18.0);
+/// Nothing sans title: 13 pt / 600 Geist, for panel titles and card headings.
+pub const NOTHING_SANS_TITLE: TextStyle = TextStyle::new(13.0, 600.0)
+    .family(Family::Named(crate::fonts::SANS_FAMILY))
+    .lh(16.0);
+/// Nothing sans body: 12 pt / 500 Geist.
+pub const NOTHING_SANS_BODY: TextStyle = TextStyle::new(12.0, 500.0)
+    .family(Family::Named(crate::fonts::SANS_FAMILY))
+    .lh(16.0);
+/// Nothing sans label: 10 pt / 500 Geist uppercase caps label.
+pub const NOTHING_SANS_LABEL: TextStyle = TextStyle::new(10.0, 500.0)
+    .family(Family::Named(crate::fonts::SANS_FAMILY))
+    .tracking(0.6)
+    .lh(12.0);
 /// Nothing body and row text: 11 pt Geist Mono at 500 weight.
 pub const NOTHING_BODY_TEXT: TextStyle = TextStyle::new(11.0, 500.0).mono();
 /// Nothing label: 10 pt Geist Mono at 500 weight.
@@ -2256,6 +2268,14 @@ pub const NOTHING_PLATE: f32 = 36.0;
 pub const NOTHING_PLATE_RADIUS: f32 = 18.0;
 /// Corner radius of every Nothing panel, menu and preview card: 20 DIP.
 pub const NOTHING_PANEL_RADIUS: f32 = 20.0;
+/// Concentric Nothing radii: panel 24, tile 16, chip 10, mini 10 DIP.
+pub const NOTHING_RADIUS_PANEL: f32 = 24.0;
+/// Tile corner radius of the concentric Nothing radii set: 16 DIP.
+pub const NOTHING_RADIUS_TILE: f32 = 16.0;
+/// Chip and button corner radius of the concentric Nothing radii set: 10 DIP.
+pub const NOTHING_RADIUS_CHIP: f32 = 10.0;
+/// Small action target corner radius of the concentric Nothing radii set: 10 DIP.
+pub const NOTHING_RADIUS_MINI: f32 = 10.0;
 /// Corner radius of a Nothing list row and calculator key: 16 DIP.
 pub const NOTHING_ROW_RADIUS: f32 = 16.0;
 
@@ -2488,6 +2508,14 @@ pub const NOTHING_QS_MEDIA_TARGET: f32 = 32.0;
 pub const NOTHING_QS_MEDIA_PROGRESS: f32 = 2.0;
 /// Height of one Nothing slider row: 48 DIP.
 pub const NOTHING_QS_SLIDER_H: f32 = 48.0;
+/// Corner radius of the Nothing slider pill: 16 DIP.
+pub const NOTHING_QS_SLIDER_RADIUS: f32 = NOTHING_RADIUS_TILE;
+/// Horizontal padding inside the Nothing slider pill: 10 DIP.
+pub const NOTHING_QS_SLIDER_PAD: f32 = 10.0;
+/// Height of the Nothing mini pill slider inside a Controls tile: 12 DIP.
+pub const NOTHING_SLIDER_PILL_H: f32 = 12.0;
+/// Corner radius of the Nothing mini pill slider: fully round at 6 DIP.
+pub const NOTHING_SLIDER_PILL_RADIUS: f32 = NOTHING_SLIDER_PILL_H / 2.0;
 /// Track height inside a Nothing drag slider: 4 DIP.
 pub const NOTHING_QS_SLIDER_TRACK_H: f32 = 4.0;
 /// Thumb diameter of a Nothing drag slider: 12 DIP.
@@ -3217,6 +3245,16 @@ pub const BAR_CONTROL_HANDLE: f32 = 20.0;
 pub const BAR_CONTROL_HANDLE_RING: f32 = 2.0;
 /// Height of one slider block: label line plus track line.
 pub const BAR_CONTROL_SLIDER_HEIGHT: f32 = 68.0;
+/// Height of the iOS slider pill: 54 pt.
+pub const BAR_CONTROL_PILL_HEIGHT: f32 = 54.0;
+/// Corner radius of the iOS slider pill: fully round at 27 pt.
+pub const BAR_CONTROL_PILL_RADIUS: f32 = BAR_CONTROL_PILL_HEIGHT / 2.0;
+/// Horizontal padding inside the iOS slider pill: 12 pt.
+pub const BAR_CONTROL_PILL_PAD: f32 = 12.0;
+/// Fraction at which pill content on the left cluster flips to fill ink.
+pub const SLIDER_INK_ON_FILL_AT: f32 = 0.25;
+/// Fraction at which the trailing pill value flips to fill ink.
+pub const SLIDER_INK_ON_VALUE_AT: f32 = 0.90;
 /// The full-panel iOS quick-settings height: two connectivity tiles, battery,
 /// media card, two sliders, toggles, status row and the six gaps between them:
 /// 24 + 64 + 40 + 72 + 136 + 40 + 28 + 48 = 452 pt.
@@ -4228,6 +4266,92 @@ pub const M3E_CONTROL_SLIDER_GLYPH: f32 = 20.0;
 pub const M3E_CONTROL_SLIDER_TRACK_H: f32 = 4.0;
 /// Slider pill thumb diameter: 20 pt.
 pub const M3E_CONTROL_SLIDER_HANDLE: f32 = 20.0;
+
+// Material Smooth panel glass (round 18 fast-follow). Additive aliases of the
+// control card glass values plus the Smooth rim, shadow and saturation picks.
+/// Smooth panel glass: the control card's `#101010` at 88%.
+pub const M3E_PANEL_GLASS: Color = M3E_CONTROL_GLASS;
+/// Dense Smooth panel glass fallback when host blur is unavailable:
+/// `#101010` at 94%.
+pub const M3E_PANEL_GLASS_FALLBACK: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_181_5,
+    a: 0.94,
+};
+/// Top of the Smooth vertical glass tint gradient: `#202020` at 86%.
+pub const M3E_PANEL_GLASS_TOP: Color = Color {
+    r: 0.014_443_8,
+    g: 0.014_443_8,
+    b: 0.014_443_8,
+    a: 0.86,
+};
+/// Bottom of the Smooth vertical glass tint gradient: `#101010` at 88%.
+pub const M3E_PANEL_GLASS_BOTTOM: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_181_5,
+    a: 0.88,
+};
+/// Smooth glass rim at the top edge: white at 16%.
+pub const M3E_PANEL_GLASS_RIM_TOP: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.16,
+};
+/// Smooth glass rim at the bottom edge: white at 4.8%.
+pub const M3E_PANEL_GLASS_RIM_BOTTOM: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.048,
+};
+/// Smooth glass rim width: 1 pt.
+pub const M3E_PANEL_GLASS_RIM_WIDTH: f32 = 1.0;
+/// Smooth glass top sheen: white at 8%, fading to clear.
+pub const M3E_PANEL_GLASS_SHEEN: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.08,
+};
+/// Smooth glass backdrop saturation multiplier: 1.55.
+pub const M3E_PANEL_GLASS_SATURATION: f32 = 1.55;
+/// Smooth glass material tint blend opacity.
+pub const M3E_PANEL_GLASS_TINT_OPACITY: f32 = 0.10;
+/// Smooth glass material luminosity opacity.
+pub const M3E_PANEL_GLASS_LUMINOSITY: f32 = 0.80;
+/// Smooth glass soft shadow: black at 62% with a 34 pt blur.
+pub const M3E_PANEL_GLASS_SHADOW_SOFT: Shadow = Shadow {
+    x: 0.0,
+    y: 12.0,
+    blur: 34.0,
+    spread: 0.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.62,
+    },
+};
+/// Smooth glass tight shadow: black at 30% with an 8 pt blur.
+pub const M3E_PANEL_GLASS_SHADOW_TIGHT: Shadow = Shadow {
+    x: 0.0,
+    y: 2.0,
+    blur: 8.0,
+    spread: 0.0,
+    inset: false,
+    color: Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.30,
+    },
+};
+/// Smooth panel corner radius: 28 pt.
+pub const M3E_PANEL_GLASS_RADIUS: f32 = M3E_SHAPE_XL;
 /// Square tile height: 72 pt.
 pub const M3E_CONTROL_TILE_SIZE: f32 = 72.0;
 /// Square tile corner radius: 18 pt.
@@ -5271,10 +5395,24 @@ mod tests {
         assert_eq!(NOTHING_PLATE_RADIUS, 18.0);
         assert_eq!(NOTHING_PANEL_RADIUS, 20.0);
         assert_eq!(NOTHING_ROW_RADIUS, 16.0);
-        assert_eq!(NOTHING_HAIRLINE.a, 0.10);
+        assert_eq!(NOTHING_HAIRLINE.a, 0.14);
         assert_eq!(NOTHING_LIP.a, 0.18);
-        assert_eq!(NOTHING_GLASS.a, 0.05);
-        assert_eq!(NOTHING_GLASS_RAISED.a, 0.09);
+        assert_eq!(NOTHING_GLASS.a, 0.07);
+        assert_eq!(NOTHING_GLASS_RAISED.a, 0.12);
+        assert_eq!(NOTHING_HOVER.a, 0.07);
+        assert_eq!(NOTHING_TRACK.a, 0.18);
+        assert_eq!(NOTHING_TEXT.a, 0.92);
+        assert_eq!(NOTHING_TEXT_SECONDARY.a, 0.64);
+        assert_eq!(NOTHING_TEXT_FAINT.a, 0.48);
+        assert_eq!(NOTHING_RADIUS_PANEL, 24.0);
+        assert_eq!(NOTHING_RADIUS_TILE, 16.0);
+        assert_eq!(NOTHING_RADIUS_CHIP, 10.0);
+        assert_eq!(NOTHING_RADIUS_MINI, 10.0);
+        assert_eq!(NOTHING_CALC_KEY_H, 40.0);
+        assert_eq!(NOTHING_CALC_KEY_RADIUS, 12.0);
+        assert_eq!(NOTHING_SANS_TITLE.size, 13.0);
+        assert_eq!(NOTHING_SANS_TITLE.weight, 600.0);
+        assert_ne!(NOTHING_SANS_TITLE.family, NOTHING_CAPTION_TEXT.family);
         assert_eq!(NOTHING_BODY.a, 0.96, "the body is deep black glass");
         assert_ne!(NOTHING_BODY_TOP, NOTHING_BODY_BOTTOM);
         assert_eq!(NOTHING_PANEL_PADDING, 16.0);

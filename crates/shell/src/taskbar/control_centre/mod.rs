@@ -70,7 +70,12 @@ pub(super) fn body(state: &BarState, bar: &BarTokens, panel: &PanelTokens, panel
     }
     let body = body_core(state, bar, panel, panel_width);
     if haze::is_haze(panel) {
-        return haze::frame(panel, body);
+        return haze::frame(
+            panel,
+            body,
+            state.native_glass_available(),
+            state.fixture_glass(),
+        );
     }
     body
 }

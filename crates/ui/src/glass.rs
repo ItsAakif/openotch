@@ -1,0 +1,297 @@
+//! Shared frosted-glass recipes and surface helpers.
+//!
+//! Each theme owns one [`GlassRecipe`] describing its tint, optional gradient,
+//! dense fallback when the host cannot blur, rim, sheen, shadow, radius and
+//! Rune `Glass` material parameters. [`glass_surface`] turns a sized element
+//! into that surface: native host blur when the platform reports it, or the
+//! dense fallback otherwise. Headless scenes with an in-window fixture
+//! wallpaper pass a nonzero `fixture_blur` so `backdrop_blur` frosts it.
+
+use rune::{Color, El, MaterialParams, Shadow, SystemMaterial, el};
+
+use crate::haze_tokens;
+use crate::ios_tokens;
+use crate::tokens;
+
+/// Description of one theme's glass surface.
+///
+/// Recipes come from the theme token modules, never from raw literals in a
+/// slice. The fields are public for theme slices to inspect; the struct is
+/// non-exhaustive so new platform parameters can be added without a break.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GlassRecipe {
+    /// Translucent tint fill over a live host blur.
+    pub tint: Color,
+    /// Optional translucent top-to-bottom gradient over the tint.
+    pub gradient: Option<(Color, Color)>,
+    /// Denser neutral fill when the host cannot blur behind the window.
+    pub fallback: Color,
+    /// Rim ink at the top edge.
+    pub rim_top: Color,
+    /// Rim ink at the bottom edge.
+    pub rim_bottom: Color,
+    /// Rim stroke width in points; zero paints no rim.
+    pub rim_width: f32,
+    /// Top-lit sheen colour that fades to clear; paint it with [`sheen`].
+    pub sheen: Color,
+    /// Outer shadows painted in order.
+    pub shadows: &'static [Shadow],
+    /// Default corner radius in points.
+    pub radius: f32,
+    /// Rune `MaterialParams` for `SystemMaterial::Glass`; `None` disables host blur.
+    pub material: Option<MaterialParams>,
+}
+
+/// Alias for [`GlassRecipe`] naming just the tinted surface.
+pub type GlassTone = GlassRecipe;
+
+/// Turn a sized element into a glass surface for `recipe`.
+///
+/// When `native` is true and the recipe allows host blur, the surface keeps a
+/// translucent fill (`alpha < 1.0`), asks for Rune's per-element
+/// `SystemMaterial::Glass` with the recipe parameters, and adds the rim and
+/// shadows. Otherwise it paints the dense fallback fill and rim. A positive
+/// `fixture_blur` adds `El::backdrop_blur` for in-window fixture wallpapers;
+/// live windows pass `0.0`. The caller keeps ownership of clipping (a
+/// `clip_rounded` on this element would clip its own outer shadow) and adds
+/// children such as [`sheen`] and content afterwards.
+#[must_use]
+pub fn glass_surface(base: El, recipe: &GlassRecipe, native: bool, fixture_blur: f32) -> El {
+    let host_blur = native && recipe.material.is_some();
+    let mut surface = base.radius(recipe.radius);
+    if host_blur {
+        surface = surface.fill(recipe.tint);
+        if let Some((top, bottom)) = recipe.gradient {
+            surface = surface.gradient(top, bottom);
+        }
+        if let Some(params) = recipe.material {
+            surface = surface.system_material_with(SystemMaterial::Glass, params);
+        }
+    } else {
+        surface = surface.fill(recipe.fallback);
+        if let Some((top, bottom)) = recipe.gradient {
+            surface = surface.gradient(top, bottom);
+        }
+    }
+    if recipe.rim_width > 0.0 {
+        surface = surface.border_gradient(recipe.rim_width, recipe.rim_top, recipe.rim_bottom);
+    }
+    for shadow in recipe.shadows {
+        surface = surface.box_shadow(*shadow);
+    }
+    if fixture_blur > 0.0 {
+        surface = surface.backdrop_blur(fixture_blur);
+    }
+    surface
+}
+
+/// A top-lit sheen layer that fades from `color` at the top edge to clear at
+/// 35% of the surface height, pinned to every edge of its parent.
+///
+/// Add it as the first child of a glass surface before the content. The
+/// parent's `clip_rounded` (or this layer's own `radius`) keeps the sheen
+/// inside the shape.
+#[must_use]
+pub fn sheen(radius: f32, color: Color) -> El {
+    let clear = color.alpha(0.0);
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .clip_rounded(radius)
+        .linear_gradient(
+            std::f32::consts::PI,
+            [(0.0, color), (0.35, clear), (1.0, clear)],
+        )
+}
+
+/// Theme glass recipes.
+pub mod haze {
+    use super::*;
+
+    /// The Haze neutral frosted-glass recipe: `#1C1C1E` at 50% over the host
+    /// blur, 67% fallback, white 20/6% rim and a 10% top sheen.
+    #[must_use]
+    pub fn glass() -> GlassRecipe {
+        GlassRecipe {
+            tint: haze_tokens::HAZE_GLASS_TINT,
+            gradient: None,
+            fallback: haze_tokens::HAZE_GLASS_FALLBACK,
+            rim_top: haze_tokens::HAZE_GLASS_RIM_TOP,
+            rim_bottom: haze_tokens::HAZE_GLASS_RIM_BOTTOM,
+            rim_width: tokens::PANEL_EDGE_WIDTH,
+            sheen: haze_tokens::HAZE_GLASS_SHEEN,
+            shadows: &[tokens::PANEL_DROP_SHADOW],
+            radius: haze_tokens::CARD_RADIUS,
+            material: Some(
+                MaterialParams::new()
+                    .tint(haze_tokens::HAZE_GLASS_TINT)
+                    .tint_opacity(haze_tokens::HAZE_GLASS_TINT_OPACITY)
+                    .luminosity_opacity(haze_tokens::HAZE_GLASS_LUMINOSITY)
+                    .saturation(haze_tokens::HAZE_GLASS_SATURATION),
+            ),
+        }
+    }
+}
+
+/// Theme glass recipes.
+pub mod ios {
+    use super::*;
+
+    /// The iOS Liquid Glass recipe: `#0E121C` at 36% with the dock gradient,
+    /// white 24/10% rim, 10% sheen, 0 10 28 34% shadow and saturation 1.7.
+    #[must_use]
+    pub fn glass() -> GlassRecipe {
+        GlassRecipe {
+            tint: ios_tokens::IOS_GLASS_TINT,
+            gradient: Some((
+                ios_tokens::IOS_GLASS_GRADIENT_TOP,
+                ios_tokens::IOS_GLASS_GRADIENT_BOTTOM,
+            )),
+            fallback: ios_tokens::IOS_GLASS_FALLBACK,
+            rim_top: ios_tokens::IOS_GLASS_RIM_TOP,
+            rim_bottom: ios_tokens::IOS_GLASS_RIM_BOTTOM,
+            rim_width: tokens::BAR_GLASS_RIM_WIDTH,
+            sheen: ios_tokens::IOS_GLASS_SHEEN,
+            shadows: &[ios_tokens::IOS_GLASS_SHADOW],
+            radius: ios_tokens::IOS_GLASS_RADIUS,
+            material: Some(
+                MaterialParams::new()
+                    .tint(ios_tokens::IOS_GLASS_TINT)
+                    .tint_opacity(ios_tokens::IOS_GLASS_TINT_OPACITY)
+                    .luminosity_opacity(ios_tokens::IOS_GLASS_LUMINOSITY)
+                    .saturation(ios_tokens::IOS_GLASS_SATURATION),
+            ),
+        }
+    }
+}
+
+/// Theme glass recipes.
+pub mod material {
+    use super::*;
+
+    /// The Material Smooth glass recipe: `#101010` at 88% with the vertical
+    /// tint gradient, white 16/4.8% rim, saturation 1.55 and the two-part shadow.
+    #[must_use]
+    pub fn glass() -> GlassRecipe {
+        GlassRecipe {
+            tint: tokens::M3E_PANEL_GLASS,
+            gradient: Some((tokens::M3E_PANEL_GLASS_TOP, tokens::M3E_PANEL_GLASS_BOTTOM)),
+            fallback: tokens::M3E_PANEL_GLASS_FALLBACK,
+            rim_top: tokens::M3E_PANEL_GLASS_RIM_TOP,
+            rim_bottom: tokens::M3E_PANEL_GLASS_RIM_BOTTOM,
+            rim_width: tokens::M3E_PANEL_GLASS_RIM_WIDTH,
+            sheen: tokens::M3E_PANEL_GLASS_SHEEN,
+            shadows: &[
+                tokens::M3E_PANEL_GLASS_SHADOW_SOFT,
+                tokens::M3E_PANEL_GLASS_SHADOW_TIGHT,
+            ],
+            radius: tokens::M3E_PANEL_GLASS_RADIUS,
+            material: Some(
+                MaterialParams::new()
+                    .tint(tokens::M3E_PANEL_GLASS)
+                    .tint_opacity(tokens::M3E_PANEL_GLASS_TINT_OPACITY)
+                    .luminosity_opacity(tokens::M3E_PANEL_GLASS_LUMINOSITY)
+                    .saturation(tokens::M3E_PANEL_GLASS_SATURATION),
+            ),
+        }
+    }
+}
+
+/// Theme glass recipes.
+pub mod nothing {
+    use super::*;
+
+    /// The Nothing plain monochrome recipe: `#0A0A0B` at 96% with the 14%
+    /// hairline rim and no host blur.
+    #[must_use]
+    pub fn glass() -> GlassRecipe {
+        GlassRecipe {
+            tint: tokens::NOTHING_BODY,
+            gradient: None,
+            fallback: tokens::NOTHING_BODY,
+            rim_top: tokens::NOTHING_HAIRLINE,
+            rim_bottom: tokens::NOTHING_HAIRLINE,
+            rim_width: tokens::NOTHING_HAIRLINE_WIDTH,
+            sheen: tokens::NOTHING_HOVER,
+            shadows: &[tokens::NOTHING_PANEL_SHADOW],
+            radius: tokens::NOTHING_RADIUS_PANEL,
+            material: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channels_valid(color: Color) -> bool {
+        [color.r, color.g, color.b, color.a]
+            .iter()
+            .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+    }
+
+    #[test]
+    fn every_recipe_uses_valid_srgb_channels_and_translucent_native_fills() {
+        for recipe in [
+            haze::glass(),
+            ios::glass(),
+            material::glass(),
+            nothing::glass(),
+        ] {
+            assert!(channels_valid(recipe.tint), "tint channels");
+            assert!(channels_valid(recipe.fallback), "fallback channels");
+            assert!(channels_valid(recipe.rim_top), "rim top channels");
+            assert!(channels_valid(recipe.rim_bottom), "rim bottom channels");
+            assert!(channels_valid(recipe.sheen), "sheen channels");
+            if let Some((top, bottom)) = recipe.gradient {
+                assert!(channels_valid(top) && channels_valid(bottom));
+                assert!(top.a < 1.0 && bottom.a < 1.0, "gradient stays translucent");
+            }
+            if recipe.material.is_some() {
+                assert!(recipe.fallback.a > recipe.tint.a, "fallback is denser");
+            }
+        }
+    }
+
+    #[test]
+    fn the_blur_themes_request_glass_and_nothing_stays_plain() {
+        let haze = haze::glass();
+        assert_eq!(haze.tint, haze_tokens::HAZE_GLASS_TINT);
+        assert!((haze.tint.a - 0.50).abs() < 0.001);
+        assert!((haze.fallback.a - 0.67).abs() < 0.001);
+        assert!(haze.gradient.is_none());
+        let params = haze.material.expect("Haze requests host blur");
+        assert_eq!(params.get_tint_opacity(), Some(0.08));
+        assert_eq!(params.get_luminosity_opacity(), Some(0.85));
+        assert_eq!(params.get_saturation(), Some(1.4));
+
+        let ios = ios::glass();
+        assert_eq!(ios.tint, ios_tokens::IOS_GLASS_TINT);
+        assert!((ios.tint.a - 0.36).abs() < 0.001);
+        assert!((ios.fallback.a - 0.60).abs() < 0.001);
+        let (top, bottom) = ios.gradient.expect("iOS has the dock gradient");
+        assert!((top.a - 0.62).abs() < 0.001 && (bottom.a - 0.72).abs() < 0.001);
+        assert_eq!(ios.rim_top, ios_tokens::IOS_GLASS_RIM_TOP);
+        let params = ios.material.expect("iOS requests host blur");
+        assert_eq!(params.get_tint_opacity(), Some(0.12));
+        assert_eq!(params.get_luminosity_opacity(), Some(0.75));
+        assert_eq!(params.get_saturation(), Some(1.7));
+        assert_eq!(ios.shadows.len(), 1);
+
+        let material = material::glass();
+        assert_eq!(material.tint, tokens::M3E_CONTROL_GLASS);
+        assert!(material.gradient.is_some());
+        assert_eq!(material.rim_top, tokens::M3E_PANEL_GLASS_RIM_TOP);
+        assert_eq!(material.rim_bottom, tokens::M3E_PANEL_GLASS_RIM_BOTTOM);
+        assert_eq!(material.shadows.len(), 2);
+        let params = material.material.expect("Material requests host blur");
+        assert_eq!(params.get_saturation(), Some(1.55));
+
+        let nothing = nothing::glass();
+        assert_eq!(nothing.tint, tokens::NOTHING_BODY);
+        assert_eq!(nothing.fallback, tokens::NOTHING_BODY);
+        assert_eq!(nothing.material, None, "Nothing never requests host blur");
+        assert_eq!(nothing.rim_top, tokens::NOTHING_HAIRLINE);
+        assert_eq!(nothing.radius, tokens::NOTHING_RADIUS_PANEL);
+    }
+}

@@ -49,11 +49,15 @@ mod tray;
 
 /// Build the complete three-island view for the overlay canvas.
 pub fn view(state: &BarState, bar: &BarTokens, native_material: bool) -> El {
+    let _glass_scope = crate::glass::scope_glass_native(native_material);
     let mut root = el()
         .w_full()
         .h_full()
         .key("island-root")
         .on_key_preview(super::input::key_preview);
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(super::scenes::backdrop::fixture_wallpaper());
+    }
     let display = display_rect(state);
     let slid = state.auto_hide && state.visibility == Visibility::Peek;
     if slid {
@@ -365,7 +369,7 @@ pub(super) enum IslandPlate {
     Glass,
     /// The flat Material tonal plate.
     Tonal,
-    /// The Haze opaque sheet plate with its gradient, rim, crown and grain.
+    /// The Haze frosted-glass plate with its tint, rim, sheen and fallback.
     Sheet,
 }
 
@@ -558,8 +562,8 @@ pub(super) enum PlatePress {
 ///
 /// The shared frame and hit region stay here; the surface is the theme's
 /// painter. iOS keeps its measured glass plate, Material paints the flat tonal
-/// plate and never asks for a native material, and Haze paints the sheet
-/// recipe with its optional native-material acrylic branch.
+/// plate and never asks for a native material, and Haze paints the frosted
+/// glass recipe with the window's native capability and fixture blur.
 #[allow(clippy::too_many_arguments)]
 fn plate(
     island: &IslandTokens,
@@ -568,12 +572,13 @@ fn plate(
     rect: Rect,
     key: &'static str,
     action: PlatePress,
-    acrylic: bool,
+    native_glass: bool,
+    fixture_blur: f32,
 ) -> El {
     match plate {
         IslandPlate::Glass => ios::plate(island, native_material, rect, key),
         IslandPlate::Tonal => material::plate(island, rect, key, action),
-        IslandPlate::Sheet => haze::plate(island, acrylic, rect, key, action),
+        IslandPlate::Sheet => haze::plate(island, native_glass, fixture_blur, rect, key, action),
     }
 }
 
@@ -593,7 +598,6 @@ fn side_island(
             PlatePress::Close
         }
     };
-    let acrylic = state.acrylic && native_material;
     let mut body = plate(
         island,
         painter,
@@ -604,7 +608,8 @@ fn side_island(
             Kind::Right => "island-right",
         },
         action,
-        acrylic,
+        state.native_glass_available(),
+        state.fixture_glass(),
     )
     .justify_center()
     .items_center();
@@ -1070,7 +1075,8 @@ fn middle_island(
         rect,
         "island-middle",
         PlatePress::Close,
-        state.acrylic && native_material,
+        state.native_glass_available(),
+        state.fixture_glass(),
     )
     .px(strip.pad)
     .justify_center()

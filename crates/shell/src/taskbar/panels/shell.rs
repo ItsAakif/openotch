@@ -1,11 +1,12 @@
 //! The shared painted panel shell and popover surfaces.
 //!
 //! All matches on the panel rim style live here. A panel body never checks the
-//! style; the shell reads the panel token colours, shadow, crown and grain.
+//! style; the shell reads the panel token colours, shadow and crown.
 
+use openotch_ui::glass::{glass_surface, haze, sheen};
 use openotch_ui::rune::{Color, El, Transition, col, el};
 use openotch_ui::theme::{BarTokens, PanelMotionKind, PanelTokens, RimStyle};
-use openotch_ui::{grain, tokens};
+use openotch_ui::tokens;
 
 use super::super::flyout::FlyoutKind;
 use super::super::geometry::Rect;
@@ -17,6 +18,8 @@ pub(super) fn panel_shell(
     rect: Rect,
     kind: FlyoutKind,
     body: El,
+    native_glass: bool,
+    fixture_blur: f32,
 ) -> El {
     let key = match kind {
         FlyoutKind::Start => "island-panel-start",
@@ -119,42 +122,25 @@ pub(super) fn panel_shell(
                 shell
             }
             RimStyle::BorderGradient => {
-                // The outer element paints the rim and keeps its drop shadow
-                // unclipped; clipping this element would also clip its own outer
-                // shadow. The grain sits in its own rounded clip layer under the
-                // body, and the padded body stays inside the corner radius.
-                let mut shell = col()
+                // Haze frosted glass: translucent host glass or the dense
+                // fallback, rim and sheen. The outer element paints the rim and
+                // keeps its drop shadow unclipped; the padded body stays inside
+                // the corner radius.
+                let recipe = haze::glass();
+                let base = col()
                     .absolute(rect.x, rect.y)
                     .w(rect.width)
                     .h(rect.height)
-                    .radius(panel.radius)
-                    .fill(panel.surface)
-                    .gradient(panel.body_top, panel.body_bottom)
-                    .border_gradient(panel.rim, panel.rim_top, panel.rim_bottom)
-                    .padding(padding)
-                    .gap(panel.gap)
                     .key(key)
                     .hit()
                     .role("dialog");
+                let mut shell = glass_surface(base, &recipe, native_glass, fixture_blur)
+                    .radius(panel.radius)
+                    .padding(padding)
+                    .gap(panel.gap)
+                    .child(sheen(panel.radius, recipe.sheen));
                 if panel.crown {
                     shell = shell.box_shadow(tokens::PANEL_CROWN_LIGHT);
-                }
-                if panel.shadow {
-                    shell = shell.box_shadow(panel.drop_shadow);
-                }
-                if panel.grain {
-                    shell = shell.child(
-                        el().absolute(0.0, 0.0)
-                            .w(rect.width)
-                            .h(rect.height)
-                            .clip_rounded(panel.radius)
-                            .child(grain::grain_layer().pin(
-                                Some(0.0),
-                                Some(0.0),
-                                Some(0.0),
-                                Some(0.0),
-                            )),
-                    );
                 }
                 shell.child(body)
             }
@@ -174,14 +160,6 @@ pub(super) fn panel_shell(
                     .role("dialog");
                 if panel.shadow {
                     shell = shell.box_shadow(panel.drop_shadow);
-                }
-                if panel.grain {
-                    shell = shell.child(grain::grain_layer().pin(
-                        Some(0.0),
-                        Some(0.0),
-                        Some(0.0),
-                        Some(0.0),
-                    ));
                 }
                 shell.child(body)
             }
@@ -236,27 +214,31 @@ pub(crate) fn popover_surface(
                 )
         }
         RimStyle::BorderGradient => {
-            // Haze popovers are flat opaque page cut-outs, never the sheet
-            // gradient: the page fill, the 1 pt bone hairline and the panel
-            // contact shadow. A rounded card keeps its inner clip so the
-            // outer contact shadow stays unclipped.
-            let mut card = col().radius(radius).fill(fill).hit();
-            if panel.shadow {
-                card = card.box_shadow(panel.drop_shadow);
-            }
+            // Haze popovers are the same frosted glass as the panels: the
+            // translucent host tint or dense fallback, rim, sheen and contact
+            // shadow. A rounded card keeps its inner clip so the outer contact
+            // shadow stays unclipped.
+            let recipe = haze::glass();
+            let native = crate::glass::current_native_glass();
+            let fixture_blur = if !native && openotch_ui::rune::is_headless() {
+                crate::glass::FIXTURE_GLASS_BLUR
+            } else {
+                0.0
+            };
+            let card = glass_surface(col().radius(radius).hit(), &recipe, native, fixture_blur)
+                .radius(radius)
+                .child(sheen(radius, recipe.sheen));
             if clip == PopoverClip::Rounded {
                 card.child(
                     col()
                         .w_full()
                         .h_full()
                         .radius(radius)
-                        .fill(fill)
-                        .border(panel.rim, tokens::HAZE_BORDER)
                         .clip_rounded(radius)
                         .child(body),
                 )
             } else {
-                card.border(panel.rim, tokens::HAZE_BORDER).child(body)
+                card.child(body)
             }
         }
         RimStyle::Solid => {

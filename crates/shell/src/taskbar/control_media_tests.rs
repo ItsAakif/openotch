@@ -98,7 +98,12 @@ fn sliders_show_output_name_and_unavailable_rows_have_no_handle_or_hit() {
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
     assert_eq!(track.label.as_deref(), Some("Volume slider"));
-    assert!(rt.find("control-volume-handle").is_some());
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.fill, PanelTokens::ios().quick.slider_fill);
+    assert!(
+        fill.rect[2] > 54.0,
+        "the fill is wider than the capsule floor"
+    );
     press(&mut rt, "control-volume-up");
     assert_eq!(audio_rx.try_recv(), Ok(AudioCommand::VolumeUp));
     press(&mut rt, "control-volume-down");
@@ -120,7 +125,11 @@ fn sliders_show_output_name_and_unavailable_rows_have_no_handle_or_hit() {
     let rt = open_control(state);
     assert!(has_text(&rt, "Muted"));
     assert!(has_text(&rt, "Speakers"));
-    assert!(rt.find("control-volume-handle").is_some());
+    assert!(rt.find("control-volume-track").is_some());
+    assert!(
+        rt.find("control-volume-fill").is_none(),
+        "muted paints track only"
+    );
 
     let mut state = islands();
     state.tray.audio = openotch_platform::audio::AudioSnapshot::unavailable();
@@ -137,8 +146,8 @@ fn sliders_show_output_name_and_unavailable_rows_have_no_handle_or_hit() {
             .count(),
         2
     );
-    assert!(rt.find("control-volume-handle").is_none());
-    assert!(rt.find("control-brightness-handle").is_none());
+    assert!(rt.find("control-volume-fill").is_none());
+    assert!(rt.find("control-brightness-fill").is_none());
     assert!(!element(&rt, "control-volume-track").focusable);
     assert!(!element(&rt, "control-brightness-track").focusable);
     press(&mut rt, "control-volume-up");

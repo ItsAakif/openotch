@@ -188,7 +188,7 @@ fn nothing_paints_two_opaque_hairline_capsules_with_dark_plates() {
             plate.rect
         );
         assert_eq!(plate.fill, tokens::NOTHING_GLASS, "{key} glass plate fill");
-        assert_eq!(plate.fill.a, 0.05, "{key} plate is a neutral white wash");
+        assert_eq!(plate.fill.a, 0.07, "{key} plate is a neutral white wash");
         assert!(
             (plate.radius - tokens::NOTHING_PLATE_RADIUS).abs() < 0.01,
             "{key} radius"

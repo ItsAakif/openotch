@@ -9,7 +9,7 @@ use openotch_platform::power::PowerAction;
 use openotch_platform::search::{
     FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchScope, fixture_snapshot,
 };
-use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, WindowBackdrop};
 use openotch_ui::theme::{CentreLayout, PanelTokens, StartPlanKind, Theme};
 use openotch_ui::{haze_tokens, tokens};
 
@@ -131,6 +131,35 @@ fn open_control(state: &mut BarState) {
 }
 
 #[test]
+fn haze_shell_and_start_surfaces_use_glass_with_fixture_blur_and_native_material() {
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
+    open_start(&mut state);
+    let rt = runtime(state);
+    let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert!((panel.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    let body = element(&rt, "start-haze-body");
+    assert_eq!(body.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert!((body.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    let field = element(&rt, "start-search-row");
+    assert_eq!(field.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert!((field.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    assert!(rt.find("fixture-wallpaper").is_some());
+
+    // Native host blur: translucent tint and the Glass material without the
+    // old beta toggle.
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    open_start(&mut state);
+    let mut rt = runtime(state);
+    rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
+    rt.frame(2.0);
+    let panel = element(&rt, "island-panel-start");
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_TINT);
+    assert!(!rt.system_materials().is_empty());
+}
+
+#[test]
 fn haze_start_plan_uses_fill_room_six_columns_and_the_new_footer() {
     let panel = PanelTokens::haze(tokens::HAZE_ACCENT);
     assert_eq!(panel.start_plan, StartPlanKind::FillRoom);
@@ -209,7 +238,7 @@ fn haze_start_renders_the_pixelperch_cards_recent_and_footer() {
     let panel = element(&rt, "island-panel-start");
     assert_eq!(panel.rect[2], 560.0);
     assert!((panel.rect[3] - 460.0).abs() <= 0.6, "{:?}", panel.rect);
-    assert_eq!(panel.fill, tokens::HAZE_PAGE);
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert_eq!(panel.radius, tokens::HAZE_PANEL_RADIUS);
     let frame = super::islands::frame(&rt.state);
     assert!((panel.rect[0] - frame.left.x).abs() <= 0.6);
@@ -443,9 +472,9 @@ fn haze_footer_gear_and_power_menu_use_the_shared_actions() {
     assert!(matches!(rt.state.power_menu, PowerMenuState::Open { .. }));
     let menu = element(&rt, "island-power-menu");
     assert_eq!((menu.rect[2], menu.rect[3]), (220.0, 214.0));
-    assert_eq!(menu.fill, tokens::HAZE_PAGE);
+    assert_eq!(menu.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert_eq!(menu.radius, 12.0);
-    assert_eq!(menu.border_color, Some(tokens::HAZE_BORDER));
+    assert_eq!(menu.border_color, Some(haze_tokens::HAZE_GLASS_RIM_TOP));
     assert_eq!(element(&rt, "power-lock").rect[3], 40.0);
     assert_eq!(element(&rt, "power-reason").rect[3], 32.0);
     assert!(!element(&rt, "power-restart").focusable);
@@ -460,7 +489,7 @@ fn haze_footer_gear_and_power_menu_use_the_shared_actions() {
     press(&mut rt, "start-power");
     let menu = element(&rt, "island-power-menu");
     assert_eq!((menu.rect[2], menu.rect[3]), (220.0, 182.0));
-    assert_eq!(menu.border_color, Some(tokens::HAZE_BORDER));
+    assert_eq!(menu.border_color, Some(haze_tokens::HAZE_GLASS_RIM_TOP));
     press(&mut rt, "power-restart");
     assert!(power_rx.try_recv().is_err(), "first press only arms");
     assert!(has_text(&rt, "Press again to restart"));
@@ -517,7 +546,7 @@ fn haze_all_apps_merges_the_catalog_and_search_counts_and_empty_copy() {
     assert_eq!(panel.rect[3], 380.0);
     assert!((panel.rect[0] - (frame.left.x + 54.0)).abs() <= 0.6);
     assert!((panel_bottom(panel.rect) - (frame.left.y - 8.0)).abs() <= 0.6);
-    assert_eq!(panel.fill, tokens::HAZE_PAGE);
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert_eq!(panel.radius, 16.0);
     let title = text_element(&rt, "Search");
     assert_eq!(
@@ -581,7 +610,7 @@ fn haze_panels_fit_the_476_656_680_rooms_and_keep_their_anchors() {
 }
 
 #[test]
-fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() {
+fn haze_jump_menu_is_glass_and_context_and_preview_stay_page_cards() {
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let frame = super::islands::frame(&state);
     let visible = state.apps.ordered();
@@ -596,8 +625,8 @@ fn haze_jump_context_and_preview_are_opaque_page_with_bone_hairline_and_caret() 
     let menu = element(&rt, "app-menu");
     assert_eq!(menu.rect[2], 220.0);
     assert_eq!(menu.radius, 12.0);
-    assert_eq!(menu.fill, tokens::HAZE_PAGE);
-    assert_eq!(menu.border_color, Some(tokens::HAZE_BORDER));
+    assert_eq!(menu.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(menu.border_color, Some(haze_tokens::HAZE_GLASS_RIM_TOP));
     assert!(panel_bottom(menu.rect) <= frame.middle.y - 8.0 + 0.6);
     for key in [
         "app-menu-runas",
@@ -686,7 +715,7 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     let accent = rt.state.tokens().bar().accent;
     let panel = element(&rt, "island-panel-control");
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
-    assert_eq!(panel.fill, tokens::HAZE_PAGE);
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert!((panel_bottom(panel.rect) - 476.0).abs() <= 0.6);
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");
@@ -725,10 +754,11 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     let track = element(&rt, "control-volume-track");
     assert_eq!(track.role, "slider");
     assert!((track.rect[2] - 280.0).abs() <= 0.6);
-    let handle = element(&rt, "control-volume-handle");
-    assert_eq!((handle.rect[2], handle.rect[3]), (20.0, 20.0));
-    assert_eq!(handle.fill, tokens::HAZE_ACCENT);
-    assert_eq!(handle.border_color, Some(tokens::SURFACE_BASE));
+    assert_eq!((track.rect[3], track.radius), (54.0, 14.0));
+    let fill = element(&rt, "control-volume-fill");
+    assert_eq!(fill.fill, tokens::HAZE_ACCENT);
+    assert_eq!(fill.rect[3], 54.0);
+    assert!(fill.rect[2] > 54.0, "the fill grows past the capsule floor");
     assert!(
         keyed(&rt, "control-toggle-").is_empty(),
         "no dead toggle row"
@@ -782,7 +812,7 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     assert!(!wifi.focusable);
     assert_eq!(wifi.label.as_deref(), Some("Wi-Fi: unavailable"));
     assert_eq!(wifi.fill, haze_tokens::GLASS_CARD);
-    assert!(rt.find("control-volume-handle").is_none());
+    assert!(rt.find("control-volume-fill").is_none());
     assert_eq!(
         element(&rt, "control-gear").label.as_deref(),
         Some("Settings: unavailable")
@@ -814,7 +844,7 @@ fn haze_centre_combines_calendar_244_and_notifications_with_clear_all() {
     assert!(element(&rt, "centre-notification-list").focused);
     let panel = element(&rt, "island-panel-notifications");
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 464.0));
-    assert_eq!(panel.fill, tokens::HAZE_PAGE);
+    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert_eq!(panel.radius, 16.0);
     assert!((panel_bottom(panel.rect) - 476.0).abs() <= 0.6);
     let calendar = element(&rt, "centre-calendar");

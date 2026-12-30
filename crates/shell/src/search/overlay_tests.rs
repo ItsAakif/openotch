@@ -2064,3 +2064,49 @@ fn haze_overlay_uses_the_pixelperch_pill_card_and_cyan_selection() {
         18.0
     );
 }
+
+#[test]
+fn haze_overlay_field_and_card_use_the_glass_recipe() {
+    let surface = || {
+        HyperSearchSurface::fixture(
+            HyperSearchState::open_fixture(global_fixture("notes"), SearchPane::Results),
+            Theme::Haze,
+            tokens::HAZE_ACCENT,
+        )
+    };
+    let rt = runtime(surface());
+    let field = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-field"))
+        .expect("Haze field pill");
+    let card = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-card"))
+        .expect("Haze result card");
+    assert_eq!(field.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(card.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(field.backdrop_blur, 0.0);
+    assert!(rt.system_materials().is_empty());
+
+    let _scope = crate::glass::scope_glass_native(true);
+    let rt = runtime(surface());
+    let field = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-field"))
+        .expect("Haze field pill");
+    let card = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-card"))
+        .expect("Haze result card");
+    assert_eq!(field.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
+    assert_eq!(card.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
+    assert!(field.fill.a < 1.0 && card.fill.a < 1.0);
+    assert!(
+        !rt.system_materials().is_empty(),
+        "native Haze HyperSearch requests the Glass material"
+    );
+}

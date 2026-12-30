@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use openotch_platform::taskbar::{AppEntry, AppId};
 use openotch_ui::rune::tok::motion;
-use openotch_ui::rune::{
-    Color, Cx, El, Icon, PointerPress, SurfaceFit, WindowBackdrop, col, el, icon, row, text,
-};
+use openotch_ui::rune::{Color, Cx, El, Icon, PointerPress, SurfaceFit, col, el, icon, row, text};
 use openotch_ui::theme::{BarDateStyle, BarTokens, ClockAlign, Theme};
 use openotch_ui::{components, icons, icons_ios, icons_material, icons_nothing, tokens};
 
@@ -62,8 +60,8 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
     // Every other path (Windows 10, effects off, headless) draws the authored
     // tint, rim, inner gradient and shadow fallback. No whole-window acrylic is
     // requested here.
-    let native_material = cx.window_backdrop_supported(WindowBackdrop::Acrylic)
-        || cx.window_backdrop_supported(WindowBackdrop::Blur);
+    let native_material = crate::glass::glass_native(cx);
+    let _glass_scope = crate::glass::scope_glass_native(native_material);
     // The iOS dock, the Material bar and Haze draw the three floating islands.
     // Haze always uses the islands, even when the stored islands flag is off;
     // the iOS and Material legacy bodies still honor that flag and keep their
@@ -150,6 +148,9 @@ pub fn view(state: &BarState, cx: &mut Cx<BarState>) -> El {
         .items_center()
         .justify_end()
         .pb(state.edge_inset);
+    if state.fixture_glass_blur > 0.0 {
+        root = root.child(super::scenes::backdrop::fixture_wallpaper());
+    }
     root = root.on_key_preview(super::input::key_preview);
     if state.theme != Theme::Nthing
         && matches!(state.flyout, FlyoutState::Overflow { .. })

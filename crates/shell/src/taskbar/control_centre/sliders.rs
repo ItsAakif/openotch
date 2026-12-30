@@ -1,19 +1,20 @@
-//! The stacked volume and brightness slider rows.
+//! The stacked volume and brightness pill slider rows.
 //!
-//! Capabilities choose the slider anatomy: Step keeps the measured iOS row
-//! with a glyph, labels, value, step targets and a ringed thumb; Drag hides
-//! the step targets and paints a full-width draggable track whose thumb,
-//! track height, ring and fill come from tokens. Drag tracks also take
-//! Left/Down and Right/Up in steps of five. Volume steps send VolumeDown and
-//! VolumeUp, drags and arrow keys send SetPercent; brightness sends absolute
-//! +/-10 steps. An unavailable row keeps its label and track but has no
-//! handle, hit region or focus.
+//! Capabilities choose the pill anatomy: Step keeps the step targets around a
+//! rounded pill, Drag paints one full-width pill. Every row uses
+//! `openotch_ui::slider::slider_pill`: the accent fill grows from the left
+//! with a capsule floor and the label, glyph and value sit over the pill with
+//! ink that flips between the accent fill and the unfilled track. Volume steps
+//! send VolumeDown and VolumeUp, drags and arrow keys send SetPercent;
+//! brightness sends absolute +/-10 steps. An unavailable row keeps its label
+//! and track but has no fill, hit region or focus.
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
 use openotch_ui::haze_tokens;
 use openotch_ui::icons;
-use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
+use openotch_ui::rune::{Drag, El, Icon, Key, KeyEvent, Phase, Tx, el, icon, row, text};
+use openotch_ui::slider::{SliderPill, slider_pill};
 use openotch_ui::theme::{BarTokens, ControlCardTokens, PanelTokens, SliderStyle};
 use openotch_ui::tokens;
 
@@ -120,7 +121,8 @@ pub(super) fn brightness_slider(
     )
 }
 
-/// One slider row: label line, then step targets or a full-width drag track.
+/// One slider row: step targets around the pill on Step themes, or the pill
+/// itself on Drag themes. Content inks flip when the fill reaches them.
 // The row receives its tokens, text, value, enablement and three callbacks.
 #[allow(clippy::too_many_arguments)]
 fn slider_row<D, U, G>(
@@ -146,20 +148,33 @@ where
 {
     let quick = &panel.quick;
     let haze = super::haze::is_haze(panel);
-    let title_ink = if haze {
-        haze_tokens::TEXT_PRIMARY
+    let fraction = clamp_fraction(fraction);
+    let inner = panel.content_width(panel_width);
+    let pill_height = quick.slider_height;
+    let pill_radius = quick.slider_radius;
+    let disabled_ink = if haze {
+        haze_tokens::TEXT_FAINT
     } else {
-        bar.text
+        quick.slider_ink_off.alpha(0.45)
     };
-    let meta_ink = if haze {
-        haze_tokens::TEXT_SECONDARY
+    let left_ink = if !enabled {
+        disabled_ink
+    } else if fraction >= tokens::SLIDER_INK_ON_FILL_AT {
+        quick.slider_ink_on
     } else {
-        bar.text_secondary
+        quick.slider_ink_off
     };
-    let mut labels = col().grow(1.0).min_w(0.0).gap(0.0).child(
+    let right_ink = if !enabled {
+        disabled_ink
+    } else if fraction >= tokens::SLIDER_INK_ON_VALUE_AT {
+        quick.slider_ink_on
+    } else {
+        quick.slider_ink_off
+    };
+    let mut labels = row().grow(1.0).min_w(0.0).gap(tokens::BAR_LABEL_GAP).child(
         text(String::from(title))
             .font(panel.label_text)
-            .color(title_ink)
+            .color(left_ink)
             .truncate(),
     );
     if quick.slider_output
@@ -168,9 +183,58 @@ where
         labels = labels.child(
             text(output)
                 .font(panel.meta_text)
-                .color(meta_ink)
+                .color(left_ink)
                 .truncate(),
         );
+    }
+    let content = row()
+        .w_full()
+        .h_full()
+        .px(quick.slider_pad)
+        .gap(quick.slider_gap)
+        .items_center()
+        .child(icon(glyph, quick.slider_glyph).color(left_ink))
+        .child(labels)
+        .child(text(value).font(panel.meta_text).color(right_ink));
+    let track_width = match quick.slider_style {
+        SliderStyle::Step => (inner - quick.slider_step_target * 2.0 - quick.slider_gap * 2.0)
+            .max(pill_height.min(inner)),
+        SliderStyle::Drag => inner,
+    };
+    let pill = SliderPill::new(
+        track_width,
+        pill_height,
+        quick.slider_track,
+        quick.slider_fill,
+        fraction,
+    )
+    .radius(pill_radius)
+    .key(format!("{key}-track"))
+    .fill_key(format!("{key}-fill"))
+    .content(content);
+    let pill = if enabled { pill } else { pill.disabled() };
+    let on_key_set = on_set.clone();
+    let mut track = slider_pill(pill)
+        .role("slider")
+        .label(format!("{title} slider"))
+        .focusable(enabled);
+    if enabled {
+        track = track
+            .hit()
+            .on_drag(move |s: &mut BarState, drag: &mut Drag, _tx| {
+                if matches!(drag.phase, Phase::Down) {
+                    drag.data = f32::from(percent) + 1.0;
+                }
+                let next = pill_percent(drag.x, drag.w);
+                let marker = f32::from(next) + 1.0;
+                if (drag.data - marker).abs() > f32::EPSILON {
+                    drag.data = marker;
+                    on_set(s, next);
+                }
+            })
+            .on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
+                drag_key(s, event, percent, &on_key_set)
+            });
     }
     let lower = if key == "control-volume" {
         "Lower volume"
@@ -182,76 +246,40 @@ where
     } else {
         "Raise brightness"
     };
-    let track_line = match quick.slider_style {
-        SliderStyle::Step => row()
-            .w_full()
-            .items_center()
-            .gap(quick.slider_gap)
-            .child(step_target(
-                bar,
-                panel,
-                &format!("{key}-down"),
-                "-",
-                lower,
-                enabled,
-                down,
-            ))
-            .child(track(
-                panel,
-                key,
-                title,
-                fraction,
-                percent,
-                enabled,
-                panel_width,
-                on_set,
-            ))
-            .child(step_target(
-                bar,
-                panel,
-                &format!("{key}-up"),
-                "+",
-                raise,
-                enabled,
-                up,
-            )),
-        SliderStyle::Drag => row()
-            .w_full()
-            .items_center()
-            .gap(quick.slider_gap)
-            .child(track(
-                panel,
-                key,
-                title,
-                fraction,
-                percent,
-                enabled,
-                panel_width,
-                on_set,
-            )),
-    };
-    let mut root = col()
+    let mut root = row()
         .w_full()
         .h(quick.slider_row)
         .key(format!("{key}-slider"))
-        .gap(quick.slider_gap)
-        .justify_center();
-    if haze {
-        root = root
-            .radius(haze_tokens::CARD_RADIUS)
-            .fill(haze_tokens::GLASS_CARD)
-            .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE);
+        .items_center()
+        .gap(quick.slider_gap);
+    match quick.slider_style {
+        SliderStyle::Step => {
+            root = root
+                .child(step_target(
+                    bar,
+                    panel,
+                    &format!("{key}-down"),
+                    "-",
+                    lower,
+                    enabled,
+                    down,
+                ))
+                .child(track)
+                .child(step_target(
+                    bar,
+                    panel,
+                    &format!("{key}-up"),
+                    "+",
+                    raise,
+                    enabled,
+                    up,
+                ));
+        }
+        SliderStyle::Drag => {
+            root = root.child(track);
+        }
     }
-    root.child(
-        row()
-            .w_full()
-            .items_center()
-            .gap(quick.slider_gap)
-            .child(icon(glyph, quick.slider_glyph).color(meta_ink))
-            .child(labels)
-            .child(text(value).font(panel.meta_text).color(meta_ink)),
-    )
-    .child(track_line)
+    root
 }
 
 /// One step button with its visible minus or plus.
@@ -300,7 +328,7 @@ fn step_target(
     target
 }
 
-/// The compact volume pill: glyph and full-width track, no label line.
+/// The compact Material volume pill: one full-width accent-fill pill.
 pub(super) fn compact_volume_pill(
     state: &BarState,
     _bar: &BarTokens,
@@ -334,7 +362,7 @@ pub(super) fn compact_volume_pill(
     )
 }
 
-/// The compact brightness pill: glyph and full-width track, no label line.
+/// The compact Material brightness pill: one full-width accent-fill pill.
 pub(super) fn compact_brightness_pill(
     state: &BarState,
     _bar: &BarTokens,
@@ -362,7 +390,8 @@ pub(super) fn compact_brightness_pill(
     )
 }
 
-/// One compact slider pill: an embedded glyph and a draggable token track.
+/// One compact Material slider pill: the accent fill itself is the bar and
+/// the glyph overlays it; there is no inner track line or thumb.
 // The pill receives its tokens, key, glyph, value, enablement and set callback.
 #[allow(clippy::too_many_arguments)]
 fn compact_slider_pill<G>(
@@ -378,93 +407,30 @@ fn compact_slider_pill<G>(
 where
     G: Fn(&mut BarState, u8) + Clone + 'static,
 {
-    let width = compact_track_width(card);
-    let ink = if enabled {
-        card.text_muted
-    } else {
+    let width = compact_pill_width(card);
+    let fraction = clamp_fraction(fraction);
+    let glyph_ink = if !enabled {
         card.text_disabled
+    } else if fraction > 0.0 {
+        card.on_accent
+    } else {
+        card.text_muted
     };
-    let track = compact_track(card, key, title, width, fraction, percent, enabled, on_set);
-    col()
+    let content = row()
         .w_full()
-        .h(card.slider_h)
-        .key(format!("{key}-slider"))
-        .radius(card.slider_radius)
-        .fill(card.container)
+        .h_full()
         .px(card.slider_pad)
         .gap(card.slider_gap)
-        .justify_center()
-        .role("group")
-        .label(format!("{title} control"))
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(card.slider_gap)
-                .child(icon(glyph, card.slider_glyph).color(ink))
-                .child(track),
-        )
-}
-
-/// The inner track width of one compact slider pill.
-fn compact_track_width(card: &ControlCardTokens) -> f32 {
-    (card.width - card.padding * 2.0 - card.slider_pad * 2.0 - card.slider_glyph - card.slider_gap)
-        .max(card.slider_handle)
-}
-
-/// The compact token track with accent fill, thumb and a drag slot.
-// The track receives its card tokens, key, width, fraction and set callback.
-#[allow(clippy::too_many_arguments)]
-fn compact_track<G>(
-    card: &ControlCardTokens,
-    key: &'static str,
-    title: &'static str,
-    width: f32,
-    fraction: f32,
-    percent: u8,
-    enabled: bool,
-    on_set: G,
-) -> El
-where
-    G: Fn(&mut BarState, u8) + Clone + 'static,
-{
-    let thumb = card.slider_handle;
-    let track_height = card.slider_track_h;
-    let fraction = if fraction.is_finite() {
-        fraction.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let centre = thumb / 2.0 + fraction * (width - thumb).max(0.0);
-    let mut visual = el()
-        .w(width)
-        .h(track_height)
-        .radius(track_height / 2.0)
-        .fill(card.track);
-    if enabled && fraction > 0.0 {
-        visual = visual.child(
-            el().absolute(0.0, 0.0)
-                .w(centre)
-                .h(track_height)
-                .radius(track_height / 2.0)
-                .fill(card.accent),
-        );
-    }
-    if enabled {
-        visual = visual.child(
-            el().key(format!("{key}-handle"))
-                .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
-                .size(thumb, thumb)
-                .radius(thumb / 2.0)
-                .fill(card.accent),
-        );
-    }
-    let on_key_set = on_set.clone();
-    let mut slot = el()
-        .w(width)
-        .h(thumb.max(track_height))
+        .items_center()
+        .child(icon(glyph, card.slider_glyph).color(glyph_ink));
+    let pill = SliderPill::new(width, card.slider_h, card.track, card.accent, fraction)
+        .radius(card.slider_radius)
         .key(format!("{key}-track"))
-        .center()
+        .fill_key(format!("{key}-fill"))
+        .content(content);
+    let pill = if enabled { pill } else { pill.disabled() };
+    let on_key_set = on_set.clone();
+    let mut slot = slider_pill(pill)
         .role("slider")
         .label(format!("{title} slider"))
         .focusable(enabled);
@@ -475,7 +441,7 @@ where
                 if matches!(drag.phase, Phase::Down) {
                     drag.data = f32::from(percent) + 1.0;
                 }
-                let next = drag_percent(drag.x, drag.w, thumb);
+                let next = pill_percent(drag.x, drag.w);
                 let marker = f32::from(next) + 1.0;
                 if (drag.data - marker).abs() > f32::EPSILON {
                     drag.data = marker;
@@ -486,25 +452,36 @@ where
                 drag_key(s, event, percent, &on_key_set)
             });
     }
-    slot.child(visual)
+    row()
+        .w(width)
+        .h(card.slider_h)
+        .key(format!("{key}-slider"))
+        .radius(card.slider_radius)
+        .child(slot)
 }
 
-/// The width left for a track inside one slider row.
-fn track_width(panel_width: f32, panel: &PanelTokens) -> f32 {
-    let quick = &panel.quick;
-    let inner = panel.content_width(panel_width);
-    match quick.slider_style {
-        SliderStyle::Step => (inner - quick.slider_step_target * 2.0 - quick.slider_gap * 2.0)
-            .max(quick.slider_thumb),
-        SliderStyle::Drag => inner.max(quick.slider_thumb),
+/// The full content width of one compact slider pill.
+fn compact_pill_width(card: &ControlCardTokens) -> f32 {
+    (card.width - card.padding * 2.0).max(0.0)
+}
+
+/// The percentage a pointer x maps to on a pill whose fill grows from the left.
+///
+/// The pill has no separate thumb travel: `x == 0` is 0% and `x == width` is
+/// 100%. A non-finite pointer or width maps to 0 instead of producing a NaN.
+#[must_use]
+pub(crate) fn pill_percent(x: f32, width: f32) -> u8 {
+    if !x.is_finite() || !width.is_finite() || width <= 0.0 {
+        return 0;
     }
+    ((x / width).clamp(0.0, 1.0) * 100.0).round() as u8
 }
 
-/// The percentage a pointer x maps to on a drag track with a token thumb.
+/// The legacy thumb-travel mapping kept for the geometry unit tests.
+#[cfg(test)]
 ///
 /// The thumb centre travels between half its diameter and the track width
 /// minus half, so the very left edge is 0% and the very right edge is 100%.
-/// A non-finite pointer or width maps to 0 instead of producing a NaN cast.
 #[must_use]
 pub(crate) fn drag_percent(x: f32, track: f32, thumb: f32) -> u8 {
     if !x.is_finite() || !track.is_finite() {
@@ -542,110 +519,11 @@ where
     }
 }
 
-/// The token track with fill, thumb and a drag slot.
-///
-/// The fill stops at the thumb centre; the thumb travels between half its
-/// diameter and the track width minus half, so it stays inside the track and
-/// the panel at every width. A drag maps local x to an absolute percentage; an
-/// unavailable row paints the track only with no handle and no hit region.
-// The track receives its tokens, key, fraction and set callback.
-#[allow(clippy::too_many_arguments)]
-fn track<G>(
-    panel: &PanelTokens,
-    key: &'static str,
-    title: &'static str,
-    fraction: f32,
-    percent: u8,
-    enabled: bool,
-    panel_width: f32,
-    on_set: G,
-) -> El
-where
-    G: Fn(&mut BarState, u8) + Clone + 'static,
-{
-    let quick = &panel.quick;
-    let haze = super::haze::is_haze(panel);
-    let width = track_width(panel_width, panel);
-    let thumb = quick.slider_thumb;
-    let track_height = quick.slider_track_h;
-    let fraction = if fraction.is_finite() {
+/// Clamp a fill fraction to `0.0..=1.0`, treating NaN as zero.
+fn clamp_fraction(fraction: f32) -> f32 {
+    if fraction.is_finite() {
         fraction.clamp(0.0, 1.0)
     } else {
         0.0
-    };
-    let centre = thumb / 2.0 + fraction * (width - thumb).max(0.0);
-    let track_fill = if haze {
-        haze_tokens::TRACK
-    } else {
-        quick.slider_track
-    };
-    let fill_ink = quick.slider_fill;
-    let thumb_fill = quick.slider_thumb_fill;
-    let mut visual = el()
-        .w(width)
-        .h(track_height)
-        .radius(track_height / 2.0)
-        .fill(track_fill);
-    if enabled && fraction > 0.0 {
-        visual = visual.child(
-            el().absolute(0.0, 0.0)
-                .w(centre)
-                .h(track_height)
-                .radius(track_height / 2.0)
-                .fill(fill_ink),
-        );
     }
-    if enabled {
-        let mut handle = el()
-            .key(format!("{key}-handle"))
-            .absolute(centre - thumb / 2.0, -(thumb - track_height) / 2.0)
-            .size(thumb, thumb)
-            .radius(thumb / 2.0)
-            .fill(thumb_fill);
-        if quick.slider_thumb_ring > 0.0 {
-            handle = handle.border(quick.slider_thumb_ring, quick.slider_thumb_ring_ink);
-        }
-        visual = visual.child(handle);
-    }
-    let style = quick.slider_style;
-    let slot_height = match style {
-        SliderStyle::Step => quick.slider_step_target,
-        SliderStyle::Drag => thumb.max(track_height),
-    };
-    let on_key_set = on_set.clone();
-    let mut slot = el()
-        .w(width)
-        .h(slot_height)
-        .key(format!("{key}-track"))
-        .center()
-        .role("slider")
-        .label(format!("{title} slider"))
-        .focusable(enabled);
-    if enabled {
-        slot = slot
-            .hit()
-            .on_drag(move |s: &mut BarState, drag: &mut Drag, _tx| {
-                if matches!(drag.phase, Phase::Down) {
-                    // Start from the painted value, so a press on the handle
-                    // does not resend the percentage it already shows.
-                    drag.data = f32::from(percent) + 1.0;
-                }
-                let next = match style {
-                    SliderStyle::Step => {
-                        let travel = drag.w.max(1.0);
-                        (drag.x / travel * 100.0).round().clamp(0.0, 100.0) as u8
-                    }
-                    SliderStyle::Drag => drag_percent(drag.x, drag.w, thumb),
-                };
-                let marker = f32::from(next) + 1.0;
-                if (drag.data - marker).abs() > f32::EPSILON {
-                    drag.data = marker;
-                    on_set(s, next);
-                }
-            });
-        slot = slot.on_key(move |s: &mut BarState, event: &KeyEvent, _tx: &mut Tx| {
-            drag_key(s, event, percent, &on_key_set)
-        });
-    }
-    slot.child(visual)
 }

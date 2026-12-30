@@ -1,24 +1,52 @@
 //! The iOS surface painters for the three floating islands.
 //!
-//! These are the measured glass surfaces: the plate's tint, rim, top light and
-//! contact shadow, the magnifying app artwork tile and the tray's hairline. The
-//! shared anatomy in the parent module owns layout, hit regions, drag and every
-//! panel, so a second plate painter can replace only these surfaces.
+//! These are the Liquid Glass surfaces: the plate's white-tinted translucent
+//! gradient, rim, top sheen and contact shadow over host Glass when native, the
+//! magnifying app artwork tile and the tray's hairline. The shared anatomy in
+//! the parent module owns layout, hit regions, drag and every panel, so a second
+//! plate painter can replace only these surfaces.
 
 use openotch_platform::taskbar::AppEntry;
-use openotch_ui::rune::{El, PointerPress, SystemMaterial, el};
+use openotch_ui::rune::{El, MaterialParams, PointerPress, el};
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::tokens;
+use openotch_ui::{glass, ios_tokens, tokens};
 
 use super::super::BarState;
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
 
+/// The iOS Liquid Glass island recipe: white-tinted translucent gradient,
+/// 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with Rune Glass
+/// parameters at saturation 1.7 when the host can blur.
+fn island_glass_recipe(island: &IslandTokens) -> glass::GlassRecipe {
+    let mut recipe = glass::ios::glass();
+    recipe.gradient = Some((
+        ios_tokens::IOS_DOCK_GLASS_TOP,
+        ios_tokens::IOS_DOCK_GLASS_BOTTOM,
+    ));
+    recipe.fallback = ios_tokens::IOS_DOCK_GLASS_FALLBACK;
+    recipe.rim_top = ios_tokens::IOS_DOCK_RIM_TOP;
+    recipe.rim_bottom = ios_tokens::IOS_DOCK_RIM_BOTTOM;
+    recipe.rim_width = tokens::BAR_ISLAND_RIM_WIDTH;
+    recipe.sheen = ios_tokens::IOS_GLASS_SHEEN;
+    recipe.shadows = &[ios_tokens::IOS_GLASS_SHADOW];
+    recipe.radius = island.plate_radius;
+    recipe.material = Some(
+        MaterialParams::new()
+            .tint(ios_tokens::IOS_GLASS_TINT)
+            .tint_opacity(ios_tokens::IOS_DOCK_TINT_OPACITY)
+            .luminosity_opacity(ios_tokens::IOS_DOCK_LUMINOSITY)
+            .saturation(ios_tokens::IOS_DOCK_SATURATION),
+    );
+    recipe
+}
+
 /// One painted iOS glass island plate at a display-local rectangle.
 ///
-/// The plate is the measured tint, a vertical body gradient, a 1 pt rim, the
-/// contact shadow and one pixel of top light clipped by its continuous corners.
-/// It is the plate's only pointer target: a press closes the open popover and a
+/// The plate is the shared Liquid Glass surface with the island radius, the
+/// white-tinted translucent gradient, gradient rim, top sheen and contact
+/// shadow, over host Glass when native or the dense fallback otherwise. It is
+/// the plate's only pointer target: a press closes the open popover and a
 /// secondary press opens the bar context menu.
 pub(super) fn plate(
     island: &IslandTokens,
@@ -26,51 +54,45 @@ pub(super) fn plate(
     rect: Rect,
     key: &'static str,
 ) -> El {
-    let mut plate = el()
-        .absolute(rect.x, rect.y)
-        .w(rect.width)
-        .h(rect.height)
-        .radius(island.plate_radius.min(rect.height / 2.0))
-        .fill(island.plate)
-        .gradient(tokens::BAR_DOCK_GLASS_TOP, island.plate)
-        .border(tokens::BAR_ISLAND_RIM_WIDTH, tokens::BAR_ISLAND_RIM)
-        .box_shadow(tokens::BAR_ISLAND_SHADOW)
-        .clip_rounded(island.plate_radius)
-        .key(key)
-        .hit()
-        .on_press(|s: &mut BarState| {
-            s.menu = None;
-            s.flyout.close();
-            s.close_power_menu();
-            s.close_account_menu();
-        })
-        .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
-            s.menu = Some(MenuState {
-                x: press.x,
-                y: press.y,
-                app: None,
-            });
-            s.hovered = None;
-            s.flyout.close();
-            s.close_power_menu();
-            s.close_account_menu();
-            s.arm_focus();
-        })
-        // One pixel of top light, clipped by the plate's continuous corners. It
-        // is the only inner chrome: no second outline, no corner glow.
-        .child(
-            el().absolute(0.0, 0.0)
-                .w_full()
-                .h(tokens::BAR_ISLAND_HIGHLIGHT_HEIGHT)
-                .gradient(
-                    tokens::BAR_ISLAND_HIGHLIGHT_TOP,
-                    tokens::BAR_ISLAND_HIGHLIGHT_BOTTOM,
-                ),
-        );
-    if native_material {
-        plate = plate.system_material(SystemMaterial::Glass);
-    }
-    plate
+    let radius = island.plate_radius.min(rect.height / 2.0);
+    let recipe = island_glass_recipe(island);
+    // Headless fixture scenes have no live host backdrop; the fixture sigma
+    // frosts the in-window wallpaper. Live non-native overlays sit on a
+    // transparent backdrop, so the same blur pass is a no-op.
+    let fixture_blur = if native_material {
+        0.0
+    } else {
+        crate::glass::FIXTURE_GLASS_BLUR
+    };
+    glass::glass_surface(
+        el().absolute(rect.x, rect.y).w(rect.width).h(rect.height),
+        &recipe,
+        native_material,
+        fixture_blur,
+    )
+    .radius(radius)
+    .clip_rounded(radius)
+    .key(key)
+    .hit()
+    .on_press(|s: &mut BarState| {
+        s.menu = None;
+        s.flyout.close();
+        s.close_power_menu();
+        s.close_account_menu();
+    })
+    .on_secondary_press(|s: &mut BarState, press: PointerPress, _tx| {
+        s.menu = Some(MenuState {
+            x: press.x,
+            y: press.y,
+            app: None,
+        });
+        s.hovered = None;
+        s.flyout.close();
+        s.close_power_menu();
+        s.close_account_menu();
+        s.arm_focus();
+    })
+    .child(glass::sheen(radius, recipe.sheen))
 }
 
 /// One paint-only app tile: artwork, a mono running dot and foreground rim.

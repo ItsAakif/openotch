@@ -10,7 +10,8 @@ use openotch_platform::search::{
     FIXTURE_NOW_UNIX_SECS as SEARCH_NOW, SearchActionCommand, SearchScope, fixture_snapshot,
 };
 use openotch_platform::taskbar::{AppId, AppsCommand};
-use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use openotch_ui::ios_tokens;
+use openotch_ui::rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, WindowBackdrop};
 use openotch_ui::theme::{ClockAlign, IslandTokens, Theme};
 use openotch_ui::tokens;
 
@@ -520,11 +521,11 @@ fn the_control_centre_keeps_its_handles_inside_a_narrow_panel() {
     state.flyout = FlyoutState::open(FlyoutKind::QuickSettings, frame.right);
     let rt = runtime_sized(state, 320.0, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     let panel = element(&rt, "island-panel-control").rect;
-    for key in ["control-volume-handle", "control-brightness-handle"] {
-        let handle = element(&rt, key).rect;
+    for key in ["control-volume-fill", "control-brightness-fill"] {
+        let fill = element(&rt, key).rect;
         assert!(
-            handle[0] >= panel[0] - 0.5 && handle[0] + handle[2] <= panel[0] + panel[2] + 0.5,
-            "{key} at 100% must stay inside the panel: handle {handle:?}, panel {panel:?}"
+            fill[0] >= panel[0] - 0.5 && fill[0] + fill[2] <= panel[0] + panel[2] + 0.5,
+            "{key} at 100% must stay inside the panel: fill {fill:?}, panel {panel:?}"
         );
     }
 }
@@ -1116,6 +1117,76 @@ fn the_auto_hidden_edge_trigger_stays_on_the_bottom_at_150_percent() {
     assert!(
         (edge[1] + edge[3] - 720.0).abs() <= 0.5,
         "the 150% edge trigger must sit on the display bottom, got {edge:?}"
+    );
+}
+
+#[test]
+fn ios_island_plates_use_liquid_glass_native_material_and_fixture_blur() {
+    let mut state = islands();
+    state.fixture_glass_blur = crate::glass::FIXTURE_GLASS_BLUR;
+    let mut rt = Runtime::new(
+        state,
+        super::view::view,
+        (TEST_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    for key in ["island-left", "island-middle", "island-right"] {
+        let plate = element(&rt, key);
+        assert_eq!(
+            plate.fill,
+            ios_tokens::IOS_DOCK_GLASS_FALLBACK,
+            "{key} headless paints the dense glass fallback"
+        );
+        assert_eq!(
+            plate.backdrop_blur,
+            crate::glass::FIXTURE_GLASS_BLUR,
+            "{key} frosts the fixture wallpaper behind the plate"
+        );
+        assert_eq!(
+            plate.border_color,
+            Some(ios_tokens::IOS_DOCK_RIM_TOP),
+            "{key} uses the top stop of the gradient glass rim"
+        );
+    }
+    assert!(
+        rt.system_materials().is_empty(),
+        "headless draws no native material"
+    );
+
+    rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
+    rt.frame(0.0);
+    // The fill change animates from the dense fallback to the translucent tint.
+    for _ in 0..240 {
+        rt.frame(1.0 / 120.0);
+    }
+    let plate = element(&rt, "island-left");
+    assert_eq!(
+        plate.fill,
+        ios_tokens::IOS_GLASS_TINT,
+        "native plates keep the translucent dark tint"
+    );
+    assert!(plate.fill.a < 0.5, "the native fill stays translucent");
+    let draws = rt.system_materials();
+    assert!(
+        !draws.is_empty()
+            && draws
+                .iter()
+                .all(|draw| draw.material == openotch_ui::rune::SystemMaterial::Glass),
+        "every island plate requests Rune Glass"
+    );
+    let params = draws[0].params();
+    assert_eq!(
+        params.get_saturation(),
+        Some(ios_tokens::IOS_DOCK_SATURATION)
+    );
+    assert_eq!(
+        params.get_tint_opacity(),
+        Some(ios_tokens::IOS_DOCK_TINT_OPACITY)
+    );
+    assert_eq!(
+        params.get_luminosity_opacity(),
+        Some(ios_tokens::IOS_DOCK_LUMINOSITY)
     );
 }
 
