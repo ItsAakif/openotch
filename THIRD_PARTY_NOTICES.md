@@ -64,6 +64,44 @@ The full Apache License, Version 2.0 text for both sources is in
 - No endorsement: The Android Open Source Project does not sponsor or endorse
   Openotch.
 
+## PixelPerch (design adaptation)
+
+- Source: PixelPerch by Rover1218 (MIT), <https://github.com/Rover1218/PixelPerch>;
+  reference checkout used for study: `src/taskbar/launcher/{draw,layout,scenery,apps}.rs`,
+  `src/search/panel.rs`, `src/render/{image,panes,sheet}.rs` and
+  `docs/pictures/{start,search,dock-search}.png`.
+- Copyright: Copyright (c) 2026 Rover1218.
+- Licence: MIT License (reproduced below).
+- Use: Openotch's Haze theme Start panel (`crates/shell/src/taskbar/start/haze.rs`)
+  and Haze HyperSearch overlay (`crates/shell/src/search/overlay_view.rs`) adapt
+  PixelPerch's layout, card geometry, palette and selection treatment, and port
+  its icon-shade colour derivation (`accent_from_pixels`/`shade_of`) to Rust.
+  No PixelPerch assets, fonts, icons or screenshots are copied; every Openotch
+  colour lives in local tokens and every asset is Openotch's own.
+
+```text
+MIT License
+
+Copyright (c) 2026 Rover1218
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 ## Bundled fonts
 
 Three typefaces are embedded in the app binary:

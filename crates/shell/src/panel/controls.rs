@@ -3,7 +3,7 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, Phase, col, el, icon, row, text};
-use openotch_ui::{components, icons, tokens};
+use openotch_ui::{components, icons, ios_tokens, tokens};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessCommand;
@@ -282,7 +282,6 @@ fn controls_grid(state: &NotchState) -> El {
                     &icons::ACTIVITY,
                     "Wi-Fi",
                     true,
-                    tokens::ACCENT_BLUE,
                 ))
                 .child(radio_tile(
                     state,
@@ -291,14 +290,13 @@ fn controls_grid(state: &NotchState) -> El {
                     &icons::MUSIC,
                     "Bluetooth",
                     false,
-                    tokens::ACCENT_BLUE,
                 ))
                 .child(unavailable_tile(
+                    state,
                     "qs-nightlight",
                     "controls-nightlight",
                     &icons::BRIGHTNESS,
                     "Night light",
-                    tokens::TEXT_SECONDARY,
                 )),
         )
         .child(
@@ -308,11 +306,11 @@ fn controls_grid(state: &NotchState) -> El {
                 .min_h(0.0)
                 .gap(tokens::PANEL_GAP)
                 .child(unavailable_tile(
+                    state,
                     "qs-focus",
                     "controls-focus",
                     &icons::TIMER,
                     "Focus",
-                    tokens::ACCENT_PURPLE,
                 ))
                 .child(mute_tile(state))
                 .child(battery_tile(state)),
@@ -324,12 +322,11 @@ fn tile_glyph(glyph: &'static openotch_ui::rune::Icon, tint: Color, faint: bool)
     icon(glyph, tokens::CONTROL_TILE_GLYPH).color(if faint { tokens::TEXT_FAINT } else { tint })
 }
 
-/// The body of one quick-settings tile: a 28 pt icon circle, a 13/600 title and
-/// an 11 pt state line, each centred horizontally in the tile.
+/// The body of one quick-settings tile: a 28 pt neutral frosted-glass icon
+/// circle, a 13/600 title and an 11 pt state line, centred in the tile.
 fn qs_tile_body(
     icon_key: &'static str,
     glyph: El,
-    tint: Color,
     title: &'static str,
     status: impl Into<String>,
     faint: bool,
@@ -358,7 +355,7 @@ fn qs_tile_body(
                     tokens::CONTROL_TILE_ICON_SIZE,
                 )
                 .radius(tokens::CONTROL_TILE_ICON_RADIUS)
-                .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+                .fill(ios_tokens::IOS_GLASS_CHIP_FILL)
                 .center()
                 .child(glyph),
         )
@@ -384,7 +381,6 @@ fn radio_tile(
     glyph: &'static openotch_ui::rune::Icon,
     label: &'static str,
     wifi: bool,
-    tint: Color,
 ) -> El {
     let radio_state = if wifi {
         state.radios.wifi
@@ -392,9 +388,15 @@ fn radio_tile(
         state.radios.bluetooth
     };
     let Some(on) = radio_state else {
-        return unavailable_tile(key, icon_key, glyph, label, tint);
+        return unavailable_tile(state, key, icon_key, glyph, label);
     };
-    components::tinted_tile(tint)
+    let palette = state.palette();
+    let glyph_ink = if on {
+        palette.accent
+    } else {
+        palette.outline_secondary
+    };
+    components::tile(state.surface.hover())
         .key(key)
         .grow(1.0)
         .h_full()
@@ -416,8 +418,7 @@ fn radio_tile(
         .press_scale(tokens::PRESS_SCALE)
         .child(qs_tile_body(
             icon_key,
-            tile_glyph(glyph, tint, false),
-            tint,
+            tile_glyph(glyph, glyph_ink, false),
             label,
             if on { "On" } else { "Off" },
             false,
@@ -470,7 +471,6 @@ fn mute_tile(state: &NotchState) -> El {
         .child(qs_tile_body(
             "qs-mute",
             tile_glyph(glyph, tokens::TEXT_SECONDARY, !state.audio.available),
-            tokens::TEXT_SECONDARY,
             "Mute",
             status,
             !state.audio.available,
@@ -480,17 +480,18 @@ fn mute_tile(state: &NotchState) -> El {
 
 /// The Battery tile: a readout, not a toggle.
 fn battery_tile(state: &NotchState) -> El {
+    let palette = state.palette();
     let snapshot = &state.system.snapshot;
     let glyph = components::battery_icon(
         snapshot.battery_percent,
         snapshot.charging == Some(true),
         tokens::CONTROL_TILE_GLYPH,
         tokens::CONTROL_TILE_GLYPH,
-        tokens::ACCENT_GREEN,
-        tokens::ACCENT_GREEN,
-        tokens::TEXT_PRIMARY,
+        palette.outline_secondary,
+        palette.outline_secondary,
+        palette.outline,
     );
-    components::tinted_tile(tokens::ACCENT_GREEN)
+    components::tile(state.surface.hover())
         .key("qs-battery")
         .grow(1.0)
         .h_full()
@@ -500,7 +501,6 @@ fn battery_tile(state: &NotchState) -> El {
         .child(qs_tile_body(
             "controls-battery",
             glyph,
-            tokens::ACCENT_GREEN,
             "Battery",
             state.system.battery_label(),
             false,
@@ -510,13 +510,13 @@ fn battery_tile(state: &NotchState) -> El {
 
 /// One honest unavailable tile: no press, no switch, a plain "Unavailable".
 fn unavailable_tile(
+    state: &NotchState,
     key: &'static str,
     icon_key: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
     label: &'static str,
-    tint: Color,
 ) -> El {
-    components::tinted_tile(tint)
+    components::tile(state.surface.hover())
         .key(key)
         .grow(1.0)
         .h_full()
@@ -530,8 +530,7 @@ fn unavailable_tile(
         .disabled(true)
         .child(qs_tile_body(
             icon_key,
-            tile_glyph(glyph, tint, true),
-            tint,
+            tile_glyph(glyph, tokens::TEXT_SECONDARY, true),
             label,
             "Unavailable",
             true,

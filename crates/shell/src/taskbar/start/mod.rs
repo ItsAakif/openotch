@@ -8,7 +8,7 @@
 //! the root key preview closes the panel in one press on Escape.
 
 use openotch_ui::rune::{Align, El, Key, KeyEvent, Tx, col, el, icon, row, text, text_input};
-use openotch_ui::theme::{BarTokens, PanelTokens, StartPlanKind};
+use openotch_ui::theme::{BarTokens, PanelStyle, PanelTokens, RimStyle, StartPlanKind};
 use openotch_ui::{icons, tokens};
 
 use super::account_menu::{self, AccountMenuEvent};
@@ -21,6 +21,7 @@ use footer::footer;
 
 mod all;
 mod footer;
+mod haze;
 mod home;
 mod plan;
 mod results;
@@ -34,10 +35,19 @@ pub(super) use plan::{StartPlan, resolve_start_pins, start_plan};
 use results::activate_pin;
 pub(super) use results::{activate_hit, hit_key};
 
+/// Whether these panel tokens draw the gradient-rim sheet (Haze) whose Start
+/// uses the PixelPerch-style bento cards instead of the shared grid.
+fn sheet_start(panel: &PanelTokens) -> bool {
+    panel.style == PanelStyle::Sheet && panel.rim_style == RimStyle::BorderGradient
+}
+
 /// The Start panel body.
 pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) -> El {
-    let query = state.search_text.trim();
     let panel = state.tokens().panel();
+    if sheet_start(&panel) {
+        return haze::start_panel(state, bar, room);
+    }
+    let query = state.search_text.trim();
     let width = panel.start_width.min(room.width);
     let body = if !query.is_empty() {
         crate::search::search_body(state, bar, &panel, width)
@@ -192,6 +202,9 @@ fn search_field(state: &BarState, bar: &BarTokens, panel: &PanelTokens, room: Pa
 
 /// The whole Start panel height for the current page.
 pub(super) fn panel_height(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> f32 {
+    if sheet_start(panel) {
+        return haze::panel_height(state, panel, room);
+    }
     let query = state.search_text.trim();
     if query.is_empty() && state.start_page == StartPage::Home {
         return start_plan(
@@ -296,6 +309,9 @@ fn focus_items(state: &BarState, panel: &PanelTokens, room: PanelRoom) -> Vec<St
             items
         }
         StartPage::Home => {
+            if sheet_start(panel) {
+                return haze::home_focus_items(state);
+            }
             let pinned = resolve_start_pins(state);
             let plan: StartPlan = start_plan(pinned.len(), plan::recent_count(state), panel, room);
             let mut items: Vec<StartFocus> = (0..pinned.len().min(plan.pinned_shown))
@@ -385,6 +401,12 @@ fn vertical_step(state: &BarState, panel: &PanelTokens) -> isize {
     let home = state.start_page == StartPage::Home && state.search_text.trim().is_empty();
     if !home {
         return 1;
+    }
+    if sheet_start(panel) {
+        return match state.start_focus {
+            Some(StartFocus::Pinned(_)) | None => haze::GRID_COLUMNS as isize,
+            _ => 1,
+        };
     }
     match state.start_focus {
         Some(

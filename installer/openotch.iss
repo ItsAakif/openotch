@@ -12,7 +12,7 @@
 AppId={{1B068DF8-2583-4F50-9F5F-60233D147185}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName={#MyAppName} {#MyAppVersion}
+AppVerName={#MyAppName}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\Openotch
 DefaultGroupName={#MyAppName}

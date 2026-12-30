@@ -2,7 +2,8 @@
 
 use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{Color, El, Phase, col, el, icon, row, text};
-use openotch_ui::{components, icons, icons_material, tokens};
+use openotch_ui::theme::Theme;
+use openotch_ui::{components, icons, icons_material, ios_tokens, tokens};
 
 use super::themed_glyph;
 
@@ -16,10 +17,16 @@ use super::{empty_state, footer_hint};
 /// The Media tab: an 88 pt album placeholder, track text, progress and transport.
 pub(super) fn panel(state: &NotchState) -> El {
     if !state.media.available {
+        let palette = state.palette();
+        let tint = ios_tokens::neutral_tint(
+            state.theme,
+            tokens::ACCENT_PURPLE,
+            palette.outline_secondary,
+        );
         return empty_state(
             state,
             themed_glyph(state, &icons_material::MUSIC, &icons::MUSIC),
-            tokens::ACCENT_PURPLE,
+            tint,
             "Nothing playing",
             "Play something in any app",
         );
@@ -343,29 +350,35 @@ fn media_art(state: &NotchState) -> El {
             art.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
         };
     }
-    let gradient_start = if palette.no_border {
-        palette.accent
-    } else {
-        tokens::ACCENT_BLUE
-    };
+    let ios = state.theme == Theme::Ios;
     let placeholder = el()
         .key("media-art")
         .size(tokens::MEDIA_ART_SIZE, tokens::MEDIA_ART_SIZE)
         .radius(tokens::MEDIA_ART_RADIUS)
-        .fill(palette.hover)
-        .gradient(gradient_start, tokens::ACCENT_PURPLE)
-        .center();
+        .fill(palette.hover);
+    let placeholder = if ios {
+        placeholder
+    } else {
+        let gradient_start = if palette.no_border {
+            palette.accent
+        } else {
+            tokens::ACCENT_BLUE
+        };
+        placeholder.gradient(gradient_start, tokens::ACCENT_PURPLE)
+    };
     let placeholder = if palette.no_border {
         placeholder
     } else {
         placeholder.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
     };
+    let glyph_ink =
+        ios_tokens::neutral_tint(state.theme, palette.outline, palette.outline_secondary);
     placeholder.child(
         icon(
             themed_glyph(state, &icons_material::MUSIC, &icons::MUSIC),
             tokens::MEDIA_ART_GLYPH,
         )
-        .color(palette.outline),
+        .color(glyph_ink),
     )
 }
 

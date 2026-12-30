@@ -12,7 +12,7 @@ use openotch_platform::taskbar::{
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{El, Pixels, ScrollSpec, SurfaceFit, col, el, row, text};
 use openotch_ui::theme::Theme;
-use openotch_ui::{components, icons, icons_material, tokens};
+use openotch_ui::{components, icons, icons_material, ios_tokens, tokens};
 
 use super::{footer_hint, themed_glyph};
 use crate::notch::NotchState;
@@ -337,11 +337,15 @@ fn icon_slot(state: &NotchState, index: usize, entry: &AppEntry) -> El {
     );
     frame
         .radius(tokens::APP_MONOGRAM_RADIUS)
-        .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA))
+        .fill(ios_tokens::chip_fill(state.theme, palette.accent))
         .child(
             text(initial)
                 .font(tokens::SETTINGS_ROW_TITLE_TEXT)
-                .color(palette.accent),
+                .color(ios_tokens::chip_glyph(
+                    state.theme,
+                    palette.accent,
+                    palette.outline_secondary,
+                )),
         )
 }
 
@@ -394,14 +398,18 @@ fn empty(state: &NotchState) -> El {
         .child(
             el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
                 .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                .fill(palette.accent.alpha(tokens::CHIP_TINT_ALPHA))
+                .fill(ios_tokens::chip_fill(state.theme, palette.accent))
                 .center()
                 .child(
                     openotch_ui::rune::icon(
                         themed_glyph(state, &icons_material::MORE, &icons::MORE),
                         tokens::EMPTY_PLATE_GLYPH,
                     )
-                    .color(palette.accent),
+                    .color(ios_tokens::chip_glyph(
+                        state.theme,
+                        palette.accent,
+                        palette.outline_secondary,
+                    )),
                 ),
         )
         .child(

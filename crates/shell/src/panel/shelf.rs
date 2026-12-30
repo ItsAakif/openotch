@@ -13,9 +13,9 @@
 
 use std::path::{Path, PathBuf};
 
-use openotch_ui::rune::tok::{motion, type_};
+use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{DragItem, El, col, el, icon, row, text};
-use openotch_ui::{components, icons_ios, icons_material, tokens};
+use openotch_ui::{icons_ios, icons_material, tokens};
 
 use crate::notch::{NotchState, ShelfSection};
 
@@ -23,6 +23,19 @@ use super::{clipboard, footer_hint, themed_glyph};
 
 /// Most files the Shelf keeps at once.
 pub const MAX_SHELF_FILES: usize = 64;
+
+/// Corner radius of the redesigned glass Shelf cards.
+pub(super) const GLASS_CARD_RADIUS: f32 = 16.0;
+/// Corner radius of a glass row inside a Shelf card.
+pub(super) const GLASS_ROW_RADIUS: f32 = 12.0;
+/// Inner padding of a glass list card.
+const GLASS_CARD_PADDING: f32 = 6.0;
+/// Gap between the drop card's glyph, title and hint.
+const DROP_COPY_GAP: f32 = 2.0;
+/// Folder glyph size in the drop card.
+const DROP_GLYPH_SIZE: f32 = 24.0;
+/// Vertical padding of the drop card; the card sizes to its centred copy.
+const DROP_PAD_Y: f32 = 5.0;
 
 /// Read one dropped path's file name and size, or reject missing paths and
 /// directories.
@@ -134,8 +147,8 @@ fn is_image_path(path: &Path) -> bool {
 /// any non-empty drag reach it so the drop hover can highlight the zone and an
 /// unsupported drop is rejected silently by the file inspection. `.hit()`
 /// publishes the drop surface as an overlay input region, and each zone's
-/// resting fill carries at least `1/255` alpha ([`tokens::HIT_TARGET_FILL`])
-/// so the Windows layered window is hit over the whole drop interior while the
+/// resting fill is opaque (the glass card fill or a raised surface) so the
+/// Windows layered window is hit over the whole drop interior while the
 /// Shelf's Files section is showing.
 pub(super) fn drop_target(zone: El) -> El {
     zone.hit()
@@ -336,46 +349,12 @@ fn pager_button(state: &NotchState, key: &'static str, previous: bool, disabled:
         .child(icon(glyph, tokens::CHIP_LABEL_GLYPH).color(ink))
 }
 
-/// The dropped-file section: its title and honest handoff above the compact
-/// drop zone or the bounded file list.
+/// The dropped-file section: its glass header, the honest handoff pill and the
+/// drop card or the bounded file list.
 fn files_section(state: &NotchState) -> El {
     let palette = state.palette();
     let empty = state.shelf_files.is_empty();
-    let header = row()
-        .w_full()
-        .min_h(tokens::BUTTON_PILL_HEIGHT)
-        .items_center()
-        .justify_between()
-        .child(
-            row()
-                .gap(tokens::CARD_GAP)
-                .items_center()
-                .child(
-                    text("Shelf")
-                        .font(tokens::PANEL_TITLE_TEXT)
-                        .color(palette.outline),
-                )
-                .child(
-                    text(format!(
-                        "{} {}",
-                        state.shelf_files.len(),
-                        if state.shelf_files.len() == 1 {
-                            "file"
-                        } else {
-                            "files"
-                        }
-                    ))
-                    .font(tokens::CAPTION_TEXT)
-                    .color(palette.outline_faint),
-                ),
-        )
-        .child(
-            row()
-                .gap(tokens::CARD_GAP)
-                .items_center()
-                .child(if empty { el() } else { clear_button(state) })
-                .child(send_to_phone(state)),
-        );
+    let header = shelf_header(state, empty);
     let body = if empty {
         drop_zone(state)
     } else if state.extras.shelf_tiles {
@@ -397,17 +376,38 @@ fn files_section(state: &NotchState) -> El {
     section.child(body)
 }
 
+/// The minimal glass Shelf header: the title on the left, the Clear chip (when
+/// files exist outside the tile pager) and the disabled phone handoff on the
+/// right. Shared with the Haze and Nothing shells when they want the same row.
+pub(super) fn shelf_header(state: &NotchState, empty: bool) -> El {
+    let palette = state.palette();
+    row()
+        .key("shelf-header")
+        .w_full()
+        .min_h(tokens::BUTTON_PILL_HEIGHT)
+        .items_center()
+        .justify_between()
+        .child(
+            text("Shelf")
+                .font(tokens::CARD_TITLE_TEXT)
+                .color(palette.outline),
+        )
+        .child(
+            row()
+                .gap(tokens::CARD_GAP)
+                .items_center()
+                .child(if empty { el() } else { clear_button(state) })
+                .child(send_to_phone(state)),
+        )
+}
+
 /// The small Clear chip shown when the Shelf holds files.
 fn clear_button(state: &NotchState) -> El {
     let palette = state.palette();
     el().key("shelf-clear")
-        .h(tokens::CONTROL_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
-        .radius(if palette.no_border {
-            tokens::MATERIAL_CHIP_RADIUS
-        } else {
-            palette.chip_radius
-        })
+        .h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CLIPBOARD_CATEGORY_CHIP_PADDING)
+        .radius(tokens::CHIP_LABEL_RADIUS)
         .fill(palette.hover)
         .hover(tokens::TILE_HOVER)
         .hover_motion(motion::SNAPPY, motion::SNAPPY)
@@ -428,8 +428,9 @@ fn clear_button(state: &NotchState) -> El {
 }
 
 /// The disabled `Send to phone` pill. The visible label stays exact; the
-/// accessible name carries the unavailable handoff reason.
-fn send_to_phone(state: &NotchState) -> El {
+/// accessible name carries the unavailable handoff reason. Shared with the
+/// Haze and Nothing shells so every header keeps the same honest pill.
+pub(super) fn send_to_phone(state: &NotchState) -> El {
     let palette = state.palette();
     row()
         .key("shelf-send")
@@ -465,92 +466,55 @@ fn send_to_phone(state: &NotchState) -> El {
         )
 }
 
-/// The compact drop target with the folder illustration and the reference
-/// copy. It keeps a fixed minimum height so the clipboard section below stays
-/// visible in the same viewport.
+/// The large rounded glass drop card: a neutral grey folder glyph over the
+/// reference copy, centred in the card. iOS keeps the dashed hairline; Material
+/// keeps its no-border raised container. The whole card is the drop target and
+/// its resting fill is opaque, so the layered window stays hit-testable.
 fn drop_zone(state: &NotchState) -> El {
     let palette = state.palette();
     let hovered = state.shelf_hover;
-    let zone = if !palette.no_border {
-        let fill = if hovered {
-            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
-        } else {
-            tokens::HIT_TARGET_FILL
-        };
-        components::dashed_card()
-            .fill(fill)
-            .w_full()
-            .min_h(tokens::SHELF_DROP_HEIGHT)
-            .center()
-            .child(
-                row()
-                    .gap(tokens::CARD_GAP)
-                    .items_center()
-                    .child(components::empty_plate(
-                        &icons_ios::FOLDER_ICON,
-                        tokens::ACCENT_BLUE,
-                    ))
-                    .child(
-                        icon(&icons_ios::DOWNLOAD_ICON, tokens::ICON_CHIP_GLYPH)
-                            .color(tokens::TEXT_FAINT),
-                    )
-                    .child(
-                        col()
-                            .gap(tokens::TAB_DOT_GAP)
-                            .child(
-                                text("Drop files here")
-                                    .font(tokens::TITLE_TEXT)
-                                    .color(tokens::TEXT_PRIMARY),
-                            )
-                            .child(
-                                text("They wait here until you need them")
-                                    .font(type_::BODY)
-                                    .color(tokens::TEXT_SECONDARY),
-                            ),
-                    ),
-            )
+    let fill = if hovered {
+        palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
+    } else if palette.no_border {
+        palette.raised
     } else {
-        let fill = if hovered {
-            palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
-        } else {
-            palette.raised
-        };
-        el().radius(tokens::MATERIAL_CARD_RADIUS)
-            .fill(fill)
-            .w_full()
-            .min_h(tokens::SHELF_DROP_HEIGHT)
-            .padding(tokens::CARD_PADDING)
-            .center()
-            .child(
-                row()
-                    .gap(tokens::CARD_GAP)
-                    .items_center()
-                    .child(
-                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                            .fill(tokens::ACCENT_BLUE.alpha(tokens::CHIP_TINT_ALPHA))
-                            .center()
-                            .child(
-                                icon(&icons_material::FOLDER, tokens::EMPTY_PLATE_GLYPH)
-                                    .color(tokens::ACCENT_BLUE),
-                            ),
-                    )
-                    .child(
-                        col()
-                            .gap(tokens::TAB_DOT_GAP)
-                            .child(
-                                text("Drop files here")
-                                    .font(tokens::TITLE_TEXT)
-                                    .color(palette.outline),
-                            )
-                            .child(
-                                text("They wait here until you need them")
-                                    .font(type_::BODY)
-                                    .color(palette.outline_secondary),
-                            ),
-                    ),
-            )
+        palette.hover
     };
+    let radius = if palette.no_border {
+        tokens::MATERIAL_CARD_RADIUS
+    } else {
+        GLASS_CARD_RADIUS
+    };
+    let glyph = themed_glyph(state, &icons_material::FOLDER, &icons_ios::FOLDER_ICON);
+    let mut zone = el()
+        .radius(radius)
+        .fill(fill)
+        .w_full()
+        .px(tokens::CARD_PADDING)
+        .py(DROP_PAD_Y)
+        .min_h(tokens::SHELF_DROP_HEIGHT);
+    if !palette.no_border {
+        zone = zone
+            .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
+            .border_dash(tokens::DASH_ON, tokens::DASH_OFF);
+    }
+    let zone = zone.center().child(
+        col()
+            .items_center()
+            .justify_center()
+            .gap(DROP_COPY_GAP)
+            .child(icon(glyph, DROP_GLYPH_SIZE).color(palette.outline_secondary))
+            .child(
+                text("Drop files here")
+                    .font(tokens::CARD_TITLE_TEXT)
+                    .color(palette.outline),
+            )
+            .child(
+                text("They wait here until you need them")
+                    .font(tokens::CLIPBOARD_CATEGORY_META_TEXT)
+                    .color(palette.outline_secondary),
+            ),
+    );
     drop_target(zone.key("shelf-drop"))
 }
 
@@ -560,20 +524,15 @@ fn file_list(state: &NotchState) -> El {
     let palette = state.palette();
     let fill = if state.shelf_hover {
         palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
-    } else if palette.no_border {
-        palette.raised
     } else {
-        tokens::HIT_TARGET_FILL
+        palette.raised
     };
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS
     } else {
-        tokens::TILE_RADIUS
+        GLASS_CARD_RADIUS
     };
-    let mut list = col()
-        .w_full()
-        .gap(tokens::LIST_ROW_GAP)
-        .padding(tokens::LIST_ROW_INSET);
+    let mut list = col().w_full().gap(tokens::LIST_ROW_GAP);
     for index in 0..state.shelf_files.len() {
         list = list.child(file_row(state, index));
     }
@@ -581,29 +540,27 @@ fn file_list(state: &NotchState) -> El {
         .radius(radius)
         .fill(fill)
         .w_full()
-        .padding(tokens::LIST_ROW_INSET);
+        .padding(GLASS_CARD_PADDING);
     let card = if palette.no_border {
         card
     } else {
-        card.border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+        card.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
     };
     drop_target(card.key("shelf-drop-list").child(list))
 }
 
-/// The gated tile card: a fixed-height drop target holding one row of tiles.
+/// The gated tile card: a fixed-height glass drop target holding one row of tiles.
 fn tile_list(state: &NotchState) -> El {
     let palette = state.palette();
     let fill = if state.shelf_hover {
         palette.accent.alpha(tokens::CHIP_TINT_ALPHA)
-    } else if palette.no_border {
-        palette.raised
     } else {
-        tokens::HIT_TARGET_FILL
+        palette.raised
     };
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS
     } else {
-        tokens::TILE_RADIUS
+        GLASS_CARD_RADIUS
     };
     let card = el()
         .radius(radius)
@@ -613,7 +570,7 @@ fn tile_list(state: &NotchState) -> El {
     let card = if palette.no_border {
         card
     } else {
-        card.border(tokens::CARD_BORDER_WIDTH, tokens::HAIRLINE)
+        card.border(tokens::CARD_BORDER_WIDTH, tokens::CARD_BORDER)
     };
     drop_target(card.key("shelf-drop-list").child(tile_strip(state)))
 }
@@ -737,7 +694,7 @@ fn file_tile(state: &NotchState, index: usize) -> El {
         .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, index))
         .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, index))
         .center()
-        .child(icon(glyph, tokens::SHELF_TILE_GLYPH).color(tokens::ACCENT_BLUE))
+        .child(icon(glyph, tokens::SHELF_TILE_GLYPH).color(palette.outline_secondary))
         .child(badge)
         .child(actions);
     col()
@@ -803,7 +760,7 @@ fn file_row(state: &NotchState, index: usize) -> El {
     let radius = if palette.no_border {
         tokens::MATERIAL_CHIP_RADIUS
     } else {
-        tokens::LIST_ROW_RADIUS
+        GLASS_ROW_RADIUS
     };
     row()
         .key(format!("shelf-file-{index}"))
@@ -831,10 +788,19 @@ fn file_row(state: &NotchState, index: usize) -> El {
         .drag_out(move |_state: &NotchState| Some(DragItem::new().file(drag_path.clone())))
         .on_drag_start(move |s: &mut NotchState, _tx| drag_started(s, index))
         .on_drag_end(move |s: &mut NotchState, _outcome, _tx| drag_ended(s, index))
-        .child(components::small_icon_chip(
-            themed_glyph(state, &icons_material::FILE, &icons_ios::FILE_ICON),
-            tokens::ACCENT_BLUE,
-        ))
+        .child(
+            el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
+                .radius(tokens::ICON_CHIP_RADIUS)
+                .fill(palette.raised)
+                .center()
+                .child(
+                    icon(
+                        themed_glyph(state, &icons_material::FILE, &icons_ios::FILE_ICON),
+                        tokens::ICON_CHIP_GLYPH,
+                    )
+                    .color(palette.outline_secondary),
+                ),
+        )
         .child(
             col()
                 .grow(1.0)
@@ -905,7 +871,7 @@ pub(super) fn reveal_file(state: &NotchState, index: usize, tx: &mut openotch_ui
     let _ = tx.reveal_path(path);
 }
 
-/// One compact trailing action chip on a Shelf row.
+/// One compact trailing glass action chip on a Shelf row.
 fn row_action(
     state: &NotchState,
     key: String,
@@ -915,12 +881,12 @@ fn row_action(
 ) -> El {
     let palette = state.palette();
     el().key(key)
-        .h(tokens::CONTROL_HEIGHT)
-        .px(tokens::CONTROL_PADDING)
+        .h(tokens::CHIP_LABEL_HEIGHT)
+        .px(tokens::CLIPBOARD_CATEGORY_CHIP_PADDING)
         .radius(if palette.no_border {
             tokens::MATERIAL_CHIP_RADIUS
         } else {
-            palette.chip_radius
+            tokens::CHIP_LABEL_RADIUS
         })
         .fill(palette.raised)
         .hover(tokens::TILE_HOVER)

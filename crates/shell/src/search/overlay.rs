@@ -6,6 +6,8 @@
 //! one-shot focus-grace timer, and the view module renders shared F8 search
 //! components with tokens only.
 
+#[path = "overlay_haze.rs"]
+mod overlay_haze;
 #[path = "overlay_surface.rs"]
 mod overlay_surface;
 #[path = "overlay_view.rs"]

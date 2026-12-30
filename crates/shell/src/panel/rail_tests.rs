@@ -838,11 +838,14 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
             "row {index} right {} must sit at the inset content edge {row_right}",
             row.rect[0] + row.rect[2]
         );
-        assert!(
-            row.rect[1] + row.rect[3] <= panel_bottom + 0.6,
-            "row {index} must stay above the panel bottom"
-        );
-        if index < 2 {
+        if index == 0 {
+            // The redesigned image clip card is taller than the old 32 pt row:
+            // the newest card fits whole above the footer and the rest scroll
+            // inside the clipped viewport.
+            assert!(
+                row.rect[1] + row.rect[3] <= panel_bottom + 0.6,
+                "row {index} must stay above the panel bottom"
+            );
             assert!(
                 row.rect[1] + row.rect[3] <= tab.rect[1] + tab.rect[3] + 0.6,
                 "row {index} must fit above the footer without clipping"
@@ -856,8 +859,8 @@ fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
         let thumb = element(&rt, &format!("clipboard-thumb-{index}"));
         assert!(thumb.clips, "thumbnail {index} clips itself to its radius");
         assert!(
-            (thumb.radius - tokens::ICON_CHIP_RADIUS).abs() < 0.01,
-            "thumbnail radius {} must match the chip radius",
+            (thumb.radius - super::clipboard::CARD_THUMB_RADIUS).abs() < 0.01,
+            "thumbnail radius {} must match the 12 pt card thumbnail radius",
             thumb.radius
         );
         assert!(thumb.rect[0] >= row.rect[0] && thumb.rect[1] >= row.rect[1]);

@@ -197,42 +197,93 @@ fn haze_start_plan_uses_fill_room_six_columns_and_the_new_footer() {
 }
 
 #[test]
-fn haze_start_renders_560_header_grid_footer_and_avatar() {
+fn haze_start_renders_the_pixelperch_cards_recent_and_footer() {
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.user_name = String::from("Ada");
+    state.clock_hhmm = (21 << 8) | 27;
     state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    state.tray.apply_media(BarTray::fixture_media_with_art());
     open_start(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start");
     assert_eq!(panel.rect[2], 560.0);
-    assert_eq!(panel.rect[3], 444.0);
+    assert!((panel.rect[3] - 460.0).abs() <= 0.6, "{:?}", panel.rect);
     assert_eq!(panel.fill, tokens::HAZE_PAGE);
     assert_eq!(panel.radius, tokens::HAZE_PANEL_RADIUS);
     let frame = super::islands::frame(&rt.state);
     assert!((panel.rect[0] - frame.left.x).abs() <= 0.6);
     assert!((panel_bottom(panel.rect) - (frame.left.y - 8.0)).abs() <= 0.6);
+    let body = element(&rt, "start-haze-body");
+    assert_eq!((body.rect[2], body.rect[3]), (528.0, 428.0));
 
-    let title = text_element(&rt, "Start");
-    let title_style = title.text_style.expect("Start title style");
-    assert_eq!((title_style.size, title_style.weight), (16.0, 650.0));
+    // Top row: hero clock and now-playing cards over the ridge landscape.
+    let hero = element(&rt, "start-hero");
+    let now = element(&rt, "start-now");
+    assert_eq!(hero.rect[3], 104.0);
+    assert_eq!((now.rect[2], now.rect[3]), (164.0, 104.0));
+    assert!(hero.rect[0] + hero.rect[2] <= now.rect[0]);
+    assert!(has_text(&rt, "Good evening, Ada"));
+    assert!(has_text(&rt, "9:41 AM"));
     assert!(has_text(&rt, "Sunday, December 6"));
-    let field = element(&rt, "start-search-row");
-    assert_eq!((field.rect[3], field.radius), (44.0, 12.0));
-    assert_eq!(field.fill, tokens::HAZE_RAISED);
-    assert!(has_text(&rt, "Pinned") && has_text(&rt, "Recommended"));
+    assert!(has_text(&rt, "Headless Fixture"));
+    assert!(has_text(&rt, "Openotch Scene"));
+    let play = element(&rt, "start-media-play");
+    assert_eq!((play.rect[2], play.rect[3]), (22.0, 22.0));
+    assert_eq!(play.label.as_deref(), Some("Pause"));
+    assert!(rt.find("start-media-prev").is_some() && rt.find("start-media-next").is_some());
+
+    // Middle row: pinned card on the left, recent card on the right.
+    let pinned = element(&rt, "start-pinned-card");
+    let recent = element(&rt, "start-recent-card");
+    assert_eq!((pinned.rect[2], pinned.rect[3]), (340.0, 260.0));
+    assert_eq!((recent.rect[2], recent.rect[3]), (180.0, 260.0));
+    assert!(pinned.rect[0] + pinned.rect[2] <= recent.rect[0]);
+    assert!(has_text(&rt, "Pinned") && has_text(&rt, "All apps"));
     assert!(rt.find("start-all-apps").is_some());
-    let cells = keyed(&rt, "start-app-");
-    assert!(!cells.is_empty() && cells.len() <= 6);
+    assert!(has_text(&rt, "Recently added") && has_text(&rt, "Photos"));
+    let cells: Vec<ElementInfo> = keyed(&rt, "start-app-")
+        .into_iter()
+        .filter(|element| {
+            !element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.contains("row"))
+        })
+        .collect();
+    assert_eq!(cells.len(), 2, "the two base pins draw as tiles");
     for cell in &cells {
-        assert!((cell.rect[2] - 81.333_33).abs() <= 0.05, "{:?}", cell.rect);
-        assert_eq!(cell.rect[3], 80.0);
+        assert!((cell.rect[2] - 60.8).abs() <= 0.05, "{:?}", cell.rect);
+        assert_eq!(cell.rect[3], 62.0);
         assert_eq!(cell.radius, 12.0);
     }
+    assert!(has_text(&rt, "Recent") && has_text(&rt, "Clear"));
+    let rows = keyed(&rt, "start-recent-file-");
+    assert_eq!(rows.len(), 6);
+    for row in &rows {
+        assert_eq!(row.rect[3], 34.0);
+        assert_eq!(row.role, "button");
+    }
+    assert!(has_text(&rt, "Project plan.docx") && has_text(&rt, "Documents"));
+    let shortcuts = keyed(&rt, "start-shortcut-");
+    assert_eq!(shortcuts.len(), 4);
+    for shortcut in &shortcuts {
+        assert_eq!((shortcut.rect[2], shortcut.rect[3]), (28.0, 28.0));
+        assert_eq!(shortcut.radius, 14.0);
+    }
+
+    // Footer: 48 pt bar with avatar, search pill, gear and power anchors.
     let footer = element(&rt, "start-footer");
     assert_eq!(footer.rect[3], 48.0);
-    let user = text_element(&rt, "Openotch");
-    let user_style = user.text_style.expect("user style");
-    assert_eq!((user_style.size, user_style.weight), (13.0, 650.0));
-    assert!(has_text(&rt, "O"), "the avatar shows the initial");
+    let avatar = element(&rt, "start-avatar");
+    assert_eq!((avatar.rect[2], avatar.rect[3]), (28.0, 28.0));
+    assert_eq!(avatar.label.as_deref(), Some("Account: Ada"));
+    assert!(has_text(&rt, "A"), "the avatar shows the initial");
+    let field = element(&rt, "start-search-row");
+    assert_eq!((field.rect[3], field.radius), (36.0, 18.0));
+    let search_field = element(&rt, "start-search-field");
+    assert_eq!(search_field.label.as_deref(), Some("Search apps"));
+    assert_eq!(search_field.role, "textbox");
     let gear = element(&rt, "start-gear");
     assert_eq!((gear.rect[2], gear.rect[3]), (28.0, 28.0));
     assert!(gear.focusable, "the Windows Settings gear is always active");
@@ -240,8 +291,132 @@ fn haze_start_renders_560_header_grid_footer_and_avatar() {
     assert_eq!(gear.help.as_deref(), Some("Open Windows Settings"));
     let power = element(&rt, "start-power");
     assert_eq!((power.rect[2], power.rect[3]), (28.0, 28.0));
+
+    // Empty media shows the honest nothing-playing card.
+    let mut quiet = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    quiet.catalog = BarCatalog::fixture();
+    open_start(&mut quiet);
+    let quiet_rt = runtime(quiet);
+    assert!(has_text(&quiet_rt, "Nothing playing"));
+    assert!(quiet_rt.find("start-media-play").is_none());
 }
 
+#[test]
+fn haze_start_keyboard_moves_five_columns_and_opens_recent_files() {
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    let ids: Vec<String> = state
+        .catalog
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name != "Photos")
+        .map(|entry| entry.id.as_str().to_owned())
+        .collect();
+    state.sync_start_pins(&ids);
+    state.start_focus = Some(super::StartFocus::Pinned(0));
+    let (recent_tx, recent_rx) = mpsc::sync_channel(2);
+    state.recent_tx = Some(recent_tx);
+    open_start(&mut state);
+    let mut rt = runtime(state);
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.start_focus, Some(super::StartFocus::Pinned(5)));
+    send_key(&mut rt, Key::Down);
+    assert_eq!(rt.state.start_focus, Some(super::StartFocus::Pinned(10)));
+    send_key(&mut rt, Key::Up);
+    assert_eq!(rt.state.start_focus, Some(super::StartFocus::Pinned(5)));
+    send_key(&mut rt, Key::Left);
+    assert_eq!(rt.state.start_focus, Some(super::StartFocus::Pinned(4)));
+    send_key(&mut rt, Key::Right);
+    assert_eq!(rt.state.start_focus, Some(super::StartFocus::Pinned(5)));
+
+    rt.update(|s, _| s.start_focus = Some(super::StartFocus::RecentFile(0)));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Enter);
+    match recent_rx.try_recv() {
+        Ok(openotch_platform::recent::RecentCommand::Open { path }) => {
+            assert_eq!(
+                path,
+                std::path::PathBuf::from(r"C:\Openotch\Documents\Project plan.docx")
+            );
+        }
+        other => panic!("expected the recent file to open, got {other:?}"),
+    }
+    assert!(
+        !rt.state.flyout.is_open(),
+        "opening a recent file closes Start"
+    );
+
+    // Clear empties the session recent list with an honest empty state.
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    state.recent = BarRecent::fixture();
+    open_start(&mut state);
+    let mut rt = runtime(state);
+    assert!(rt.find("start-recent-clear").is_some());
+    press(&mut rt, "start-recent-clear");
+    assert!(rt.state.recent.snapshot.entries.is_empty());
+    assert!(has_text(&rt, "No recent files"));
+    assert!(
+        rt.find("start-recent-clear").is_none(),
+        "nothing left to clear"
+    );
+}
+
+#[test]
+fn haze_start_actions_drive_media_shortcuts_and_footer_menus() {
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    state.tray.apply_media(BarTray::fixture_media_with_art());
+    let (media_tx, media_rx) = mpsc::channel();
+    state.tray.media_tx = Some(media_tx);
+    open_start(&mut state);
+    let mut rt = runtime(state);
+    press(&mut rt, "start-media-play");
+    assert!(matches!(
+        media_rx.try_recv(),
+        Ok(openotch_platform::media::MediaCommand::TogglePlayPause)
+    ));
+    press(&mut rt, "start-media-prev");
+    assert!(matches!(
+        media_rx.try_recv(),
+        Ok(openotch_platform::media::MediaCommand::Previous)
+    ));
+    press(&mut rt, "start-media-next");
+    assert!(matches!(
+        media_rx.try_recv(),
+        Ok(openotch_platform::media::MediaCommand::Next)
+    ));
+
+    for (key, want) in [
+        ("start-shortcut-folder", ShellAction::PersonalFolder),
+        ("start-shortcut-account", ShellAction::AccountSettings),
+        ("start-shortcut-taskmgr", ShellAction::TaskManager),
+        ("start-shortcut-openotch", ShellAction::OpenSettings),
+    ] {
+        let (shell_tx, shell_rx) = mpsc::channel();
+        let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+        state.catalog = BarCatalog::fixture();
+        state.shell_tx = Some(shell_tx);
+        open_start(&mut state);
+        let mut rt = runtime(state);
+        press(&mut rt, key);
+        assert_eq!(shell_rx.try_recv(), Ok(want), "{key}");
+    }
+
+    let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
+    state.catalog = BarCatalog::fixture();
+    state.start_focus = Some(super::StartFocus::Footer(super::StartFooter::Power));
+    open_start(&mut state);
+    let mut rt = runtime(state);
+    rt.update(|_, tx| tx.focus_when_shown("start-search-field", false));
+    rt.frame(0.0);
+    send_key(&mut rt, Key::Enter);
+    assert!(matches!(rt.state.power_menu, PowerMenuState::Open { .. }));
+}
 #[test]
 fn haze_footer_gear_and_power_menu_use_the_shared_actions() {
     let (shell_tx, shell_rx) = mpsc::channel();
@@ -796,6 +971,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-search-actions",
         "taskbar-haze-islands-search-confirm",
         "taskbar-haze-islands-search-unavailable",
+        "taskbar-haze-islands-search-apps",
         "taskbar-haze-islands-power-menu",
         "taskbar-haze-islands-menu",
         "taskbar-haze-islands-preview",
@@ -813,7 +989,7 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
         "taskbar-haze-islands-notifications-empty",
         "taskbar-haze-islands-notifications-denied",
     ];
-    assert_eq!(spec.scenes.len(), 117);
+    assert_eq!(spec.scenes.len(), 118);
     for name in names {
         assert!(
             spec.scenes.iter().any(|(scene, _)| *scene == name),
@@ -827,6 +1003,10 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     }
     let start = build("taskbar-haze-islands-start");
     assert_eq!(start.catalog.snapshot.entries.len(), 20);
+    assert_eq!(start.user_name, "Ada");
+    assert_eq!(start.start_pins.len(), 10);
+    assert_eq!(start.recent.snapshot.entries.len(), 6);
+    assert!(start.tray.media.available && start.tray.media_art.is_some());
     assert!(matches!(start.flyout, FlyoutState::Start { .. }));
     let pinned = build("taskbar-haze-islands-start-pinned-many");
     assert_eq!(pinned.apps.pinned_indices().len(), 20);
@@ -849,6 +1029,10 @@ fn haze_scenes_register_and_arm_haze_only_fixtures() {
     assert_eq!(recommended.recent.snapshot.entries.len(), 6);
     let focus = build("taskbar-haze-islands-start-focus");
     assert_eq!(focus.start_focus, Some(super::StartFocus::Pinned(1)));
+    let apps = build("taskbar-haze-islands-search-apps");
+    assert_eq!(apps.search_text, "ca");
+    assert!(apps.search.hit_count() > 0);
+    assert!(apps.search.selected.is_some());
     let search = build("taskbar-haze-islands-search");
     assert_eq!(search.search_text, "notes");
     assert_eq!(search.catalog.snapshot.entries.len(), 20);

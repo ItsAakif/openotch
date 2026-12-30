@@ -14,7 +14,7 @@ use openotch_platform::notifications::{
 };
 use openotch_ui::art::{Artwork, ArtworkCache};
 use openotch_ui::rune::{El, col, el, row, text};
-use openotch_ui::{components, icons_ios, icons_material, tokens};
+use openotch_ui::{components, icons_ios, icons_material, ios_tokens, tokens};
 
 use super::themed_glyph;
 
@@ -321,14 +321,17 @@ fn wrap_reason(reason: &str) -> String {
 /// The Notifications tab: the heading with its clock-times switch, then the
 /// bounded list, an honest denied state or the empty state.
 pub(super) fn panel(state: &NotchState) -> El {
+    let palette = state.palette();
+    let tint =
+        ios_tokens::neutral_tint(state.theme, tokens::ACCENT_AMBER, palette.outline_secondary);
     let glyph = themed_glyph(state, &icons_material::BELL, &icons_ios::BELL_ICON);
     let content = if let Some((title, hint)) = unavailable_copy(state) {
-        super::empty_state(state, glyph, tokens::ACCENT_AMBER, title, hint)
+        super::empty_state(state, glyph, tint, title, hint)
     } else if state.notifications.is_empty() {
         super::empty_state(
             state,
             glyph,
-            tokens::ACCENT_AMBER,
+            tint,
             "No notifications yet",
             "New alerts appear here",
         )
@@ -464,12 +467,16 @@ fn app_badge(state: &NotchState, entry: &NotificationEntry, index: usize) -> El 
             tokens::NOTIFICATION_ICON_SIZE,
         )
         .radius(tokens::NOTIFICATION_ICON_RADIUS)
-        .fill(tokens::ACCENT_AMBER.alpha(tokens::CHIP_TINT_ALPHA))
+        .fill(ios_tokens::chip_fill(state.theme, tokens::ACCENT_AMBER))
         .center()
         .child(
             text(entry.initial.clone())
                 .font(tokens::CAPTION_TEXT)
-                .color(tokens::ACCENT_AMBER),
+                .color(ios_tokens::chip_glyph(
+                    state.theme,
+                    tokens::ACCENT_AMBER,
+                    palette.outline_secondary,
+                )),
         )
         .hover(palette.hover)
 }
@@ -478,6 +485,7 @@ fn app_badge(state: &NotchState, entry: &NotificationEntry, index: usize) -> El 
 mod tests {
     use super::*;
     use openotch_platform::notifications::{NotificationAccess, NotificationSnapshot};
+    use openotch_ui::theme::Theme;
 
     fn entry(title: &str, age_secs: u64) -> NotificationEntry {
         NotificationEntry::new(1, "Build", title, "Detail", age_secs, String::from("14:32"))
@@ -576,5 +584,46 @@ mod tests {
         assert_eq!(relative_label(3_599), "59m");
         assert_eq!(relative_label(3_600), "1h");
         assert_eq!(relative_label(86_400), "1d");
+    }
+
+    #[test]
+    fn ios_notification_badges_use_neutral_glass_and_material_keeps_amber() {
+        let mut feed = NotificationFeed::default();
+        feed.push(NotificationEntry::new(
+            7,
+            "Build",
+            "Done",
+            "All tests pass",
+            0,
+            String::from("14:32"),
+        ));
+        use crate::notch::{NotchState, PanelTab, Visibility, view};
+        use openotch_ui::rune::{Env, Runtime};
+        let badge_fill = |theme: Theme| {
+            let state = NotchState {
+                theme,
+                visibility: Visibility::Open,
+                panel: PanelTab::Notifications,
+                notifications: feed.clone(),
+                ..NotchState::default()
+            };
+            let mut rt = Runtime::new(
+                state,
+                view,
+                (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("notification-app-0"))
+                .expect("the notification badge renders")
+                .fill
+        };
+        assert_eq!(badge_fill(Theme::Ios), ios_tokens::IOS_GLASS_CHIP_FILL);
+        assert_eq!(
+            badge_fill(Theme::Material),
+            tokens::ACCENT_AMBER.alpha(tokens::CHIP_TINT_ALPHA)
+        );
     }
 }

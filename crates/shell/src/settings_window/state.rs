@@ -705,9 +705,26 @@ impl Default for SettingsWindowState {
     }
 }
 
+/// Zero the Extras flags whose settings rows ship disabled as "coming soon",
+/// so they can never be switched on or persisted on from this window.
+fn normalize_coming_soon(extras: &mut crate::config::Extras) {
+    extras.clipboard_manager = false;
+    extras.quick_look = false;
+    extras.live_wallpaper = false;
+    extras.system_widgets = false;
+    extras.weather = false;
+    extras.github = false;
+    extras.ai_usage = false;
+    extras.media_lyrics = false;
+    extras.todo = false;
+    extras.dock_extras = false;
+}
+
 impl SettingsWindowState {
     /// The full settings snapshot this window would persist.
     pub fn current_settings(&self) -> Settings {
+        let mut extras = self.extras.clone();
+        normalize_coming_soon(&mut extras);
         Settings {
             schema: crate::config::CURRENT_SCHEMA,
             shape: self.shape,
@@ -759,7 +776,7 @@ impl SettingsWindowState {
             preview_size_percent: self.preview_size_percent,
             preview_middle_click_close: self.preview_middle_click_close,
             capture_windows_key: self.capture_windows_key,
-            extras: self.extras.clone(),
+            extras,
         }
     }
 
@@ -1948,6 +1965,7 @@ impl SettingsWindowState {
     /// model; an unchanged committed value leaves in-progress typing alone.
     pub fn set_extras(&mut self, extras: crate::config::Extras) -> bool {
         let mut next = extras;
+        normalize_coming_soon(&mut next);
         next.memory_auto_threshold =
             crate::config::clamp_memory_auto_threshold(next.memory_auto_threshold);
         next.weather_city = crate::config::sanitize_extra_text(&next.weather_city);

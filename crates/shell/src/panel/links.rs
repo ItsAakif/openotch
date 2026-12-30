@@ -11,7 +11,7 @@ use openotch_ui::rune::tok::{motion, type_};
 use openotch_ui::rune::{
     Align, Color, El, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
-use openotch_ui::{components, icons_ios, icons_material, tokens};
+use openotch_ui::{components, icons_ios, icons_material, ios_tokens, tokens};
 use serde::{Deserialize, Serialize};
 
 use crate::notch::NotchState;
@@ -376,8 +376,8 @@ pub(super) fn panel(state: &NotchState) -> El {
 ///
 /// Pressing the row opens the validated address in the system browser.
 fn link_row(state: &NotchState, index: usize, link: &QuickLink) -> El {
-    let tint = link_tint(index);
     let palette = state.palette();
+    let tint = link_tint(index);
     let radius = if palette.no_border {
         tokens::MATERIAL_CARD_RADIUS
     } else {
@@ -410,9 +410,17 @@ fn link_row(state: &NotchState, index: usize, link: &QuickLink) -> El {
         .child(
             el().size(tokens::ICON_CHIP_SIZE, tokens::ICON_CHIP_SIZE)
                 .radius(tokens::ICON_CHIP_RADIUS)
-                .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+                .fill(ios_tokens::chip_fill(state.theme, tint))
                 .center()
-                .child(text(link.mark.clone()).font(type_::BODY).color(tint)),
+                .child(
+                    text(link.mark.clone())
+                        .font(type_::BODY)
+                        .color(ios_tokens::chip_glyph(
+                            state.theme,
+                            tint,
+                            palette.outline_secondary,
+                        )),
+                ),
         )
         .child(
             col()

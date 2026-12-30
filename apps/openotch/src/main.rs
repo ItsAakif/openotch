@@ -1691,7 +1691,9 @@ impl SettingsOpener {
             })
             .options(WindowOptions {
                 visible: false,
-                borderless: false,
+                // The settings view draws its own draggable title bar and close
+                // button, so the native caption bar (a second close) is off.
+                borderless: true,
                 resizable: false,
                 physical_size: Some((
                     (self.size.0 * self.scale).round() as u32,
@@ -2010,7 +2012,7 @@ fn headless_settings_window(display: &Display, settings: Settings) -> AnyWindowS
         .state(state)
         .options(WindowOptions {
             position: Some(display.position),
-            borderless: false,
+            borderless: true,
             resizable: false,
             min_size: Some((WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)),
             max_size: Some((WINDOW_WIDTH, WINDOW_HEIGHT)),

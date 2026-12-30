@@ -8,7 +8,7 @@
 
 use openotch_ui::rune::tok::motion;
 use openotch_ui::rune::{Color, El, col, el, icon, row, text};
-use openotch_ui::{icons_ios, icons_material, tokens};
+use openotch_ui::{icons_ios, icons_material, ios_tokens, tokens};
 
 use crate::notch::NotchState;
 
@@ -170,7 +170,11 @@ fn device_row(
                 glyph,
                 themed_size(state, tokens::MATERIAL_TILE_GLYPH, tokens::ICON_CHIP_GLYPH),
             )
-            .color(tint),
+            .color(ios_tokens::chip_glyph(
+                state.theme,
+                tint,
+                palette.outline_secondary,
+            )),
         )
         .child(
             col()

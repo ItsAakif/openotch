@@ -44,6 +44,10 @@ use crate::timer::TimerState;
 // `shell::notch::Settings` path working for callers.
 pub use crate::config::Settings;
 
+/// How long the poll waits before draining capture worker events again while a
+/// screenshot or refresh is still in flight. Only armed while busy.
+const CAPTURE_POLL_WAKE_MS: u64 = 120;
+
 /// Which open-panel tab is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelTab {
@@ -69,6 +73,10 @@ pub enum PanelTab {
     Calls,
     /// Running windows enumerated from the Windows shell.
     Apps,
+    /// The gated Quick Launcher & Capture tab: screenshot, quick launch slots
+    /// and recent captures. Hidden from the rail unless `extras.capture_tools`
+    /// is on.
+    Capture,
 }
 
 impl PanelTab {
@@ -85,6 +93,7 @@ impl PanelTab {
             PanelTab::Shelf => "shelf",
             PanelTab::Calls => "calls",
             PanelTab::Apps => "apps",
+            PanelTab::Capture => "capture",
         }
     }
 
@@ -106,6 +115,9 @@ impl PanelTab {
             "shelf" | "folder" | "clipboard" => Some(PanelTab::Shelf),
             "calls" => Some(PanelTab::Calls),
             "apps" => Some(PanelTab::Apps),
+            // The gated Capture tab keeps its own name; `apply_settings` and the
+            // panel fall back to the theme default while its gate is off.
+            "capture" => Some(PanelTab::Capture),
             _ => None,
         }
     }
@@ -123,6 +135,7 @@ impl PanelTab {
             PanelTab::Shelf => 9,
             PanelTab::Calls => 10,
             PanelTab::Apps => 11,
+            PanelTab::Capture => 12,
         }
     }
 
@@ -139,6 +152,7 @@ impl PanelTab {
             9 => Some(PanelTab::Shelf),
             10 => Some(PanelTab::Calls),
             11 => Some(PanelTab::Apps),
+            12 => Some(PanelTab::Capture),
             _ => None,
         }
     }
@@ -447,6 +461,9 @@ pub struct NotchState {
     /// The gated Memory & storage System panel: status, top apps, storage and
     /// the worker channels. Dormant while `extras.memory_panel` is off.
     pub memory_panel: crate::panel::memory::MemoryPanelState,
+    /// The gated Quick Launcher & Capture panel: recent captures, notice and
+    /// the worker channels. Dormant while `extras.capture_tools` is off.
+    pub capture: crate::panel::capture::CapturePanelState,
     /// How the collapsed silhouette is drawn: the full bar or the minimal line.
     pub collapsed_style: CollapsedStyle,
     /// The battery charge shown in the collapsed bar, or `None` when absent.
@@ -578,6 +595,7 @@ impl Default for NotchState {
             glass_spike: None,
             system: SystemState::default(),
             memory_panel: crate::panel::memory::MemoryPanelState::default(),
+            capture: crate::panel::capture::CapturePanelState::default(),
             collapsed_style: CollapsedStyle::default(),
             battery_percent: None,
             battery_charging: None,
@@ -774,6 +792,12 @@ impl NotchState {
         // "clipboard" tool resolves to the Shelf where clipboard history lives.
         let tab = match PanelTab::from_key(&settings.last_tool) {
             Some(PanelTab::Timer) => PanelTab::default_for(settings.theme),
+            // The gated Capture tab falls back to the theme default while its
+            // gate is off, so a remembered capture choice never opens a tab
+            // that is hidden from the rail.
+            Some(PanelTab::Capture) if !settings.extras.capture_tools => {
+                PanelTab::default_for(settings.theme)
+            }
             Some(tab) => tab,
             None if settings.last_tool == "more" => PanelTab::Timer,
             None => PanelTab::default_for(settings.theme),
@@ -1318,6 +1342,12 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         state.battery_last_visibility = Some(state.visibility);
     }
     changed |= state.timer.tick(t);
+    // A remembered Capture tab whose gate is off falls back to the theme's
+    // default tab before the committed tab change is recorded.
+    if state.panel == PanelTab::Capture && !state.extras.capture_tools {
+        state.panel = PanelTab::default_for(state.theme);
+        changed = true;
+    }
     if state.timer.take_just_finished() {
         // Completion opens the notch once and shows the Timer's notice. A
         // pinned or already-open surface keeps its open state.
@@ -1419,6 +1449,7 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
     } else {
         state.memory_panel.refresh_requested = false;
     }
+    changed |= poll_capture(state, tx);
     if state.visibility == Visibility::Open
         && matches!(state.panel, PanelTab::Controls | PanelTab::Calls)
         && let Some(audio_tx) = &state.audio_tx
@@ -1467,6 +1498,44 @@ pub fn poll(state: &mut NotchState, t: f64, tx: &mut Tx) -> bool {
         60 - seconds
     };
     tx.wake_after(Duration::from_secs(wait_seconds));
+    changed
+}
+
+/// Keep the gated Capture worker attached and drain its events.
+///
+/// With `extras.capture_tools` off this spawns nothing and drops any attached
+/// channels so the worker exits. With the gate on, worker events drain
+/// non-blocking every poll and opening the Capture tab sends one `Refresh`;
+/// the next recent list then clears the pending label. While a request is in
+/// flight the poll arms one short wake so the completion is drained promptly;
+/// an idle Capture tab or any other tab arms no capture wake, and the worker
+/// sends no waker of its own. Unit tests never spawn the real worker.
+fn poll_capture(state: &mut NotchState, tx: &mut Tx) -> bool {
+    if !state.extras.capture_tools {
+        return state
+            .capture
+            .ensure_service(false, || Err(String::from("capture tools are disabled")));
+    }
+    let mut changed = false;
+    if !cfg!(test) {
+        changed |= state.capture.ensure_service(true, || {
+            openotch_platform::capture::CaptureService::start(Arc::new(|| {}))
+                .map_err(|error| error.to_string())
+        });
+    }
+    changed |= state.capture.drain(&mut state.art_cache);
+    let open = state.visibility == Visibility::Open && state.panel == PanelTab::Capture;
+    if open {
+        if !state.capture.refresh_requested {
+            state.capture.refresh_requested = true;
+            changed |= state.capture.request_refresh();
+        }
+    } else {
+        state.capture.refresh_requested = false;
+    }
+    if state.capture.busy.is_busy() {
+        tx.wake_after(Duration::from_millis(CAPTURE_POLL_WAKE_MS));
+    }
     changed
 }
 
@@ -2435,6 +2504,89 @@ fn shelf_clipboard_categories_scene(state: &mut NotchState) {
     state.art_cache = Some(cache);
 }
 
+/// Configure the redesigned Shelf scene: five fixture files in the gated glass
+/// tile pager, one page, so the header, tiles and names show together.
+fn shelf_redesign_scene(state: &mut NotchState) {
+    shelf_files_scene(state, Theme::Ios);
+    state.extras.shelf_tiles = true;
+    state.shelf_page = 0;
+    state.shelf_files = vec![
+        PathBuf::from("Design brief.pdf"),
+        PathBuf::from("Budget FY27.xlsx"),
+        PathBuf::from("team-photo.png"),
+        PathBuf::from("Release notes.md"),
+        PathBuf::from("Invoice 0426.pdf"),
+    ];
+    state.shelf_sizes = vec![2_411_724, 18_432, 3_145_728, 4_096, 512_000];
+}
+
+/// Configure the redesigned Clipboard scene: a pinned 1022 x 355 image clip
+/// card with its thumbnail first, then text clip cards, under the Snippets
+/// filter track.
+fn clipboard_redesign_scene(state: &mut NotchState) {
+    shelf_clipboard_scene(state, Shape::Notch, Theme::Ios);
+    state.extras.clipboard_categories = true;
+    state.clipboard.clear();
+    state.clipboard_filter = ClipboardFilter::All;
+    let cache = ArtworkCache::detached();
+    let (width, height, rgba, _accent) = media_fixture_rgba();
+    let thumb = cache.upload(width, height, rgba);
+    state.clipboard.push(String::from("Design tokens"));
+    let image = state
+        .clipboard
+        .push_image(1022, 355, Arc::from(vec![0x33u8; 96]));
+    state.clipboard.attach_thumb(image, thumb);
+    state.clipboard.push(String::from("Ship round four"));
+    state
+        .clipboard
+        .push(String::from("https://doc.rust-lang.org"));
+    let pinned = state
+        .clipboard
+        .recent(5)
+        .find(|entry| entry.text().is_none())
+        .map(|entry| entry.id());
+    if let Some(id) = pinned {
+        state.clipboard.toggle_pin(id);
+    }
+    state.art_cache = Some(cache);
+}
+
+/// Configure the gated Capture scene: the gate on, four saved links filling
+/// four quick-launch slots, and four recent captures with thumbnails.
+fn capture_panel_scene(state: &mut NotchState) {
+    state.shape = Shape::Notch;
+    state.visibility = Visibility::Open;
+    state.pinned = false;
+    state.theme = Theme::Ios;
+    state.surface = Surface::Black;
+    state.panel = PanelTab::Capture;
+    state.clock_label = "9:41".to_string();
+    state.clock_ampm = "9:41 AM".to_string();
+    state.clock_hhmm = u16::MAX;
+    state.settings.material_dynamic = false;
+    state.settings.accent_source = AccentSource::Windows;
+    state.extras.capture_tools = true;
+    let _ = state.set_links(vec![
+        SavedLink {
+            title: String::from("Rust Docs"),
+            url: String::from("https://doc.rust-lang.org"),
+        },
+        SavedLink {
+            title: String::from("GitHub"),
+            url: String::from("https://github.com"),
+        },
+        SavedLink {
+            title: String::from("Figma"),
+            url: String::from("https://www.figma.com"),
+        },
+        SavedLink {
+            title: String::from("Notion"),
+            url: String::from("https://www.notion.so"),
+        },
+    ]);
+    state.capture = crate::panel::capture::CapturePanelState::scene_fixture();
+}
+
 /// Configure an open Shelf scene holding four fixture files.
 fn shelf_files_scene(state: &mut NotchState, theme: Theme) {
     state.shape = Shape::Notch;
@@ -2616,6 +2768,15 @@ pub fn app_spec() -> AppSpec<NotchState> {
             }),
             ("notch-clipboard-categories", |s| {
                 shelf_clipboard_categories_scene(s);
+            }),
+            ("notch-shelf-redesign", |s| {
+                shelf_redesign_scene(s);
+            }),
+            ("notch-clipboard-redesign", |s| {
+                clipboard_redesign_scene(s);
+            }),
+            ("notch-capture-panel", |s| {
+                capture_panel_scene(s);
             }),
             ("notch-media", |s| {
                 s.shape = Shape::Notch;
@@ -8122,8 +8283,15 @@ mod tests {
         let palette = rt.state.palette();
         assert_eq!(
             element(&rt, "clipboard-filter-all").map(|chip| chip.fill),
-            Some(palette.accent.alpha(tokens::CHIP_TINT_ALPHA)),
-            "All is selected with the accent tint"
+            Some(palette.selected),
+            "All is selected with the neutral white/raised chip fill"
+        );
+        assert_eq!(
+            element(&rt, "clipboard-filter-pinned")
+                .and_then(|chip| chip.label)
+                .as_deref(),
+            Some("Snippets"),
+            "the pinned filter is labelled Snippets"
         );
         assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("pinned"));
         assert_eq!(clipboard_row(&rt, 1).as_deref(), Some("newest"));
@@ -8131,9 +8299,16 @@ mod tests {
         assert_eq!(clipboard_row(&rt, 3).as_deref(), Some("oldest"));
         for index in 0..4 {
             let row = element(&rt, &format!("clipboard-row-{index}")).expect("category row");
+            // Text clip cards stay compact (48..=56); the image clip card adds
+            // its 28 pt rounded thumbnail strip and dimension pill.
+            let (low, high) = if index == 2 {
+                (72.0, 92.0)
+            } else {
+                (48.0, 56.0)
+            };
             assert!(
-                (48.0..=56.0).contains(&row.rect[3]),
-                "row {index} height {} must sit in 48..=56",
+                (low..=high).contains(&row.rect[3]),
+                "row {index} height {} must sit in {low}..={high}",
                 row.rect[3]
             );
         }
@@ -8150,11 +8325,12 @@ mod tests {
             Some("1920 x 1080")
         );
         let thumb_el = element(&rt, "clipboard-thumb-2").expect("image thumbnail");
-        assert!(thumb_el.clips, "the 32 pt thumbnail clips to its radius");
+        assert!(thumb_el.clips, "the card thumbnail clips to its radius");
+        let card = element(&rt, "clipboard-row-2").expect("image card");
         assert!(
-            (thumb_el.rect[2] - tokens::CLIPBOARD_CATEGORY_TILE_SIZE).abs() < 0.6
-                && (thumb_el.rect[3] - tokens::CLIPBOARD_CATEGORY_TILE_SIZE).abs() < 0.6,
-            "thumbnail is 32x32: {:?}",
+            (thumb_el.rect[2] - (card.rect[2] - 16.0)).abs() < 0.6
+                && (24.0..=32.0).contains(&thumb_el.rect[3]),
+            "thumbnail spans the card width at 28 pt high: {:?}",
             thumb_el.rect
         );
 
@@ -8303,6 +8479,425 @@ mod tests {
                         Some("1920 x 1080")
                     );
                     assert!(rt.find("clipboard-thumb-0").is_some());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn capture_tab_key_code_and_last_tool_round_trip() {
+        assert_eq!(PanelTab::Capture.key(), "capture");
+        assert_eq!(PanelTab::from_key("capture"), Some(PanelTab::Capture));
+        assert_eq!(PanelTab::Capture.code(), 12);
+        assert_eq!(PanelTab::from_code(12), Some(PanelTab::Capture));
+        let handle = LastTool::new();
+        handle.set(PanelTab::Capture);
+        assert_eq!(handle.get(), PanelTab::Capture);
+        assert_eq!(LastTool::from_name("capture").get(), PanelTab::Capture);
+        // The default tab for every theme is unchanged by the gated tab.
+        assert_eq!(PanelTab::default_for(Theme::Ios), PanelTab::Media);
+        assert_eq!(PanelTab::default_for(Theme::Material), PanelTab::Timer);
+        assert_eq!(PanelTab::default_for(Theme::Haze), PanelTab::Timer);
+        assert_eq!(PanelTab::default_for(Theme::Nthing), PanelTab::Timer);
+    }
+
+    #[test]
+    fn capture_tab_is_hidden_from_every_rail_until_the_gate_is_on() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+            let off = Runtime::new(
+                NotchState {
+                    visibility: Visibility::Open,
+                    theme,
+                    ..Default::default()
+                },
+                view,
+                viewport,
+                Env::new(true, 1.0),
+            );
+            let mut off = off;
+            off.frame(0.0);
+            assert!(
+                off.find("tab-capture").is_none(),
+                "{theme:?} hides the Capture tab while the gate is off"
+            );
+            assert!(
+                off.find("capture-panel").is_none(),
+                "{theme:?} mounts no Capture body while the gate is off"
+            );
+
+            let mut state = NotchState {
+                visibility: Visibility::Open,
+                theme,
+                panel: PanelTab::Capture,
+                ..Default::default()
+            };
+            state.extras.capture_tools = true;
+            let mut on = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            on.frame(0.0);
+            let tab = element(&on, "tab-capture")
+                .unwrap_or_else(|| panic!("{theme:?} shows the Capture tab with the gate on"));
+            assert_eq!(tab.role, "tab");
+            assert_eq!(tab.label.as_deref(), Some("Capture"));
+            assert!(tab.focusable, "{theme:?} Capture tab takes focus");
+            let shelf = element(&on, "tab-shelf").expect("shelf tab");
+            let calc = element(&on, "tab-calculator").expect("calculator tab");
+            let gear = element(&on, "open-settings").expect("gear");
+            assert!(
+                tab.rect[0] >= shelf.rect[0] + shelf.rect[2] - 0.1,
+                "{theme:?} Capture follows Shelf"
+            );
+            assert!(
+                tab.rect[0] + tab.rect[2] <= calc.rect[0] + 0.1,
+                "{theme:?} Capture sits before Calculator"
+            );
+            assert!(
+                calc.rect[0] + calc.rect[2] <= gear.rect[0] + 0.1,
+                "{theme:?} the rail stays clear of the gear"
+            );
+            assert!(
+                on.find("capture-panel").is_some(),
+                "{theme:?} mounts the Capture body"
+            );
+            assert!(on.find("capture-shot").is_some());
+            assert!(on.find("capture-snip").is_some());
+            assert!(on.find("capture-record").is_some());
+            for slot in 0..crate::panel::capture::QUICK_LAUNCH_SLOTS {
+                assert!(
+                    on.find(&format!("capture-slot-{slot}")).is_some(),
+                    "{theme:?} mounts quick-launch slot {slot}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn capture_tab_falls_back_to_the_theme_default_when_the_gate_is_off() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            theme: Theme::Ios,
+            panel: PanelTab::Capture,
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(state.clone(), view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(
+            rt.find("capture-panel").is_none(),
+            "a stale Capture selection mounts no Capture body while gated off"
+        );
+        assert!(
+            has_text(&rt, "Nothing playing"),
+            "iOS falls back to its default Music tab"
+        );
+
+        // poll moves the stale selection to the theme default before recording.
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert_eq!(state.panel, PanelTab::Media);
+
+        // Restoring a remembered capture tool with the gate off also falls back.
+        let mut restored = NotchState::default();
+        restored.apply_settings(&Settings {
+            last_tool: String::from("capture"),
+            ..Settings::default()
+        });
+        assert_eq!(restored.panel, PanelTab::Media);
+        let mut restored = NotchState::default();
+        restored.apply_settings(&Settings {
+            last_tool: String::from("capture"),
+            extras: crate::config::Extras {
+                capture_tools: true,
+                ..crate::config::Extras::default()
+            },
+            ..Settings::default()
+        });
+        assert_eq!(restored.panel, PanelTab::Capture);
+    }
+
+    #[test]
+    fn capture_panel_scene_renders_with_gate_on() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let spec = app_spec();
+        let (_, apply) = spec
+            .scenes
+            .iter()
+            .find(|(scene, _)| *scene == "notch-capture-panel")
+            .expect("missing notch-capture-panel scene");
+        let mut state = NotchState::default();
+        apply(&mut state);
+        assert!(state.extras.capture_tools);
+        assert_eq!(state.panel, PanelTab::Capture);
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(element(&rt, "capture-actions").is_some());
+        assert_eq!(
+            element(&rt, "capture-shot")
+                .and_then(|entry| entry.label)
+                .as_deref(),
+            Some("Screenshot")
+        );
+        let snip = element(&rt, "capture-snip").expect("snip pill");
+        assert!(
+            !snip.focusable,
+            "Snip is honestly disabled and takes no focus"
+        );
+        assert!(
+            snip.label
+                .as_deref()
+                .is_some_and(|label| label.contains("Snip is not available yet")),
+            "Snip names its honest reason: {:?}",
+            snip.label
+        );
+        let record = element(&rt, "capture-record").expect("record pill");
+        assert!(
+            !record.focusable,
+            "Record is honestly disabled and takes no focus"
+        );
+        assert!(
+            record
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("Screen recording is not available yet")),
+            "Record names its honest reason: {:?}",
+            record.label
+        );
+
+        // Four saved links fill the first four slots; the last two stay Add.
+        for index in 0..4 {
+            let slot = element(&rt, &format!("capture-slot-{index}")).expect("filled slot");
+            assert_eq!(slot.role, "button");
+            assert!(
+                slot.label
+                    .as_deref()
+                    .is_some_and(|l| l.starts_with("Open "))
+            );
+        }
+        for index in 4..6 {
+            let slot = element(&rt, &format!("capture-slot-{index}")).expect("empty slot");
+            assert_eq!(slot.label.as_deref(), Some("Add quick launch"));
+        }
+        assert_eq!(
+            element(&rt, "capture-slot-title-0")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("Rust Docs")
+        );
+
+        // Four recent captures with thumbnails and the honest footer line.
+        for index in 0..4 {
+            assert!(
+                element(&rt, &format!("capture-recent-{index}")).is_some(),
+                "recent chip {index}"
+            );
+            assert!(
+                element(&rt, &format!("capture-thumb-{index}")).is_some(),
+                "recent thumb {index}"
+            );
+        }
+        assert_eq!(
+            element(&rt, "capture-notice")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("Screenshots save to your captures folder")
+        );
+        assert!(has_text(&rt, "Snip and recording unavailable"));
+
+        // Pressing a filled slot opens its validated URL.
+        press(&mut rt, "capture-slot-0");
+        let urls = rt.take_url_requests();
+        assert!(
+            urls.iter().any(|url| url == "https://doc.rust-lang.org"),
+            "slot press opens the saved URL: {urls:?}"
+        );
+
+        // Pressing a recent chip opens the capture file.
+        press(&mut rt, "capture-recent-0");
+        let requests = rt.take_path_requests();
+        assert!(
+            requests
+                .iter()
+                .any(|request| request.action == openotch_ui::rune::PathAction::Open),
+            "recent chip press opens the capture: {requests:?}"
+        );
+
+        // Pressing an empty slot opens the Links panel editor to add one.
+        press(&mut rt, "capture-slot-4");
+        assert_eq!(rt.state.panel, PanelTab::Links);
+        assert!(rt.state.links.editing);
+    }
+
+    #[test]
+    fn capture_screenshot_press_without_a_worker_reports_honestly() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let mut state = NotchState {
+            visibility: Visibility::Open,
+            panel: PanelTab::Capture,
+            ..Default::default()
+        };
+        state.extras.capture_tools = true;
+        let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        press(&mut rt, "capture-shot");
+        assert!(rt.state.capture.notice_error);
+        assert_eq!(
+            rt.state.capture.notice.as_deref(),
+            Some("Capture service is not running")
+        );
+        assert_eq!(
+            rt.state.capture.busy,
+            crate::panel::capture::CaptureBusy::Idle
+        );
+        assert_eq!(
+            element(&rt, "capture-notice")
+                .and_then(|entry| entry.text)
+                .as_deref(),
+            Some("Capture service is not running")
+        );
+    }
+
+    #[test]
+    fn capture_worker_events_update_the_panel_and_busy_state() {
+        use openotch_platform::capture::{CaptureCommand, CaptureEvent, CaptureItem};
+
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::sync_channel(4);
+        let (ev_tx, ev_rx) = std::sync::mpsc::sync_channel(4);
+        let cache = ArtworkCache::detached();
+        let mut state = NotchState {
+            art_cache: Some(cache),
+            ..Default::default()
+        };
+        state.capture.attach(cmd_tx, ev_rx);
+        assert!(state.capture.request_screenshot());
+        assert_eq!(cmd_rx.try_recv(), Ok(CaptureCommand::Screenshot));
+        assert_eq!(
+            state.capture.busy,
+            crate::panel::capture::CaptureBusy::Capturing
+        );
+
+        ev_tx
+            .send(CaptureEvent::Saved {
+                name: String::from("shot-20261230-094108.png"),
+                recent: vec![CaptureItem {
+                    name: String::from("shot-20261230-094108.png"),
+                    path: PathBuf::from("shot-20261230-094108.png"),
+                    thumb: Some(openotch_platform::capture::CaptureThumb {
+                        width: 2,
+                        height: 2,
+                        rgba: Arc::from(vec![255u8; 16]),
+                    }),
+                }],
+            })
+            .expect("send saved");
+        assert!(state.capture.drain(&mut state.art_cache));
+        assert_eq!(state.capture.busy, crate::panel::capture::CaptureBusy::Idle);
+        assert_eq!(state.capture.recent.len(), 1);
+        assert!(state.capture.recent[0].thumb.is_some());
+        assert_eq!(
+            state.capture.notice.as_deref(),
+            Some("Saved shot-20261230-094108.png")
+        );
+        assert!(!state.capture.notice_error);
+
+        assert!(state.capture.request_refresh());
+        assert_eq!(cmd_rx.try_recv(), Ok(CaptureCommand::Refresh));
+        assert_eq!(
+            state.capture.busy,
+            crate::panel::capture::CaptureBusy::Refreshing
+        );
+        ev_tx
+            .send(CaptureEvent::Failed {
+                operation: openotch_platform::capture::CaptureOperation::Refresh,
+                message: String::from("the folder is unavailable"),
+            })
+            .expect("send failed");
+        assert!(state.capture.drain(&mut state.art_cache));
+        assert!(state.capture.notice_error);
+        assert_eq!(
+            state.capture.notice.as_deref(),
+            Some("Could not refresh captures: the folder is unavailable")
+        );
+        assert_eq!(state.capture.busy, crate::panel::capture::CaptureBusy::Idle);
+
+        // Dropping the worker closes the channel: the next drain clears it.
+        drop(ev_tx);
+        drop(cmd_rx);
+        assert!(state.capture.drain(&mut state.art_cache));
+        assert!(state.capture.command_tx.is_none());
+    }
+
+    #[test]
+    fn capture_gate_off_releases_the_worker_without_spawning() {
+        let mut state = NotchState::default();
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::sync_channel(1);
+        let (_ev_tx, ev_rx) = std::sync::mpsc::sync_channel(1);
+        state.capture.attach(cmd_tx, ev_rx);
+        let mut tx = Tx::default();
+        poll(&mut state, 0.0, &mut tx);
+        assert!(
+            state.capture.command_tx.is_none(),
+            "gate off drops the worker channels"
+        );
+        let started = std::cell::Cell::new(false);
+        let changed = state.capture.ensure_service(false, || {
+            started.set(true);
+            Err(String::from("must not start"))
+        });
+        assert!(!started.get(), "gate off never starts a worker");
+        assert!(!changed);
+    }
+
+    #[test]
+    fn round17_redesign_scenes_render() {
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let spec = app_spec();
+        for name in ["notch-shelf-redesign", "notch-clipboard-redesign"] {
+            let (_, apply) = spec
+                .scenes
+                .iter()
+                .find(|(scene, _)| *scene == name)
+                .unwrap_or_else(|| panic!("missing scene {name}"));
+            let mut state = NotchState::default();
+            apply(&mut state);
+            let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            rt.frame(0.0);
+            match name {
+                "notch-shelf-redesign" => {
+                    assert!(rt.state.extras.shelf_tiles);
+                    assert_eq!(rt.state.shelf_files.len(), 5);
+                    assert!(
+                        rt.find("shelf-header").is_none(),
+                        "tiles use the section row"
+                    );
+                    assert!(rt.find("shelf-tile-0").is_some());
+                    assert!(rt.find("shelf-file-4").is_some());
+                    assert!(rt.find("shelf-tile-5").is_none());
+                    assert!(
+                        rt.find("shelf-page-next").is_none(),
+                        "five files fit one page"
+                    );
+                    assert!(element(&rt, "shelf-clear").is_some());
+                    assert!(element(&rt, "shelf-section-files").is_some());
+                }
+                "notch-clipboard-redesign" => {
+                    assert!(rt.state.extras.clipboard_categories);
+                    assert_eq!(clipboard_row(&rt, 0).as_deref(), Some("Image"));
+                    assert_eq!(
+                        element(&rt, "clipboard-meta-0")
+                            .and_then(|entry| entry.text)
+                            .as_deref(),
+                        Some("1022 x 355")
+                    );
+                    assert!(rt.find("clipboard-thumb-0").is_some());
+                    assert!(rt.find("clipboard-row-1").is_some());
+                    assert_eq!(
+                        element(&rt, "clipboard-filter-pinned")
+                            .and_then(|entry| entry.label)
+                            .as_deref(),
+                        Some("Snippets")
+                    );
+                    assert!(rt.find("clipboard-clear-icon").is_some());
                 }
                 _ => {}
             }

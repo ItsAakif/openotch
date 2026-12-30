@@ -177,7 +177,12 @@ fn view_has_the_header_nav_and_search_frame() {
     assert_eq!(nav.role, "tablist");
 
     assert!(has_text(&rt, "Openotch"));
-    assert!(has_text(&rt, "v0.1.0"));
+    assert!(
+        !has_text(&rt, "v0.1.0"),
+        "the rail header has no version text"
+    );
+    assert!(rt.find("settings-version-pill").is_none());
+    assert!(rt.find("settings-brand-mark").is_some());
     assert_eq!(
         element(&rt, "settings-page-eyebrow").text.as_deref(),
         Some("SETTINGS")
@@ -1584,6 +1589,11 @@ fn about_page_keeps_the_version_licence_and_local_only_copy() {
         ..SettingsWindowState::default()
     });
     assert!(has_text(&rt, "0.1.0"));
+    assert!(has_text(&rt, "Installed app version"));
+    assert!(
+        !has_text(&rt, "Openotch 0.1.0"),
+        "the About page never versions the app name"
+    );
     assert!(has_text(&rt, "MIT"));
     assert!(has_text(&rt, "github.com/ItsAakif/openotch"));
     assert!(has_text(
@@ -3924,7 +3934,41 @@ fn openpixel_settings_chrome_uses_the_new_tokens() {
     assert!((close.rect[2] - st::CLOSE_BUTTON_SIZE).abs() <= 0.5);
     assert_eq!(close.role, "button");
     assert_eq!(close.label.as_deref(), Some("Close settings"));
-    assert!(has_text(&rt, "v0.1.0"), "the rail carries the version pill");
+    assert!(
+        rt.find("settings-version-pill").is_none(),
+        "the rail has no version pill"
+    );
+    assert!(!has_text(&rt, "v0.1.0"), "the app name carries no version");
+
+    let brand = element(&rt, "settings-brand-mark");
+    assert!((brand.rect[2] - st::RAIL_BRAND_MARK_SIZE).abs() <= 0.5);
+    assert!((brand.rect[3] - st::RAIL_BRAND_MARK_SIZE).abs() <= 0.5);
+    assert_eq!(brand.fill, st::BRAND_WHITE, "the rim is flat white");
+    assert_eq!(
+        element(&rt, "settings-brand-tile").fill,
+        st::BRAND_BLACK,
+        "the tile is flat black"
+    );
+    assert_eq!(
+        element(&rt, "settings-brand-notch").fill,
+        st::BRAND_WHITE,
+        "the hanging notch is flat white"
+    );
+    assert_eq!(
+        element(&rt, "settings-brand-camera").fill,
+        st::BRAND_BLACK,
+        "the camera dot is flat black"
+    );
+    assert_eq!(
+        element(&rt, "settings-brand-ring").border_color,
+        Some(st::BRAND_WHITE),
+        "the O ring is a white stroke"
+    );
+    assert_eq!(
+        element(&rt, "settings-brand-bar").fill,
+        st::BRAND_WHITE,
+        "the bar under the O is flat white"
+    );
 
     let page_header = element(&rt, "settings-page-header");
     assert!((page_header.rect[3] - st::PAGE_HEADER_HEIGHT).abs() <= 0.5);
@@ -3986,8 +4030,8 @@ fn openpixel_settings_chrome_uses_the_new_tokens() {
 /// One Extras toggle: element key and the flag it flips.
 type ExtrasToggle = (&'static str, fn(&Extras) -> bool);
 
-/// Every Extras toggle key and the flag it flips.
-const EXTRAS_TOGGLES: [ExtrasToggle; 19] = [
+/// Every enabled Extras toggle key and the flag it flips.
+const EXTRAS_TOGGLES: [ExtrasToggle; 8] = [
     ("settings-extras-memory-panel", |extras| extras.memory_panel),
     ("settings-extras-memory-auto-clean", |extras| {
         extras.memory_auto_clean
@@ -3999,33 +4043,64 @@ const EXTRAS_TOGGLES: [ExtrasToggle; 19] = [
     ("settings-extras-clipboard-categories", |extras| {
         extras.clipboard_categories
     }),
-    ("settings-extras-clipboard-manager", |extras| {
-        extras.clipboard_manager
-    }),
-    ("settings-extras-quick-look", |extras| extras.quick_look),
     ("settings-extras-wallpaper-picker", |extras| {
         extras.wallpaper_picker
-    }),
-    ("settings-extras-live-wallpaper", |extras| {
-        extras.live_wallpaper
     }),
     ("settings-extras-quick-commands", |extras| {
         extras.quick_commands
     }),
-    ("settings-extras-system-widgets", |extras| {
-        extras.system_widgets
-    }),
-    ("settings-extras-weather", |extras| extras.weather),
-    ("settings-extras-github", |extras| extras.github),
-    ("settings-extras-ai-usage", |extras| extras.ai_usage),
-    ("settings-extras-media-lyrics", |extras| extras.media_lyrics),
-    ("settings-extras-todo", |extras| extras.todo),
     ("settings-extras-capture-tools", |extras| {
         extras.capture_tools
     }),
-    ("settings-extras-dock-extras", |extras| extras.dock_extras),
-    ("settings-extras-memory-panel", |extras| extras.memory_panel),
 ];
+
+/// A coming-soon Extras row: element key, label and the flag it never sets.
+type ExtrasComingSoon = (&'static str, &'static str, fn(&Extras) -> bool);
+
+/// Extras rows that ship disabled as "coming soon".
+const EXTRAS_COMING_SOON: [ExtrasComingSoon; 10] = [
+    (
+        "settings-extras-clipboard-manager",
+        "Clipboard manager shortcut",
+        |extras| extras.clipboard_manager,
+    ),
+    (
+        "settings-extras-quick-look",
+        "Quick Look previews",
+        |extras| extras.quick_look,
+    ),
+    (
+        "settings-extras-live-wallpaper",
+        "Live video wallpaper",
+        |extras| extras.live_wallpaper,
+    ),
+    (
+        "settings-extras-system-widgets",
+        "System widgets",
+        |extras| extras.system_widgets,
+    ),
+    ("settings-extras-weather", "Weather", |extras| {
+        extras.weather
+    }),
+    ("settings-extras-github", "GitHub contributions", |extras| {
+        extras.github
+    }),
+    ("settings-extras-ai-usage", "AI usage monitor", |extras| {
+        extras.ai_usage
+    }),
+    ("settings-extras-media-lyrics", "Media lyrics", |extras| {
+        extras.media_lyrics
+    }),
+    ("settings-extras-todo", "To-do & reminders", |extras| {
+        extras.todo
+    }),
+    ("settings-extras-dock-extras", "Dock extras", |extras| {
+        extras.dock_extras
+    }),
+];
+
+/// Text appended to a coming-soon row's description.
+const COMING_SOON_SUFFIX: &str = " \u{2014} coming soon";
 
 #[test]
 fn extras_page_renders_every_row_toggle_and_caption() {
@@ -4079,11 +4154,36 @@ fn extras_page_renders_every_row_toggle_and_caption() {
         ("settings-extras-dock-extras", "Dock extras"),
     ] {
         let control = element(&rt, key);
+        let coming_soon = EXTRAS_COMING_SOON.iter().any(|(k, _, _)| *k == key);
         assert_eq!(control.role, "switch", "{key} is a switch");
         assert_eq!(control.label.as_deref(), Some(label), "{key} label");
-        assert!(control.focusable, "{key} is focusable");
+        assert_eq!(
+            control.focusable, !coming_soon,
+            "{key} focusability matches enabled vs coming soon"
+        );
         assert_eq!(control.fill, st::TOGGLE_OFF_FILL, "{key} starts off");
+        if coming_soon {
+            assert!(
+                (control.opacity - st::DISABLED_OPACITY).abs() < 0.01,
+                "{key} is dimmed"
+            );
+        }
     }
+    let coming_soon_texts = rt
+        .elements()
+        .iter()
+        .filter(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.ends_with(COMING_SOON_SUFFIX))
+        })
+        .count();
+    assert_eq!(
+        coming_soon_texts,
+        EXTRAS_COMING_SOON.len(),
+        "every coming-soon row says so in its description"
+    );
     for row in [
         "memory-panel",
         "memory-auto-clean",
@@ -4147,7 +4247,7 @@ fn extras_page_renders_every_row_toggle_and_caption() {
     assert!(has_text(&rt, "Show the Memory & storage tab in the notch"));
     assert!(has_text(
         &rt,
-        "Play a video behind the desktop (paused when covered)"
+        "Play a video behind the desktop (paused when covered) \u{2014} coming soon"
     ));
     assert!(
         SCENES.iter().any(|(name, _)| *name == "settings-extras"),
@@ -4187,38 +4287,108 @@ fn extras_toggle_presses_flip_each_flag_and_persist_one_snapshot() {
         settings_tx: Some(tx),
         ..SettingsWindowState::default()
     });
-    // Every distinct toggle except the first is exercised once; the first is
-    // toggled before and after the sweep so both directions persist.
-    let mut seen = std::collections::BTreeSet::new();
     for (key, read) in EXTRAS_TOGGLES {
+        press(&mut rt, key);
+        assert!(read(&rt.state.extras), "{key} flips its flag on");
+        let snapshot = rx.try_recv().unwrap_or_else(|_| panic!("{key} persists"));
+        assert!(read(&snapshot.extras), "{key} snapshot carries the flag");
+        assert!(rx.try_recv().is_err(), "{key} sends one snapshot");
+    }
+    // The first enabled toggle also flips back off and persists that direction.
+    let (first_key, first_read) = EXTRAS_TOGGLES[0];
+    press(&mut rt, first_key);
+    assert!(
+        !first_read(&rt.state.extras),
+        "the first toggle flips back off"
+    );
+    let snapshot = rx.try_recv().expect("the off direction persists");
+    assert!(
+        !first_read(&snapshot.extras),
+        "off snapshot carries the flag"
+    );
+    assert!(rx.try_recv().is_err(), "the off press sends one snapshot");
+}
+
+#[test]
+fn extras_coming_soon_rows_are_disabled_off_and_inert() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut rt = render(SettingsWindowState {
+        page: Page::Extras,
+        settings_tx: Some(tx),
+        ..SettingsWindowState::default()
+    });
+    for (key, title, read) in EXTRAS_COMING_SOON {
+        let control = element(&rt, key);
+        assert_eq!(control.role, "switch", "{key} keeps its switch role");
+        assert_eq!(control.label.as_deref(), Some(title), "{key} label");
+        assert!(!control.focusable, "{key} is not focusable");
+        assert_eq!(control.fill, st::TOGGLE_OFF_FILL, "{key} stays off");
+        assert!(
+            (control.opacity - st::DISABLED_OPACITY).abs() < 0.01,
+            "{key} is dimmed"
+        );
+        assert!(
+            search_entry_exists("extras", key.trim_start_matches("settings-extras-")),
+            "{key} stays in the search index"
+        );
         let target = key.to_owned();
         rt.update(move |_state, tx| {
             tx.scroll_into_view(&target);
         });
         rt.frame(0.5);
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
-        let first_press = seen.insert(key);
-        assert_eq!(
-            read(&rt.state.extras),
-            first_press,
-            "{key} flips its own flag only"
-        );
-        let snapshot = rx.try_recv().unwrap_or_else(|_| panic!("{key} persists"));
-        assert_eq!(
-            read(&snapshot.extras),
-            first_press,
-            "{key} snapshot carries the flag"
-        );
-        assert!(rx.try_recv().is_err(), "{key} sends one snapshot");
+        if let Some((x, y)) = rt.find(key) {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.5);
+        }
+        assert!(!read(&rt.state.extras), "{key} cannot turn on");
+        assert!(rx.try_recv().is_err(), "{key} never persists a change");
     }
-    assert_eq!(seen.len(), 18, "all 18 unique toggles were swept");
+
+    // A stale file that stored any coming-soon flag on is normalized off at
+    // the write boundary and never persisted again.
+    let mut state = SettingsWindowState {
+        page: Page::Extras,
+        ..SettingsWindowState::default()
+    };
+    let stale = Extras {
+        clipboard_manager: true,
+        quick_look: true,
+        live_wallpaper: true,
+        system_widgets: true,
+        weather: true,
+        github: true,
+        ai_usage: true,
+        media_lyrics: true,
+        todo: true,
+        dock_extras: true,
+        ..Extras::default()
+    };
     assert!(
-        !rt.state.extras.memory_panel,
-        "the repeated first toggle flips back off"
+        !state.set_extras(stale.clone()),
+        "normalized flags are unchanged defaults"
     );
+    assert!(!state.update_extras(|extras| {
+        *extras = stale.clone();
+    }));
+    for (_, _, read) in EXTRAS_COMING_SOON {
+        assert!(!read(&state.extras), "coming-soon flags stay off in state");
+        assert!(
+            !read(&state.current_settings().extras),
+            "coming-soon flags never persist"
+        );
+    }
+
+    // A state that somehow holds a stale flag on still snapshots it off.
+    state.extras.live_wallpaper = true;
+    state.extras.ai_usage = true;
+    let snapshot = state.current_settings();
+    for (_, _, read) in EXTRAS_COMING_SOON {
+        assert!(
+            !read(&snapshot.extras),
+            "a stale coming-soon flag snapshots off"
+        );
+    }
 }
 
 #[test]
@@ -4371,6 +4541,15 @@ fn extras_rows_are_searchable_for_every_feature_area() {
     assert!(
         search_entry_exists("extras", "dock-extras"),
         "dock extras is in the static corpus"
+    );
+    let coming_soon: Vec<_> = search("coming soon", &index)
+        .into_iter()
+        .filter(|hit| hit.page == Page::Extras)
+        .collect();
+    assert_eq!(
+        coming_soon.len(),
+        EXTRAS_COMING_SOON.len(),
+        "every coming-soon row is still searchable"
     );
 }
 

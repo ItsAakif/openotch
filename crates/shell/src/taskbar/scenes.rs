@@ -465,6 +465,7 @@ pub fn island_app_spec() -> AppSpec<BarState> {
                 "taskbar-haze-islands-search-unavailable",
                 haze::search_unavailable,
             ),
+            ("taskbar-haze-islands-search-apps", haze::search_apps),
             ("taskbar-haze-islands-search-hidden", |state| {
                 islands_scene(state, IslandsScene::SearchHidden, Theme::Haze)
             }),
@@ -1583,8 +1584,8 @@ mod tests {
         }
         assert_eq!(
             names.len(),
-            117,
-            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes, round-5 icon-only tray-overflow scenes and dynamic apps scenes"
+            118,
+            "the island spec adds search/uninstall states, optimistic radio, Wi-Fi/Bluetooth parity, preview fixtures, round-4 app-menu scenes, round-5 icon-only tray-overflow scenes, dynamic apps scenes and the Haze app-search scene"
         );
     }
 

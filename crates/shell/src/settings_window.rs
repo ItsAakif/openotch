@@ -1,8 +1,9 @@
 //! The separate settings window, redesigned around an OpenPixel-style chrome.
 //!
-//! A 220 pt left rail holds the brand mark, version pill, pill search field and
-//! the thirteen category rows; the right column carries a 40 pt title bar with the
-//! close button, a fixed page header (caption, title, subtitle) and a scrolling
+//! A 220 pt left rail holds the brand mark, pill search field and the thirteen
+//! category rows; the right column carries a 40 pt title bar that drags the
+//! window and holds the single close button, a fixed page header (caption,
+//! title, subtitle) and a scrolling
 //! body of grouped hairline cards. Search results replace the body when a query
 //! is non-empty. Search is a pure function over a static index built from the
 //! same page registry.
@@ -279,7 +280,8 @@ fn main_column(state: &SettingsWindowState) -> El {
         .child(content(state))
 }
 
-/// The 40 pt custom title bar carrying the close button at the top right.
+/// The 40 pt custom title bar: drags the borderless window and carries the
+/// single close button at the top right.
 fn title_bar() -> El {
     row()
         .key("settings-titlebar")
@@ -288,6 +290,7 @@ fn title_bar() -> El {
         .px(st::TITLE_BAR_PADDING_X)
         .items_center()
         .justify_end()
+        .window_drag()
         .child(
             el().key("settings-close")
                 .size(st::CLOSE_BUTTON_SIZE, st::CLOSE_BUTTON_SIZE)

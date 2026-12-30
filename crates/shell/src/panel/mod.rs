@@ -8,9 +8,10 @@
 //!
 //! Every theme draws the same ten-tab rail in the iOS order: Music, Clock,
 //! Links, Notifications, Shelf, Calculator, Controls, System, Apps and Calls,
-//! then a divider and the gear. The Shelf holds both dropped files and the
-//! clipboard history. Material, Haze and Nothing add a short label under each
-//! glyph; iOS stays icon-only. Those tabs never invent
+//! then a divider and the gear. With `extras.capture_tools` on, a gated
+//! Capture tab sits right after Shelf for the Quick Launcher & Capture panel.
+//! The Shelf holds both dropped files and the clipboard history. Material,
+//! Haze and Nothing add a short label under each glyph; iOS stays icon-only. Those tabs never invent
 //! data: each shows only the real in-memory or endpoint state and renders a
 //! disabled treatment, with no explanatory copy, when its port is missing.
 
@@ -26,6 +27,7 @@ use crate::notch::{NotchState, PanelTab, ShelfSection, metrics};
 
 pub mod apps;
 pub mod calls;
+pub mod capture;
 mod clipboard;
 mod controls;
 mod haze;
@@ -153,12 +155,28 @@ fn panel_surface(body: El) -> El {
 /// Build the open panel: a full-width rail above the active tab's content.
 pub(crate) fn view(state: &NotchState) -> El {
     let theme = ThemeTokens::for_theme(state.theme);
+    // The Capture tab is gated by `extras.capture_tools`; while the gate is off
+    // a stale remembered selection falls back to the theme's default tab.
+    let panel = if state.panel == PanelTab::Capture && !state.extras.capture_tools {
+        PanelTab::default_for(state.theme)
+    } else {
+        state.panel
+    };
     // The gated Memory & storage tools replace the System tab body only while
     // `extras.memory_panel` is on; every theme keeps its own rail and footer.
-    if state.panel == PanelTab::System && state.extras.memory_panel {
+    if panel == PanelTab::System && state.extras.memory_panel {
         match theme.icon_set {
             IconSet::Haze => return panel_surface(memory::haze_view(state)),
             IconSet::Nothing => return panel_surface(memory::nothing_view(state)),
+            IconSet::Ios | IconSet::Material => {}
+        }
+    }
+    // The gated Capture tab keeps its own shell for the Haze and Nothing rails;
+    // iOS and Material fall through to the shared rail layout below.
+    if panel == PanelTab::Capture {
+        match theme.icon_set {
+            IconSet::Haze => return panel_surface(capture::haze_view(state)),
+            IconSet::Nothing => return panel_surface(capture::nothing_view(state)),
             IconSet::Ios | IconSet::Material => {}
         }
     }
@@ -168,7 +186,7 @@ pub(crate) fn view(state: &NotchState) -> El {
     if theme.icon_set == IconSet::Nothing {
         return panel_surface(nothing::view(state));
     }
-    let body = match state.panel {
+    let body = match panel {
         PanelTab::Timer => match theme.icon_set {
             IconSet::Ios => timer::ios_clock_panel(state),
             // Nothing returns from its own view above; this arm keeps the
@@ -201,6 +219,10 @@ pub(crate) fn view(state: &NotchState) -> El {
         ),
         PanelTab::Calls => scroll_region(state, "calls-panel", calls::panel(state)),
         PanelTab::Apps => with_footer(apps::panel(state), apps::footer(state)),
+        PanelTab::Capture => with_footer(
+            scroll_region(state, "capture-panel", capture::panel(state)),
+            capture::footer(state),
+        ),
     };
     let material = theme.icon_set == IconSet::Material;
     let (padding, padding_top, gap) = if material {
@@ -513,6 +535,16 @@ fn rail_glyphs(icon_set: IconSet) -> [&'static Icon; 10] {
     }
 }
 
+/// The glyph for the gated Capture tab in each skin's icon set.
+fn capture_glyph(icon_set: IconSet) -> &'static Icon {
+    match icon_set {
+        IconSet::Ios => &icons_ios::CAMERA_ICON,
+        IconSet::Material => &icons_material::CAMERA,
+        IconSet::Haze => &openotch_ui::icons_haze::CAMERA,
+        IconSet::Nothing => &icons::CAMERA,
+    }
+}
+
 /// The geometry and colour of one rail family.
 #[derive(Clone, Copy)]
 pub(super) struct RailStyle {
@@ -559,16 +591,28 @@ pub(super) fn shared_rail(
     padding: f32,
 ) -> El {
     let glyphs = rail_glyphs(icon_set);
-    // Reserve the gear group's width on the trailing side so all ten tabs
-    // stay centred in the remaining band and never overlap the divider or gear.
+    let capture = state.extras.capture_tools;
+    let count = RAIL_SLOTS.len() + usize::from(capture);
+    // Reserve the gear group's width on the trailing side so every tab stays
+    // centred in the remaining band and never overlaps the divider or gear.
     let reserved = padding + tokens::RAIL_DIVIDER_WIDTH + style.gap + style.width;
+    // The gated Capture tab adds an eleventh target; when the ten regular tabs
+    // plus it would overflow the content band, tighten the gap just enough to
+    // fit instead of clipping a target or pushing into the gear group.
+    let available = tokens::PANEL_WIDTH - 2.0 * padding - reserved;
+    let needed = count as f32 * style.width + (count - 1) as f32 * style.gap;
+    let gap = if needed > available && available > count as f32 * style.width && count > 1 {
+        ((available - count as f32 * style.width) / (count - 1) as f32).max(2.0)
+    } else {
+        style.gap
+    };
     let mut tabs = row()
         .w_full()
         .pr(reserved)
         .h(style.height)
         .items_center()
         .justify_center()
-        .gap(style.gap);
+        .gap(gap);
     for (index, (key, name, tab)) in RAIL_SLOTS.into_iter().enumerate() {
         tabs = tabs.child(rail_tab(
             key,
@@ -579,6 +623,19 @@ pub(super) fn shared_rail(
             state,
             style,
         ));
+        // The gated Capture tab sits right after Shelf, next to the other
+        // content tools, and is hidden entirely while its gate is off.
+        if capture && tab == PanelTab::Shelf {
+            tabs = tabs.child(rail_tab(
+                "tab-capture",
+                capture_glyph(icon_set),
+                "Capture",
+                "Capture",
+                PanelTab::Capture,
+                state,
+                style,
+            ));
+        }
     }
     let gear = rail_gear(gear_glyph, gear_glyph_size, style, gear_label);
     let group_width = tokens::RAIL_DIVIDER_WIDTH + style.gap + style.width;

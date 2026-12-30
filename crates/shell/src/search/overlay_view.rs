@@ -10,6 +10,7 @@ use openotch_ui::rune::{AppSpec, Color, Cx, El, Tx, col, icon, row, text, text_i
 use openotch_ui::theme::{BarTokens, PanelTokens, ThemeTokens};
 use openotch_ui::{fonts, icons, tokens};
 
+use super::overlay_haze::{haze_overlay_height, haze_overlay_view};
 use super::overlay_surface::overlay_input_key;
 use super::{
     HyperSearchEvent, HyperSearchFocus, HyperSearchOrigin, HyperSearchState, HyperSearchSurface,
@@ -25,6 +26,9 @@ use crate::taskbar::{AppIconBook, SharedAppIconBook};
 /// The rendered panel height for the current content, clamped to the tokens.
 #[must_use]
 pub fn overlay_height(state: &HyperSearchSurface, panel: &PanelTokens) -> f32 {
+    if state.theme == Theme::Haze {
+        return haze_overlay_height(state, panel);
+    }
     let search = panel.search;
     let body = view::body_height(state, panel, search.overlay_width);
     let total = panel.padding * 2.0 + search.overlay_field_height + search.overlay_field_gap + body;
@@ -35,6 +39,9 @@ pub fn overlay_height(state: &HyperSearchSurface, panel: &PanelTokens) -> f32 {
 /// one centred panel, input field, shared results/actions body and footer.
 #[must_use]
 pub fn overlay_view(state: &HyperSearchSurface, tokens: &ThemeTokens) -> El {
+    if state.theme == Theme::Haze {
+        return haze_overlay_view(state, tokens);
+    }
     let bar = tokens.bar();
     let panel = tokens.panel();
     let search = panel.search;

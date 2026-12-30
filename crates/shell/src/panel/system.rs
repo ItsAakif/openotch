@@ -1,7 +1,7 @@
 //! The System tab: CPU, memory and battery tiles plus the live footer.
 
 use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
-use openotch_ui::{components, icons, icons_material, tokens};
+use openotch_ui::{components, icons, icons_material, ios_tokens, tokens};
 
 use super::themed_glyph;
 
@@ -11,18 +11,21 @@ use super::footer_tray;
 
 /// The panel-sized glyph for a System tile: 18 pt in Material, 16 pt on iOS.
 fn system_glyph(state: &NotchState, glyph: &'static Icon, tint: Color) -> El {
-    let size = if state.palette().no_border {
+    let palette = state.palette();
+    let size = if palette.no_border {
         tokens::MATERIAL_TILE_GLYPH
     } else {
         tokens::ICON_CHIP_GLYPH
     };
-    icon(glyph, size).color(tint)
+    let ink = ios_tokens::neutral_tint(state.theme, tint, palette.outline_secondary);
+    icon(glyph, size).color(ink)
 }
 
 /// The icon plate behind a System tile glyph: Material's 32 pt tonal chip, or
-/// iOS's 28 pt tinted chip.
+/// iOS's 28 pt neutral frosted-glass chip.
 fn system_chip(state: &NotchState, tint: Color, glyph: El) -> El {
-    let (size, radius) = if state.palette().no_border {
+    let palette = state.palette();
+    let (size, radius) = if palette.no_border {
         (
             tokens::MATERIAL_ICON_CHIP_SIZE,
             tokens::MATERIAL_ICON_CHIP_RADIUS,
@@ -32,7 +35,7 @@ fn system_chip(state: &NotchState, tint: Color, glyph: El) -> El {
     };
     el().size(size, size)
         .radius(radius)
-        .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+        .fill(ios_tokens::chip_fill(state.theme, tint))
         .center()
         .child(glyph)
 }
@@ -46,13 +49,15 @@ pub(super) fn panel(state: &NotchState) -> El {
     } else {
         tokens::ICON_CHIP_GLYPH
     };
+    let battery_ink =
+        ios_tokens::neutral_tint(state.theme, tokens::ACCENT_GREEN, palette.outline_secondary);
     let battery = components::battery_icon(
         snapshot.battery_percent,
         snapshot.charging == Some(true),
         battery_size,
         battery_size,
-        tokens::ACCENT_GREEN,
-        tokens::ACCENT_GREEN,
+        battery_ink,
+        battery_ink,
         palette.outline,
     );
     row()
@@ -109,7 +114,7 @@ fn system_tile(
             .fill(palette.raised)
             .padding(tokens::CARD_PADDING)
     } else {
-        components::tinted_tile(tint)
+        components::tile(palette.hover)
     };
     tile = tile
         .key(format!("{key}-tile"))
@@ -169,4 +174,71 @@ pub(super) fn footer(state: &NotchState) -> El {
                 .font(tokens::CAPTION_TEXT)
                 .color(tokens::TEXT_FAINT),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notch::{NotchState, PanelTab, Visibility, view};
+    use openotch_ui::rune::{Env, Runtime};
+    use openotch_ui::theme::Theme;
+
+    fn render(theme: Theme) -> Runtime<NotchState> {
+        let state = NotchState {
+            theme,
+            visibility: Visibility::Open,
+            panel: PanelTab::System,
+            ..NotchState::default()
+        };
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt
+    }
+
+    fn paints(element: &openotch_ui::rune::ElementInfo, color: Color) -> bool {
+        element.fill == color
+            || element.text_color == Some(color)
+            || element.border_color == Some(color)
+    }
+
+    #[test]
+    fn ios_system_tiles_use_neutral_glass_and_keep_legible_values() {
+        let ios = render(Theme::Ios);
+        for element in ios.elements() {
+            assert!(
+                !paints(&element, tokens::ACCENT_BLUE),
+                "iOS System paints no saturated blue on {:?}",
+                element.key
+            );
+            assert!(
+                !paints(&element, tokens::ACCENT_PURPLE),
+                "iOS System paints no saturated purple on {:?}",
+                element.key
+            );
+        }
+        let value = ios
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("system-cpu"))
+            .expect("the CPU value renders");
+        assert_eq!(
+            value.text_color,
+            Some(tokens::TEXT_PRIMARY),
+            "the CPU value stays primary ink"
+        );
+
+        let material = render(Theme::Material);
+        assert!(
+            material
+                .elements()
+                .iter()
+                .any(|element| paints(element, tokens::ACCENT_BLUE)),
+            "Material keeps its blue System glyph and chip wash"
+        );
+    }
 }

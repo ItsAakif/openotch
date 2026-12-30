@@ -597,14 +597,14 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "clipboard-manager",
         title: "Clipboard manager shortcut",
-        description: "Open clipboard history from a global shortcut",
+        description: "Open clipboard history from a global shortcut \u{2014} coming soon",
         synonyms: &["clipboard", "manager", "shortcut", "hotkey", "win v"],
         keywords: &["extras", "clipboard"],
     },
     RowSpec {
         key: "quick-look",
         title: "Quick Look previews",
-        description: "Preview files with Space without opening them",
+        description: "Preview files with Space without opening them \u{2014} coming soon",
         synonyms: &["quick look", "preview", "space", "files"],
         keywords: &["extras", "preview"],
     },
@@ -618,7 +618,7 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "live-wallpaper",
         title: "Live video wallpaper",
-        description: "Play a video behind the desktop (paused when covered)",
+        description: "Play a video behind the desktop (paused when covered) \u{2014} coming soon",
         synonyms: &["wallpaper", "live", "video", "desktop", "background"],
         keywords: &["extras", "wallpaper", "video"],
     },
@@ -632,14 +632,14 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "system-widgets",
         title: "System widgets",
-        description: "CPU, memory, disk and network widgets",
+        description: "CPU, memory, disk and network widgets \u{2014} coming soon",
         synonyms: &["widgets", "cpu", "memory", "disk", "network", "system"],
         keywords: &["extras", "widgets"],
     },
     RowSpec {
         key: "weather",
         title: "Weather",
-        description: "Show the weather widget in the notch",
+        description: "Show the weather widget in the notch \u{2014} coming soon",
         synonyms: &["weather", "forecast", "temperature", "widget"],
         keywords: &["extras", "weather"],
     },
@@ -653,7 +653,7 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "github",
         title: "GitHub contributions",
-        description: "Show your GitHub contribution graph",
+        description: "Show your GitHub contribution graph \u{2014} coming soon",
         synonyms: &["github", "contributions", "graph", "widget"],
         keywords: &["extras", "github"],
     },
@@ -667,21 +667,21 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "ai-usage",
         title: "AI usage monitor",
-        description: "Show local AI token usage in the notch",
+        description: "Show local AI token usage in the notch \u{2014} coming soon",
         synonyms: &["ai", "usage", "tokens", "monitor", "claude", "codex"],
         keywords: &["extras", "ai"],
     },
     RowSpec {
         key: "media-lyrics",
         title: "Media lyrics",
-        description: "Fetch synced lyrics for the playing track",
+        description: "Fetch synced lyrics for the playing track \u{2014} coming soon",
         synonyms: &["lyrics", "media", "music", "song"],
         keywords: &["extras", "lyrics", "media"],
     },
     RowSpec {
         key: "todo",
         title: "To-do & reminders",
-        description: "Keep a local to-do list and reminders",
+        description: "Keep a local to-do list and reminders \u{2014} coming soon",
         synonyms: &["todo", "to-do", "reminders", "tasks", "list"],
         keywords: &["extras", "todo"],
     },
@@ -695,7 +695,7 @@ const EXTRAS_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "dock-extras",
         title: "Dock extras",
-        description: "Add dock magnification, Recycle Bin and window hotkeys",
+        description: "Add dock magnification, Recycle Bin and window hotkeys \u{2014} coming soon",
         synonyms: &[
             "dock",
             "magnify",
@@ -778,7 +778,7 @@ const ABOUT_ROWS: &[RowSpec] = &[
     RowSpec {
         key: "version",
         title: "Version",
-        description: "Openotch 0.1.0",
+        description: "Installed app version",
         synonyms: &["build", "release"],
         keywords: &["about"],
     },
@@ -1406,7 +1406,7 @@ fn about() -> El {
     col().w_full().gap(st::SECTION_GAP).child(section(
         "About",
         vec![
-            status_row("version", "Version", "Openotch 0.1.0", "0.1.0"),
+            status_row("version", "Version", "Installed app version", "0.1.0"),
             status_row(
                 "licence",
                 "Licence",

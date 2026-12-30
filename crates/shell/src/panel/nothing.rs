@@ -303,6 +303,7 @@ fn status(state: &NotchState) -> &'static str {
         PanelTab::Shelf => "DROP",
         PanelTab::Calls => "LOCAL",
         PanelTab::Apps => "OPEN",
+        PanelTab::Capture => "SHOTS",
     }
 }
 
@@ -318,6 +319,8 @@ fn content(state: &NotchState) -> El {
         PanelTab::Links | PanelTab::Notifications | PanelTab::Shelf | PanelTab::Calls => {
             nothing_extra::content(state, state.panel)
         }
+        // The gated Capture tab keeps the shared Capture body on every skin.
+        PanelTab::Capture => super::capture::panel(state),
     }
 }
 

@@ -1923,3 +1923,143 @@ fn opening_surface_re_emits_host_signals_and_open_failed_sets_an_honest_notice()
         Some("HyperSearch could not open")
     );
 }
+
+#[test]
+fn haze_overlay_uses_the_pixelperch_pill_card_and_cyan_selection() {
+    let ui = global_fixture("notes");
+    let surface = HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(ui.clone(), SearchPane::Results),
+        Theme::Haze,
+        tokens::HAZE_ACCENT,
+    );
+    let mut rt = runtime(surface);
+    let field = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-field"))
+        .expect("Haze field pill");
+    assert_eq!((field.rect[2], field.rect[3]), (720.0, 48.0));
+    assert_eq!(field.radius, 18.0);
+    let card = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("hypersearch-card"))
+        .expect("Haze result card");
+    assert_eq!(card.radius, 22.0);
+    assert_eq!(card.rect[2], 720.0);
+    assert!((card.rect[1] - (field.rect[1] + 48.0 + 8.0)).abs() <= 0.6);
+    assert!(rt.find("hypersearch-input").is_some());
+    assert!(rt.find("search-results").is_some());
+    assert!(rt.find("search-footer-hints").is_some());
+    assert!(has_text_containing(&rt, "notes"));
+
+    let rows: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("search-result-"))
+        })
+        .collect();
+    assert!(rows.len() >= 2, "the notes fixture renders several rows");
+    for row in &rows {
+        assert_eq!(row.role, "option");
+        assert_eq!(row.rect[3], 38.0);
+        assert_eq!(row.radius, 11.0);
+        assert!(row.focusable);
+    }
+    let cyan = |fill: openotch_ui::rune::Color| {
+        fill.r < 0.1 && fill.g > 0.6 && fill.b > 0.6 && fill.a > 0.9
+    };
+    let selected: Vec<_> = rows.iter().filter(|row| cyan(row.fill)).collect();
+    assert_eq!(selected.len(), 1, "one selected cyan row");
+    let selected_title = selected[0]
+        .label
+        .as_deref()
+        .and_then(|label| label.split(": ").next())
+        .expect("selected row label");
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.text.as_deref() == Some(selected_title)
+                && element
+                    .text_color
+                    .is_some_and(|color| color.r < 0.05 && color.g < 0.05 && color.b < 0.05)
+        }),
+        "selected title draws in dark ink"
+    );
+    assert!(
+        rows.iter().any(|row| row.fill == tokens::TRANSPARENT),
+        "unselected rows stay clear over the glass card"
+    );
+    assert!(has_text(&rt, "File") || has_text(&rt, "Folder") || has_text(&rt, "App"));
+
+    // Moving the selection repaints exactly the newly chosen row cyan.
+    let second = rt
+        .state
+        .search_ui()
+        .snapshot
+        .as_ref()
+        .into_iter()
+        .flat_map(|snapshot| snapshot.sections.iter())
+        .flat_map(|section| section.hits.iter())
+        .filter(|hit| rt.state.search_ui().selected.as_ref() != Some(&hit.id))
+        .map(|hit| hit.id.clone())
+        .next()
+        .expect("an unselected hit");
+    rt.update(|surface, _| surface.apply_surface_event(SearchUiEvent::SelectHit(second)));
+    rt.frame(0.0);
+    let rows: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("search-result-"))
+        })
+        .collect();
+    assert_eq!(
+        rows.iter().filter(|row| cyan(row.fill)).count(),
+        1,
+        "selection moved to one row"
+    );
+    assert_ne!(rows[0].fill, rows[1].fill, "the new second row is cyan");
+
+    // The action pane stays reachable inside the same Haze card.
+    let mut action_ui = ui;
+    action_ui.pane = SearchPane::Actions;
+    let actions = HyperSearchSurface::fixture(
+        HyperSearchState::open_fixture(action_ui, SearchPane::Actions),
+        Theme::Haze,
+        tokens::HAZE_ACCENT,
+    );
+    let actions = runtime(actions);
+    assert!(actions.find("hypersearch-card").is_some());
+    assert!(actions.find("search-actions-pane").is_some());
+    assert!(actions.find("search-footer-hints").is_some());
+
+    // The unfocused hint keeps the PixelPerch pill shape.
+    let unfocused = HyperSearchSurface::fixture(
+        HyperSearchState::opening_fixture(
+            HyperSearchFocus::Unfocused,
+            HyperSearchOrigin::Hotkey,
+            global_fixture(""),
+        ),
+        Theme::Haze,
+        tokens::HAZE_ACCENT,
+    );
+    let unfocused = runtime(unfocused);
+    assert!(unfocused.find("hypersearch-unfocused-hint").is_some());
+    assert!(unfocused.find("hypersearch-input").is_none());
+    assert_eq!(
+        unfocused
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("hypersearch-field"))
+            .expect("unfocused pill")
+            .radius,
+        18.0
+    );
+}

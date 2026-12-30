@@ -20,13 +20,11 @@ use crate::notch::{CollapsedStyle, DisplayChoice, Shape};
 
 use super::controls::{PillTone, pill_button, segmented, settings_row, switch, value_pill};
 pub(super) use super::controls::{card, label_gap, section, section_label};
+use super::glyphs;
 use super::state::parse_hex_color;
 use super::{RESERVE_POLL_MS, ResetState, SettingsWindowState};
 
-/// The version text in the rail's version pill.
-const VERSION_LABEL: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-
-/// The rail header: accent brand mark, wordmark and version pill.
+/// The rail header: the brand mark and the Openotch wordmark.
 pub(super) fn header() -> El {
     row()
         .key("settings-header")
@@ -35,34 +33,13 @@ pub(super) fn header() -> El {
         .px(st::RAIL_PADDING_X)
         .gap(st::RAIL_BRAND_GAP)
         .items_center()
-        .child(
-            el().key("settings-brand-mark")
-                .size(st::RAIL_BRAND_MARK_SIZE, st::RAIL_BRAND_MARK_SIZE)
-                .radius(st::RAIL_BRAND_MARK_RADIUS)
-                .fill(st::NAV_ACCENT)
-                .center()
-                .child(icon(&icons::WORDMARK, st::RAIL_BRAND_GLYPH).color(tokens::PILL_INK)),
-        )
+        .child(glyphs::brand_mark(st::RAIL_BRAND_MARK_SIZE))
         .child(
             text("Openotch")
                 .font(st::RAIL_BRAND_TEXT)
                 .color(tokens::TEXT_PRIMARY)
                 .role("heading")
                 .label_static("Openotch Settings"),
-        )
-        .child(
-            el().key("settings-version-pill")
-                .h(st::VERSION_PILL_HEIGHT)
-                .px(st::VERSION_PILL_PADDING_X)
-                .radius(st::VERSION_PILL_RADIUS)
-                .fill(st::VERSION_PILL_FILL)
-                .border(st::CARD_BORDER_WIDTH, st::CARD_BORDER)
-                .center()
-                .child(
-                    text(VERSION_LABEL)
-                        .font(st::VERSION_TEXT)
-                        .color(tokens::TEXT_SECONDARY),
-                ),
         )
 }
 
@@ -1537,6 +1514,22 @@ fn extras_toggle_row(
     )
 }
 
+/// One Extras row whose feature is not built yet: an honest disabled switch
+/// that always reads off, never takes a press and says "coming soon".
+fn extras_coming_soon_row(
+    key: &'static str,
+    row_key: &'static str,
+    title: &'static str,
+    description: &'static str,
+) -> El {
+    let description = format!("{description} \u{2014} coming soon");
+    let control = switch(key, title, false, |_s: &mut SettingsWindowState, _tx| {})
+        .disabled(true)
+        .focusable(false)
+        .opacity(st::DISABLED_OPACITY);
+    row_with_key(row_key, title, &description, control)
+}
+
 /// Extras: Memory panel gate.
 pub(super) fn memory_panel_row(state: &SettingsWindowState) -> El {
     extras_toggle_row(
@@ -1625,31 +1618,23 @@ pub(super) fn clipboard_categories_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: clipboard manager shortcut gate.
-pub(super) fn clipboard_manager_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: clipboard manager shortcut gate (coming soon).
+pub(super) fn clipboard_manager_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-clipboard-manager",
         "clipboard-manager",
         "Clipboard manager shortcut",
         "Open clipboard history from a global shortcut",
-        state.extras.clipboard_manager,
-        |s| {
-            s.update_extras(|extras| extras.clipboard_manager = !extras.clipboard_manager);
-        },
     )
 }
 
-/// Extras: Quick Look previews gate.
-pub(super) fn quick_look_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: Quick Look previews gate (coming soon).
+pub(super) fn quick_look_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-quick-look",
         "quick-look",
         "Quick Look previews",
         "Preview files with Space without opening them",
-        state.extras.quick_look,
-        |s| {
-            s.update_extras(|extras| extras.quick_look = !extras.quick_look);
-        },
     )
 }
 
@@ -1667,17 +1652,13 @@ pub(super) fn wallpaper_picker_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: live video wallpaper gate.
-pub(super) fn live_wallpaper_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: live video wallpaper gate (coming soon).
+pub(super) fn live_wallpaper_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-live-wallpaper",
         "live-wallpaper",
         "Live video wallpaper",
         "Play a video behind the desktop (paused when covered)",
-        state.extras.live_wallpaper,
-        |s| {
-            s.update_extras(|extras| extras.live_wallpaper = !extras.live_wallpaper);
-        },
     )
 }
 
@@ -1695,31 +1676,23 @@ pub(super) fn quick_commands_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: system widgets gate.
-pub(super) fn system_widgets_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: system widgets gate (coming soon).
+pub(super) fn system_widgets_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-system-widgets",
         "system-widgets",
         "System widgets",
         "CPU, memory, disk and network widgets",
-        state.extras.system_widgets,
-        |s| {
-            s.update_extras(|extras| extras.system_widgets = !extras.system_widgets);
-        },
     )
 }
 
-/// Extras: weather widget gate.
-pub(super) fn weather_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: weather widget gate (coming soon).
+pub(super) fn weather_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-weather",
         "weather",
         "Weather",
         "Show the weather widget in the notch",
-        state.extras.weather,
-        |s| {
-            s.update_extras(|extras| extras.weather = !extras.weather);
-        },
     )
 }
 
@@ -1757,17 +1730,13 @@ pub(super) fn weather_city_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: GitHub contributions gate.
-pub(super) fn github_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: GitHub contributions gate (coming soon).
+pub(super) fn github_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-github",
         "github",
         "GitHub contributions",
         "Show your GitHub contribution graph",
-        state.extras.github,
-        |s| {
-            s.update_extras(|extras| extras.github = !extras.github);
-        },
     )
 }
 
@@ -1805,45 +1774,33 @@ pub(super) fn github_user_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: AI usage monitor gate.
-pub(super) fn ai_usage_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: AI usage monitor gate (coming soon).
+pub(super) fn ai_usage_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-ai-usage",
         "ai-usage",
         "AI usage monitor",
         "Show local AI token usage in the notch",
-        state.extras.ai_usage,
-        |s| {
-            s.update_extras(|extras| extras.ai_usage = !extras.ai_usage);
-        },
     )
 }
 
-/// Extras: media lyrics gate.
-pub(super) fn media_lyrics_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: media lyrics gate (coming soon).
+pub(super) fn media_lyrics_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-media-lyrics",
         "media-lyrics",
         "Media lyrics",
         "Fetch synced lyrics for the playing track",
-        state.extras.media_lyrics,
-        |s| {
-            s.update_extras(|extras| extras.media_lyrics = !extras.media_lyrics);
-        },
     )
 }
 
-/// Extras: to-do and reminders gate.
-pub(super) fn todo_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: to-do and reminders gate (coming soon).
+pub(super) fn todo_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-todo",
         "todo",
         "To-do & reminders",
         "Keep a local to-do list and reminders",
-        state.extras.todo,
-        |s| {
-            s.update_extras(|extras| extras.todo = !extras.todo);
-        },
     )
 }
 
@@ -1861,17 +1818,13 @@ pub(super) fn capture_tools_row(state: &SettingsWindowState) -> El {
     )
 }
 
-/// Extras: dock extras gate.
-pub(super) fn dock_extras_row(state: &SettingsWindowState) -> El {
-    extras_toggle_row(
+/// Extras: dock extras gate (coming soon).
+pub(super) fn dock_extras_row(_state: &SettingsWindowState) -> El {
+    extras_coming_soon_row(
         "settings-extras-dock-extras",
         "dock-extras",
         "Dock extras",
         "Add dock magnification, Recycle Bin and window hotkeys",
-        state.extras.dock_extras,
-        |s| {
-            s.update_extras(|extras| extras.dock_extras = !extras.dock_extras);
-        },
     )
 }
 

@@ -49,26 +49,60 @@ pub const RAIL_WIDTH: f32 = 220.0;
 pub const RAIL_PADDING_X: f32 = 12.0;
 /// Height of the brand row at the top of the rail.
 pub const RAIL_HEADER_HEIGHT: f32 = 56.0;
-/// Side of the accent brand mark.
-pub const RAIL_BRAND_MARK_SIZE: f32 = 26.0;
-/// Corner radius of the brand mark tile.
-pub const RAIL_BRAND_MARK_RADIUS: f32 = 8.0;
-/// Box of the wordmark glyph in the brand mark.
-pub const RAIL_BRAND_GLYPH: f32 = 18.0;
-/// Gap between the brand mark, wordmark and version pill.
+/// Side of the brand mark drawn in the rail header.
+pub const RAIL_BRAND_MARK_SIZE: f32 = 30.0;
+/// Gap between the brand mark and the wordmark.
 pub const RAIL_BRAND_GAP: f32 = 8.0;
 /// Type of the Openotch wordmark in the rail header.
 pub const RAIL_BRAND_TEXT: TextStyle = TextStyle::new(14.0, 600.0);
-/// Height of the version pill beside the wordmark.
-pub const VERSION_PILL_HEIGHT: f32 = 18.0;
-/// Horizontal padding inside the version pill.
-pub const VERSION_PILL_PADDING_X: f32 = 6.0;
-/// Corner radius of the version pill.
-pub const VERSION_PILL_RADIUS: f32 = 9.0;
-/// Fill of the version pill.
-pub const VERSION_PILL_FILL: Color = text_wash(0.10);
-/// Type of the version pill.
-pub const VERSION_TEXT: TextStyle = TextStyle::new(10.0, 600.0).mono();
+/// Flat black of the brand mark tile and camera dot.
+pub const BRAND_BLACK: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0,
+};
+/// Flat white of the brand mark rim, notch, ring and bar.
+pub const BRAND_WHITE: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 1.0,
+};
+/// Brand mark tile corner radius as a fraction of its side (216/1024).
+pub const BRAND_MARK_RADIUS_RATIO: f32 = 216.0 / 1024.0;
+/// White rim thickness around the black tile (16/1024 of the side).
+pub const BRAND_RIM_RATIO: f32 = 16.0 / 1024.0;
+/// Hanging notch left offset (306/1024 of the side).
+pub const BRAND_NOTCH_LEFT_RATIO: f32 = 306.0 / 1024.0;
+/// Hanging notch width (412/1024 of the side).
+pub const BRAND_NOTCH_WIDTH_RATIO: f32 = 412.0 / 1024.0;
+/// Hanging notch height from the tile top (172/1024 of the side).
+pub const BRAND_NOTCH_HEIGHT_RATIO: f32 = 172.0 / 1024.0;
+/// Hanging notch bottom corner radius (86/1024 of the side).
+pub const BRAND_NOTCH_RADIUS_RATIO: f32 = 86.0 / 1024.0;
+/// Black camera dot diameter inside the notch (54/1024 of the side).
+pub const BRAND_CAMERA_DIAMETER_RATIO: f32 = 54.0 / 1024.0;
+/// O ring left offset (302/1024 of the side).
+pub const BRAND_RING_LEFT_RATIO: f32 = 302.0 / 1024.0;
+/// O ring top offset (336/1024 of the side).
+pub const BRAND_RING_TOP_RATIO: f32 = 336.0 / 1024.0;
+/// O ring outer side (420/1024 of the side).
+pub const BRAND_RING_SIZE_RATIO: f32 = 420.0 / 1024.0;
+/// O ring outer corner radius (98/1024 of the side).
+pub const BRAND_RING_RADIUS_RATIO: f32 = 98.0 / 1024.0;
+/// O ring stroke width (86/1024 of the side).
+pub const BRAND_RING_STROKE_RATIO: f32 = 86.0 / 1024.0;
+/// Bar left offset under the O ring (394/1024 of the side).
+pub const BRAND_BAR_LEFT_RATIO: f32 = 394.0 / 1024.0;
+/// Bar top offset under the O ring (801/1024 of the side).
+pub const BRAND_BAR_TOP_RATIO: f32 = 801.0 / 1024.0;
+/// Bar width under the O ring (236/1024 of the side).
+pub const BRAND_BAR_WIDTH_RATIO: f32 = 236.0 / 1024.0;
+/// Bar height under the O ring (60/1024 of the side).
+pub const BRAND_BAR_HEIGHT_RATIO: f32 = 60.0 / 1024.0;
+/// Bar corner radius under the O ring (30/1024 of the side).
+pub const BRAND_BAR_RADIUS_RATIO: f32 = 30.0 / 1024.0;
 
 /// Width of the pill search field inside the rail.
 pub const SEARCH_FIELD_WIDTH: f32 = RAIL_WIDTH - 2.0 * RAIL_PADDING_X;
@@ -342,6 +376,25 @@ mod tests {
         assert_eq!(CARD_RADIUS, 16.0);
         assert_eq!(RAIL_PADDING_X, 12.0);
         assert_eq!(SEARCH_FIELD_WIDTH, 196.0);
+    }
+
+    #[test]
+    fn brand_mark_tokens_match_the_cutout() {
+        assert!((28.0..=32.0).contains(&RAIL_BRAND_MARK_SIZE));
+        assert_eq!(
+            (BRAND_BLACK.r, BRAND_BLACK.g, BRAND_BLACK.b, BRAND_BLACK.a),
+            (0.0, 0.0, 0.0, 1.0)
+        );
+        assert_eq!(
+            (BRAND_WHITE.r, BRAND_WHITE.g, BRAND_WHITE.b, BRAND_WHITE.a),
+            (1.0, 1.0, 1.0, 1.0)
+        );
+        let notch = BRAND_NOTCH_LEFT_RATIO + BRAND_NOTCH_WIDTH_RATIO / 2.0;
+        assert!((notch - 0.5).abs() < 1e-6, "the notch is centred");
+        let ring = BRAND_RING_LEFT_RATIO + BRAND_RING_SIZE_RATIO / 2.0;
+        assert!((ring - 0.5).abs() < 1e-6, "the O ring is centred");
+        let bar = BRAND_BAR_LEFT_RATIO + BRAND_BAR_WIDTH_RATIO / 2.0;
+        assert!((bar - 0.5).abs() < 1e-6, "the bar is centred");
     }
 
     #[test]

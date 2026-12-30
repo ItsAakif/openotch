@@ -218,6 +218,8 @@ fn content(state: &NotchState) -> El {
         PanelTab::Links | PanelTab::Notifications | PanelTab::Shelf | PanelTab::Calls => {
             haze_extra::content(state, state.panel)
         }
+        // The gated Capture tab keeps the shared Capture body on every skin.
+        PanelTab::Capture => super::capture::panel(state),
     }
 }
 

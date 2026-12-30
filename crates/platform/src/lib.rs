@@ -43,6 +43,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
 pub mod calendar;
+pub mod capture;
 pub mod clipboard;
 pub mod clock;
 /// OLE file-drop bridge for the live Rune overlay window; see [`drop_bridge`].
