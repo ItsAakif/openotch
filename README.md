@@ -1,6 +1,27 @@
 # Openotch
 
+<img src="assets/brand/openotch-logo-256.png" alt="Openotch logo" width="128" height="128" align="right">
+
 A notch overlay for Windows 10 and 11, written in Rust.
+
+## Install
+
+Run `dist/Openotch-Setup-0.1.0.exe` for a per-user install (no administrator
+rights required) into `%LOCALAPPDATA%\Programs\Openotch`. It adds a Start
+Menu shortcut and an optional desktop shortcut. Uninstalling runs
+`Openotch.exe --restore-taskbar` first, so the Windows taskbar is restored
+before the binary is removed; upgrading an existing install also restores the
+taskbar before replacing the executable.
+
+The release executable uses the static MSVC C runtime (see
+`.cargo/config.toml`), so the installer ships a single `Openotch.exe` with no
+Visual C++ runtime DLL to install. `dist/Openotch.exe` still works as a
+portable build without installing.
+
+To rebuild the installer: build the release app, copy `openotch.exe` to
+`dist/Openotch.exe`, then run `powershell -File installer/build-installer.ps1`
+(requires Inno Setup 6). The brand mark in `assets/brand/` can be regenerated
+with `assets/brand/render-logo.ps1`.
 
 ## Screenshots
 

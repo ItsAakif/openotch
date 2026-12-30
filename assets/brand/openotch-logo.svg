@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Openotch">
+  <title>Openotch</title>
+  <defs>
+    <linearGradient id="tile-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#141A24"/>
+      <stop offset="1" stop-color="#0A0C11"/>
+    </linearGradient>
+    <linearGradient id="tile-glow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.22"/>
+      <stop offset="0.42" stop-color="#2DD4E8" stop-opacity="0"/>
+      <stop offset="0.58" stop-color="#8B5CF6" stop-opacity="0"/>
+      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="tile-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="notch-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#F5F7FA"/>
+      <stop offset="1" stop-color="#E7EDF5"/>
+    </linearGradient>
+    <radialGradient id="dot-halo-grad" gradientUnits="userSpaceOnUse" cx="512" cy="196" r="104">
+      <stop offset="0" stop-color="#2DD4E8" stop-opacity="0.50"/>
+      <stop offset="0.45" stop-color="#2DD4E8" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#2DD4E8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dot-fill-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4E8"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <clipPath id="tile-clip">
+      <path d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Squircle tile: deep charcoal/navy glass gradient -->
+  <path id="tile" d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="url(#tile-fill)"/>
+
+  <!-- Inner teal to violet glow and inset rim -->
+  <g clip-path="url(#tile-clip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#tile-glow)"/>
+    <path d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="none" stroke="url(#tile-rim)" stroke-width="24"/>
+  </g>
+
+  <!-- Hanging notch capsule attached to the tile's top edge -->
+  <path id="notch" d="M 288 64 H 736 V 182 C 736 252.8 665.2 300 618 300 H 406 C 335.2 300 288 252.8 288 182 Z" fill="url(#notch-fill)"/>
+
+  <!-- Glowing teal status dot -->
+  <circle id="dot-halo" cx="512" cy="196" r="104" fill="url(#dot-halo-grad)"/>
+  <circle id="dot" cx="512" cy="196" r="50" fill="url(#dot-fill-grad)"/>
+</svg>
