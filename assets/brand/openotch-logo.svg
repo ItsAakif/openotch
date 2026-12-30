@@ -8,15 +8,15 @@
   <!-- Flat black squircle tile inset 16 px behind the rim: bounds 80..944, radius 200 -->
   <path id="tile" d="M 280 80 H 744 C 864 80 944 160 944 280 V 744 C 944 864 864 944 744 944 H 280 C 200 944 80 864 80 744 V 280 C 80 160 160 80 280 80 Z" fill="#000000"/>
 
-  <!-- Flat white hanging notch capsule attached to the tile's top edge, merging with the rim -->
-  <path id="notch" d="M 288 64 H 736 V 182 C 736 252.8 688.8 300 618 300 H 406 C 335.2 300 288 252.8 288 182 Z" fill="#FFFFFF"/>
+  <!-- Flat white slimmer hanging notch attached to the tile's top edge, merging with the rim: x306..718, y64..236, radius 86 -->
+  <path id="notch" d="M 306 64 H 718 V 150 C 718 201.6 683.6 236 632 236 H 392 C 340.4 236 306 201.6 306 150 Z" fill="#FFFFFF"/>
 
-  <!-- Flat black camera punch-hole dot centered in the white notch capsule -->
-  <circle id="camera-dot" cx="512" cy="182" r="34" fill="#000000"/>
+  <!-- Flat black camera punch-hole dot centered in the white notch (x512, y150, radius 27) -->
+  <circle id="camera-dot" cx="512" cy="150" r="27" fill="#000000"/>
 
-  <!-- OpenCode-style O: thick rounded-square ring (outer 376, stroke 82, radius 88) -->
-  <path id="o-ring" fill="#FFFFFF" fill-rule="evenodd" d="M 412 384 H 612 C 664.8 384 700 419.2 700 472 V 672 C 700 724.8 664.8 760 612 760 H 412 C 359.2 760 324 724.8 324 672 V 472 C 324 419.2 359.2 384 412 384 Z M 412 466 H 612 C 615.6 466 618 468.4 618 472 V 672 C 618 675.6 615.6 678 612 678 H 412 C 408.4 678 406 675.6 406 672 V 472 C 406 468.4 408.4 466 412 466 Z"/>
+  <!-- OpenCode-style O: thick rounded-square ring (outer 420, stroke 86, radius 98, hole radius 12) -->
+  <path id="o-ring" fill="#FFFFFF" fill-rule="evenodd" d="M 400 336 H 624 C 682.8 336 722 375.2 722 434 V 658 C 722 716.8 682.8 756 624 756 H 400 C 341.2 756 302 716.8 302 658 V 434 C 302 375.2 341.2 336 400 336 Z M 400 422 H 624 C 631.2 422 636 426.8 636 434 V 658 C 636 665.2 631.2 670 624 670 H 400 C 392.8 670 388 665.2 388 658 V 434 C 388 426.8 392.8 422 400 422 Z"/>
 
-  <!-- Short white pill bar beneath the O (220 x 60, radius 30) -->
-  <path id="o-bar" fill="#FFFFFF" d="M 432 816 H 592 C 610 816 622 828 622 846 C 622 864 610 876 592 876 H 432 C 414 876 402 864 402 846 C 402 828 414 816 432 816 Z"/>
+  <!-- Short white pill bar beneath the O (236 x 60, radius 30), y801..861 -->
+  <path id="o-bar" fill="#FFFFFF" d="M 424 801 H 600 C 618 801 630 813 630 831 C 630 849 618 861 600 861 H 424 C 406 861 394 849 394 831 C 394 813 406 801 424 801 Z"/>
 </svg>

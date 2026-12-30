@@ -150,21 +150,22 @@ function Draw-Mark {
     # Tile: flat black squircle inset 16 px, bounds 80..944, radius 200.
     $tile = New-SquirclePath 80 80 864 200 0.60
 
-    # Notch: flat white hanging capsule attached to the tile's top edge.
-    $notch = New-NotchPath 288 736 64 300 118 0.60
+    # Notch: flat white slimmer hanging capsule attached to the tile's top edge.
+    # Bounds x306..718, y64..236 (172 tall), bottom radius 86.
+    $notch = New-NotchPath 306 718 64 236 86 0.60
 
-    # O mark: outer 376, stroke 82, corner radius 88; centered horizontally,
-    # y 384..760. Ring and pill bar are both flat white.
-    $ring = New-RingPath 324 384 376 88 82 0.60
+    # O mark: outer 420, stroke 86, corner radius 98; centered horizontally,
+    # y 336..756. Ring and pill bar are both flat white.
+    $ring = New-RingPath 302 336 420 98 86 0.60
 
-    # Pill bar under the O: 220 x 60, radius 30, y 816..876.
-    $bar = New-RoundedRectPath 402 816 220 60 30 0.60
+    # Pill bar under the O: 236 x 60, radius 30, y 801..861.
+    $bar = New-RoundedRectPath 394 801 236 60 30 0.60
 
     $Graphics.FillPath($whiteBrush, $rim)
     $Graphics.FillPath($blackBrush, $tile)
     $Graphics.FillPath($whiteBrush, $notch)
-    # Camera dot: flat black circle centered in the notch, center (512, 182), radius 34.
-    $Graphics.FillEllipse($blackBrush, [single]478, [single]148, [single]68, [single]68)
+    # Camera dot: flat black circle centered in the notch, center (512, 150), radius 27.
+    $Graphics.FillEllipse($blackBrush, [single]485, [single]123, [single]54, [single]54)
     $Graphics.FillPath($whiteBrush, $ring)
     $Graphics.FillPath($whiteBrush, $bar)
 
