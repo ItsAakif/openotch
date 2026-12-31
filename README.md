@@ -7,7 +7,6 @@
   <img alt="Rust 1.99.1" src="https://img.shields.io/badge/rust-1.99.1-orange?style=flat-square">
   <img alt="Platform: Windows 10 / 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square">
   <img alt="UI: Rune" src="https://img.shields.io/badge/UI-Rune-8b5cf6?style=flat-square">
-  <img alt="Tests: 1912 passing" src="https://img.shields.io/badge/tests-1,910%20passing-2ea44f?style=flat-square">
 </p>
 
 **Openotch** is an open-source (MIT) notch overlay and Windows taskbar replacement, written in native Rust. It builds a physical-feeling notch at the top of your screen that opens into a full control surface with a spring, and it can replace the Windows taskbar with one of four hand-built themes: **iOS**, **Material 3 Expressive**, **Haze** and **Nothing**. Everything runs locally: no account, no telemetry, no cloud dependency, no .NET or Electron runtime.
@@ -31,6 +30,7 @@
 - [Build from source](#build-from-source)
 - [Architecture](#architecture)
 - [Privacy, performance and accessibility](#privacy-performance-and-accessibility)
+- [Memory footprint](#memory-footprint)
 - [Testing and quality gates](#testing-and-quality-gates)
 - [Known limits](#known-limits)
 - [Credits and licence](#credits-and-licence)
@@ -290,6 +290,23 @@ Workspace layout:
 
 ---
 
+## Memory footprint
+
+A single-machine sample of the release build (`Openotch.exe`, static CRT) compared with Windows' own shell process. `explorer.exe` is the native **Windows File Explorer** and shell (desktop, taskbar, Start and File Explorer windows all run inside it).
+
+Measured on Windows 11, 1920 x 1080 display, Intel UHD integrated graphics, 15.6 GB RAM; Openotch launched with its data folder redirected and sampled 10-12 seconds after launch; `explorer.exe` is the long-running shell process started at login.
+
+| Process | Working set | Private bytes | Threads |
+|---|---|---|---|
+| Openotch - notch overlay only | 181.8 MB | 142.7 MB | 69 |
+| Openotch - notch + taskbar replacement | 158.2 MB + 12.9 MB helper | 123.3 MB + 2.1 MB | 90 + 4 |
+| Windows `explorer.exe` (shell + File Explorer) | 81.2 MB | 168.9 MB | 63 |
+
+Reading the numbers honestly:
+
+- **Private memory** (memory that cannot be shared or paged out to another process) is lower for Openotch (about 123-143 MB) than for `explorer.exe` (about 169 MB), even with the full taskbar replacement running.
+- **Working set** (physical RAM currently attributed to the process, including shared GPU-backed mappings) is higher for Openotch (about 160-180 MB) than for `explorer.exe` (about 81 MB). Openotch's working set is dominated by its Rune GPU surfaces (the full-display notch overlay and the per-display bar surfaces); GPU dedicated memory is not included in these process figures.
+- `explorer.exe` working set grows with open File Explorer windows and shell uptime; the sample above is one machine, one moment, not a benchmark. Openotch keeps some idle periods at zero frames presented, and its memory panel, storage sampling and search indexing only run while their feature is enabled and visible.
 ## Testing and quality gates
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` are required on every change (CI runs the same on Windows).
