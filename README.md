@@ -60,7 +60,7 @@ Openotch replaces the Windows taskbar with three floating islands (start/search,
 
 | Theme | Dock | Start | Quick settings |
 |---|---|---|---|
-| **iOS** - glass floor split into three floating islands | [![iOS dock](shots/taskbar-islands.png)](shots/taskbar-islands.png) | [![iOS Start](shots/taskbar-islands-start.png)](shots/taskbar-islands-start.png) | [![iOS quick settings](shots/notch-controls-bright.png)](shots/notch-controls-bright.png) |
+| **iOS** - glass floor split into three floating islands | [![iOS dock](shots/taskbar-islands.png)](shots/taskbar-islands.png) | [![iOS Start](shots/taskbar-islands-start.png)](shots/taskbar-islands-start.png) | [![iOS quick settings](shots/taskbar-islands-control.png)](shots/taskbar-islands-control.png) |
 | **Material 3 Expressive** - neutral glass plates, tonal active states | [![Material dock](shots/taskbar-material-islands.png)](shots/taskbar-material-islands.png) | [![Material Start](shots/taskbar-material-islands-start.png)](shots/taskbar-material-islands-start.png) | [![Material quick settings](shots/taskbar-material-islands-control.png)](shots/taskbar-material-islands-control.png) |
 | **Haze** - PixelPerch-inspired frosted glass sheets | [![Haze dock](shots/taskbar-haze-islands.png)](shots/taskbar-haze-islands.png) | [![Haze Start](shots/taskbar-haze-islands-start.png)](shots/taskbar-haze-islands-start.png) | [![Haze quick settings](shots/taskbar-haze-islands-control.png)](shots/taskbar-haze-islands-control.png) |
 | **Nothing** - monochrome capsule, dot-matrix display, red only for state | [![Nothing dock](shots/taskbar-nothing.png)](shots/taskbar-nothing.png) | [![Nothing Start](shots/taskbar-nothing-start.png)](shots/taskbar-nothing-start.png) | [![Nothing quick settings](shots/taskbar-nothing-control.png)](shots/taskbar-nothing-control.png) |
@@ -70,7 +70,7 @@ Openotch replaces the Windows taskbar with three floating islands (start/search,
 | | | |
 |---|---|---|
 | [![Collapsed notch](shots/notch-collapsed.png)](shots/notch-collapsed.png) **Collapsed** | [![Open notch](shots/notch-open.png)](shots/notch-open.png) **Open notch** | [![Island](shots/island-open.png)](shots/island-open.png) **Floating island** |
-| [![Media playing](shots/notch-media-playing.png)](shots/notch-media-playing.png) **Now playing** | [![Controls](shots/notch-controls.png)](shots/notch-controls.png) **Controls** | [![System](shots/notch-system.png)](shots/notch-system.png) **System** |
+| [![Media playing](shots/notch-media-playing.png)](shots/notch-media-playing.png) **Now playing** | [![Controls](shots/notch-controls-bright.png)](shots/notch-controls-bright.png) **Controls** | [![System](shots/notch-system.png)](shots/notch-system.png) **System** |
 | [![Shelf files](shots/notch-shelf-files.png)](shots/notch-shelf-files.png) **File Shelf** | [![Shelf tiles](shots/notch-shelf-redesign.png)](shots/notch-shelf-redesign.png) **Shelf tiles** | [![Clipboard](shots/notch-clipboard-redesign.png)](shots/notch-clipboard-redesign.png) **Clipboard history** |
 | [![Notifications](shots/notch-notifications.png)](shots/notch-notifications.png) **Notifications** | [![Calculator](shots/notch-calc.png)](shots/notch-calc.png) **Calculator** | [![Capture](shots/notch-capture-panel.png)](shots/notch-capture-panel.png) **Capture (optional)** |
 
