@@ -869,15 +869,25 @@ fn unavailable_slider_tracks_take_no_drag_and_send_nothing() {
 }
 
 #[test]
-fn haze_control_frame_uses_glass_with_fixture_blur_and_native_material() {
+fn haze_control_frame_uses_one_flush_glass_sheet_with_fixture_blur_and_native_material() {
     let mut fixture = themed(Theme::Haze, tokens::HAZE_ACCENT);
     fixture.set_fixture_wallpaper(crate::glass::FIXTURE_GLASS_BLUR);
     let rt = open_control(fixture);
+    let panel = element(&rt, "island-panel-control");
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shared shell paints no second surface around the QS frame"
+    );
     let glass = element(&rt, "control-haze-glass");
     assert_eq!(
         glass.fill,
         openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
         "the fixture keeps the dense fallback tint"
+    );
+    assert_eq!(
+        glass.rect, panel.rect,
+        "the one QS glass sheet fills the panel silhouette flush"
     );
     assert!(
         (glass.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01,

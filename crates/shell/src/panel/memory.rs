@@ -839,8 +839,7 @@ pub(super) fn footer(state: &NotchState) -> El {
 
 /// The Haze shell around the Memory & storage body: content band and bottom rail.
 pub(super) fn haze_view(state: &NotchState) -> El {
-    col()
-        .key("haze-panel")
+    let body = col()
         .w_full()
         .h_full()
         .padding(tokens::HAZE_PANEL_PADDING)
@@ -854,7 +853,8 @@ pub(super) fn haze_view(state: &NotchState) -> El {
                 .min_h(0.0),
         )
         .child(footer(state))
-        .child(super::haze_rail(state))
+        .child(super::haze_rail(state));
+    super::haze::with_sheet(state, body)
 }
 
 /// The Nothing shell around the Memory & storage body: top rail and content.

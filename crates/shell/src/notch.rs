@@ -2006,6 +2006,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
     let material = state.theme == Theme::Material;
     let haze = state.theme == Theme::Haze;
     let haze_collapsed = haze && state.visibility == Visibility::Collapsed;
+    let haze_open = haze && state.visibility == Visibility::Open;
     // Material paints the Smooth glass recipe on the shell in both states;
     // Haze's open panel paints its glass sheet inside `panel::haze`, so the
     // collapsed Haze pill is the only Haze shell using the recipe here.
@@ -2040,7 +2041,7 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
             }
         });
     if !ios || glass.is_some() {
-        shape = shape.fill(if glass.is_some() {
+        shape = shape.fill(if glass.is_some() || haze_open {
             Color::TRANSPARENT
         } else {
             body_fill
@@ -2088,18 +2089,9 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
                 )
                 .radius(metrics.radius);
             }
-        } else {
+        } else if !haze_open {
             shape = shape.gradient(body_top, body_bottom);
         }
-    }
-    if haze && state.visibility == Visibility::Open {
-        shape = shape.border_gradient(
-            tokens::PANEL_EDGE_WIDTH,
-            tokens::PANEL_EDGE_TOP,
-            tokens::PANEL_EDGE_BOTTOM,
-        );
-        shape = shape.box_shadow(tokens::PANEL_DROP_SHADOW);
-        shape = shape.box_shadow(tokens::PANEL_CROWN_LIGHT);
     }
     if !reduce_motion {
         // Nothing is deliberately springless: the silhouette and its opacity
@@ -3910,9 +3902,31 @@ mod tests {
         let mut rt = Runtime::new(open, view, viewport, Env::new(true, 1.0));
         rt.frame(0.0);
         let notch = element(&rt, "notch").expect("open Haze shape lays out");
+        let sheet = element(&rt, "haze-glass").expect("open Haze sheet lays out");
+        assert_eq!(
+            notch.fill,
+            Color::TRANSPARENT,
+            "the open Haze shell paints no competing body fill"
+        );
+        assert_eq!(
+            notch.border_color, None,
+            "the open Haze shell paints no competing rim"
+        );
+        assert_eq!(
+            sheet.rect, notch.rect,
+            "the Haze sheet is flush with the notch silhouette, never inset"
+        );
+        assert_eq!(
+            sheet.radius, 0.0,
+            "the notch sheet squares its top corners (top-left radius 0)"
+        );
+        assert_eq!(
+            sheet.fill, haze.fallback,
+            "the one sheet paints the dense fallback in headless scenes"
+        );
         assert_eq!(
             notch.backdrop_blur, 0.0,
-            "the open Haze panel owns its inner glass sheet"
+            "the fixture blur belongs to the panel sheet"
         );
     }
 

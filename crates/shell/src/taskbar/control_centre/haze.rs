@@ -7,6 +7,7 @@
 use openotch_ui::glass::{glass_surface, haze, sheen};
 use openotch_ui::haze_tokens;
 use openotch_ui::theme::{PanelStyle, PanelTokens};
+use openotch_ui::tokens;
 
 /// Whether `panel` belongs to the Haze sheet family (neutral glass).
 pub(super) fn is_haze(panel: &PanelTokens) -> bool {
@@ -16,36 +17,47 @@ pub(super) fn is_haze(panel: &PanelTokens) -> bool {
 /// The Haze quick tile corner radius.
 pub(super) const TILE_RADIUS: f32 = haze_tokens::TILE_RADIUS;
 
-/// Wrap the Haze quick-settings body in the frosted-glass panel.
+/// Wrap the Haze quick-settings body in the one flush frosted-glass sheet.
 ///
-/// The shared shell paints the panel surface; this frame pins a rounded glass
-/// backdrop to the full panel and returns the scrolled body above it. Native
-/// host blur is requested when the window supports it and the headless fixture
-/// blur frosts the scene wallpaper, so the cards above sit on real glass.
+/// The shared shell leaves the surface to this frame so the panel silhouette
+/// is painted once: the glass backdrop pins to the full panel (the shell has
+/// no padding for Haze Quick Settings), and the scrolled body sits inside the
+/// panel padding above it. Native host blur is requested when the window
+/// supports it and the headless fixture blur frosts the scene wallpaper.
 pub(super) fn frame(
-    panel: &openotch_ui::theme::PanelTokens,
+    panel: &PanelTokens,
     body: openotch_ui::rune::El,
     native: bool,
     fixture_blur: f32,
 ) -> openotch_ui::rune::El {
     use openotch_ui::rune::col;
-    let inset = -panel.padding;
     let recipe = haze::glass();
-    let backdrop = glass_surface(
+    let mut backdrop = glass_surface(
         col()
             .key("control-haze-glass")
-            .pin(Some(inset), Some(inset), Some(inset), Some(inset)),
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
         &recipe,
         native,
         fixture_blur,
     )
-    .radius(panel.radius)
-    .child(sheen(panel.radius, recipe.sheen));
+    .radius(panel.radius);
+    if panel.crown {
+        backdrop = backdrop.box_shadow(tokens::PANEL_CROWN_LIGHT);
+    }
+    let backdrop = backdrop.child(sheen(panel.radius, recipe.sheen));
     col()
         .key("control-haze-frame")
         .w_full()
         .h_full()
         .min_h(0.0)
         .child(backdrop)
-        .child(body)
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .padding(panel.padding)
+                .gap(0.0)
+                .child(body),
+        )
 }

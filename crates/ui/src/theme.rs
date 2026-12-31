@@ -4316,12 +4316,30 @@ mod tests {
 
     #[test]
     fn ios_keeps_glass_and_the_ios_icon_set() {
+        use rune::Color;
         let tokens = ThemeTokens::for_theme(Theme::Ios);
         assert_eq!(tokens.icon_set, IconSet::Ios);
         assert_eq!(tokens.surface, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(tokens.raised, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(tokens.hover, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(tokens.tile_height, crate::tokens::IOS_TAB_BUTTON_HEIGHT);
+        // The iOS surface is the dense deep blue-black fallback: darker and
+        // denser than Haze's neutral #1C1C1E glass, so the two shells read apart
+        // even in the headless no-blur baselines.
+        let haze = crate::haze_tokens::HAZE_GLASS_FALLBACK;
+        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        assert!(
+            luma(tokens.surface) < luma(haze) && tokens.surface.a > haze.a,
+            "the iOS theme sheet stays darker and denser than Haze"
+        );
+        let ios_tint = crate::ios_tokens::IOS_GLASS_TINT;
+        let haze_tint = crate::haze_tokens::HAZE_GLASS_TINT;
+        assert!(
+            ios_tint.b > ios_tint.g
+                && ios_tint.g > ios_tint.r
+                && ios_tint.b / ios_tint.r > haze_tint.b / haze_tint.r,
+            "iOS carries a stronger cool blue-black cast than the neutral Haze tint"
+        );
     }
 
     #[test]

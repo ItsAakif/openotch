@@ -1080,12 +1080,13 @@ fn the_dock_separator_and_gaps_are_not_app_targets() {
 
 #[test]
 fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
-    // The dock recipe is dark translucent glass with a bright 55/22% rim, a
-    // 10% sheen and a denser fallback when the host cannot blur; the plate
-    // gradient is dark neutral glass, never a white tint.
+    // The dock recipe is clean deep blue-black glass: a #0C0F14 55% to
+    // #05070A 66% gradient, 75% dense fallback, a crisp 55/22% rim and an 8%
+    // sheen; the plate gradient is dark glass, never a white tint, and stays
+    // darker and denser than the Haze neutral body (#1C1C1E at 50/67%).
     const {
-        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.a < 0.5);
-        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a < 0.6);
+        assert!((ios_tokens::IOS_DOCK_GLASS_TOP.a - 0.55).abs() < 0.001);
+        assert!((ios_tokens::IOS_DOCK_GLASS_BOTTOM.a - 0.66).abs() < 0.001);
         assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.r < 0.05);
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.g < 0.05);
@@ -1096,7 +1097,21 @@ fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
         assert!(ios_tokens::IOS_DOCK_RIM_TOP.a > ios_tokens::IOS_DOCK_RIM_BOTTOM.a);
         assert!(ios_tokens::IOS_DOCK_RIM_BOTTOM.a > 0.2);
         assert!(ios_tokens::IOS_DOCK_GLASS_FALLBACK.a > ios_tokens::IOS_GLASS_TINT.a);
+        assert!((ios_tokens::IOS_DOCK_GLASS_FALLBACK.a - 0.75).abs() < 0.001);
+        assert!((ios_tokens::IOS_GLASS_SHEEN.a - 0.08).abs() < 0.001);
     }
+    let luma = |c: openotch_ui::rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let haze = openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK;
+    assert!(
+        luma(ios_tokens::IOS_DOCK_GLASS_FALLBACK) < luma(haze)
+            && ios_tokens::IOS_DOCK_GLASS_FALLBACK.a > haze.a,
+        "the iOS dock fallback is darker and denser than Haze"
+    );
+    assert!(
+        luma(ios_tokens::IOS_DOCK_GLASS_TOP) < luma(haze)
+            && luma(ios_tokens::IOS_DOCK_GLASS_BOTTOM) < luma(haze),
+        "both dock gradient stops are darker than the Haze body"
+    );
     assert_eq!(ios_tokens::IOS_DOCK_SATURATION, 1.6);
     assert_eq!(
         ios_tokens::IOS_DOCK_GLASS_TOP,

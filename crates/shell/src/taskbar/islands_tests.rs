@@ -1206,7 +1206,22 @@ fn ios_island_plates_use_liquid_glass_native_material_and_fixture_blur() {
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.r < 0.05);
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.g < 0.05);
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.b < 0.05);
+        assert!((ios_tokens::IOS_DOCK_GLASS_TOP.a - 0.55).abs() < 0.001);
+        assert!((ios_tokens::IOS_DOCK_GLASS_BOTTOM.a - 0.66).abs() < 0.001);
+        assert!((ios_tokens::IOS_DOCK_GLASS_FALLBACK.a - 0.75).abs() < 0.001);
     }
+    let luma = |c: openotch_ui::rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let haze = openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK;
+    assert!(
+        luma(ios_tokens::IOS_DOCK_GLASS_FALLBACK) < luma(haze)
+            && ios_tokens::IOS_DOCK_GLASS_FALLBACK.a > haze.a,
+        "the island fallback is darker and denser than the Haze body"
+    );
+    assert!(
+        luma(ios_tokens::IOS_DOCK_GLASS_TOP) < luma(haze)
+            && luma(ios_tokens::IOS_DOCK_GLASS_BOTTOM) < luma(haze),
+        "the island plate gradient is deep dark glass, darker than Haze"
+    );
 }
 
 fn island_leave_delay_ms(theme: Theme) -> u64 {

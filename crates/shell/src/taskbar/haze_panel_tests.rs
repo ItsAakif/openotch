@@ -137,11 +137,19 @@ fn haze_shell_and_start_surfaces_use_glass_with_fixture_blur_and_native_material
     open_start(&mut state);
     let rt = runtime(state);
     let panel = element(&rt, "island-panel-start");
-    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
-    assert!((panel.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shared shell paints no second surface around the Start sheet"
+    );
     let body = element(&rt, "start-haze-body");
     assert_eq!(body.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert!((body.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
+    assert_eq!(
+        body.rect, panel.rect,
+        "the one Start glass sheet is flush with the panel silhouette"
+    );
+    assert_eq!(body.radius, tokens::HAZE_PANEL_RADIUS);
     let field = element(&rt, "start-search-row");
     assert_eq!(field.fill, haze_tokens::HAZE_GLASS_FALLBACK);
     assert!((field.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
@@ -155,7 +163,13 @@ fn haze_shell_and_start_surfaces_use_glass_with_fixture_blur_and_native_material
     rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
     rt.frame(2.0);
     let panel = element(&rt, "island-panel-start");
-    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_TINT);
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shell never adds a second native surface"
+    );
+    let body = element(&rt, "start-haze-body");
+    assert_eq!(body.fill, haze_tokens::HAZE_GLASS_TINT);
     assert!(!rt.system_materials().is_empty());
 }
 
@@ -238,13 +252,24 @@ fn haze_start_renders_the_pixelperch_cards_recent_and_footer() {
     let panel = element(&rt, "island-panel-start");
     assert_eq!(panel.rect[2], 560.0);
     assert!((panel.rect[3] - 460.0).abs() <= 0.6, "{:?}", panel.rect);
-    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shell paints no second surface around the Start sheet"
+    );
     assert_eq!(panel.radius, tokens::HAZE_PANEL_RADIUS);
+    assert_eq!(
+        element(&rt, "start-haze-body").fill,
+        haze_tokens::HAZE_GLASS_FALLBACK
+    );
     let frame = super::islands::frame(&rt.state);
     assert!((panel.rect[0] - frame.left.x).abs() <= 0.6);
     assert!((panel_bottom(panel.rect) - (frame.left.y - 8.0)).abs() <= 0.6);
     let body = element(&rt, "start-haze-body");
-    assert_eq!((body.rect[2], body.rect[3]), (528.0, 428.0));
+    assert_eq!(
+        body.rect, panel.rect,
+        "the Start glass sheet fills the panel silhouette flush"
+    );
 
     // Top row: hero clock and now-playing cards over the ridge landscape.
     let hero = element(&rt, "start-hero");
@@ -715,7 +740,17 @@ fn haze_control_clamps_to_476_with_parity_grid_step_sliders_and_status() {
     let accent = rt.state.tokens().bar().accent;
     let panel = element(&rt, "island-panel-control");
     assert_eq!((panel.rect[2], panel.rect[3]), (380.0, 476.0));
-    assert_eq!(panel.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shared shell paints no second surface around the QS sheet"
+    );
+    let glass = element(&rt, "control-haze-glass");
+    assert_eq!(glass.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(
+        glass.rect, panel.rect,
+        "the one QS glass sheet is flush with the panel silhouette"
+    );
     assert!((panel_bottom(panel.rect) - 476.0).abs() <= 0.6);
     assert!(element(&rt, "control-body").scroll_axes[1]);
     let wifi = element(&rt, "control-wifi");

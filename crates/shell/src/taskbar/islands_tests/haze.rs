@@ -213,7 +213,15 @@ fn haze_start_opens_the_sheet_panel_anchored_above_the_plate() {
     assert_eq!(panel.rect[2], tokens::HAZE_PANEL_START_WIDTH);
     assert!(panel.rect[3] <= tokens::HAZE_PANEL_ROOM);
     assert_eq!(panel.radius, 16.0);
-    assert_eq!(panel.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(
+        panel.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the shared shell paints no second surface around the Start sheet"
+    );
+    let sheet = element(&rt, "start-haze-body");
+    assert_eq!(sheet.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(sheet.rect, panel.rect);
+    assert_eq!(sheet.radius, 16.0);
     assert!(
         (panel.rect[1] + panel.rect[3] - (plate[1] - tokens::BAR_PANEL_ANCHOR_GAP)).abs() <= 0.5,
         "the sheet panel sits one 8 pt anchor gap above the left plate"

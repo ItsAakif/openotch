@@ -580,10 +580,10 @@ pub(super) fn tray_chevron_anchor(
     super::super::geometry::Rect::new(tray_x, tray_y, bar.tray_target, bar.tray_height)
 }
 
-/// The iOS Liquid Glass dock recipe: the tuned dark translucent glass
-/// gradient, 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with
-/// the tuned Rune Glass parameters (low luminosity, subtle tint, saturation
-/// 1.6) when the host can blur.
+/// The iOS dark glass dock recipe: the deep blue-black translucent glass
+/// gradient (#0C0F14 55% to #05070A 66%), 55/22% crisp white rim, 8% top sheen
+/// and the 0 10 28 34% shadow, with the tuned Rune Glass parameters (0.28
+/// luminosity, 0.08 tint opacity, saturation 1.6) when the host can blur.
 fn dock_glass_recipe() -> glass::GlassRecipe {
     let mut recipe = glass::ios::glass();
     recipe.gradient = Some((

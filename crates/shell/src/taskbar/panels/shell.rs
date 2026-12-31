@@ -167,6 +167,21 @@ pub(super) fn panel_shell(
                         shell = shell.box_shadow(tokens::PANEL_CROWN_LIGHT);
                     }
                     shell.child(body)
+                } else if matches!(kind, FlyoutKind::Start | FlyoutKind::QuickSettings) {
+                    // Haze Start and Quick Settings paint their own single
+                    // flush glass sheet at the panel silhouette, so the shared
+                    // shell contributes only placement, hit, role and motion -
+                    // never padding or a second rim around the body's sheet.
+                    col()
+                        .absolute(rect.x, rect.y)
+                        .w(rect.width)
+                        .h(rect.height)
+                        .radius(panel.radius)
+                        .key(key)
+                        .hit()
+                        .role("dialog")
+                        .gap(0.0)
+                        .child(body)
                 } else {
                     // Haze frosted glass: translucent host glass or the dense
                     // fallback, rim and sheen. The outer element paints the rim and

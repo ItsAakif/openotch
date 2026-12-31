@@ -22,8 +22,6 @@ pub(super) const RECENT_W: f32 = 180.0;
 pub(super) const GAP: f32 = 8.0;
 /// Card corner radius (PixelPerch `CARD_RADIUS`).
 pub(super) const CARD_RADIUS: f32 = 18.0;
-/// Inner glass corner radius inside the Haze sheet padding.
-pub(super) const GLASS_RADIUS: f32 = 12.0;
 /// Card inner padding (PixelPerch `PAD`).
 pub(super) const CARD_PAD: f32 = 10.0;
 /// All apps heading row height.

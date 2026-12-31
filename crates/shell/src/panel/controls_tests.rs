@@ -351,6 +351,20 @@ fn ios_slab_is_translucent_glass_at_full_fill() {
         balanced.fill.a < 1.0,
         "the selected power segment is translucent, not solid bone"
     );
+    const {
+        assert!(
+            ios_tokens::IOS_SLAB_FILL_ALPHA - ios_tokens::IOS_SLAB_TRACK_ALPHA >= 0.50,
+            "the slab fill stays clearly brighter than the dark glass track"
+        );
+        assert!(
+            ios_tokens::IOS_SLAB_FILL_ALPHA - ios_tokens::IOS_CARD_ALPHA >= 0.50,
+            "a filled slab out-reads the white card washes on the darker glass"
+        );
+        assert!(
+            ios_tokens::IOS_GLASS_FALLBACK.a > 0.70,
+            "the iOS sheet behind the slabs is dense dark glass"
+        );
+    }
 }
 
 #[test]

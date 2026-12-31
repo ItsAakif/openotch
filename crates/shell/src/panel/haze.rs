@@ -130,14 +130,18 @@ pub(super) fn empty(
     )
 }
 
-/// The frosted glass sheet behind every Haze tab: translucent host glass with
-/// its rim and sheen, clipped to the panel silhouette so no corner leaks.
+/// Corner radii of the Haze panel sheet: square top on the flush Notch,
+/// all-round on the floating Island.
+pub(super) fn sheet_corners(shape: Shape) -> [f32; 4] {
+    clip_radii(shape, tokens::PANEL_RADIUS)
+}
+
+/// The one frosted glass sheet behind every Haze tab: translucent host glass
+/// with its rim, crown and sheen, flush with the panel silhouette so the sheet
+/// owns the whole surface and never appears inset inside an outer frame.
 fn glass_backdrop(state: &NotchState) -> El {
     let radius = tokens::PANEL_RADIUS;
-    let corners = match state.shape {
-        Shape::Notch => [0.0, 0.0, radius, radius],
-        Shape::Island => [radius; 4],
-    };
+    let corners = sheet_corners(state.shape);
     let recipe = openotch_ui::glass::haze::glass();
     let native = state.native_glass_available();
     let base = el()
@@ -147,16 +151,14 @@ fn glass_backdrop(state: &NotchState) -> El {
         // The island is all-round, so one uniform material radius is exact.
         openotch_ui::glass::glass_surface(base, &recipe, native, state.fixture_glass())
             .radius(radius)
-            .clip_corners(corners)
     } else if state.shape == Shape::Notch && native && recipe.material.is_some() {
         // Rune blurs host Glass under one radius, which would round the square
         // top pair inside the notch silhouette. The outer sheet paints only the
-        // rim and shadows; the material sits on a child inside a wrapper clipped
-        // to the notch corners, starting one radius above the sheet so its top
-        // pair falls outside the window and only the bottom pair rounds.
-        let mut outer = base
-            .radius(0.0)
-            .clip_corners(clip_radii(Shape::Notch, radius));
+        // rim and shadows with the notch's own corners; the material sits on a
+        // child inside a wrapper clipped to those corners, starting one radius
+        // above the sheet so its top pair falls outside the window and only the
+        // bottom pair rounds.
+        let mut outer = base.corners(corners);
         if let Some((top, bottom)) = recipe.gradient {
             outer = outer.gradient(top, bottom);
         }
@@ -178,30 +180,42 @@ fn glass_backdrop(state: &NotchState) -> El {
             .key("haze-glass-clip")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(0.0)
-            .clip_corners(clip_radii(Shape::Notch, radius));
+            .clip_corners(corners);
         outer.child(clip.child(layer))
     } else {
-        // Dense fallback (headless scenes and hosts without Glass): the square
-        // paint clipped to the panel corners stays pixel-identical.
+        // Dense fallback (headless scenes and hosts without Glass): one sheet
+        // painted with the silhouette's own corners, never an inset card frame.
         openotch_ui::glass::glass_surface(base, &recipe, false, state.fixture_glass())
-            .radius(0.0)
-            .clip_corners(corners)
+            .corners(corners)
     };
-    backdrop.child(openotch_ui::glass::sheen(radius, recipe.sheen))
+    let backdrop = backdrop.box_shadow(tokens::PANEL_CROWN_LIGHT);
+    backdrop.child(
+        openotch_ui::glass::sheen(radius, recipe.sheen)
+            .corners(corners)
+            .clip_corners(corners),
+    )
+}
+
+/// Wrap a padded Haze panel body in the single flush glass sheet.
+pub(super) fn with_sheet(state: &NotchState, body: El) -> El {
+    col()
+        .key("haze-panel")
+        .w_full()
+        .h_full()
+        .child(glass_backdrop(state))
+        .child(body)
 }
 
 /// The Haze panel: the neutral glass sheet, the active tab band and the
 /// labelled tab rail along the bottom edge.
 pub(super) fn view(state: &NotchState) -> El {
     let column = col()
-        .key("haze-panel")
         .w_full()
         .h_full()
         .padding(tokens::HAZE_PANEL_PADDING)
         .pt(tokens::HAZE_PANEL_PADDING_TOP)
         .pb(tokens::HAZE_PANEL_PADDING)
-        .gap(tokens::HAZE_SECTION_GAP)
-        .child(glass_backdrop(state));
+        .gap(tokens::HAZE_SECTION_GAP);
     let height = content_height(state.panel);
     // Apps is a live list and Controls is the full quick-controls band: both
     // take every point between the padding and the rail so their viewports are
@@ -218,7 +232,7 @@ pub(super) fn view(state: &NotchState) -> El {
             .child(content(state).w_full().h(height))
             .child(el().grow(1.0).min_h(0.0)),
     };
-    column.child(super::haze_rail(state))
+    with_sheet(state, column.child(super::haze_rail(state)))
 }
 
 /// The tab content. The simple tabs live here; the long-form tabs in

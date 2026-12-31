@@ -5,13 +5,13 @@ use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
 
 use crate::audio::AudioState;
-use crate::notch::{NotchState, PanelTab, Visibility};
+use crate::notch::{NotchState, PanelTab, Shape, Visibility};
 
 use openotch_platform::audio::AudioCommand;
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::radios::{RadioCommand, RadioSnapshot};
 
-use super::haze::view;
+use super::haze::{sheet_corners, view};
 use super::haze_controls::percent_from_slider_x;
 use openotch_ui::haze_tokens;
 
@@ -42,6 +42,25 @@ fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
         glass.fill,
         haze_tokens::HAZE_GLASS_FALLBACK,
         "headless without a fixture paints the dense fallback"
+    );
+    assert_eq!(
+        glass.rect,
+        [0.0, 0.0, tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT],
+        "the notch sheet pins flush to the whole panel silhouette"
+    );
+    assert_eq!(
+        glass.radius, 0.0,
+        "the flush notch sheet squares its top corners (top-left radius 0)"
+    );
+    assert_eq!(
+        sheet_corners(Shape::Notch),
+        [0.0, 0.0, tokens::PANEL_RADIUS, tokens::PANEL_RADIUS],
+        "the notch sheet rounds only its bottom pair"
+    );
+    assert_eq!(
+        sheet_corners(Shape::Island),
+        [tokens::PANEL_RADIUS; 4],
+        "the floating island sheet rounds all four corners"
     );
     assert_eq!(glass.backdrop_blur, 0.0);
     assert!(runtime.system_materials().is_empty());
@@ -115,6 +134,11 @@ fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
         "the sheet material carries the panel radius"
     );
     assert_eq!(
+        glass.rect,
+        [0.0, 0.0, tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT],
+        "the native sheet pins flush to the whole panel silhouette"
+    );
+    assert_eq!(
         layer.rect[1],
         glass.rect[1] - radius,
         "the material starts one radius above the sheet so its top pair falls outside the window"
@@ -129,6 +153,84 @@ fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
         draws[0].radius, radius,
         "the host blur rounds only the bottom corners of the square-top sheet"
     );
+}
+
+#[test]
+fn the_island_haze_sheet_is_one_all_round_rect() {
+    let mut state = haze_panel_state();
+    state.shape = Shape::Island;
+    let mut runtime = Runtime::new(
+        state,
+        |state: &NotchState, _cx| view(state),
+        (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+        Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let sheets: Vec<_> = runtime
+        .elements()
+        .into_iter()
+        .filter(|element| element.key.as_deref() == Some("haze-glass"))
+        .collect();
+    assert_eq!(sheets.len(), 1, "one glass sheet paints the island panel");
+    let glass = &sheets[0];
+    assert_eq!(
+        glass.rect,
+        [0.0, 0.0, tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT],
+        "the island sheet fills the panel silhouette"
+    );
+    assert_eq!(
+        glass.radius,
+        tokens::PANEL_RADIUS,
+        "the island sheet rounds all four corners"
+    );
+    assert_eq!(glass.fill, haze_tokens::HAZE_GLASS_FALLBACK);
+}
+
+fn memory_haze_sheet(
+    state: &NotchState,
+    _cx: &mut openotch_ui::rune::Cx<NotchState>,
+) -> openotch_ui::rune::El {
+    super::memory::haze_view(state)
+}
+
+fn capture_haze_sheet(
+    state: &NotchState,
+    _cx: &mut openotch_ui::rune::Cx<NotchState>,
+) -> openotch_ui::rune::El {
+    super::capture::haze_view(state)
+}
+
+#[test]
+fn memory_and_capture_haze_shells_use_one_flush_sheet() {
+    fn check(
+        name: &str,
+        view: fn(&NotchState, &mut openotch_ui::rune::Cx<NotchState>) -> openotch_ui::rune::El,
+    ) {
+        let mut runtime = Runtime::new(
+            haze_panel_state(),
+            view,
+            (tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let sheets: Vec<_> = runtime
+            .elements()
+            .into_iter()
+            .filter(|element| element.key.as_deref() == Some("haze-glass"))
+            .collect();
+        assert_eq!(sheets.len(), 1, "{name}: one Haze glass sheet");
+        assert_eq!(
+            sheets[0].rect,
+            [0.0, 0.0, tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT],
+            "{name}: the sheet fills the notch silhouette flush"
+        );
+        assert_eq!(
+            sheets[0].radius, 0.0,
+            "{name}: the notch sheet squares its top corners"
+        );
+    }
+    check("memory", memory_haze_sheet);
+    check("capture", capture_haze_sheet);
 }
 
 #[test]

@@ -65,16 +65,26 @@ pub(super) fn start_panel(state: &BarState, bar: &BarTokens, room: PanelRoom) ->
         home(state, bar, &panel, room, body_w, body_h)
     };
     let recipe = openotch_ui::glass::haze::glass();
-    let mut root = openotch_ui::glass::glass_surface(
-        col().key("start-haze-body").w_full().h(body_h).gap(0.0),
+    let mut sheet = openotch_ui::glass::glass_surface(
+        col().key("start-haze-body").w_full().h_full().gap(0.0),
         &recipe,
         state.native_glass_available(),
         state.fixture_glass(),
     )
-    .radius(GLASS_RADIUS)
-    .clip_rounded(GLASS_RADIUS)
-    .child(openotch_ui::glass::sheen(GLASS_RADIUS, recipe.sheen))
-    .child(content);
+    .radius(panel.radius);
+    if panel.crown {
+        sheet = sheet.box_shadow(openotch_ui::tokens::PANEL_CROWN_LIGHT);
+    }
+    let mut root = sheet
+        .child(openotch_ui::glass::sheen(panel.radius, recipe.sheen))
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .padding(panel.padding)
+                .gap(0.0)
+                .child(content),
+        );
     if let Some(confirm) = state.search.confirm_uninstall.as_ref() {
         root = root.child(crate::search::confirm_overlay(state, bar, &panel, confirm));
     }

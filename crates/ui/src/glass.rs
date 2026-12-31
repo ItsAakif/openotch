@@ -137,9 +137,11 @@ pub mod haze {
 pub mod ios {
     use super::*;
 
-    /// The iOS Liquid Glass recipe: `#0E121C` at 34% with the dark 40/52%
-    /// glass gradient, white 24/10% rim, 10% sheen, 0 10 28 34% shadow, low
-    /// 0.40 Acrylic luminosity (so the wallpaper stays clear) and saturation 1.6.
+    /// The iOS clean dark glass recipe: deep blue-black `#0A0C11` at 48% with
+    /// the dark 55/66% glass gradient (`#0C0F14` to `#05070A`), dense `#07090D`
+    /// 75% no-blur fallback, crisp white 28/10% rim, 8% sheen, the unchanged
+    /// 0 10 28 34% shadow, low 0.28 Acrylic luminosity (so Acrylic never greys
+    /// the backdrop), 0.08 tint opacity and saturation 1.6.
     #[must_use]
     pub fn glass() -> GlassRecipe {
         GlassRecipe {
@@ -261,35 +263,39 @@ mod tests {
         assert!((haze.tint.a - 0.50).abs() < 0.001);
         assert!((haze.fallback.a - 0.67).abs() < 0.001);
         assert!(haze.gradient.is_none());
-        let params = haze.material.expect("Haze requests host blur");
-        assert_eq!(params.get_tint_opacity(), Some(0.08));
-        assert_eq!(params.get_luminosity_opacity(), Some(0.85));
-        assert_eq!(params.get_saturation(), Some(1.4));
+        let haze_params = haze.material.expect("Haze requests host blur");
+        assert_eq!(haze_params.get_tint_opacity(), Some(0.08));
+        assert_eq!(haze_params.get_luminosity_opacity(), Some(0.85));
+        assert_eq!(haze_params.get_saturation(), Some(1.4));
 
         let ios = ios::glass();
         assert_eq!(ios.tint, ios_tokens::IOS_GLASS_TINT);
-        assert!((ios.tint.a - 0.34).abs() < 0.001);
-        assert!((ios.fallback.a - 0.62).abs() < 0.001);
+        assert!((ios.tint.a - 0.48).abs() < 0.001);
+        assert!((ios.fallback.a - 0.75).abs() < 0.001);
         let (top, bottom) = ios.gradient.expect("iOS has the dark glass gradient");
-        assert!((top.a - 0.40).abs() < 0.001 && (bottom.a - 0.52).abs() < 0.001);
+        assert!((top.a - 0.55).abs() < 0.001 && (bottom.a - 0.66).abs() < 0.001);
         assert!(
             top.r < 0.05 && top.g < 0.05 && top.b < 0.05,
-            "the iOS glass gradient is dark neutral, never a white tint"
+            "the iOS glass gradient is dark, never a white tint"
+        );
+        assert!(
+            bottom.r < top.r && bottom.g < top.g && bottom.b < top.b,
+            "the iOS gradient darkens from top to bottom"
         );
         assert_eq!(ios.rim_top, ios_tokens::IOS_GLASS_RIM_TOP);
-        assert!((ios.rim_top.a - 0.24).abs() < 0.001);
+        assert!((ios.rim_top.a - 0.28).abs() < 0.001);
         assert!((ios.rim_bottom.a - 0.10).abs() < 0.001);
         assert_eq!(ios.sheen, ios_tokens::IOS_GLASS_SHEEN);
-        assert_eq!(ios.sheen.a, ios_tokens::IOS_GLASS_SHEEN.a);
+        assert!((ios.sheen.a - 0.08).abs() < 0.001);
         assert_eq!(ios.shadows.len(), 1);
         let params = ios.material.expect("iOS requests host blur");
-        assert_eq!(params.get_tint_opacity(), Some(0.06));
-        assert_eq!(params.get_luminosity_opacity(), Some(0.40));
+        assert_eq!(params.get_tint_opacity(), Some(0.08));
+        assert_eq!(params.get_luminosity_opacity(), Some(0.28));
         assert_eq!(params.get_saturation(), Some(1.6));
         assert!(
             params
                 .get_luminosity_opacity()
-                .is_some_and(|opacity| opacity <= 0.50),
+                .is_some_and(|opacity| opacity <= 0.35),
             "iOS keeps Acrylic luminosity low so Glass never whitens the backdrop"
         );
         assert!(
@@ -297,6 +303,26 @@ mod tests {
                 .get_tint_opacity()
                 .is_some_and(|opacity| opacity <= 0.10),
             "iOS keeps the Acrylic tint pass subtle"
+        );
+        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        assert!(
+            luma(ios.tint) < luma(haze.tint),
+            "iOS tint is darker than the Haze neutral tint"
+        );
+        assert!(
+            ios.fallback.a > haze.fallback.a && luma(ios.fallback) < luma(haze.fallback),
+            "the iOS no-blur fallback is darker and denser than Haze"
+        );
+        assert!(
+            luma(top) < luma(haze.tint) && luma(bottom) < luma(haze.tint),
+            "both iOS gradient stops are darker than the Haze body"
+        );
+        assert!(
+            params
+                .get_luminosity_opacity()
+                .zip(haze_params.get_luminosity_opacity())
+                .is_some_and(|(ios_l, haze_l)| ios_l < haze_l),
+            "iOS Acrylic luminosity sits below Haze so its glass stays cleaner"
         );
 
         let material = material::glass();

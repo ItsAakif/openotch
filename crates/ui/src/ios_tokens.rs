@@ -12,45 +12,51 @@ use rune::{Color, Shadow};
 use crate::theme::Theme;
 use crate::tokens;
 
-/// iOS Liquid Glass translucent tint: `#0E121C` at 34%.
+/// iOS dark glass translucent tint: deep blue-black `#0A0C11` at 48%.
+///
+/// The tint stays below 50% so native Glass keeps the wallpaper visible while
+/// the near-black hue reads clearly darker than the Haze neutral `#1C1C1E`.
 pub const IOS_GLASS_TINT: Color = Color {
-    r: 0.004_391_4,
-    g: 0.006_048_8,
-    b: 0.011_612_2,
-    a: 0.34,
+    r: 0.003_035_3,
+    g: 0.003_676_5,
+    b: 0.005_605_4,
+    a: 0.48,
 };
 
-/// Top of the iOS dark glass gradient: `#1C2026` at 40%.
+/// Top of the iOS dark glass gradient: deep blue-black `#0C0F14` at 55%.
 pub const IOS_GLASS_GRADIENT_TOP: Color = Color {
-    r: 0.011_612_2,
-    g: 0.014_443_8,
-    b: 0.019_382_4,
-    a: 0.40,
+    r: 0.003_676_5,
+    g: 0.004_777_0,
+    b: 0.006_995_4,
+    a: 0.55,
 };
 
-/// Bottom of the iOS dark glass gradient: `#0E1116` at 52%.
+/// Bottom of the iOS dark glass gradient: near-black `#05070A` at 66%.
 pub const IOS_GLASS_GRADIENT_BOTTOM: Color = Color {
-    r: 0.004_391_4,
-    g: 0.005_605_4,
-    b: 0.008_023_2,
-    a: 0.52,
+    r: 0.001_517_6,
+    g: 0.002_124_7,
+    b: 0.003_035_3,
+    a: 0.66,
 };
 
 /// Dense iOS glass fallback when the host cannot blur behind the window:
-/// `#0E121C` at 62%.
+/// deep blue-black `#07090D` at 75%.
+///
+/// Denser and darker than the Haze fallback (`#1C1C1E` at 67%) so headless
+/// and no-blur hosts keep the clean black glass read instead of pale grey.
 pub const IOS_GLASS_FALLBACK: Color = Color {
-    r: 0.004_391_4,
-    g: 0.006_048_8,
-    b: 0.011_612_2,
-    a: 0.62,
+    r: 0.002_124_7,
+    g: 0.002_731_7,
+    b: 0.004_024_7,
+    a: 0.75,
 };
 
-/// iOS glass rim at the top edge: white at 24%.
+/// iOS glass rim at the top edge: crisp white at 28%.
 pub const IOS_GLASS_RIM_TOP: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.24,
+    a: 0.28,
 };
 
 /// iOS glass rim at the bottom edge: white at 10%.
@@ -61,12 +67,14 @@ pub const IOS_GLASS_RIM_BOTTOM: Color = Color {
     a: 0.10,
 };
 
-/// iOS glass top sheen: white at 10%, fading to clear over the top 35%.
+/// iOS glass top sheen: white at 8%, fading to clear over the top 35%.
+///
+/// A lighter sheen than before keeps the top from washing the black glass grey.
 pub const IOS_GLASS_SHEEN: Color = Color {
     r: 1.0,
     g: 1.0,
     b: 1.0,
-    a: 0.10,
+    a: 0.08,
 };
 
 /// iOS glass inset top highlight: white at 28%.
@@ -96,16 +104,16 @@ pub const IOS_GLASS_SHADOW: Shadow = Shadow {
 pub const IOS_GLASS_RADIUS: f32 = 22.0;
 /// iOS Glass material tint blend opacity.
 ///
-/// Rune's Windows Acrylic `Glass` baseline is tint opacity 0.00; a low 0.06
-/// adds only a slight dark neutral hue so the wallpaper's own colour survives.
-pub const IOS_GLASS_TINT_OPACITY: f32 = 0.06;
+/// Rune's Windows Acrylic `Glass` baseline is tint opacity 0.00; a low 0.08
+/// adds only a slight deep blue-black hue so the wallpaper's own colour survives.
+pub const IOS_GLASS_TINT_OPACITY: f32 = 0.08;
 /// iOS Glass material luminosity opacity.
 ///
 /// The Acrylic luminosity pass (D2D1_BLEND_MODE_COLOR) replaces the backdrop's
-/// luminance with the dark tint's luminance at this opacity. At the 0.75 used
-/// before, the backdrop's own light was erased and the authored white gradient
-/// read as flat grey; 0.40 keeps the wallpaper's luminance and hue clear.
-pub const IOS_GLASS_LUMINOSITY: f32 = 0.40;
+/// luminance with the dark tint's luminance at this opacity. Lowering it from
+/// 0.40 to 0.28 keeps Acrylic from greying the backdrop: the blue-black tint
+/// reads deeper over the live wallpaper while its hue still refracts through.
+pub const IOS_GLASS_LUMINOSITY: f32 = 0.28;
 /// iOS Glass material backdrop saturation multiplier.
 pub const IOS_GLASS_SATURATION: f32 = 1.6;
 
@@ -141,11 +149,11 @@ pub const IOS_DASH_RIM: Color = white_at(0.24);
 pub const IOS_CAPTURE_FILL: Color = white_at(0.10);
 /// iOS capture card rim: white at 18%.
 pub const IOS_CAPTURE_RIM: Color = white_at(0.18);
-/// iOS recessed panel chip fill: #1A1A1E in sRGB.
+/// iOS recessed panel base: deep blue-black #0A0C11 in sRGB.
 pub const IOS_PANEL_BASE: Color = Color {
-    r: 0.010_329_8,
-    g: 0.010_329_8,
-    b: 0.012_983,
+    r: 0.003_035_3,
+    g: 0.003_676_5,
+    b: 0.005_605_4,
     a: 1.0,
 };
 /// iOS clipboard card corner radius: 13 pt.
@@ -278,17 +286,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ios_glass_recipe_tokens_are_clear_dark_tinted_liquid_glass() {
-        assert!((IOS_GLASS_TINT.a - 0.34).abs() < 0.001);
-        assert!((IOS_GLASS_GRADIENT_TOP.a - 0.40).abs() < 0.001);
-        assert!((IOS_GLASS_GRADIENT_BOTTOM.a - 0.52).abs() < 0.001);
+    fn ios_glass_recipe_tokens_are_clean_dark_tinted_glass() {
+        assert!((IOS_GLASS_TINT.a - 0.48).abs() < 0.001);
+        assert!((IOS_GLASS_GRADIENT_TOP.a - 0.55).abs() < 0.001);
+        assert!((IOS_GLASS_GRADIENT_BOTTOM.a - 0.66).abs() < 0.001);
         let (tint_a, fallback_a) = (IOS_GLASS_TINT.a, IOS_GLASS_FALLBACK.a);
         assert!(fallback_a > tint_a);
-        assert!((IOS_GLASS_FALLBACK.a - 0.62).abs() < 0.001);
-        assert!((IOS_GLASS_RIM_TOP.a - 0.24).abs() < 0.001);
+        assert!((IOS_GLASS_FALLBACK.a - 0.75).abs() < 0.001);
+        assert!((IOS_GLASS_RIM_TOP.a - 0.28).abs() < 0.001);
         let (top_a, bottom_a) = (IOS_GLASS_RIM_TOP.a, IOS_GLASS_RIM_BOTTOM.a);
         assert!(top_a > bottom_a);
-        assert!((IOS_GLASS_SHEEN.a - 0.10).abs() < 0.001);
+        assert!((IOS_GLASS_SHEEN.a - 0.08).abs() < 0.001);
         assert!(
             (
                 IOS_GLASS_SHADOW.y,
@@ -296,10 +304,11 @@ mod tests {
                 IOS_GLASS_SHADOW.color.a
             ) == (10.0, 28.0, 0.34)
         );
-        assert!((IOS_GLASS_TINT_OPACITY - 0.06).abs() < 0.001);
-        assert!((IOS_GLASS_LUMINOSITY - 0.40).abs() < 0.001);
+        assert!((IOS_GLASS_TINT_OPACITY - 0.08).abs() < 0.001);
+        assert!((IOS_GLASS_LUMINOSITY - 0.28).abs() < 0.001);
         const {
-            assert!(IOS_GLASS_LUMINOSITY < 0.50);
+            assert!(IOS_GLASS_LUMINOSITY < 0.35);
+            assert!(IOS_GLASS_TINT_OPACITY <= 0.10);
         }
         assert!((IOS_GLASS_SATURATION - 1.6).abs() < 0.001);
         const {
@@ -319,7 +328,10 @@ mod tests {
         const {
             assert!(IOS_CHIP_SELECTED.a < 1.0);
         }
-        assert!((IOS_PANEL_BASE.b - 0.012_983).abs() < 0.001);
+        assert!((IOS_PANEL_BASE.r - 0.003_035_3).abs() < 0.000_5);
+        assert!((IOS_PANEL_BASE.g - 0.003_676_5).abs() < 0.000_5);
+        assert!((IOS_PANEL_BASE.b - 0.005_605_4).abs() < 0.000_5);
+        assert_eq!(IOS_PANEL_BASE.a, 1.0);
         assert!((IOS_SLAB_TRACK_ALPHA - 0.10).abs() < 0.001);
         assert!((IOS_SLAB_TRACK.a - IOS_SLAB_TRACK_ALPHA).abs() < 0.001);
         assert!((IOS_SLAB_FILL_ALPHA - 0.62).abs() < 0.001);
@@ -362,6 +374,37 @@ mod tests {
                     && (0.0..=1.0).contains(&c.b)
             );
             assert!((0.0..=1.0).contains(&c.a));
+        }
+    }
+
+    #[test]
+    fn ios_glass_tokens_are_darker_and_denser_than_haze() {
+        use crate::haze_tokens;
+        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        for (ios, haze) in [
+            (IOS_GLASS_TINT, haze_tokens::HAZE_GLASS_TINT),
+            (IOS_GLASS_FALLBACK, haze_tokens::HAZE_GLASS_FALLBACK),
+            (IOS_GLASS_GRADIENT_TOP, haze_tokens::HAZE_GLASS_TINT),
+            (IOS_GLASS_GRADIENT_BOTTOM, haze_tokens::HAZE_GLASS_TINT),
+        ] {
+            assert!(
+                luma(ios) < luma(haze),
+                "iOS glass ink {} must stay darker than Haze {}",
+                luma(ios),
+                luma(haze)
+            );
+        }
+        const {
+            assert!(
+                IOS_GLASS_FALLBACK.a > haze_tokens::HAZE_GLASS_FALLBACK.a,
+                "the iOS no-blur fallback is denser than Haze so panels read black, not grey"
+            );
+        }
+        const {
+            assert!(
+                IOS_GLASS_TINT.b > IOS_GLASS_TINT.r,
+                "the iOS tint is a cool blue-black, never neutral Haze grey"
+            );
         }
     }
 
