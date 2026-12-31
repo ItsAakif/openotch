@@ -155,8 +155,8 @@ fn haze_shell_and_start_surfaces_use_glass_with_fixture_blur_and_native_material
     assert!((field.backdrop_blur - crate::glass::FIXTURE_GLASS_BLUR).abs() < 0.01);
     assert!(rt.find("fixture-wallpaper").is_some());
 
-    // Native host blur: translucent tint and the Glass material without the
-    // old beta toggle.
+    // Native host Acrylic is available, yet Haze still paints only its
+    // authored translucent glass: no rectangular native visual can appear.
     let mut state = haze_state(HAZE_WIDTH, tokens::BAR_ISLAND_WINDOW_HEIGHT);
     open_start(&mut state);
     let mut rt = runtime(state);
@@ -169,8 +169,20 @@ fn haze_shell_and_start_surfaces_use_glass_with_fixture_blur_and_native_material
         "the shell never adds a second native surface"
     );
     let body = element(&rt, "start-haze-body");
-    assert_eq!(body.fill, haze_tokens::HAZE_GLASS_TINT);
-    assert!(!rt.system_materials().is_empty());
+    assert_eq!(
+        body.fill,
+        haze_tokens::HAZE_GLASS_FALLBACK,
+        "the Haze Start sheet paints the authored translucent fill natively"
+    );
+    assert!(
+        (body.fill.a - 0.60).abs() < 1e-3,
+        "the authored fill stays translucent"
+    );
+    assert_eq!(body.backdrop_blur, 0.0, "live Haze adds no fixture blur");
+    assert!(
+        rt.system_materials().is_empty(),
+        "Haze Start requests no host Glass material"
+    );
 }
 
 #[test]

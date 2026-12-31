@@ -2063,15 +2063,20 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         };
         if let Some(recipe) = recipe {
             let native = state.native_glass_available();
-            // The flush Notch cannot carry the host material on its own node:
-            // Rune blurs under the node's rect with one radius (the largest
-            // corner), which rounded the square top pair inside the
-            // silhouette. The all-round Island is already exact.
-            if state.shape == Shape::Notch && native && recipe.material.is_some() {
-                shape = notch_host_glass(shape, &recipe, shape_radius);
-                if state.fixture_glass_blur > 0.0 {
-                    shape = shape.backdrop_blur(state.fixture_glass());
-                }
+            // The flush Notch is square-top, so it never requests Rune's
+            // per-element Glass: the native visual blurs under its own rounded
+            // rect and ignores ancestor clips, which exposes a rounded cutout
+            // at the window's square top in live runs. Paint the authored
+            // translucent glass with the silhouette's own corners instead. The
+            // all-round Island keeps native host Glass where the recipe asks
+            // for it.
+            if state.shape == Shape::Notch {
+                shape = openotch_ui::glass::authored_surface(
+                    shape,
+                    &recipe,
+                    clip_radii(Shape::Notch, shape_radius),
+                    state.fixture_glass(),
+                );
             } else if ios || material_recipe.is_some() {
                 shape = openotch_ui::glass::glass_surface(
                     shape,
@@ -2215,43 +2220,6 @@ pub fn view(state: &NotchState, cx: &mut Cx<NotchState>) -> El {
         root = root.child(crate::taskbar::scenes::backdrop::fixture_wallpaper());
     }
     root.child(pointer_leave_shell(shape, reduce_motion))
-}
-
-/// Paint the flush Notch's host glass so the native blur matches the silhouette.
-///
-/// Rune's `SystemMaterial::Glass` blurs under the element's rect with one
-/// radius (the largest corner), so a material on the square-top Notch node
-/// rounded the top pair inside the silhouette and left a lighter cutout arc.
-/// The outer shape keeps the gradient, rim and shadows; the material lives on
-/// a full-width child inside a wrapper clipped to the notch corners. The
-/// child's rect starts one radius above the shape with the silhouette radius,
-/// so the top pair falls outside the window and the visible blur is square on
-/// the square top and round only on the bottom pair.
-fn notch_host_glass(shape: El, recipe: &openotch_ui::glass::GlassRecipe, radius: f32) -> El {
-    let mut outer = shape.fill(Color::TRANSPARENT);
-    if let Some((top, bottom)) = recipe.gradient {
-        outer = outer.gradient(top, bottom);
-    }
-    if recipe.rim_width > 0.0 {
-        outer = outer.border_gradient(recipe.rim_width, recipe.rim_top, recipe.rim_bottom);
-    }
-    for shadow in recipe.shadows {
-        outer = outer.box_shadow(*shadow);
-    }
-    let mut layer = el()
-        .key("notch-material")
-        .pin(Some(0.0), Some(-radius), Some(0.0), Some(0.0))
-        .radius(radius)
-        .fill(recipe.tint);
-    if let Some(params) = recipe.material {
-        layer = layer.system_material_with(openotch_ui::rune::SystemMaterial::Glass, params);
-    }
-    let clip = el()
-        .key("notch-material-clip")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(0.0)
-        .clip_corners(clip_radii(Shape::Notch, radius));
-    outer.child(clip.child(layer))
 }
 
 /// Per-corner clip radii `[top_left, top_right, bottom_right, bottom_left]` for
@@ -3659,10 +3627,13 @@ mod tests {
                 .into_iter()
                 .find(|element| element.key.as_deref() == Some("notch"))
                 .expect("the shape lays out");
+            let expected = match shape {
+                Shape::Notch => openotch_ui::ios_tokens::IOS_NOTCH_GLASS_TINT,
+                Shape::Island => openotch_ui::ios_tokens::IOS_GLASS_FALLBACK,
+            };
             assert_eq!(
-                notch.fill,
-                openotch_ui::ios_tokens::IOS_GLASS_FALLBACK,
-                "{shape:?} headless paints the dense glass fallback"
+                notch.fill, expected,
+                "{shape:?} paints its authored notch tint or dense island glass"
             );
             assert_eq!(
                 notch.border_color,
@@ -3693,7 +3664,7 @@ mod tests {
     }
 
     #[test]
-    fn ios_notch_glass_uses_native_glass_and_fixture_blur() {
+    fn ios_notch_paints_authored_glass_without_host_material() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
         let native_state = NotchState {
             native_glass: true,
@@ -3704,55 +3675,36 @@ mod tests {
         let notch = element(&native, "notch").expect("the shape lays out");
         assert_eq!(
             notch.fill,
-            Color::TRANSPARENT,
-            "the outer notch leaves the tint to the host material layer"
+            openotch_ui::ios_tokens::IOS_NOTCH_GLASS_TINT,
+            "the square-top iOS Notch paints its authored translucent tint"
         );
-        let layer = element(&native, "notch-material").expect("the host material layer lays out");
-        assert_eq!(
-            layer.fill,
-            openotch_ui::ios_tokens::IOS_GLASS_TINT,
-            "native glass keeps the translucent tint"
-        );
-        assert!(layer.fill.a < 0.5, "the native fill stays translucent");
-        let clip = element(&native, "notch-material-clip").expect("the corner clip wrapper");
         assert!(
-            clip.clips,
-            "the material layer sits inside a wrapper clipped to the notch corners"
+            (0.62..=0.70).contains(&notch.fill.a),
+            "the authored iOS Notch tint stays in the measured 62-70% range: {}",
+            notch.fill.a
+        );
+        assert_eq!(
+            notch.radius, 0.0,
+            "the authored Notch keeps its square top corners (top-left radius 0)"
+        );
+        assert_eq!(
+            notch.border_color,
+            Some(openotch_ui::ios_tokens::IOS_GLASS_RIM_TOP),
+            "the authored Notch keeps the gradient rim"
+        );
+        assert!(
+            native.find("notch-material").is_none() && native.find("notch-material-clip").is_none(),
+            "the Notch no longer nests a host material child"
+        );
+        assert!(
+            native.system_materials().is_empty(),
+            "native iOS Notch requests zero Glass materials session-wide"
         );
         let radius = metrics(Shape::Notch, Visibility::Collapsed).radius;
         assert_eq!(
-            layer.radius, radius,
-            "the material layer carries the notch radius"
-        );
-        assert_eq!(
-            layer.rect[1],
-            notch.rect[1] - radius,
-            "the material rect starts one radius above the notch so its top pair falls outside the window"
-        );
-        assert_eq!(
-            layer.rect[3],
-            notch.rect[3] + radius,
-            "the material layer reaches the notch bottom with the bottom pair rounded"
-        );
-        let draws = native.system_materials();
-        assert_eq!(draws.len(), 1, "the iOS shell requests one Glass material");
-        assert_eq!(draws[0].material, openotch_ui::rune::SystemMaterial::Glass);
-        assert_eq!(
-            draws[0].radius, radius,
-            "the host blur rounds only the bottom pair, never the square top"
-        );
-        let params = draws[0].params();
-        assert_eq!(
-            params.get_tint_opacity(),
-            Some(openotch_ui::ios_tokens::IOS_GLASS_TINT_OPACITY)
-        );
-        assert_eq!(
-            params.get_luminosity_opacity(),
-            Some(openotch_ui::ios_tokens::IOS_GLASS_LUMINOSITY)
-        );
-        assert_eq!(
-            params.get_saturation(),
-            Some(openotch_ui::ios_tokens::IOS_GLASS_SATURATION)
+            clip_radii(Shape::Notch, radius),
+            [0.0, 0.0, radius, radius],
+            "the authored fill uses the silhouette's own square-top corners"
         );
 
         let fixture =
@@ -3762,12 +3714,8 @@ mod tests {
         let notch = element(&rt, "notch").expect("the shape lays out");
         assert_eq!(
             notch.fill,
-            openotch_ui::ios_tokens::IOS_GLASS_FALLBACK,
-            "the fixture scene paints the dense fallback"
-        );
-        assert!(
-            notch.fill.a > openotch_ui::ios_tokens::IOS_GLASS_TINT.a,
-            "the dense fallback is more opaque than the native tint"
+            openotch_ui::ios_tokens::IOS_NOTCH_GLASS_TINT,
+            "the fixture scene paints the same authored fill"
         );
         assert_eq!(
             notch.backdrop_blur,
@@ -3813,13 +3761,20 @@ mod tests {
             let mut rt = Runtime::new(state, view, viewport, Env::new(true, 1.0));
             rt.frame(0.0);
             let notch = element(&rt, "notch").expect("{name}: the shape lays out");
-            assert_eq!(notch.fill, recipe.fallback, "{name}: dense fallback fill");
+            assert_eq!(
+                notch.fill, recipe.authored_tint,
+                "{name}: square-top Notch paints the authored fill"
+            );
             assert_eq!(
                 notch.border_color,
                 Some(recipe.rim_top),
                 "{name}: gradient rim top stop"
             );
             assert_eq!(notch.backdrop_blur, 0.0, "{name}: no fixture wallpaper");
+            assert_eq!(
+                notch.radius, 0.0,
+                "{name}: the authored Notch squares its top corners"
+            );
             assert!(
                 rt.find("notch-sheen").is_some(),
                 "{name}: paints the top sheen layer"
@@ -3830,9 +3785,21 @@ mod tests {
             );
         }
 
-        for (name, theme, visibility, recipe) in [
-            ("material", Theme::Material, Visibility::Open, material),
-            ("haze", Theme::Haze, Visibility::Collapsed, haze),
+        for (name, theme, visibility, recipe, range) in [
+            (
+                "material",
+                Theme::Material,
+                Visibility::Open,
+                material,
+                0.80_f32..=0.86_f32,
+            ),
+            (
+                "haze",
+                Theme::Haze,
+                Visibility::Collapsed,
+                haze,
+                0.55_f32..=0.62_f32,
+            ),
         ] {
             let state = NotchState {
                 theme,
@@ -3843,36 +3810,36 @@ mod tests {
             let mut native = Runtime::new(state, view, viewport, Env::new(true, 1.0));
             native.frame(0.0);
             let notch = element(&native, "notch").expect("{name}: the shape lays out");
-            let layer = element(&native, "notch-material")
-                .unwrap_or_else(|| panic!("{name}: the host material layer lays out"));
-            assert_eq!(layer.fill, recipe.tint, "{name}: native translucent tint");
+            assert_eq!(
+                notch.fill, recipe.authored_tint,
+                "{name}: native square-top Notch paints the authored translucency"
+            );
+            assert!(
+                range.contains(&notch.fill.a),
+                "{name}: authored alpha stays in range: {}",
+                notch.fill.a
+            );
             let expected_radius = if theme == Theme::Material {
                 material.radius
             } else {
                 metrics(Shape::Notch, visibility).radius
             };
             assert_eq!(
-                layer.radius, expected_radius,
-                "{name}: the material layer carries the notch radius"
+                notch.radius, 0.0,
+                "{name}: the top-left corner stays square"
             );
             assert_eq!(
-                layer.rect[1],
-                notch.rect[1] - expected_radius,
-                "{name}: the material rect starts one radius above the notch"
+                clip_radii(Shape::Notch, expected_radius),
+                [0.0, 0.0, expected_radius, expected_radius],
+                "{name}: the authored fill uses the silhouette's own corners"
             );
-            let draws = native.system_materials();
-            assert_eq!(draws.len(), 1, "{name}: requests one Glass material");
-            assert_eq!(draws[0].material, openotch_ui::rune::SystemMaterial::Glass);
-            assert_eq!(
-                draws[0].radius, expected_radius,
-                "{name}: the host blur keeps the bottom-pair radius only"
+            assert!(
+                native.find("notch-material").is_none(),
+                "{name}: no native material child is built on the square-top Notch"
             );
-            assert_eq!(
-                draws[0].params().get_saturation(),
-                recipe
-                    .material
-                    .expect("recipe carries Material params")
-                    .get_saturation()
+            assert!(
+                native.system_materials().is_empty(),
+                "{name}: native square-top Notch requests zero Glass materials"
             );
 
             let fixture = NotchState {
@@ -3884,8 +3851,8 @@ mod tests {
             rt.frame(0.0);
             let notch = element(&rt, "notch").expect("{name}: the shape lays out");
             assert_eq!(
-                notch.fill, recipe.fallback,
-                "{name}: fixture dense fallback"
+                notch.fill, recipe.authored_tint,
+                "{name}: fixture paints the same authored fill"
             );
             assert_eq!(
                 notch.backdrop_blur,
@@ -3921,8 +3888,13 @@ mod tests {
             "the notch sheet squares its top corners (top-left radius 0)"
         );
         assert_eq!(
-            sheet.fill, haze.fallback,
-            "the one sheet paints the dense fallback in headless scenes"
+            sheet.fill, haze.authored_tint,
+            "the one sheet paints the authored translucent Haze fill"
+        );
+        assert!(
+            (0.55..=0.62).contains(&sheet.fill.a),
+            "the Haze sheet stays translucent in the 55-62% range: {}",
+            sheet.fill.a
         );
         assert_eq!(
             notch.backdrop_blur, 0.0,
@@ -3950,95 +3922,110 @@ mod tests {
     }
 
     #[test]
-    fn notch_host_glass_squares_the_top_pair_and_the_island_keeps_one_material_node() {
+    fn square_top_notch_never_requests_host_material_and_the_island_keeps_one() {
         let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
-        // The flush Notch puts the host material on a clipped child with the
-        // silhouette radius, one radius above the shape: Rune's single blur
-        // radius then rounds only the bottom pair.
-        let notch_state = NotchState {
-            shape: Shape::Notch,
-            visibility: Visibility::Open,
-            theme: Theme::Ios,
-            native_glass: true,
-            ..Default::default()
-        };
-        let mut notch = Runtime::new(notch_state, view, viewport, Env::new(true, 1.0));
-        notch.frame(0.0);
-        let shape = element(&notch, "notch").expect("the notch lays out");
-        let radius = metrics(Shape::Notch, Visibility::Open).radius;
-        let layer = element(&notch, "notch-material").expect("the material child lays out");
-        let clip = element(&notch, "notch-material-clip").expect("the clip wrapper lays out");
-        assert!(
-            clip.clips,
-            "the wrapper clips the material to the notch corners"
-        );
-        assert_eq!(clip.radius, 0.0, "the wrapper paints no radius of its own");
-        assert_eq!(
-            shape.fill,
-            Color::TRANSPARENT,
-            "the outer notch paints no fill"
-        );
-        assert_eq!(
-            shape.border_color,
-            Some(openotch_ui::ios_tokens::IOS_GLASS_RIM_TOP),
-            "the outer notch keeps the rim"
-        );
-        assert_eq!(
-            layer.radius, radius,
-            "the material layer carries the notch radius"
-        );
-        assert_eq!(layer.rect[0], shape.rect[0], "full width");
-        assert_eq!(layer.rect[2], shape.rect[2], "full width");
-        assert_eq!(
-            layer.rect[1],
-            shape.rect[1] - radius,
-            "one radius above the shape: the top pair falls outside the window"
-        );
-        assert_eq!(
-            layer.rect[3],
-            shape.rect[3] + radius,
-            "the layer covers the silhouette to the rounded bottom"
-        );
-        let draws = notch.system_materials();
-        assert_eq!(draws.len(), 1, "one host material draw");
-        assert_eq!(
-            draws[0].radius, radius,
-            "the host blur takes the bottom-pair radius, not a rounded top"
-        );
-        assert_eq!(
-            draws[0].rect[1], layer.rect[1],
-            "the blur starts above the shape"
-        );
-        assert_eq!(
-            draws[0].rect[3], layer.rect[3],
-            "the blur reaches the shape bottom"
-        );
+        // The flush Notch is square-top: every theme paints authored glass and
+        // requests zero host materials, so no native rounded visual can expose
+        // an island-shaped cutout in live runs.
+        for (theme, fill, range) in [
+            (
+                Theme::Ios,
+                openotch_ui::ios_tokens::IOS_NOTCH_GLASS_TINT,
+                0.62_f32..=0.70_f32,
+            ),
+            (
+                Theme::Material,
+                tokens::M3E_NOTCH_GLASS,
+                0.80_f32..=0.86_f32,
+            ),
+            (
+                Theme::Haze,
+                openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+                0.55_f32..=0.62_f32,
+            ),
+        ] {
+            let state = NotchState {
+                shape: Shape::Notch,
+                visibility: Visibility::Open,
+                theme,
+                native_glass: true,
+                ..Default::default()
+            };
+            let mut notch = Runtime::new(state, view, viewport, Env::new(true, 1.0));
+            notch.frame(0.0);
+            assert!(
+                notch.system_materials().is_empty(),
+                "{theme:?} open square-top Notch requests zero system materials"
+            );
+            assert!(
+                notch.find("notch-material").is_none()
+                    && notch.find("haze-glass-material").is_none(),
+                "{theme:?} builds no host material child"
+            );
+            let (key, radius) = if theme == Theme::Haze {
+                ("haze-glass", tokens::PANEL_RADIUS)
+            } else {
+                ("notch", metrics(Shape::Notch, Visibility::Open).radius)
+            };
+            let surface = element(&notch, key).expect("the open glass surface lays out");
+            assert_eq!(surface.fill, fill, "{theme:?} paints the authored fill");
+            assert!(
+                range.contains(&surface.fill.a) && surface.fill.a < 1.0,
+                "{theme:?} authored fill alpha stays translucent and in range: {}",
+                surface.fill.a
+            );
+            assert_eq!(surface.radius, 0.0, "{theme:?} squares the top-left corner");
+            let shape = element(&notch, "notch").expect("the notch lays out");
+            if theme == Theme::Haze {
+                assert_eq!(
+                    surface.rect, shape.rect,
+                    "the Haze sheet is flush with the notch silhouette"
+                );
+            }
+            assert_eq!(
+                clip_radii(Shape::Notch, radius),
+                [0.0, 0.0, radius, radius],
+                "{theme:?} uses the silhouette's own corners"
+            );
+        }
 
-        // The all-round Island keeps the single-node material at its radius.
-        let island_state = NotchState {
-            shape: Shape::Island,
-            visibility: Visibility::Open,
-            theme: Theme::Ios,
-            native_glass: true,
-            ..Default::default()
-        };
-        let mut island = Runtime::new(island_state, view, viewport, Env::new(true, 1.0));
-        island.frame(0.0);
-        let shape = element(&island, "notch").expect("the island lays out");
-        let radius = metrics(Shape::Island, Visibility::Open).radius;
-        assert!(
-            island.find("notch-material").is_none(),
-            "the Island has no split material child"
-        );
-        assert_eq!(
-            shape.fill,
-            openotch_ui::ios_tokens::IOS_GLASS_TINT,
-            "the Island node keeps the translucent tint"
-        );
-        assert_eq!(shape.radius, radius, "the Island keeps its uniform radius");
-        let draws = island.system_materials();
-        assert_eq!(draws.len(), 1, "one host material draw");
-        assert_eq!(draws[0].radius, radius, "the Island blur stays all-round");
+        // The all-round Island keeps the single-node native Glass material.
+        for theme in [Theme::Ios, Theme::Material] {
+            let island_state = NotchState {
+                shape: Shape::Island,
+                visibility: Visibility::Open,
+                theme,
+                native_glass: true,
+                ..Default::default()
+            };
+            let mut island = Runtime::new(island_state, view, viewport, Env::new(true, 1.0));
+            island.frame(0.0);
+            let shape = element(&island, "notch").expect("the island lays out");
+            let radius = if theme == Theme::Material {
+                openotch_ui::glass::material::glass().radius
+            } else {
+                metrics(Shape::Island, Visibility::Open).radius
+            };
+            assert!(
+                island.find("notch-material").is_none(),
+                "{theme:?} Island has no split material child"
+            );
+            assert_eq!(
+                shape.radius, radius,
+                "{theme:?} Island keeps its uniform radius"
+            );
+            let draws = island.system_materials();
+            assert_eq!(
+                draws.len(),
+                1,
+                "{theme:?} Island requests one Glass material"
+            );
+            assert_eq!(draws[0].material, openotch_ui::rune::SystemMaterial::Glass);
+            assert_eq!(
+                draws[0].radius, radius,
+                "{theme:?} Island blur stays all-round"
+            );
+        }
     }
 
     #[test]

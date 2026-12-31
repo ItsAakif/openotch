@@ -1,9 +1,9 @@
 //! The Haze glass painters for the three floating islands.
 //!
-//! Every plate is the Haze frosted-glass recipe: a translucent tint over the
-//! native host blur (or the dense fallback when the window cannot blur), a
-//! top-lit gradient rim, the outer contact shadow and the top sheen. No
-//! inner slabs and no hue tile boxes sit behind the untinted app artwork.
+//! Every plate is the authored Haze frosted-glass recipe: a translucent neutral
+//! tint with no host Acrylic, a top-lit gradient rim, the outer contact shadow
+//! and the top sheen. Controls inside paint only translucent white or accent
+//! washes, so no opaque dark block sits inside the rounded glass.
 //! The shared anatomy in the parent module owns layout, hit regions, drag and
 //! every panel; this module paints the Haze plate, slot, Start, search field,
 //! tray, clock and overflow mark.
@@ -13,7 +13,7 @@ use openotch_platform::taskbar::AppEntry;
 use openotch_ui::glass::{glass_surface, haze, sheen};
 use openotch_ui::rune::{Color, El, PointerPress, col, el, icon, row, text, text_input};
 use openotch_ui::theme::{BarTokens, IslandTokens};
-use openotch_ui::{components, icons, icons_haze, tokens};
+use openotch_ui::{components, haze_tokens, icons, icons_haze, tokens};
 
 use super::super::BarState;
 use super::super::flyout::{FlyoutKind, FlyoutState};
@@ -25,10 +25,10 @@ use super::{PlatePress, open_panel};
 
 /// One Haze glass island plate at a display-local rectangle.
 ///
-/// The plate always asks for Rune's per-element Glass material when the
-/// window supports native blur and paints the dense neutral fallback when it
-/// does not. Headless fixture scenes pass a positive blur so the in-window
-/// wallpaper frosts behind the translucent tint; the rim and top sheen stay.
+/// Haze requests no host material: the plate paints the authored translucent
+/// neutral glass in live and headless runs alike, and the rounded fill, rim and
+/// sheen clip to the plate radius. Headless fixture scenes pass a positive
+/// blur so the in-window wallpaper frosts behind the tint.
 pub(super) fn plate(
     island: &IslandTokens,
     native: bool,
@@ -114,7 +114,7 @@ pub(super) fn search(state: &BarState, bar: &BarTokens, island: &IslandTokens) -
         .h(island.slot)
         .ml(island.gap)
         .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
-        .fill(tokens::HAZE_RAISED)
+        .fill(haze_tokens::ISLAND_FIELD)
         .border(tokens::HAZE_BORDER_WIDTH, tokens::HAZE_BORDER)
         .px(island.pad)
         .gap(island.gap)
@@ -155,7 +155,7 @@ pub(super) fn search_icon(bar: &BarTokens, island: &IslandTokens) -> El {
         .key("island-search")
         .ml(island.gap)
         .radius(tokens::HAZE_ISLAND_SEARCH_RADIUS)
-        .fill(tokens::HAZE_RAISED)
+        .fill(haze_tokens::ISLAND_FIELD)
         .border(tokens::HAZE_BORDER_WIDTH, tokens::HAZE_BORDER)
         .center()
         .hit()

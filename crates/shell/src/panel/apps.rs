@@ -385,7 +385,8 @@ fn window_status(entry: &AppEntry) -> String {
     }
 }
 
-/// The empty or unavailable state.
+/// The empty or unavailable state: a circular glyph badge over the title and
+/// hint, centred directly on the panel sheet with no enclosing card.
 fn empty(state: &NotchState) -> El {
     let palette = state.palette();
     let (title, hint) = match state.apps.error.as_deref() {
@@ -395,23 +396,11 @@ fn empty(state: &NotchState) -> El {
             String::from("Open a window, then reopen this tab."),
         ),
     };
-    let mut card = if state.theme == Theme::Haze {
-        el().radius(haze_tokens::CARD_RADIUS)
-            .fill(haze_tokens::GLASS_CARD)
-            .border(tokens::CARD_BORDER_WIDTH, tokens::DASH_BORDER)
-            .border_dash(tokens::DASH_ON, tokens::DASH_OFF)
-    } else if palette.no_border {
-        el().radius(palette.card_radius).fill(palette.raised)
-    } else {
-        components::dashed_card()
-    };
-    card = card
+    let mut content = col()
         .key("apps-empty")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .center();
-    let mut content = col()
         .items_center()
         .justify_center()
         .gap(tokens::CARD_GAP)
@@ -446,7 +435,7 @@ fn empty(state: &NotchState) -> El {
     if state.apps.error.is_some() {
         content = content.child(retry_button(state));
     }
-    card.child(content)
+    content
 }
 
 /// A compact retry pill for the unavailable state.

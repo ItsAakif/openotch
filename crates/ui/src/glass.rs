@@ -4,8 +4,11 @@
 //! dense fallback when the host cannot blur, rim, sheen, shadow, radius and
 //! Rune `Glass` material parameters. [`glass_surface`] turns a sized element
 //! into that surface: native host blur when the platform reports it, or the
-//! dense fallback otherwise. Headless scenes with an in-window fixture
-//! wallpaper pass a nonzero `fixture_blur` so `backdrop_blur` frosts it.
+//! dense fallback otherwise. [`authored_surface`] paints the same recipe
+//! without any host material for square-top shells, because Rune's native
+//! blur rounds its own rect and would expose a rounded cutout at the square
+//! top. Headless scenes with an in-window fixture wallpaper pass a nonzero
+//! `fixture_blur` so `backdrop_blur` frosts it.
 
 use rune::{Color, El, MaterialParams, Shadow, SystemMaterial, el};
 
@@ -41,6 +44,11 @@ pub struct GlassRecipe {
     pub radius: f32,
     /// Rune `MaterialParams` for `SystemMaterial::Glass`; `None` disables host blur.
     pub material: Option<MaterialParams>,
+    /// Authored fill for square-top shells (the flush Notch) where host Glass
+    /// would round the top corners.
+    pub authored_tint: Color,
+    /// Optional vertical gradient for square-top shells.
+    pub authored_gradient: Option<(Color, Color)>,
 }
 
 /// Alias for [`GlassRecipe`] naming just the tinted surface.
@@ -86,6 +94,38 @@ pub fn glass_surface(base: El, recipe: &GlassRecipe, native: bool, fixture_blur:
     surface
 }
 
+/// Turn a sized element into an authored glass surface for a square-top shell.
+///
+/// Rune's per-element `SystemMaterial::Glass` draws its native visual under its
+/// own rounded rect and ignores ancestor clips, so a material on the flush
+/// Notch exposes a rounded cutout at the window's square top in live runs.
+/// This paints the recipe's authored tint, optional gradient, rim and shadows
+/// directly with the silhouette's own corners and never requests a material.
+/// A positive `fixture_blur` adds `El::backdrop_blur` for headless fixture
+/// wallpapers; live runs pass `0.0`.
+#[must_use]
+pub fn authored_surface(
+    base: El,
+    recipe: &GlassRecipe,
+    corners: [f32; 4],
+    fixture_blur: f32,
+) -> El {
+    let mut surface = base.fill(recipe.authored_tint).corners(corners);
+    if let Some((top, bottom)) = recipe.authored_gradient {
+        surface = surface.gradient(top, bottom);
+    }
+    if recipe.rim_width > 0.0 {
+        surface = surface.border_gradient(recipe.rim_width, recipe.rim_top, recipe.rim_bottom);
+    }
+    for shadow in recipe.shadows {
+        surface = surface.box_shadow(*shadow);
+    }
+    if fixture_blur > 0.0 {
+        surface = surface.backdrop_blur(fixture_blur);
+    }
+    surface
+}
+
 /// A top-lit sheen layer that fades from `color` at the top edge to clear at
 /// 35% of the surface height, pinned to every edge of its parent.
 ///
@@ -108,8 +148,9 @@ pub fn sheen(radius: f32, color: Color) -> El {
 pub mod haze {
     use super::*;
 
-    /// The Haze neutral frosted-glass recipe: `#1C1C1E` at 50% over the host
-    /// blur, 67% fallback, white 20/6% rim and a 10% top sheen.
+    /// The Haze authored frosted-glass recipe: `#1C1C1E` at 60%, white
+    /// 20/6% rim and a 10% top sheen. No host Acrylic is requested, so native
+    /// and headless runs paint the same rounded translucent shape.
     #[must_use]
     pub fn glass() -> GlassRecipe {
         GlassRecipe {
@@ -122,13 +163,9 @@ pub mod haze {
             sheen: haze_tokens::HAZE_GLASS_SHEEN,
             shadows: &[tokens::PANEL_DROP_SHADOW],
             radius: haze_tokens::CARD_RADIUS,
-            material: Some(
-                MaterialParams::new()
-                    .tint(haze_tokens::HAZE_GLASS_TINT)
-                    .tint_opacity(haze_tokens::HAZE_GLASS_TINT_OPACITY)
-                    .luminosity_opacity(haze_tokens::HAZE_GLASS_LUMINOSITY)
-                    .saturation(haze_tokens::HAZE_GLASS_SATURATION),
-            ),
+            material: None,
+            authored_tint: haze_tokens::HAZE_GLASS_TINT,
+            authored_gradient: None,
         }
     }
 }
@@ -164,6 +201,11 @@ pub mod ios {
                     .luminosity_opacity(ios_tokens::IOS_GLASS_LUMINOSITY)
                     .saturation(ios_tokens::IOS_GLASS_SATURATION),
             ),
+            authored_tint: ios_tokens::IOS_NOTCH_GLASS_TINT,
+            authored_gradient: Some((
+                ios_tokens::IOS_NOTCH_GLASS_TOP,
+                ios_tokens::IOS_NOTCH_GLASS_BOTTOM,
+            )),
         }
     }
 }
@@ -196,6 +238,8 @@ pub mod material {
                     .luminosity_opacity(tokens::M3E_PANEL_GLASS_LUMINOSITY)
                     .saturation(tokens::M3E_PANEL_GLASS_SATURATION),
             ),
+            authored_tint: tokens::M3E_NOTCH_GLASS,
+            authored_gradient: Some((tokens::M3E_NOTCH_GLASS_TOP, tokens::M3E_NOTCH_GLASS_BOTTOM)),
         }
     }
 }
@@ -219,6 +263,8 @@ pub mod nothing {
             shadows: &[tokens::NOTHING_PANEL_SHADOW],
             radius: tokens::NOTHING_RADIUS_PANEL,
             material: None,
+            authored_tint: tokens::NOTHING_BODY,
+            authored_gradient: None,
         }
     }
 }
@@ -246,6 +292,15 @@ mod tests {
             assert!(channels_valid(recipe.rim_top), "rim top channels");
             assert!(channels_valid(recipe.rim_bottom), "rim bottom channels");
             assert!(channels_valid(recipe.sheen), "sheen channels");
+            assert!(channels_valid(recipe.authored_tint), "authored tint");
+            assert!(recipe.authored_tint.a < 1.0, "authored tint is translucent");
+            if let Some((top, bottom)) = recipe.authored_gradient {
+                assert!(channels_valid(top) && channels_valid(bottom));
+                assert!(
+                    top.a < 1.0 && bottom.a < 1.0,
+                    "authored gradient stays translucent"
+                );
+            }
             if let Some((top, bottom)) = recipe.gradient {
                 assert!(channels_valid(top) && channels_valid(bottom));
                 assert!(top.a < 1.0 && bottom.a < 1.0, "gradient stays translucent");
@@ -260,13 +315,12 @@ mod tests {
     fn the_blur_themes_request_glass_and_nothing_stays_plain() {
         let haze = haze::glass();
         assert_eq!(haze.tint, haze_tokens::HAZE_GLASS_TINT);
-        assert!((haze.tint.a - 0.50).abs() < 0.001);
-        assert!((haze.fallback.a - 0.67).abs() < 0.001);
+        assert!((haze.tint.a - 0.60).abs() < 0.001);
+        assert!((haze.fallback.a - 0.60).abs() < 0.001);
         assert!(haze.gradient.is_none());
-        let haze_params = haze.material.expect("Haze requests host blur");
-        assert_eq!(haze_params.get_tint_opacity(), Some(0.08));
-        assert_eq!(haze_params.get_luminosity_opacity(), Some(0.85));
-        assert_eq!(haze_params.get_saturation(), Some(1.4));
+        assert_eq!(haze.material, None, "Haze never requests host Acrylic");
+        assert_eq!(haze.authored_tint, haze_tokens::HAZE_GLASS_TINT);
+        assert!(haze.authored_gradient.is_none());
 
         let ios = ios::glass();
         assert_eq!(ios.tint, ios_tokens::IOS_GLASS_TINT);
@@ -317,13 +371,17 @@ mod tests {
             luma(top) < luma(haze.tint) && luma(bottom) < luma(haze.tint),
             "both iOS gradient stops are darker than the Haze body"
         );
-        assert!(
-            params
-                .get_luminosity_opacity()
-                .zip(haze_params.get_luminosity_opacity())
-                .is_some_and(|(ios_l, haze_l)| ios_l < haze_l),
-            "iOS Acrylic luminosity sits below Haze so its glass stays cleaner"
+        assert_eq!(
+            ios.authored_tint,
+            ios_tokens::IOS_NOTCH_GLASS_TINT,
+            "the square-top Notch paints the authored deep dark fill"
         );
+        assert!((ios.authored_tint.a - 0.66).abs() < 0.001);
+        let (notch_top, notch_bottom) = ios
+            .authored_gradient
+            .expect("the authored Notch keeps the dark glass gradient");
+        assert!((notch_top.a - 0.62).abs() < 0.001);
+        assert!((notch_bottom.a - 0.70).abs() < 0.001);
 
         let material = material::glass();
         assert_eq!(material.tint, tokens::M3E_CONTROL_GLASS);
@@ -333,11 +391,19 @@ mod tests {
         assert_eq!(material.shadows.len(), 2);
         let params = material.material.expect("Material requests host blur");
         assert_eq!(params.get_saturation(), Some(1.55));
+        assert_eq!(material.authored_tint, tokens::M3E_NOTCH_GLASS);
+        assert!((material.authored_tint.a - 0.84).abs() < 0.001);
+        let (notch_top, notch_bottom) = material
+            .authored_gradient
+            .expect("the authored Material Notch keeps its gradient");
+        assert!((notch_top.a - 0.80).abs() < 0.001);
+        assert!((notch_bottom.a - 0.86).abs() < 0.001);
 
         let nothing = nothing::glass();
         assert_eq!(nothing.tint, tokens::NOTHING_BODY);
         assert_eq!(nothing.fallback, tokens::NOTHING_BODY);
         assert_eq!(nothing.material, None, "Nothing never requests host blur");
+        assert_eq!(nothing.authored_tint, tokens::NOTHING_BODY);
         assert_eq!(nothing.rim_top, tokens::NOTHING_HAIRLINE);
         assert_eq!(nothing.radius, tokens::NOTHING_RADIUS_PANEL);
     }

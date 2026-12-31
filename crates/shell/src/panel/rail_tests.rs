@@ -791,6 +791,99 @@ fn material_haze_and_nothing_collapsed_bars_fall_back_to_the_clock_without_batte
     }
 }
 
+/// An empty state root is drawn straight on the panel sheet: no fill, no
+/// border and no rounded card rectangle.
+fn assert_borderless(rt: &Runtime<NotchState>, key: &str, label: &str) {
+    let root = element(rt, key);
+    assert_eq!(
+        root.fill.a, 0.0,
+        "{label}: the empty state root must not paint a card fill"
+    );
+    assert!(
+        root.border_color.is_none(),
+        "{label}: the empty state root must not draw a card or dashed border"
+    );
+    assert!(
+        root.radius.abs() < 0.01,
+        "{label}: the empty state root must not be a rounded rectangle"
+    );
+}
+
+#[test]
+fn empty_states_are_borderless_across_themes() {
+    for theme in [Theme::Ios, Theme::Material] {
+        for panel in [PanelTab::Media, PanelTab::Notifications] {
+            let rt = render(NotchState {
+                visibility: Visibility::Open,
+                theme,
+                panel,
+                ..Default::default()
+            });
+            let label = format!("{theme:?} {panel:?}");
+            assert_borderless(&rt, "panel-empty", &label);
+            let badge = element(&rt, "empty-badge");
+            assert!(
+                (badge.radius - badge.rect[2] / 2.0).abs() < 0.01,
+                "{label}: the glyph badge stays circular, got {:?}",
+                badge.rect
+            );
+            assert!(
+                (badge.rect[2] - tokens::EMPTY_PLATE_SIZE).abs() < 0.5,
+                "{label}: the glyph badge stays small, got {:?}",
+                badge.rect
+            );
+        }
+    }
+    for theme in [Theme::Ios, Theme::Material, Theme::Haze, Theme::Nthing] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme,
+            panel: PanelTab::Apps,
+            ..Default::default()
+        });
+        assert_borderless(&rt, "apps-empty", &format!("{theme:?} Apps"));
+    }
+    for theme in [Theme::Ios, Theme::Material] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme,
+            panel: PanelTab::Shelf,
+            shelf_section: crate::notch::ShelfSection::Clipboard,
+            ..Default::default()
+        });
+        assert_borderless(&rt, "clipboard-empty", &format!("{theme:?} Clipboard"));
+    }
+    for panel in [PanelTab::Media, PanelTab::Notifications, PanelTab::Links] {
+        let rt = render(NotchState {
+            visibility: Visibility::Open,
+            theme: Theme::Nthing,
+            panel,
+            ..Default::default()
+        });
+        let key = if panel == PanelTab::Links {
+            "links-add"
+        } else {
+            "nothing-empty"
+        };
+        assert_borderless(&rt, key, &format!("Nothing {panel:?}"));
+    }
+    let mut state = NotchState {
+        visibility: Visibility::Open,
+        theme: Theme::Nthing,
+        panel: PanelTab::Shelf,
+        shelf_section: crate::notch::ShelfSection::Clipboard,
+        ..Default::default()
+    };
+    let _ = state.clipboard.push_image(1, 1, Arc::from(vec![0u8; 4]));
+    state.clipboard_filter = crate::clipboard::ClipboardFilter::Text;
+    let rt = render(state);
+    assert!(
+        rt.find("nothing-clipboard-empty").is_some(),
+        "the filtered Nothing clipboard shows its empty state"
+    );
+    assert_borderless(&rt, "nothing-clipboard-empty", "Nothing Clipboard filter");
+}
+
 #[test]
 fn clipboard_image_rows_are_inset_and_clipped_inside_the_panel() {
     let cache = openotch_ui::art::ArtworkCache::detached();

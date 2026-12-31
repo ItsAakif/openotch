@@ -151,7 +151,7 @@ fn clipboard_body(state: &NotchState) -> El {
     let body = if matched {
         list
     } else {
-        squircle("nothing-clipboard-empty", tokens::NOTHING_TILE_HEIGHT)
+        el().key("nothing-clipboard-empty")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -400,7 +400,8 @@ fn links(state: &NotchState) -> El {
     }
     if state.links.links.is_empty() {
         let palette = state.palette();
-        return squircle("links-add", tokens::NOTHING_TILE_HEIGHT)
+        return el()
+            .key("links-add")
             .w_full()
             .grow(1.0)
             .center()

@@ -635,37 +635,46 @@ fn links(state: &NotchState) -> El {
         return link_editor(state);
     }
     if state.links.links.is_empty() {
-        return glass_tab(state, "haze-links-empty").center().child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::CARD_GAP)
-                .child(
-                    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                        .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                        .fill(haze_tokens::GLASS_CARD_STRONG)
-                        .center()
-                        .child(icon(&icons_haze::PLUS, tokens::EMPTY_PLATE_GLYPH).color(accent)),
-                )
-                .child(
-                    text("No saved pages")
-                        .font(haze_tokens::TITLE_TEXT)
-                        .color(haze_tokens::TEXT_PRIMARY),
-                )
-                .child(
-                    text("Add a site to keep it close")
-                        .font(haze_tokens::CAPTION_TEXT)
-                        .color(haze_tokens::TEXT_SECONDARY),
-                )
-                .child(
-                    text_chip(state, "links-add", "Add a site", false).on_press_tx(
-                        |s: &mut NotchState, tx| {
-                            s.links.begin();
-                            tx.focus_when_shown("links-input", true);
-                        },
+        // Borderless empty state: the glyph badge, title and hint sit directly
+        // on the one glass sheet with no rounded card behind them.
+        return col()
+            .key("haze-links-empty")
+            .w_full()
+            .h_full()
+            .center()
+            .child(
+                col()
+                    .items_center()
+                    .justify_center()
+                    .gap(tokens::CARD_GAP)
+                    .child(
+                        el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                            .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                            .fill(haze_tokens::GLASS_CARD_STRONG)
+                            .center()
+                            .child(
+                                icon(&icons_haze::PLUS, tokens::EMPTY_PLATE_GLYPH).color(accent),
+                            ),
+                    )
+                    .child(
+                        text("No saved pages")
+                            .font(haze_tokens::TITLE_TEXT)
+                            .color(haze_tokens::TEXT_PRIMARY),
+                    )
+                    .child(
+                        text("Add a site to keep it close")
+                            .font(haze_tokens::CAPTION_TEXT)
+                            .color(haze_tokens::TEXT_SECONDARY),
+                    )
+                    .child(
+                        text_chip(state, "links-add", "Add a site", false).on_press_tx(
+                            |s: &mut NotchState, tx| {
+                                s.links.begin();
+                                tx.focus_when_shown("links-input", true);
+                            },
+                        ),
                     ),
-                ),
-        );
+            );
     }
     let header = row()
         .w_full()

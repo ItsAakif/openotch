@@ -80,21 +80,26 @@ pub const HAIRLINE: Color = Color {
     a: 0.11,
 };
 
-/// Native Haze glass fill over the host blur: `#1C1C1E` at 50%.
+/// Authored Haze glass fill: `#1C1C1E` at 60%.
+///
+/// Haze never requests Rune's host Acrylic: the same translucent neutral tint
+/// paints in native and headless runs with the rim, sheen and shadows.
 pub const HAZE_GLASS_TINT: Color = Color {
     r: 0.011_612_2,
     g: 0.011_612_2,
     b: 0.012_983_0,
-    a: 0.50,
+    a: 0.60,
 };
 
-/// Dense Haze glass fallback when the host cannot blur behind the window:
-/// `#1C1C1E` at 67%.
+/// Haze glass fallback fill: the same `#1C1C1E` at 60%.
+///
+/// Kept as the surface fill for `glass_surface` when a recipe has no host
+/// material, so native and headless Haze surfaces are identical.
 pub const HAZE_GLASS_FALLBACK: Color = Color {
     r: 0.011_612_2,
     g: 0.011_612_2,
     b: 0.012_983_0,
-    a: 0.67,
+    a: 0.60,
 };
 
 /// Top rim light over the Haze glass: white at 20%.
@@ -121,12 +126,40 @@ pub const HAZE_GLASS_SHEEN: Color = Color {
     a: 0.10,
 };
 
-/// Haze Glass material tint blend opacity.
-pub const HAZE_GLASS_TINT_OPACITY: f32 = 0.08;
-/// Haze Glass material luminosity opacity.
-pub const HAZE_GLASS_LUMINOSITY: f32 = 0.85;
-/// Haze Glass material backdrop saturation multiplier.
-pub const HAZE_GLASS_SATURATION: f32 = 1.4;
+/// Haze island hover wash: white at 8%.
+pub const ISLAND_HOVER: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.08,
+};
+
+/// Haze island press wash: white at 12%.
+pub const ISLAND_PRESS: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.12,
+};
+
+/// Haze island drag wash: white at 10%.
+pub const ISLAND_DRAG: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.10,
+};
+
+/// Haze island search field and icon fill: white at 7%.
+pub const ISLAND_FIELD: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.07,
+};
+
+/// Alpha of the accent wash on an open or foreground Haze island target.
+pub const ISLAND_FOCUS_ALPHA: f32 = 0.22;
 
 /// Empty slider track over the Haze glass: white at 16%.
 pub const TRACK: Color = Color {
@@ -257,10 +290,13 @@ mod tests {
             assert!(TEXT_PRIMARY.a > TEXT_SECONDARY.a);
             assert!(TEXT_SECONDARY.a > TEXT_MUTED.a);
             assert!(TEXT_MUTED.a > TEXT_FAINT.a);
-            assert!((HAZE_GLASS_TINT.a - 0.50).abs() < 0.001);
-            assert!((HAZE_GLASS_FALLBACK.a - 0.67).abs() < 0.001);
-            assert!(HAZE_GLASS_FALLBACK.a > HAZE_GLASS_TINT.a);
+            assert!((HAZE_GLASS_TINT.a - 0.60).abs() < 0.001);
+            assert!((HAZE_GLASS_FALLBACK.a - 0.60).abs() < 0.001);
+            assert!(HAZE_GLASS_FALLBACK.a < 1.0);
             assert!(HAZE_GLASS_TINT.r == HAZE_GLASS_TINT.g);
+            assert!(ISLAND_HOVER.a < 0.5 && ISLAND_PRESS.a < 0.5);
+            assert!(ISLAND_FIELD.a < 0.5 && ISLAND_DRAG.a < 0.5);
+            assert!(ISLAND_FOCUS_ALPHA < 0.5);
             assert!(HAZE_GLASS_RIM_TOP.a > HAZE_GLASS_RIM_BOTTOM.a);
             assert!(HAZE_GLASS_SHEEN.a > 0.0 && HAZE_GLASS_SHEEN.a < 1.0);
         }

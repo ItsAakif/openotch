@@ -136,7 +136,7 @@ const EMPTY_COPY_GAP: f32 = 4.0;
 /// the matching entries as glass clip cards or a compact honest empty block.
 ///
 /// The refined card view applies to every theme. iOS keeps its neutral bone
-/// selection and a dashed glass empty card; Material keeps its no-border
+/// selection and a borderless empty state; Material keeps its no-border
 /// containers. Pinned entries sort first only in the gated categories view;
 /// the default view keeps the plain newest-first order.
 pub(super) fn panel(state: &NotchState) -> El {
@@ -449,47 +449,40 @@ fn dim_pill(state: &NotchState, index: usize, width: u32, height: u32) -> El {
 }
 
 /// A compact honest empty block inside the clipboard section: a neutral
-/// clipboard glyph over the title and hint, on a glass dashed card.
+/// circular clipboard badge over the title and hint, centred directly on the
+/// panel sheet with no enclosing card.
 fn clipboard_empty(state: &NotchState, title: &'static str, hint: &'static str) -> El {
     let palette = state.palette();
     let glyph = themed_glyph(state, &icons_material::CLIPBOARD, &icons::CLIPBOARD);
-    let radius = if palette.no_border {
-        tokens::MATERIAL_CARD_RADIUS
-    } else {
-        ios_tokens::IOS_CLIPBOARD_RADIUS
-    };
-    let fill = if palette.no_border {
-        palette.raised
-    } else {
-        palette.hover
-    };
-    let mut block = el()
+    el().key("clipboard-empty")
         .w_full()
         .min_h(tokens::SHELF_DROP_HEIGHT)
-        .radius(radius)
-        .fill(fill);
-    if !palette.no_border {
-        block = block
-            .border(tokens::CARD_BORDER_WIDTH, ios_tokens::IOS_DASH_RIM)
-            .border_dash(tokens::DASH_ON, tokens::DASH_OFF);
-    }
-    block.center().child(
-        col()
-            .items_center()
-            .justify_center()
-            .gap(EMPTY_COPY_GAP)
-            .child(icon(glyph, tokens::ICON_CHIP_GLYPH).color(palette.outline_secondary))
-            .child(
-                text(title)
-                    .font(tokens::CARD_TITLE_TEXT)
-                    .color(palette.outline),
-            )
-            .child(
-                text(hint)
-                    .font(tokens::CLIPBOARD_CATEGORY_META_TEXT)
-                    .color(palette.outline_secondary),
-            ),
-    )
+        .center()
+        .child(
+            col()
+                .items_center()
+                .justify_center()
+                .gap(EMPTY_COPY_GAP)
+                .child(
+                    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                        .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                        .fill(palette.hover)
+                        .center()
+                        .child(
+                            icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(palette.outline_secondary),
+                        ),
+                )
+                .child(
+                    text(title)
+                        .font(tokens::CARD_TITLE_TEXT)
+                        .color(palette.outline),
+                )
+                .child(
+                    text(hint)
+                        .font(tokens::CLIPBOARD_CATEGORY_META_TEXT)
+                        .color(palette.outline_secondary),
+                ),
+        )
 }
 
 /// The small pin button at the right of a card's badge row: an accent-tinted

@@ -20,7 +20,7 @@ use openotch_ui::rune::{
     Color, El, Icon, Orientation, ScrollSpec, TextStyle, col, el, icon, row, text,
 };
 use openotch_ui::theme::{IconSet, Theme, ThemeTokens};
-use openotch_ui::{components, icons, icons_ios, icons_material, tokens};
+use openotch_ui::{icons, icons_ios, icons_material, tokens};
 
 use crate::calculator;
 use crate::notch::{NotchState, PanelTab, ShelfSection, metrics};
@@ -276,11 +276,11 @@ pub(super) fn themed_size(state: &NotchState, material: f32, ios: f32) -> f32 {
     }
 }
 
-/// The honest empty state for the active skin.
+/// The honest empty state for every skin: a circular glyph badge over the
+/// title and hint, centred directly on the panel sheet.
 ///
-/// iOS keeps its dashed drop/empty card. Material replaces the outline with a
-/// tonal container: no border, no shadow, and the same illustration, title and
-/// hint copy.
+/// No enclosing rounded card, fill or dashed outline is drawn, so the state
+/// reads as content on the sheet instead of an island cut out of it.
 pub(super) fn empty_state(
     state: &NotchState,
     glyph: &'static Icon,
@@ -289,37 +289,30 @@ pub(super) fn empty_state(
     hint: impl Into<String>,
 ) -> El {
     let palette = state.palette();
-    if !palette.no_border {
-        return components::empty_card(glyph, tint, title, hint);
-    }
-    el().w_full()
-        .grow(1.0)
-        .radius(palette.card_radius)
-        .fill(palette.raised)
-        .center()
-        .child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::CARD_GAP)
-                .child(
-                    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                        .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                        .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
-                        .center()
-                        .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(tint)),
-                )
-                .child(
-                    text(title)
-                        .font(tokens::PANEL_TITLE_TEXT)
-                        .color(palette.outline),
-                )
-                .child(
-                    text(hint)
-                        .font(tokens::STATUS_TEXT)
-                        .color(palette.outline_secondary),
-                ),
-        )
+    el().key("panel-empty").w_full().grow(1.0).center().child(
+        col()
+            .items_center()
+            .justify_center()
+            .gap(tokens::CARD_GAP)
+            .child(
+                el().key("empty-badge")
+                    .size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                    .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                    .fill(tint.alpha(tokens::CHIP_TINT_ALPHA))
+                    .center()
+                    .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(tint)),
+            )
+            .child(
+                text(title)
+                    .font(tokens::PANEL_TITLE_TEXT)
+                    .color(palette.outline),
+            )
+            .child(
+                text(hint)
+                    .font(tokens::STATUS_TEXT)
+                    .color(palette.outline_secondary),
+            ),
+    )
 }
 
 /// The top icon rail for the active theme.

@@ -4311,6 +4311,30 @@ pub const M3E_PANEL_GLASS_SHADOW_TIGHT: Shadow = Shadow {
         a: 0.30,
     },
 };
+/// Authored square-top Notch glass fill: `#101010` at 84%.
+///
+/// The flush Notch paints this authored tint instead of host Glass, so its
+/// square top corners stay square in live runs.
+pub const M3E_NOTCH_GLASS: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_181_5,
+    a: 0.84,
+};
+/// Top of the authored Notch glass gradient: `#202020` at 80%.
+pub const M3E_NOTCH_GLASS_TOP: Color = Color {
+    r: 0.014_443_8,
+    g: 0.014_443_8,
+    b: 0.014_443_8,
+    a: 0.80,
+};
+/// Bottom of the authored Notch glass gradient: `#101010` at 86%.
+pub const M3E_NOTCH_GLASS_BOTTOM: Color = Color {
+    r: 0.005_181_5,
+    g: 0.005_181_5,
+    b: 0.005_181_5,
+    a: 0.86,
+};
 /// Smooth panel corner radius: 28 pt.
 pub const M3E_PANEL_GLASS_RADIUS: f32 = M3E_SHAPE_XL;
 /// Neutral low tonal container: `#0E0E0E` in sRGB.

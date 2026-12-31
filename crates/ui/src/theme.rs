@@ -743,7 +743,6 @@ impl IslandTokens {
     #[must_use]
     pub fn haze(accent: Color) -> Self {
         let teal = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL);
-        let teal_hover = tokens::accent_tone(accent, tokens::HAZE_ACCENT, tokens::HAZE_TEAL_HOVER);
         Self {
             plate: tokens::HAZE_PAGE,
             plate_radius: tokens::HAZE_ISLAND_RADIUS,
@@ -762,10 +761,10 @@ impl IslandTokens {
             indicator_height: tokens::HAZE_ISLAND_INDICATOR_HEIGHT,
             indicator: accent,
             indicator_ink: tokens::TEXT_PRIMARY,
-            state_hover: tokens::HAZE_HOVER,
-            state_focus: teal,
-            state_press: teal_hover,
-            state_drag: tokens::HAZE_HOVER,
+            state_hover: crate::haze_tokens::ISLAND_HOVER,
+            state_focus: teal.alpha(crate::haze_tokens::ISLAND_FOCUS_ALPHA),
+            state_press: crate::haze_tokens::ISLAND_PRESS,
+            state_drag: crate::haze_tokens::ISLAND_DRAG,
             icon: tokens::HAZE_ISLAND_ICON,
             dot: tokens::HAZE_ISLAND_DOT,
             dot_inset: tokens::HAZE_ISLAND_DOT_INSET,
@@ -4722,8 +4721,12 @@ mod tests {
             let island = haze.islands();
             assert_eq!(island.accent, expected);
             assert_eq!(island.indicator, expected);
-            assert_eq!(island.state_focus, teal);
-            assert_eq!(island.state_press, teal_hover);
+            assert_eq!(
+                island.state_focus,
+                teal.alpha(crate::haze_tokens::ISLAND_FOCUS_ALPHA)
+            );
+            assert_eq!(island.state_press, crate::haze_tokens::ISLAND_PRESS);
+            assert_eq!(island.state_hover, crate::haze_tokens::ISLAND_HOVER);
             let panel = haze.panel();
             assert_eq!(panel.focus_ring_color, Some(expected));
             assert_eq!(panel.state_focus, teal);
@@ -4852,10 +4855,16 @@ mod tests {
         assert_eq!(island.indicator_height, 2.0);
         assert_eq!(island.indicator, tokens::HAZE_ACCENT);
         assert_eq!(island.indicator_ink, tokens::TEXT_PRIMARY);
-        assert_eq!(island.state_hover, tokens::HAZE_HOVER);
-        assert_eq!(island.state_focus, tokens::HAZE_TEAL);
-        assert_eq!(island.state_press, tokens::HAZE_TEAL_HOVER);
-        assert_eq!(island.state_drag, tokens::HAZE_HOVER);
+        assert_eq!(island.state_hover, crate::haze_tokens::ISLAND_HOVER);
+        assert_eq!(
+            island.state_focus,
+            tokens::HAZE_TEAL.alpha(crate::haze_tokens::ISLAND_FOCUS_ALPHA)
+        );
+        assert_eq!(island.state_press, crate::haze_tokens::ISLAND_PRESS);
+        assert_eq!(island.state_drag, crate::haze_tokens::ISLAND_DRAG);
+        assert!(island.state_hover.a < 0.5);
+        assert!(island.state_focus.a < 0.5);
+        assert!(island.state_press.a < 0.5);
         assert_eq!(island.icon, tokens::HAZE_ISLAND_ICON);
         assert_eq!(island.icon, 26.0);
         assert_eq!(island.dot, tokens::HAZE_ISLAND_DOT);

@@ -123,7 +123,8 @@ pub(super) fn dot_meter(fraction: f32) -> El {
     grid
 }
 
-/// A full-band honest empty state on one hairline squircle.
+/// A full-band honest empty state: a circular badge over the title and hint,
+/// centred directly on the panel sheet with no enclosing card.
 #[must_use]
 pub(super) fn empty(
     state: &NotchState,
@@ -132,34 +133,30 @@ pub(super) fn empty(
     hint: impl Into<String>,
 ) -> El {
     let palette = state.palette();
-    squircle("nothing-empty", tokens::NOTHING_TILE_HEIGHT)
-        .w_full()
-        .grow(1.0)
-        .center()
-        .child(
-            col()
-                .items_center()
-                .justify_center()
-                .gap(tokens::NOTHING_GAP)
-                .child(
-                    el().size(EMPTY_BADGE, EMPTY_BADGE)
-                        .radius(EMPTY_BADGE / 2.0)
-                        .fill(tokens::NOTHING_GLASS_RAISED)
-                        .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
-                        .center()
-                        .child(icon(glyph, EMPTY_GLYPH).color(palette.outline_secondary)),
-                )
-                .child(
-                    text(title)
-                        .font(tokens::NOTHING_SANS_TITLE)
-                        .color(palette.outline),
-                )
-                .child(
-                    text(hint)
-                        .font(tokens::NOTHING_SANS_BODY)
-                        .color(palette.outline_faint),
-                ),
-        )
+    el().key("nothing-empty").w_full().grow(1.0).center().child(
+        col()
+            .items_center()
+            .justify_center()
+            .gap(tokens::NOTHING_GAP)
+            .child(
+                el().size(EMPTY_BADGE, EMPTY_BADGE)
+                    .radius(EMPTY_BADGE / 2.0)
+                    .fill(tokens::NOTHING_GLASS_RAISED)
+                    .border(tokens::NOTHING_HAIRLINE_WIDTH, tokens::NOTHING_HAIRLINE)
+                    .center()
+                    .child(icon(glyph, EMPTY_GLYPH).color(palette.outline_secondary)),
+            )
+            .child(
+                text(title)
+                    .font(tokens::NOTHING_SANS_TITLE)
+                    .color(palette.outline),
+            )
+            .child(
+                text(hint)
+                    .font(tokens::NOTHING_SANS_BODY)
+                    .color(palette.outline_faint),
+            ),
+    )
 }
 
 /// The Nothing panel: the icon rail, one content band and a status footer.

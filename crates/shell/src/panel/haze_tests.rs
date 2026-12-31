@@ -25,7 +25,7 @@ fn haze_panel_state() -> NotchState {
 }
 
 #[test]
-fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
+fn the_haze_sheet_paints_authored_glass_without_host_material() {
     let mut runtime = Runtime::new(
         haze_panel_state(),
         |state: &NotchState, _cx| view(state),
@@ -109,49 +109,30 @@ fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
         .expect("Haze glass sheet");
     assert_eq!(
         glass.fill,
-        openotch_ui::rune::Color::TRANSPARENT,
-        "the outer sheet leaves the tint to the host material layer"
+        haze_tokens::HAZE_GLASS_TINT,
+        "the square-top sheet paints the authored translucent tint natively"
     );
-    let layer = runtime
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some("haze-glass-material"))
-        .expect("the Haze host material layer");
-    assert_eq!(layer.fill, haze_tokens::HAZE_GLASS_TINT);
-    assert!(layer.fill.a < 1.0, "native glass stays translucent");
-    let clip = runtime
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some("haze-glass-clip"))
-        .expect("the Haze corner clip wrapper");
     assert!(
-        clip.clips,
-        "the material sits inside a clip to the notch corners"
-    );
-    let radius = tokens::PANEL_RADIUS;
-    assert_eq!(
-        layer.radius, radius,
-        "the sheet material carries the panel radius"
+        (glass.fill.a - 0.60).abs() < 0.001,
+        "the authored Haze fill stays translucent"
     );
     assert_eq!(
         glass.rect,
         [0.0, 0.0, tokens::PANEL_WIDTH, tokens::PANEL_HEIGHT],
-        "the native sheet pins flush to the whole panel silhouette"
+        "the authored sheet pins flush to the whole panel silhouette"
     );
     assert_eq!(
-        layer.rect[1],
-        glass.rect[1] - radius,
-        "the material starts one radius above the sheet so its top pair falls outside the window"
+        glass.radius, 0.0,
+        "the square-top sheet keeps its square top corners (top-left radius 0)"
     );
-    let draws = runtime.system_materials();
-    assert_eq!(
-        draws.len(),
-        1,
-        "native Haze requests one per-element Glass material"
+    assert_eq!(glass.backdrop_blur, 0.0, "live Haze paints no fixture blur");
+    assert!(
+        runtime.find("haze-glass-material").is_none() && runtime.find("haze-glass-clip").is_none(),
+        "Haze no longer nests a host material layer inside the square-top sheet"
     );
-    assert_eq!(
-        draws[0].radius, radius,
-        "the host blur rounds only the bottom corners of the square-top sheet"
+    assert!(
+        runtime.system_materials().is_empty(),
+        "Haze requests no host Glass material even when native glass is available"
     );
 }
 

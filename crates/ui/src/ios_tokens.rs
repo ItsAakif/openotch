@@ -51,6 +51,33 @@ pub const IOS_GLASS_FALLBACK: Color = Color {
     a: 0.75,
 };
 
+/// Authored square-top Notch glass fill: deep blue-black `#0A0C11` at 66%.
+///
+/// The flush Notch paints this authored tint instead of host Glass, so its
+/// square top corners stay square in live runs.
+pub const IOS_NOTCH_GLASS_TINT: Color = Color {
+    r: 0.003_035_3,
+    g: 0.003_676_5,
+    b: 0.005_605_4,
+    a: 0.66,
+};
+
+/// Top of the authored Notch glass gradient: `#0C0F14` at 62%.
+pub const IOS_NOTCH_GLASS_TOP: Color = Color {
+    r: 0.003_676_5,
+    g: 0.004_777_0,
+    b: 0.006_995_4,
+    a: 0.62,
+};
+
+/// Bottom of the authored Notch glass gradient: `#05070A` at 70%.
+pub const IOS_NOTCH_GLASS_BOTTOM: Color = Color {
+    r: 0.001_517_6,
+    g: 0.002_124_7,
+    b: 0.003_035_3,
+    a: 0.70,
+};
+
 /// iOS glass rim at the top edge: crisp white at 28%.
 pub const IOS_GLASS_RIM_TOP: Color = Color {
     r: 1.0,

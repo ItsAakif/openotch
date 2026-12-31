@@ -2102,12 +2102,15 @@ fn haze_overlay_field_and_card_use_the_glass_recipe() {
         .into_iter()
         .find(|element| element.key.as_deref() == Some("hypersearch-card"))
         .expect("Haze result card");
-    assert_eq!(field.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
-    assert_eq!(card.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
-    assert!(field.fill.a < 1.0 && card.fill.a < 1.0);
+    assert_eq!(field.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert_eq!(card.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
     assert!(
-        !rt.system_materials().is_empty(),
-        "native Haze HyperSearch requests the Glass material"
+        (field.fill.a - 0.60).abs() < 1e-3 && (card.fill.a - 0.60).abs() < 1e-3,
+        "authored Haze HyperSearch stays translucent natively"
+    );
+    assert!(
+        rt.system_materials().is_empty(),
+        "native Haze HyperSearch never requests host Acrylic"
     );
 }
 
@@ -2156,11 +2159,11 @@ fn themed_hypersearch_scenes_frost_the_fixture_wallpaper() {
             rt.find("fixture-wallpaper").is_none(),
             "{theme:?} live overlay adds no wallpaper"
         );
-        let expects_material = theme != Theme::Nthing;
+        let expects_material = matches!(theme, Theme::Ios | Theme::Material);
         assert_eq!(
             !rt.system_materials().is_empty(),
             expects_material,
-            "{theme:?} host Glass follows the theme recipe"
+            "{theme:?} host Glass follows the theme recipe; Haze and Nothing stay authored"
         );
     }
 }

@@ -904,10 +904,19 @@ fn haze_control_frame_uses_one_flush_glass_sheet_with_fixture_blur_and_native_ma
     rt.set_window_backdrop_supported(openotch_ui::rune::WindowBackdrop::Acrylic, true);
     rt.frame(2.0);
     let glass = element(&rt, "control-haze-glass");
-    assert_eq!(glass.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
+    assert_eq!(
+        glass.fill,
+        openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
+        "Haze quick settings keeps the authored translucent fill natively"
+    );
     assert!(glass.fill.a < 1.0);
+    assert_eq!(
+        glass.radius,
+        openotch_ui::tokens::HAZE_PANEL_RADIUS,
+        "the one QS glass sheet keeps its rounded corners"
+    );
     assert!(
-        !rt.system_materials().is_empty(),
-        "native Haze quick settings requests the Glass material"
+        rt.system_materials().is_empty(),
+        "Haze quick settings requests no host Glass material"
     );
 }

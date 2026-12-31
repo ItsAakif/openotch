@@ -192,7 +192,11 @@ fn haze_left_island_has_start_and_a_220_by_40_search_field() {
     let search = element(&rt, "island-search");
     assert_eq!((search.rect[2], search.rect[3]), (220.0, 40.0));
     assert_eq!(search.radius, 12.0);
-    assert_eq!(search.fill, tokens::HAZE_RAISED);
+    assert_eq!(search.fill, openotch_ui::haze_tokens::ISLAND_FIELD);
+    assert!(
+        search.fill.a < 0.5,
+        "the Haze search field is translucent glass, not an opaque raised block"
+    );
     assert_eq!(search.border_color, Some(tokens::HAZE_BORDER));
     assert_eq!(element(&rt, "island-search-input").role, "textbox");
     assert!(
@@ -237,7 +241,14 @@ fn haze_slots_use_teal_foreground_underline_and_untinted_artwork() {
     let foreground = element(&rt, "island-app-0");
     assert_eq!((foreground.rect[2], foreground.rect[3]), (40.0, 40.0));
     assert_eq!(foreground.radius, 12.0);
-    assert_eq!(foreground.fill, tokens::HAZE_TEAL);
+    assert_eq!(
+        foreground.fill,
+        tokens::HAZE_TEAL.alpha(openotch_ui::haze_tokens::ISLAND_FOCUS_ALPHA)
+    );
+    assert!(
+        foreground.fill.a < 0.5,
+        "the foreground slot paints a translucent accent wash, not opaque teal"
+    );
     let underline = element(&rt, "island-underline-0");
     assert_eq!(
         (underline.rect[2], underline.rect[3]),
@@ -268,10 +279,15 @@ fn haze_slots_use_teal_foreground_underline_and_untinted_artwork() {
         let tile = element(&rt, &format!("island-app-{slot}"));
         assert!(
             tile.fill == tokens::TRANSPARENT
-                || tile.fill == tokens::HAZE_TEAL
-                || tile.fill == tokens::HAZE_HOVER,
-            "slot {slot} paints only a sheet state, got {}",
+                || tile.fill == foreground.fill
+                || tile.fill == openotch_ui::haze_tokens::ISLAND_HOVER,
+            "slot {slot} paints only a translucent sheet state, got {}",
             tile.fill.hex()
+        );
+        assert!(
+            tile.fill.a < 0.5,
+            "slot {slot} stays translucent, got alpha {}",
+            tile.fill.a
         );
     }
     assert!(
@@ -288,7 +304,10 @@ fn haze_hover_paints_the_sheet_hover_wash() {
     let order = state.apps.ordered();
     state.hovered = Some(order[1]);
     let rt = runtime(state);
-    assert_eq!(element(&rt, "island-app-1").fill, tokens::HAZE_HOVER);
+    assert_eq!(
+        element(&rt, "island-app-1").fill,
+        openotch_ui::haze_tokens::ISLAND_HOVER
+    );
 }
 
 #[test]
@@ -425,28 +444,92 @@ fn haze_is_forced_through_the_islands_even_when_the_flag_is_off() {
 }
 
 #[test]
-fn haze_glass_requests_the_native_material_without_the_acrylic_toggle() {
+fn haze_glass_never_requests_a_host_material_even_when_acrylic_is_available() {
     let mut state = haze_islands();
     state.acrylic = false;
     let mut rt = runtime(state);
     assert_eq!(
         element(&rt, "island-left").fill,
         openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK,
-        "without native material support the dense fallback stays"
+        "the authored Haze plate fill is always the translucent neutral tint"
     );
     assert!(rt.system_materials().is_empty());
 
     rt.set_window_backdrop_supported(WindowBackdrop::Acrylic, true);
-    // One frame rebuilds the view for the newly reported native material and
-    // lands the fill change before reading the element.
     rt.frame(1.0);
     let plate = element(&rt, "island-left");
-    assert_eq!(plate.fill, openotch_ui::haze_tokens::HAZE_GLASS_TINT);
-    assert!((plate.fill.a - 0.50).abs() < 1e-3);
-    assert!(
-        !rt.system_materials().is_empty(),
-        "Haze always requests the native Glass material when the window supports it"
+    assert_eq!(plate.fill, openotch_ui::haze_tokens::HAZE_GLASS_FALLBACK);
+    assert!((plate.fill.a - 0.60).abs() < 1e-3);
+    assert_eq!(
+        plate.radius, 16.0,
+        "the authored plate keeps its pill radius"
     );
+    assert!(
+        rt.system_materials().is_empty(),
+        "Haze never requests host Acrylic, so no rectangular native visual can appear"
+    );
+}
+
+#[test]
+fn haze_island_controls_paint_only_translucent_fills() {
+    let mut state = haze_islands();
+    state.flyout = FlyoutState::open(FlyoutKind::Start, Rect::new(8.0, 0.0, 100.0, 48.0));
+    let rt = runtime(state);
+    let islands = rt.state.tokens().islands();
+    let start = element(&rt, "island-start");
+    assert_eq!(
+        start.fill, islands.state_focus,
+        "the open Start target uses the translucent accent wash"
+    );
+    assert!(start.fill.a < 0.5, "Start stays translucent");
+    let search = element(&rt, "island-search");
+    assert!(search.fill.a < 0.5, "the search field stays translucent");
+    let clock = element(&rt, "island-clock");
+    assert!(
+        clock.fill == tokens::TRANSPARENT || clock.fill.a < 0.5,
+        "the clock stays translucent"
+    );
+    for key in [
+        "island-wifi",
+        "island-bluetooth",
+        "island-volume",
+        "island-battery",
+        "island-bell",
+        "bar-tray-overflow",
+    ] {
+        assert_eq!(
+            element(&rt, key).fill,
+            tokens::TRANSPARENT,
+            "{key} rests with no opaque fill"
+        );
+    }
+    for element in rt.elements() {
+        assert_ne!(
+            element.fill,
+            tokens::HAZE_RAISED,
+            "no Haze island control paints the opaque raised block: {:?}",
+            element.key
+        );
+    }
+    let slots = rt
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("island-app-"))
+        })
+        .collect::<Vec<_>>();
+    assert!(!slots.is_empty(), "the Haze islands draw app slots");
+    for slot in slots {
+        assert!(
+            slot.fill.a < 0.5,
+            "slot {:?} fill stays translucent, got alpha {}",
+            slot.key,
+            slot.fill.a
+        );
+    }
 }
 
 #[test]

@@ -96,7 +96,10 @@ pub(super) fn glass_tab(state: &NotchState, key: impl Into<String>) -> El {
         .border(tokens::CARD_BORDER_WIDTH, haze_tokens::HAIRLINE)
 }
 
-/// A full-band honest empty tile: an accent plate, a title and a hint.
+/// A full-band honest empty state: a borderless glyph badge, title and hint.
+///
+/// No rounded or dashed card sits behind it; the empty state lives directly on
+/// the one glass sheet.
 #[must_use]
 pub(super) fn empty(
     state: &NotchState,
@@ -105,29 +108,32 @@ pub(super) fn empty(
     hint: impl Into<String>,
 ) -> El {
     let accent = state.palette().accent;
-    bento(state, "haze-empty", BENTO_COLUMNS, 2).center().child(
-        col()
-            .items_center()
-            .justify_center()
-            .gap(tokens::CARD_GAP)
-            .child(
-                el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
-                    .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
-                    .fill(haze_tokens::GLASS_CARD_STRONG)
-                    .center()
-                    .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(accent)),
-            )
-            .child(
-                text(title)
-                    .font(haze_tokens::TITLE_TEXT)
-                    .color(haze_tokens::TEXT_PRIMARY),
-            )
-            .child(
-                text(hint)
-                    .font(haze_tokens::CAPTION_TEXT)
-                    .color(haze_tokens::TEXT_SECONDARY),
-            ),
-    )
+    el().key("haze-empty")
+        .size(span_size(BENTO_COLUMNS, 2).0, span_size(BENTO_COLUMNS, 2).1)
+        .center()
+        .child(
+            col()
+                .items_center()
+                .justify_center()
+                .gap(tokens::CARD_GAP)
+                .child(
+                    el().size(tokens::EMPTY_PLATE_SIZE, tokens::EMPTY_PLATE_SIZE)
+                        .radius(tokens::EMPTY_PLATE_SIZE / 2.0)
+                        .fill(haze_tokens::GLASS_CARD_STRONG)
+                        .center()
+                        .child(icon(glyph, tokens::EMPTY_PLATE_GLYPH).color(accent)),
+                )
+                .child(
+                    text(title)
+                        .font(haze_tokens::TITLE_TEXT)
+                        .color(haze_tokens::TEXT_PRIMARY),
+                )
+                .child(
+                    text(hint)
+                        .font(haze_tokens::CAPTION_TEXT)
+                        .color(haze_tokens::TEXT_SECONDARY),
+                ),
+        )
 }
 
 /// Corner radii of the Haze panel sheet: square top on the flush Notch,
@@ -136,9 +142,13 @@ pub(super) fn sheet_corners(shape: Shape) -> [f32; 4] {
     clip_radii(shape, tokens::PANEL_RADIUS)
 }
 
-/// The one frosted glass sheet behind every Haze tab: translucent host glass
-/// with its rim, crown and sheen, flush with the panel silhouette so the sheet
-/// owns the whole surface and never appears inset inside an outer frame.
+/// The one frosted glass sheet behind every Haze tab: authored translucent
+/// glass with its rim, crown and sheen, flush with the panel silhouette so the
+/// sheet owns the whole surface and never appears inset inside an outer frame.
+///
+/// Haze never requests host Acrylic, so the same rounded shape paints live and
+/// in headless scenes. The square-top Notch uses the authored surface with its
+/// own corners; the all-round Island keeps the shared glass helper.
 fn glass_backdrop(state: &NotchState) -> El {
     let radius = tokens::PANEL_RADIUS;
     let corners = sheet_corners(state.shape);
@@ -147,46 +157,15 @@ fn glass_backdrop(state: &NotchState) -> El {
     let base = el()
         .key("haze-glass")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let backdrop = if state.shape == Shape::Island && native && recipe.material.is_some() {
-        // The island is all-round, so one uniform material radius is exact.
+    let backdrop = if state.shape == Shape::Island {
+        // The island is all-round: the shared glass helper paints the same
+        // authored fill with no host material.
         openotch_ui::glass::glass_surface(base, &recipe, native, state.fixture_glass())
             .radius(radius)
-    } else if state.shape == Shape::Notch && native && recipe.material.is_some() {
-        // Rune blurs host Glass under one radius, which would round the square
-        // top pair inside the notch silhouette. The outer sheet paints only the
-        // rim and shadows with the notch's own corners; the material sits on a
-        // child inside a wrapper clipped to those corners, starting one radius
-        // above the sheet so its top pair falls outside the window and only the
-        // bottom pair rounds.
-        let mut outer = base.corners(corners);
-        if let Some((top, bottom)) = recipe.gradient {
-            outer = outer.gradient(top, bottom);
-        }
-        if recipe.rim_width > 0.0 {
-            outer = outer.border_gradient(recipe.rim_width, recipe.rim_top, recipe.rim_bottom);
-        }
-        for shadow in recipe.shadows {
-            outer = outer.box_shadow(*shadow);
-        }
-        let mut layer = el()
-            .key("haze-glass-material")
-            .pin(Some(0.0), Some(-radius), Some(0.0), Some(0.0))
-            .radius(radius)
-            .fill(recipe.tint);
-        if let Some(params) = recipe.material {
-            layer = layer.system_material_with(openotch_ui::rune::SystemMaterial::Glass, params);
-        }
-        let clip = el()
-            .key("haze-glass-clip")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(0.0)
-            .clip_corners(corners);
-        outer.child(clip.child(layer))
     } else {
-        // Dense fallback (headless scenes and hosts without Glass): one sheet
-        // painted with the silhouette's own corners, never an inset card frame.
-        openotch_ui::glass::glass_surface(base, &recipe, false, state.fixture_glass())
-            .corners(corners)
+        // Square-top Notch: paint the authored glass with the silhouette's own
+        // corners, never a native material rect.
+        openotch_ui::glass::authored_surface(base, &recipe, corners, state.fixture_glass())
     };
     let backdrop = backdrop.box_shadow(tokens::PANEL_CROWN_LIGHT);
     backdrop.child(
