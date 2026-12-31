@@ -137,8 +137,9 @@ pub mod haze {
 pub mod ios {
     use super::*;
 
-    /// The iOS Liquid Glass recipe: `#0E121C` at 36% with the dock gradient,
-    /// white 24/10% rim, 10% sheen, 0 10 28 34% shadow and saturation 1.7.
+    /// The iOS Liquid Glass recipe: `#0E121C` at 34% with the dark 40/52%
+    /// glass gradient, white 24/10% rim, 10% sheen, 0 10 28 34% shadow, low
+    /// 0.40 Acrylic luminosity (so the wallpaper stays clear) and saturation 1.6.
     #[must_use]
     pub fn glass() -> GlassRecipe {
         GlassRecipe {
@@ -267,16 +268,36 @@ mod tests {
 
         let ios = ios::glass();
         assert_eq!(ios.tint, ios_tokens::IOS_GLASS_TINT);
-        assert!((ios.tint.a - 0.36).abs() < 0.001);
-        assert!((ios.fallback.a - 0.60).abs() < 0.001);
-        let (top, bottom) = ios.gradient.expect("iOS has the dock gradient");
-        assert!((top.a - 0.62).abs() < 0.001 && (bottom.a - 0.72).abs() < 0.001);
+        assert!((ios.tint.a - 0.34).abs() < 0.001);
+        assert!((ios.fallback.a - 0.62).abs() < 0.001);
+        let (top, bottom) = ios.gradient.expect("iOS has the dark glass gradient");
+        assert!((top.a - 0.40).abs() < 0.001 && (bottom.a - 0.52).abs() < 0.001);
+        assert!(
+            top.r < 0.05 && top.g < 0.05 && top.b < 0.05,
+            "the iOS glass gradient is dark neutral, never a white tint"
+        );
         assert_eq!(ios.rim_top, ios_tokens::IOS_GLASS_RIM_TOP);
-        let params = ios.material.expect("iOS requests host blur");
-        assert_eq!(params.get_tint_opacity(), Some(0.12));
-        assert_eq!(params.get_luminosity_opacity(), Some(0.75));
-        assert_eq!(params.get_saturation(), Some(1.7));
+        assert!((ios.rim_top.a - 0.24).abs() < 0.001);
+        assert!((ios.rim_bottom.a - 0.10).abs() < 0.001);
+        assert_eq!(ios.sheen, ios_tokens::IOS_GLASS_SHEEN);
+        assert_eq!(ios.sheen.a, ios_tokens::IOS_GLASS_SHEEN.a);
         assert_eq!(ios.shadows.len(), 1);
+        let params = ios.material.expect("iOS requests host blur");
+        assert_eq!(params.get_tint_opacity(), Some(0.06));
+        assert_eq!(params.get_luminosity_opacity(), Some(0.40));
+        assert_eq!(params.get_saturation(), Some(1.6));
+        assert!(
+            params
+                .get_luminosity_opacity()
+                .is_some_and(|opacity| opacity <= 0.50),
+            "iOS keeps Acrylic luminosity low so Glass never whitens the backdrop"
+        );
+        assert!(
+            params
+                .get_tint_opacity()
+                .is_some_and(|opacity| opacity <= 0.10),
+            "iOS keeps the Acrylic tint pass subtle"
+        );
 
         let material = material::glass();
         assert_eq!(material.tint, tokens::M3E_CONTROL_GLASS);

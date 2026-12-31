@@ -740,6 +740,7 @@ impl LiveTaskbarWriter {
                 if let Err(error) = appbar::set_reserved(key, edge, monitor, thickness, true) {
                     eprintln!("openotch: could not update bottom space: {error}");
                 }
+                reassert_takeover_hidden();
             });
         if let Err(error) = spawned {
             eprintln!("openotch: bottom-space worker unavailable: {error}");
@@ -775,6 +776,7 @@ impl LiveTaskbarWriter {
                     thickness,
                     enabled,
                 );
+                reassert_takeover_hidden();
                 match worker_reply {
                     Some(reply) => {
                         // The settings window may have closed; the OS result stands.
@@ -1076,6 +1078,22 @@ impl TaskbarWriter for LiveTaskbarWriter {
         }
         self.prefs().mode = openotch_shell::config::BarMode::Off;
         self.gate().disable();
+    }
+}
+
+/// Re-assert the takeover ghost after a work-area change.
+///
+/// Runs on the reservation workers, never the UI thread. Releasing and
+/// re-adding the bottom AppBar lets the shell re-apply the native taskbar's
+/// window styles, which can bring it back under the Openotch bar.
+fn reassert_takeover_hidden() {
+    if !taskbar::takeover::active() {
+        return;
+    }
+    if let Err(error) = taskbar::takeover::reassert() {
+        eprintln!(
+            "openotch: could not re-hide the native taskbar after a work-area change: {error}"
+        );
     }
 }
 
@@ -1613,7 +1631,11 @@ impl SettingsOpener {
         // window, so the tray can reopen the same state. The app handle lets
         // the live index status sink update the Search index page on the UI
         // thread only while that page is mounted and visible.
-        let app = App::new(settings_window::app_spec()).windowless();
+        // `keep_running` turns the close button into a hide, so the same
+        // handle reopens the same state after the user closes it.
+        let app = App::new(settings_window::app_spec())
+            .windowless()
+            .keep_running();
         let state_handle = app.handle();
         let spec = WindowSpec::from_app("settings", app)
             .on_visibility(live_settings_visibility)
@@ -2175,6 +2197,16 @@ fn live_window(
         ..NotchState::default()
     };
     state.apply_settings(&settings);
+    // Every notch settings control routes through the host's lazy opener, so
+    // a closed or stale settings window is reopened without touching a raw
+    // handle. Headless runs install no opener and stay inert.
+    state.settings_open = Some(Arc::new(|| {
+        if let Some(opener) = SETTINGS_OPENER.get() {
+            opener.show();
+        } else {
+            eprintln!("openotch: settings opener unavailable; the settings window was not opened");
+        }
+    }));
     #[cfg(all(feature = "glass-spike", target_os = "windows"))]
     install_glass_spike(&mut state);
     let last_tool = state.last_tool.clone();
@@ -2834,6 +2866,31 @@ mod integration_tests {
             reservation_height(&legacy_large),
             "the legacy Material bar keeps its fixed height"
         );
+    }
+
+    #[test]
+    fn haze_reserves_the_same_bottom_strip_as_the_ios_islands() {
+        for dock_size in [DockSize::Small, DockSize::Medium, DockSize::Large] {
+            let ios = BarPrefs {
+                resolved: Theme::Ios,
+                islands: true,
+                dock_size,
+                ..BarPrefs::default()
+            };
+            for islands in [false, true] {
+                let haze = BarPrefs {
+                    resolved: Theme::Haze,
+                    islands,
+                    dock_size,
+                    ..BarPrefs::default()
+                };
+                assert_eq!(
+                    reservation_height(&haze),
+                    reservation_height(&ios),
+                    "Haze ({dock_size:?}, islands {islands}) reserves the same strip as iOS islands"
+                );
+            }
+        }
     }
 
     #[test]

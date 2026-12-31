@@ -249,6 +249,34 @@ pub fn active() -> bool {
     ACTIVE.load(Ordering::SeqCst)
 }
 
+/// Re-apply the transparent ghost to the shell's current tray windows.
+///
+/// The takeover sets its ghost once at [`enable`]. Work-area and app-bar
+/// changes (a live theme or dock-size switch releases and re-adds the bottom
+/// reservation) let the shell re-apply its own window styles, which brings the
+/// native taskbar back under the Openotch bar. Calling this from the
+/// reservation worker after the work area settles restores the verified ghost
+/// without touching the backup, the guard or the user's auto-hide choice.
+///
+/// # Errors
+///
+/// Returns [`TakeoverError::NoShell`] when no tray window exists, or the ghost
+/// or verification error from the failed window. Nothing is hidden when
+/// takeover is not active.
+pub fn reassert() -> Result<(), TakeoverError> {
+    if !ACTIVE.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let windows = native::tray_windows();
+    if windows.is_empty() {
+        return Err(TakeoverError::NoShell);
+    }
+    for &window in &windows {
+        ghost(window)?;
+    }
+    verify_hidden(&windows)
+}
+
 /// Whether a durable restore backup exists.
 #[must_use]
 pub fn has_backup() -> bool {

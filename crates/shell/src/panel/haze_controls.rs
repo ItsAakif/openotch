@@ -25,13 +25,11 @@ use super::haze::bevel;
 
 /// Width of a slider inside a left-column card: the column less its padding.
 const SLIDER_WIDTH: f32 = haze_tokens::LEFT_COLUMN_WIDTH - 2.0 * haze_tokens::CARD_PADDING;
-/// The existing open-settings action: show and focus the Openotch settings
-/// window when one is attached. Headless runs have none and stay inert.
+/// The existing open-settings action: route through the host's lazy opener
+/// so a closed settings window is reopened safely. Headless runs have no
+/// opener and stay inert.
 fn open_settings(state: &mut NotchState) {
-    if let Some(window) = &state.settings_window {
-        window.show();
-        window.focus();
-    }
+    state.open_settings();
 }
 
 /// The Controls tab: left card column and the right 3 x 2 quick tile grid.
@@ -908,6 +906,82 @@ mod tests {
                 .iter()
                 .all(|element| element.key.as_deref() != Some("brightness-thumb")),
             "the pill fill replaced the thumb"
+        );
+    }
+
+    #[test]
+    fn the_output_selector_routes_through_the_host_settings_opener_safely() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use crate::audio::AudioState;
+
+        let viewport = (tokens::PANEL_WIDTH * 2.0, tokens::PANEL_HEIGHT * 2.0);
+        let audio = AudioState {
+            volume_percent: 60,
+            muted: false,
+            available: true,
+            has_sample: true,
+        };
+        // Headless: no opener and no window handle. The press is inert and
+        // must never panic on the missing settings window.
+        let inert = NotchState {
+            visibility: Visibility::Open,
+            theme: Theme::Haze,
+            panel: PanelTab::Controls,
+            audio,
+            ..NotchState::default()
+        };
+        let mut rt = Runtime::new(inert, crate::notch::view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let selector = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("volume-output-select"))
+            .expect("the Speakers selector lays out");
+        let (x, y) = (
+            selector.rect[0] + selector.rect[2] / 2.0,
+            selector.rect[1] + selector.rect[3] / 2.0,
+        );
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(
+            rt.find("volume-output-select").is_some(),
+            "the headless press leaves the row mounted"
+        );
+
+        // Live host: the press asks the installed lazy opener to show the
+        // settings window instead of touching a raw handle.
+        let opened = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&opened);
+        let live = NotchState {
+            visibility: Visibility::Open,
+            theme: Theme::Haze,
+            panel: PanelTab::Controls,
+            audio,
+            settings_open: Some(Arc::new(move || {
+                flag.store(true, Ordering::SeqCst);
+            })),
+            ..NotchState::default()
+        };
+        let mut rt = Runtime::new(live, crate::notch::view, viewport, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let selector = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("volume-output-select"))
+            .expect("the Speakers selector lays out");
+        let (x, y) = (
+            selector.rect[0] + selector.rect[2] / 2.0,
+            selector.rect[1] + selector.rect[3] / 2.0,
+        );
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert!(
+            opened.load(Ordering::SeqCst),
+            "the Speakers selector requests the host settings opener"
         );
     }
 }

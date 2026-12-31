@@ -9,6 +9,7 @@
 use rune::tok::TextStyle;
 use rune::{Color, Curve};
 
+use crate::ios_tokens;
 use crate::tokens;
 
 /// The measured values a popover menu renders with.
@@ -754,7 +755,7 @@ pub struct TrayOverflowTokens {
 }
 
 impl TrayOverflowTokens {
-    /// The iOS strip: glass raised monogram plates and bone monogram ink.
+    /// The iOS strip: translucent white glass monogram plates and bone ink.
     #[must_use]
     pub const fn ios() -> Self {
         Self {
@@ -765,7 +766,7 @@ impl TrayOverflowTokens {
             columns: tokens::TRAY_OVERFLOW_COLUMNS,
             max_height: tokens::TRAY_OVERFLOW_MAX_HEIGHT,
             empty_height: tokens::TRAY_OVERFLOW_EMPTY_HEIGHT,
-            plate_fill: tokens::BAR_GLASS_RAISED,
+            plate_fill: ios_tokens::IOS_RAISED_FILL,
             plate_radius: tokens::TRAY_OVERFLOW_PLATE_RADIUS,
             label_text: tokens::BAR_PANEL_META_TEXT,
             header_text: tokens::BAR_PANEL_HEADER_TEXT,

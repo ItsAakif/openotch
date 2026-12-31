@@ -1080,17 +1080,45 @@ fn the_dock_separator_and_gaps_are_not_app_targets() {
 
 #[test]
 fn the_dock_floor_is_translucent_and_asks_for_glass_where_supported() {
-    // The dock recipe is white-tinted translucent glass with a bright 55/22%
-    // rim, a 10% sheen and a denser fallback when the host cannot blur.
+    // The dock recipe is dark translucent glass with a bright 55/22% rim, a
+    // 10% sheen and a denser fallback when the host cannot blur; the plate
+    // gradient is dark neutral glass, never a white tint.
     const {
         assert!(ios_tokens::IOS_DOCK_GLASS_TOP.a < 0.5);
-        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a < 0.5);
-        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.a > ios_tokens::IOS_DOCK_GLASS_BOTTOM.a);
-        assert!(ios_tokens::IOS_DOCK_RIM_TOP.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
-        assert!(ios_tokens::IOS_DOCK_RIM_BOTTOM.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a < 0.6);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.a > ios_tokens::IOS_DOCK_GLASS_TOP.a);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.r < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.g < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.b < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.r < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.g < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_BOTTOM.b < 0.05);
+        assert!(ios_tokens::IOS_DOCK_RIM_TOP.a > ios_tokens::IOS_DOCK_RIM_BOTTOM.a);
+        assert!(ios_tokens::IOS_DOCK_RIM_BOTTOM.a > 0.2);
         assert!(ios_tokens::IOS_DOCK_GLASS_FALLBACK.a > ios_tokens::IOS_GLASS_TINT.a);
     }
-    assert_eq!(ios_tokens::IOS_DOCK_SATURATION, 1.7);
+    assert_eq!(ios_tokens::IOS_DOCK_SATURATION, 1.6);
+    assert_eq!(
+        ios_tokens::IOS_DOCK_GLASS_TOP,
+        ios_tokens::IOS_GLASS_GRADIENT_TOP,
+        "the dock plate uses the tuned dark glass gradient, not a white tint"
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_GLASS_BOTTOM,
+        ios_tokens::IOS_GLASS_GRADIENT_BOTTOM
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_GLASS_FALLBACK,
+        ios_tokens::IOS_GLASS_FALLBACK
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_LUMINOSITY,
+        ios_tokens::IOS_GLASS_LUMINOSITY
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_TINT_OPACITY,
+        ios_tokens::IOS_GLASS_TINT_OPACITY
+    );
 
     let mut rt = runtime(bar(Theme::Ios));
     rt.frame(0.0);

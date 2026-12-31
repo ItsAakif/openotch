@@ -138,6 +138,9 @@ pub(crate) fn accent_for(prefs: &BarPrefs) -> Color {
             prefs.material_secondary[2],
         ),
         AccentSource::Windows if prefs.resolved == Theme::Nthing => tokens::NOTHING_ACCENT,
+        // iOS Liquid Glass is monochrome: the dock, tray, quick settings and
+        // counters use the primary ink instead of the Windows accent.
+        AccentSource::Windows if prefs.resolved == Theme::Ios => tokens::TEXT_PRIMARY,
         AccentSource::Windows => prefs.accent,
     }
 }
@@ -2005,6 +2008,39 @@ mod tests {
             "Haze takes the adaptive overlay height at 100%"
         );
         assert_eq!(record.bar_height, 744.0);
+    }
+
+    #[test]
+    fn haze_places_the_same_bottom_overlay_as_the_ios_islands() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let scaled = Display {
+                size: (1920, 1080),
+                scale,
+                ..display(r"\\.\DISPLAY1", true, (0, 0))
+            };
+            let ios = DisplayInfo::from_display(&scaled, Theme::Ios, true);
+            let haze = DisplayInfo::from_display(&scaled, Theme::Haze, false);
+            assert_eq!(
+                haze.height, ios.height,
+                "scale {scale}: Haze takes the same overlay height as the iOS islands"
+            );
+            assert_eq!(
+                haze.placement, ios.placement,
+                "scale {scale}: Haze sits on the same bottom rect as the iOS islands"
+            );
+            assert_eq!(
+                edge_inset(Theme::Haze, false),
+                edge_inset(Theme::Ios, true),
+                "scale {scale}: Haze keeps the island bottom margin"
+            );
+        }
+        let d = display(r"\\.\DISPLAY1", true, (0, 0));
+        let haze = DisplayInfo::from_display(&d, Theme::Haze, false);
+        assert_eq!(
+            haze.placement.y + haze.placement.height,
+            1080.0,
+            "the Haze overlay reaches the physical bottom edge"
+        );
     }
 
     #[test]
@@ -4023,6 +4059,66 @@ mod tests {
             lock(&set.surfaces).is_empty(),
             "no bar surface is created or updated by the appearance push"
         );
+    }
+
+    #[test]
+    fn ios_taskbar_default_accent_is_primary_ink_and_custom_is_respected() {
+        let windows = BarPrefs {
+            resolved: Theme::Ios,
+            accent_source: AccentSource::Windows,
+            accent: tokens::ACCENT_CYAN,
+            ..BarPrefs::default()
+        };
+        let accent = accent_for(&windows);
+        assert_eq!(
+            accent,
+            tokens::TEXT_PRIMARY,
+            "the iOS dock does not follow the Windows accent"
+        );
+        let theme = openotch_ui::theme::ThemeTokens::for_accent(Theme::Ios, accent, false);
+        assert_eq!(
+            theme.accent,
+            tokens::TEXT_PRIMARY,
+            "iOS theme accent is white"
+        );
+        assert_eq!(
+            theme.islands().accent,
+            tokens::TEXT_PRIMARY,
+            "iOS island selected pills and counters use white"
+        );
+        assert_eq!(
+            theme.panel(),
+            openotch_ui::theme::PanelTokens::ios_with_accent(tokens::TEXT_PRIMARY),
+            "iOS quick settings and panels use white"
+        );
+
+        let custom = BarPrefs {
+            accent_source: AccentSource::Custom,
+            material_secondary: [0x7A, 0x9B, 0xFF],
+            ..windows
+        };
+        assert_eq!(
+            accent_for(&custom),
+            srgb8(0x7A, 0x9B, 0xFF),
+            "a custom accent is still respected"
+        );
+
+        for theme in [Theme::Material, Theme::Haze] {
+            let prefs = BarPrefs {
+                resolved: theme,
+                ..windows
+            };
+            assert_eq!(
+                accent_for(&prefs),
+                tokens::ACCENT_CYAN,
+                "{theme:?} keeps the live accent"
+            );
+        }
+        let nothing = BarPrefs {
+            resolved: Theme::Nthing,
+            ..windows
+        };
+        assert_eq!(accent_for(&nothing), tokens::NOTHING_ACCENT);
     }
 
     #[test]

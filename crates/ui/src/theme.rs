@@ -9,6 +9,7 @@
 use rune::tok::TextStyle;
 use rune::{Color, Curve, Shadow, Spring};
 
+use crate::ios_tokens;
 use crate::tokens;
 
 mod popover;
@@ -329,9 +330,9 @@ impl BarTokens {
                 width: tokens::BAR_WIDTH,
                 body: tokens::BAR_GLASS_BODY,
                 rim: tokens::BAR_GLASS_RIM,
-                segment: tokens::BAR_GLASS_RAISED,
-                chip: tokens::BAR_GLASS_RAISED,
-                hover: tokens::GLASS_HOVER,
+                segment: ios_tokens::IOS_CARD_FILL,
+                chip: ios_tokens::IOS_CARD_FILL,
+                hover: ios_tokens::IOS_TRACK_FILL,
                 press: tokens::TRANSPARENT,
                 text: tokens::TEXT_PRIMARY,
                 text_secondary: tokens::TEXT_SECONDARY,
@@ -637,7 +638,7 @@ impl IslandTokens {
     #[must_use]
     pub const fn ios_with_accent(accent: Color) -> Self {
         Self {
-            plate: tokens::BAR_DOCK_GLASS_BOTTOM,
+            plate: ios_tokens::IOS_GLASS_FALLBACK,
             plate_radius: tokens::BAR_ISLAND_RADIUS,
             plate_height: tokens::BAR_ISLAND_HEIGHT,
             middle_height: tokens::BAR_ISLAND_MIDDLE_HEIGHT,
@@ -656,10 +657,10 @@ impl IslandTokens {
             indicator_height: tokens::BAR_ISLAND_TILE,
             indicator: tokens::TRANSPARENT,
             indicator_ink: tokens::TEXT_PRIMARY,
-            state_hover: tokens::GLASS_HOVER,
-            state_focus: tokens::GLASS_HOVER,
-            state_press: tokens::GLASS_HOVER,
-            state_drag: tokens::GLASS_HOVER,
+            state_hover: ios_tokens::IOS_CARD_FILL,
+            state_focus: ios_tokens::IOS_CARD_FILL,
+            state_press: ios_tokens::IOS_CARD_FILL,
+            state_drag: ios_tokens::IOS_CARD_FILL,
             icon: tokens::BAR_ISLAND_ICON,
             dot: tokens::BAR_ISLAND_DOT,
             dot_inset: tokens::BAR_ISLAND_DOT_INSET,
@@ -1377,7 +1378,7 @@ impl DevicePageTokens {
             card_radius: tokens::BAR_QS_TILE_RADIUS,
             card_padding: tokens::BAR_PANEL_PADDING,
             card_gap: tokens::BAR_PANEL_GAP,
-            card_fill: tokens::BAR_GLASS_RAISED,
+            card_fill: ios_tokens::IOS_RAISED_FILL,
             card_title_text: tokens::BAR_PANEL_TITLE_TEXT,
             card_detail_text: tokens::BAR_PANEL_META_TEXT,
             toggle_w: tokens::DEVICE_TOGGLE_W,
@@ -1392,7 +1393,7 @@ impl DevicePageTokens {
             button_radius: tokens::DEVICE_BUTTON_H / 2.0,
             button_fill: tokens::PILL_BONE,
             button_ink: tokens::PILL_INK,
-            button_secondary_fill: tokens::BAR_GLASS_RAISED,
+            button_secondary_fill: ios_tokens::IOS_RAISED_FILL,
             button_disabled_ink: tokens::BAR_QS_DISABLED_INK,
             button_text: tokens::BAR_PANEL_TITLE_TEXT,
             empty_h: tokens::DEVICE_EMPTY_H,
@@ -1699,9 +1700,9 @@ impl SearchTokens {
             overlay_top: tokens::SEARCH_OVERLAY_TOP,
             overlay_field_height: tokens::SEARCH_OVERLAY_FIELD_HEIGHT,
             overlay_field_radius: tokens::SEARCH_OVERLAY_FIELD_RADIUS,
-            overlay_field_fill: tokens::GLASS_RAISED,
+            overlay_field_fill: ios_tokens::IOS_RAISED_FILL,
             overlay_field_gap: tokens::SEARCH_OVERLAY_FIELD_GAP,
-            overlay_fill: tokens::BAR_GLASS_BODY,
+            overlay_fill: ios_tokens::IOS_GLASS_FALLBACK,
             overlay_rim: tokens::BAR_PANEL_RIM_FILL,
             overlay_rim_width: tokens::BAR_ISLAND_RIM_WIDTH,
             overlay_radius: tokens::BAR_PANEL_RADIUS,
@@ -1725,9 +1726,9 @@ impl SearchTokens {
             hint_pair_gap: tokens::SEARCH_HINT_PAIR_GAP,
             empty_height: tokens::SEARCH_EMPTY_HEIGHT,
             pane_fill: tokens::TRANSPARENT,
-            selected_fill: tokens::GLASS_HOVER,
-            focus_fill: tokens::GLASS_HOVER,
-            hover_fill: tokens::GLASS_HOVER,
+            selected_fill: ios_tokens::IOS_CARD_FILL,
+            focus_fill: ios_tokens::IOS_CARD_FILL,
+            hover_fill: ios_tokens::IOS_CARD_FILL,
             footer_fill: tokens::TRANSPARENT,
             section_text: tokens::BAR_PANEL_SECTION_TEXT,
             hit_title_text: tokens::BAR_PANEL_TITLE_TEXT,
@@ -2394,13 +2395,13 @@ impl PanelTokens {
     #[must_use]
     pub fn ios_with_accent(accent: Color) -> Self {
         Self {
-            surface: tokens::BAR_GLASS_BODY,
+            surface: ios_tokens::IOS_GLASS_FALLBACK,
             rim: tokens::BAR_ISLAND_RIM_WIDTH,
             shadow: true,
             style: PanelStyle::Glass,
             rim_style: RimStyle::FilledPlate,
-            body_top: tokens::BAR_GLASS_BODY,
-            body_bottom: tokens::BAR_GLASS_BODY,
+            body_top: ios_tokens::IOS_GLASS_FALLBACK,
+            body_bottom: ios_tokens::IOS_GLASS_FALLBACK,
             rim_top: tokens::BAR_PANEL_RIM_FILL,
             rim_bottom: tokens::BAR_PANEL_RIM_FILL,
             drop_shadow: tokens::BAR_DROP_SHADOW,
@@ -2408,9 +2409,9 @@ impl PanelTokens {
             grain: false,
             focus_ring_color: None,
             panel_motion: PanelMotionKind::Default,
-            state_hover: tokens::GLASS_HOVER,
-            state_focus: tokens::GLASS_HOVER,
-            state_press: tokens::GLASS_HOVER,
+            state_hover: ios_tokens::IOS_CARD_FILL,
+            state_focus: ios_tokens::IOS_CARD_FILL,
+            state_press: ios_tokens::IOS_CARD_FILL,
             radius: tokens::BAR_PANEL_RADIUS,
             padding: tokens::BAR_PANEL_PADDING,
             gap: tokens::BAR_PANEL_GAP,
@@ -2450,7 +2451,7 @@ impl PanelTokens {
             search_row: tokens::BAR_PANEL_SEARCH_ROW,
             field: tokens::BAR_PANEL_START_FIELD_HEIGHT,
             field_radius: tokens::BAR_PANEL_START_FIELD_RADIUS,
-            field_fill: tokens::BAR_GLASS_RAISED,
+            field_fill: ios_tokens::IOS_RAISED_FILL,
             field_icon: tokens::BAR_ISLAND_TRAY_GLYPH,
             field_gap: tokens::BAR_ISLAND_GAP,
             menu_radius: tokens::BAR_MENU_RADIUS,
@@ -2512,7 +2513,7 @@ impl PanelTokens {
             clear_border: 0.0,
             clear_border_color: tokens::TRANSPARENT,
             clear_radius: tokens::BAR_CENTRE_FOOTER / 2.0,
-            clear_fill: tokens::BAR_GLASS_RAISED,
+            clear_fill: ios_tokens::IOS_RAISED_FILL,
             clear_text: tokens::BAR_PANEL_TITLE_TEXT,
             clear_ink: tokens::TEXT_PRIMARY,
             clear_motion: false,
@@ -2521,7 +2522,7 @@ impl PanelTokens {
             avatar_initial: true,
             avatar: tokens::BAR_PANEL_AVATAR,
             avatar_glyph: tokens::BAR_PANEL_AVATAR_GLYPH,
-            avatar_fill: tokens::BAR_GLASS_RAISED,
+            avatar_fill: ios_tokens::IOS_RAISED_FILL,
             avatar_rim: tokens::BAR_ISLAND_RIM_WIDTH,
             avatar_rim_ink: tokens::BAR_GLASS_RIM,
             avatar_ink: tokens::TEXT_PRIMARY,
@@ -2536,7 +2537,7 @@ impl PanelTokens {
             user_name_text: tokens::BAR_PANEL_TITLE_TEXT,
             media_title_text: tokens::BAR_PANEL_TITLE_TEXT,
             overflow_bar_plan: false,
-            menu_surface: tokens::BAR_GLASS_BODY,
+            menu_surface: ios_tokens::IOS_GLASS_FALLBACK,
             disabled_alpha: tokens::BAR_DISABLED_ALPHA,
             panel_travel: tokens::BAR_PANEL_TRAVEL,
             enter_motion: tokens::BAR_PANEL_ENTER,
@@ -2572,10 +2573,10 @@ impl PanelTokens {
                 today_row: tokens::BAR_PANEL_TODAY_HEIGHT,
                 week_gap: tokens::BAR_LABEL_GAP,
                 week_radius: tokens::BAR_ISLAND_TILE_RADIUS,
-                active_fill: tokens::GLASS_HOVER,
+                active_fill: ios_tokens::IOS_CARD_FILL,
                 active_ink: None,
                 day_text: tokens::BAR_PANEL_DAY_TEXT,
-                today_fill: tokens::BAR_GLASS_RAISED,
+                today_fill: ios_tokens::IOS_RAISED_FILL,
                 today_padding: tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP,
             },
             media: MediaTokens {
@@ -2590,7 +2591,7 @@ impl PanelTokens {
                 controls_gap: tokens::BAR_LABEL_GAP,
                 info_gap: tokens::BAR_ISLAND_GAP,
                 show_time: true,
-                surface: tokens::BAR_GLASS_RAISED,
+                surface: ios_tokens::IOS_RAISED_FILL,
                 art_glyph: tokens::BAR_QS_MEDIA_ART_GLYPH,
                 action_glyph: tokens::BAR_QS_MEDIA_ACTION_GLYPH,
                 play_glyph: tokens::BAR_QS_MEDIA_PLAY_GLYPH,
@@ -2626,13 +2627,13 @@ impl PanelTokens {
                 tile_on_wash_alpha: tokens::BAR_CONTROL_ON_WASH_ALPHA,
                 tile_on_fill: Some(accent.alpha(tokens::BAR_CONTROL_ON_WASH_ALPHA)),
                 tile_on_ink: Some(accent),
-                tile_off_fill: tokens::BAR_GLASS_RAISED,
+                tile_off_fill: ios_tokens::IOS_RAISED_FILL,
                 tile_border: 0.0,
                 tile_border_color: tokens::TRANSPARENT,
                 tile_disabled_fill: tokens::BAR_QS_DISABLED_FILL,
                 tile_disabled_ink: tokens::BAR_QS_DISABLED_INK,
-                tile_hover_on: tokens::GLASS_HOVER,
-                tile_hover_off: tokens::GLASS_HOVER,
+                tile_hover_on: ios_tokens::IOS_CARD_FILL,
+                tile_hover_off: ios_tokens::IOS_CARD_FILL,
                 tile_disable_unavailable: true,
                 tile_detail_secondary: true,
                 tile_wifi_state_glyph: false,
@@ -2650,7 +2651,7 @@ impl PanelTokens {
                 slider_output: true,
                 battery_row: tokens::BAR_QS_BATTERY_HEIGHT,
                 power_row: 0.0,
-                battery_fill: tokens::BAR_GLASS_RAISED,
+                battery_fill: ios_tokens::IOS_RAISED_FILL,
                 battery_radius: tokens::BAR_QS_TILE_RADIUS,
                 battery_padding: tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP,
                 battery_gap: tokens::BAR_PANEL_GAP,
@@ -2666,7 +2667,7 @@ impl PanelTokens {
                 status_strip_padding: tokens::BAR_QS_STATUS_STRIP_PADDING,
                 status_strip_gap: tokens::BAR_QS_STATUS_STRIP_GAP,
                 status_strip_icon_gap: tokens::BAR_QS_STATUS_ICON_GAP,
-                status_strip_fill: tokens::BAR_GLASS_RAISED,
+                status_strip_fill: ios_tokens::IOS_RAISED_FILL,
                 status_strip_label_text: tokens::BAR_QS_STATUS_LABEL_TEXT,
                 status_strip_value_text: tokens::BAR_QS_STATUS_VALUE_TEXT,
                 status_strip_glyph: tokens::BAR_ISLAND_TRAY_GLYPH,
@@ -3752,13 +3753,13 @@ impl ThemeTokens {
     /// The measured iOS glass tokens.
     const fn ios() -> Self {
         Self {
-            surface: tokens::GLASS_BASE,
+            surface: ios_tokens::IOS_GLASS_FALLBACK,
             body_top: tokens::BODY_TOP_BLACK,
             body_bottom: tokens::BODY_BOTTOM_BLACK,
-            body_fill: tokens::GLASS_BASE,
-            raised: tokens::GLASS_RAISED,
-            hover: tokens::GLASS_HOVER,
-            selected: tokens::RAIL_HOVER,
+            body_fill: ios_tokens::IOS_GLASS_FALLBACK,
+            raised: ios_tokens::IOS_RAISED_FILL,
+            hover: ios_tokens::IOS_CARD_FILL,
+            selected: ios_tokens::IOS_GLASS_CHIP_FILL,
             on_selected: tokens::TEXT_PRIMARY,
             rail_selected: tokens::TRANSPARENT,
             on_rail_selected: tokens::TEXT_PRIMARY,
@@ -4145,8 +4146,8 @@ mod tests {
         );
 
         let ios = ThemeTokens::for_accent(Theme::Ios, accent, true);
-        assert_eq!(ios.surface, crate::tokens::GLASS_BASE);
-        assert_eq!(ios.selected, crate::tokens::RAIL_HOVER);
+        assert_eq!(ios.surface, crate::ios_tokens::IOS_GLASS_FALLBACK);
+        assert_eq!(ios.selected, crate::ios_tokens::IOS_GLASS_CHIP_FILL);
         assert_eq!(
             ios.accent, accent,
             "iOS takes the live accent while its glass surfaces stay fixed"
@@ -4317,7 +4318,9 @@ mod tests {
     fn ios_keeps_glass_and_the_ios_icon_set() {
         let tokens = ThemeTokens::for_theme(Theme::Ios);
         assert_eq!(tokens.icon_set, IconSet::Ios);
-        assert_eq!(tokens.surface, crate::tokens::GLASS_BASE);
+        assert_eq!(tokens.surface, crate::ios_tokens::IOS_GLASS_FALLBACK);
+        assert_eq!(tokens.raised, crate::ios_tokens::IOS_RAISED_FILL);
+        assert_eq!(tokens.hover, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(tokens.tile_height, crate::tokens::IOS_TAB_BUTTON_HEIGHT);
     }
 
@@ -4732,7 +4735,7 @@ mod tests {
     fn ios_island_tokens_match_todays_constants() {
         use crate::tokens;
         let island = IslandTokens::ios();
-        assert_eq!(island.plate, tokens::BAR_DOCK_GLASS_BOTTOM);
+        assert_eq!(island.plate, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(island.plate_radius, tokens::BAR_ISLAND_RADIUS);
         assert_eq!(island.plate_height, tokens::BAR_ISLAND_HEIGHT);
         assert_eq!(island.middle_height, tokens::BAR_ISLAND_MIDDLE_HEIGHT);
@@ -4747,10 +4750,10 @@ mod tests {
         assert_eq!(island.indicator_height, tokens::BAR_ISLAND_TILE);
         assert_eq!(island.indicator, tokens::TRANSPARENT);
         assert_eq!(island.indicator_ink, tokens::TEXT_PRIMARY);
-        assert_eq!(island.state_hover, tokens::GLASS_HOVER);
-        assert_eq!(island.state_focus, tokens::GLASS_HOVER);
-        assert_eq!(island.state_press, tokens::GLASS_HOVER);
-        assert_eq!(island.state_drag, tokens::GLASS_HOVER);
+        assert_eq!(island.state_hover, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(island.state_focus, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(island.state_press, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(island.state_drag, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(island.icon, tokens::BAR_ISLAND_ICON);
         assert_eq!(island.dot, tokens::BAR_ISLAND_DOT);
         assert_eq!(island.dot_inset, tokens::BAR_ISLAND_DOT_INSET);
@@ -5685,7 +5688,7 @@ mod tests {
     fn ios_panel_tokens_match_todays_constants() {
         use crate::tokens;
         let panel = PanelTokens::ios();
-        assert_eq!(panel.surface, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.surface, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(panel.radius, tokens::BAR_PANEL_RADIUS);
         assert_eq!(panel.padding, tokens::BAR_PANEL_PADDING);
         assert_eq!(panel.gap, tokens::BAR_PANEL_GAP);
@@ -5707,8 +5710,8 @@ mod tests {
         assert!(panel.shadow, "the iOS panel keeps its contact shadow");
         assert_eq!(panel.style, PanelStyle::Glass);
         assert_eq!(panel.rim_style, RimStyle::FilledPlate);
-        assert_eq!(panel.body_top, tokens::BAR_GLASS_BODY);
-        assert_eq!(panel.body_bottom, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.body_top, crate::ios_tokens::IOS_GLASS_FALLBACK);
+        assert_eq!(panel.body_bottom, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(panel.rim_top, tokens::BAR_PANEL_RIM_FILL);
         assert_eq!(panel.rim_bottom, tokens::BAR_PANEL_RIM_FILL);
         assert_eq!(panel.drop_shadow, tokens::BAR_DROP_SHADOW);
@@ -5746,18 +5749,18 @@ mod tests {
         assert_eq!(panel.clear_height, 32.0);
         assert_eq!(panel.clear_radius, tokens::BAR_CENTRE_FOOTER / 2.0);
         assert_eq!(panel.clear_radius, 16.0);
-        assert_eq!(panel.clear_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.clear_fill, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(panel.clear_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(panel.clear_ink, tokens::TEXT_PRIMARY);
         assert!(!panel.clear_motion);
         assert_eq!(panel.start_plan, StartPlanKind::FillRoom);
-        assert_eq!(panel.state_hover, tokens::GLASS_HOVER);
-        assert_eq!(panel.state_focus, tokens::GLASS_HOVER);
-        assert_eq!(panel.state_press, tokens::GLASS_HOVER);
+        assert_eq!(panel.state_hover, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(panel.state_focus, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(panel.state_press, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(panel.search_row, tokens::BAR_PANEL_SEARCH_ROW);
         assert_eq!(panel.field_radius, tokens::BAR_PANEL_START_FIELD_RADIUS);
         assert_eq!(panel.field_radius, 20.0);
-        assert_eq!(panel.field_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.field_fill, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(panel.field_icon, tokens::BAR_ISLAND_TRAY_GLYPH);
         assert_eq!(panel.field_gap, tokens::BAR_ISLAND_GAP);
         assert_eq!(panel.start_width, tokens::BAR_PANEL_START_WIDTH);
@@ -5831,7 +5834,7 @@ mod tests {
         assert_eq!(panel.chip_fill.a, 0.16);
         assert_eq!(panel.chip_ink, tokens::BAR_CHIP_INK);
         assert_eq!(panel.chip_ink, tokens::ACCENT_CYAN);
-        assert_eq!(panel.menu_surface, tokens::BAR_GLASS_BODY);
+        assert_eq!(panel.menu_surface, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(panel.disabled_alpha, tokens::BAR_DISABLED_ALPHA);
         assert_eq!(panel.disabled_alpha, 0.38);
         assert_eq!(panel.panel_travel, tokens::BAR_PANEL_TRAVEL);
@@ -5873,7 +5876,7 @@ mod tests {
         assert_eq!(panel.media.action, tokens::BAR_QS_MEDIA_ACTION);
         assert_eq!(panel.media.play, tokens::BAR_QS_MEDIA_PLAY);
         assert_eq!(panel.media.progress, tokens::BAR_QS_MEDIA_PROGRESS);
-        assert_eq!(panel.media.surface, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.media.surface, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(panel.media.art_glyph, tokens::BAR_QS_MEDIA_ART_GLYPH);
         assert_eq!(panel.media.action_glyph, tokens::BAR_QS_MEDIA_ACTION_GLYPH);
         assert_eq!(panel.media.play_glyph, tokens::BAR_QS_MEDIA_PLAY_GLYPH);
@@ -5958,10 +5961,13 @@ mod tests {
         assert_eq!(panel.calendar.today_row, tokens::BAR_PANEL_TODAY_HEIGHT);
         assert_eq!(panel.calendar.week_gap, tokens::BAR_LABEL_GAP);
         assert_eq!(panel.calendar.week_radius, tokens::BAR_ISLAND_TILE_RADIUS);
-        assert_eq!(panel.calendar.active_fill, tokens::GLASS_HOVER);
+        assert_eq!(panel.calendar.active_fill, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(panel.calendar.active_ink, None);
         assert_eq!(panel.calendar.day_text, tokens::BAR_PANEL_DAY_TEXT);
-        assert_eq!(panel.calendar.today_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(
+            panel.calendar.today_fill,
+            crate::ios_tokens::IOS_RAISED_FILL
+        );
         assert_eq!(
             panel.calendar.today_padding,
             tokens::BAR_PANEL_GAP + tokens::BAR_LABEL_GAP
@@ -5980,11 +5986,14 @@ mod tests {
         );
         assert_eq!(panel.quick.tile_on_fill, Some(tokens::BAR_QS_TILE_ON_FILL));
         assert_eq!(panel.quick.tile_on_ink, Some(tokens::ACCENT_CYAN));
-        assert_eq!(panel.quick.tile_off_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(
+            panel.quick.tile_off_fill,
+            crate::ios_tokens::IOS_RAISED_FILL
+        );
         assert_eq!(panel.quick.tile_disabled_fill, tokens::BAR_QS_DISABLED_FILL);
         assert_eq!(panel.quick.tile_disabled_ink, tokens::BAR_QS_DISABLED_INK);
-        assert_eq!(panel.quick.tile_hover_on, tokens::GLASS_HOVER);
-        assert_eq!(panel.quick.tile_hover_off, tokens::GLASS_HOVER);
+        assert_eq!(panel.quick.tile_hover_on, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(panel.quick.tile_hover_off, crate::ios_tokens::IOS_CARD_FILL);
         assert!(panel.quick.tile_disable_unavailable);
         assert!(panel.quick.tile_detail_secondary);
         assert!(!panel.quick.tile_wifi_state_glyph);
@@ -6037,7 +6046,10 @@ mod tests {
             panel.quick.status_strip_icon_gap,
             tokens::BAR_QS_STATUS_ICON_GAP
         );
-        assert_eq!(panel.quick.status_strip_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(
+            panel.quick.status_strip_fill,
+            crate::ios_tokens::IOS_RAISED_FILL
+        );
         assert_eq!(
             panel.quick.status_strip_label_text,
             tokens::BAR_QS_STATUS_LABEL_TEXT
@@ -6057,7 +6069,7 @@ mod tests {
             tokens::BAR_QS_DISABLED_INK
         );
         assert_eq!(panel.quick.power_row, 0.0);
-        assert_eq!(panel.quick.battery_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(panel.quick.battery_fill, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(panel.quick.battery_radius, tokens::BAR_QS_TILE_RADIUS);
         assert_eq!(panel.quick.battery_radius, 16.0);
         assert_eq!(
@@ -7259,7 +7271,7 @@ mod tests {
         assert_eq!(ios.status_glyph, tokens::DEVICE_STATUS_GLYPH);
         assert_eq!(ios.list_gap, tokens::DEVICE_LIST_GAP);
         assert_eq!(ios.card, tokens::DEVICE_CARD_H);
-        assert_eq!(ios.card_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(ios.card_fill, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(ios.card_radius, tokens::BAR_QS_TILE_RADIUS);
         assert_eq!(ios.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
         assert_eq!(ios.row_meta_text, tokens::BAR_PANEL_META_TEXT);
@@ -7346,7 +7358,7 @@ mod tests {
         assert_eq!(ios.columns, 8);
         assert_eq!(ios.max_height, 220.0);
         assert_eq!(ios.empty_height, 20.0);
-        assert_eq!(ios.plate_fill, tokens::BAR_GLASS_RAISED);
+        assert_eq!(ios.plate_fill, crate::ios_tokens::IOS_RAISED_FILL);
         assert_eq!(ios.plate_radius, tokens::TRAY_OVERFLOW_PLATE_RADIUS);
         assert_eq!(ios.label_text, tokens::BAR_PANEL_META_TEXT);
         assert_eq!(ios.header_text, tokens::BAR_PANEL_HEADER_TEXT);
@@ -7424,19 +7436,19 @@ mod tests {
         assert_eq!(ios.footer, 32.0);
         assert_eq!(ios.divider_width, tokens::SEARCH_DIVIDER_WIDTH);
         assert_eq!(ios.divider_color, tokens::HAIRLINE);
-        assert_eq!(ios.selected_fill, tokens::GLASS_HOVER);
-        assert_eq!(ios.focus_fill, tokens::GLASS_HOVER);
+        assert_eq!(ios.selected_fill, crate::ios_tokens::IOS_CARD_FILL);
+        assert_eq!(ios.focus_fill, crate::ios_tokens::IOS_CARD_FILL);
         assert_eq!(ios.row_radius, tokens::BAR_ISLAND_TILE_RADIUS);
         assert_eq!(ios.hit_icon, tokens::SEARCH_HIT_ICON);
         assert_eq!(ios.action_icon, tokens::SEARCH_ACTION_ICON);
         assert_eq!(ios.section_text, tokens::BAR_PANEL_SECTION_TEXT);
         assert_eq!(ios.action_text, tokens::BAR_PANEL_TITLE_TEXT);
         assert_eq!(ios.focus_ring_color, None);
-        assert_eq!(ios.overlay_fill, tokens::BAR_GLASS_BODY);
+        assert_eq!(ios.overlay_fill, crate::ios_tokens::IOS_GLASS_FALLBACK);
         assert_eq!(ios.overlay_rim, tokens::BAR_PANEL_RIM_FILL);
         assert_eq!(ios.overlay_rim_width, tokens::BAR_ISLAND_RIM_WIDTH);
         assert_eq!(ios.overlay_radius, tokens::BAR_PANEL_RADIUS);
-        assert_eq!(ios.overlay_field_fill, tokens::GLASS_RAISED);
+        assert_eq!(ios.overlay_field_fill, crate::ios_tokens::IOS_RAISED_FILL);
 
         let material = PanelTokens::material().search;
         assert_eq!(material.pane_width, 196.0);

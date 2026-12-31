@@ -18,7 +18,7 @@ use openotch_ui::rune::{Color, El, Icon, col, el, icon, row, text};
 use openotch_ui::{components, haze_tokens, icons_haze, tokens};
 
 use crate::calculator;
-use crate::notch::{NotchState, PanelTab, Shape};
+use crate::notch::{NotchState, PanelTab, Shape, clip_radii};
 
 use super::haze_controls;
 use super::haze_extra;
@@ -139,16 +139,55 @@ fn glass_backdrop(state: &NotchState) -> El {
         Shape::Island => [radius; 4],
     };
     let recipe = openotch_ui::glass::haze::glass();
-    openotch_ui::glass::glass_surface(
-        el().key("haze-glass")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
-        &recipe,
-        state.native_glass_available(),
-        state.fixture_glass(),
-    )
-    .radius(0.0)
-    .clip_corners(corners)
-    .child(openotch_ui::glass::sheen(radius, recipe.sheen))
+    let native = state.native_glass_available();
+    let base = el()
+        .key("haze-glass")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let backdrop = if state.shape == Shape::Island && native && recipe.material.is_some() {
+        // The island is all-round, so one uniform material radius is exact.
+        openotch_ui::glass::glass_surface(base, &recipe, native, state.fixture_glass())
+            .radius(radius)
+            .clip_corners(corners)
+    } else if state.shape == Shape::Notch && native && recipe.material.is_some() {
+        // Rune blurs host Glass under one radius, which would round the square
+        // top pair inside the notch silhouette. The outer sheet paints only the
+        // rim and shadows; the material sits on a child inside a wrapper clipped
+        // to the notch corners, starting one radius above the sheet so its top
+        // pair falls outside the window and only the bottom pair rounds.
+        let mut outer = base
+            .radius(0.0)
+            .clip_corners(clip_radii(Shape::Notch, radius));
+        if let Some((top, bottom)) = recipe.gradient {
+            outer = outer.gradient(top, bottom);
+        }
+        if recipe.rim_width > 0.0 {
+            outer = outer.border_gradient(recipe.rim_width, recipe.rim_top, recipe.rim_bottom);
+        }
+        for shadow in recipe.shadows {
+            outer = outer.box_shadow(*shadow);
+        }
+        let mut layer = el()
+            .key("haze-glass-material")
+            .pin(Some(0.0), Some(-radius), Some(0.0), Some(0.0))
+            .radius(radius)
+            .fill(recipe.tint);
+        if let Some(params) = recipe.material {
+            layer = layer.system_material_with(openotch_ui::rune::SystemMaterial::Glass, params);
+        }
+        let clip = el()
+            .key("haze-glass-clip")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(0.0)
+            .clip_corners(clip_radii(Shape::Notch, radius));
+        outer.child(clip.child(layer))
+    } else {
+        // Dense fallback (headless scenes and hosts without Glass): the square
+        // paint clipped to the panel corners stays pixel-identical.
+        openotch_ui::glass::glass_surface(base, &recipe, false, state.fixture_glass())
+            .radius(0.0)
+            .clip_corners(corners)
+    };
+    backdrop.child(openotch_ui::glass::sheen(radius, recipe.sheen))
 }
 
 /// The Haze panel: the neutral glass sheet, the active tab band and the

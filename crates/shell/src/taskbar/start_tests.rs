@@ -457,7 +457,7 @@ fn spotlight_uses_the_shared_search_view_with_a_toggled_action_pane() {
     let field = element(&rt, "search-field-row");
     assert_eq!(field.rect[3], 40.0);
     assert_eq!(field.radius, 20.0);
-    assert_eq!(field.fill, tokens::BAR_GLASS_RAISED);
+    assert_eq!(field.fill, openotch_ui::ios_tokens::IOS_RAISED_FILL);
     assert_eq!(element(&rt, "search-result-0").rect[3], 44.0);
     assert!(
         rt.find("search-actions-pane").is_none(),

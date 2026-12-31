@@ -379,7 +379,7 @@ fn notification_rows_clear_all_and_honest_states() {
 
     let clear = element(&rt, "notifications-clear");
     assert_eq!((clear.rect[3], clear.radius), (32.0, 16.0));
-    assert_eq!(clear.fill, tokens::BAR_GLASS_RAISED);
+    assert_eq!(clear.fill, openotch_ui::ios_tokens::IOS_RAISED_FILL);
     assert_eq!(style(&rt, "Clear all"), (13.0, 600.0));
     assert_eq!(
         text_element(&rt, "Clear all").text_color,

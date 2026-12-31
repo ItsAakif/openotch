@@ -88,11 +88,46 @@ fn the_haze_sheet_uses_glass_with_fallback_fixture_blur_and_native_material() {
         .into_iter()
         .find(|element| element.key.as_deref() == Some("haze-glass"))
         .expect("Haze glass sheet");
-    assert_eq!(glass.fill, haze_tokens::HAZE_GLASS_TINT);
-    assert!(glass.fill.a < 1.0, "native glass stays translucent");
+    assert_eq!(
+        glass.fill,
+        openotch_ui::rune::Color::TRANSPARENT,
+        "the outer sheet leaves the tint to the host material layer"
+    );
+    let layer = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("haze-glass-material"))
+        .expect("the Haze host material layer");
+    assert_eq!(layer.fill, haze_tokens::HAZE_GLASS_TINT);
+    assert!(layer.fill.a < 1.0, "native glass stays translucent");
+    let clip = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("haze-glass-clip"))
+        .expect("the Haze corner clip wrapper");
     assert!(
-        !runtime.system_materials().is_empty(),
-        "native Haze requests the per-element Glass material"
+        clip.clips,
+        "the material sits inside a clip to the notch corners"
+    );
+    let radius = tokens::PANEL_RADIUS;
+    assert_eq!(
+        layer.radius, radius,
+        "the sheet material carries the panel radius"
+    );
+    assert_eq!(
+        layer.rect[1],
+        glass.rect[1] - radius,
+        "the material starts one radius above the sheet so its top pair falls outside the window"
+    );
+    let draws = runtime.system_materials();
+    assert_eq!(
+        draws.len(),
+        1,
+        "native Haze requests one per-element Glass material"
+    );
+    assert_eq!(
+        draws[0].radius, radius,
+        "the host blur rounds only the bottom corners of the square-top sheet"
     );
 }
 

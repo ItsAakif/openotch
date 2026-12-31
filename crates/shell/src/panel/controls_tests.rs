@@ -4,6 +4,7 @@ use crate::audio::AudioState;
 use crate::notch::{NotchState, PanelTab, Visibility, view};
 use openotch_platform::brightness::BrightnessSnapshot;
 use openotch_platform::radios::RadioSnapshot;
+use openotch_ui::ios_tokens;
 use openotch_ui::rune::{Env, Runtime};
 use openotch_ui::theme::Theme;
 use openotch_ui::tokens;
@@ -268,6 +269,88 @@ fn slab_value_ink_flips_only_at_a_full_fill() {
     assert_eq!(slab_step_ink(0.67), tokens::PILL_INK);
     assert_eq!(slab_step_ink(0.0), tokens::TEXT_PRIMARY);
     assert_eq!(slab_step_ink(f32::NAN), tokens::TEXT_PRIMARY);
+}
+
+#[test]
+fn ios_slab_is_translucent_glass_at_full_fill() {
+    let mut rt = controls_runtime(NotchState {
+        visibility: Visibility::Open,
+        panel: PanelTab::Controls,
+        audio: AudioState {
+            volume_percent: 100,
+            muted: false,
+            available: true,
+            has_sample: true,
+        },
+        brightness: BrightnessSnapshot {
+            percent: Some(100),
+            supported: true,
+            reason: None,
+        },
+        ..Default::default()
+    });
+    rt.frame(0.0);
+
+    for (slab_key, fill_key) in [
+        ("brightness-slider", "brightness-fill"),
+        ("volume-slab", "volume-fill"),
+    ] {
+        let slab = element(&rt, slab_key);
+        let fill = element(&rt, fill_key);
+        assert_eq!(
+            slab.fill,
+            ios_tokens::IOS_SLAB_TRACK,
+            "{slab_key} track is the translucent glass track"
+        );
+        assert!(
+            slab.fill.a < 0.2,
+            "{slab_key} track stays translucent, got {}",
+            slab.fill.a
+        );
+        assert_eq!(
+            slab.border_color,
+            Some(ios_tokens::IOS_SLAB_RIM_TOP),
+            "{slab_key} carries the glass rim gradient"
+        );
+        assert_eq!(
+            fill.fill,
+            ios_tokens::IOS_SLAB_FILL,
+            "{fill_key} is the translucent white glass fill"
+        );
+        assert!(
+            (0.55..=0.70).contains(&fill.fill.a),
+            "{fill_key} alpha {} must stay in the 55-70% glass band, never a solid blob",
+            fill.fill.a
+        );
+        assert!(
+            (fill.rect[3] - slab.rect[3]).abs() < 1.5,
+            "{fill_key} fills the slab at 100%: {} of {}",
+            fill.rect[3],
+            slab.rect[3]
+        );
+        assert_eq!(
+            element(&rt, "brightness-value").text_color,
+            Some(tokens::PILL_INK),
+            "a full slab keeps its value legible with dark ink"
+        );
+    }
+
+    assert_eq!(
+        element(&rt, "qs-wifi").fill,
+        ios_tokens::IOS_CARD_FILL,
+        "quick tiles are translucent white glass washes, not grey opaque fills"
+    );
+    assert_eq!(
+        element(&rt, "controls-powermode").fill,
+        ios_tokens::IOS_TRACK_FILL,
+        "the power tray is the translucent segmented track"
+    );
+    let balanced = element(&rt, "qs-power-balanced");
+    assert_eq!(balanced.fill, ios_tokens::IOS_SLAB_FILL);
+    assert!(
+        balanced.fill.a < 1.0,
+        "the selected power segment is translucent, not solid bone"
+    );
 }
 
 #[test]

@@ -327,7 +327,7 @@ fn root_control_is_380_wide_clamped_with_scrollable_content_below_tiles() {
     let last_row = element(&rt, "control-accessibility").rect;
     let strip = element(&rt, "control-status-strip");
     assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
-    assert_eq!(strip.fill, tokens::BAR_GLASS_RAISED);
+    assert_eq!(strip.fill, openotch_ui::ios_tokens::IOS_RAISED_FILL);
     assert!(
         (strip.rect[1] - (last_row[1] + last_row[3]) - ios.quick.row_gap).abs() <= 0.5,
         "root content starts below the 2x3 grid: strip {:?} row {:?}",

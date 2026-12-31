@@ -17,9 +17,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowRect, IsWindow,
+    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindow,
 };
 use windows_sys::core::BOOL;
 
@@ -178,12 +179,25 @@ pub fn present() -> bool {
 }
 
 /// An `EnumWindows` callback that keeps both taskbar classes.
+///
+/// Openotch's own hidden tray-overflow host shares the `Shell_TrayWnd` class,
+/// so windows owned by this process are skipped: the takeover manages only the
+/// shell's taskbars and never re-styles or reveals its own host.
 unsafe extern "system" fn collect(window: HWND, param: LPARAM) -> BOOL {
     // SAFETY: `param` is the `Vec<HWND>` pointer passed by `tray_windows`, which
     // stays alive for the whole enumeration.
     let windows = unsafe { &mut *(param as *mut Vec<HWND>) };
     if class_name_equals(window, PRIMARY_CLASS) || class_name_equals(window, SECONDARY_CLASS) {
-        windows.push(window);
+        let mut owner = 0u32;
+        // SAFETY: `window` is live during enumeration and `owner` is writable.
+        unsafe {
+            GetWindowThreadProcessId(window, &mut owner);
+        }
+        // SAFETY: `GetCurrentProcessId` has no preconditions.
+        let own = unsafe { GetCurrentProcessId() };
+        if owner != own {
+            windows.push(window);
+        }
     }
     1
 }

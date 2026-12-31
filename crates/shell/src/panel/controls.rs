@@ -41,11 +41,14 @@ fn slab_radius() -> f32 {
     tokens::CONTROL_SLAB_RADIUS.min(tokens::CONTROL_SLAB_WIDTH / 2.0)
 }
 
-/// One tall fill slab: a raised track with a bone fill from the bottom.
+/// One tall fill slab: a translucent glass track with a translucent white
+/// fill from the bottom and a bright glass rim.
 ///
 /// The fill and the content are two absolute layers over the same box, so the
 /// value can sit inside the top while the glyph sits inside the bottom fill.
-fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
+/// The fill is white at 62%, so a full slab reads as frosted glass, never a
+/// solid white blob.
+fn slab_shell(fraction: f32, fill_key: &'static str) -> El {
     let fraction = if fraction.is_finite() {
         fraction.clamp(0.0, 1.0)
     } else {
@@ -61,7 +64,7 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
                 .w_full()
                 .grow(fraction)
                 .min_h(0.0)
-                .fill(tokens::PILL_BONE),
+                .fill(ios_tokens::IOS_SLAB_FILL),
         );
     }
     let radius = slab_radius();
@@ -69,7 +72,12 @@ fn slab_shell(state: &NotchState, fraction: f32, fill_key: &'static str) -> El {
         .h_full()
         .min_w(0.0)
         .radius(radius)
-        .fill(state.surface.raised())
+        .fill(ios_tokens::IOS_SLAB_TRACK)
+        .border_gradient(
+            tokens::CARD_BORDER_WIDTH,
+            ios_tokens::IOS_SLAB_RIM_TOP,
+            ios_tokens::IOS_SLAB_RIM_BOTTOM,
+        )
         .clip_rounded(radius)
         .child(fill)
 }
@@ -125,7 +133,7 @@ fn brightness_slab(state: &NotchState) -> El {
         Some(percent) => format!("{percent}%"),
         None => String::from("--"),
     };
-    slab_shell(state, fraction, "brightness-fill")
+    slab_shell(fraction, "brightness-fill")
         .key("brightness-slider")
         .on_drag(|s: &mut NotchState, d, _tx| {
             // The fill grows from the bottom, so a release at the top is 100%
@@ -168,7 +176,7 @@ fn volume_slab(state: &NotchState) -> El {
     } else {
         &icons::VOLUME_UP
     };
-    slab_shell(state, fraction, "volume-fill")
+    slab_shell(fraction, "volume-fill")
         .key("volume-slab")
         .on_drag(|s: &mut NotchState, d, _tx| {
             // The fill grows from the bottom, so a release at the top is 100%
@@ -292,7 +300,6 @@ fn controls_grid(state: &NotchState) -> El {
                     false,
                 ))
                 .child(unavailable_tile(
-                    state,
                     "qs-nightlight",
                     "controls-nightlight",
                     &icons::BRIGHTNESS,
@@ -306,7 +313,6 @@ fn controls_grid(state: &NotchState) -> El {
                 .min_h(0.0)
                 .gap(tokens::PANEL_GAP)
                 .child(unavailable_tile(
-                    state,
                     "qs-focus",
                     "controls-focus",
                     &icons::TIMER,
@@ -388,7 +394,7 @@ fn radio_tile(
         state.radios.bluetooth
     };
     let Some(on) = radio_state else {
-        return unavailable_tile(state, key, icon_key, glyph, label);
+        return unavailable_tile(key, icon_key, glyph, label);
     };
     let palette = state.palette();
     let glyph_ink = if on {
@@ -396,7 +402,7 @@ fn radio_tile(
     } else {
         palette.outline_secondary
     };
-    components::tile(state.surface.hover())
+    components::tile(ios_tokens::IOS_CARD_FILL)
         .key(key)
         .grow(1.0)
         .h_full()
@@ -448,7 +454,7 @@ fn mute_tile(state: &NotchState) -> El {
         "On" => "Sound on",
         other => other,
     };
-    components::tile(state.surface.hover())
+    components::tile(ios_tokens::IOS_CARD_FILL)
         .key("mute-toggle")
         .grow(1.0)
         .h_full()
@@ -491,7 +497,7 @@ fn battery_tile(state: &NotchState) -> El {
         palette.outline_secondary,
         palette.outline,
     );
-    components::tile(state.surface.hover())
+    components::tile(ios_tokens::IOS_CARD_FILL)
         .key("qs-battery")
         .grow(1.0)
         .h_full()
@@ -510,13 +516,12 @@ fn battery_tile(state: &NotchState) -> El {
 
 /// One honest unavailable tile: no press, no switch, a plain "Unavailable".
 fn unavailable_tile(
-    state: &NotchState,
     key: &'static str,
     icon_key: &'static str,
     glyph: &'static openotch_ui::rune::Icon,
     label: &'static str,
 ) -> El {
-    components::tile(state.surface.hover())
+    components::tile(ios_tokens::IOS_CARD_FILL)
         .key(key)
         .grow(1.0)
         .h_full()
@@ -544,16 +549,16 @@ pub(super) fn footer(state: &NotchState) -> El {
     if state.palette().no_border {
         return super::material_controls::footer(state);
     }
-    legacy_footer(state)
+    legacy_footer()
 }
 
 /// The iOS power tray: one segmented Battery / Balanced / Performance tray.
 ///
 /// No power-mode port exists in this build, so every segment is rendered, named
 /// and visible but inert and disabled; Battery is therefore also disabled when no
-/// battery is present. Balanced keeps the bone selected pill so the tray still
-/// reads as a control, ready for a real port.
-fn legacy_footer(state: &NotchState) -> El {
+/// battery is present. Balanced keeps a translucent white glass selected pill so
+/// the tray still reads as a control, ready for a real port.
+fn legacy_footer() -> El {
     row()
         .key("controls-powermode")
         .mx(tokens::POWER_TRAY_INSET)
@@ -561,7 +566,7 @@ fn legacy_footer(state: &NotchState) -> El {
         .padding(tokens::POWER_TRAY_PADDING)
         .gap(tokens::POWER_SEGMENT_GAP)
         .radius(tokens::POWER_TRAY_RADIUS)
-        .fill(state.surface.raised())
+        .fill(ios_tokens::IOS_TRACK_FILL)
         .role("group")
         .label_static("Power mode")
         .child(power_segment("qs-power-battery", "Battery", false, true))
@@ -574,11 +579,11 @@ fn legacy_footer(state: &NotchState) -> El {
         ))
 }
 
-/// One power segment: the selected pill is bone with ink text, an unavailable
-/// segment keeps its label visible in faint text.
+/// One power segment: the selected pill is translucent white glass with ink
+/// text, an unavailable segment keeps its label visible in faint text.
 fn power_segment(key: &'static str, label: &'static str, selected: bool, disabled: bool) -> El {
     let (fill, color) = if selected {
-        (tokens::PILL_BONE, tokens::PILL_INK)
+        (ios_tokens::IOS_SLAB_FILL, tokens::PILL_INK)
     } else if disabled {
         (tokens::TRANSPARENT, tokens::TEXT_FAINT)
     } else {

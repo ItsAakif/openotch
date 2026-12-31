@@ -1188,6 +1188,25 @@ fn ios_island_plates_use_liquid_glass_native_material_and_fixture_blur() {
         params.get_luminosity_opacity(),
         Some(ios_tokens::IOS_DOCK_LUMINOSITY)
     );
+    assert_eq!(
+        params.get_luminosity_opacity(),
+        Some(ios_tokens::IOS_GLASS_LUMINOSITY),
+        "island plates share the tuned low-luminosity glass params"
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_GLASS_TOP,
+        ios_tokens::IOS_GLASS_GRADIENT_TOP,
+        "the island plate gradient is dark glass, not a white tint"
+    );
+    assert_eq!(
+        ios_tokens::IOS_DOCK_GLASS_BOTTOM,
+        ios_tokens::IOS_GLASS_GRADIENT_BOTTOM
+    );
+    const {
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.r < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.g < 0.05);
+        assert!(ios_tokens::IOS_DOCK_GLASS_TOP.b < 0.05);
+    }
 }
 
 fn island_leave_delay_ms(theme: Theme) -> u64 {

@@ -580,9 +580,10 @@ pub(super) fn tray_chevron_anchor(
     super::super::geometry::Rect::new(tray_x, tray_y, bar.tray_target, bar.tray_height)
 }
 
-/// The iOS Liquid Glass dock recipe: white-tinted translucent gradient,
-/// 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with Rune Glass
-/// parameters at saturation 1.7 when the host can blur.
+/// The iOS Liquid Glass dock recipe: the tuned dark translucent glass
+/// gradient, 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with
+/// the tuned Rune Glass parameters (low luminosity, subtle tint, saturation
+/// 1.6) when the host can blur.
 fn dock_glass_recipe() -> glass::GlassRecipe {
     let mut recipe = glass::ios::glass();
     recipe.gradient = Some((
@@ -606,8 +607,9 @@ fn dock_glass_recipe() -> glass::GlassRecipe {
     recipe
 }
 
-/// The painted-glass floor: the shared Liquid Glass surface with the dock
-/// recipe, a top sheen child and the dense fallback when the host cannot blur.
+/// The painted-glass floor: the shared dark Liquid Glass surface with the
+/// dock recipe, a top sheen child and the dense fallback when the host cannot
+/// blur.
 fn glass_plate(width: f32, height: f32, native_material: bool, fixture_blur: f32) -> El {
     let radius = tokens::BAR_DOCK_FLOOR_RADIUS.min(height / 2.0);
     let recipe = dock_glass_recipe();

@@ -158,7 +158,7 @@ fn ios_control_root_clamps_to_the_room_with_scrollable_sections() {
     let last_row = element(&rt, "control-accessibility").rect;
     let strip = element(&rt, "control-status-strip");
     assert_eq!((strip.rect[3], strip.radius), (40.0, 16.0));
-    assert_eq!(strip.fill, tokens::BAR_GLASS_RAISED);
+    assert_eq!(strip.fill, openotch_ui::ios_tokens::IOS_RAISED_FILL);
     assert_eq!(
         strip.label.as_deref(),
         Some("Ethernet: Connected; Battery: 87% - Plugged in")

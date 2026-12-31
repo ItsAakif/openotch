@@ -807,12 +807,7 @@ fn rail_gear(
         .role("button")
         .label_static("Open settings")
         .focusable(true)
-        .on_press(|s: &mut NotchState| {
-            if let Some(window) = &s.settings_window {
-                window.show();
-                window.focus();
-            }
-        })
+        .on_press(|s: &mut NotchState| s.open_settings())
         .press_motion(style.gear_motion, style.gear_motion)
         .press_scale(tokens::PRESS_SCALE)
         .child(content)

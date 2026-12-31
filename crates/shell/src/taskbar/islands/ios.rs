@@ -1,6 +1,6 @@
 //! The iOS surface painters for the three floating islands.
 //!
-//! These are the Liquid Glass surfaces: the plate's white-tinted translucent
+//! These are the Liquid Glass surfaces: the plate's dark translucent glass
 //! gradient, rim, top sheen and contact shadow over host Glass when native, the
 //! magnifying app artwork tile and the tray's hairline. The shared anatomy in
 //! the parent module owns layout, hit regions, drag and every panel, so a second
@@ -15,9 +15,10 @@ use super::super::BarState;
 use super::super::geometry::{DockMetrics, Rect};
 use super::super::model::MenuState;
 
-/// The iOS Liquid Glass island recipe: white-tinted translucent gradient,
-/// 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with Rune Glass
-/// parameters at saturation 1.7 when the host can blur.
+/// The iOS Liquid Glass island recipe: the tuned dark translucent glass
+/// gradient, 55/22% white rim, 10% top sheen and the 0 10 28 34% shadow, with
+/// the tuned Rune Glass parameters (low luminosity, subtle tint, saturation
+/// 1.6) when the host can blur.
 fn island_glass_recipe(island: &IslandTokens) -> glass::GlassRecipe {
     let mut recipe = glass::ios::glass();
     recipe.gradient = Some((
@@ -44,7 +45,7 @@ fn island_glass_recipe(island: &IslandTokens) -> glass::GlassRecipe {
 /// One painted iOS glass island plate at a display-local rectangle.
 ///
 /// The plate is the shared Liquid Glass surface with the island radius, the
-/// white-tinted translucent gradient, gradient rim, top sheen and contact
+/// dark translucent glass gradient, gradient rim, top sheen and contact
 /// shadow, over host Glass when native or the dense fallback otherwise. It is
 /// the plate's only pointer target: a press closes the open popover and a
 /// secondary press opens the bar context menu.

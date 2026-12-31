@@ -12,37 +12,37 @@ use rune::{Color, Shadow};
 use crate::theme::Theme;
 use crate::tokens;
 
-/// iOS Liquid Glass translucent tint: `#0E121C` at 36%.
+/// iOS Liquid Glass translucent tint: `#0E121C` at 34%.
 pub const IOS_GLASS_TINT: Color = Color {
     r: 0.004_391_4,
     g: 0.006_048_8,
     b: 0.011_612_2,
-    a: 0.36,
+    a: 0.34,
 };
 
-/// Top of the iOS dock glass gradient: `#1C2026` at 62%.
+/// Top of the iOS dark glass gradient: `#1C2026` at 40%.
 pub const IOS_GLASS_GRADIENT_TOP: Color = Color {
     r: 0.011_612_2,
     g: 0.014_443_8,
     b: 0.019_382_4,
-    a: 0.62,
+    a: 0.40,
 };
 
-/// Bottom of the iOS dock glass gradient: `#0E1116` at 72%.
+/// Bottom of the iOS dark glass gradient: `#0E1116` at 52%.
 pub const IOS_GLASS_GRADIENT_BOTTOM: Color = Color {
     r: 0.004_391_4,
     g: 0.005_605_4,
     b: 0.008_023_2,
-    a: 0.72,
+    a: 0.52,
 };
 
 /// Dense iOS glass fallback when the host cannot blur behind the window:
-/// `#0E121C` at 60%.
+/// `#0E121C` at 62%.
 pub const IOS_GLASS_FALLBACK: Color = Color {
     r: 0.004_391_4,
     g: 0.006_048_8,
     b: 0.011_612_2,
-    a: 0.60,
+    a: 0.62,
 };
 
 /// iOS glass rim at the top edge: white at 24%.
@@ -95,11 +95,19 @@ pub const IOS_GLASS_SHADOW: Shadow = Shadow {
 /// Default iOS glass surface corner radius: 22 pt.
 pub const IOS_GLASS_RADIUS: f32 = 22.0;
 /// iOS Glass material tint blend opacity.
-pub const IOS_GLASS_TINT_OPACITY: f32 = 0.12;
+///
+/// Rune's Windows Acrylic `Glass` baseline is tint opacity 0.00; a low 0.06
+/// adds only a slight dark neutral hue so the wallpaper's own colour survives.
+pub const IOS_GLASS_TINT_OPACITY: f32 = 0.06;
 /// iOS Glass material luminosity opacity.
-pub const IOS_GLASS_LUMINOSITY: f32 = 0.75;
+///
+/// The Acrylic luminosity pass (D2D1_BLEND_MODE_COLOR) replaces the backdrop's
+/// luminance with the dark tint's luminance at this opacity. At the 0.75 used
+/// before, the backdrop's own light was erased and the authored white gradient
+/// read as flat grey; 0.40 keeps the wallpaper's luminance and hue clear.
+pub const IOS_GLASS_LUMINOSITY: f32 = 0.40;
 /// iOS Glass material backdrop saturation multiplier.
-pub const IOS_GLASS_SATURATION: f32 = 1.7;
+pub const IOS_GLASS_SATURATION: f32 = 1.6;
 
 /// Alpha of an iOS glass card fill over the blurred sheet: white at 8%.
 pub const IOS_CARD_ALPHA: f32 = 0.08;
@@ -113,13 +121,20 @@ pub const IOS_RAISED_FILL: Color = white_at(IOS_RAISED_ALPHA);
 pub const IOS_CARD_RIM: Color = white_at(0.08);
 /// iOS segmented track fill: white at 15%.
 pub const IOS_TRACK_FILL: Color = white_at(0.15);
-/// iOS selected clipboard/shelf chip: #BCBAB6 in sRGB.
-pub const IOS_CHIP_SELECTED: Color = Color {
-    r: 0.502_886_5,
-    g: 0.491_020_8,
-    b: 0.467_783_8,
-    a: 1.0,
-};
+/// Alpha of the iOS vertical control slab's translucent track: white at 10%.
+pub const IOS_SLAB_TRACK_ALPHA: f32 = 0.10;
+/// iOS vertical control slab track: translucent white at 10%.
+pub const IOS_SLAB_TRACK: Color = white_at(IOS_SLAB_TRACK_ALPHA);
+/// Alpha of the iOS vertical control slab's filled portion: white at 62%.
+pub const IOS_SLAB_FILL_ALPHA: f32 = 0.62;
+/// iOS vertical control slab fill: translucent white at 62%.
+pub const IOS_SLAB_FILL: Color = white_at(IOS_SLAB_FILL_ALPHA);
+/// iOS vertical control slab rim top: white at 28%.
+pub const IOS_SLAB_RIM_TOP: Color = white_at(0.28);
+/// iOS vertical control slab rim bottom: white at 12%.
+pub const IOS_SLAB_RIM_BOTTOM: Color = white_at(0.12);
+/// iOS selected clipboard/shelf chip: translucent white at 78%.
+pub const IOS_CHIP_SELECTED: Color = white_at(0.78);
 /// iOS dashed drop/empty rim: white at 24%.
 pub const IOS_DASH_RIM: Color = white_at(0.24);
 /// iOS capture card fill: white at 10%.
@@ -142,27 +157,22 @@ pub const IOS_CLIPBOARD_PADDING_X: f32 = 16.0;
 /// The OpenPixel card is roomier, but this panel's 250 pt canvas keeps three
 /// compact rows visible; 4 pt preserves that interaction density.
 pub const IOS_CLIPBOARD_PADDING_Y: f32 = 4.0;
-/// iOS dock and island glass top: white at 20%.
-pub const IOS_DOCK_GLASS_TOP: Color = white_at(0.20);
-/// iOS dock and island glass bottom: white at 14%.
-pub const IOS_DOCK_GLASS_BOTTOM: Color = white_at(0.14);
-/// Dense iOS dock/island fallback when the host cannot blur: #0E121C at 72%.
-pub const IOS_DOCK_GLASS_FALLBACK: Color = Color {
-    r: IOS_GLASS_TINT.r,
-    g: IOS_GLASS_TINT.g,
-    b: IOS_GLASS_TINT.b,
-    a: 0.72,
-};
+/// iOS dock and island glass top: the tuned dark glass gradient top.
+pub const IOS_DOCK_GLASS_TOP: Color = IOS_GLASS_GRADIENT_TOP;
+/// iOS dock and island glass bottom: the tuned dark glass gradient bottom.
+pub const IOS_DOCK_GLASS_BOTTOM: Color = IOS_GLASS_GRADIENT_BOTTOM;
+/// Dense iOS dock/island fallback when the host cannot blur: the dark fallback.
+pub const IOS_DOCK_GLASS_FALLBACK: Color = IOS_GLASS_FALLBACK;
 /// iOS dock and island rim top: white at 55%.
 pub const IOS_DOCK_RIM_TOP: Color = white_at(0.55);
 /// iOS dock and island rim bottom: white at 22%.
 pub const IOS_DOCK_RIM_BOTTOM: Color = white_at(0.22);
-/// iOS dock and island Glass material tint opacity.
-pub const IOS_DOCK_TINT_OPACITY: f32 = 0.10;
-/// iOS dock and island Glass material luminosity opacity.
-pub const IOS_DOCK_LUMINOSITY: f32 = 0.75;
-/// iOS dock and island Glass material backdrop saturation multiplier.
-pub const IOS_DOCK_SATURATION: f32 = 1.7;
+/// iOS dock and island Glass material tint opacity: the tuned glass value.
+pub const IOS_DOCK_TINT_OPACITY: f32 = IOS_GLASS_TINT_OPACITY;
+/// iOS dock and island Glass material luminosity opacity: the tuned glass value.
+pub const IOS_DOCK_LUMINOSITY: f32 = IOS_GLASS_LUMINOSITY;
+/// iOS dock and island Glass material saturation: the tuned glass value.
+pub const IOS_DOCK_SATURATION: f32 = IOS_GLASS_SATURATION;
 
 /// An opaque white at `alpha`, the neutral liquid-glass wash for iOS surfaces.
 const fn white_at(alpha: f32) -> Color {
@@ -268,12 +278,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ios_glass_recipe_tokens_are_translucent_liquid_glass() {
-        assert!((IOS_GLASS_TINT.a - 0.36).abs() < 0.001);
-        assert!((IOS_GLASS_GRADIENT_TOP.a - 0.62).abs() < 0.001);
-        assert!((IOS_GLASS_GRADIENT_BOTTOM.a - 0.72).abs() < 0.001);
+    fn ios_glass_recipe_tokens_are_clear_dark_tinted_liquid_glass() {
+        assert!((IOS_GLASS_TINT.a - 0.34).abs() < 0.001);
+        assert!((IOS_GLASS_GRADIENT_TOP.a - 0.40).abs() < 0.001);
+        assert!((IOS_GLASS_GRADIENT_BOTTOM.a - 0.52).abs() < 0.001);
         let (tint_a, fallback_a) = (IOS_GLASS_TINT.a, IOS_GLASS_FALLBACK.a);
         assert!(fallback_a > tint_a);
+        assert!((IOS_GLASS_FALLBACK.a - 0.62).abs() < 0.001);
         assert!((IOS_GLASS_RIM_TOP.a - 0.24).abs() < 0.001);
         let (top_a, bottom_a) = (IOS_GLASS_RIM_TOP.a, IOS_GLASS_RIM_BOTTOM.a);
         assert!(top_a > bottom_a);
@@ -285,18 +296,38 @@ mod tests {
                 IOS_GLASS_SHADOW.color.a
             ) == (10.0, 28.0, 0.34)
         );
-        assert!((IOS_GLASS_SATURATION - 1.7).abs() < 0.001);
+        assert!((IOS_GLASS_TINT_OPACITY - 0.06).abs() < 0.001);
+        assert!((IOS_GLASS_LUMINOSITY - 0.40).abs() < 0.001);
+        const {
+            assert!(IOS_GLASS_LUMINOSITY < 0.50);
+        }
+        assert!((IOS_GLASS_SATURATION - 1.6).abs() < 0.001);
         const {
             assert!(IOS_DOCK_GLASS_FALLBACK.a > IOS_GLASS_TINT.a);
-            assert!(IOS_DOCK_GLASS_TOP.a > IOS_DOCK_GLASS_BOTTOM.a);
+            assert!(IOS_DOCK_GLASS_BOTTOM.a > IOS_DOCK_GLASS_TOP.a);
             assert!(IOS_DOCK_RIM_TOP.a > IOS_DOCK_RIM_BOTTOM.a);
         }
         assert!((IOS_DOCK_RIM_TOP.a - 0.55).abs() < 0.001);
         assert!((IOS_DOCK_RIM_BOTTOM.a - 0.22).abs() < 0.001);
-        assert!((IOS_DOCK_SATURATION - 1.7).abs() < 0.001);
+        assert!((IOS_DOCK_SATURATION - IOS_GLASS_SATURATION).abs() < 0.001);
+        assert!((IOS_DOCK_SATURATION - 1.6).abs() < 0.001);
         assert!((IOS_CARD_FILL.a - IOS_CARD_ALPHA).abs() < 0.001);
-        assert!((IOS_CHIP_SELECTED.r - 0.502_886_5).abs() < 0.001);
+        assert_eq!(IOS_CHIP_SELECTED.r, 1.0);
+        assert_eq!(IOS_CHIP_SELECTED.g, 1.0);
+        assert_eq!(IOS_CHIP_SELECTED.b, 1.0);
+        assert!((IOS_CHIP_SELECTED.a - 0.78).abs() < 0.001);
+        const {
+            assert!(IOS_CHIP_SELECTED.a < 1.0);
+        }
         assert!((IOS_PANEL_BASE.b - 0.012_983).abs() < 0.001);
+        assert!((IOS_SLAB_TRACK_ALPHA - 0.10).abs() < 0.001);
+        assert!((IOS_SLAB_TRACK.a - IOS_SLAB_TRACK_ALPHA).abs() < 0.001);
+        assert!((IOS_SLAB_FILL_ALPHA - 0.62).abs() < 0.001);
+        assert!((IOS_SLAB_FILL.a - IOS_SLAB_FILL_ALPHA).abs() < 0.001);
+        const {
+            assert!(IOS_SLAB_FILL.a < 1.0);
+            assert!(IOS_SLAB_RIM_TOP.a > IOS_SLAB_RIM_BOTTOM.a);
+        }
         for c in [
             IOS_DOCK_GLASS_TOP,
             IOS_DOCK_GLASS_BOTTOM,
@@ -320,6 +351,10 @@ mod tests {
             IOS_GLASS_RIM_BOTTOM,
             IOS_GLASS_SHEEN,
             IOS_GLASS_HIGHLIGHT,
+            IOS_SLAB_TRACK,
+            IOS_SLAB_FILL,
+            IOS_SLAB_RIM_TOP,
+            IOS_SLAB_RIM_BOTTOM,
         ] {
             assert!(
                 (0.0..=1.0).contains(&c.r)
@@ -328,6 +363,28 @@ mod tests {
             );
             assert!((0.0..=1.0).contains(&c.a));
         }
+    }
+
+    #[test]
+    fn ios_dock_gradient_is_dark_glass_never_a_white_tint() {
+        const {
+            assert!(IOS_DOCK_GLASS_TOP.r < 0.05);
+            assert!(IOS_DOCK_GLASS_TOP.g < 0.05);
+            assert!(IOS_DOCK_GLASS_TOP.b < 0.05);
+            assert!(IOS_DOCK_GLASS_BOTTOM.r < 0.05);
+            assert!(IOS_DOCK_GLASS_BOTTOM.g < 0.05);
+            assert!(IOS_DOCK_GLASS_BOTTOM.b < 0.05);
+        }
+        assert_eq!(IOS_DOCK_GLASS_TOP, IOS_GLASS_GRADIENT_TOP);
+        assert_eq!(IOS_DOCK_GLASS_BOTTOM, IOS_GLASS_GRADIENT_BOTTOM);
+        assert_eq!(IOS_DOCK_GLASS_FALLBACK, IOS_GLASS_FALLBACK);
+        assert_eq!(IOS_DOCK_TINT_OPACITY, IOS_GLASS_TINT_OPACITY);
+        assert_eq!(IOS_DOCK_LUMINOSITY, IOS_GLASS_LUMINOSITY);
+        assert_eq!(IOS_DOCK_SATURATION, IOS_GLASS_SATURATION);
+        assert!(
+            (IOS_DOCK_GLASS_TOP.r - 1.0).abs() > 0.5,
+            "the dock plate gradient is dark glass, not a white wash"
+        );
     }
 
     #[test]
