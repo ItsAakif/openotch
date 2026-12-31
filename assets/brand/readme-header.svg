@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Openotch - a native Rust notch overlay and taskbar for Windows 10 and 11">
+  <title>Openotch</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#05070B"/>
+      <stop offset="0.55" stop-color="#0B1018"/>
+      <stop offset="1" stop-color="#141018"/>
+    </linearGradient>
+    <radialGradient id="blobBlue" cx="0.16" cy="0.18" r="0.62">
+      <stop offset="0" stop-color="#3B7BFF" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#3B7BFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobRose" cx="0.82" cy="0.30" r="0.55">
+      <stop offset="0" stop-color="#E0567A" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#E0567A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobAmber" cx="0.58" cy="1.10" r="0.60">
+      <stop offset="0" stop-color="#F2A23A" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#F2A23A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.035"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.045"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="400" fill="url(#bg)"/>
+  <rect width="1280" height="400" fill="url(#blobBlue)"/>
+  <rect width="1280" height="400" fill="url(#blobRose)"/>
+  <rect width="1280" height="400" fill="url(#blobAmber)"/>
+
+  <rect x="32" y="32" width="1216" height="336" rx="40" fill="url(#glass)" stroke="url(#rim)" stroke-width="1.5"/>
+  <path d="M 72 32 H 1208 A 40 40 0 0 1 1248 72 V 130 H 32 V 72 A 40 40 0 0 1 72 32 Z" fill="url(#sheen)"/>
+
+  <g transform="translate(84 90) scale(0.215)" aria-label="Openotch mark">
+    <path d="M 280 64 H 744 C 873.6 64 960 150.4 960 280 V 744 C 960 873.6 873.6 960 744 960 H 280 C 150.4 960 64 873.6 64 744 V 280 C 64 150.4 150.4 64 280 64 Z" fill="#FFFFFF"/>
+    <path d="M 280 80 H 744 C 864 80 944 160 944 280 V 744 C 944 864 864 944 744 944 H 280 C 200 944 80 864 80 744 V 280 C 80 160 160 80 280 80 Z" fill="#000000"/>
+    <path d="M 306 64 H 718 V 150 C 718 201.6 683.6 236 632 236 H 392 C 340.4 236 306 201.6 306 150 Z" fill="#FFFFFF"/>
+    <circle cx="512" cy="150" r="27" fill="#000000"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M 400 336 H 624 C 682.8 336 722 375.2 722 434 V 658 C 722 716.8 682.8 756 624 756 H 400 C 341.2 756 302 716.8 302 658 V 434 C 302 375.2 341.2 336 400 336 Z M 400 422 H 624 C 631.2 422 636 426.8 636 434 V 658 C 636 665.2 631.2 670 624 670 H 400 C 392.8 670 388 665.2 388 658 V 434 C 388 426.8 392.8 422 400 422 Z"/>
+    <path fill="#FFFFFF" d="M 424 801 H 600 C 618 801 630 813 630 831 C 630 849 618 861 600 861 H 424 C 406 861 394 849 394 831 C 394 813 406 801 424 801 Z"/>
+  </g>
+
+  <g font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif">
+    <text x="356" y="198" font-size="108" font-weight="800" fill="#F7F8FA" letter-spacing="-2">Openotch</text>
+    <text x="362" y="244" font-size="23" fill="#AEB7C6">A native Rust notch overlay and taskbar replacement for Windows 10 and 11.</text>
+
+    <g transform="translate(362 274)">
+      <rect x="0" y="0" width="96" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="48" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">Rust 1.99</text>
+      <rect x="108" y="0" width="64" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="140" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">MIT</text>
+      <rect x="184" y="0" width="112" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="240" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">4 themes</text>
+      <rect x="308" y="0" width="170" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="393" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">Windows 10 / 11</text>
+      <rect x="490" y="0" width="106" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="543" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">Local-first</text>
+      <rect x="608" y="0" width="166" height="36" rx="18" fill="url(#chip)" stroke="#FFFFFF" stroke-opacity="0.18"/>
+      <text x="691" y="24" font-size="15" fill="#DCE3EC" text-anchor="middle">Zero idle frames</text>
+    </g>
+  </g>
+</svg>
